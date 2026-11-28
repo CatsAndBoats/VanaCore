@@ -226,6 +226,7 @@ static void kerb_lost(void);
 static void kerb_after(const GfxDraw* d);
 static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h);
 static void uvw_upload(Obj* t, uint64_t hash);
+static int uvw_sized(uint32_t w, uint32_t h);
 static void uvw_begin(void);
 static void uvw_end(GfxDraw* d);
 static int relief_build_draw(GfxDraw* d);
@@ -599,6 +600,8 @@ static GfxTex* texture_replacement(const Obj* t, const Obj* level0, uint32_t* pa
     for (size_t i = 0; i < sizeof kForward / sizeof kForward[0] && !sized; ++i)
         sized = kForward[i].w == t->width && kForward[i].h == t->height;
     if (!sized)
+        sized = uvw_sized(t->width, t->height); /* a world mapping alone (.uv): hashed for uvw_upload */
+    if (!sized)
         return NULL;
     uint32_t pitch = fmt_pitch(level0->format, level0->width), blk = fmt_block(level0->format);
     size_t n = (size_t)pitch * (blk ? (level0->height + 3) / 4 : level0->height);
@@ -617,8 +620,9 @@ static GfxTex* texture_replacement(const Obj* t, const Obj* level0, uint32_t* pa
     for (uint32_t i = 0; i < g_nnrm && normal_map_mode(); ++i)
     {
         NormEntry* e = &g_nrm[i];
-        if (e->hash != hash || e->w != t->width || e->h != t->height)
-            continue;
+        GfxTex** slot = e->height ? hgt : nrm; /* (a normal map and a height map: both) */
+        if (*slot || e->hash != hash || e->w != t->width || e->h != t->height)
+            continue; /* the first pack's that loads, as the replacements below: a later pack's never over it */
         if (!e->tried)
         {
             e->tried = 1;
@@ -627,7 +631,9 @@ static GfxTex* texture_replacement(const Obj* t, const Obj* level0, uint32_t* pa
                 rt_log("[recomp] textures: %ux%u %016llx has the %s map %s\n", t->width, t->height, (unsigned long long)hash,
                     e->height ? "height" : "normal", e->path);
         }
-        *(e->height ? hgt : nrm) = e->tex; /* (a normal map and a height map: both) */
+        *slot = e->tex;
+        if (*nrm && *hgt)
+            break;
     }
     for (uint32_t i = 0; i < g_npack; ++i)
     {

@@ -512,8 +512,13 @@ static int stage_reads_texture(const GfxStage* s)
 void gfx_hlsl_sample(Sb* b, const char* dst, int i, int cube, const char* coord);
 /* GfxFsKey.uvrect of the pixel function being written: stage 0's, the normal map's and the height map's samples go through
  * uvr_w (the rectangle's wrap) with the coordinates' own gradients (g_uvr_d1, g_uvr_d2: unwrapped, so the mips stay right
- * across the wrap) */
-static int g_hlsl_uvrect;
+ * across the wrap). Per thread, as gfx_hlsl_shaders.c's g_prev: gfx_hlsl_generate runs on the pipeline jobs' pool threads at
+ * once, and one thread's rectangle showing in another's pixel function wrote uvr_w and g_uvr_d1 where it never declared them */
+#ifdef _MSC_VER
+static __declspec(thread) int g_hlsl_uvrect;
+#else
+static _Thread_local int g_hlsl_uvrect;
+#endif
 void gfx_hlsl_sample(Sb* b, const char* dst, int i, int cube, const char* coord)
 {
     if (g_hlsl_uvrect && !cube && (i == 0 || i == 6 || i == 7))

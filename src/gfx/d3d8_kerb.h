@@ -83,7 +83,14 @@ static void kerb_load(void)
         {
             if (g_kerb_mem)
                 gheap_free(g_kerb_mem);
-            g_kerb_cap = n * 36, g_kerb_mem = gheap_alloc(g_kerb_cap, 1);
+            g_kerb_mem = gheap_alloc(n * 36, 1);
+            g_kerb_cap = g_kerb_mem ? n * 36 : 0;
+            if (!g_kerb_mem) /* (none held: the next zone asks again) */
+            {
+                rt_log("[recomp] kerbs: no memory for %s's %u vertices\n", p, n);
+                free(f);
+                return;
+            }
         }
         memcpy(GUEST_PTR(g_kerb_mem), f + 16, (size_t)n * 36);
         free(f);
@@ -123,17 +130,20 @@ static void kerb_after(const GfxDraw* d)
     g_kerb_busy = 1;
     State* s = &g_dev.cur;
     uint32_t vs = s->vs, tex0 = s->tex[0], tex1 = s->tex[1], zbias = s->rs[47], cop1 = s->tss[1][1], cull = s->rs[22];
+    uint32_t tci0 = s->tss[0][11], ttf0 = s->tss[0][24];
     float world[16];
     memcpy(world, s->xf[24], sizeof world);
     static const float ident[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     memcpy(s->xf[24], ident, sizeof ident);
     s->vs = 0x152; /* XYZ | NORMAL | DIFFUSE | TEX1 */
     s->tex[0] = g_kerb_tex, s->tex[1] = 0, s->tss[1][1] = 1; /* stage 1 off */
+    s->tss[0][11] = 0, s->tss[0][24] = 0; /* the kerbs' own coordinates as they are: not the paving's texture matrix (scrolled, scaled) */
     s->rs[47] = zbias + 1;
     s->rs[22] = 1; /* CULLMODE none: either side up */
     draw(4 /* TRIANGLELIST */, g_kerb_n / 3, 0, 0, 0, g_kerb_mem, 36);
     memcpy(s->xf[24], world, sizeof world);
     s->vs = vs, s->tex[0] = tex0, s->tex[1] = tex1, s->rs[47] = zbias, s->tss[1][1] = cop1, s->rs[22] = cull;
+    s->tss[0][11] = tci0, s->tss[0][24] = ttf0;
     g_kerb_busy = 0;
 }
 
@@ -208,6 +218,26 @@ static void uvw_upload(Obj* t, uint64_t hash)
     for (uint32_t i = 0; i < g_nuvw && hash; ++i)
         if (g_uvw[i].hash == hash && g_uvw[i].w == t->width && g_uvw[i].h == t->height)
             t->uvw = &g_uvw[i];
+}
+
+/* texture_replacement: a texture of this size may have a world mapping, so it's hashed (a .uv alone, no replacement or maps) */
+static int uvw_sized(uint32_t w, uint32_t h)
+{
+    for (uint32_t i = 0; i < g_nuvw; ++i)
+        if (g_uvw[i].w == w && g_uvw[i].h == h)
+            return 1;
+    return 0;
+}
+
+/* Whether an entry's solid and flatfade hold in this zone: one of its zones, or every zone when it lists none */
+static int uvw_in_zone(const UvwEntry* e, int zone)
+{
+    if (!e->n)
+        return 1;
+    for (uint32_t i = 0; i < e->n; ++i)
+        if (e->zone[i] == zone)
+            return 1;
+    return 0;
 }
 
 static int inv4(const float* m, float* o)
@@ -368,7 +398,7 @@ static void uvw_end(GfxDraw* d)
 static int relief_build_draw(GfxDraw* d)
 {
     const Obj* t0 = g_relief ? obj(g_dev.cur.tex[0]) : NULL;
-    const UvwEntry* uw = t0 && t0->kind == O_TEXTURE ? t0->uvw : NULL;
+    const UvwEntry* uw = t0 && t0->kind == O_TEXTURE && t0->uvw && uvw_in_zone(t0->uvw, g_kerb_zone) ? t0->uvw : NULL;
     const uint32_t blend0 = g_dev.cur.rs[27];
     const int solid = uw && uw->solid && blend0;
     if (solid)
