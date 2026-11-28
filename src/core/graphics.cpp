@@ -49,6 +49,7 @@
 #include "others.hpp"
 #include "packets.hpp"
 #include "registry.hpp"
+#include "relief_pack.hpp"
 #include "scan.hpp"
 #include "settings.hpp"
 #include "shutdown.hpp"
@@ -1395,6 +1396,12 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     if (!normalmap.empty())
         set_env("FFXI_NORMALMAP", narrow(normalmap, CP_ACP));
 
+    // Stone Relief's own textures (relief_pack.hpp), with relief on at the start: ahead of textures=, so its paving is drawn
+    if (flag(L"relief", false)) {
+        const std::wstring relief = relief_pack::folder(g_dir);
+        if (!relief.empty())
+            vanacore_gfx_texture_pack(narrow(relief, CP_ACP).c_str());
+    }
     // textures=<folder>[;<folder>...]
     const std::wstring textures = read(L"graphics", L"textures");
     for (size_t start = 0; start < textures.size();) {

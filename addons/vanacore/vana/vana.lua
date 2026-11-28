@@ -115,6 +115,7 @@ load_module('gamepadtest') -- the Gamepad Test window (/gamepad test): buttons, 
 load_module('hud') -- the HUD Manager window (/hud): the game windows' boxes and the one picked's settings
 load_module('copy') -- Client > Characters' copies of the Main's settings, addons and windows to the Alts
 load_module('partypreview') -- Party / Alliance's Preview: made-up members in the party and alliance lists
+load_module('relief') -- Stone Relief's textures: the Mods page's Textures line, and VanaStore's Downloads when they're missing
 load_module('zonename') -- the zone's name in the middle of the screen when you zone in (Mods > Zones > Zone Name)
 do -- /vana2: a look at a redesigned window (vana2.lua, drawn with made-up values); one that fails to load never takes /vana with it
     local ok, err = pcall(load_module, 'vana2')
