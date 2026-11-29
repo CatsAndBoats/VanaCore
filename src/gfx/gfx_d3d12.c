@@ -9375,7 +9375,7 @@ static void fx_draw(D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t w, uint32_t h, ID3
 {
     ID3D12GraphicsCommandList* l = list();
     uint32_t bind[16] = { 0 };
-    for (int i = 0; i < n && i < 12; ++i) /* inputs 8 on after the sampler's and blur's (fsi[1]) */
+    for (int i = 0; in && i < n && i < 12; ++i) /* inputs 8 on after the sampler's and blur's (fsi[1]); none: in NULL */
         bind[i < 8 ? i : i + 4] = in[i] >= 0 ? (uint32_t)in[i] : SRV_NULL_2D;
     bind[8] = g_present_samp, bind[9] = (uint32_t)dx, bind[10] = (uint32_t)dy, bind[11] = g_cmp_samp;
     if (u)
