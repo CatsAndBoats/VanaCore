@@ -542,6 +542,10 @@ function windower.ffxi.get_info()
         moon = moon,
         moon_phase = moon_phase,
         weather = weather,
+        -- Where the ground-target arrow points ({0, 0, 0} while none is up). GearSwap reads it for every action it
+        -- takes with a target id (initialize_arrow_offset); without it each /ja, /ma or /ws <me> errored and went to the
+        -- game without precast. VanaCore doesn't find the arrow yet: always none.
+        target_arrow = { x = 0, y = 0, z = 0 },
     }
 end
 
@@ -768,14 +772,44 @@ function windower.ffxi.get_mob_name(id)
     return found ~= nil and found.name or nil
 end
 
--- get_mjob_data() / get_sjob_data(): what the game keeps for the job's own system (blue magic's set spells, the
--- automaton, the monster's species). VanaCore doesn't read those yet: the lists are empty and the species is nil, so
--- addons that ask (GearSwap's blue magic check, hasteinfo, Skillchains) run, seeing none set.
-local function job_data()
-    return { spells = {} }
+-- get_mjob_data() / get_sjob_data(): what the game keeps for the job's own system. Blue magic's set spells (spells: their
+-- ids) come from the server's job packet, 0x044 (one for the main job, one for the sub: byte 0x05; BLU's 20 spells from
+-- 0x08, each its id less 512), kept from the first ask on (the last one the game had seeds it). GearSwap casts a blue
+-- spell only when it's in there (check_spell): without them every blue spell went to the game without precast. The
+-- automaton and the monster's species aren't read yet: no name (GearSwap leaves the pet alone) and the species nil.
+local job_packets -- [true] the sub job's 0x044, [false] the main job's
+local function keep_job_packet(data)
+    if data ~= nil and #data >= 0x1C then
+        job_packets[data:byte(6) ~= 0] = data
+    end
 end
-windower.ffxi.get_mjob_data = job_data
-windower.ffxi.get_sjob_data = job_data
+local function job_data(sub)
+    if job_packets == nil then
+        job_packets = {}
+        keep_job_packet(vana.packets.last(true, 0x044))
+        vana.events.on('packet_in', function (e)
+            if e.id == 0x044 and not e.blocked then
+                keep_job_packet(e.data_modified or e.data)
+            end
+            return false
+        end, 'windower job data')
+    end
+    local result = { spells = {} }
+    local player = windower.ffxi.get_player()
+    local job = player and (sub and player.sub_job_id or player.main_job_id)
+    local data = job_packets[sub]
+    if data ~= nil and job == 16 and data:byte(5) == 16 then
+        for at = 0x08, 0x1B do
+            local id = data:byte(at + 1)
+            if id ~= 0 then
+                result.spells[#result.spells + 1] = id + 512
+            end
+        end
+    end
+    return result
+end
+windower.ffxi.get_mjob_data = function () return job_data(false) end
+windower.ffxi.get_sjob_data = function () return job_data(true) end
 
 -------------------------------------------------------------------------------
 -- Moving, equipping and renaming: the game's own memory and packets
@@ -877,14 +911,15 @@ function windower.ffxi.turn(angle)
 end
 
 -- A packet the game sends, `size` bytes long as the server expects it: its 4-byte header (VanaCore fills it), then
--- these bytes, then zeros.
+-- these bytes, then zeros. `size` is the whole packet in bytes, as the game sends it (Windower's fields.lua; a server's
+-- PacketSize table counts 2-byte units: 0x050's 0x04 is 8 bytes, 0x029's 0x06 is 12).
 local function send(id, size, body)
     vana.packets.inject(false, id, ('\0\0\0\0' .. body .. string.rep('\0', size)):sub(1, size))
 end
 
 -- set_equip(index, slot, bag): the item at that index of the bag (the inventory by default) into the equipment slot.
 function windower.ffxi.set_equip(index, slot, bag)
-    send(0x50, 16, string.char(tonumber(index) % 256, tonumber(slot) % 256, (bag_id(bag or 0) or 0) % 256, 0))
+    send(0x50, 8, string.char(tonumber(index) % 256, tonumber(slot) % 256, (bag_id(bag or 0) or 0) % 256, 0))
 end
 
 -- cancel_buff(id): takes that buff off the player, as clicking it off does (the status cancel packet, 0x0F1: the id at
@@ -905,7 +940,7 @@ local function move_item(from, to, slot, count)
         return
     end
     count = math.floor(tonumber(count) or 1)
-    send(0x29, 24, string.char(count % 256, math.floor(count / 256) % 256, math.floor(count / 65536) % 256, 0,
+    send(0x29, 12, string.char(count % 256, math.floor(count / 256) % 256, math.floor(count / 65536) % 256, 0,
                            from, to, slot % 256, 0x52))
 end
 

@@ -1,5 +1,6 @@
-// The home's tabs: what's installed (FFXI from the registry, else where Locate found it; VanaCore beside the app), the settings
-// to make before the game starts (vanacore.ini beside the app: [graphics], [pivot], [pivot.order]), and about.
+// The server's tabs: what's installed (FFXI from the registry, else where Locate found it, or a server's own client; VanaCore
+// beside the app), and the settings to make before the game starts in the server's settings file ([graphics], [pivot],
+// [pivot.order]): the Overview, Graphics and Pivot pages, and the drop-downs.
 #include "home.h"
 
 #include <shellapi.h>
@@ -69,17 +70,26 @@ constexpr Renderer kRenderers[] = {{L"d3d12", L"DirectX 12"}, {L"d3d11", L"Direc
 
 // --- vanacore.ini ------------------------------------------------------------------------------------------------------
 
-// The profile's settings file, or vanacore.ini for the app's own sections ([app], [app.profiles])
+// The server's settings file, or vanacore.ini for the app's own sections ([app], [app.servers]); VanaCore's own settings
+// (its Settings tab) read vanacore.ini and are written to every server's file
 std::wstring Home::ini_get(const wchar_t* section, const wchar_t* key, const wchar_t* fallback) const
 {
     wchar_t text[2048] = {};
-    GetPrivateProfileStringW(section, key, fallback, text, 2048, (_wcsnicmp(section, L"app", 3) == 0 ? app_ini_ : ini_).c_str());
+    const bool app = _wcsnicmp(section, L"app", 3) == 0 || view_ == kAppView;
+    GetPrivateProfileStringW(section, key, fallback, text, 2048, (app ? app_ini_ : ini_).c_str());
     return text;
 }
 
 void Home::ini_set(const wchar_t* section, const wchar_t* key, const std::wstring* value)
 {
-    set_in(_wcsnicmp(section, L"app", 3) == 0 ? app_ini_ : ini_, section, key, value);
+    if (_wcsnicmp(section, L"app", 3) == 0) {
+        set_in(app_ini_, section, key, value);
+    } else if (view_ == kAppView) {
+        for (const std::wstring& file : settings_files(false))
+            set_in(file, section, key, value);
+    } else {
+        set_in(ini_, section, key, value);
+    }
 }
 
 // `value` null: the key taken out. A new file is made UTF-16 (as VanaCore writes vanacore.ini), so Windows keeps it so.
@@ -104,12 +114,21 @@ void Home::set_in(const std::wstring& ini, const wchar_t* section, const wchar_t
 void Home::detect()
 {
     install_ = {};
+    const Server& server = current();
+    if (server.own) { // its own client: its FINAL FANTASY XI folder, PlayOnline beside it
+        if (exists(server.folder + L"\\FFXiMain.dll")) {
+            install_.ffxi = server.folder;
+            const std::wstring pol = parent(server.folder) + L"\\PlayOnlineViewer";
+            if (exists(pol + L"\\polcore.dll") || exists(pol + L"\\pol.exe"))
+                install_.pol = pol;
+        }
+    }
     struct Region {
         const wchar_t *name, *key, *tools;
     };
     static const Region kRegions[] = {{L"us", L"PlayOnlineUS", L"ToolsUS"}, {L"eu", L"PlayOnlineEU", L"ToolsEU"}, {L"jp", L"PlayOnline", L"Tools"}};
     const std::wstring wanted = ini_get(L"client", L"retail.region");
-    for (int pass = 0; pass < 2 && install_.ffxi.empty(); ++pass)
+    for (int pass = 0; pass < 2 && install_.ffxi.empty() && !server.own; ++pass)
         for (const Region& region : kRegions) {
             if (pass == 0 && !same(wanted, region.name))
                 continue;
@@ -123,9 +142,9 @@ void Home::detect()
             break;
         }
     const std::wstring pol = trimmed(ini_get(L"client", L"retail.pol")), ffxi = trimmed(ini_get(L"app", L"ffxi"));
-    if (!pol.empty() && exists(pol + L"\\pol.exe"))
+    if (!server.own && !pol.empty() && exists(pol + L"\\pol.exe"))
         install_.pol = pol; // (VanaCore.exe --retail starts this one: as retail.pol says)
-    if (install_.ffxi.empty() && !ffxi.empty() && exists(ffxi + L"\\FFXiMain.dll"))
+    if (!server.own && install_.ffxi.empty() && !ffxi.empty() && exists(ffxi + L"\\FFXiMain.dll"))
         install_.ffxi = ffxi;
     if (install_.ffxi.empty())
         install_.pol.clear(); // (no game to play)
@@ -192,8 +211,8 @@ void Home::locate()
         return;
     }
     ini_set(L"app", L"ffxi", &ffxi);
-    for (const Profile& profile : profiles_) // (every profile starts the game from there)
-        set_in(dir_ + L"\\" + profile.file, L"client", L"retail.pol", &pol);
+    for (const std::wstring& file : settings_files(true)) // (every server on the retail install, and Retail's profiles, start it from there)
+        set_in(file, L"client", L"retail.pol", &pol);
     detect();
 }
 
@@ -278,60 +297,105 @@ void Home::draw_page(const D2D1_RECT_F& r)
     canvas_.inset_shadow(r, 8, 14);
     canvas_.outline(r.left, r.top, r.right - r.left, r.bottom - r.top, 8, ui::rgb(ui::pal::white, 0.08f));
     const D2D1_RECT_F in = D2D1::RectF(r.left + 16, r.top + 14, r.right - 16, r.bottom - 14);
+    if (view_ == kAddView) {
+        if (add_tab_ == kByHand)
+            page_server_form(in);
+        else if (add_tab_ == kDirectory)
+            page_directory(in);
+        else
+            page_install(in);
+        return;
+    }
+    if (view_ == kAppView) {
+        if (app_tab_ == 0)
+            page_settings(in);
+        else
+            page_logs(in);
+        return;
+    }
     switch (tab_) {
-    case kFfxi:
-        page_ffxi(in);
+    case kOverview:
+        page_overview(in);
         break;
-    case kGraphics:
-        page_graphics(in);
+    case kUpdates:
+        page_updates(in);
         break;
-    case kPivot:
-        page_pivot(in);
-        break;
-    case kProfiles:
-        page_profiles(in);
-        break;
-    case kErrors:
-        page_errors(in);
-        break;
-    case kLogs:
-        page_logs(in);
+    case kAccounts:
+        page_accounts(in);
         break;
     case kAddons:
         page_addons(in);
         break;
-    case kSettings:
-        page_settings(in);
+    case kPivot:
+        page_pivot(in);
+        break;
+    case kGraphics:
+        page_graphics(in);
+        break;
+    case kConfig: // (the form, filled with the server picked)
+        if (editing_ != server_)
+            open_config();
+        page_server_form(in);
+        break;
+    case kErrors:
+        page_errors(in);
         break;
     default:
         break;
     }
 }
 
-void Home::page_ffxi(const D2D1_RECT_F& r)
+// The server's overview: what to do next, its game files, its login and accounts (Retail: FFXI and VanaCore), and the game's
+// tools and the server's link at the page's foot
+void Home::page_overview(const D2D1_RECT_F& r)
 {
+    const Server& s = current();
     const float w = r.right - r.left, row = 46;
     const bool found = !install_.ffxi.empty();
-    // the welcome: what to do next (amber while something's missing)
-    const bool ready = found && !game_.empty();
-    const std::wstring next = !found          ? L"Show VanaCore where FINAL FANTASY XI is with Locate, then press START to play."
-                              : !game_.empty() ? L"Pick a profile and press START to play. Settings, addons and logs are in the tabs above."
-                              : updating()     ? L"VanaCore is being installed in the App's folder: START works once it's done."
-                                               : L"VanaCore isn't in the App's folder yet: the Errors tab says why.";
-    float cy = r.top + canvas_.callout(r.left, r.top, w, L"Welcome to VanaCore", next, ready ? ui::pal::accent : ui::pal::amber) + 30;
-    // FINAL FANTASY XI: a tick and its folder, or a cross and Locate
+    // the welcome: a word on VanaCore (amber, what's missing, while something keeps START from working)
+    std::wstring title = L"Welcome to VanaCore",
+                 next = L"Modern graphics, addons and a few comforts for FINAL FANTASY XI.";
+    bool ready = true;
+    if (!found)
+        title = L"FINAL FANTASY XI not found", ready = false,
+        next = s.own ? s.name + L"'s client isn't where it was: choose its folder again on the Config tab."
+                     : L"Show VanaCore where FINAL FANTASY XI is with Locate.";
+    else if (game_.empty())
+        title = updating() ? L"Installing VanaCore" : L"VanaCore not found", ready = false,
+        next = updating() ? L"VanaCore is being installed in the App's folder: START works once it's done."
+                          : L"VanaCore isn't in the App's folder yet: the Errors tab says why.";
+    else if (!s.retail() && s.accounts.empty())
+        title = L"Add an account", ready = false, next = s.name + L" needs the account you log in with: add it on the Accounts tab.";
+    float cy = r.top + canvas_.callout(r.left, r.top, w, title, next, ready ? ui::pal::accent : ui::pal::amber) + 30;
+    // the game files: a tick and their folder, or a cross and Locate (the retail install's)
     const float bw = canvas_.button_width(L"Locate\x2026", ui::icon::folder);
-    fact(r.left, cy, found, found ? L"FINAL FANTASY XI" : L"FINAL FANTASY XI not found",
-         found ? install_.ffxi : L"Not in the registry: show VanaCore where it is", found ? w : w - bw - 12);
-    if (!found) {
+    const bool locate_here = !found && !s.own;
+    if (s.retail())
+        fact(r.left, cy, found, found ? L"FINAL FANTASY XI" : L"FINAL FANTASY XI not found",
+             found ? install_.ffxi : L"Not in the registry: show VanaCore where it is", locate_here ? w - bw - 12 : w);
+    else
+        fact(r.left, cy, found, s.own ? L"Game files: its own client" : L"Game files: the retail install",
+             found ? install_.ffxi : s.own ? s.folder + L" isn't there" : L"Not in the registry: show VanaCore where it is",
+             locate_here ? w - bw - 12 : w);
+    if (locate_here) {
         const D2D1_RECT_F b = D2D1::RectF(r.right - bw, cy - ui::kButtonH / 2, r.right, cy + ui::kButtonH / 2);
         canvas_.button(b, L"Locate\x2026", ui::Button::Accent, t_of(kLocate), true, ui::icon::folder);
         hits_.add(kLocate, b);
     }
     cy += row;
-    // VanaCore beside the app
-    fact(r.left, cy, !game_.empty(), game_.empty() ? L"VanaCore not found" : L"VanaCore" + (vanacore_.empty() ? L"" : L" v" + vanacore_),
-         game_.empty() ? L"Put VanaCoreApp in VanaCore's folder" : game_, w);
+    if (s.retail()) { // VanaCore beside the app
+        fact(r.left, cy, !game_.empty(), game_.empty() ? L"VanaCore not found" : L"VanaCore" + (vanacore_.empty() ? L"" : L" v" + vanacore_),
+             game_.empty() ? L"Put VanaCoreApp in VanaCore's folder" : game_, w);
+    } else { // its login, its accounts
+        fact(r.left, cy, true, L"Login: " + s.host,
+             L"XI Loader " + (s.version.empty() ? std::wstring(L"Auto: VanaCore's, or the one the server asks for") : s.version), w);
+        cy += row;
+        std::wstring names;
+        for (const Account& a : s.accounts)
+            names += (names.empty() ? L"" : L", ") + a.user;
+        fact(r.left, cy, !s.accounts.empty(), s.accounts.size() == 1 ? L"1 account" : std::to_wstring(s.accounts.size()) + L" accounts",
+             names.empty() ? L"None yet" : names, w);
+    }
     // the game's tools at the page's foot: its gamepad config, and its folder
     const float y = r.bottom - ui::kButtonH / 2, h = ui::kButtonH / 2;
     const std::wstring pad = L"Gamepad Config", folder = L"Open Folder";
@@ -344,12 +408,16 @@ void Home::page_ffxi(const D2D1_RECT_F& r)
     canvas_.button(f, folder, ui::Button::Secondary, t_of(kFfxiFolder), found, ui::icon::folder);
     if (found)
         hits_.add(kFfxiFolder, f);
-    // VanaCore's Discord, at the right: purple
-    const std::wstring discord = L"Discord";
-    const float dw = canvas_.button_width(discord, ui::icon::open);
+    // the server's link at the right, purple (Retail: VanaCore's Discord)
+    if (!s.retail() && s.link.empty())
+        return;
+    const bool discord_link = s.retail() || s.link.find(L"discord") != std::wstring::npos;
+    const std::wstring label = discord_link ? L"Discord" : L"Website";
+    const float dw = canvas_.button_width(label, ui::icon::open);
     const D2D1_RECT_F d = D2D1::RectF(r.right - dw, y - h, r.right, y + h);
-    canvas_.button(d, discord, ui::Button::Purple, t_of(kDiscord), true, ui::icon::open);
+    canvas_.button(d, label, ui::Button::Purple, t_of(kDiscord), true, ui::icon::open);
     hits_.add(kDiscord, d);
+    tip(kDiscord, s.retail() ? L"VanaCore's Discord" : s.link);
 }
 
 void Home::page_graphics(const D2D1_RECT_F& r)
@@ -412,7 +480,7 @@ void Home::page_graphics(const D2D1_RECT_F& r)
     tip(kFfxiConfig, L"FINAL FANTASY XI's own settings");
 }
 
-// --- the drop-downs (the Graphics tab's, the Settings tab's) --------------------------------------------------------------
+// --- the drop-downs (the Graphics tab's, the Settings tab's, the server form's) --------------------------------------------
 
 // A drop-down's field showing `shown` (a size after " - " left out when it's too long); it opens from here (`hit` false: the
 // caller adds its hit)
@@ -445,6 +513,8 @@ constexpr FpsKey kFpsKeys[] = {{L"fps.max", L"60"}, {L"fps.cutscene", L""}, {L"f
 // fps.background (unset: 0, the same)
 std::wstring Home::drop_value(int d) const
 {
+    if (d == kLoginVersion) // (the server form's, not a file's: "" Auto)
+        return form_.version;
     if (d == kAddonFont) // ([client] imgui.font: unset, Agave)
         return trimmed(ini_get(L"client", L"imgui.font"));
     if (d >= kMaxFps) {
@@ -482,6 +552,8 @@ std::vector<Home::Choice> Home::choices(int d) const
     }
     if (d == kAddonFont)
         return font_choices();
+    if (d == kLoginVersion)
+        return version_choices();
     if (d >= kMaxFps) { // (/vana's Max FPS, Cutscene FPS, Background FPS; a rate the file has that isn't listed too)
         if (d == kCutsceneFps)
             out.push_back({L"", L"Same as Max FPS"});
@@ -600,7 +672,9 @@ void Home::pick(int index)
     if (list[index].header)
         return;
     const std::wstring& value = list[index].value;
-    if (drop_ == kAddonFont) {
+    if (drop_ == kLoginVersion) {
+        form_.version = value;
+    } else if (drop_ == kAddonFont) {
         ini_set(L"client", L"imgui.font", value.empty() ? nullptr : &value);
     } else if (drop_ >= kMaxFps) {
         ini_set(L"client", kFpsKeys[drop_ - kMaxFps].key, value.empty() ? nullptr : &value);
@@ -694,8 +768,13 @@ bool Home::press_page(int hit)
         open(install_.ffxi);
         return false;
     }
-    if (hit == kDiscord) {
-        ShellExecuteW(window_, nullptr, L"https://discord.gg/vAj5RBHgV", nullptr, nullptr, SW_SHOWNORMAL);
+    if (hit == kDiscord) { // (a server's link: http or https only)
+        const Server& s = current();
+        std::wstring url = s.retail() ? L"https://discord.gg/vAj5RBHgV" : s.link;
+        if (url.find(L"://") == std::wstring::npos)
+            url = L"https://" + url;
+        if (_wcsnicmp(url.c_str(), L"https://", 8) == 0 || _wcsnicmp(url.c_str(), L"http://", 7) == 0)
+            ShellExecuteW(window_, nullptr, url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return false;
     }
     if (hit == kFfxiConfig) {
@@ -735,7 +814,7 @@ bool Home::press_page(int hit)
         open(pivot_root_);
         return false;
     }
-    if (hit >= kRow) {
+    if (hit >= kRow && hit < kAccountRow) { // the Pivot's overlays
         const int i = (hit - kRow) / 4, part = (hit - kRow) % 4;
         if (i >= static_cast<int>(overlays_.size()))
             return false;

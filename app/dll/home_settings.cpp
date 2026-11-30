@@ -1,4 +1,4 @@
-// The Settings tab: what's installed (About), then VanaCore's settings in the profile's file, a section each (its heading,
+// VanaCore's Settings tab (the rail's gear): what's installed (About), then VanaCore's settings (read from vanacore.ini, written to every server's file), a section each (its heading,
 // then its rows: switches two a row, the name and the switch at the column's right; a drop-down across). Scrolled by the
 // wheel when it's taller than the page.
 #include "home.h"
@@ -40,6 +40,11 @@ constexpr Row kRows[] = {
     {Row::kSwitch, L"logging", L"frametimes", L"0", L"Frame times", L"A line every 10 seconds on where the game's frames go", 5},
     {Row::kSwitch, L"logging", L"zoneload", L"0", L"Zone loading", L"Each zone change's timeline in a file of its own", 5},
     {Row::kSwitch, L"logging", L"gpu", L"0", L"GPU crash data", L"DirectX 12: where the graphics card stopped if it crashes (a little slower)", 5},
+    // Retail's PlayOnline (src\core\polviewer.cpp), as Windower's Advanced options have them; from PlayOnline's next start
+    {Row::kHeading, nullptr, nullptr, nullptr, L"PlayOnline", nullptr},
+    {Row::kSwitch, L"client", L"retail.accounts", L"1", L"Up to 20 accounts", L"Retail: PlayOnline's member list takes up to 20 accounts in place of 4"},
+    {Row::kSwitch, L"client", L"retail.fastlogin", L"1", L"Fast login", L"Retail: straight to FINAL FANTASY XI once PlayOnline has logged in"},
+    {Row::kSwitch, L"client", L"retail.background", L"1", L"Full speed in background", L"Retail: PlayOnline doesn't slow down when its window isn't in front"},
 };
 constexpr int kRowCount = static_cast<int>(sizeof kRows / sizeof kRows[0]);
 // a heading's height, a switch row's, a drop-down's, the About facts' line, after a section, between the two columns

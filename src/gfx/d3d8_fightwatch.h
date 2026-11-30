@@ -1,7 +1,7 @@
 /* d3d8.c include unit: the fight watch (vanacore_gfx_fight_watch, core fightwatch.cpp). While it's on, each frame's lighting
  * as the draws were given it: every distinct light the lit 3D draws used (as lit, after night_light and character_light),
  * the brightest a draw's light could add up to, the material's emissive and diffuse at their highest, and the world scene's
- * ambient, fog and sun. For the reports of the whole world washing white or pink in a fight against an Aern in Al'Taieu
+ * ambient, fog and sun. For the reports of the whole world washing white or pink in a fight in Al'Taieu (watched near Absolute Virtue)
  * (2026-11-22 Trence, 2026-11-26 Vitali): whether a light, the fog or the ambient the game set went out of range, or none
  * did and it's VanaCore's effects or the upscaler. Also the draw log for one frame on request (vanacore_gfx_drawlog_once),
  * whatever [graphics] drawlog says. Included after g_scene; fw_cap_once is declared before cap_present. */

@@ -3165,7 +3165,8 @@ int packets_inject(lua_State* L)
         return luaL_error(L, "vana.packets.inject: a packet is at least its 4-byte header (%d bytes given)",
                           static_cast<int>(size));
     // An Ashita addon's packet isn't shown to the addon itself (packets::inject); empty for any other kind
-    packets::inject(incoming, id, static_cast<std::uint32_t>(size), reinterpret_cast<const std::uint8_t*>(data), ashita::calling());
+    packets::inject(incoming, id, static_cast<std::uint32_t>(size), reinterpret_cast<const std::uint8_t*>(data), ashita::calling(),
+                   context(L).name);
     return 0;
 }
 
@@ -3835,6 +3836,7 @@ void open(lua_State* L, Context& context)
     set_string(L, "install", folder(context.install));
     set_string(L, "addons", context.install + "addons");
     set_string(L, "addon", folder(context.folder));
+    set_string(L, "boot", context.install + "scripts\\" + addons::boot_script()); // (scripts\boot.txt, or [addons] boot=)
     // the game's own folder (FFXiMain.dll's, FTABLE.DAT and the ROMs under it), once the game is loaded
     const std::wstring game_folder = dats::ffxi_folder();
     set_string(L, "game", game_folder.empty() ? std::string() : narrow(game_folder.substr(0, game_folder.size() - 1)));

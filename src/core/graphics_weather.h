@@ -66,6 +66,7 @@ static void track_weather_look(unsigned zone)
     std::uint32_t server = 0, weather = 0;
     windower::state_world(server, weather);
     const int shown = g_weather_preview >= 0 ? g_weather_preview : server != 0 ? static_cast<int>(weather) : -1;
+    vanacore_gfx_sky_weather(shown); // the sky's clouds as this weather has them ([graphics] sky.clouds)
     double minute = vanaclock::server_minute(server);
     vanaclock::held_minute(minute);
     zoneweather::Look look;

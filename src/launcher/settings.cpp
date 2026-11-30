@@ -27,11 +27,33 @@ Settings load_settings(const std::wstring& vanacore_dir, const std::wstring& ini
     const std::wstring retail_pol = ini_read(ini, L"client", L"retail.pol");
     if (!retail_pol.empty())
         settings.retail_pol = (dir / retail_pol).lexically_normal().wstring();
+    // as VanaCore.Core takes them (game_files.cpp): from VanaCore's folder unless absolute, no trailing backslash
+    const auto folder = [&](const wchar_t* key) {
+        const std::wstring value = ini_read(ini, L"client", key);
+        if (value.empty())
+            return std::wstring();
+        std::wstring path = (dir / value).lexically_normal().wstring();
+        while (path.size() > 3 && path.back() == L'\\')
+            path.pop_back();
+        return path;
+    };
+    settings.pol = folder(L"pol");
+    settings.ffxi = folder(L"ffxi");
     settings.server = ini_read(ini, L"server", L"server", kDefaultServer);
     // GetPrivateProfileString drops enclosing quotes: password="a b" reads as a b.
     settings.user = ini_read(ini, L"server", L"user");
     settings.password = ini_read(ini, L"server", L"password");
     settings.login_version = ini_read(ini, L"server", L"loginversion");
+    const auto port = [&](const wchar_t* key) {
+        const UINT value = GetPrivateProfileIntW(L"server", key, 0, ini.c_str());
+        return static_cast<std::uint16_t>(value <= 65535 ? value : 0);
+    };
+    settings.auth_port = port(L"authport");
+    settings.data_port = port(L"dataport");
+    settings.view_port = port(L"viewport");
+    settings.profile_port = port(L"profileport");
+    settings.fingerprint = ini_read(ini, L"server", L"fingerprint");
+    settings.hairpin = GetPrivateProfileIntW(L"server", L"hairpin", 0, ini.c_str()) != 0;
     return settings;
 }
 

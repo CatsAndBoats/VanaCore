@@ -84,7 +84,7 @@ constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "g
                                        "bloom",   "threshold",   "rays",       "rays_decay",  "rays_length", "debug",
                                        "light",   "sun",   "sun_distance", "sun_near", "sun_mid", "sun_handoff",
                                        "sun_soft", "sun_soft_chars", "sun_soft_zone", "sun_curved", "sun_face", "sun_min",    "sun_direct", "sun_dusk", "sun_moon", "sun_moon_strength", "sun_moon_casters", "sun_free", "sun_free_az", "sun_free_el", "sun_tilt", "sun_game_shading", "sun_centre", "sun_gate", "sun_seek", "sun_zone_mesh", "sun_cache", "sun_late", "sun_sharp", "sun_cull", "sun_casters", "moghouse", "temporal",
-                                       "dlss_compare", "dlss_preset", "dlss5_preset", "dlss5_style", "dlss5_intensity", "dlss5_tone", "dlss5_structure", "dlss5_skin", "dlss5_mask",
+                                       "dlss_preset", "dlss5_preset", "dlss5_style", "dlss5_intensity", "dlss5_tone", "dlss5_structure", "dlss5_skin", "dlss5_mask",
                                        "dlss5_fx_out", "dlss5_fx_light", "dlss5_fx_gain", "dlss5_fx_actor", "dlss5_fx_cap", "dlss5_fx_norm", "dlss5_elight_post", "dlss_motion_all", "fg_fx_motion", "dlss_motion_plants", "dlss_motion_chars", "dlss_motion_batch", "dlss_reactive", "dlss_reactive_moving",
                                        "dlss5_passes", "dlss5_taper", "dlss5_mix", "dlss5_colour", "dlss5_brighten", "dlss5_rebuild", "dlss5_scale",
                                        "outline", "outline_width", "outline_depth", "outline_crease", "outline_fade", "outline_nograss", "outline_width_chars",
@@ -94,7 +94,7 @@ constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "g
                                        "refl",    "refl_wet",    "refl_rough", "refl_dist", "refl_quality", "refl_sun", "refl_floors", "refl_walkable", "refl_bump", "refl_bump_near", "refl_lift", "refl_rt", "refl_rt_res", "refl_rt_blur", "refl_rt_fx", "refl_rt_fx_level", "refl_no_rain", "gi", "gi_radius", "gi_quality", "gi_night",
                                        "midtones", "whites", "rolloff", "light_tint", "hue",
                                        "clarity", "elight", "elight_radius", "elight_warp", "elight_lantern", "elight_dim", "elight_actor",
-                                       "ao_quality", "ao_chars", "ao_soft_chars", "sun_rings", "sun_ring_spacing", "sun_detail", "sun_far_hold", "sun_near_hold", "sun_roll", "sun_plants", "sun_plants_still", "sun_fade", "normalmap", "normalmap_strength", "normalmap_view", "normalmap_refl", "normalmap_fx",
+                                       "ao_quality", "ao_chars", "ao_soft_chars", "sun_rings", "sun_ring_spacing", "sun_detail", "sun_far_hold", "sun_near_hold", "sun_roll", "sun_plants", "sun_plants_still", "sun_fade", "normalmap", "normalmap_strength", "normalmap_view", "normalmap_refl", "normalmap_fx", "pom", "pom_depth", "pom_shadow",
                                        "moon_size", "moon_brightness", "night", "night_moon", "night_bright", "night_bright_ambient", "day_bright", "indoor_bright", "ambient_force", "day_night_warmth", "player_light", "player_light_radius", "player_light_warm", "player_light_day", "textbatch", "batch"};
 
 std::wstring g_ini;
@@ -1097,12 +1097,23 @@ void apply_live(When when)
         g_snow_floors_said = snow.enabled != 0;
         vanacore_gfx_set_snow(&snow);
     }
-    // [graphics] sky=0|1 (off by default): VanaCore's sky in place of the game's dome (src/gfx/sky.c; Direct3D 12): for now the
-    // dome's own colours drawn again (True Sky's first phase, research/true-sky.md). sky.log=1: a line as it takes the dome or not
+    // [graphics] sky=0|1 (off by default): VanaCore's sky in place of the game's dome (src/gfx/sky.c; Direct3D 12): the dome's own
+    // colours drawn again (True Sky's first phase, research/true-sky.md), and over them, with sky.clouds (on), VanaCore's clouds,
+    // moving with the wind, as many and as dark as the weather makes them: sky.clouds.amount (0 to 2, times the weather's),
+    // sky.clouds.speed (0 to 4), sky.clouds.size (0.25 to 4), sky.clouds.brightness (0 to 2),
+    // sky.clouds.height (0.5 to 3, how high they seem: higher, smaller overhead and more squeezed toward the horizon). sky.gameclouds=1 keeps the game's
+    // own cloud layers over them (off: left out, they cover the whole sky). sky.log=1: a line as it takes the dome or not
     {
         VanaSky sky{};
         sky.enabled = flag(L"sky", false) ? 1 : 0;
         sky.log = flag(L"sky.log", false) ? 1 : 0;
+        sky.clouds = flag(L"sky.clouds", true) ? 1 : 0;
+        sky.amount = number(L"sky.clouds.amount", 1.0f, 0.0f, 2.0f);
+        sky.speed = number(L"sky.clouds.speed", 1.0f, 0.0f, 4.0f);
+        sky.size = number(L"sky.clouds.size", 1.0f, 0.25f, 4.0f);
+        sky.brightness = number(L"sky.clouds.brightness", 1.0f, 0.0f, 2.0f);
+        sky.height = number(L"sky.clouds.height", 1.0f, 0.5f, 3.0f);
+        sky.gameclouds = flag(L"sky.gameclouds", false) ? 1 : 0;
         static int said = 0;
         if (sky.enabled != said && when != When::Quiet)
             log::write(sky.enabled ? L"Graphics: VanaCore's sky on (sky)" : L"Graphics: VanaCore's sky off (sky)");

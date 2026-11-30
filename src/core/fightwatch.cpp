@@ -21,7 +21,7 @@ namespace {
 
 constexpr unsigned kMonsters = 0x400;     // the target indexes monsters have
 constexpr float kNear = 50.0f * 50.0f;    // squared yalms (entity distance's units)
-constexpr ULONGLONG kScanIdle = 1000;     // ms between looks for an Aern while there's none
+constexpr ULONGLONG kScanIdle = 1000;     // ms between looks for Absolute Virtue while there's none
 constexpr ULONGLONG kScanActive = 500;    // ... and while one is near
 constexpr ULONGLONG kGone = 15000;        // ms without one near before the watch ends
 constexpr ULONGLONG kHeartbeat = 3000;    // ms between lighting lines when nothing changed
@@ -50,7 +50,7 @@ struct State {
     bool scene_pending = false;
     float luma_low = 2.0f;      // the fight's darkest scene mean so far
     bool washed = false;        // the scene is washed out now
-    bool caught = false;        // this fight's washout has had its screenshot and draw log
+    bool caught = false;        // this fight's washout has had its draw log
     unsigned washouts = 0;
     std::uint32_t lights_max = 0;
     float lit_top = 0.0f;
@@ -76,17 +76,16 @@ bool line(const wchar_t* format, ...)
     return true;
 }
 
-bool is_aern(const std::string& name)
+// Absolute Virtue (any case, '_' for ' ')
+bool is_watched(const std::string& name)
 {
-    if (name.size() < 6)
-        return false;
-    std::string tail = name.substr(name.size() - 5);
-    for (char& c : tail)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return tail == "'aern";
+    std::string n = name;
+    for (char& c : n)
+        c = c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return n == "absolute virtue";
 }
 
-// The nearest live Aern within 50 yalms
+// The nearest live Absolute Virtue within 50 yalms
 Aern nearest_aern()
 {
     Aern best;
@@ -95,7 +94,7 @@ Aern nearest_aern()
     for (unsigned i = 1; i < count; ++i) {
         if (!game::entity(i, e) || !(e.spawn_flags & 0x10) || e.hpp == 0 || e.distance <= 0.0f || e.distance > kNear)
             continue;
-        if (!is_aern(e.name))
+        if (!is_watched(e.name))
             continue;
         const float yalms = std::sqrt(e.distance);
         if (best.found && yalms >= best.yalms)
@@ -243,13 +242,12 @@ void caught(float r, float gr, float b, float white)
 {
     const std::wstring stamp = log::file_stamp();
     const std::wstring draws = logs_dir() + L"fightwatch-" + stamp + L"-draws.txt";
-    line(L"the scene looks washed out (mean %.2f %.2f %.2f, %.0f%% near white; the fight's darkest mean was %.2f): a "
-         L"screenshot, and the next frame's draws into %s",
+    line(L"the scene looks washed out (mean %.2f %.2f %.2f, %.0f%% near white; the fight's darkest mean was %.2f): the "
+         L"next frame's draws into %s",
          r, gr, b, white * 100.0f, g.luma_low, draws.c_str());
     char path[MAX_PATH * 3] = {};
     WideCharToMultiByte(CP_ACP, 0, draws.c_str(), -1, path, sizeof path, nullptr, nullptr);
     vanacore_gfx_drawlog_once(path);
-    screenshot::request(0);
     VanaGfxFight f{};
     if (vanacore_gfx_fight_frame(&f))
         log_lighting(f, L"the lighting as it washed out", true);
@@ -280,7 +278,8 @@ void on_scene(bool ok, unsigned width, unsigned height, unsigned stride, const s
                 b = static_cast<float>(sum[2] / n / 255.0);
     const float luma = 0.2126f * r + 0.7152f * gr + 0.0722f * b, share = static_cast<float>(white) / n;
     g.luma_low = std::min(g.luma_low, luma);
-    const bool washed = share > 0.35f || (luma > 0.7f && luma - g.luma_low > 0.2f);
+    // A jump from the fight's darkest scene, not a bright zone as it is (Al'Taieu's white stone)
+    const bool washed = (share > 0.35f || luma > 0.7f) && luma - g.luma_low > 0.2f;
     line(L"the scene: mean %.2f %.2f %.2f (luma %.2f), %.0f%% near white%s", r, gr, b, luma, share * 100.0f,
          washed ? L" - WASHED OUT" : g.washed ? L" - back to normal" : L"");
     if (washed && !g.washed)
@@ -313,7 +312,7 @@ void start(const Aern& a, ULONGLONG now)
 
 void stop(ULONGLONG now)
 {
-    line(L"no Aern near for %llu s: the watch ends after %llu s, %u washout%s seen, up to %u lights a frame, a lit draw's light "
+    line(L"no Absolute Virtue near for %llu s: the watch ends after %llu s, %u washout%s seen, up to %u lights a frame, a lit draw's light "
          L"up to %.2f",
          kGone / 1000, (now - g.started) / 1000, g.washouts, g.washouts == 1 ? L"" : L"s", g.lights_max, g.lit_top);
     vanacore_gfx_fight_watch(0);

@@ -760,10 +760,10 @@ bool restore_own(const std::wstring& install_dir, const std::string& name, const
     return true;
 }
 
-bool load_at_start(const std::wstring& install_dir, const std::string& name)
+bool load_at_start(const std::wstring& install_dir, const std::string& name, const std::string& boot)
 {
     const std::wstring scripts = folder(install_dir) + L"\\scripts";
-    const std::wstring path = scripts + L"\\boot.txt";
+    const std::wstring path = scripts + L"\\" + std::wstring(boot.begin(), boot.end());
     std::string text;
     read_small(path, text, 1024 * 1024);
     const std::string want = lower(name);

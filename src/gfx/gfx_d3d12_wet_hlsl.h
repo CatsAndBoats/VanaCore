@@ -15,13 +15,31 @@
  *     where it lay as bright bars) and the sun's where it lights them; a wall a faint sky sheen at a grazing view too;
  *   - on the floor the sky it reflects toward the camera (lit from straight above, a level floor only took it looked down
  *     on), stronger the lower it's seen from; the cracks and joints, tilted away, stay dark. Over its reflection.
- * Softly capped (o / (1 + o)): stacked gloss went white.
+ * The sky's light the fog's colour, never under a cool grey: on a cloudy night the fog is near black, and the gloss was gone.
+ * Softly capped (o / (1 + o)): stacked gloss went white. The floor's and walls' faded out from 25 to 35 yalms (fx_ssr's wet
+ * patches too): out there the low detail made the shine blotches.
  *
  * fx_ssr hands over, for a character's or a wall's texel, only what fx_refl can't work out (WET_FACTORS_HLSL): red the
  * strength times the openness and the occlusion, green the sun's shadows, blue -1, a mark (the layer is half floats); fx_refl
  * reads them as the layer's share that's marked (WET_LAYER_HLSL), and where it lays no gloss, marked texels taken in are let
  * go, else they were laid on as a colour, red seams along the ledges' and pillars' edges. */
 #pragma once
+
+/* targets read by a heap slot + 1 in the uniforms (0: none): the zone's curved surfaces (LIFT_AT, u.aoc2.w) and the rain's wet
+ * ground's mask (RAIN_AT, u.rain.w; d3d8_rain.h rain_mask_draw). Behind a real branch, never `?:`, which reads both its sides:
+ * with no mask that read heap slot 0 - 1, outside the heap, at every pixel of fx_refl in 0.9.14; the likely cause of an
+ * RX 7900 XTX hanging on Direct3D 12 with reflections on, 2026-11-29 */
+#define SLOT_READS_HLSL \
+    "float3 lift_at(int2 px) {\n" \
+    "  [branch] if (u.aoc2.w > 0.5) return tx2[(uint)u.aoc2.w - 1].Load(int3(px, 0)).rgb;\n" \
+    "  return float3(0.0, 0.0, 0.0);\n" \
+    "}\n" \
+    "#define LIFT_AT(px) lift_at(int2(px))\n" \
+    "float4 rain_at(int2 px) {\n" \
+    "  [branch] if (u.rain.w > 0.5) return tx2[(uint)u.rain.w - 1].Load(int3(px, 0));\n" \
+    "  return float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "}\n" \
+    "#define RAIN_AT(px) rain_at(int2(px))\n"
 
 /* fx_ssr, after the character test (chr, flat_ the occlusion's openness): a wall wet in the rain (wz: the rain's mask is on,
  * the pixel doesn't face up; how open, its blue; dry under a roof), and either's factors, out */
@@ -69,7 +87,7 @@
     "      float3 t = (0.8 * bump) * (((lr - ll) / m) * tx + ((lu - ld) / m) * ty);\n" \
     "      t /= max(1.0, length(t) / 0.5);\n" \
     "      float3 Nb = normalize(N - t);\n" \
-    "      float3 sky = u.fogc.rgb * 0.9 + 0.04;\n" \
+    "      float3 sky = max(u.fogc.rgb * 0.9 + 0.04, float3(0.16, 0.18, 0.22));\n" \
     "      float3 o = sky * (pow(saturate(dot(Nb, normalize(u.up.xyz + V))), 90.0) * 0.5)\n" \
     "               * (wzr ? 1.0 - 0.7 * smoothstep(0.2, 0.55, dot(N, u.up.xyz)) : 1.0);\n" \
     "      if (!wfl && u.sun.w > 0.0 && u.sunsh.w > 0.0) {\n" \
@@ -79,6 +97,7 @@
     "      if (wfl) o = sky * (pow(saturate(dot(Nb, u.up.xyz)), 12.0) * (0.15 + 0.6 * pow(1.0 - saturate(dot(N, V)), 3.0)));\n" \
     "      if (wzr) o += sky * (pow(1.0 - saturate(dot(Nb, V)), 4.0) * 0.1);\n" \
     "      o = o / (1.0 + o);\n" \
+    "      if (!wchr) o *= 1.0 - smoothstep(25.0, 35.0, dist);\n" \
     "      if (wfl) L.rgb += o * (rfl.r * saturate(u.rain.x * 1.15) * u.rain.y);\n" \
     "      else L = float4(o * max(L.r * fk, 0.0), 0.0);\n" \
     "    }\n"

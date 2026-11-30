@@ -789,9 +789,10 @@ local function status_text(row)
     return row.label .. ': ' .. (ok and tostring(value) or '?')
 end
 -- DLSS 5 (neural rendering), in the DLSS panel: [graphics] dlss5 its switch. Where it can't run (vana.graphics.info().dlss5:
--- an NVIDIA RTX 40 or 50, NVIDIA's DLL, NGX's say) it's greyed and locked while it's off, dlss5_why() says why under it,
--- and its own rows, each dlss5_why(row), are left out (VanaCore doesn't ship nvngx_dlssnr.dll: a player adds it). It's
--- locked off while DLSS is off too (it runs on DLSS), and switching DLSS (or FSR) on or off sets it off.
+-- an NVIDIA RTX 40 or 50, NVIDIA's DLL, NGX's say) the whole section is locked, its switch shown off, and dlss5_why()'s
+-- callout under the heading says why (VanaCore doesn't ship nvngx_dlssnr.dll: a player adds it); its own rows, each
+-- dlss5_why(row), stay in place, locked. It's locked off while DLSS is off too (it runs on DLSS), and switching DLSS (or
+-- FSR) on or off sets it off.
 local function dlss5_on() return (tonumber(vana.config.get('graphics', 'dlss5') or '') or 0) ~= 0 end
 -- The rows are built from what vana.graphics.info() says then: the page is built again when that changes (vana.lua's
 -- tick). A DLSS helper just started (DLSS switched on, from FSR) reads as able to till NGX answers, seconds later.
@@ -800,7 +801,7 @@ function M.dlss5_seen()
     return tostring(info.dlss5) .. '|' .. tostring(info.dlss5_why)
 end
 -- The Client page's Resolution: in a windowed mode, the window's inside while it's maximized (not kept: restored, it's
--- its size again), else the size its edges were dragged to ([window] lastsize, with Resizable edges on: window.cpp's
+-- its size again), else the size its edges were dragged to ([window] lastsize, with Resizable window on: window.cpp's
 -- resized_client); else [ffxi] resolution.game. Then 'maximized' or 'resized' when it's one of those, else nil. The page
 -- is built again when it changes (vana.lua's tick).
 function M.resolution_shown()
@@ -814,7 +815,7 @@ function M.resolution_shown()
     if place and place.maximized and not place.minimized and (place.client_width or 0) > 0 and (place.client_height or 0) > 0 then
         return place.client_width .. 'x' .. place.client_height, 'maximized'
     end
-    if kept ~= '' and windowed and (tonumber(vana.config.get('window', 'resizable') or '') or 0) ~= 0 then
+    if kept ~= '' and windowed and (tonumber(vana.config.get('window', 'resizable') or '') or 1) ~= 0 then
         return kept, 'resized'
     end
     -- unset is the screen's resolution (auto)
@@ -831,9 +832,11 @@ function M.monitor_seen()
 end
 local function dlss5_header()
     M.dlss5_built = M.dlss5_seen()
+    local can = vana.graphics.info().dlss5 ~= false -- (nil: a VanaCore before it said)
     -- drawn as the DLSS panel's own heading is (headline: vana.lua draw_headline): the title, a Reset button and the switch
+    -- (shown off where it can't run: the key is left as it is, and takes effect once it can)
     local row = subheader('DLSS 5', nil, {
-        get = dlss5_on,
+        get = function () return can and dlss5_on() end,
         set = function (on) vana.config.set('graphics', 'dlss5', on and '1' or '0') end,
     }, 'graphics', 'dlss5')
     row.headline = true
@@ -847,20 +850,24 @@ local function dlss5_header()
         end
         M.reset_rows(list)
     end
-    local can = vana.graphics.info().dlss5 ~= false -- (nil: a VanaCore before it said)
-    -- (on, it's never locked: that's how a DLSS 5 left on is turned off)
-    row.lock_if = function () return not dlss5_on() and (not can or not M.dlss_enabled()) end
+    -- locked where it can't run; else while DLSS is off, unless it's on (that's how a DLSS 5 left on is turned off)
+    row.lock_if = function () return not can or (not dlss5_on() and not M.dlss_enabled()) end
     return row
 end
 local function dlss5_why(row)
     local info = vana.graphics.info()
-    if row then -- one of DLSS 5's own rows: shown where it can run, or while it's on (to turn it off)
-        return (info.dlss5 ~= false or dlss5_on()) and row or { kind = 'none' }
+    if row then -- one of DLSS 5's own rows: locked where it can't run (the callout under the heading says why)
+        if info.dlss5 == false then
+            row.lock_if = function () return true end
+        end
+        return row
     end
-    if info.dlss5 ~= false then
+    -- (without DirectX 12 the DLSS panel's own red bar says so)
+    if info.dlss5 ~= false or info.running ~= 'd3d12' then
         return { kind = 'none' }
     end
-    return note('Not available here: ' .. (info.dlss5_why ~= '' and info.dlss5_why or 'unknown') .. '.', 'block')
+    local why = info.dlss5_why ~= '' and info.dlss5_why or 'not available here'
+    return callout('DLSS 5 not available', why:sub(1, 1):upper() .. why:sub(2) .. '.', 'warning')
 end
 -- marks: names over the slider after it, each at its value (min..max, the slider's)
 local function marks(min, max, list) return { kind = 'marks', min = min, max = max, marks = list } end
@@ -869,7 +876,7 @@ local function marks(min, max, list) return { kind = 'marks', min = min, max = m
 local SCREEN_SIZES = { '1280x720', '1280x800', '1366x768', '1440x900', '1600x900', '1680x1050', '1920x1080', '1920x1200',
                        '2400x1350', '2560x1080', '2560x1440', '2560x1600', '3440x1440', '3840x2160' }
 
--- An option that needs DirectX 11 or 12: greyed and locked until the game draws with one, a "DX11+" pill after its name
+-- An option that needs DirectX 11 or 12: greyed (still settable, so it can be turned off) until the game draws with one, a "DX11+" pill after its name
 -- (vana.lua's dx_pill) saying why
 local function needs_dx(row)
     row.needs_dx = true
@@ -877,7 +884,7 @@ local function needs_dx(row)
 end
 
 -- DLSS is Direct3D 12's alone (DirectX 11 has the effects above, not this): drawing with any other renderer, the rows of
--- its panel (needs_dx12) are drawn half there and do nothing, and a red bar (dx12_alert) at the top of the panel says so; a
+-- its panel (needs_dx12) are drawn half there and do nothing (still settable), and a red bar (dx12_alert) at the top of the panel says so; a
 -- row that shows nothing under DirectX 12.
 local FADED = 0.5
 -- vana.graphics.info() builds a table; the renderer doesn't change while the window is up, so it's asked once a second
@@ -1860,10 +1867,11 @@ end
 
 -- A Developer > Logging row for what writes to VanaCore's log: greyed and locked while Enable logs is off ([logging]
 -- enabled, on unless it says 0). `costs`: it costs the game something even with logs off (hooks, Windows' DRED), so it
--- stays free to switch off; `d3d12`: it only does anything with renderer=d3d12, and is locked off without it
+-- stays free to switch off; `d3d12`: it only does anything with renderer=d3d12, and is locked off without it (on, it
+-- stays free to switch off: any setting can be turned off from any renderer)
 local function logged(row, costs, d3d12)
     row.lock_if = function ()
-        if costs and ini_on(row.section, row.key, false) then
+        if (costs or d3d12) and ini_on(row.section, row.key, false) then
             return false
         end
         return not ini_on('logging', 'enabled', true)
@@ -1959,7 +1967,7 @@ TIPS.rows = {
         .. 'Fill the window: stretched to the window\'s shape.\n'
         .. '5:4 to 48:9: always that shape, centred.\n'
         .. 'Works with UI resolution on Fit the game window (or a size of that shape).',
-    ['window.resizable'] = 'Lets you drag the window edges to resize it.',
+    ['window.resizable'] = 'Lets you drag the window edges to resize it, and maximize it.',
     ['window.position'] = 'Where the game window sits on your screen.\nDefault: where the game puts it.\nRemembered: where you last left it.\nCentered: the middle of the screen.',
     ['window.monitor'] = 'Moves the game window to another monitor.\nScreen-sized resolutions change to fit it.',
     ['ffxi.gamepad.guid'] = 'Which controller the game uses.\n'
@@ -2081,7 +2089,6 @@ TIPS.rows = {
         .. 'J: a newer model.\n'
         .. 'F: an old model. Softer, but the fastest.\n'
         .. 'E: an old model. Softer.',
-    ['graphics.effects.dlss_compare'] = 'Shows the picture without DLSS (or FSR) at the same size, to compare.',
     ['graphics.effects.dlss5_style'] = 'The look DLSS 5 gives the picture.\n'
         .. 'Natural: a subtle, true-to-life look.\n'
         .. 'Cinematic: a stronger, film-like look.\n'
@@ -3206,6 +3213,7 @@ TIPS.panels = {
     ['Water Shader'] = 'VanaCore\'s own moving water, with the bed showing through where it is shallow.',
     ['Mass Grass'] = 'Adds lots of grass and flowers on the ground. West Ronfaure so far.',
     ['Snow Trails'] = 'Footprints in the snow where characters walk. Shading only: the ground is not dug.',
+    ['True Sky'] = 'Moving clouds in place of the game\'s, as many and as dark as the weather makes them. DirectX 12.',
     ['Stone Relief (WIP)'] = 'Real depth in paved streets, kerbs where paving changes, and no seams between floor pieces. Its textures are a download from VanaStore; they show after a restart.',
     ['Colour grade'] = 'Changes the picture\'s colours and light, like a photo filter. On DirectX 12 it is applied last, over every other effect and after DLSS or FSR.',
     ['Ink Lines'] = 'Cartoon-style outlines round things.',
@@ -3611,6 +3619,9 @@ local TABS = {
                                end
                                return row
                            end)(dropdown('Resolution', 'ffxi', 'resolution.game', 'auto', resolutions('resolution.game'))),
+                           -- drag the edges / maximize, in a window (under Resolution and on by default, 2026-11-29)
+                           (function (row) row.show_if = function () return not full end return row end)(
+                               toggle('Resizable window', 'window', 'resizable', true)),
                            -- the 3D world's size right under the game's (below UI aspect ratio till asked for here, 2026-11-10)
                            needs_dx((function (row)
                                row.lock_if = dlss_sized
@@ -3633,9 +3644,6 @@ local TABS = {
                            toggle('V-Sync', 'graphics', 'vsync', false),
                            needs_dx(choice('Cutscene V-Sync', 'graphics', 'vsync.cutscene', '', { { '', 'Same' }, { '0', 'Off' } })),
                            subheader(full and 'Monitor' or 'Window') }
-            if not full then
-                rows[#rows + 1] = toggle('Resizable edges', 'window', 'resizable', false)
-            end
             -- where the window is ([window] position): it moves there at once, and the game starts it there. A window:
             -- Default (VanaCore leaves it where the game puts it), Remembered (last: where it was left) or Centered.
             -- Full screen covers a monitor: which one, by its top-left (the list is made again each time it opens).
@@ -4085,7 +4093,7 @@ local TABS = {
             rows[#rows + 1] = header('Boot.txt')
             -- [addons] boot.follow: off, /addon load and unload (and the Addons page's switches) leave boot.txt as it is
             rows[#rows + 1] = toggle('Update boot.txt on addon load/unload', 'addons', 'boot.follow', true)
-            rows[#rows + 1] = { kind = 'textfile', label = 'boot.txt', path = vana.paths.install .. '\\scripts\\boot.txt' }
+            rows[#rows + 1] = { kind = 'textfile', label = 'boot.txt', path = vana.paths.boot or vana.paths.install .. '\\scripts\\boot.txt' } -- (the boot script: [addons] boot=, a VanaCore App server's own)
             -- Developer: VanaCore's log and each kind of logging in it ([logging]: dllmain.cpp, crash.cpp, frametime.cpp,
             -- graphics.cpp's DRED, mousediag.cpp), and the MCP server in the game ([mcp], src/core/mcp.cpp) for AI tools on
             -- this PC (it starts and stops within 2 seconds of the switch)
@@ -4151,6 +4159,9 @@ local TABS = {
                 note("The game's cursor and window calls and its mouse messages, for mouse bugs. Stops after 3000 lines."),
                 logged(toggle('Pivot files served', 'pivot', 'log', false)),
                 note('Every file Pivot serves from an overlay, in the log. Off: the first 20 only. Needs Pivot on ([pivot] enabled in vanacore.ini).'),
+                logged(toggle('Addon packets', 'logging', 'packets.addons', false)),
+                note('Every packet an addon or plugin sends or adds, in its own file (logs\\packets-<time>.log), each line '
+                     .. 'starting with who sent it.'),
                 logged(toggle('Zone loading', 'logging', 'zoneload', false)),
                 note('A timeline of each zone change in its own file (logs\\zoneload-<time>.log): the packets in and out while it '
                      .. 'waits for the server, the files the zone reads, the frames. From the next zone change.'),
@@ -4341,6 +4352,14 @@ local TABS = {
                 -- with the local tone and structure at a share of the first's
                 needs_dx12(dlss5_why((function (row) row.rebuild = true return row end)(
                     choice('DLSS 5 Overdrive', FX, 'dlss5_passes', '1', { { '1', '1x' }, { '2', '2x' }, { '3', '3x' } })))),
+                -- the DLSS helper's log (DLSS, DLSS 5, FSR, frame generation, NGX's own lines) and DLSS 5's lines alone out of it,
+                -- each opened as Windows opens a .log (M.open_dlss_log, M.open_dlss5_log); not locked where DLSS 5 can't run:
+                -- that's when its log says why
+                { kind = 'action', label = 'Logs', text = 'Open DLSS log', action = 'open_dlss_log',
+                  tip = "Opens logs\\dlss.log: everything the DLSS helper wrote (DLSS, DLSS 5, FSR, frame generation)",
+                  more = { { kind = 'action', label = 'Open DLSS 5 log', text = 'Open DLSS 5 log', action = 'open_dlss5_log',
+                             tip = "Opens logs\\dlss5.log: DLSS 5's lines alone, out of the DLSS log and VanaCore's, "
+                                   .. 'with why it did or didn\'t run' } } },
                 -- (the Resolution and Frame generation lines are on the Debug window's DLSS tab: debug.lua)
                 -- Advanced Settings, as Shadows' and Mass Grass's are: hidden unless Client > VanaCore > Shaders' Enable Advanced
                 -- Graphics Settings is on. A group runs to the next heading (FSR's) or status row, so the DLSS panel's are placed last
@@ -4417,7 +4436,7 @@ local TABS = {
                 -- Glow Effects (elight) laid onto DLSS's output, not into what DLSS 5 is handed
                 needs_dx12(dlss5_why(toggle('Glow effects after DLSS 5', FX, 'dlss5_elight_post', true))),
                 -- AMD FSR, DLSS's place on any card: FSR 4 on a Radeon RX 7000 or 9000, FSR 3.1 elsewhere. It upscales
-                -- under DirectX 11 or 12 (needs_dx); its frame generation and Compare are Direct3D 12's (needs_dx12)
+                -- under DirectX 11 or 12 (needs_dx); its frame generation is Direct3D 12's (needs_dx12)
                 needs_dx(FSR.header()),
                 needs_dx(marks(0, 100, { { 0, 'Performance' }, { 35, 'Balanced' }, { 65, 'Quality' }, { 100, 'Native' } })),
                 needs_dx(FSR.quality()),
@@ -4437,7 +4456,6 @@ local TABS = {
                 advanced_warning(),
                 needs_dx(dropdown('Version', 'graphics', 'fsr.version', 'auto', { { 'auto', 'Automatic' }, { '4', 'FSR 4 (Radeon RX 7000, 9000)' },
                                                                                   { '3', 'FSR 3.1' }, { '1', 'FSR 1 (any card)' } })),
-                needs_dx12(toggle('Compare (FSR off, same size)', FX, 'dlss_compare', false)),
                 needs_dx12(slider('Stability: effects', FX, 'dlss_reactive', 0.8, 0, 1, 0.05, '%.2f')),
                 needs_dx12(slider('Stability: moving things', FX, 'dlss_reactive_moving', 0.5, 0, 1, 0.05, '%.2f')),
                 needs_dx12(toggle('Motion for characters', FX, 'dlss_motion_chars', true)),
@@ -5016,9 +5034,23 @@ local TABS = {
                                            end } })),
                 callout('In development', 'Its textures are a download from VanaStore (Downloads), and show after a restart. Towns and some dungeons so far; expect it to change.', 'warning'),
                 needs_dx(status('Textures', function () return M.relief_status and M.relief_status() or '?' end)),
-                needs_dx(toggle('Depth', FX, 'pom', false)),
+                needs_dx(toggle('Depth', FX, 'pom', true)), -- (its normal maps are its own: lit with Normals off, gfx_pom.h gfx_nmap_lit)
                 needs_dx(slider('How deep', FX, 'pom_depth', 0.02, 0.005, 0.05, 0.005, '%.3f')),
                 needs_dx(toggle('Stones shade each other', FX, 'pom_shadow', true)),
+                -- True Sky (src/gfx/sky.c, gfx_d3d12_sky.h): VanaCore's sky in place of the game's dome, with its own clouds moving
+                -- with the wind, as many and as dark as the weather makes them; Direct3D 12 alone. Shown on the Mods page (vana.lua
+                -- MOVED_PANELS). The defaults are graphics.cpp's (2026-11-29: the sky pictures it had first taken out)
+                needs_dx12({ kind = 'header', text = 'True Sky', section = 'graphics', key = 'sky',
+                             switch = { get = function () return tonumber(vana.config.get('graphics', 'sky') or '') == 1 end,
+                                        set = function (on) vana.config.set('graphics', 'sky', on and '1' or '0') end } }),
+                callout('Experimental', 'Still being worked on. Expect it to change.', 'warning'),
+                needs_dx12(toggle('Clouds', 'graphics', 'sky.clouds', true)),
+                needs_dx12(slider('Cloud amount', 'graphics', 'sky.clouds.amount', 1, 0, 2, 0.05)),
+                needs_dx12(slider('Cloud speed', 'graphics', 'sky.clouds.speed', 1, 0, 4, 0.05)),
+                needs_dx12(slider('Cloud size', 'graphics', 'sky.clouds.size', 1, 0.25, 4, 0.05)),
+                needs_dx12(slider('Cloud brightness', 'graphics', 'sky.clouds.brightness', 1, 0, 2, 0.05)),
+                needs_dx12(slider('Cloud height', 'graphics', 'sky.clouds.height', 1, 0.5, 3, 0.05)),
+                needs_dx12(toggle("Game's clouds", 'graphics', 'sky.gameclouds', false)),
                 -- (a Graphics panel since 2026-11-04: it was the Experimental page's Glow Effects Lighting)
                 needs_dx12(effect('Glow Effects', 'elight', 2.5, 2.5)),
                 needs_dx12(slider('Strength', FX, 'elight', 2.5, 0, 10, 0.05)),
@@ -7171,7 +7203,7 @@ local function write(row, value, now)
     end
 end
 
-local BOOT = vana.paths.install .. '\\scripts\\boot.txt'
+local BOOT = vana.paths.boot or vana.paths.install .. '\\scripts\\boot.txt' -- (the boot script: [addons] boot=, a VanaCore App server's own)
 -- scripts\boot.txt, so what's switched on loads at the next start too: its `/addon load` (or `/plugin load`) lines
 -- name what loads, a kind last. On adds a line unless one loads it; off takes it out of each line that does.
 local function persist(row, on)
@@ -7680,6 +7712,83 @@ function M.reload_settings()
     vana.graphics.reload()
     M.rebuild()
     print('VanaCore: the settings file taken up.')
+end
+
+-- Graphics > DLSS > Logs: the DLSS helper's log (logs\dlss.log, every run appended: written only while logging is on), and
+-- DLSS 5's lines alone out of it and VanaCore's own log, into logs\dlss5.log (made again each click), each opened as
+-- Windows opens a .log
+local function log_tail(path, bytes) -- a log's last `bytes` (a long one's whole is megabytes), or nil
+    local file = io.open(path, 'rb')
+    if file == nil then
+        return nil
+    end
+    local size = file:seek('end') or 0
+    file:seek('set', math.max(0, size - bytes))
+    local text = file:read('*a') or ''
+    file:close()
+    if size > bytes then -- from the first whole line
+        text = text:sub((text:find('\n', 1, true) or 0) + 1)
+    end
+    return text
+end
+local function open_log(path)
+    if M.open_path == nil then
+        print('VanaCore: ' .. path)
+        return
+    end
+    M.open_path(path)
+end
+function M.open_dlss_log()
+    local path = vana.paths.install .. '\\logs\\dlss.log'
+    local file = io.open(path, 'rb')
+    if file == nil then
+        print("VanaCore: there's no DLSS log yet (logs\\dlss.log): it's written while DLSS or FSR runs, with logging on "
+              .. '(Client > Developer > Logging).')
+        return
+    end
+    file:close()
+    open_log(path)
+end
+function M.open_dlss5_log()
+    local logs = vana.paths.install .. '\\logs\\'
+    local out = {}
+    local function pick(name, also)
+        local text = log_tail(logs .. name, 4 * 1024 * 1024)
+        if text == nil then
+            return 0
+        end
+        local n = 0
+        out[#out + 1] = '==== ' .. name .. ' (its last 4 MB)'
+        for line in text:gmatch('[^\r\n]+') do
+            local lower = line:lower()
+            if lower:find('dlss 5', 1, true) or lower:find('dlss5', 1, true) or lower:find('dlssnr', 1, true)
+                or (also and also(lower)) then
+                out[#out + 1] = line
+                n = n + 1
+            end
+        end
+        out[#out + 1] = ''
+        return n
+    end
+    -- the helper's each start (the card it's on) and end, so each run's lines are told apart
+    local found = pick('dlss.log', function (lower)
+        return lower:find('dlss helper: on ', 1, true) or lower:find("dlss helper: the game's gone", 1, true)
+    end) + pick('vanacore.log')
+    if found == 0 then
+        print("VanaCore: no DLSS 5 lines in the logs yet: they're written while DLSS 5 is on and DLSS runs, with logging on "
+              .. '(Client > Developer > Logging).')
+        return
+    end
+    local path = logs .. 'dlss5.log'
+    local file = io.open(path, 'wb')
+    if file == nil then
+        print("VanaCore: couldn't write " .. path .. '.')
+        return
+    end
+    file:write('DLSS 5 lines from logs\\dlss.log and logs\\vanacore.log, ', os.date('%Y-%m-%d %H:%M:%S'), '\r\n\r\n',
+               table.concat(out, '\r\n'), '\r\n')
+    file:close()
+    open_log(path)
 end
 
 -- Whether the apiexplorer addon is loaded (it answers /api itself then)

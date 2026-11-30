@@ -52,6 +52,7 @@
 #include "gfx_hlsl.h"
 #include "gfx_shared.h"
 #include "gfx_d3d12_rt_hlsl.h" /* the ray-traced reflections' HLSL (FX_HLSL: RT_TRACE_HLSL, RT_SSR_HLSL, RT_BLUR_HLSL) */
+#include "gfx_d3d12_rays_hlsl.h" /* the god rays' (FX_RAYS_HLSL) */
 #include "gfx_d3d12_wet_hlsl.h" /* the rain's wet gloss (FX_HLSL: WET_FACTORS_HLSL, WET_LAYER_HLSL, WET_GLOSS_HLSL) */
 #ifdef VANACORE
 #include "../dlss/dlss_ipc.h"
@@ -476,8 +477,6 @@ typedef struct FxSettings
     float dof, dof_focus, dof_player, dof_range, dof_far, dof_near, dof_sky;
     /* anti-aliasing: 1 FXAA on the finished scene (runs with the effects off too) */
     float aa;
-    /* 1: DLSS's comparison - the scene still drawn small, but stretched as the game stretches it, no DLSS */
-    float dlss_compare;
     /* 1: without DLSS too, the finished scene copied at the size it's shown (plain_run) and the names over heads drawn
      * over it at that size, as DLSS has them ([graphics] nameplates.font=sharp, whose letters are the screen's pixels) */
     float names_native;
@@ -2995,7 +2994,7 @@ static int g_mo_slot = -1;
 static D3D12_GPU_VIRTUAL_ADDRESS g_mo_va;
 static float g_mo_m[16];
 static float g_mo_f[4];
-static D3D12_CPU_DESCRIPTOR_HANDLE mout_view(void);
+static D3D12_CPU_DESCRIPTOR_HANDLE mout_view(void), mfx_wview(void); /* (mfx_wview: gfx_d3d12_rtfx.h, the effects' depth, g_mfxout 2) */
 #ifdef VANACORE
 /* The scene's draw just encoded, while gfx_draw asks (g_enc_take): what it bound, which its redraws kept to be drawn later
  * (mo_keep) bind again - its textures, its uniforms and its streams' and indices' copies in the ring */
@@ -3027,7 +3026,7 @@ static int bind_targets(void)
         g_rt->scene = 0; /* drawn to: its chain is behind */
     if (!g_targets_bound)
     {
-        D3D12_CPU_DESCRIPTOR_HANDLE rtv = g_mout ? mout_view() : g_nout ? nout_view() : target_view(g_rt, g_rt_face, g_rt_level), dsv;
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv = g_mout ? mout_view() : g_nout ? nout_view() : g_mfxout == 2 ? mfx_wview() : target_view(g_rt, g_rt_face, g_rt_level), dsv;
         if (ds)
             dsv = target_view(ds, 0, 0);
         ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, ds ? &dsv : NULL);
@@ -3353,7 +3352,7 @@ static ID3D12PipelineState* build_pipeline(const PipeKey* k, const uint32_t* vs,
             c->SrcBlendAlpha = D3D12_BLEND_ONE, c->DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA, c->BlendOpAlpha = D3D12_BLEND_OP_ADD;
 #endif
     }
-    if (shadow == GFX_VS_MIRROR) /* the colour as drawn and the alpha 0; an effect drawn again keeps its blend, its alpha its cover */
+    if (shadow == GFX_VS_MIRROR || k->pipe.over == 2) /* the mirror: colour as drawn, alpha 0; the reflections' effects (over 2): alpha its cover */
         k->pipe.blend ? mirror_cover(c) : mirror_blend(c);
     pd.SampleMask = UINT_MAX;
     /* D3D's front faces are clockwise on screen; CULL_CCW (the default) culls the back ones */
@@ -3636,13 +3635,7 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
         k.lib.vs.pixel = g_fxs.light >= 2.0f ? 2 : 1; /* 1: the sun per pixel, the game's torches per vertex */
     /* the normal map bends the lit pixel function's normal: nothing to bend without it. The game's own shaders (a vertex shader and
      * a pixel shader) are lit again by it instead, from the vertex shader's clip-space position (gfx_hlsl.c emit_normal_relight) */
-    if (g_fxs.normalmap < 0.5f || (k.lib.fs.prog ? !k.lib.vs.prog : !k.lib.vs.pixel))
-        k.lib.fs.nmap = 0;
-    else if (k.lib.fs.nmap)
-    {
-        k.lib.fs.nmap = (uint8_t)(1 + (g_fxs.normalmap_view >= 1.5f ? 2 : g_fxs.normalmap_view >= 0.5f ? 1 : 0));
-        k.lib.vs.cpos = k.lib.fs.prog != 0;
-    }
+    gfx_nmap_key(&k.lib.vs, &k.lib.fs, g_fxs.normalmap, g_fxs.normalmap_view); /* (Stone Relief's paving's lit with normalmap off: gfx_pom.h) */
     gfx_pom_key(&k.lib.fs, g_fxs.pom, g_fxs.pom_depth, g_fxs.pom_shadow); /* the parallax, with the map (gfx_pom.h) */
     if (g_nout && k.lib.fs.nmap) /* the detail pass: the bent normal and z into the detail target, tested against the scene's depth */
     {
@@ -4096,6 +4089,7 @@ static int dlss_on_draw(const GfxDraw* d);
 static void dlss_draw_over(const GfxDraw* d);
 static void el_on_draw(const GfxDraw* d);
 static void zl_on_draw(const GfxDraw* d);
+static int sky_obj_draw(const GfxDraw* d);
 static void el_emit(const GfxDraw* d);
 static void mfx_emit(const GfxDraw* d);
 static void mo_draw(const GfxDraw* d);
@@ -4148,6 +4142,8 @@ static void draw_one(const GfxDraw* d)
             g_prof.draw_ns += gfx_now_ns() - t0, g_prof.draws++;
         return;
     }
+    if (d->sky_obj && !d->ninst && sky_obj_draw(d)) /* the game's sun or moon: laid on under VanaCore's clouds (sky_obj_lay) */
+        return;
 #endif
     scene_mips(d);
 #ifdef VANACORE
@@ -5043,10 +5039,7 @@ static const char FX_HLSL_1[] =
     "SamplerState smp[] : register(s0);\n"
     /* the zone's curved surfaces at px (zn_draw's target, by its heap slot + 1 in u.aoc2.w; 0: none drawn). Here, in the part
      * Direct3D 11 swaps for its own registers (fx_source's BIND has its LIFT_AT, t21) */
-    "#define LIFT_AT(px) (u.aoc2.w > 0.0 ? tx2[(uint)u.aoc2.w - 1].Load(int3(int2(px), 0)).rgb : float3(0.0, 0.0, 0.0))\n"
-    /* the rain's wet ground's mask at px (d3d8_rain.h rain_mask_draw, by its heap slot + 1 in u.rain.w; 0: none), here for the
-     * same reason (Direct3D 11's BIND: none) */
-    "#define RAIN_AT(px) (u.rain.w > 0.0 ? tx2[(uint)u.rain.w - 1].Load(int3(int2(px), 0)) : float4(0.0, 0.0, 0.0, 0.0))\n"
+    SLOT_READS_HLSL /* (gfx_d3d12_wet_hlsl.h: LIFT_AT, and RAIN_AT, the rain's mask; Direct3D 11's BIND: none) */
     "SamplerComparisonState smpc[] : register(s0, space1);\n"
     "struct FO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
     "FO fx_vs(uint vid : SV_VertexID) {\n"
@@ -5808,27 +5801,7 @@ static const char FX_HLSL_1[] =
     "  c += (tap(0, i.uv + tx * 3.2307692) + tap(0, i.uv - tx * 3.2307692)) * 0.0702703;\n"
     "  return c;\n"
     "}\n"
-    /* what the god rays start from: the sky's bright pixels, more of them nearer the sun; inputs the
-     * scene and its depth. (VanaCore: FFXI's skies are dim - grey cloud about a third bright - so the
-     * sky counts from 15% (full at 60%, upstream's 35-90% left them nearly black), out to a screen's
-     * height from the sun) */
-    "float4 fx_raymask(FO i) : SV_Target {\n"
-    "  float2 px = floor(u.vp.xy + i.uv * u.vp.zw) + 0.5;\n"
-    "  if (view_z(texel(1, int2(px)).r) != 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n"
-    "  float3 c = tap(0, px / u.size.xy).rgb;\n"
-    "  float2 d = (i.uv - u.sunuv.xy) * float2(u.proj.y / u.proj.x, 1.0);\n"
-    "  float glow = saturate(1.0 - length(d) / 1.0);\n"
-    "  return float4(c * smoothstep(0.15, 0.6, dot(c, LUMA)) * glow * glow, 1.0);\n"
-    "}\n"
-    /* the mask gathered along the line toward the sun, fading with each step */
-    "float4 fx_rays(FO i) : SV_Target {\n"
-    "  const int NS = 64;\n"
-    "  float2 uv = i.uv, st = (i.uv - u.sunuv.xy) * (u.rays.z / float(NS));\n"
-    "  float3 acc = float3(0.0, 0.0, 0.0);\n"
-    "  float w = 1.0;\n"
-    "  [loop] for (int n = 0; n < NS; ++n) { acc += tap(0, uv).rgb * w; w *= u.rays.y; uv -= st; }\n"
-    "  return float4(acc * (4.0 / float(NS)), 1.0);\n"
-    "}\n"
+    FX_RAYS_HLSL /* (gfx_d3d12_rays_hlsl.h: the god rays' mask and gather, fx_raymask and fx_rays) */
     "float3 screen(float3 a, float3 b) { return 1.0 - (1.0 - saturate(a)) * (1.0 - saturate(b)); }\n"
     /* the cel look (VanaCore). The surface normal at px from its neighbors on the side nearer in
      * depth, as fx_ao; w = 0 where they give none (the viewport's edge). Depth is input k. */
@@ -6419,11 +6392,11 @@ static const char FX_HLSL_1[] =
     "    sum += lerp(cs.rgb, hi, 0.5) * acc * 0.8 * cs.w * bfade;\n"
     "  }\n"
     "  return sum;\n"
-    "}\n"
+    "}\n";
     /* the zone lines laid over the finished scene, after the game's late world draws (the effects' compose runs at the
      * first of its unfogged blended draws, and what it draws after - a lit overlay on a bridge's deck - went over them):
      * the pass's colour is premultiplied (blended ONE, 1 - alpha: the fill's lerp, and the light added) */
-    RT_FX_FUNCS_HLSL "float4 fx_zlate(FO i) : SV_Target {\n" /* (the effects' trace: gfx_d3d12_rt_hlsl.h) */
+static const char FX_HLSL_2[] = RT_FX_FUNCS_HLSL "float4 fx_zlate(FO i) : SV_Target {\n" RT_FX_COARSE_HLSL /* (the effects' trace: gfx_d3d12_rt_hlsl.h) */
     "  int2 px = int2(i.pos.xy);\n"
     "  float z = view_z(texel(2, px).r);\n"
     "  if (int(u.grade.w) == 10) {\n"
@@ -6519,8 +6492,7 @@ static const char FX_HLSL_1[] =
     "  e *= saturate((l - u.elight.z) / 0.5) * u.elight.x;\n"
     "  e += sp * (saturate((ls - u.elight.z) / 0.5) * u.elight3.x);\n"
     "  return float4(e, dot(e, LUMA) * d);\n"
-    "}\n";
-static const char FX_HLSL_2[] =
+    "}\n"
     /* ... fx_elc: the scene (a copy, input 7) lit. The levels (inputs 1-5: each the one before at half its size, blurred, its
      * reach twice as far - together a light falls off about as one over the distance squared) up to the one that reaches
      * elight.y world units at the pixel's distance (the depth, input 0), each where its light's distance is near the pixel's.
@@ -6809,7 +6781,9 @@ static const char FX_HLSL_2[] =
     "  if (u.rain.w > 0.0) {\n"
     "    float4 rnm = RAIN_AT(px);\n"
     "    float cut = 0.78 - 0.24 * u.rain.z;\n"
-    "    rwet = smoothstep(cut - 0.08, cut + 0.08, rnm.g) * saturate(rnm.r * 1.5) * saturate(u.rain.x * 1.15);\n"
+    /* faded out from 25 to 35 yalms: out there the ground's low detail made the shine blotches on the hills */
+    "    rwet = smoothstep(cut - 0.08, cut + 0.08, rnm.g) * saturate(rnm.r * 1.5) * saturate(u.rain.x * 1.15)\n"
+    "         * (1.0 - smoothstep(25.0, 35.0, dist));\n"
     "    float wamt = u.refl.x * flat_ * saturate(0.3 + 1.5 * F) * saturate(1.4 - luma) * u.rain.y;\n"
     "    amt = lerp(amt, max(amt, saturate(wamt)), rwet);\n"
     "    wet = max(wet, rwet);\n"
@@ -6922,7 +6896,10 @@ static const char FX_HLSL_2[] =
     "    float vis = 1.0;\n"
     "    if (u.ao.y > 0.0 || u.shadow.x > 0.0 || u.smap.x > 0.0) {\n"
     "      float3 os = ao_at(2, i.uv, dist);\n"
-    "      vis = lerp(1.0, os.y, u.smap.x) * lerp(1.0, os.z, u.shadow.x);\n"
+    /* (the maps' shadow takes the whole glint, not as much of it as the shadows' darkness (sun, 0.6): a glint is the sun itself,
+     * and by the darkness 40% of it stayed in the shade - a bright patch on the floor under Whitegate's gate arch, its vault
+     * not on the screen for the trace below to find, 2026-11-29. Eased in only where the maps fade out) */
+    "      vis = lerp(1.0, os.y, saturate(u.smap.x * 4.0)) * lerp(1.0, os.z, u.shadow.x);\n"
     "    }\n"
     /* the sun's own direction through the picture: the shadow maps are drawn from the light held over the horizon at dusk
      * (sun_dusk), so a wall or gate that blocks the real, lower sun but not the held one leaves the floor 'lit' in them. A
@@ -7412,7 +7389,8 @@ static const char FX_HLSL_2[] =
     "  float4 c = u.post2.w > 0.5 ? texel(0, int2(i.pos.xy)) : tap(0, i.uv);\n"
     "  c.rgb = moon_grade(post_grade(c.rgb));\n"
     "  return c;\n"
-    "}\n"
+    "}\n";
+static const char FX_HLSL_3[] =
     /* VanaCore's DLSS inputs, at (0, 0) of targets the size of the scene's viewport (input 0 the scene's depth):
      * the depth as it is, and each pixel's motion, in render pixels to where it was the frame before - the
      * camera's alone, through its view and projection then (u.reproj); the sky's as if far off. With dlss_motion
@@ -7832,12 +7810,12 @@ static const char FX_PREFIX[] = "";
 #endif
 static const char* fx_hlsl(void)
 {
-    static char whole[sizeof FX_PREFIX - 1 + sizeof FX_HLSL_1 + sizeof FX_HLSL_2 - 1];
+    static char whole[sizeof FX_PREFIX - 1 + sizeof FX_HLSL_1 - 1 + sizeof FX_HLSL_2 - 1 + sizeof FX_HLSL_3];
     if (!whole[0])
     {
-        memcpy(whole, FX_PREFIX, sizeof FX_PREFIX - 1);
-        memcpy(whole + sizeof FX_PREFIX - 1, FX_HLSL_1, sizeof FX_HLSL_1 - 1);
-        memcpy(whole + sizeof FX_PREFIX - 1 + sizeof FX_HLSL_1 - 1, FX_HLSL_2, sizeof FX_HLSL_2);
+        const size_t a = sizeof FX_PREFIX - 1, b = a + sizeof FX_HLSL_1 - 1, c = b + sizeof FX_HLSL_2 - 1;
+        memcpy(whole, FX_PREFIX, a), memcpy(whole + a, FX_HLSL_1, b - a);
+        memcpy(whole + b, FX_HLSL_2, c - b), memcpy(whole + c, FX_HLSL_3, sizeof FX_HLSL_3);
     }
     return whole;
 }
@@ -8015,6 +7993,7 @@ static struct
     ID3DBlob *namez, *fgui; /* fx_namez, fx_fgui (fgn_frame): likewise - without them frame generation lays the names */
     ID3DBlob* skycol;  /* fx_skycol: likewise */
     ID3DBlob* truesky; /* VanaCore's sky (sky_ps, its own source: gfx_d3d12_sky.h): likewise - without it the game's dome stays */
+    ID3DBlob* skyobj;  /* ... and the game's sun and moon laid on under its clouds (skyobj_ps); without it they're drawn over them */
     ID3DBlob *easu, *rcas; /* FSR 1's (fx_easu, fx_rcas): likewise - without them FSR 1 is off, nothing else */
     ID3D12PipelineState* skycol_pso;
     ID3D12PipelineState* glow_keep; /* VanaCore's glow into the frame's layer of them (gfx_glow: glow_kept), blended */
@@ -8037,6 +8016,7 @@ static struct
         ID3D12PipelineState* easu;    /* FSR 1's upscale (fsr1_run), onto its output or between its passes */
         ID3D12PipelineState* rcas;    /* ... and its sharpening */
         ID3D12PipelineState* sky;     /* VanaCore's sky in place of the game's dome (gfx_sky) */
+        ID3D12PipelineState* skyobj;  /* the game's sun and moon onto it, less its clouds (sky_obj_lay), blended ONE, 1 - alpha */
     } by_fmt[FX_FORMATS]; /* FX_COMP and FX_MIP draw onto the scene's target: one per format */
     uint32_t nfmt;
     FxTex src, ao0, ao1, b1a, b1b, b2a, b2b, ra, rb, sm;
@@ -8264,7 +8244,6 @@ static const struct
     { "dof_near", offsetof(FxSettings, dof_near), 0.0f },
     { "dof_sky", offsetof(FxSettings, dof_sky), 0.0f },
     { "aa", offsetof(FxSettings, aa), 0.0f },
-    { "dlss_compare", offsetof(FxSettings, dlss_compare), 0.0f },
     { "names_native", offsetof(FxSettings, names_native), 0.0f },
     { "names_fg", offsetof(FxSettings, names_fg), 1.0f },
     { "dlss5", offsetof(FxSettings, dlss5), 0.0f },
@@ -8579,6 +8558,7 @@ static int fx_by_fmt(DXGI_FORMAT fmt)
     g_fx.by_fmt[i].easu = fx_make_pso(g_fx.easu, fmt);
     g_fx.by_fmt[i].rcas = fx_make_pso(g_fx.rcas, fmt);
     g_fx.by_fmt[i].sky = fx_make_pso(g_fx.truesky, fmt);
+    g_fx.by_fmt[i].skyobj = fx_make_pso_ex(g_fx.skyobj, fmt, 2);
     g_fx.nfmt = i + 1; /* after the pipelines: the game's thread reads by_fmt only up to nfmt */
     return (int)i;
 }
@@ -8593,6 +8573,7 @@ static ID3D12PipelineState* fx_mip_pso(DXGI_FORMAT fmt)
 }
 
 static const char* sky_hlsl(void); /* VanaCore's sky's own source (gfx_d3d12_sky.h) */
+static void sky_build(void);        /* ... and its clouds' passes */
 static void occl_build(void);      /* the occlusion test's shaders and pipelines (gfx_d3d12_occl.h) */
 
 /* the shaders and pipelines: on the thread pool the first time a scene asks (the game never waits
@@ -8661,6 +8642,10 @@ static void fx_build(void)
     FX_AT(fx_words("sky_ps")); /* before the scene target's pipelines, which take its own */
     if (ok && !(g_fx.truesky = compile(sky_hlsl(), "sky_ps", "ps_5_1")))
         fprintf(stderr, "[recomp] gfx: VanaCore's sky didn't compile; the game's sky stays\n");
+    if (ok && g_fx.truesky)
+        g_fx.skyobj = compile(sky_hlsl(), "skyobj_ps", "ps_5_1");
+    if (ok)
+        sky_build();
     InterlockedIncrement(&g_fx.step);
     FX_AT(fx_words("occl_test"));
     if (ok)
@@ -8878,7 +8863,7 @@ static D3D12_CPU_DESCRIPTOR_HANDLE nout_view(void) { return heap_cpu(&g_rtv, g_n
 
 static int nout_wanted(const GfxDraw* d)
 {
-    if (g_fxs.fx == 0.0f || g_fxs.normalmap < 0.5f || !d->fs.nmap || g_rt_face || g_rt_level || !depth_attachment())
+    if (g_fxs.fx == 0.0f || !gfx_nmap_lit(&d->fs, g_fxs.normalmap) || g_rt_face || g_rt_level || !depth_attachment())
         return 0;
     if (!(g_fxs.normalmap_refl >= 0.5f && g_fxs.refl > 0.0f) && !(g_fxs.normalmap_fx >= 0.5f))
         return 0;
@@ -8919,7 +8904,7 @@ static int vn_caster(const Caster* c)
 {
     const GfxVsKey* vk = &c->lib.vs;
     /* (not the caster pass's: out of the camera's view, or hidden from it) */
-    if (c->dead || c->sought || vk->rhw || !vk->el[GFX_R_NORMAL].used || (c->lib.fs.nmap && g_fxs.normalmap >= 0.5f))
+    if (c->dead || c->sought || vk->rhw || !vk->el[GFX_R_NORMAL].used || gfx_nmap_lit(&c->lib.fs, g_fxs.normalmap))
         return 0;
     return vk->prog ? vk->el[GFX_R_NORMAL].type == GFX_FLOAT3 : g_fxs.light != 0.0f && vk->lighting && !vk->flat;
 }
@@ -9372,6 +9357,8 @@ static const char* fx_name(ID3D12PipelineState* p)
             return "fx_rcas (FSR 1's sharpening)";
         if (p == g_fx.by_fmt[i].sky)
             return "sky_ps (VanaCore's sky, in place of the game's dome)";
+        if (p == g_fx.by_fmt[i].skyobj)
+            return "skyobj_ps (the game's sun and moon, less VanaCore's clouds)";
     }
     if (p == g_fx.skycol_pso)
         return "fx_skycol";
@@ -9388,7 +9375,7 @@ static void fx_draw(D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t w, uint32_t h, ID3
 {
     ID3D12GraphicsCommandList* l = list();
     uint32_t bind[16] = { 0 };
-    for (int i = 0; i < n && i < 12; ++i) /* inputs 8 on after the sampler's and blur's (fsi[1]) */
+    for (int i = 0; in && i < n && i < 12; ++i) /* inputs 8 on after the sampler's and blur's (fsi[1]); none: in NULL */
         bind[i < 8 ? i : i + 4] = in[i] >= 0 ? (uint32_t)in[i] : SRV_NULL_2D;
     bind[8] = g_present_samp, bind[9] = (uint32_t)dx, bind[10] = (uint32_t)dy, bind[11] = g_cmp_samp;
     if (u)
@@ -11011,10 +10998,10 @@ static void zl_run(void)
     gpu_part(GP_REFL);
     tex_state(depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     tex_state(color, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    int32_t in[6] = { scene, halo, depth->srv, -1, -1, -1 };
+    int32_t in[7] = { scene, halo, depth->srv, -1, -1, -1, -1 };
     mfx_late_in(in, u); /* the game's effects, traced from the reflecting floors now they're all drawn (gfx_d3d12_rtfx.h) */
     const float vp[4] = { u->vp[0], u->vp[1], u->vp[2], u->vp[3] };
-    fx_draw(target_view(color, 0, 0), color->w, color->h, g_fx.by_fmt[g_zl.fmt].zlate, vp, u, in, in[5] >= 0 ? 6 : 5, 0, 0);
+    fx_draw(target_view(color, 0, 0), color->w, color->h, g_fx.by_fmt[g_zl.fmt].zlate, vp, u, in, in[5] >= 0 ? 7 : 5, 0, 0);
     color->scene = 0; /* its chain is behind (scene_mips) */
     gpu_scope(scope_was);
     gpu_part(part_was);
@@ -11369,7 +11356,7 @@ static int dlss_gave_up(void)
  * world (the masks: mask_draw, fx_dlssr; dlss_reactive, dlss_reactive_moving) */
 static int mask_wanted(void)
 {
-    return g_dlss.quality >= 0 && !dlss_gave_up() && !fsr1_wanted() && g_fxs.dlss_compare == 0.0f &&
+    return g_dlss.quality >= 0 && !dlss_gave_up() && !fsr1_wanted() &&
            (g_fxs.dlss_reactive > 0.0f || g_fxs.dlss_reactive_moving > 0.0f);
 }
 
@@ -11569,6 +11556,8 @@ static void fx_rebuild_take(void)
     LET_GO_BLOB(g_fx.fgui);
     LET_GO_BLOB(g_fx.skycol);
     LET_GO_BLOB(g_fx.truesky);
+    LET_GO_BLOB(g_fx.skyobj);
+    sky_let_go();
     LET_GO_BLOB(g_fx.easu);
     LET_GO_BLOB(g_fx.rcas);
     LET_GO_PSO(g_fx.skycol_pso);
@@ -11590,6 +11579,7 @@ static void fx_rebuild_take(void)
         LET_GO_PSO(g_fx.by_fmt[i].easu);
         LET_GO_PSO(g_fx.by_fmt[i].rcas);
         LET_GO_PSO(g_fx.by_fmt[i].sky);
+        LET_GO_PSO(g_fx.by_fmt[i].skyobj);
     }
     memset(g_fx.by_fmt, 0, sizeof g_fx.by_fmt);
     g_fx.nfmt = 0;
@@ -12201,11 +12191,11 @@ static void upscale_run(void)
     GfxTex* depth = g_dlss.pend_depth;
     const GfxScene* s = &g_dlss.pend_s;
     int fmt = g_dlss.pend_fmt;
-    if (g_dlss.quality < 0 || dlss_gave_up() || g_fxs.dlss_compare != 0.0f)
+    if (g_dlss.quality < 0 || dlss_gave_up())
     {
-        /* no upscaler (or the comparison with it): the scene graded where it is, first, so the copy at the size it's shown has it */
+        /* no upscaler: the scene graded where it is, first, so the copy at the size it's shown has it */
         grade_scene(color, s, fmt);
-        if (g_fxs.names_native != 0.0f && g_fxs.dlss_compare == 0.0f)
+        if (g_fxs.names_native != 0.0f)
             plain_run();
         return;
     }
@@ -12425,7 +12415,7 @@ static void upscale_run(void)
          * mask) and, for FSR, the transparency and composition mask (res[6]). The game's effects, from the scene with them (color)
          * and without (before: the scene as noted at gfx_scene_done, dlss_keep_before), at dlss_reactive; the moving things drawn
          * again this frame (mask_draw), where nothing nearer was drawn after them, and VanaCore's grass, where it wrote depth this
-         * frame (the depth before it, gfx_scene_world_depth, differs), at dlss_reactive_moving. Not wanted (both 0, Compare): the
+         * frame (the depth before it, gfx_scene_world_depth, differs), at dlss_reactive_moving. Not wanted (both 0): the
          * masks are cleared, so the helper reads none */
         const int wanted = mask_wanted();
         GfxTex* wd = g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial && g_fx.wdepth->srv >= 0 ? g_fx.wdepth : depth;
@@ -12589,13 +12579,9 @@ static void dlss_keep_before(GfxTex* color)
 /* After the effects: the scene noted, for DLSS and the colour grade once the game is done drawing into it */
 static void dlss_frame(GfxTex* color, GfxTex* depth, const GfxScene* s, int fmt)
 {
-    /* the comparison: as the game would stretch it (graded, as the picture it's compared with is) */
-    if (g_fxs.dlss_compare == 0.0f)
-    {
-        if (!s->present_w || s->present_w >= color->w)
-            g_dlss.noted = g_serial; /* not the game's 4096 glow picture, larger than it's shown (dlss_run leaves it) */
-        dlss_keep_before(color);
-    }
+    if (!s->present_w || s->present_w >= color->w)
+        g_dlss.noted = g_serial; /* not the game's 4096 glow picture, larger than it's shown (dlss_run leaves it) */
+    dlss_keep_before(color);
     g_dlss.pend_color = color, g_dlss.pend_depth = depth, g_dlss.pend_fmt = fmt;
     memcpy(&g_dlss.pend_s, s, sizeof *s);
     g_dlss.pend_serial = g_serial;
@@ -12942,7 +12928,7 @@ static int mo_wanted(void)
 {
     return (g_fxs.dlss_motion != 0.0f || g_fxs.dlss_motion_chars != 0.0f || (g_fxs.fg_fx_motion > 0.0f && fg_wanted())) &&
            g_dlss.quality >= 0 && !dlss_gave_up() &&
-           !fsr1_wanted() && g_dlss.in_w && g_dlss.sh && g_fxs.dlss_compare == 0.0f;
+           !fsr1_wanted() && g_dlss.in_w && g_dlss.sh;
 }
 
 /* an effect's transform the frame before as the camera alone moved it: where it is in the world now (this frame's view taken
@@ -13639,7 +13625,7 @@ void gfx_dlss_set(int quality, const wchar_t* helper, const wchar_t* log)
 int gfx_dlss_jitter(float ndc[2])
 {
     if (g_dlss.quality < 0 || g_dlss.failed || fsr1_wanted() || !g_dlss.sh || g_dlss.sh->state != VANA_DLSS_READY || !g_dlss.in_w ||
-        g_fxs.dlss_compare != 0.0f || g_dlss.sh->made != g_dlss.sh->generation)
+        g_dlss.sh->made != g_dlss.sh->generation)
         return 0;
     if (g_dlss.jit_serial != g_serial)
     {
@@ -13670,9 +13656,7 @@ int gfx_dlss_state(char* message, int size)
         : 2;
     if (message && size > 0)
     {
-        if (st == 2 && g_fxs.dlss_compare != 0.0f)
-            snprintf(message, size, "comparing: %ux%u stretched without %s", g_dlss.in_w, g_dlss.in_h, upscaler_name());
-        else if (st == 2 && fsr1)
+        if (st == 2 && fsr1)
             snprintf(message, size, "Game %ux%u -> FSR 1 %ux%u", g_dlss.in_w, g_dlss.in_h, g_dlss.out_w, g_dlss.out_h);
         else if (st == 1 && fsr1)
             snprintf(message, size, "%s", "FSR 1");
@@ -13790,8 +13774,7 @@ int vanacore_gfx_fsr_supported(char* why, int size)
  * DLSS, at DLAA, and on other targets. */
 static int8_t dlss_lod_bias(void)
 {
-    if (g_dlss.quality < 0 || dlss_gave_up() || !g_dlss.in_w || !g_dlss.out_w || !g_rt || g_rt != g_dlss.scene ||
-        g_fxs.dlss_compare != 0.0f)
+    if (g_dlss.quality < 0 || dlss_gave_up() || !g_dlss.in_w || !g_dlss.out_w || !g_rt || g_rt != g_dlss.scene)
         return 0;
     float b = log2f((float)g_dlss.in_w / (float)g_dlss.out_w) * 16.0f;
     return (int8_t)(b > 0.0f ? 0 : b < -32.0f ? -32 : (int)(b - 0.5f));
@@ -15474,9 +15457,9 @@ void vanacore_gfx_set_framegen_kind(int kind)
 static int dlss_will_run(void)
 {
     if (fsr1_wanted()) /* FSR 1 (fsr1_run): made for the last scene */
-        return g_fxs.dlss_compare == 0.0f && g_dlss.fsr1 && g_dlss.out != NULL;
+        return g_dlss.fsr1 && g_dlss.out != NULL;
     const VanaDlssShared* sh = g_dlss.sh;
-    return g_dlss.quality >= 0 && !g_dlss.failed && g_fxs.dlss_compare == 0.0f && sh && g_dlss.out && sh->state == VANA_DLSS_READY &&
+    return g_dlss.quality >= 0 && !g_dlss.failed && sh && g_dlss.out && sh->state == VANA_DLSS_READY &&
         sh->made == sh->generation;
 }
 
@@ -15629,6 +15612,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
     int aa = 0; /* anti-aliasing, which runs with the effects off too */
     int dlss = 0;
     int gathers = 0; /* ... and gathers the frames, jittered (DLSS, AMD's FSR): not FSR 1's, one frame alone */
+    int32_t sky_in = -1; /* VanaCore's clouds' layer over this scene (sky_obj_lay) */
 #ifdef VANACORE
     int grade_last = 0; /* the colour grade is to be laid on this scene once the game is done drawing into it (grade_scene, dlss_run) */
     int dof_late = 0;  /* depth of field is left for the upscaler's output (dof_after) */
@@ -15637,6 +15621,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
     float zl_zlc[4], zl_zlcol[4], zl_zlp[4], zl_zl[64][4];
     BATCH_SETTLE(); /* the zone's draws kept, before the scene is taken */
     mo_flush(1); /* the moving things' redraws, against the world's finished depth */
+    sky_in = sky_obj_lay(color); /* the game's sun and moon, less VanaCore's clouds before them */
     occl_scene(color, s); /* the zone's pieces against the world's finished depth, effects or not ([graphics] occl) */
     shot_scene(color, s);
     dlss = g_dlss.quality >= 0 && !dlss_gave_up();
@@ -16206,9 +16191,9 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             gpu_scope(GS_RAYS);
             if (u.rays[0] > 0.0f)
             {
-                int32_t mask_in[2] = { g_fx.src.srv, depth->srv };
+                int32_t mask_in[3] = { g_fx.src.srv, depth->srv, sky_in }; /* (the rays start from the clear sky between the clouds) */
                 gpu_part(GP_RAYS_MASK);
-                fx_pass(&g_fx.ra, FX_RAYMASK, &u, mask_in, 2, 0, 0);
+                fx_pass(&g_fx.ra, FX_RAYMASK, &u, mask_in, 3, 0, 0);
                 gpu_part(GP_RAYS);
                 fx_pass(&g_fx.rb, FX_RAYS, &u, &g_fx.ra.srv, 1, 0, 0);
                 gpu_part(GP_RAYS_BLUR);
@@ -17138,6 +17123,7 @@ int gfx_shutdown(void)
     gfx_tex_destroy(g_snap_color), gfx_tex_destroy(g_snap_depth), g_snap_color = g_snap_depth = NULL;
     shot_release();
     mirror_release();
+    gfx_tex_destroy(g_skyc.tex), g_skyc.tex = NULL, g_skyc.serial = 0; /* (the water's sky: gfx_d3d12_sky.h) */
     mfx_release();
     g_fx.glow_kept_serial = 0;
     g_fx.floors_id = g_fx.floors_depth = NULL, g_fx.floors_state = 0;
@@ -17149,7 +17135,7 @@ int gfx_shutdown(void)
         &g_fx.rl, &g_fx.cmask, &g_fx.amask[0], &g_fx.amask[1], &g_fx.gi, &g_fx.gic, &g_fx.lz[0], &g_fx.lz[1], &g_fx.lz[2], &g_fx.lz[3], &g_fx.glow[0], &g_fx.glow[1],
         &g_fx.glow_kept, &g_fx.cl[0], &g_fx.cl[1], &g_fx.nrl[0], &g_fx.nrl[1], &g_fx.nrl[2], &g_fx.nrm[0], &g_fx.nrm[1], &g_fx.pp,
         &g_fx.up1[0], &g_fx.up1[1], &g_fx.sky[0], &g_fx.sky[1], &g_skymap[0], &g_skymap[1], &g_fx.meas, &g_fx.d0, &g_fx.d1,
-        &g_fx.foc[0], &g_fx.foc[1], &g_fx.hist[0], &g_fx.hist[1], &g_fx.gih[0], &g_fx.gih[1], &g_nd, &g_nh, &g_mo.t, &g_mo.m, &g_bd.t[0], &g_bd.t[1], &g_bd.t[2], &g_bd.t[3], &g_bd.t[4] };
+        &g_fx.foc[0], &g_fx.foc[1], &g_fx.hist[0], &g_fx.hist[1], &g_fx.gih[0], &g_fx.gih[1], &g_nd, &g_nh, &g_mo.t, &g_mo.m, &g_mfx.w, &g_mfx.c, &g_bd.t[0], &g_bd.t[1], &g_bd.t[2], &g_bd.t[3], &g_bd.t[4] };
     for (size_t i = 0; i < sizeof fx / sizeof fx[0]; ++i)
         fx_tex_drop(fx[i]);
     for (int s = 0; s < 2; ++s)
@@ -17158,6 +17144,7 @@ int gfx_shutdown(void)
     for (int i = 0; i < FRAMES; ++i)
         fx_tex_drop(&g_show.tex[i]);
     occl_drop();
+    sky_drop();
     memset(g_show.copied, 0, sizeof g_show.copied), memset(g_show.alloc_done, 0, sizeof g_show.alloc_done), g_show.next = 0;
     g_fx.hist_at = g_fx.gih_at = g_fx.foc_i = g_fx.sky_i = g_fx.nrm_i = 0;
     g_fx.hist_serial = g_fx.gih_serial = g_fx.prev_serial = g_fx.nrm_serial = g_fx.foc_ns = g_fx.eased_serial = 0;

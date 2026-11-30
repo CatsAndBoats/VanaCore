@@ -4478,6 +4478,64 @@ static int character_effect(const GfxDraw* d, uint32_t nverts)
 }
 #endif
 
+/* How wide one of the game's blended draws is, for the reflections' effects (GfxDraw.fx_wide; gfx_d3d12_rtfx.h). They are traced
+ * through a layer drawn from the camera, each effect a depth and a colour on the screen: true of a thing a ray meets whole - a
+ * lamp's flame, a spell, a home point's crystal. A sheet as wide as the view is a screen in front of every ray instead, with
+ * every other effect's light painted on it: the sky's layers round the camera (its cloud domes, a dish 220 yalms across that
+ * adds light) lay 8 to 25 yalms off over the whole layer, so each lamp's flame came out a second time 200 pixels from its
+ * reflection and the sky's colour in bands over the floor (2026-11-28); a zone's light shafts are as wide. So by its size
+ * alone, whatever it is: its vertices (64 of them at most) through its world matrix, the box round them from corner to
+ * corner. 0 a thing a ray meets whole; 1 over FX_WIDE_COVER yalms, too wide to lay its cover (a body blended over the
+ * world); 2 over FX_WIDE_LIGHT, too wide for its light too. (Till then the cloud domes alone were left out, told by their
+ * shape - the camera under a dish, all of it above: not the layers that add light, nor a dome whose rim dips under a
+ * camera on a walkway.) */
+#define FX_WIDE_COVER 12.0f
+#define FX_WIDE_LIGHT 32.0f
+#define SKY_SHEET_WIDE 100.0f
+/* a blended draw's width squared: the box round its vertices (64 of them at most) through its world matrix, corner to corner */
+static float blend_across2(const GfxDraw* d, uint32_t nverts)
+{
+    const float* W = g_dev.cur.xf[24];
+    if (!d->pipe.blend || d->vs.rhw || d->vs.prog || d->depth.zwrite)
+        return 0.0f;
+    const GfxElem* e = &d->vs.el[GFX_R_POSITION];
+    const uint32_t st = e->stream;
+    const uint32_t stride = e->used && st < GFX_NSTREAMS ? (uint32_t)d->u.stride[st] : 0;
+    if (nverts < 3 || stride < 12 || !d->cpu[st] || d->cpu_size[st] < (nverts - 1) * stride + 12u)
+        return 0.0f;
+    const uint8_t* p0 = (const uint8_t*)d->cpu[st] + d->u.offset[GFX_R_POSITION];
+    const uint32_t step = nverts > 64 ? nverts / 64 : 1;
+    float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+    for (uint32_t i = 0; i < nverts; i += step)
+    {
+        float v[3];
+        memcpy(v, p0 + (size_t)i * stride, 12);
+        for (int j = 0; j < 3; ++j)
+        {
+            const float w = v[0] * W[j] + v[1] * W[4 + j] + v[2] * W[8 + j];
+            lo[j] = fminf(lo[j], w), hi[j] = fmaxf(hi[j], w);
+        }
+    }
+    return (hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2]);
+}
+
+static int fx_wide(const GfxDraw* d, uint32_t nverts)
+{
+    const float across2 = blend_across2(d, nverts);
+    return across2 > FX_WIDE_LIGHT * FX_WIDE_LIGHT ? 2 : across2 > FX_WIDE_COVER * FX_WIDE_COVER ? 1 : 0;
+}
+
+/* One of the sky's sheets round the camera, by its width (SKY_SHEET_WIDE yalms and more from corner to corner): its cloud
+ * domes and the dish that adds light are some 220 across, and no effect is. The game builds the cloud domes each frame and
+ * draws them 30 yalms off, first after its world, so scene_note took the first of them for an effect's particle (camera_effect)
+ * and ended the world's scene at it - before the zone's own see-through pieces the game draws next, which then went over the
+ * composite: a light patch on Whitegate's gate floor with no shadow and no reflection on it, a bright strip across the wet
+ * floor whenever there were clouds (2026-11-29). The sky's layers don't end the scene (scene_note); nor do these */
+static int sky_sheet(const GfxDraw* d, uint32_t nverts)
+{
+    return blend_across2(d, nverts) > SKY_SHEET_WIDE * SKY_SHEET_WIDE;
+}
+
 /* 3D drawn into the scene after its world that is fixed to the screen, not placed in the world (GfxDraw.screen_fx): the
  * Records of Eminence's "New Challenge" banner is drawn a quarter of a yalm in front of the camera, with a projection of its
  * own. The light from the effects took it for a flame and lit the walls far behind it as brightly as a fire beside them.
@@ -4604,7 +4662,7 @@ static void scene_note(GfxDraw* d, uint32_t nverts)
             uint32_t before;
             own_model = round_camera && d->pipe.dst == 2 && d->pipe.op == 1 && camera_near() && scene_far_along(&before);
 #endif
-            if (effects_after_sky() && round_camera ? camera_effect(d) || own_model : !d->fs.fog && !d->vs.fog_vertex)
+            if (effects_after_sky() && round_camera ? (camera_effect(d) || own_model) && !sky_sheet(d, nverts) : !d->fs.fog && !d->vs.fog_vertex)
                 scene_finish("effects");
         }
     }
@@ -4631,6 +4689,9 @@ static void scene_note(GfxDraw* d, uint32_t nverts)
         if (c == g_scene.rt && g_scene.draws && !g_scene.done && (!g_scene.world || c == g_scene.world) &&
             d->depth.zenable && !d->depth.zwrite && camera_near())
             d->el_early = 1;
+        /* ... and the game's sun or moon under VanaCore's clouds: dimmed by them (sky.c sky_object) */
+        if (c == g_scene.rt && g_scene.draws && !g_scene.done)
+            d->sky_obj = (uint8_t)sky_object(d, g_dev.cur.xf[2], g_dev.cur.xf[24]);
         /* ... and one DLSS 5 isn't to take as a light (dlss5_skip_tex) */
         d->dlss5_skip = (uint8_t)dlss5_skip_texture(obj(g_dev.cur.tex[0]));
     }
@@ -5880,10 +5941,12 @@ static int drop_draw(void)
  * no translation). 1: one of the dome's strips, skipped; 2: the sky to be drawn before it (sky_flush); 0 nothing */
 static int sky_hook(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t was, const GfxTex* rt_was)
 {
-    if (g_scene.done || !(g_scene.draws == was + 1 || (g_scene.draws == 1 && g_scene.rt != rt_was)))
-        return 0;
     const float* V = g_dev.cur.xf[2];
     const float* W = g_dev.cur.xf[24];
+    if (sky_hides(d, nverts, V, W)) /* the game's clouds, over the sky's pictures */
+        return 1;
+    if (g_scene.done || !(g_scene.draws == was + 1 || (g_scene.draws == 1 && g_scene.rt != rt_was)))
+        return 0;
     const int round = V[12] == 0.0f && V[13] == 0.0f && V[14] == 0.0f && W[12] == 0.0f && W[13] == 0.0f && W[14] == 0.0f;
     return sky_scene_draw(d, prim, nverts, g_scene.draws, round);
 }
@@ -5970,6 +6033,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     character_light(d, up_data);
     fw_draw(d);
     d->rain_fx = (uint8_t)rain_game_tex(d, g_dev.cur.tex[0]); /* (the game's own rain: rain_fx) */
+    d->fx_wide = (uint8_t)fx_wide(d, nverts);
     if (rain_game_skip(d, g_dev.cur.tex[0])) /* the game's own rain left out under VanaCore's (rain.game) */
         return;
     if (water_keep(d, prim, count, water_kept)) /* VanaCore's water to keep: lit as the world is by now; drawn at the scene's end (water_pass) */

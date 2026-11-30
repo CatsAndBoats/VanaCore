@@ -287,14 +287,20 @@ typedef struct VanaSnow
     int sand;   /* 1: the zone's sand (terrain 3) takes trails too, from the next zone */
 } VanaSnow;
 void vanacore_gfx_set_snow(const VanaSnow* settings);
-/* VanaCore's sky (VanaCore.ini [graphics] sky, sky.log): drawn in place of the game's dome (sky.c; Direct3D 12). enabled; log 1: a line
- * as it takes the dome or leaves it */
+/* VanaCore's sky (VanaCore.ini [graphics] sky, sky.*): drawn in place of the game's dome (sky.c; Direct3D 12). enabled; log 1: a line
+ * as it takes the dome or leaves it; clouds 1: VanaCore's clouds over the dome's colours, their amount (times the weather's cover),
+ * speed, size, brightness and height; gameclouds 1: the game's own cloud layers kept over them (0: left out) */
 typedef struct VanaSky
 {
     int enabled;
     int log;
+    int clouds;
+    float amount, speed, size, brightness, height;
+    int gameclouds;
 } VanaSky;
 void vanacore_gfx_set_sky(const VanaSky* settings);
+/* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known), for the sky's clouds */
+void vanacore_gfx_sky_weather(int weather);
 /* The light on the grass, each frame: its brightness times k (0.05 to 1; 1 as set), for the time of day
  * ([graphics] grass.brightness.auto); with grass.match only the share the match leaves (none at 1: the ground's own light dims the
  * tufts then), the flowers all of it. Nothing is made again for it. */

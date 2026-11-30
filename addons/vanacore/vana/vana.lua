@@ -187,7 +187,7 @@ do
             -- Options' Loading Screen, moved
             -- here (MOVED_PANELS, MOVED_OPTIONS); a tab in the header
             local mods = { id = 'mods', name = 'Mods', icon = 'wand', tab = M.tab_named('graphics'), virtual = true,
-                           aliases = { 'grass', 'snow', 'weather', 'water', 'loadscreen', 'zonelines', 'zones', 'zone', 'zonename' }, buttons = {}, preset_pick = true }
+                           aliases = { 'grass', 'snow', 'weather', 'water', 'sky', 'loadscreen', 'zonelines', 'zones', 'zone', 'zonename' }, buttons = {}, preset_pick = true }
             PAGES[#PAGES + 1] = mods
             pages[#pages + 1] = mods
         end
@@ -200,7 +200,8 @@ end
 local MOVED_PANELS = { ['Snow Trails'] = { 'mods', 2 }, ['Mass Grass'] = { 'mods', 1 },
                        ['Weather Effects'] = { 'mods', 3 }, -- (Graphics' till 2026-11-27)
                        ['Water Shader'] = { 'mods', 4 }, -- (the Experimental page's till 2026-11-27)
-                       ['Stone Relief (WIP)'] = { 'mods', 5 } }
+                       ['Stone Relief (WIP)'] = { 'mods', 5 },
+                       ['True Sky'] = { 'mods', 6 } } -- (2026-11-29)
 -- the Game Options tab's sections shown on the Mods page instead, by their heading (after the Graphics tab's)
 local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true }
 -- the pages showing them, which a Graphics preset reads too (preset_keys)
@@ -1262,6 +1263,8 @@ local function open_folder(path)
         shell32.ShellExecuteA(nil, 'open', path, nil, nil, 1)
     end)
 end
+-- (data.lua's too: the DLSS panel's log buttons open a file with it, as Windows opens it)
+M.open_path = open_folder
 
 -- Addons' windows as they're placed now, for a preset to carry with the screen they're placed on ({ w, h }): every one that's
 -- showing (moved or scaled or not) and those config\layout.json has, not this window's own. nil, nothing, when VanaCore can't say.
@@ -1620,15 +1623,14 @@ local function row_height(row, sec, room)
     return S(ROW_H)
 end
 
--- how a row is drawn and whether it takes clicks: `enabled` from its section's switches and locks, faded (needs
--- DirectX 12 without it: half there, doing nothing), locked (needs DirectX 11/12 without them, or lock_if)
+-- how a row is drawn and whether it takes clicks: `enabled` from its section's switches and locks (lock_if), faded
+-- where it needs another renderer than the game draws with (DirectX 12, or 11/12: half there, doing nothing here) but
+-- still settable: a setting can always be turned off from any renderer (Kujita 2026-11-29: Reflections hung his card on
+-- DirectX 12 and he couldn't switch them off from DirectX 11)
 local function row_state(row, ctx)
     local alpha, enabled = 1, true
-    if row.needs_dx12 and not M.dx12() then
-        alpha, enabled = M.FADED, false
-    end
-    if row.needs_dx and not M.effects_available() then
-        enabled = false
+    if (row.needs_dx12 and not M.dx12()) or (row.needs_dx and not M.effects_available()) then
+        alpha = M.FADED
     end
     if row.lock_if ~= nil then
         local ok, locked = pcall(row.lock_if)
@@ -3390,7 +3392,7 @@ local function draw_heading(page, sec, x, y, w, over_title)
     if head.effect then
         -- an effect's switch: on while it isn't switched off and its strength is above 0
         local on = M.effect_on(head)
-        local new, flipped = M.switch(switch_id, line_end - S(M.SW_W), cy, on, enabled and M.effects_available(), alpha, nil, M.SW_GREEN)
+        local new, flipped = M.switch(switch_id, line_end - S(M.SW_W), cy, on, enabled, alpha, nil, M.SW_GREEN)
         if flipped then
             M.flush()
             M.set_effect(head, new)
@@ -6148,7 +6150,7 @@ local function print_commands(command, unknown)
         { ' reload', 'reload the window\'s addon and open it again' },
         { ' scale <size>', 'the window\'s size: 2 twice as big, 1 the usual' },
         { ' help <addon>', 'an addon\'s or plugin\'s read me and details' },
-        { ' stats [on|off|save]', 'where each frame\'s time goes' },
+        { ' stats [on|off|save|<seconds>]', 'where each frame\'s time goes; seconds: record that long' },
         { ' graph [on|off|save]', 'FPS and frame time, last minute' },
         { ' fps [<1-60>|capped|uncapped]', 'the most FPS the game draws' },
         { ' fps cutscene [<1-60>|uncapped|off]', 'the FPS in cutscenes' },

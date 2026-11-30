@@ -29,6 +29,20 @@ bool send_all(SOCKET socket, const char* data, int size)
     return true;
 }
 
+// True if a lobby connection's server holds the login server's key (GameLogin::server_key, as xiloader 3.0 holds them to
+// it); else reported. No key from the login: not checked.
+bool lobby_key_ok(const tls::Client& server, std::uint16_t port)
+{
+    if (g_login.server_key[0] == '\0')
+        return true;
+    const std::string key = server.server_key();
+    if (key == g_login.server_key)
+        return true;
+    report(L"the lobby at %hs:%u isn't the login server: its key %hs isn't the login's %hs", g_server, port,
+           key.empty() ? "(none)" : key.c_str(), g_login.server_key);
+    return false;
+}
+
 // --- The data link -----------------------------------------------------------------------------
 
 // Connects the data link to the server, over TLS when the login was 3.0's; false (reported) if it can't
@@ -41,6 +55,10 @@ bool data_connect(const in_addr& server)
         t_lobby_own = false;
         if (g_data_tls == nullptr) {
             report(L"couldn't connect to the lobby at %hs:%u over TLS: %ls", g_server, g_login.data_port, error.c_str());
+            return false;
+        }
+        if (!lobby_key_ok(*g_data_tls, g_login.data_port)) {
+            g_data_tls.reset();
             return false;
         }
         g_data_tls->set_timeout(0); // the server asks when the player picks a character: no time limit
@@ -140,22 +158,23 @@ bool view_relayed(const sockaddr_in& peer)
     return port != 0 && peer.sin_addr.s_addr == htonl(INADDR_LOOPBACK) && ntohs(peer.sin_port) == port;
 }
 
-// Carries the game's view connection to the server and back until either closes
-void view_pump(SOCKET game, tls::Client& server)
+// Carries a connection on this machine (the game's view connection, PlayOnline's) to the server over TLS and back until
+// either closes. `what` names it in the log.
+void relay_pump(SOCKET local, tls::Client& server, const wchar_t* what)
 {
     char chunk[16384];
     std::string text;
     while (!g_lobby_closing) {
         fd_set readable;
         FD_ZERO(&readable);
-        FD_SET(game, &readable);
+        FD_SET(local, &readable);
         FD_SET(server.socket_handle(), &readable);
         timeval wait{0, 250000};
         const int ready = select(0, &readable, nullptr, nullptr, &wait);
         if (ready == SOCKET_ERROR)
             return;
-        if (FD_ISSET(game, &readable)) {
-            const int got = recv(game, chunk, sizeof(chunk), 0);
+        if (FD_ISSET(local, &readable)) {
+            const int got = recv(local, chunk, sizeof(chunk), 0);
             if (got <= 0 || !server.write(chunk, static_cast<size_t>(got)))
                 return;
         }
@@ -163,11 +182,11 @@ void view_pump(SOCKET game, tls::Client& server)
             text.clear();
             std::wstring error;
             if (!server.read_some(text, error)) {
-                if (!error.empty())
-                    log::write(L"Lobby: the view connection's TLS failed: %ls", error.c_str());
+                if (!error.empty() && !g_lobby_closing)
+                    log::write(L"%ls's TLS failed: %ls", what, error.c_str());
                 return;
             }
-            if (!text.empty() && !send_all(game, text.data(), static_cast<int>(text.size())))
+            if (!text.empty() && !send_all(local, text.data(), static_cast<int>(text.size())))
                 return;
         }
     }
@@ -183,12 +202,12 @@ DWORD WINAPI view_relay_client(void* parameter)
         tls::connect(g_login.server_address, g_login.view_port, g_server_host, kLobbyTimeoutMs, error);
     if (server == nullptr) {
         report(L"couldn't reach the lobby's view port %hs:%u over TLS: %ls", g_server, g_login.view_port, error.c_str());
-    } else {
+    } else if (lobby_key_ok(*server, g_login.view_port)) {
         server->set_timeout(0);
         static std::atomic<bool> logged{false};
         if (!logged.exchange(true))
             log::write(L"Lobby: the game's view connection goes to the server over TLS");
-        view_pump(game, *server);
+        relay_pump(game, *server, L"Lobby: the view connection");
     }
     ::shutdown(game, SD_SEND);
     closesocket(game);

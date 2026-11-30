@@ -16,6 +16,12 @@ struct GameLogin {
     std::uint16_t data_port;        // the lobby's data port (54230)
     std::uint16_t view_port;        // the lobby's view port (54001)
     std::uint32_t lobby_tls;        // 1: the data and view connections are TLS (xiloader 3.0's), else plain
+    std::uint32_t hairpin;          // 1: --hairpin: the game's packets for the map server go to the login server's address
+    std::uint16_t profile_relay;    // 1: PlayOnline's IRC and profile connections go to the server's xi_profile over
+                                    // TLS, and PlayOnline logs in to it (xiloader 2.2's); 0: a stand-in on this machine
+    std::uint16_t profile_port;     // xi_profile's profile port (--profileport, 51220); its IRC port is always 51240
+    char server_key[64];            // the login server's key ("SHA256:...", tls::key_fingerprint), which the lobby's TLS
+                                    // connections must present too; empty: not checked
 };
 
 // Passed from VanaCore.exe to VanaCore.Core.dll's VanaCoreInstall export. The launcher writes it
@@ -32,7 +38,7 @@ struct BootInfo {
     wchar_t server[256];      // the server's host (--server, else [server] server=); empty for retail
 };
 
-inline constexpr std::uint32_t kBootInfoVersion = 7;
+inline constexpr std::uint32_t kBootInfoVersion = 9;
 inline constexpr char kInstallExport[] = "VanaCoreInstall";
 
 // VanaCore.Core.dll's export that starts the game after VanaCore's own login (BootInfo::logged_in):
@@ -51,6 +57,7 @@ inline constexpr wchar_t kGameStartedEvent[] = L"Local\\VanaCore.GameStarted.%lu
 inline constexpr int kExitLoginRefused = 3;     // wrong username or password, banned, already logged in
 inline constexpr int kExitServerProblem = 4;    // the login server couldn't be reached, or its reply made no sense
 inline constexpr int kExitGameStartFailed = 5;  // logged in, but PlayOnline or FFXI couldn't be started
+inline constexpr int kExitServerUntrusted = 7;  // the login server's key isn't the one on record (or asked for)
 
 // The game's exit code when VanaCore closed it because the graphics card was lost (a driver timeout): nothing it drew
 // could show again (graphics::close_if_lost).

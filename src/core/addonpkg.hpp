@@ -48,7 +48,7 @@ bool install_own(const std::wstring& install_dir, const Package& package, std::w
 bool restore_own(const std::wstring& install_dir, const std::string& name, const std::wstring& backup);
 
 // scripts\boot.txt loads `name` at each start: a "//addon load <name> vanacore" line added unless one loads it already.
-bool load_at_start(const std::wstring& install_dir, const std::string& name);
+bool load_at_start(const std::wstring& install_dir, const std::string& name, const std::string& boot = "boot.txt");
 
 // <VanaCore>\addons\install\, where packages wait to be offered in game
 std::wstring inbox(const std::wstring& install_dir);

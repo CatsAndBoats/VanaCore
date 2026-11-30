@@ -747,9 +747,11 @@ void vanacore_gfx_set_snow(const VanaSnow* in)
 }
 void vanacore_gfx_set_sky(const VanaSky* in)
 {
-    const SkySettings s = { in->enabled, in->log };
+    const SkySettings s = { in->enabled, in->log, in->clouds, in->amount, in->speed, in->size, in->brightness, in->height,
+        in->gameclouds };
     sky_configure(&s);
 }
+void vanacore_gfx_sky_weather(int weather) { sky_weather(weather); }
 int vanacore_gfx_floors_wanted(void) { return gfx_scene_floors_wanted(); }
 void vanacore_gfx_set_grass_light(float k) { grass_set_light(k); }
 void vanacore_gfx_set_grass_centre(float x, float y, float z, int known) { grass_set_centre(x, y, z, known); }
