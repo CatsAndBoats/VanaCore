@@ -645,6 +645,7 @@ typedef struct GfxSky
     float cloud_height;   /* how high they are, 1 as made */
     float cloud_below;    /* 1: the same shell of cloud under the camera too, seen looking down (the Sky zones: sky.clouds.below) */
     float cloud_hide;     /* 1: none overhead (the Sky zones: sky.clouds.hide_upper) */
+    float cloud_below_sun; /* how much of the sun's light the clouds under the camera take with the sun overhead (sky.clouds.below.sun) */
     float sun_dir[3];     /* toward the game's sun (the moon by night), in the dome's space */
     float sun_col[3];     /* ... and its light's colour */
 } GfxSky;

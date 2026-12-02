@@ -36,7 +36,8 @@ static const char SKY_HLSL[] =
     "  float4 frame;   // x this frame's number (0 to 1023), y how much of the frame before is kept (0 none), z the high wisps (0 none to 2), w their slow change (0 to 1, round)\n"
     "  float4 prevm[4]; // the dome's space to clip space the frame before, by rows\n"
     "  float4 layer;   // the shell: bottom and top (km over the ground), extinction a km at full density; w the type (0 a deck, 0.5 heaps, 1 towers)\n"
-    "  float4 below;   // x 1: the same shell under the camera too, for rays looking down (the Sky zones); y 1: none overhead\n"
+    "  float4 below;   // x 1: the same shell under the camera too, for rays looking down (the Sky zones); y 1: none overhead;\n"
+    "                  // z how much of the sun's light the shell under the camera takes with the sun overhead (0 to 1)\n"
     "};\n"
     "cbuffer Bind : register(b1) { uint4 ti[2]; uint4 si[2]; };\n"
     "Texture2D tx2[] : register(t0, space1);\n"
@@ -247,13 +248,16 @@ static const char SKY_HLSL[] =
     "  float j = frac(52.9829189 * frac(dot(px + frame.x * 5.588238, float2(0.06711056, 0.00583715))));\n"
     "  float3 L = normalize(float3(sun.x, -sun.y, sun.z));\n"
     "  float up = saturate(L.y * 4.0 + 0.3); // (the hour's: the real sun's height)\n"
+    // the shell under the camera is seen from above, its sunlit tops toward the camera: with the sun high it's a white
+    // blow-out, so it takes less of the sun's light the higher the sun is (below.z of it overhead, all of it at the horizon)
+    "  float lo = g_below ? lerp(1.0, saturate(below.z), saturate(L.y)) : 1.0;\n"
     "  L.y *= sg;\n"
     "  float mu = dot(u, L);\n"
     // the light: the sky's mean (its zenith and a low ring) says how bright the hour is, the game's sun or moon only its
     // colour (how strong the game makes its light isn't how bright a cloud in it looks)
     "  float3 skym = dome(1.0, b, n).rgb * 0.5 + dome(0.15, b, n).rgb * 0.5;\n"
     "  float lum = dot(skym, float3(0.2126, 0.7152, 0.0722)), sm = max(suncol.r, max(suncol.g, suncol.b));\n"
-    "  float3 sunl = (sm > 0.02 ? lerp(suncol.rgb / sm, 1.0, 0.3) : 1.0) * min(lum * 2.2, 1.0) * up;\n"
+    "  float3 sunl = (sm > 0.02 ? lerp(suncol.rgb / sm, 1.0, 0.3) : 1.0) * min(lum * 2.2, 1.0) * up * lo;\n"
     // the shade's light: the sky's, greyer and lifted (a cloud's own lit parts and the ground light its shade too)
     "  float3 shade = skym * 0.75 + lum * 0.35 + sunl * 0.12;\n"
     "  float alb = lerp(1.0, 0.55, cloud.y), ext = layer.z;\n"
@@ -522,7 +526,7 @@ int gfx_sky(const GfxSky* s)
     const float hgt = s->cloud_height > 0.1f ? s->cloud_height : 0.1f;
     u.layer[0] = 1.2f * hgt, u.layer[1] = 3.6f * hgt, u.layer[2] = 45.0f; /* extinction: crisp edges (a cloud's ~20 m free path) */
     u.layer[3] = s->cloud_type;
-    u.below[0] = s->cloud_below, u.below[1] = s->cloud_hide;
+    u.below[0] = s->cloud_below, u.below[1] = s->cloud_hide, u.below[2] = s->cloud_below_sun;
     const int part_was = gpu_part_cur();
     gpu_part(GP_TRUESKY);
     uint32_t tw, th;
