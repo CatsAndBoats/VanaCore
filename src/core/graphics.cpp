@@ -1160,6 +1160,8 @@ void apply_live(When when)
         // sky.clouds.below (1 as made): clouds under the camera too, seen looking down, in the Sky zones (Al'Taieu, Ru'Aun Gardens),
         // where the ground floats above them; 0 none, 2 in every zone (for looking at them)
         sky.below = static_cast<int>(number(L"sky.clouds.below", 1.0f, 0.0f, 2.0f));
+        // sky.clouds.hide_upper=1 (off): in the Sky zones, the clouds overhead left out, the ones below kept
+        sky.hide_upper = flag(L"sky.clouds.hide_upper", false) ? 1 : 0;
         static int said = 0;
         if (sky.enabled != said && when != When::Quiet)
             log::write(sky.enabled ? L"Graphics: VanaCore's sky on (sky)" : L"Graphics: VanaCore's sky off (sky)");

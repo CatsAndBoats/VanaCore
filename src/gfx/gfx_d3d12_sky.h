@@ -36,7 +36,7 @@ static const char SKY_HLSL[] =
     "  float4 frame;   // x this frame's number (0 to 1023), y how much of the frame before is kept (0 none), z the high wisps (0 none to 2), w their slow change (0 to 1, round)\n"
     "  float4 prevm[4]; // the dome's space to clip space the frame before, by rows\n"
     "  float4 layer;   // the shell: bottom and top (km over the ground), extinction a km at full density; w the type (0 a deck, 0.5 heaps, 1 towers)\n"
-    "  float4 below;   // x 1: the same shell under the camera too, for rays looking down (the Sky zones)\n"
+    "  float4 below;   // x 1: the same shell under the camera too, for rays looking down (the Sky zones); y 1: none overhead\n"
     "};\n"
     "cbuffer Bind : register(b1) { uint4 ti[2]; uint4 si[2]; };\n"
     "Texture2D tx2[] : register(t0, space1);\n"
@@ -233,6 +233,7 @@ static const char SKY_HLSL[] =
     "  float3 u = float3(d.x, -d.y, d.z); // y up\n"
     "  float sg = 1.0; // -1 under the camera: the ray, the sun and the shell's up are all turned over (g_below)\n"
     "  g_below = false;\n"
+    "  if (u.y > 0.0 && below.y > 0.5) return float4(0, 0, 0, 1);\n"
     "  if (u.y <= 0.0) {\n"
     "    if (below.x < 0.5 || u.y == 0.0) return float4(0, 0, 0, 1);\n"
     "    g_below = true, sg = -1.0, u.y = -u.y;\n"
@@ -521,7 +522,7 @@ int gfx_sky(const GfxSky* s)
     const float hgt = s->cloud_height > 0.1f ? s->cloud_height : 0.1f;
     u.layer[0] = 1.2f * hgt, u.layer[1] = 3.6f * hgt, u.layer[2] = 45.0f; /* extinction: crisp edges (a cloud's ~20 m free path) */
     u.layer[3] = s->cloud_type;
-    u.below[0] = s->cloud_below;
+    u.below[0] = s->cloud_below, u.below[1] = s->cloud_hide;
     const int part_was = gpu_part_cur();
     gpu_part(GP_TRUESKY);
     uint32_t tw, th;

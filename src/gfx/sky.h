@@ -20,6 +20,7 @@ typedef struct SkySettings
     float amount, speed, size, brightness, height, streaks;
     int gameclouds;
     int below; /* clouds under the camera too: 0 never, 1 in the Sky zones (sky_zone), 2 in every zone */
+    int hide_upper; /* in the Sky zones, the clouds overhead left out (their wisps too): the ones below stay */
 } SkySettings;
 
 void sky_configure(const SkySettings* settings);
