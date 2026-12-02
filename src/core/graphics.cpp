@@ -1162,9 +1162,11 @@ void apply_live(When when)
         sky.below = static_cast<int>(number(L"sky.clouds.below", 1.0f, 0.0f, 2.0f));
         // sky.clouds.hide_upper=1 (off): in the Sky zones, the clouds overhead left out, the ones below kept
         sky.hide_upper = flag(L"sky.clouds.hide_upper", false) ? 1 : 0;
-        // sky.clouds.below.sun (0 to 1, 0): how much of the sun's light the clouds below take with the sun overhead (seen
+        // sky.clouds.below.sun (0 to 1, 0.4): how much of the sun's light the clouds below take with the sun overhead (seen
         // from above, their sunlit tops blow out white); all of it with the sun at the horizon
-        sky.below_sun = number(L"sky.clouds.below.sun", 0.0f, 0.0f, 1.0f);
+        sky.below_sun = number(L"sky.clouds.below.sun", 0.4f, 0.0f, 1.0f);
+        // sky.clouds.below.streaks=0 (on): no high wisps and streaks over the clouds below
+        sky.below_streaks = flag(L"sky.clouds.below.streaks", true) ? 1 : 0;
         static int said = 0;
         if (sky.enabled != said && when != When::Quiet)
             log::write(sky.enabled ? L"Graphics: VanaCore's sky on (sky)" : L"Graphics: VanaCore's sky off (sky)");

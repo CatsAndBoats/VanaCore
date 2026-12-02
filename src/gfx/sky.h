@@ -22,6 +22,7 @@ typedef struct SkySettings
     int below; /* clouds under the camera too: 0 never, 1 in the Sky zones (sky_zone), 2 in every zone */
     int hide_upper; /* in the Sky zones, the clouds overhead left out (their wisps too): the ones below stay */
     float below_sun; /* how much of the sun's light the clouds below take with the sun overhead (0 to 1) */
+    int below_streaks; /* the high wisps over the clouds below too */
 } SkySettings;
 
 void sky_configure(const SkySettings* settings);

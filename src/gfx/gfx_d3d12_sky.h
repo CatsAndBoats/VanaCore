@@ -37,7 +37,7 @@ static const char SKY_HLSL[] =
     "  float4 prevm[4]; // the dome's space to clip space the frame before, by rows\n"
     "  float4 layer;   // the shell: bottom and top (km over the ground), extinction a km at full density; w the type (0 a deck, 0.5 heaps, 1 towers)\n"
     "  float4 below;   // x 1: the same shell under the camera too, for rays looking down (the Sky zones); y 1: none overhead;\n"
-    "                  // z how much of the sun's light the shell under the camera takes with the sun overhead (0 to 1)\n"
+    "                  // z how much of the sun's light the shell under the camera takes with the sun overhead (0 to 1); w 1: its wisps\n"
     "};\n"
     "cbuffer Bind : register(b1) { uint4 ti[2]; uint4 si[2]; };\n"
     "Texture2D tx2[] : register(t0, space1);\n"
@@ -298,7 +298,7 @@ static const char SKY_HLSL[] =
     "  float f = (1.0 - exp(-t0 / 24.0)) * 0.9, edge = smoothstep(0.0, 0.03, u.y);\n"
     "  S = lerp(S, (1.0 - T) * dm, f) * edge;\n"
     "  T = lerp(1.0, T, edge);\n"
-    "  if (frame.z > 0.0) {\n"
+    "  if (frame.z > 0.0 && (!g_below || below.w > 0.5)) {\n"
     "    float4 wi = wisps(u, mu, sunl, skym);\n"
     // under the camera they drift over the deck's tops (behind it they'd show in its gaps alone), never darker than the
     // tops' shade (with little of the sun, sky.clouds.below.sun, they'd be grey lines on white)
@@ -529,7 +529,7 @@ int gfx_sky(const GfxSky* s)
     const float hgt = s->cloud_height > 0.1f ? s->cloud_height : 0.1f;
     u.layer[0] = 1.2f * hgt, u.layer[1] = 3.6f * hgt, u.layer[2] = 45.0f; /* extinction: crisp edges (a cloud's ~20 m free path) */
     u.layer[3] = s->cloud_type;
-    u.below[0] = s->cloud_below, u.below[1] = s->cloud_hide, u.below[2] = s->cloud_below_sun;
+    u.below[0] = s->cloud_below, u.below[1] = s->cloud_hide, u.below[2] = s->cloud_below_sun, u.below[3] = s->cloud_below_wisps;
     const int part_was = gpu_part_cur();
     gpu_part(GP_TRUESKY);
     uint32_t tw, th;

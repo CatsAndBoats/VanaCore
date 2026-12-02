@@ -118,6 +118,7 @@ static void clouds_build(void)
     g.sky.cloud_hide = g.set.hide_upper && is_sky_zone(g.zone) ? 1.0f : 0.0f;
     g.sky.cloud_below = g.set.below >= 2 || (g.set.below == 1 && is_sky_zone(g.zone)) ? 1.0f : 0.0f;
     g.sky.cloud_below_sun = g.set.below_sun;
+    g.sky.cloud_below_wisps = g.set.below_streaks ? 1.0f : 0.0f;
     float dir[3] = { 0.0f, -1.0f, 0.0f }, col[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     if (d3d8_sun_world(dir, col))
     {
