@@ -19,12 +19,15 @@ typedef struct SkySettings
     int clouds;
     float amount, speed, size, brightness, height, streaks;
     int gameclouds;
+    int below; /* clouds under the camera too: 0 never, 1 in the Sky zones (sky_zone), 2 in every zone */
 } SkySettings;
 
 void sky_configure(const SkySettings* settings);
 /* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known, taken as clear), which sets how
  * much of the sky the clouds cover and how dark they are */
 void sky_weather(int weather);
+/* The zone the player is in (d3d8_set_grass_zone), for the clouds under the camera in the Sky zones (sky.clouds.below) */
+void sky_zone(int zone);
 /* A weather's sky borrowed from another zone's files (d3d8_weather_look.h): the dome's colours laid over the game's by `k` (0 none
  * to 1 all), from 8 slices' colours (0 to 1) at their heights (0 the horizon, 1 the zenith). While k is over 0 the dome is taken
  * and drawn by VanaCore as [graphics] sky does, whatever that's set to (Direct3D 12; Direct3D 11 keeps the game's dome) */

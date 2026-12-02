@@ -1143,7 +1143,8 @@ void apply_live(When when)
     // sky.clouds.speed (0 to 4), sky.clouds.size (0.25 to 4), sky.clouds.brightness (0 to 2),
     // sky.clouds.height (0.5 to 3, how high they seem: higher, smaller overhead and more squeezed toward the horizon),
     // sky.clouds.streaks (0 to 3, the high curling streaks, times the weather's). sky.gameclouds=1 keeps the game's
-    // own cloud layers over them (off: left out, they cover the whole sky). sky.log=1: a line as it takes the dome or not
+    // own cloud layers over them (off: left out, they cover the whole sky). sky.clouds.below (0 to 2, 1: the Sky zones only).
+    // sky.log=1: a line as it takes the dome or not
     {
         VanaSky sky{};
         sky.enabled = flag(L"sky", false) ? 1 : 0;
@@ -1156,6 +1157,9 @@ void apply_live(When when)
         sky.height = number(L"sky.clouds.height", 1.0f, 0.5f, 3.0f);
         sky.streaks = number(L"sky.clouds.streaks", 1.0f, 0.0f, 3.0f);
         sky.gameclouds = flag(L"sky.gameclouds", false) ? 1 : 0;
+        // sky.clouds.below (1 as made): clouds under the camera too, seen looking down, in the Sky zones (Al'Taieu, Ru'Aun Gardens),
+        // where the ground floats above them; 0 none, 2 in every zone (for looking at them)
+        sky.below = static_cast<int>(number(L"sky.clouds.below", 1.0f, 0.0f, 2.0f));
         static int said = 0;
         if (sky.enabled != said && when != When::Quiet)
             log::write(sky.enabled ? L"Graphics: VanaCore's sky on (sky)" : L"Graphics: VanaCore's sky off (sky)");

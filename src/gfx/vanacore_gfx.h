@@ -302,6 +302,7 @@ typedef struct VanaSky
     int clouds;
     float amount, speed, size, brightness, height, streaks;
     int gameclouds;
+    int below; /* sky.clouds.below: clouds under the camera too: 0 never, 1 in the Sky zones (Al'Taieu, Ru'Aun Gardens), 2 in every zone */
 } VanaSky;
 void vanacore_gfx_set_sky(const VanaSky* settings);
 /* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known), for the sky's clouds */
