@@ -213,7 +213,7 @@ static const char SKY_HLSL[] =
     "}\n"
     "float4 wisps(float3 u, float mu, float3 sunl, float3 skym) {\n"
     "  float t = shell(u.y, 9.0);\n"
-    "  float2 x = u.xz * t + float2(40.0, 17.0), s = float2(x.x * 0.765 + x.y * 0.644, x.y * 0.765 - x.x * 0.644);\n"
+    "  float2 x = u.xz * t + float2(40.0, 17.0) + (g_below ? float2(61.0, -37.0) : float2(0.0, 0.0)), s = float2(x.x * 0.765 + x.y * 0.644, x.y * 0.765 - x.x * 0.644);\n"
     "  float bz = s.y + 20.0 * sin(s.x / 55.0 + s.y / 90.0) + 6.0 * sin(s.x / 23.0 - s.y / 41.0 + 1.3);\n"
     "  float e = wr(s.x / 90.0, 0.2 + frame.w, bz / 45.0) * 0.6 + wr(s.x / 37.0, 0.9 + 2.0 * frame.w, bz / 17.0) * 0.4;\n"
     "  float4 n3 = nz(float3(s.x / 23.0, 0.77, bz / 0.61));\n"
@@ -298,9 +298,12 @@ static const char SKY_HLSL[] =
     "  float f = (1.0 - exp(-t0 / 24.0)) * 0.9, edge = smoothstep(0.0, 0.03, u.y);\n"
     "  S = lerp(S, (1.0 - T) * dm, f) * edge;\n"
     "  T = lerp(1.0, T, edge);\n"
-    "  if (frame.z > 0.0 && !g_below) {\n"
+    "  if (frame.z > 0.0) {\n"
     "    float4 wi = wisps(u, mu, sunl, skym);\n"
-    "    S += T * wi.a * wi.rgb;\n"
+    // under the camera they drift over the deck's tops (behind it they'd show in its gaps alone), never darker than the
+    // tops' shade (with little of the sun, sky.clouds.below.sun, they'd be grey lines on white)
+    "    if (g_below) S = lerp(S, max(wi.rgb, shade * 1.15), wi.a);\n"
+    "    else S += T * wi.a * wi.rgb;\n"
     "    T *= 1.0 - wi.a;\n"
     "  }\n"
     "  float mx = max(S.r, max(S.g, S.b));\n"
