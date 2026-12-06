@@ -17,6 +17,7 @@ namespace {
 struct Message {
     std::string to, from, topic;
     std::shared_ptr<const Value> data; // (null: no data)
+    size_t cost = 0;                   // what it holds, about (capture's cost)
 };
 
 struct Notice {
@@ -26,6 +27,7 @@ struct Notice {
 
 std::mutex g_lock; // the queues (an addon may send from an event raised off the game thread)
 std::deque<Message> g_messages;
+size_t g_queued_bytes = 0; // the messages' costs, summed (kMaxQueuedBytes)
 std::deque<Notice> g_notices;
 
 std::string lower(std::string_view text)
@@ -134,11 +136,14 @@ int refuse(lua_State* L, const std::string& why)
 
 } // namespace
 
-bool capture(lua_State* L, int index, Value& out, std::string& why)
+bool capture(lua_State* L, int index, Value& out, std::string& why, size_t* cost)
 {
     Budget budget;
     out = Value{};
-    return copy(L, index, out, 0, budget, why);
+    const bool ok = copy(L, index, out, 0, budget, why);
+    if (cost != nullptr)
+        *cost = budget.bytes + budget.values * sizeof(Value);
+    return ok;
 }
 
 void push(lua_State* L, const Value& value)
@@ -176,17 +181,23 @@ int send(lua_State* L)
     if (!is_loaded(to))
         return refuse(L, "no addon " + to + " is loaded");
     std::shared_ptr<Value> data;
+    size_t cost = topic_length;
     if (!lua_isnoneornil(L, 3)) {
         data = std::make_shared<Value>();
         std::string why;
-        if (!capture(L, 3, *data, why))
+        size_t data_cost = 0;
+        if (!capture(L, 3, *data, why, &data_cost))
             return refuse(L, "the data can't be sent: " + why);
+        cost += data_cost;
     }
     {
         const std::lock_guard lock(g_lock);
         if (g_messages.size() >= kMaxQueued)
             return refuse(L, std::to_string(kMaxQueued) + " messages are waiting already");
-        g_messages.push_back({to, lua_api::context(L).name, std::string(topic, topic_length), std::move(data)});
+        if (g_queued_bytes + cost > kMaxQueuedBytes)
+            return refuse(L, "the messages waiting hold " + std::to_string(kMaxQueuedBytes >> 20u) + " MB already");
+        g_messages.push_back({to, lua_api::context(L).name, std::string(topic, topic_length), std::move(data), cost});
+        g_queued_bytes += cost;
     }
     lua_pushboolean(L, 1);
     return 1;
@@ -206,6 +217,7 @@ void deliver(const Raise& raise)
         const std::lock_guard lock(g_lock);
         notices.swap(g_notices);
         messages.swap(g_messages);
+        g_queued_bytes = 0;
     }
     // what came and went first, so a message sent from an 'addon_loaded' handler finds its addon's state settled
     for (const Notice& notice : notices) {

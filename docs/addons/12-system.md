@@ -178,8 +178,10 @@ end)
 A message comes at the next frame, before the game events and `present`. `data` is copied: what the receiver gets is its
 own table, built in its own state, with nil, booleans, numbers, strings and tables of them (keys strings, numbers or
 booleans). Functions, userdata and cdata can't be sent, and a table that holds itself stops at 32 levels. The topic is
-yours to name; check `e.from` before trusting a message. `addon_loaded` comes for an addon loaded after yours: at your
-`load`, `vana.addons.loaded()` says which are there already.
+yours to name; check `e.from` before trusting a message. A send fails when the messages waiting for the next frame hold
+64 MB already. `addon_loaded` comes at the next frame for each addon loaded since the last one, so addons loaded together
+(boot.txt's) each hear of all the others, even those loaded before them; for one loaded in an earlier frame, at your `load`,
+`vana.addons.loaded()` says which are there already.
 
 ```lua
 -- a monster card that shows spawns on a map addon, when there is one

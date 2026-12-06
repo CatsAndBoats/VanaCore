@@ -19,6 +19,7 @@ constexpr int kMaxDepth = 32;            // tables in tables (a table that holds
 constexpr size_t kMaxValues = 100000;    // values in one message, keys included
 constexpr size_t kMaxBytes = 16u << 20u; // bytes of strings in one message
 constexpr size_t kMaxQueued = 4096;      // messages waiting for the next frame; past it a send fails
+constexpr size_t kMaxQueuedBytes = 64u << 20u; // what the waiting messages hold, all of them (a 32-bit process)
 
 struct Entry;
 
@@ -52,8 +53,9 @@ using Raise = std::function<void(const char* event, const std::string& to, const
                                  const std::function<void(lua_State*)>& fill)>;
 void deliver(const Raise& raise);
 
-// Copies the value at `index` of L into `out`. False, with why, for one that can't be sent.
-bool capture(lua_State* L, int index, Value& out, std::string& why);
+// Copies the value at `index` of L into `out`. False, with why, for one that can't be sent. `cost`, when given, is about
+// what the copy holds in memory, in bytes.
+bool capture(lua_State* L, int index, Value& out, std::string& why, size_t* cost = nullptr);
 
 // Pushes a copy of `value` onto L.
 void push(lua_State* L, const Value& value);
