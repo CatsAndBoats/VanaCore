@@ -204,7 +204,8 @@ local MOVED_PANELS = { ['Snow Trails'] = { 'mods', 2 }, ['Mass Grass'] = { 'mods
                        ['Water Shader'] = { 'mods', 4 }, -- (the Experimental page's till 2026-11-27)
                        ['Stone Relief (WIP)'] = { 'mods', 5 },
                        ['True Sky'] = { 'mods', 6 }, -- (2026-11-29)
-                       ['Mass Birds'] = { 'mods', 7 } } -- (2026-12-04)
+                       ['Mass Birds'] = { 'mods', 7 }, -- (2026-12-04)
+                       ['Living Sand'] = { 'mods', 8 } } -- (2026-12-05)
 -- the Game Options tab's sections shown on the Mods page instead, by their heading (after the Graphics tab's)
 local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true }
 -- the pages showing them, which a Graphics preset reads too (preset_keys)

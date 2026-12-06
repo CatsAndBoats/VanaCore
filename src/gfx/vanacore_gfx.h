@@ -311,6 +311,22 @@ typedef struct VanaSnow
     int sand;   /* 1: the zone's sand (terrain 3) takes trails too, from the next zone */
 } VanaSnow;
 void vanacore_gfx_set_snow(const VanaSnow* settings);
+/* Living Sand (VanaCore.ini [graphics] sand*: sand.c, sand.h SandSettings says each): the zone's sand ground (its collision's terrain 3)
+ * with wind ripples, glints, wet shores, footprints, grains kicked up and blown off the crests, heat shimmer. It needs the zone's
+ * floors, as the snow's trails do (vanacore_gfx_set_grass_floors). */
+typedef struct VanaSand
+{
+    int enabled;
+    float ripples, depth, glints;
+    int prints;
+    float fade, kick, drift, shimmer, wet;
+    int quality, view;
+    float haze, glow;
+    int twisters;
+} VanaSand;
+void vanacore_gfx_set_sand(const VanaSand* settings);
+/* 1 while the sand is on and the zone has sand ground (/vana's Living Sand panel says so) */
+int vanacore_gfx_sand_here(void);
 /* MassBirds (VanaCore.ini [graphics] birds*): flocks of the game's own bird crossing the sky round the player from time to time,
  * now and then a swarm, birds of prey circling (birds.c; birds.h BirdsSettings says each). */
 typedef struct VanaBirds

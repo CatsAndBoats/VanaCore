@@ -43,6 +43,7 @@
 #include "zonemesh.h"
 #include "gthread.h"
 #include "snow.h"
+#include "sand.h"
 #include "birds.h"
 #include "sky.h"
 #include "gwin.h"
@@ -126,6 +127,8 @@ static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
 static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
 static void weather_pass(GfxTex* color, GfxTex* depth, const GfxScene* s); /* d3d8_weather.h: snow, dust, leaves, embers... */
 static void snowfall_pass(const GfxScene* s); /* d3d8_snowfall.h: the snow that settles */
+static void sand_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);      /* d3d8_sand.h: Living Sand (sand.c) */
+static void sand_late_pass(GfxTex* color, GfxTex* depth, const GfxScene* s); /* ... and its heat shimmer */
 static void snowprints_lost(void); /* d3d8_snowprints.h: the prints in it, their map's texture */
 static void grab_present(void), grab_lost(void); /* d3d8_grab.h: the game's screen-grab particles */
 static void look_fog(GfxDraw* d);   /* d3d8_weather_look.h: a borrowed weather's fog */
@@ -3645,6 +3648,7 @@ void d3d8_device_lost(void)
     grab_lost();
     floors_device_lost();
     snow_device_lost();
+    sand_device_lost();
     snowprints_lost();
     birds_device_lost();
     zonemesh_device_lost();
@@ -4141,6 +4145,7 @@ void d3d8_set_characters(const float* xyzr, unsigned count)
     if (g_nchars)
         memcpy(g_chars, xyzr, sizeof(float) * 4 * g_nchars);
     snow_set_characters(xyzr, g_nchars); /* (the snow's footprints follow them) */
+    sand_set_characters(xyzr, g_nchars); /* (and the sand's) */
     gfx_lamp_chars_set(xyzr, g_nchars); /* (and the lamp lights' shadows are cast from them: gfx_shared.h) */
 }
 #endif
@@ -4321,11 +4326,13 @@ static void scene_finish(const char* why)
         floors_scene(g_scene.rt, g_grass_depth, &g_scene.s);
         zonemesh_scene(&g_scene.s); /* the zone's own meshes to the sun's maps (zonemesh.c) */
         snow_scene(g_scene.rt, g_grass_depth, &g_scene.s); /* footprints on the snow (snow.c) */
+        sand_pass(g_scene.rt, g_grass_depth, &g_scene.s);  /* Living Sand: ripples, prints, glints, grains (sand.c) */
         grass_scene(g_scene.rt, g_grass_depth, &g_scene.s);
         water_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* VanaCore's water over the world, the grass under it (d3d8_water.h) */
         birds_scene(g_scene.rt, g_grass_depth, &g_scene.s); /* MassBirds over the water, under the rain (birds.c) */
         rain_pass(g_scene.rt, g_grass_depth, &g_scene.s);  /* VanaCore's rain over it all (d3d8_rain.h) */
         weather_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* ... and its other weathers (d3d8_weather.h) */
+        sand_late_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* ... the heat shimmering over the far sand (sand.c) */
         snowfall_pass(&g_scene.s); /* ... the snow settled on the world and the characters, for the effects to lay (d3d8_snowfall.h) */
         gfx_scene_done(g_scene.rt, &g_scene.s);
         g_scene.world_done = 1;
@@ -5849,6 +5856,7 @@ static void grass_hook(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t
 #include "d3d8_rain.h" /* VanaCore's rain: the streaks, splashes and shelter (rain_pass) */
 #include "d3d8_weather.h" /* VanaCore's other weathers: snow, dust, leaves, embers, motes, ash (weather_pass) */
 #include "d3d8_snowfall.h" /* ... and the snow settling on the world and the characters (snowfall_pass) */
+#include "d3d8_sand.h" /* Living Sand: the weather and wind it's given, its passes (sand_pass, sand_late_pass; sand.c) */
 #include "d3d8_weather_look.h" /* a weather's sky, fog and light borrowed from another zone's files (look_fog, look_light) */
 
 /* The game's own character shadow (Config > Shadows): the character drawn into a render target of the game's, then that
@@ -5994,6 +6002,17 @@ static void uncentre_half_pixels(GfxDraw* d)
 
 #include "d3d8_grab.h" /* the game's screen-grab particles drawn from one copy of the scene (grab_draw) */
 
+#ifdef VANACORE
+/* a character's draw, before it goes out (draw_packet, once scene_char has said it is one) */
+static void character_draw_hooks(GfxDraw* d)
+{
+    if (!d->is_char)
+        return;
+    snow_character_draw(d); /* its feet, and lowered into the snow it stands in (snow.c) */
+    sand_character_draw(d); /* its feet, for the sand's prints (sand.c) */
+}
+#endif
+
 static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size,
     uint32_t up_data, uint32_t up_stride, uint32_t n)
 {
@@ -6070,8 +6089,9 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         return;
 #ifdef VANACORE
     scene_char(d, scene_was);
-    if (d->is_char)
-        snow_character_draw(d); /* its feet, and lowered into the snow it stands in (snow.c) */
+    character_draw_hooks(d);
+    if (sand_twister_take(d, up_data)) /* a storm's twister: its funnel drawn by Living Sand in its place (d3d8_sand.h) */
+        return;
     if (grass_on())
         grass_hook(d, prim, count, first, nverts, indices, index_size, up_data);
 #endif
