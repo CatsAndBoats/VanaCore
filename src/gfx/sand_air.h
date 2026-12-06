@@ -502,13 +502,13 @@ static float shimmer_heat(const GfxScene* s, const SandEnv* env)
     return heat * day * (1.0f - saturatef(env->indoors + s->inside));
 }
 
-/* the characters the heat rises off, as rectangles on the screen for the shimmer (gfx_hlsl_sand.h k_sand_shimmer): the nearest 8
+/* the characters the heat rises off, as rectangles on the screen for the shimmer (gfx_hlsl_sand.h k_sand_shimmer): the nearest 4
  * within 25 yalms of the camera, each the top of its head (x, y), half its width and its height, in pixels */
-static void heat_rects(const GfxScene* s, float* m3, float* m4)
+static void heat_rects(const GfxScene* s, float* m3)
 {
     float vpm[16];
     mat_mul(vpm, s->view, s->proj);
-    float best[8][5];
+    float best[4][5];
     int n = 0;
     for (unsigned i = 0; i < g.nchars; ++i)
     {
@@ -521,19 +521,16 @@ static void heat_rects(const GfxScene* s, float* m3, float* m4)
         float f[3], h[3];
         if (!air_screen(vpm, s->view, s, feet, f) || !air_screen(vpm, s->view, s, head, h) || f[1] - h[1] < 4.0f)
             continue;
-        int at = n < 8 ? n++ : -1;
-        for (int k = 0; at < 0 && k < 8; ++k)
+        int at = n < 4 ? n++ : -1;
+        for (int k = 0; at < 0 && k < 4; ++k)
             at = best[k][4] > d2 ? k : -1;
         if (at < 0)
             continue;
         best[at][0] = h[0], best[at][1] = h[1], best[at][2] = 0.3f * (f[1] - h[1]), best[at][3] = f[1] - h[1], best[at][4] = d2;
     }
-    for (int k = 0; k < 8; ++k)
-    {
-        float* o = k < 4 ? &m3[k * 4] : &m4[(k - 4) * 4];
+    for (int k = 0; k < 4; ++k)
         for (int j = 0; j < 4; ++j)
-            o[j] = k < n ? best[k][j] : 0.0f;
-    }
+            m3[k * 4 + j] = k < n ? best[k][j] : 0.0f;
 }
 
 /* the desert's haze: as hot as the place, more in a dust or sand storm, less by night (the sun's own colour fades with it) */
@@ -609,7 +606,11 @@ static void shimmer_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
     a[12] = storm < 0.01f ? 0.0f : storm, a[13] = g.wind_dir + 3.1415927f; /* the storm's wall: how much, and the way upwind */
     a[15] = g_air.storm_size;
     if (heat >= 0.02f)
-        heat_rects(s, d.u.texm[3], d.u.texm[4]);
+        heat_rects(s, d.u.texm[3]);
+    /* the height fog the composite lays after this pass, as it last had it (none: all 0): the wall is drawn to come out of it
+     * as meant, its foot as the ground under it does (gfx_hlsl_sand.h sd_hfog) */
+    if (!gfx_height_fog(d.u.texm[4]))
+        memset(d.u.texm[4], 0, sizeof d.u.texm[4]);
     float* hb = d.u.texm[1];
     float L[3] = { 0.0f, 1.0f, 0.0f };
     if (s->sun_dir[3] != 0.0f)
