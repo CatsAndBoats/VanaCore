@@ -199,23 +199,39 @@ static void air_ground_spawn(float dt)
         owed = 4.0f;
 }
 
-/* the sand's height at a place, from the zone's sand ground (1 if there is some in that square): the middle of the triangle
- * whose middle lies nearest */
+/* the sand's height at a place (1 if sand ground lies under it): the zone's sand triangle the place is over, looked for in
+ * its square */
 static int air_sand_height(float x, float z, float* y)
 {
     const int bx = ifloor(x / SD_BUCKET), bz = ifloor(z / SD_BUCKET);
     const uint32_t i = bucket_lower(bx, bz);
-    if (i >= g.nbk || g.bk[i].bx != bx || g.bk[i].bz != bz || !g.bk[i].n)
+    if (i >= g.nbk || g.bk[i].bx != bx || g.bk[i].bz != bz)
         return 0;
-    float best = 1e30f;
     for (uint32_t k = 0; k < g.bk[i].n; ++k)
     {
         const SandVert* v = &g.v[(size_t)(g.bk[i].first + k) * 3];
-        const float d = sq((v[0].x + v[1].x + v[2].x) / 3.0f - x) + sq((v[0].z + v[1].z + v[2].z) / 3.0f - z);
-        if (d < best)
-            best = d, *y = (v[0].y + v[1].y + v[2].y) / 3.0f;
+        const float ax = v[1].x - v[0].x, az = v[1].z - v[0].z, bx2 = v[2].x - v[0].x, bz2 = v[2].z - v[0].z;
+        const float det = ax * bz2 - az * bx2;
+        if (fabsf(det) < 1e-6f)
+            continue;
+        const float px = x - v[0].x, pz = z - v[0].z;
+        const float s1 = (px * bz2 - pz * bx2) / det, s2 = (ax * pz - az * px) / det;
+        if (s1 < 0.0f || s2 < 0.0f || s1 + s2 > 1.0f)
+            continue;
+        *y = v[0].y + (v[1].y - v[0].y) * s1 + (v[2].y - v[0].y) * s2;
+        return 1;
     }
-    return 1;
+    return 0;
+}
+
+/* how much of the day's sun there is for the motes to catch: all of it from half past six to half past five, none by night
+ * (lit by the moon as by the sun, and glowing a little of their own, they hung over the oases at night as fireflies) */
+static float mote_day(const GfxScene* s)
+{
+    const float m = s->vana_minute;
+    if (m <= 0.0f)
+        return 1.0f - saturatef(s->night);
+    return saturatef((m - 330.0f) / 60.0f) * saturatef((1110.0f - m) / 60.0f);
 }
 
 /* motes: fine dust hanging in the air before the camera, all through what it sees out to some 12 yalms (round the camera
@@ -224,39 +240,38 @@ static int air_sand_height(float x, float z, float* y)
 static void air_mote_spawn(float dt, const GfxScene* s, const float* vpm)
 {
     static float owed;
-    if (!(g.set.glow > 0.0f) || g.indoors > 0.5f)
+    const float day = mote_day(s);
+    if (!(g.set.glow > 0.0f) || g.indoors > 0.5f || day < 0.02f)
     {
         owed = 0.0f;
         return;
     }
-    owed = fminf(owed + dt * 220.0f * fminf(g.set.glow, 2.0f), 12.0f);
+    owed = fminf(owed + dt * 150.0f * fminf(g.set.glow, 2.0f) * day, 12.0f);
     const float* vw = s->view;
-    const float r[3] = { vw[0], vw[4], vw[8] }, u[3] = { vw[1], vw[5], vw[9] };
+    const float r[3] = { vw[0], vw[4], vw[8] };
     float f[3] = { vw[2], vw[6], vw[10] }, probe[3], scr[3];
     for (int c = 0; c < 3; ++c)
         probe[c] = g.cam[c] + f[c];
     if (!air_screen(vpm, vw, s, probe, scr)) /* (the view's z runs away from the eye or toward it: whichever is before it) */
         f[0] = -f[0], f[1] = -f[1], f[2] = -f[2];
-    const float tx = s->proj[0] != 0.0f ? 1.1f / fabsf(s->proj[0]) : 1.0f, ty = s->proj[5] != 0.0f ? 1.1f / fabsf(s->proj[5]) : 1.0f;
+    const float tx = s->proj[0] != 0.0f ? 1.1f / fabsf(s->proj[0]) : 1.0f;
     const float wx = cosf(g.wind_dir) * g.wind, wz = sinf(g.wind_dir) * g.wind;
     for (; owed >= 1.0f; owed -= 1.0f)
     {
         AirPart* q = air_new();
         if (!q)
             return;
-        const float d = 1.2f + 11.0f * sqrtf(air_rand()), x = (air_rand() * 2.0f - 1.0f) * tx * d, y = (air_rand() * 2.0f - 1.0f) * ty * d;
-        for (int c = 0; c < 3; ++c)
-            q->p[c] = g.cam[c] + f[c] * d + r[c] * x + u[c] * y;
-        /* three in four just over the sand before the camera (the sand's own height there): against the dunes they show, where
-         * one hanging at any height is mostly against the sky's glare */
+        /* just over the sand before the camera (the sand's own height there): against the dunes they show, where one hanging
+         * at any height is mostly against the sky's glare */
         float gy;
-        if (air_rand() < 0.75f)
+        const float gd = 3.0f + 19.0f * sqrtf(air_rand()), gx = (air_rand() * 2.0f - 1.0f) * tx * gd;
+        const float px = g.cam[0] + f[0] * gd + r[0] * gx, pz = g.cam[2] + f[2] * gd + r[2] * gx;
+        if (!air_sand_height(px, pz, &gy)) /* (over sand alone: it is the sand's dust) */
         {
-            const float gd = 3.0f + 19.0f * sqrtf(air_rand()), gx = (air_rand() * 2.0f - 1.0f) * tx * gd;
-            const float px = g.cam[0] + f[0] * gd + r[0] * gx, pz = g.cam[2] + f[2] * gd + r[2] * gx;
-            if (air_sand_height(px, pz, &gy))
-                q->p[0] = px, q->p[1] = gy - 0.08f - 1.5f * air_rand() * air_rand(), q->p[2] = pz;
+            --g_air.n;
+            continue;
         }
+        q->p[0] = px, q->p[1] = gy - 0.08f - 1.5f * air_rand() * air_rand(), q->p[2] = pz;
         /* (slow: a speck that crosses the screen is smeared away by the upscaler) */
         q->v[0] = wx * (0.3f + 0.3f * air_rand()) + (air_rand() - 0.5f) * 0.12f, q->v[1] = (air_rand() - 0.5f) * 0.08f;
         q->v[2] = wz * (0.3f + 0.3f * air_rand()) + (air_rand() - 0.5f) * 0.12f;
@@ -459,7 +474,7 @@ static void air_draw(const GfxScene* s, const float* rinv, GfxTex* cc, GfxTex* d
         {
             const float nearby = saturatef(1.0f - fabsf(ps[2]) / 2.0f);
             q.size = fmaxf(q.size, (2.5f + 9.0f * q.seed * q.seed) * pxy * fabsf(ps[2])) * (1.0f + 3.0f * nearby);
-            fade = fminf(g.set.glow, 2.0f) * (1.0f - 0.8f * saturatef(s->night)) * saturatef(1.8f - fabsf(ps[2]) / 14.0f) *
+            fade = fminf(g.set.glow, 2.0f) * mote_day(s) * saturatef(1.8f - fabsf(ps[2]) / 14.0f) *
                    saturatef(fabsf(ps[2]) / 0.35f) * (1.0f - 0.6f * nearby);
         }
         /* the sun behind the puff, from here: how far it lies toward the sun (y up) */

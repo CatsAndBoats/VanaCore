@@ -461,10 +461,11 @@ static const char k_sand_air[] =
     "  else if (kind < 2.5) shape = exp(-cq.y * cq.y * 2.5) * (1.0 - smoothstep(0.55, 1.0, abs(cq.x)))\n"
     "                * (0.35 + 0.9 * smoothstep(0.3, 0.75, sd_noise(float2(cq.x * 3.5 + seed * 17.0, cq.y * 1.5 + seed * 5.0))));\n"
     /* a mote: a soft disc, twinkling as it turns */
-    "  else if (kind < 3.5) { float tw = 0.5 + 0.5 * sin(t * (5.0 + seed * 9.0) + seed * 40.0);\n"
+    /* (a slow shimmer as it turns in the light: quick and deep, it blinked as a firefly does) */
+    "  else if (kind < 3.5) { float tw = 0.5 + 0.5 * sin(t * (1.4 + seed * 2.2) + seed * 40.0);\n"
     "    float rr = sqrt(r2);\n"
     /* (a bright middle in a wider soft glow) */
-    "    shape = (exp(-r2 * 7.0) + 0.45 * exp(-r2 * 1.8)) * (1.0 - smoothstep(0.75, 1.0, rr)) * (0.2 + 0.8 * tw * tw) * (0.65 + 0.35 * fw); }\n"
+    "    shape = (exp(-r2 * 7.0) + 0.45 * exp(-r2 * 1.8)) * (1.0 - smoothstep(0.75, 1.0, rr)) * (0.5 + 0.5 * tw) * (0.45 + 0.55 * fw); }\n"
     "  else if (kind < 4.5) shape = saturate(1.2 - r2 * 1.2) * (0.55 + 0.45 * sd_noise(cq * 3.0 + seed * 9.0));\n"
     /* a sheet: fine streaks running down the wind through a veil soft at its edges and ends */
     "  else { float st = sd_noise(float2(cq.x * 2.2 - t * 1.4 + seed * 17.0, cq.y * 6.0 + seed * 5.0))\n"
@@ -488,7 +489,8 @@ static const char k_sand_air[] =
     "    sc = max(sc, float3(0.80, 0.67, 0.48) * (SC[3].rgb + SA[1].rgb * SA[0].w * 0.8));\n"
     "    sc += SA[1].rgb * SA[0].w * 0.7 * fw * fw;\n"
     "  }\n"
-    "  if (kind > 2.5 && kind < 3.5) sc = saturate(SA[1].rgb * SA[0].w * float3(1.0, 0.84, 0.5) * 1.5 + float3(0.4, 0.33, 0.2));\n"
+    /* (the sun's light off it and nothing of its own) */
+    "  if (kind > 2.5 && kind < 3.5) sc = saturate(SA[1].rgb * SA[0].w * float3(1.0, 0.86, 0.56) * 1.7);\n"
     /* grit: dark specks */
     "  if (kind > 3.5 && kind < 4.5) sc = float3(0.3, 0.24, 0.18) * (SC[3].rgb + SA[1].rgb * 0.5);\n"
     "  float4 col = float4(sc, saturate(a * shape));\n"
