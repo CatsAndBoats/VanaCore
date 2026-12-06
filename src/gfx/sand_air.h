@@ -542,28 +542,6 @@ static float haze_amount(const GfxScene* s, const SandEnv* env)
         (1.0f - saturatef(env->indoors + s->inside));
 }
 
-/* The depth of what the pass laid over the far scene, after its colour (the shimmer's draw d again, its values kept): the same
- * quad at the depth of `yalms`, no colour written, the pixel function leaving out all but where the thing is thick (`mode`: 1 the
- * storm's wall, 2 and on a twister). The fog laid after by the depth (Direct3D 12's) then fogs it as standing there; with the far
- * land's depth left under it, that land's band of fog cut across it along the horizon. `slot`: each draw's own keep. */
-static void late_depth(const GfxDraw* shimmer, int slot, float mode, float yalms)
-{
-    static GfxDraw ds[1 + TW_MOST];
-    static float vs[1 + TW_MOST][6][4];
-    GfxDraw* d = &ds[slot];
-    *d = *shimmer;
-    const float* m = d->u.texm[2]; /* depth_values: the projection's 10 and 14, its sign, the least depth; the range */
-    const float z = (m[1] / (m[2] * fmaxf(yalms, 1.0f)) + m[0]) / m[2];
-    memcpy(vs[slot], shimmer->data[0], sizeof vs[slot]);
-    for (int i = 0; i < 6; ++i)
-        vs[slot][i][2] = clampf(z, 0.0f, 0.9999f);
-    d->data[0] = vs[slot];
-    d->u.texm[0][14] = mode;
-    d->pipe.write_mask = 0;
-    d->depth.zenable = 1, d->depth.zwrite = 1, d->depth.zfunc = 8 /* ALWAYS */;
-    gfx_draw(d);
-}
-
 static void shimmer_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const SandEnv* env, int surfaced)
 {
     const float heat = shimmer_heat(s, env) * g.set.shimmer, haze = haze_amount(s, env);
@@ -607,8 +585,8 @@ static void shimmer_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
     a[15] = g_air.storm_size;
     if (heat >= 0.02f)
         heat_rects(s, d.u.texm[3]);
-    /* the height fog the composite lays after this pass, as it last had it (none: all 0): the wall is drawn to come out of it
-     * as meant, its foot as the ground under it does (gfx_hlsl_sand.h sd_hfog) */
+    /* the height fog the composite lays after this pass, as it last had it (none: all 0): the wall and the twisters are drawn
+     * with it taken off beforehand, so they come out of it as drawn (gfx_hlsl_sand.h sd_hfog, k_sand_twister) */
     if (!gfx_height_fog(d.u.texm[4]))
         memset(d.u.texm[4], 0, sizeof d.u.texm[4]);
     float* hb = d.u.texm[1];
@@ -630,10 +608,4 @@ static void shimmer_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
     d.u.texm[2][8] = cam[0], d.u.texm[2][9] = -cam[1], d.u.texm[2][10] = cam[2]; /* (the camera, y up: the twisters' rays start there) */
     depth_values(&d, s, w, h, d.u.texm[2]);
     gfx_draw(&d);
-    if (storm >= 0.01f)
-        late_depth(&d, 0, 1.0f, 110.0f);
-    for (int k = 0; k < TW_MOST; ++k) /* (at 60 yalms at the most: in a storm the fog at a twister's own distance paled all of it
-                                       * under the horizon, none over it) */
-        if (g_tw.held[k].strength > 0.5f)
-            late_depth(&d, 1 + k, 2.0f + (float)k, fminf(sqrtf(sq(g_tw.held[k].foot[0] - cam[0]) + sq(g_tw.held[k].foot[2] - cam[2])), 60.0f));
 }
