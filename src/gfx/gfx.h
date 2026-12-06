@@ -184,7 +184,11 @@ typedef struct GfxFsKey
                      * the draw leaves unused - vin.t<n> the world's coordinates in repeats of the rectangle (xy) and its corner
                      * (zw), vin.t<n+1>.xy its size. Where the game's coordinates (vin.t0) fall inside it, stage 0 reads the
                      * world's instead, wrapped back into it at each sample (gfx_hlsl.c uvr_w); 0 none */
-    uint8_t pad[1]; /* (the Direct3D 12 back end's LibKey, this and GfxVsKey, is read in pairs of words: gfx_sun_cache.h lib_hash) */
+    uint8_t sand; /* VanaCore's Living Sand (sand.c, gfx_hlsl_sand.h), in the byte the struct had spare (its size is the same: the
+                   * Direct3D 12 back end's LibKey, this and GfxVsKey, is read in pairs of words, gfx_sun_cache.h lib_hash): 1 the
+                   * sand's surface, the zone's sand ground drawn again over a copy of the scene's colour (stage 6) with its ripples,
+                   * prints (stage 5), grains and tones; 2 the heat shimmer, a screen-space draw over the copy; 3 the grains and
+                   * dust in the air, soft particles lit by the scene */
 } GfxFsKey;
 
 /* The render pipeline beyond the functions: blending and the color write mask. */

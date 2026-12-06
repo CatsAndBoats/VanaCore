@@ -26,6 +26,7 @@
 #include "../gfx_backend.h"
 #include "../gfx_shared.h"
 #include "../snow.h"
+#include "../sand.h"
 #include "../birds.h"
 #include "../sky.h"
 #include "../vanacore_gfx.h"
@@ -724,6 +725,7 @@ void vanacore_gfx_set_grass_zone(int zone)
     d3d8_set_grass_zone(zone);
     floors_set_zone(zone); /* the reflections' floors layer lets a zone's floors go as the zone changes (floors.c) */
     snow_set_zone(zone);   /* ... and the snow's trails (snow.c) */
+    sand_set_zone(zone);   /* ... and the sand (sand.c) */
     birds_set_zone(zone);  /* ... and the birds in the sky (birds.c) */
     zonemesh_set_zone(zone); /* ... and the sun's shadows the zone's own meshes (zonemesh.c) */
 }
@@ -748,6 +750,7 @@ void vanacore_gfx_set_grass_floors(const VanaFloors* in)
     grass_set_floors(&f);
     floors_set(&f); /* ... and the reflections' layer of them (floors.c) */
     snow_set_floors(&f); /* ... and the snow ground for the footprints (snow.c) */
+    sand_set_floors(&f); /* ... and the sand ground (sand.c) */
     d3d8_set_water_floors(&f); /* ... and the deep water's surface for VanaCore's water (d3d8_water.h) */
 }
 void vanacore_gfx_show_collision(int on) { floors_show_collision(on); }
@@ -762,6 +765,13 @@ void vanacore_gfx_set_snow(const VanaSnow* in)
     const SnowSettings s = { in->enabled, in->depth, in->strength, in->fade, in->sink, in->soft, in->sand };
     snow_configure(&s);
 }
+void vanacore_gfx_set_sand(const VanaSand* in)
+{
+    const SandSettings s = { in->enabled, in->ripples, in->depth, in->glints, in->prints, in->fade, in->kick, in->drift,
+        in->shimmer, in->wet, in->quality, in->view, in->haze, in->glow, in->twisters };
+    sand_configure(&s);
+}
+int vanacore_gfx_sand_here(void) { return sand_here(); }
 void vanacore_gfx_set_birds(const VanaBirds* in)
 {
     BirdsSettings s = { in->enabled, in->range, in->brightness, in->swarm, { 0 }, { 0 }, { 0 }, { 0 }, { 0 },

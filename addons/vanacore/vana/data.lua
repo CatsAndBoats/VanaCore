@@ -2393,6 +2393,20 @@ TIPS.rows = {
     ['graphics.water.foam'] = 'How strong the foam line at the shore is. Needs the water pass.',
     ['graphics.water.falls'] = 'How strongly a waterfall churns and foams the water it lands in. 0 is off. Needs the water pass.',
     ['graphics.water.caustics'] = 'The rippling net of light on the bed in shallow water by day. 0 is off. Needs the water pass.',
+    ['graphics.sand'] = 'Desert and beach sand comes alive: fine wind ripples, glinting grains, footprints that sink in and fill again, dust kicked up as you run, sand blowing off the dunes, a warm haze over the far dunes by day, and in dust and sand storms a rolling wall of dust with lightning in it. Only on ground the zone itself calls sand.',
+    ['graphics.sand.ripples'] = 'How strongly the wind ripples show. They are carved into the sand and shade themselves in a low sun.',
+    ['graphics.sand.depth'] = 'How deep the ripples and the footprints are.',
+    ['graphics.sand.glints'] = 'How much the grains sparkle where the sun (or the moon) catches them.',
+    ['graphics.sand.prints'] = 'Footprints where players, NPCs and monsters walk, each the size of its feet.',
+    ['graphics.sand.fade'] = 'Seconds a footprint takes to fill in again. The wind fills it faster.',
+    ['graphics.sand.kick'] = 'The grains and dust thrown up at each step, more when running.',
+    ['graphics.sand.drift'] = 'Sand blowing along the ground and in sheets off the dunes\' crests while the wind blows, most in dust and sand storms, and the storms\' wall of dust on the horizon.',
+    ['graphics.sand.glow'] = 'The sand\'s own light: the sun\'s sheen along the ripples, crests lit against a low sun, a fine gold shimmer of grains in its path, and motes of dust alight in the air.',
+    ['graphics.sand.twisters'] = 'The whirlwinds of the deserts\' dust and sand storms drawn again: churning funnels of dust, wound with streaks, in place of the game\'s flat ones. The dust thrown up round each foot stays the game\'s.',
+    ['graphics.sand.haze'] = 'A warm haze of fine dust over the far dunes in the deserts, glowing toward the sun.',
+    ['graphics.sand.shimmer'] = 'The heat wavering over far sand by day in the deserts, and in hot spells and heat waves.',
+    ['graphics.sand.wet'] = 'Darker, glossy sand along the water\'s edge and in the rain.',
+    ['graphics.sand.quality'] = 'Off skips the parallax and the finest glints, for slower graphics cards.',
     ['graphics.water.relief'] = 'How much the wavelets are lit as slopes, crests bright and troughs dark, and bend what shows through. 0 is a flat sheet.',
     ['graphics.rain'] = "VanaCore's own rain while it rains: streaks the world and the characters hide, splashes where the drops land, a wet sheen on the ground.",
     ['graphics.rain.density'] = 'How much rain falls.',
@@ -5165,6 +5179,32 @@ local TABS = {
                 needs_dx(free(slider('Fill-in time', 'graphics', 'snow.fade', 120, 0, 600, 10, '%d s'), 0, 86400)),
                 needs_dx(slider('Sink into snow', 'graphics', 'snow.sink', 0, 0, 0.6, 0.02, '%.2f')),
                 needs_dx(toggle('Trails in sand', 'graphics', 'snow.sand', false)),
+                -- Living Sand (src/gfx/sand.c): the ground the zone's collision calls sand drawn again over the game's, alive: wind
+                -- ripples, glints, wet shores, footprints, dust kicked up and blown off the crests, haze and heat shimmer ([graphics]
+                -- sand, off by default; both renderers)
+                needs_dx({ kind = 'header', text = 'Living Sand', section = 'graphics', key = 'sand',
+                           switch = { get = function () return tonumber(vana.config.get('graphics', 'sand') or '') == 1 end,
+                                      set = function (on) vana.config.set('graphics', 'sand', on and '1' or '0') end } }),
+                callout('Experimental', 'Still being worked on. Expect it to change.', 'warning'),
+                needs_dx(status('Sand here', function ()
+                    if vana.graphics.sand_here == nil then
+                        return 'needs a newer VanaCore'
+                    end
+                    return vana.graphics.sand_here() and 'yes' or 'none in this zone'
+                end)),
+                needs_dx(slider('Ripples', 'graphics', 'sand.ripples', 1, 0, 2, 0.05)),
+                needs_dx(slider('Depth', 'graphics', 'sand.depth', 1, 0, 2, 0.05)),
+                needs_dx(slider('Glints', 'graphics', 'sand.glints', 1, 0, 2, 0.05)),
+                needs_dx(toggle('Footprints', 'graphics', 'sand.prints', true)),
+                needs_dx(free(slider('Fill-in time', 'graphics', 'sand.fade', 240, 10, 900, 10, '%d s'), 5, 3600)),
+                needs_dx(slider('Kicked-up dust', 'graphics', 'sand.kick', 1, 0, 2, 0.05)),
+                needs_dx(slider('Blowing sand', 'graphics', 'sand.drift', 1, 0, 2, 0.05)),
+                needs_dx(slider('Golden glow', 'graphics', 'sand.glow', 1, 0, 2, 0.05)),
+                needs_dx(slider('Desert haze', 'graphics', 'sand.haze', 1, 0, 2, 0.05)),
+                needs_dx(toggle('Twisters', 'graphics', 'sand.twisters', true)),
+                needs_dx(slider('Heat shimmer', 'graphics', 'sand.shimmer', 1, 0, 2, 0.05)),
+                needs_dx(slider('Wet sand', 'graphics', 'sand.wet', 1, 0, 2, 0.05)),
+                needs_dx(toggle('High quality (parallax)', 'graphics', 'sand.quality', true)),
                 -- Mass Birds (src/gfx/birds.c, src/core/birds_assets.cpp): flocks of the game's own bird (Eastern Adoulin's gull, read
                 -- from the player's files) crossing the sky round you from time to time ([graphics] birds, off by default)
                 needs_dx({ kind = 'header', text = 'Mass Birds', section = 'graphics', key = 'birds',

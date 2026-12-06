@@ -1331,6 +1331,13 @@ int graphics_birds_count(lua_State* L)
     return 2;
 }
 
+// graphics.sand_here(): true while Living Sand is on and the zone has sand ground (the /vana panel's "Sand here")
+int graphics_sand_here(lua_State* L)
+{
+    lua_pushboolean(L, vanacore_gfx_sand_here() != 0);
+    return 1;
+}
+
 // camera.preview(key, value): a [camera] setting as the /vana window's slider is dragged, applied without
 // vanacore.ini (the window writes it when the slider is let go)
 int camera_preview(lua_State* L)
@@ -3858,6 +3865,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "grass_pathpad", &graphics_grass_pathpad);
     set_function(L, "birds_send", &graphics_birds_send);
     set_function(L, "birds_count", &graphics_birds_count);
+    set_function(L, "sand_here", &graphics_sand_here);
     lua_setfield(L, -2, "graphics");
 
     lua_newtable(L);
