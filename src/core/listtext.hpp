@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 // The item lists' names as VanaCore's own text: each name in the Items, Satchel, Mog storage and bank lists one whole text in
 // True Font (the items' area: items.font), drawn in VanaCore's interface pass where the game prints it, as the macro bar's names
@@ -23,6 +24,22 @@
 // "Sub", ... "Ear 1", "Ring 2": always the same words) one whole text in the Equipment Slots' True Font (equip.font), its top left
 // kPadLeft, kPadTop in from the square's. The squares are read off the picture hook as the game draws them (itemslot.cpp), in rows
 // of four; a square with an item's icon over it (the item-icon hook, itemrarity.cpp) has no name, as the game's was under the icon.
+//
+// The party list's and the alliance lists' names and numbers the same way (asked for 2026-12-05: "doesn't the party get the
+// character name so it would know that, and what number to render for hp"): the game has each as a string where it prints it,
+// a member's name at its row's name draw (partylist.cpp points those calls at itself) and its HP, MP and TP, and the zone of a
+// member elsewhere, at the right-aligned text draw (chatfont.cpp's hook). Before, each letter was a sprite kept by the graphics
+// layer and laid a word at a time. Each is one whole text in the list's True Font (party.font, alliance.font; a number in
+// party.font.numbers.size's while that's set), drawn at the window's own scale (<id>.scale). The party list's pet's name too.
+//
+// The chat log's rows the same way (chattext.cpp, asked for 2026-12-05: "could we make chat into a true text and not a
+// replacement?"): each run of one colour of a row one whole text in the chat's True Font (chat.font) from the game's pen of its
+// first letter, cut to the chat window's rectangle and where a window drawn after it starts.
+//
+// The menus' and lists' text the same way (Menus & Lists, menu.font; Menu Lists, lists.font): every letter the game prints in
+// them taken (chattext.cpp) and each run of one colour one whole text in its area's True Font, placed by the game's letters: from
+// its first letter's pen, a number ending where the game's ends, made smaller where it's longer than the game's (the game lays
+// them by its own widths, so the font's text may be wider than the room it left).
 namespace vanacore::listtext {
 
 // The items' True Font is on: itemrarity.cpp puts its text hook in for it
@@ -45,6 +62,8 @@ private:
     int was_;
     int was_equip_;
     int was_cur_;
+    int was_party_;
+    bool was_veiled_;
     int index_;
     const void* window_;
 };
@@ -74,7 +93,45 @@ bool keep_stat(int area, int x, int y, const char* text, bool right);
 // drawn in
 void set_stats(bool on);
 
-// In VanaCore's interface pass (`width` x `height` the drawn pixels): the names the game printed this frame.
+// The party list's or the alliance lists' True Font is on: partylist.cpp points the rows' name draws at itself for it
+bool party_wanted();
+
+// A name the game is about to print in the party list or an alliance list being drawn, its letters' top left at x, y (the
+// interface's units), in `colour` (the game's): kept to be drawn whole (true: the game prints nothing). `room` 0 for a member's
+// (the game's rule: one longer than 8 letters is its first 7 and an ellipsis), else the units the pet's name has, cut to fit them.
+// False outside those windows, with the list's True Font off, in a window an addon hides, or for a name past ASCII.
+bool keep_party_name(int x, int y, const char* text, std::uint32_t colour, int room);
+
+// The same for a text the game right-aligns there, ending at x (a member's HP, MP or TP, or "(Zone)" for one elsewhere). A
+// number whose own size is 0 (party.font.numbers.size) is left out: true, and nothing is drawn.
+bool keep_party_number(int x, int y, const char* text, std::uint32_t colour);
+
+// `area`'s (VANA_FONT_CHAT, _MENUS, _LISTS) True Font is on: chattext.cpp takes the letters the game prints in it
+bool runs_wanted(int area);
+
+// The place in this frame's windows of the letters printed now: the window being drawn's, else one noted for letters printed in
+// none (where they come in the order, so the windows drawn after still cut them); -1 in a window an addon hides (its draw goes
+// into nothing: the game's letters with it), or with no room
+int run_window();
+
+// How a run is placed on the game's letters: from its first letter's pen, ending where its last ends, or centred between
+enum class Align { Left, Right, Centre };
+
+// A run of letters the game printed (chattext.cpp): one colour, one row
+struct Run {
+    int area;             // the True Font area it's in (VANA_FONT_*)
+    int index;            // run_window's as its letters were printed
+    int x, y;             // its first letter's cell's top left (the interface's units)
+    int end;              // where the game's last letter ends (its pen and its step)
+    std::uint32_t colour; // the game's (A R G B, 80h full)
+    float s;              // its letters' scale (their cells 16 x s units)
+    Align align;
+};
+
+// `run` with its `text`: kept to be drawn whole. False with no room for it this frame.
+bool keep_run(const Run& run, const std::wstring& text);
+
+// In VanaCore's interface pass (`width` x `height` the drawn pixels): the names the game printed this frame, and the runs.
 void draw(void* device, unsigned width, unsigned height);
 
 } // namespace vanacore::listtext

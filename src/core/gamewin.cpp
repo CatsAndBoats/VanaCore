@@ -17,6 +17,7 @@
 #include "addons.hpp"
 #include "chatfont.hpp"
 #include "gameui.hpp"
+#include "gametext.hpp"
 #include "log.hpp"
 #include "scan.hpp"
 
@@ -62,6 +63,7 @@ constexpr char kKeyInput[] = "51 55 56 8B F1 57 83 7E 10 0E 75 09 5F 5E 33 C0 5D
 using ToCell = int(__cdecl*)(const std::uint8_t**);
 using SetCursor = void(__fastcall*)(void* window, void* edx, int row, int flag);
 using KeyInput = int(__fastcall*)(void* window, void* edx, int key);
+constexpr int kAscii = 0x5F;            // cells 0 to 0x5E: " " to "~" (the bytes less 0x20)
 constexpr std::size_t kCells = 0x2200; // the sheet's cells (64 x 128) and the icons' past them, 0x21F1 the last seen
 
 constexpr ULONGLONG kWatchMs = 3000; // a window asked for has its draws kept this long after
@@ -142,26 +144,42 @@ bool lead_byte(int b)
     return (b > 0x80 && b < 0xA0) || (b > 0xDF && b < 0xF0) || (b > 0xF9 && b < 0xFD); // FFXiMain's 0x1011D630
 }
 
-// Every character the game's conversion takes to a cell, the first for each cell; ASCII alone without it
+// Shift-JIS pair lead, trail a character the game's text can have: not one code page 932 hasn't (it reads those as "・", 81 45
+// alone is), a private use one or a control (chatfont_wide.h letter_of_pair's rule)
+bool real_pair(int lead, int trail)
+{
+    const char pair[2] = {static_cast<char>(lead), static_cast<char>(trail)};
+    const std::wstring wide = gametext::to_wide(std::string(pair, 2));
+    if (wide.size() != 1 || wide[0] < 0x20 || (wide[0] >= 0xE000 && wide[0] <= 0xF8FF))
+        return false;
+    return wide[0] != 0x30FB || (lead == 0x81 && trail == 0x45);
+}
+
+// Every character the game's conversion takes to a cell, the first real one for each cell; ASCII alone without it. The pairs
+// code page 932 hasn't are left out, as chatfont_wide.h's table leaves them: the game reads some as a real letter's cell, and as
+// the first for it they made the menus' "い", "イ", "オ" a "・" (0.9.38's whole text, reported 2026-12-06). So is "◯", 81 FC, which the game reads as full-width "３"'s cell. The bytes past ASCII that aren't a
+// lead are cells of the pairs' too (the game reads them as the byte less 0x20), so ASCII alone is taken as one byte.
 void build_sjis()
 {
+    search();
     g_sjis.assign(kCells, 0);
-    for (int b = 0x20; b < 0x100; ++b)
-        if (!lead_byte(b))
-            g_sjis[static_cast<std::size_t>(b - 0x20)] = static_cast<std::uint16_t>(b);
+    for (int b = 0x20; b < 0x7F; ++b)
+        g_sjis[static_cast<std::size_t>(b - 0x20)] = static_cast<std::uint16_t>(b);
     if (g_to_cell == nullptr)
         return;
     for (int lead = 0x81; lead <= 0xFC; ++lead) {
         if (!lead_byte(lead))
             continue;
         for (int trail = 0x40; trail <= 0xFC; ++trail) {
-            if (trail == 0x7F)
+            if (trail == 0x7F || (lead == 0x81 && trail == 0xFC))
                 continue;
             const std::uint8_t bytes[3] = {static_cast<std::uint8_t>(lead), static_cast<std::uint8_t>(trail), 0};
             const std::uint8_t* at = bytes;
-            const int cell = g_to_cell(&at);
-            if (cell >= 0 && static_cast<std::size_t>(cell) < kCells && g_sjis[static_cast<std::size_t>(cell)] == 0)
-                g_sjis[static_cast<std::size_t>(cell)] = static_cast<std::uint16_t>(lead << 8 | trail);
+            const int cell = static_cast<short>(g_to_cell(&at));
+            if (at != bytes + 2 || cell < kAscii || static_cast<std::size_t>(cell) >= kCells ||
+                g_sjis[static_cast<std::size_t>(cell)] != 0 || !real_pair(lead, trail))
+                continue;
+            g_sjis[static_cast<std::size_t>(cell)] = static_cast<std::uint16_t>(lead << 8 | trail);
         }
     }
 }
@@ -572,6 +590,11 @@ void noted(const void* window, const Capture& c)
 
 } // namespace
 
+std::string letter_bytes(int code)
+{
+    return sjis_of(code);
+}
+
 std::vector<std::string> names()
 {
     std::vector<std::string> out;
@@ -585,6 +608,23 @@ std::vector<std::string> names()
         char name[16];
         if (name_of(windows[i], name))
             out.push_back(word_of(name));
+    }
+    return out;
+}
+
+std::vector<Rect> rects()
+{
+    std::vector<Rect> out;
+    search();
+    if (g_manager == nullptr)
+        return out;
+    const char* windows[kMostNodes];
+    const char* current = nullptr;
+    const int n = read_list(windows, kMostNodes, current);
+    for (int i = 0; i < n; ++i) {
+        RawWindow w{};
+        if (read_window(windows[i], w) && w.state != kClosing)
+            out.push_back({w.rect[0], w.rect[1], w.rect[2], w.rect[3]});
     }
     return out;
 }
@@ -765,6 +805,19 @@ void quad(const char* quad, int x, int y, float sx, float sy, std::uint32_t colo
     g_now->pictures.push_back({std::move(named),
                                {static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(std::ceil(x1)), static_cast<int>(std::ceil(y1))},
                                colour});
+}
+
+void label(int x, int y, const char* text, std::uint32_t colour, bool right)
+{
+    if (g_now == nullptr || text == nullptr)
+        return;
+    constexpr int kStep = 8;
+    constexpr float kWide = 9.0f, kTall = 11.0f;
+    const int count = static_cast<int>(std::strlen(text));
+    int pen = right ? x - count * kStep : x;
+    for (int i = 0; i < count && g_now->glyphs.size() < kMostGlyphs; ++i, pen += kStep)
+        if (text[i] != ' ')
+            g_now->glyphs.push_back({static_cast<float>(pen), static_cast<float>(y), kWide, kTall, std::string(1, text[i]), colour});
 }
 
 bool wants_quads()

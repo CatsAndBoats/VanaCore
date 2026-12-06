@@ -74,6 +74,9 @@ struct Window {
 // The windows up, as the menu manager lists them, by name ("menuwind")
 std::vector<std::string> names();
 
+// The rectangles of the windows up (not closing), as the menu manager lists them: no draws kept (title.snow's)
+std::vector<Rect> rects();
+
 // The first window up whose layout is `name` ("menuwind"; "menu    menuwind" too), read; false when none is up. Asking for a
 // window has its draws kept for a few seconds (lines, pictures): the first read of one shows what its next draw has.
 bool read(const std::string& name, Window& out);
@@ -116,8 +119,17 @@ private:
 // chatfont.cpp's hook of the game's letter printer: letter `code` (the font sheet's cell) at pen x, y, sx x sy times 16 pixels
 void letter(int code, int x, int y, float sx, float sy, std::uint32_t colour);
 
+// The game's own bytes (Shift-JIS, the 85 row's European letters) for letter `code` of its font sheet (its cell), empty for a
+// cell that's no character (an icon): chattext.cpp reads a chat row's text from the letters the game prints
+std::string letter_bytes(int code);
+
 // itemslot.cpp's hook of the game's quad draw: a quad of a menu picture drawn at x, y, its own corners times sx, sy
 void quad(const char* quad, int x, int y, float sx, float sy, std::uint32_t colour);
+
+// listtext.cpp: a text of the name plates' big letters the game was about to draw at x, y (`right`: ending at x), which VanaCore
+// draws whole in its place (the party list's names and numbers): kept letter by letter as the game's own sprites were (each 9 x 11
+// units, the next 8 on), so the window reads the same to an addon
+void label(int x, int y, const char* text, std::uint32_t colour, bool right);
 
 // itemslot.cpp: the quad hook is wanted (an addon has read a window)
 bool wants_quads();

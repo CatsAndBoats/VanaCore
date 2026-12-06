@@ -75,15 +75,21 @@ bool action_menu_window(const char* layout);
 bool labels_on();
 
 // For reading the game's text (gamewin.cpp): the game's own width for a letter of its font sheet (`code` its cell), the
-// interface's pixels, -1 while its table isn't found; and the character a sprite of the "font    font" sheet is (the menus'
-// labels, the name plates' big letters), by the sprite's place on the sheet (u, v: its texels, from the top left), 0 for none.
+// interface's pixels (the full cell, 14, past its table: the kanji), -1 while its table isn't found; and the character a sprite
+// of the "font    font" sheet is (the menus' labels, the name plates' big letters), by the sprite's place on the sheet (u, v:
+// its texels, from the top left), 0 for none.
 int game_width(int code);
 char label_char(int u, int v);
+// The width the game steps on by for letter `code` now, the table as it is (the chat font's while a chat row is drawn: hold), -1
+// while it isn't found (chattext.cpp: the spaces between the letters it's given)
+int drawn_width(int code);
 
 // A menu label's letter alone (not the name plates' big ones), by its sprite's place on the "font    font" sheet: the
 // character, and how far below the sprite's top its baseline is (the sheet's texels: a label is drawn a texel to a unit).
 // False for any other sprite. labeltext.cpp reads a window's labels by it.
 bool label_letter(int u, int v, char& c, int& base);
+// ... and one of the bold slanted letters on the "menu    menu2fon" sheet (the Chat Filters' "Hold" and "OFF")
+bool caption_letter(int u, int v, char& c, int& base);
 
 // How wide True Font draws `text` in `area` (VANA_FONT_*): its letters' advances at its size, the interface's pixels (a
 // window's words are laid by them from where the game's start); -1 while that area isn't on. equipstats.cpp fits its labels by it.
@@ -91,6 +97,9 @@ float text_width(int area, const char* text);
 
 // Whether `area` (VANA_FONT_*) is True Font's now (on and built): profilewin.cpp switches its titles' letters to theirs only then
 bool area_on(int area);
+
+// Whether `area`'s letters are left out (its True Font size 0): listtext.cpp draws none of the lists' numbers then
+bool area_left_out(int area);
 
 // The chat input line's True Font as built (input.font on, its letters not left out): its letters' style at the screen's size,
 // the same with its outline's stroke (0: no outline), and whether its letters are capitals. False while it's off.

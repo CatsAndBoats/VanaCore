@@ -33,6 +33,7 @@
 #include "crowd.hpp"
 #include "damagetext.hpp"
 #include "casters.hpp"
+#include "tall_trees.hpp"
 #include "zonebatch.hpp"
 #include "dats.hpp"
 #include "distance.hpp"
@@ -987,15 +988,18 @@ void apply_live(When when)
     if (!spawn_always && !spawn_never && _wcsicmp(spawn.c_str(), L"cast") != 0)
         log::write(L"Graphics: trusts.spawn=%ls isn't cast, always or never; cast", spawn.c_str());
     trusts::set(spawn_always ? trusts::Spawn::Always : spawn_never ? trusts::Spawn::Never : trusts::Spawn::Cast);
-    // hide.players, hide.pets, hide.trusts: other players, their pets and their trusts left out (others.cpp)
+    // hide.players, hide.pets, hide.trusts: other players, their pets and their trusts left out; hide.owntrusts: your own
+    // party's trusts (others.cpp)
     {
         const unsigned hide = (flag(L"hide.players", false) ? others::kPlayers : 0u) | (flag(L"hide.pets", false) ? others::kPets : 0u) |
-                              (flag(L"hide.trusts", false) ? others::kTrusts : 0u);
+                              (flag(L"hide.trusts", false) ? others::kTrusts : 0u) |
+                              (flag(L"hide.owntrusts", false) ? others::kOwnTrusts : 0u);
         static unsigned said = 0;
         if (hide != said && when != When::Quiet)
-            log::write(L"Graphics: other players %ls, their pets %ls, their trusts %ls ([graphics] hide.players, hide.pets, hide.trusts)",
+            log::write(L"Graphics: other players %ls, their pets %ls, their trusts %ls, your party's trusts %ls ([graphics] "
+                       L"hide.players, hide.pets, hide.trusts, hide.owntrusts)",
                        hide & others::kPlayers ? L"left out" : L"shown", hide & others::kPets ? L"left out" : L"shown",
-                       hide & others::kTrusts ? L"left out" : L"shown");
+                       hide & others::kTrusts ? L"left out" : L"shown", hide & others::kOwnTrusts ? L"left out" : L"shown");
         said = hide;
         others::set(hide);
     }
@@ -1201,6 +1205,9 @@ void apply_live(When when)
         g_collision_show = show;
         vanacore_gfx_show_collision(show ? 1 : 0); // (the collision is read for the rain's shelter too: drawn only while shown)
     }
+    // [graphics] trees.extend=1 (off for now): the giant trees a zone cuts off where its fog hid them (the Sanctuary of Zi'Tah's
+    // cedars) going on up into the sky (tall_trees.cpp)
+    tall_trees::set_on(flag(L"trees.extend", false));
     read_water(when); // [graphics] water*: VanaCore's water (graphics_water.h)
     read_rain(when);  // [graphics] rain*: the characters wet in the rain (graphics_rain.h)
     if (when == When::Device) {

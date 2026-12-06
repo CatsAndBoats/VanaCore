@@ -16,12 +16,14 @@
 
 #include "../gfx/vanacore_gfx.h"
 #include "chatline.hpp"
+#include "chattext.hpp"
 #include "gametext.hpp"
 #include "gamewin.hpp"
 #include "hudwin.hpp"
 #include "imports.hpp"
 #include "itemtips.hpp"
 #include "jplabels.hpp"
+#include "listtext.hpp"
 #include "log.hpp"
 #include "macrotext.hpp"
 #include "scan.hpp"
@@ -206,6 +208,8 @@ void __fastcall letter_hook(void* quad, void* edx, int code, const int* pos, std
 {
     ++g_counts.letters;
     gamewin::letter(code, pos[0], pos[1], sx, sy, colour); // vana.gameui.window: the window drawn now's text, when it's kept
+    if (chattext::letter(quad, code, pos[0], pos[1], colour, sx, sy))
+        return; // (a chat row's: VanaCore's own whole text, chattext.cpp)
     vanacore_gfx_letter_draw(1, static_cast<short>(code), pos[0], pos[1], sx, sy);
     g_letter(quad, edx, code, pos, colour, sx, sy);
     vanacore_gfx_letter_draw(0, 0, 0, 0, 0.0f, 0.0f);
@@ -217,6 +221,7 @@ int __cdecl centred_text_hook(int x, int y, const char* text, std::uint32_t colo
     const bool mark = (centred & 0xFF) != 0; // (the game reads the byte alone)
     if (mark)
         vanacore_gfx_text_centred(1, static_cast<float>(static_cast<short>(x))); // (the game reads x as a short)
+    const chattext::Aligned aligned(mark ? listtext::Align::Centre : listtext::Align::Left); // (the menus' text drawn whole)
     const int result = g_centred_text(x, y, text, colour, sx, sy, centred);
     if (mark)
         vanacore_gfx_text_centred(0, 0.0f);
@@ -227,7 +232,13 @@ int __cdecl centred_text_hook(int x, int y, const char* text, std::uint32_t colo
 // layer as one text, laid by the font to end where the game's do
 int __cdecl right_text_hook(int x, int y, const char* text, std::uint32_t colour, int flag, float sx, float sy)
 {
+    // the party list's and the alliance lists' numbers (HP, MP, TP, a member elsewhere's zone): VanaCore's own text, each
+    // drawn whole in the list's True Font (listtext.cpp), nothing printed here (the game reads x and y as shorts)
+    if (flag == 0 && sx == 1.0f && sy == 1.0f &&
+        listtext::keep_party_number(static_cast<short>(x), static_cast<short>(y), text, colour))
+        return static_cast<short>(x);
     vanacore_gfx_text_right(1);
+    const chattext::Aligned aligned(listtext::Align::Right); // (the menus' text drawn whole: chattext.cpp)
     const int result = g_right_text(x, y, text, colour, flag, sx, sy);
     vanacore_gfx_text_right(0);
     return result;
@@ -245,11 +256,12 @@ void tips_again()
     itemtips::set_lines(g_tips_self, {g_tips_lines, tips_px(g_tips_lines), g_tips_on ? &tips_wide : nullptr, true}, g_set_lines);
 }
 
-// A chat row drawn as chat.font has it: the font's widths and glyphs, chat.shadow's shadow (the log maximized's too, which
-// isn't one of the chat windows chat.cpp knows)
+// A chat row drawn as chat.font has it: laid out by the font's widths, its letters VanaCore's own whole text (chattext.cpp; the
+// log maximized's too, which isn't one of the chat windows chat.cpp knows)
 int __cdecl draw_row_hook(RowArgs args)
 {
     const Drawing drawing;
+    const chattext::Row row;
     ++g_counts.rows;
     return g_draw_row(args);
 }
@@ -1356,12 +1368,26 @@ bool labels_on()
     return g_want[kButtons].on || g_want[kTitles].on || g_want[kMainMenu].on || g_want[kActionMenu].on;
 }
 
+// (a cell past the widths table, a kanji: the game steps on by the full cell for it, kFullWidth. -1 for it made each kanji a
+// run of its own in the menus' whole text, and a run ending on one squeezed to its pen, reported 2026-12-06)
 int game_width(int code)
 {
-    return g_table != nullptr && code >= 0 && code < static_cast<int>(kWidths) ? g_game[code] : -1;
+    if (g_table == nullptr || code < 0)
+        return -1;
+    return code < static_cast<int>(kWidths) ? g_game[code] : kFullWidth;
+}
+
+int drawn_width(int code)
+{
+    if (g_table == nullptr || code < 0)
+        return -1;
+    return code < static_cast<int>(kWidths) ? g_table[code] : kFullWidth;
 }
 
 bool area_on(int area) { return area >= 0 && area < kAreas && g_built[area].on; }
+
+// (as the settings have it: an area left out with its own True Font off is never built, the lists' numbers at size 0)
+bool area_left_out(int area) { return area >= 0 && area < kAreas && g_want[area].none; }
 
 float text_width(int area, const char* text)
 {
@@ -1416,6 +1442,17 @@ bool label_letter(int u, int v, char& c, int& base)
 {
     for (int off = 0; off <= 1; ++off)
         for (const LabelSprite& s : kLabelSprites)
+            if (std::abs(s.u - u) <= off && std::abs(s.v - v) <= off) {
+                c = s.c, base = s.row + 10 - v;
+                return true;
+            }
+    return false;
+}
+
+bool caption_letter(int u, int v, char& c, int& base)
+{
+    for (int off = 0; off <= 2; ++off) // (the DAT's sprites are within a texel or two of the sheet's ink: cf_label's 2)
+        for (const LabelSprite& s : kCaptionSprites)
             if (std::abs(s.u - u) <= off && std::abs(s.v - v) <= off) {
                 c = s.c, base = s.row + 10 - v;
                 return true;

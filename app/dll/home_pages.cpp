@@ -505,12 +505,12 @@ namespace {
 struct FpsKey {
     const wchar_t *key, *fallback;
 };
-constexpr FpsKey kFpsKeys[] = {{L"fps.max", L"60"}, {L"fps.cutscene", L""}, {L"fps.background", L"0"}};
+constexpr FpsKey kFpsKeys[] = {{L"fps.max", L"60"}, {L"fps.cutscene", L""}, {L"fps.background", L"30"}};
 } // namespace
 
 // What a drop-down has now: [ffxi] mode (unset: Borderless fullscreen, as VanaCore hands it to the game), resolution.game
 // (unset: auto), resolution.ui (unset: Same as Resolution); [client] fps.max (unset: 60), fps.cutscene (unset: the same),
-// fps.background (unset: 0, the same)
+// fps.background (unset: 30, Reduced FPS)
 std::wstring Home::drop_value(int d) const
 {
     if (d == kLoginVersion) // (the server form's, not a file's: "" Auto)
@@ -565,6 +565,9 @@ std::vector<Home::Choice> Home::choices(int d) const
             if (d == kMaxFps)
                 out.push_back({L"45", L"45 FPS"});
             out.push_back({L"60", L"60 FPS"});
+            if (d == kMaxFps) // (above 60 with TrueFPS's timing, as /vana's)
+                for (const wchar_t* rate : {L"120", L"144", L"165", L"240"})
+                    out.push_back({rate, std::wstring(rate) + L" FPS"});
             out.push_back({L"0", L"Unlocked"});
         }
         const std::wstring now = drop_value(d);

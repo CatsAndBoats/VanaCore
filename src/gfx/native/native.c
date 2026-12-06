@@ -642,6 +642,11 @@ float vanacore_gfx_seek_reach(float* stretch)
     return 0.0f;
 }
 void vanacore_gfx_seek(uint32_t piece) { d3d8_set_seek(piece); }
+void vanacore_gfx_tall(int on, float y_bot, float y_top, float r_bot, float r_top, int sides, float phase)
+{
+    d3d8_set_tall(on, y_bot, y_top, r_bot, r_top, sides, phase);
+}
+void vanacore_gfx_tall_forget(void) { d3d8_tall_forget(); }
 void vanacore_gfx_batch(int open) { gfx_batch(open); }
 int vanacore_gfx_batch_wanted(void) { return g_gfx_batch && !gfx_selected_d3d11(); }
 void vanacore_gfx_occl_boxes(const float* boxes, unsigned count) { gfx_occl_boxes(boxes, count); }
@@ -726,6 +731,10 @@ void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* in)
 {
     zonemesh_set(in);
     d3d8_set_cover_mesh(in ? in->zone : 0, in ? in->pos : NULL, in ? in->npos : 0); /* the rain's roofs too (d3d8_rain.h) */
+    if (in) /* ... and the leaves over them, for the settling snow (d3d8_canopy.h) */
+        d3d8_set_canopy(in->zone, in->canopy, in->canopy_nx, in->canopy_nz, in->canopy_lo, in->canopy_cell);
+    else
+        d3d8_set_canopy(0, NULL, 0, 0, NULL, 0.0f);
 }
 static GrassFloors floors_of(const VanaFloors* in)
 {
@@ -819,6 +828,7 @@ void vanacore_gfx_set_rain(const VanaRain* in)
     d3d8_set_rain(&s);
 }
 void vanacore_gfx_set_weather(unsigned weather, int known) { d3d8_set_weather(weather, known); }
+void vanacore_gfx_set_title_snow(int on) { d3d8_set_title_snow(on); }
 void vanacore_gfx_set_zone_weathers(uint32_t mask) { d3d8_set_zone_weathers(mask); }
 void vanacore_gfx_set_weather_fx(const VanaWeather* in)
 {
@@ -891,6 +901,7 @@ void vanacore_gfx_addon_scene(int on) { d3d8_addon_scene(on); }
 void vanacore_gfx_chat_font_debug(int on) { d3d8_chat_font_debug(on); }
 void vanacore_gfx_chat_font_report(char* text, unsigned size) { d3d8_chat_font_report(text, size); }
 int vanacore_gfx_text_area(int area) { return d3d8_text_area(area); }
+int vanacore_gfx_text_area_now(void) { return d3d8_text_area_now(); }
 void vanacore_gfx_set_tip_parts(const VanaTipPart* parts) { d3d8_set_tip_parts(parts); }
 float vanacore_gfx_tips_extra(void) { return d3d8_tips_extra(); }
 float vanacore_gfx_tips_width(float left, float top, float right, float bottom) { return d3d8_tips_width(left, top, right, bottom); }

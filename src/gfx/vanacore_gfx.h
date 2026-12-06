@@ -63,6 +63,12 @@ float vanacore_gfx_seek_reach(float* stretch);
  * takes it), at most max_mb MB (0: 40), until a call with a null path closes it. 1 when it started: Direct3D 12 alone */
 int vanacore_gfx_sun_record(const char* path, unsigned max_mb);
 void vanacore_gfx_seek(uint32_t piece);
+/* Extended trees (core/tall_trees.cpp): while on (1), the game's draws give only the triangles of the band of a mesh's own y from
+ * y_bot to y_top (y counts down) - a giant tree's copy, drawn higher - its vertices moved onto a frustum of `sides` (a corner at
+ * `phase` radians) from radius r_bot to r_top: sides 0 leaves them as they are. 2: the draws whole, normals normalized (its
+ * branches, scaled). forget: the bands made let go, at a zone change */
+void vanacore_gfx_tall(int on, float y_bot, float y_top, float r_bot, float r_top, int sides, float phase);
+void vanacore_gfx_tall_forget(void);
 /* The game begins drawing its zone (1) and has drawn it (0): FFXiMain's zone draw, hooked by core/zonebatch.cpp. Between them,
  * with [graphics.effects] batch on, Direct3D 12 sends the zone's draws of one mesh together (gfx_batch) */
 void vanacore_gfx_batch(int open);
@@ -281,6 +287,12 @@ typedef struct VanaZoneMesh
     const unsigned* col;
     const int* tex;
     const unsigned* cut_col;
+    /* the canopy, or NULL: over a grid on the zone (canopy_nx by canopy_nz cells of canopy_cell yalms from the corner canopy_lo,
+     * x and z), each cell's highest cut-out surface, the world's y in sixteenths of a yalm (INT16_MAX none). The settling snow
+     * lies thinner under leaves (gfx: d3d8_canopy.h) */
+    const short* canopy;
+    unsigned canopy_nx, canopy_nz;
+    float canopy_lo[2], canopy_cell;
 } VanaZoneMesh;
 void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* mesh);
 /* Bit 1 while the reflections want the zone's floors too (Direct3D 12, [graphics.effects] refl and refl_floors on): they keep to
@@ -405,6 +417,9 @@ typedef struct VanaRain
 void vanacore_gfx_set_rain(const VanaRain* settings);
 /* the weather (0x057's id) each frame, and whether a packet has given one yet */
 void vanacore_gfx_set_weather(unsigned weather, int known);
+/* [client] title.snow: the title screen or the character select is up (titlesnow.cpp), each frame: the settling snow lies
+ * whole on its scene at once, whatever the weather, and is gone at once when it goes (d3d8_snowfall.h) */
+void vanacore_gfx_set_title_snow(int on);
 /* the weathers the zone's model DAT has (zoneweather: bit n for 0x057's weather n, rain and squall only where their folder
  * carries rain; bit 31 set once read, 0 not known), each frame: VanaCore's rain, in the server's rain as in thunder weather
  * (rain.thunder), falls only where the zone has rain or squall of its own */
@@ -782,6 +797,9 @@ void vanacore_gfx_label_word(int what, int shadow, uint32_t code, const float* b
  * Gives the one it was (with its VANA_TEXT_LISTS), to put back after. */
 #define VANA_TEXT_LISTS 0x100
 int vanacore_gfx_text_area(int area);
+/* The area a letter of the font sheet drawn now (outside the chat rows) is in: the window's (VANA_FONT_LISTS for a window given Menu
+ * Lists), VANA_FONT_MENUS for any other. chattext.cpp takes the letters of the areas it draws whole by it. */
+int vanacore_gfx_text_area_now(void);
 /* Around the game's drawing of chat rows (1 before, 0 after; nested): their glyphs are the ones vanacore_gfx_set_chat_font takes
  * and chat.shadow shadows, wherever they are (the chat windows', the chat log maximized's). */
 void vanacore_gfx_chat_drawing(int on);

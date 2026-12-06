@@ -2199,6 +2199,7 @@ TIPS.rows = {
         .. 'glow, never on its own. Darkening isn\'t limited. Off: no limit.',
     -- Draw distance
     ['graphics.drawdistance.enabled'] = 'On: the distances below apply. Off: the game\'s own.',
+    ['graphics.trees.extend'] = 'The giant trees the game cuts off where its fog used to hide them grow on up into the sky, branches and all. The Sanctuary of Zi\'Tah so far.',
     ['graphics.drawdistance'] = 'How far away scenery (buildings, trees, ground) is drawn. 1x is the game\'s.',
     ['graphics.drawdistance.mobs'] = 'How far away players, NPCs and monsters are drawn. 1x is the game\'s.',
     ['graphics.crowd'] = 'The most characters shown at once. The game shows the nearest and leaves the rest of a crowd out. 50 is the game\'s.',
@@ -2227,6 +2228,8 @@ TIPS.rows = {
         .. 'Someone who asks you to trade shows up.',
     ['graphics.hide.pets'] = 'Pets of players outside your party and alliance are never loaded or drawn.',
     ['graphics.hide.trusts'] = 'Trusts of players outside your party are never loaded or drawn.',
+    ['graphics.hide.owntrusts'] = 'Your trusts and your party\'s are never loaded or drawn. They still fight.\n'
+        .. 'They can\'t be targeted while hidden.',
     ['graphics.fog'] = 'Where the distance fog starts.\n'
         .. 'Match distance: moves farther out as you raise the draw distance.\n'
         .. 'Vanilla: stays where the game puts it, even when you see farther.\n'
@@ -3183,6 +3186,7 @@ TIPS.rows = {
     ['addons.delay.login'] ='Waits until a character is in the world before loading addons. Plugins always load at start.',
     ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character below and Yes. Once per game start. Hold Shift at the title screen to stop it.',
     ['client.autologin.character'] = 'Which character in the list Auto Login plays: 1 is the first.',
+    ['client.title.snow'] = 'Snow falling over the title screen and the character select, behind the menus, and lying on the ground (DirectX 12).',
     ['vana.scale'] = 'How big this window is. /vana scale 2 in the chat does it too.',
     ['vana.hud.grid'] = 'While this page (not its Presets) or the HUD Manager is open, a grid over the whole game screen to line the windows up by, laid out from the screen\'s centre, which two 3-pixel lines mark.',
     ['vana.hud.grid.size'] = 'How far apart the grid lines are, in screen pixels.',
@@ -3732,7 +3736,7 @@ local TABS = {
                            subheader('Frame rate'),
                            hinted(as_dropdown(choice('Max FPS', 'client', 'fps.max', '60', { { '30', '30 FPS' }, { '45', '45 FPS' }, { '60', '60 FPS' }, { '120', '120 FPS' }, { '144', '144 FPS' }, { '165', '165 FPS' }, { '240', '240 FPS' }, { '0', 'Unlocked' } })), 'before frame gen'),
                            choice('Cutscene FPS', 'client', 'fps.cutscene', '', { { '', 'Same' }, { '30', '30 FPS' }, { '60', '60 FPS' }, { '0', 'Unlocked', tip = 'Cutscenes play faster. Use at your own risk - Game was designed for 30/60 FPS' } }),
-                           dropdown('Background FPS', 'client', 'fps.background', '0', { { '0', 'Same as Max FPS' }, { '30', 'Reduced FPS' } }),
+                           dropdown('Background FPS', 'client', 'fps.background', '30', { { '0', 'Same as Max FPS' }, { '30', 'Reduced FPS' } }),
                            toggle('V-Sync', 'graphics', 'vsync', false),
                            needs_dx(choice('Cutscene V-Sync', 'graphics', 'vsync.cutscene', '', { { '', 'Same' }, { '0', 'Off' } })),
                            subheader(full and 'Monitor' or 'Window') }
@@ -3813,7 +3817,9 @@ local TABS = {
                         get = function () return (tonumber(vana.config.get('client', 'autologin') or '') or 0) ~= 0 end,
                         set = function (on) vana.config.set('client', 'autologin', on and '1' or '0') end,
                     }, 'client', 'autologin'),
-                    dropdown('Character', 'client', 'autologin.character', '1', places) }
+                    dropdown('Character', 'client', 'autologin.character', '1', places),
+                    subheader('Title Screen'),
+                    toggle('Snow', 'client', 'title.snow', true) }
                 if chars == nil then
                     return rows
                 end
@@ -4567,6 +4573,9 @@ local TABS = {
                 free(slider('Characters', 'graphics', 'drawdistance.mobs', 5, 1, 10, 1, '%.0fx'), 0.1, 100),
                 free(slider('Boat rides', 'graphics', 'drawdistance.ship', 1, 1, 10, 1, '%.0fx'), 0.1, 100),
                 scenery_detail,
+                -- Giant trees (src/core/tall_trees.cpp): the giant trees a zone cuts off where its fog hid them (Zi'Tah's cedars)
+                -- drawn on up into the sky, with their branches ([graphics] trees.extend, off by default for now; any renderer)
+                toggle('Giant trees', 'graphics', 'trees.extend', false),
                 -- (what was the Hiding sub-panel: with the distances, above the Advanced Settings group)
                 slider('Characters shown at once', 'graphics', 'crowd', 50, 10, 130, 1, '%d'),
                 (function (row)
@@ -4576,6 +4585,7 @@ local TABS = {
                 toggle('Hide other players', 'graphics', 'hide.players', false),
                 toggle('Hide other players\' pets', 'graphics', 'hide.pets', false),
                 toggle('Hide other players\' trusts', 'graphics', 'hide.trusts', false),
+                toggle('Hide your party\'s trusts', 'graphics', 'hide.owntrusts', false),
                 -- (Fog is above the Advanced Settings group, which ends the panel: its rows run to the next heading)
                 subheader('Fog'),
                 distance_fog,
@@ -7717,6 +7727,7 @@ local layers = {
         { 'Mass Grass', 'graphics', 'grass' },
         { 'Snow Trails', 'graphics', 'snow' },
         { 'Mass Birds', 'graphics', 'birds' },
+        { 'Giant Trees', 'graphics', 'trees.extend' },
         { 'Water', 'graphics', 'water' },
         { 'Less shimmer', FX, 'filter' },
         { 'Bump mapping', 'graphics', 'bump' },
@@ -7874,6 +7885,59 @@ function layers.put_back(items)
     local kept = layers.kept()
     layers.switch(items, function (item) return kept[item.id] == true end)
     vana.config.set('vana', 'layers.kept', nil)
+end
+
+-- /vana toggle <name> [on|off]: one of the Toggles' chips switched from the chat line, a bind or a macro, as a click on
+-- it does (alone it flips; on or off sets it). The name is the chip's, in any case, with or without its spaces
+-- (shadows, godrays, "mass grass"), or the start of it when only one chip starts so. Alone, the names. `quiet` (a bind's
+-- or a script's line): nothing said when it worked, as /fillmode.
+function layers.command(words, quiet)
+    local items = {}
+    for _, row in ipairs(tab_named('graphics').rows()) do
+        if row.kind == 'layers' then
+            items = row.items
+        end
+    end
+    local function plain(text) return (text:lower():gsub('[^%w]', '')) end
+    local last = (words[#words] or ''):lower()
+    local want = nil
+    if #words > 3 and (last == 'on' or last == 'off' or last == '1' or last == '0') then
+        want = last == 'on' or last == '1'
+        words[#words] = nil
+    end
+    local name = plain(table.concat(words, ' ', 3))
+    local found, starts = nil, {}
+    for _, item in ipairs(items) do
+        local label = plain(item.label)
+        if label == name then
+            found = item
+        elseif name ~= '' and label:sub(1, #name) == name then
+            starts[#starts + 1] = item
+        end
+    end
+    found = found or (#starts == 1 and starts[1]) or nil
+    if found == nil then
+        local names = {}
+        for _, item in ipairs(#starts > 1 and starts or items) do
+            names[#names + 1] = plain(item.label)
+        end
+        print((name == '' and 'VanaCore: /vana toggle <name> [on|off] switches one of: '
+            or 'VanaCore: /vana toggle ' .. name .. (#starts > 1 and ' could be: ' or ' isn\'t one of: '))
+            .. table.concat(names, ', ') .. '.')
+        return
+    end
+    local why = found.why()
+    if why ~= nil then
+        print('VanaCore: ' .. found.label .. ' can\'t be switched. ' .. why)
+        return
+    end
+    if want == nil then
+        want = not found.get()
+    end
+    layers.switch({ found }, function () return want end)
+    if not quiet then
+        print('VanaCore: ' .. found.label .. (want and ' on.' or ' off.'))
+    end
 end
 
 -- Client > Developer > Reset all settings: every tab's settings back to their defaults, as each tab's reset puts them;

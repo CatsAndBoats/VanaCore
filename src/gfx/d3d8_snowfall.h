@@ -14,7 +14,9 @@
  *     moment: each of the entities near the player (g_chars) is followed from frame to frame by where it stands, and the
  *     GFX_SNOW_ENTS nearest the camera handed over with their own; the rest have the common one. A coat that only follows the
  *     facing would come and go on an arm as it swings;
- *   - weather.snow.cover and weather.snow.chars (0 none to 1) how far each builds at most.
+ *   - weather.snow.cover and weather.snow.chars (0 none to 1) how far each builds at most;
+ *   - at the title screen and the character select ([client] title.snow, d3d8_set_title_snow) it lies whole on their scene
+ *     from the first frame, whatever the weather and weather.snow.settle, and is gone the frame they go.
  * d3d8.c includes this after d3d8_weather.h (its settings, its kinds, the rain's zone and shelter) and calls snowfall_pass
  * after weather_pass. It is no file of its own. */
 #pragma once
@@ -23,6 +25,12 @@ static float g_sf_world, g_sf_chars; /* how far the snow has built, 0 none to 1:
 static uint64_t g_sf_last_ns;
 static int g_sf_zone = -1;
 static float g_sf_since; /* seconds in this zone */
+static int g_sf_title, g_sf_title_was; /* the title screen's scene is up (d3d8_set_title_snow), and was last tick */
+
+void d3d8_set_title_snow(int on)
+{
+    g_sf_title = on != 0;
+}
 
 #define SF_HERE 30.0f /* seconds in a zone within which snow found there lies already (10 missed a preview read from the settings file 11 s in, 2026-12-04) */
 #define SF_SHAKE 1.2f /* seconds a moving character takes to shed its snow */
@@ -104,7 +112,7 @@ static int sf_snowing(void)
 /* the snow lies on the world: in a weather it is set to lie in (weather.snow.in.*: as made snow and blizzards, and clouds),
  * with weather.snow.zones only in a zone whose own files have snow or blizzards, a preview's weather or no - and only while
  * snow falls: in one that is not snow it falls too (wx_snow_too), so none lies under a sky nothing falls from */
-enum { SF_LIES, SF_NO_WEATHER, SF_NOT_TICKED, SF_NOT_SNOW_ZONE, SF_NOT_FALLING }; /* sf_lies: it lies, or why not */
+enum { SF_LIES, SF_NO_WEATHER, SF_NOT_TICKED, SF_NOT_SNOW_ZONE, SF_NOT_FALLING, SF_INDOORS }; /* sf_lies: it lies, or why not */
 static int sf_lies(int snowing)
 {
     const int weather = wx_weather();
@@ -112,6 +120,8 @@ static int sf_lies(int snowing)
         return SF_NO_WEATHER;
     if (!(g_wx_set.settle_in >> weather & 1u))
         return SF_NOT_TICKED;
+    if (wx_kind_of(weather) != 3 && wx_indoors()) /* (snow beside a weather that is not snow: outdoors only, wx_snow_too) */
+        return SF_INDOORS;
     if (g_wx_set.settle_zones && !((g_rain_zone_weathers & 0x80000000u) && (g_rain_zone_weathers & (1u << 12 | 1u << 13))))
         return SF_NOT_SNOW_ZONE;
     return snowing ? SF_LIES : SF_NOT_FALLING;
@@ -135,9 +145,11 @@ static void sf_note_rule(int why, int snowing, float was, uint64_t now)
 {
     static const char* const whys[] = { "", "no weather is known", "its weather.snow.in box isn't ticked",
                                         "weather.snow.zones is on and the zone's files have no snow",
-                                        "nothing falls (the weather effects off, weather.snow 0, or the zone's files have not this weather)" };
+                                        "nothing falls (the weather effects off, weather.snow 0, or the zone's files have not this weather)",
+                                        "indoors (a Mog House, a fixed light's zone, or the sun not seen moving yet): this weather's snow is outdoors only" };
     const int weather = wx_weather();
-    if (why == g_sf_said || (why == SF_NO_WEATHER && !(was > 0.0f))) /* (no weather yet at a zone-in is no news) */
+    /* (no weather yet at a zone-in is no news, nor is indoors with none lying: every zone is that for its first second or two) */
+    if (why == g_sf_said || ((why == SF_NO_WEATHER || why == SF_INDOORS) && !(was > 0.0f)))
         return;
     if (why != SF_LIES)
         SF_NOTE("weather %d, zone %d, %.1f s in the zone: %s from %.2f: %s\n", weather, g_sf_zone, g_sf_since, was > 0.0f ? "thaws" : "none", was, whys[why]);
@@ -170,6 +182,16 @@ static void sf_tick(void)
         if (g_sf_world > 0.0f)
             SF_NOTE("put to none from %.2f: zone %d left for %d\n", g_sf_world, g_sf_zone, g_rain_zone);
         g_sf_zone = g_rain_zone, g_sf_since = 0.0f, g_sf_world = g_sf_chars = 0.0f, g_sf_nchar = 0, g_sf_said = -1;
+    }
+    /* the title screen's scene: whole at once, every character on it too; none the moment it goes (a login, not a thaw) */
+    if (g_sf_title || g_sf_title_was)
+    {
+        g_sf_title_was = g_sf_title;
+        g_sf_world = g_sf_chars = g_sf_title ? 1.0f : 0.0f;
+        sf_chars_tick(0.0f, 0.0f);
+        for (int i = 0; i < g_sf_nchar; ++i)
+            g_sf_char[i].amt = g_sf_chars;
+        return;
     }
     if (!g_wx_set.settle)
     {

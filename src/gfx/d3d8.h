@@ -134,8 +134,18 @@ void d3d8_set_rain(const RainSettings* settings);
 void d3d8_set_cover(const GrassFloors* collision);
 /* the zone's own meshes' solid triangles (in the world, vanacore_gfx_set_zone_mesh), roofs for the rain's shelter too; 0: none */
 void d3d8_set_cover_mesh(int zone, const float* pos, uint32_t npos);
+/* ... and the leaves over it (d3d8_canopy.h): a grid over the zone, nx by nz cells of `cell` yalms from the corner lo (x, z), each
+ * its highest cut-out surface's y in sixteenths of a yalm (INT16_MAX none); copied. The settling snow lies thinner under them.
+ * zone 0, or none: let go */
+void d3d8_set_canopy(int zone, const short* y, uint32_t nx, uint32_t nz, const float* lo, float cell);
+/* Extended trees (d3d8_tall.h, vanacore_gfx_tall): while on (1), the game's draws keep only their triangles whose vertices' own
+ * y are all from y_bot to y_top, moved onto a frustum of `sides` from radius r_bot to r_top (sides 0: as they are), and its other
+ * draws are left out; 2: its draws whole, normals normalized; forget lets the bands made so far go (a new zone) */
+void d3d8_set_tall(int on, float y_bot, float y_top, float r_bot, float r_top, int sides, float phase);
+void d3d8_tall_forget(void);
 /* the weather the server last gave (0x057's id: 6 rain, 7 squall...), each frame; known 0 before any packet has */
 void d3d8_set_weather(unsigned weather, int known);
+void d3d8_set_title_snow(int on); /* d3d8_snowfall.h: the title screen's scene snowed on at once ([client] title.snow) */
 /* the weathers the zone's model DAT has (bit n for 0x057's weather n, rain and squall only with rain in them; bit 31 known, 0
  * not known), each frame: VanaCore's rain falls only where the zone has rain or squall */
 void d3d8_set_zone_weathers(uint32_t mask);
@@ -259,6 +269,7 @@ void d3d8_addon_scene(int on);
 void d3d8_chat_font_debug(int on);
 void d3d8_chat_font_report(char* text, unsigned size);
 int d3d8_text_area(int area);
+int d3d8_text_area_now(void);
 struct VanaTipPart;
 void d3d8_set_tip_parts(const struct VanaTipPart* parts);
 float d3d8_tips_extra(void);

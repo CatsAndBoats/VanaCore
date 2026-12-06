@@ -86,12 +86,17 @@ VanaCore's column: **yes** it does the real thing, **stub** it is there and does
 | `take_focus()` | yes | `vana.clients.front` on this game's own process |
 | `to_shift_jis(text)` | yes | |
 | `unregister_event(...)` | yes | |
-| `wc_match(text, pattern)` | yes | |
+| `wc_match(text, pattern)` | yes | see [Findings](#wc_match) |
 
 Also `windower.ffxi_path`, `pol_path`, `windower_path`, `addon_path`, and `_addon`. `windower.text.*`,
 `windower.prim.*`, `windower.packets.*`, `windower.regex.*`, `windower.console.*`, `windower.chat.*` and
-`coroutine.sleep`/`schedule`/`close` are all present; `console.visible` is a stub (there is no console window) and
-the `chat.*` input calls are stubs (the chat line's text is not reachable from Lua yet).
+`coroutine.sleep`/`schedule`/`close` are all present; `console.visible` is a stub (there is no console window). The
+`chat.*` input calls read and set the chat line (`chat::input_line`, `chat::set_input_line`: the text the game edits,
+its parsed copy and what it shows, at Ashita's `[chat.inputtext]` offsets).
+
+Modules Windower's Lua host carries: `sqlite3` (LuaSQLite3) is built into VanaCore.Core.dll (`third_party\sqlite`,
+`third_party\lsqlite3`, `lua_sqlite.cpp`; Trust needs it to load). LuaSec's `ssl.https` is a module whose requests
+fail as a timed-out one does (its `ssl.dll` can't load into our LuaJIT).
 
 There is **no `windower.net`**. The coverage report listed one for a year because `linker`'s default setting is the
 string `'http://windower.net/'`; `tools/windower_coverage.py` now strips string literals before looking for API
@@ -281,6 +286,39 @@ Note that `InfoReplacer` calls this as `windower.ffxi.get_camera().camera_x` —
 fields Windower's camera table never had. It is broken on Windower too. VanaCore aliases the function onto
 `windower.ffxi` so the addon reads nil instead of raising, but does not invent the fields.
 
+### `wc_match`
+
+LuaCore `0x10079EE0` hands the text and the pattern to `0x100018F0`, which splits the pattern at each `|` (not one
+after a `\`), puts the text and each part in capitals (the bytes `a` to `z` only) and compares them with
+`0x10001710` until one matches. In a part: `*` any run of characters, `?` any one, `[a-z]` one in that range,
+`[?3]` that many of any, and `\` before one of those for the character itself. The whole text has to match.
+
+So it **ignores case**, and addons count on it: itemizer lowers what was typed and asks for `mercury` against the
+item's `Mercury`. VanaCore's compared case exactly until 5 December 2026, and itemizer answered `Unknown item` for
+every item whose name or log name has a capital (`//get mercury`, `//put genbu scrap sack`); only all-lowercase
+log names (`hi-potion`) were found. It follows the binary now, its oddities included: an empty text matches only an
+empty pattern (not `*`), and after a `*` the next character is searched for as it is, so `**` finds nothing.
+
+### How an added packet is sent
+
+`move_item`, `stack_items` and the other packet calls (and `windower.packets.inject_outgoing`) hand the packet to
+Hook.dll's `PacketStreamHandler` (vtable `0x10186A74`, slot 0 sent, slot 1 received), which queues it for a worker
+thread (`0x1006CE10`: through the plugins with `injected`, their answer dropped). Read 5 December 2026 from
+`Hook.dll` (1,791,488 bytes):
+
+- **Sent (`0x1006D7D0`)**: appended after the game's packets with the **buffer's own number**, the first word of its
+  header (the game adds 1 to it for every buffer it sends, skipping 0), while the buffer stays under 1,000 bytes.
+  VanaCore gave it the last packet's number until then. That one isn't always new, and a server leaves out a packet
+  whose number it has had, so an addon's packet with nothing new of the game's beside it (a typed `//put`) could be
+  lost. It's the buffer's number now (`packets.cpp`, `process`).
+- **Sent again**: Hook.dll keeps each packet it added and appends it, with the number it first had, to every buffer
+  after, until a buffer from the server acknowledges that number (`0x1006D9E0`: the word at `+2` of the received
+  header; one more than 100 ahead of it is dropped too). **VanaCore sends an added packet once**: one lost on the
+  way is lost.
+- `stack_items(bag)` is packet 0x03A, 8 bytes, the bag at `+4`; `move_item` is 0x029, 12 bytes, the count at `+4`,
+  the bags at `+8` and `+9`, the slot at `+10` and 0x52 at `+11`, and does nothing when the two bags are the same.
+  VanaCore's are the same bytes.
+
 ## The field-by-field audit
 
 The list above says a call exists. It does not say the call does what Windower's does: `turn(angle)` was a "yes"
@@ -355,8 +393,7 @@ Three of the 44, none used by any of the 152 addons in the coverage survey:
   only be checked with a map open. Related work: `D:\cexi-maps`.
 
 Two stubs are deliberate: `windower.debug` (Windower's own debug log, which VanaCore has no window for) and
-`windower.console.visible` (there is no console window). The `windower.chat.*` input calls are stubs because the
-chat line's text is not reachable from Lua yet.
+`windower.console.visible` (there is no console window). LuaSec (`ssl.https`) answers every request as failed.
 
 Events VanaCore does not raise yet are listed in [`windower-coverage.md`](windower-coverage.md) and in the audit
 above.

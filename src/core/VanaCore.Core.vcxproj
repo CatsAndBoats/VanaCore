@@ -97,6 +97,7 @@ exit /b 0</Command>
     <ClCompile Include="noblink.cpp" />
     <ClCompile Include="fishing.cpp" />
     <ClCompile Include="autologin.cpp" />
+    <ClCompile Include="titlesnow.cpp" />
     <ClCompile Include="chatpages.cpp" />
     <ClCompile Include="helpbar.cpp" />
     <ClCompile Include="backdrop.cpp" />
@@ -140,6 +141,7 @@ exit /b 0</Command>
     <ClCompile Include="chattabs.cpp" />
     <ClCompile Include="chatfont.cpp" />
     <ClCompile Include="chatline.cpp" />
+    <ClCompile Include="chattext.cpp" />
     <ClCompile Include="clipboard.cpp" />
     <ClCompile Include="commands.cpp" />
     <ClCompile Include="configmenu.cpp" />
@@ -190,6 +192,7 @@ exit /b 0</Command>
     <ClCompile Include="dat_textures.cpp" />
     <ClCompile Include="bumpmap.cpp" />
     <ClCompile Include="casters.cpp" />
+    <ClCompile Include="tall_trees.cpp" />
     <ClCompile Include="distance.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="framerate.cpp" />
@@ -304,6 +307,23 @@ exit /b 0</Command>
       <PreprocessorDefinitions>LUASOCKET_API=;_WINSOCK_DEPRECATED_NO_WARNINGS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemGroup>
+  <!-- SQLite (third_party\sqlite, the amalgamation) and lsqlite3 (third_party\lsqlite3, its Lua binding), as they are:
+       require 'sqlite3' for addons (Windower's Lua host has LuaSQLite3 built in; Trust keeps its settings in it), linked
+       in as LuaSocket is (lua_sqlite.cpp opens it) and not exported -->
+  <ItemGroup>
+    <ClCompile Include="..\..\third_party\sqlite\sqlite3.c">
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <PreprocessorDefinitions>SQLITE_DEFAULT_MEMSTATUS=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="..\..\third_party\lsqlite3\lsqlite3.c">
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\..\third_party\sqlite;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>LSQLITE_VERSION="0.9.6";_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="lua_sqlite.cpp" />
+  </ItemGroup>
   <!-- AsmJit (third_party\asmjit, its x86 assembler only) and AsmTK (third_party\asmtk, AsmJit's text parser), as they
        are, for Ashita addons' ashita.memory.assembler (asm_text.cpp): their own warning level, objects in a folder of
        their own (AsmJit's assembler.cpp, string.cpp, ... aren't VanaCore's) -->
@@ -380,6 +400,7 @@ exit /b 0</Command>
     <ClInclude Include="noblink.hpp" />
     <ClInclude Include="fishing.hpp" />
     <ClInclude Include="autologin.hpp" />
+    <ClInclude Include="titlesnow.hpp" />
     <ClInclude Include="chatpages.hpp" />
     <ClInclude Include="helpbar.hpp" />
     <ClInclude Include="backdrop.hpp" />
@@ -442,6 +463,7 @@ exit /b 0</Command>
     <ClInclude Include="chatfont.hpp" />
     <ClInclude Include="chattabs.hpp" />
     <ClInclude Include="chatline.hpp" />
+    <ClInclude Include="chattext.hpp" />
     <ClInclude Include="mcp.hpp" />
     <ClInclude Include="mcp_tools.hpp" />
     <ClInclude Include="json.hpp" />
@@ -478,6 +500,7 @@ exit /b 0</Command>
     <ClInclude Include="dat_textures.hpp" />
     <ClInclude Include="bumpmap.hpp" />
     <ClInclude Include="casters.hpp" />
+    <ClInclude Include="tall_trees.hpp" />
     <ClInclude Include="distance.hpp" />
     <ClInclude Include="framerate.hpp" />
     <ClInclude Include="frametime.hpp" />
