@@ -361,14 +361,17 @@ static const char k_sand_twister[] =
     "      float cover = saturate(al * 0.96 * TW[2].y * (sky > 0.5 ? 1.0 : saturate((dist - ent * 0.88) / (3.0 + 0.1 * R))));\n"
     /* (one that stands beyond the storm's wall is behind it: hidden wherever the wall is, over the land under it too, where
      * the wall itself is thin and a stub of the funnel showed) */
+    "      float hidden = 0.0;\n"
     "      if (SA[3].x > 0.0 && ent > 100.0) {\n"
     "        float waz = atan2(dw.z, dw.x) - SA[3].y; waz -= 6.2831853 * floor((waz + 3.1415927) / 6.2831853);\n"
-    "        cover *= 1.0 - saturate(SA[3].x) * sd_wall(waz, dw.y / max(length(dw.xz), 1e-4), SA[2].y, SA[3].w).x;\n"
+    "        hidden = saturate(SA[3].x) * sd_wall(waz, dw.y / max(length(dw.xz), 1e-4), SA[2].y, SA[3].w).x;\n"
+    "        cover *= 1.0 - hidden;\n"
     "      }\n"
     "      if (tmode < 0.5) col.rgb = lerp(col.rgb, tcol, cover);\n"
     /* (its depth over a steady shape, the funnel's own middle: by its churning dust, dithered, the depth flickered pixel by pixel
      * and frame by frame under the upscaler and the frames made between) */
-    "      else tcov = x < 0.8 && hh < 0.9 && (sky > 0.5 || dist > ent * 0.88 + 3.0 + 0.1 * R) ? 1.0 : 0.0;\n"
+    /* (and none where the wall hides it: its depth alone, with no funnel drawn, left the funnel's shape in the fog) */
+    "      else tcov = x < 0.8 && hh < 0.9 && hidden < 0.5 && (sky > 0.5 || dist > ent * 0.88 + 3.0 + 0.1 * R) ? 1.0 : 0.0;\n"
     "    }\n"
     "  } } }\n"
     "  if (tmode > 1.5 && tcov < 0.5) discard;\n";
@@ -415,20 +418,18 @@ static const char k_sand_wall[] =
     "    float az = atan2(dw.z, dw.x) - SA[3].y; az -= 6.2831853 * floor((az + 3.1415927) / 6.2831853);\n"
     "    float elw = dw.y / max(length(dw.xz), 1e-4), tt = SA[2].y;\n"
     "    float3 wl = sd_wall(az, elw, tt, SA[3].w);\n"
-    "    float cov = wl.x * (sky > 0.5 ? 1.0 : smoothstep(45.0, 85.0, dist));\n"
-    /* (over far land the wall is thin, the land's own haze showing through its foot, and thins out to nothing toward its
-     * ends: whole to its end it stopped on the ground along a straight upright edge) */
-    "    float wland = 0.58 * smoothstep(0.0, 0.6, 1.0 - smoothstep(0.75, 1.4, abs(az)));\n"
-    "    float wa = cov * saturate(storm) * 0.97 * (sky > 0.5 ? 1.0 : wland);\n"
+    /* It stands on the ground some 100 yalms off: the land beyond is behind it, the ground before it lost in its dust from 60
+     * yalms on, and along the ground it thins out toward its ends (whole to its end it stopped there along an upright edge).
+     * What is nearer stands before it. */
+    "    float cov = wl.x * (sky > 0.5 ? 1.0 : smoothstep(60.0, 105.0, dist) * smoothstep(0.0, 0.6, 1.0 - smoothstep(0.75, 1.4, abs(az))));\n"
+    "    float wa = cov * saturate(storm) * 0.97;\n"
     /* (no twister's depth where the wall stands before it: the wall hides the twister, and its depth laid over the wall drew
      * the funnel's shape into it as a paler block, the fog taking that part as nearer) */
     "    if (SA[3].z > 1.5 && wa > 0.3) discard;\n"
     "    if (SA[3].z > 0.5 && SA[3].z < 1.5) {\n"
     /* (its depth once it stands nearly whole, the thick of it first: dithered through all of a half-risen wall, the fog drew a
      * crosshatch in it) */
-    /* (and over the sky alone: the land under the wall keeps its own depth and so its own fog - taken as the wall's, the far
-     * sea under it lost its fog and showed bare) */
-    "      if (sky < 0.5 || cov * saturate((storm - 0.6) / 0.3) < 0.3 + 0.4 * frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))))) discard;\n"
+    "      if (cov * saturate((storm - 0.6) / 0.3) < 0.3 + 0.4 * frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))))) discard;\n"
     "    } else if (wa > 0.002 && SA[3].z < 0.5) {\n"
     "      float3 sunc = SB[2].rgb * SB[0].w;\n"
     "      float saz = atan2(SB[0].z, SB[0].x) - SA[3].y;\n"
@@ -436,34 +437,7 @@ static const char k_sand_wall[] =
     "      float relief = saturate(0.5 + (wl.y - sd_wall(az + ld.x * 0.03, elw + ld.y * 0.03, tt, SA[3].w).y) * 1.8);\n"
     "      float3 wc = float3(0.60, 0.44, 0.28) * (SB[3].rgb * (0.6 + 0.4 * wl.z) + sunc * relief * (0.35 + 0.65 * wl.z)) * (0.82 + 0.3 * wl.y);\n"
     "      wc = lerp(wc, SB[1].rgb, 0.28 + 0.4 * (1.0 - smoothstep(0.0, 0.1, elw)));\n"
-    /* Its foot into the ground's own haze. The wall stands behind the land's edge, and its dark foot met the pale, hazy ground
-     * along that edge as a straight line. Over the sky just above the land the wall takes the colour the ground has under it:
-     * the scene's copy looked at a little way down (six looks, to an eighth of the picture's height, each pixel's a little off
-     * its neighbours'), in the desert's haze as this pass lays it and the height fog as the composite will - the more of them
-     * land, the more; and less where a billow stands, so the line between is the billows' own */
     "      float4x4 HF = transpose(u.texm[4]);\n"
-    "      if (sky > 0.5) {\n"
-    "        float ign = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));\n"
-    "        float land = 0.0; float3 gcol = SB[1].rgb; bool got = false;\n"
-    "        [unroll] for (int gi = 1; gi <= 6; ++gi) {\n"
-    "          float2 gq = px + float2(0.0, SA[2].w * 0.125 * ((float)gi - ign) / 6.0);\n"
-    "          float gz = gq.y < u.vp.y + u.vp.w ? sd_viewz(SD_DEPTH(gq / wsz).r, SC) : 1e6;\n"
-    "          if (gz < 1e5) {\n"
-    "            land += 1.0 / 6.0;\n"
-    "            if (!got) {\n"
-    "              got = true;\n"
-    "              float3 gp = float3(pe.x, (1.0 - (gq.y - u.vp.y) / u.vp.w * 2.0) * u.params2.w, pe.z) * gz;\n"
-    "              float3 ghc = SB[1].rgb * (1.0 + 1.6 * pow(saturate(dot(dw, SB[0].xyz)), 4.0) * SB[0].w * SB[2].rgb);\n"
-    "              gcol = lerp(SD_COPY(gq / wsz).rgb, ghc, saturate((1.0 - exp(-max(length(gp) - 12.0, 0.0) * 0.008)) * SB[1].w));\n"
-    /* (... under the wall's own thin foot where that ground is far, as it is drawn there, then in the fog) */
-    "              gcol = lerp(gcol, wc, wland * 0.97 * saturate(storm) * smoothstep(45.0, 85.0, length(gp)));\n"
-    "              float4 gf = sd_hfog(gp, HF);\n"
-    "              gcol = lerp(gcol, gf.rgb, gf.a);\n"
-    "            }\n"
-    "          }\n"
-    "        }\n"
-    "        wc = lerp(wc, gcol, saturate(land * 1.5 - (wl.y - 0.25) * 1.1) * smoothstep(0.0, 0.25, land));\n"
-    "      }\n"
     "      float ci = floor(az / 0.9), tk = floor(tt * 3.0);\n"
     "      float fl = step(0.98, sd_hash(float2(tk, ci * 7.0 + 3.0)));\n"
     "      float2 fc = float2((ci + 0.38 + 0.24 * sd_hash(float2(ci, tk))) * 0.9, (0.07 + 0.2 * sd_hash(float2(tk, ci))) * SA[3].w);\n"
@@ -478,7 +452,7 @@ static const char k_sand_wall[] =
      * stands) the composite fogs it as standing 110 yalms off, which laid the fog's flat top across the wall as a band. The
      * fog it will get is taken off beforehand */
     "      float4 wf = sd_hfog(pe * 110.0, HF);\n"
-    "      float wr = sky * smoothstep(0.3, 0.7, cov * saturate((storm - 0.6) / 0.3)) * min(wf.a, 0.85);\n"
+    "      float wr = smoothstep(0.3, 0.7, cov * saturate((storm - 0.6) / 0.3)) * min(wf.a, 0.85);\n"
     "      wc = max((wc - wf.rgb * wr) / (1.0 - wr), 0.0);\n"
     "      col.rgb = lerp(col.rgb, wc, saturate(wa));\n"
     "    }\n"
