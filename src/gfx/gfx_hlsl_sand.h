@@ -1,6 +1,6 @@
 /* Living Sand's pixel functions (GfxFsKey.sand; sand.c, sand_prints.h, sand_air.h): 1 the sand's surface, 2 the heat's shimmer,
  * 3 the grains and dust in the air. All three read the scene's colour copy (stage 6) and depth copy (stage 7); the surface also
- * the ripples' tile (stage 4) and the prints' map (stage 5). Their values in texture matrices 0 to 2, each read transposed (row
+ * the grain's tile (stage 3), the ripples' tile (stage 4) and the prints' map (stage 5). Their values in texture matrices 0 to 2, each read transposed (row
  * k is the matrix's floats 4k to 4k + 3):
 * The surface's corners: t0 the smooth normal (0.5 + n / 2, y down) and the shore's wetness, t1 the world (y down), t2.x the
  * crest's sharpness.
@@ -35,20 +35,23 @@ static const char k_sand_surface_fns[] =
     "static float sd_lod1 = 0.0, sd_lod2 = 0.0, sd_ra = 0.0, sd_pon = 0.0, sd_prad = 0.0, sd_pinv = 0.0;\n"
     "static float2 sd_pc = float2(0, 0), sd_wp1 = float2(0, 0), sd_wp2 = float2(0, 0);\n"
     "#define SD_K1 0.625\n" /* the tile's repeats a yalm: 16 ripples in 1.6 yalms, fine and many */
-    "#define SD_K2 0.1333333\n" /* the larger, fainter set: 16 in 7.5 yalms */
+    "#define SD_K2 0.045\n" /* broad low swells under them: 16 in 22 yalms (a second set of ripples across the first, half a yalm
+                               * apart, cut them into rows of short scales) */
     "float2 sd_uv1(float2 xz) { return float2(dot(xz, sd_w1), dot(xz, float2(-sd_w1.y, sd_w1.x))) * SD_K1 + sd_wp1; }\n"
     "float2 sd_uv2(float2 xz) { return float2(dot(xz, sd_w2), dot(xz, float2(-sd_w2.y, sd_w2.x))) * SD_K2 + sd_wp2; }\n"
-    /* two kinds of ripple ground, mixed across the dunes by a slow noise (sd_mix): the coarse wavy ones, and fine straighter ones
-     * turned off them (the same tile, smaller, its own warp) */
+    /* two kinds of ripple ground, each in its own stretches of the dunes by a slow noise (sd_wa, sd_wb: how much of each): the
+     * coarse wavy ones, and fine straighter ones turned off them (the same tile, smaller, its own warp). Neither where the
+     * two would meet: each dies away into a strip of smooth sand (laid across each other they wove; one cut off at the
+     * other's edge was a line drawn on the ground) */
     "static float2 sd_w3 = float2(1, 0), sd_wp3 = float2(0, 0);\n"
-    "static float sd_lod3 = 0.0, sd_mix = 0.0;\n"
+    "static float sd_lod3 = 0.0, sd_wa = 1.0, sd_wb = 0.0;\n"
     "#define SD_K3 0.96\n"
     "float2 sd_uv3(float2 xz) { return float2(dot(xz, sd_w3), dot(xz, float2(-sd_w3.y, sd_w3.x))) * SD_K3 + sd_wp3; }\n"
     "float sd_ripple(float2 xz) {\n"
-    "  float a = (SD_RIP(sd_uv1(xz), sd_lod1).r - 0.5) + 0.45 * (SD_RIP(sd_uv2(xz), sd_lod2).r - 0.5);\n"
-    "  if (sd_mix <= 0.001) return a;\n"
-    "  float b = 0.7 * (SD_RIP(sd_uv3(xz), sd_lod3).r - 0.5) + 0.3 * (SD_RIP(sd_uv2(xz), sd_lod2).r - 0.5);\n"
-    "  return lerp(a, b, sd_mix);\n"
+    "  float h = 0.3 * (sd_wa + sd_wb) * (SD_RIP(sd_uv2(xz), sd_lod2).r - 0.5);\n"
+    "  if (sd_wa > 0.001) h += sd_wa * (SD_RIP(sd_uv1(xz), sd_lod1).r - 0.5);\n"
+    "  if (sd_wb > 0.001) h += sd_wb * 0.75 * (SD_RIP(sd_uv3(xz), sd_lod3).r - 0.5);\n"
+    "  return h;\n"
     "}\n"
     "float sd_prints(float2 xz, out float dis) {\n"
     "  float4 p = SD_PRN(xz * sd_pinv);\n"
@@ -71,9 +74,10 @@ static const char k_sand_surface_fns[] =
     "static float sd_ft = 0.0, sd_fa = 0.0;\n"
     "float sd_salt(float2 xz) {\n"
     "  float2 q = float2(dot(xz, sd_fw), dot(xz, float2(-sd_fw.y, sd_fw.x)));\n"
-    "  float a = sd_noise(float2(q.x * 3.0 - sd_ft * 2.0, q.y * 14.0));\n"
-    "  float b = sd_noise(float2(q.x * 1.1 - sd_ft * 0.8, q.y * 4.0) + 5.0);\n"
-    "  return a * b - 0.25;\n"
+    /* (broad and few: fine and close-set, a comb of them across the ripples cut every crest into rows of short pieces) */
+    "  float a = sd_noise(float2(q.x * 1.6 - sd_ft * 2.0, q.y * 4.5));\n"
+    "  float b = sd_noise(float2(q.x * 0.7 - sd_ft * 0.8, q.y * 1.6) + 5.0);\n"
+    "  return (a * b - 0.25) * 0.45;\n"
     "}\n"
     "float sd_height(float2 xz) {\n"
     "  float dis; float hp = sd_prints(xz, dis);\n"
@@ -104,8 +108,25 @@ static const char k_sand_surface_a[] =
     "  sd_w2 = float2(sd_w1.x * 0.825 - sd_w1.y * 0.565, sd_w1.x * 0.565 + sd_w1.y * 0.825);\n"
     "  sd_w3 = float2(sd_w1.x * 0.9 - sd_w1.y * 0.436, sd_w1.x * 0.436 + sd_w1.y * 0.9);\n"
     "  sd_wp3 = float2(sd_noise(P.xz / 31.0 + 2.9) - 0.5, sd_noise(P.xz / 26.0 + 8.1) - 0.5) * 0.35 + float2(SD[0].x * 1.5, 0.0);\n"
-    "  sd_mix = smoothstep(0.35, 0.65, sd_noise(P.xz / 38.0 + 11.0));\n"
+    /* their lines wander and their spacing changes from place to place by the world's own noise, which never repeats (the
+     * tile's own bends come round again every tile, and read as rows): read off the world turned a fixed way, so the noise's
+     * grid lies along nothing of theirs */
+    "  float2 qr = float2(P.x * 0.857 - P.z * 0.515, P.x * 0.515 + P.z * 0.857);\n"
+    "  float mw = (sd_noise(qr * 0.43 + 4.4) - 0.5) * 0.11 + (sd_noise(qr * 1.17 + 17.2) - 0.5) * 0.035;\n"
+    "  sd_wp1.x += mw; sd_wp3.x += mw * 1.54;\n"
+    /* (the strip between the two kinds a yalm or so wide on the ground, by how far the pixel lies from where the noise
+     * crosses its middle: taken by the noise's value alone, the strip was 40 yalms of bare sand where the noise ran level) */
+    "  float mk = sd_noise(P.xz / 38.0 + 11.0);\n"
+    "  float2 mg = float2(sd_noise((P.xz + float2(0.5, 0.0)) / 38.0 + 11.0), sd_noise((P.xz + float2(0.0, 0.5)) / 38.0 + 11.0)) - mk;\n"
+    "  float mkw = smoothstep(0.4, 2.2, abs(mk - 0.5) / max(length(mg) * 2.0, 0.004));\n"
+    "  sd_wa = mk < 0.5 ? mkw : 0.0; sd_wb = mk < 0.5 ? 0.0 : mkw;\n"
     "  sd_lod1 = SD_RIP_LOD(sd_uv1(P.xz)); sd_lod2 = SD_RIP_LOD(sd_uv2(P.xz)); sd_lod3 = SD_RIP_LOD(sd_uv3(P.xz));\n"
+    /* the grain's tile (stage 3; sand_grain.h), at 4 yalms and turned at 1.3: its levels of detail here, before any branch,
+     * by the pixel's longer side on the ground (the sampler's own level goes by the shorter, for its anisotropic looks, and a
+     * look at a set level has none: seen low over the ground each row of pixels then read grains far from the next row's,
+     * and the sand lay in rows that cut the ripples into short pieces) */
+    "  float2 gdx = ddx(P.xz), gdy = ddy(P.xz);\n"
+    "  float gl1 = max(0.5 * log2(max(dot(gdx, gdx), dot(gdy, gdy)) * 65536.0) - 0.25, 0.0), gl2 = gl1 + 1.62;\n"
     "  float zo = abs(vin.ez);\n"
     "  float zs = sd_viewz(SD_DEPTH(px / wsz).r, SC);\n"
     "  if (zs < zo - (0.05 + zo * 0.004) || zs > zo + 0.4 + zo * 0.02) discard;\n"
@@ -119,12 +140,22 @@ static const char k_sand_surface_a[] =
     "  float crest = vin.t2.x;\n"
     "  float steep = smoothstep(0.80, 0.93, N.y);\n"
     "  sd_ra = 0.017 * SB[0].x * SB[0].y * steep * (1.0 - 0.7 * wetv) * (1.0 - 0.5 * crest) * (1.0 - 0.6 * indoor) * (1.0 - 0.6 * smoothstep(10.0, 45.0, dist));\n"
-    /* clearer in some places than others, and patches of smooth sand the wind has left without any */
-    "  sd_ra *= lerp(0.12, 1.15, smoothstep(0.22, 0.62, sd_noise(P.xz / 17.0 + 3.7))) * lerp(0.75, 1.1, sd_noise(P.xz / 6.0 + 1.3));\n"
-    /* none on the patches of green the game paints over sand ground: there the ground is the game's own */
+    /* not one comb of unbroken lines: the ripples stand in bundles of a few crests that run some yalms and end, each crest at
+     * a place of its own, with bare sand between (a noise drawn out along the crests, one fine across them so neighbours end
+     * apart, and a rounder one for bare patches a few yalms wide) - cut off over half a yalm, not faded over many (dying away
+     * across wide patches, they looked like a blur laid over parts of the sand); deeper in some places than others; and none
+     * by the sand's own edge, where it meets a path, a wall or the grass (the mesh's fade, t2's second) */
+    "  float2 qc = float2(dot(P.xz, pw), dot(P.xz, float2(-pw.y, pw.x))) + mw * 6.0;\n"
+    "  float cvn = 0.4 * sd_noise(qc * float2(1.6, 0.3) + 3.7) + 0.25 * sd_noise(qc * float2(5.0, 0.45) + 21.3) + 0.35 * sd_noise(qr / 4.7 + 1.3);\n"
+    "  float rcov = smoothstep(0.41, 0.48, cvn) * (sd_wa + sd_wb) * smoothstep(0.0, 0.6, vin.t2.y);\n"
+    "  sd_ra *= rcov * lerp(0.7, 1.15, sd_noise(P.xz / 6.0 + 1.3));\n"
+    /* none of it on the patches of green the game paints over sand ground (green over the red and the blue, whatever the
+     * light's colour): there the ground is the game's own, to the end (the last mix leaves it as it was) */
     "  float3 cg = SD_COPY(vin.pos.xy / SC[1].yz).rgb;\n"
-    "  float veg = saturate((cg.g - cg.r) * 5.0 + 0.25);\n"
-    "  sd_ra *= 1.0 - veg;\n" /* clearer in some places than others */
+    "  float veg = saturate((cg.g - max(cg.r, cg.b * 1.05)) / max(cg.g, 0.05) * 7.0);\n"
+    "  sd_ra *= 1.0 - veg;\n"
+    /* gentler at the feet: as deep there as they read well from a way off, they were harsh ridges with black between them */
+    "  sd_ra *= lerp(0.5, 1.0, smoothstep(3.0, 14.0, dist));\n"
     "  sd_fw = SA[3].xy; sd_ft = SA[2].w * (1.0 + 3.0 * SA[3].z);\n"
     "  sd_fa = 1.0 * SB[1].x * saturate(0.3 + SA[3].z) * (1.0 - indoor) * (1.0 - smoothstep(15.0, 35.0, dist));\n"
     "  sd_pc = SB[2].xy; sd_pinv = SB[2].z; sd_prad = SB[2].w; sd_pon = SB[2].w > 0.0 ? 1.0 : 0.0;\n"
@@ -155,15 +186,24 @@ static const char k_sand_surface_a[] =
     "    float4 sp = all(abs(dpx) < 64.0) ? sd_sand_at(px + dpx, wsz, SC) : float4(0, 0, 0, 0);\n"
     "    if (sp.w > 0.0) c0 = sp.rgb;\n"
     "  }\n"
-    /* the game's sand is a mottle of blotches; real sand at arm's length is even, its grain the ripples' and the glints'. The
-     * blotches near at hand eased toward their soft average (four taps a few pixels out, the farther the nearer the camera) */
+    /* the game's sand is a small picture stretched wide: close to, a mottle of soft blotches and squiggles a hand or two across.
+     * Real sand at arm's length is even, its texture the grain's, the ripples' and the glints'. Near the camera its brightness
+     * is eased toward its soft average over some third of a yalm of ground (eight looks about the pixel, turned by a hash of
+     * the pixel that changes each frame, so what is left of their pattern is fine noise the upscaler averages away - turned by
+     * the parallax's own noise, which repeats every 15 pixels, they printed a lattice of bricks on the sand; only sand at the
+     * pixel's own depth counts), its colour kept */
     "  {\n"
-    "    float br = clamp(0.09 / fp, 2.0, 10.0);\n"
-    "    float4 sb4 = sd_sand_at(px + float2(br, 0.0), wsz, SC) + sd_sand_at(px - float2(br, 0.0), wsz, SC)\n"
-    "               + sd_sand_at(px + float2(0.0, br), wsz, SC) + sd_sand_at(px - float2(0.0, br), wsz, SC);\n"
+    "    float br = clamp(0.3 / fp, 4.0, 90.0), ba = sd_hash(px + frac(SA[2].w * float2(7.13, 3.71)) * 97.0) * 6.2831853;\n"
+    "    float2 bx = float2(cos(ba), sin(ba));\n"
+    "    float4 sb4 = float4(0.0, 0.0, 0.0, 0.0);\n"
+    "    [unroll] for (int bi = 0; bi < 8; ++bi) {\n"
+    "      float an = (float)bi * 2.3999632, rr = br * sqrt(((float)bi + 0.5) / 8.0);\n"
+    "      float2 o = float2(cos(an), sin(an)) * rr;\n"
+    "      sb4 += sd_sand_at(px + float2(o.x * bx.x - o.y * bx.y, o.x * bx.y + o.y * bx.x), wsz, SC);\n"
+    "    }\n"
     "    float3 cb = sb4.w > 0.0 ? sb4.rgb / sb4.w : c0;\n"
     "    float lc = dot(c0, float3(0.3, 0.59, 0.11)), lb = dot(cb, float3(0.3, 0.59, 0.11));\n"
-    "    c0 *= lerp(1.0, lb / max(lc, 1e-3), 0.85 * saturate(SB[0].x) * saturate(2.0 - dist / 40.0));\n"
+    "    c0 *= lerp(1.0, lb / max(lc, 1e-3), 0.9 * saturate(SB[0].x) * saturate(2.0 - dist / 40.0));\n"
     "  }\n";
 
 static const char k_sand_surface_b[] =
@@ -171,6 +211,15 @@ static const char k_sand_surface_b[] =
     "  float e = 0.012;\n"
     "  float dis; float hp = sd_prints(xz, dis);\n"
     "  float Hc = sd_height(xz), Hx = sd_height(xz + float2(e, 0.0)), Hz = sd_height(xz + float2(0.0, e));\n"
+    /* the grain (texm[3]'s fourth float): its brightness and warmth only, read at the ground's own place and not where the walk
+     * into the ripples came out (that place steps from pixel to pixel with the walk's noise: nothing to the smooth ripples,
+     * but grains read there were shuffled in rows across them). Its height is not bent into the normal: the sun's shade on
+     * each grain broke the ripples' own into rows of short pieces. Less on wet sand */
+    "  float grain = SD[0].w * (1.0 - smoothstep(18.0, 45.0, dist)) * (1.0 - 0.5 * wetv);\n"
+    "  float4 gA = float4(0.5, 0.5, 0.5, 1.0), gB = gA;\n"
+    "  if (grain > 0.0) {\n"
+    "    gA = SD_GRN(P.xz * 0.25, gl1); gB = SD_GRN(float2(P.x * 0.8 - P.z * 0.6, P.x * 0.6 + P.z * 0.8) * 0.77, gl2);\n"
+    "  }\n"
     "  float3 Nn = normalize(N + float3(-(Hx - Hc) / e, 0.0, -(Hz - Hc) / e));\n"
     "  float sh = 1.0;\n"
     "  if (sunb > 0.0 && SB[1].y > 0.5 && dist < 22.0 && dot(N, L) > 0.0) {\n"
@@ -190,7 +239,12 @@ static const char k_sand_surface_b[] =
     /* the ripples in any light: their crests a shade paler and their troughs darker (finer grains on top, the coarse ones and a
      * little shade in the hollows), whatever the sun's angle - at noon under cloud the light alone barely shows them */
     "  float rn = clamp((Hc - hp) / max(sd_ra, 1e-4), -1.0, 1.0) * saturate(sd_ra / 0.006);\n"
-    "  float3 c = c0 * ratio * (1.0 + 0.12 * rn * SB[0].x);\n"
+    "  float3 c = c0 * ratio * (1.0 + 0.15 * rn * SB[0].x);\n"
+    /* ... and its brightness and warmth over the game's colour, which keeps the zone's own sand: a fine tooth, well under the
+     * ripples' own light and shade (as strong as theirs, the speckle hid their slopes and left the crests in broken rows),
+     * and plainer to see on the bare sand between them, which has nothing else of its own */
+    "  c *= 1.0 + ((gA.g - 0.5) + 0.7 * (gB.g - 0.5)) * lerp(0.5, 0.2, rcov) * grain;\n"
+    "  c *= 1.0 + ((gA.b - 0.5) + 0.5 * (gB.b - 0.5)) * float3(0.022, 0.003, -0.025) * grain;\n"
     "  c *= 1.0 - 0.4 * smoothstep(0.0, 1.0, saturate(-hp / (0.06 * max(SB[0].y, 0.2))));\n" /* a print's hollow: less of the sky reaches it */
     "  c *= 1.0 - 0.05 * dis;\n"
     /* the cool of the shade: the side turned from the sun a little bluer by day, as the sky lights it */
@@ -261,7 +315,8 @@ static const char k_sand_surface_d[] =
     "  if (view > 0.5 && view < 1.5) c = lerp(c, float3(1.0, 0.1, 0.8), 0.45);\n"
     "  else if (view > 1.5 && view < 2.5) c = Nn * 0.5 + 0.5;\n"
     "  else if (view > 2.5 && view < 3.5) c = float3(saturate(0.5 + hp * 8.0), dis, saturate(-hp * 20.0));\n"
-    "  float4 col = float4(lerp(SD_COPY(px / wsz).rgb, c, view > 0.5 ? 1.0 : fogk * saturate(vin.t2.y)), 1.0);\n";
+    "  else if (view > 3.5) c = float3(sd_wa, sd_wb, 0.0) * saturate(sd_ra / (0.017 * max(SB[0].x * SB[0].y, 1e-3))) + float3(0.0, 0.0, 0.15);\n"
+    "  float4 col = float4(lerp(SD_COPY(px / wsz).rgb, c, view > 0.5 ? 1.0 : fogk * saturate(vin.t2.y) * (1.0 - veg)), 1.0);\n";
 
 /* The shimmer (sand 2): the copy read wavering where the view ray runs low over far ground, rising with the heat; and the desert's
  * haze, the far dunes into a warm haze of fine dust that glows toward the sun (texm[1]: the sun toward it, y up, and its
@@ -499,16 +554,18 @@ static const char k_sand_air[] =
 /* the stages' samples as the back end names its textures, then the shared functions (and the surface's) */
 static void emit_sand_functions(Sb* b, int kind)
 {
-    char ct[32], cs[32], dt[32], ds[32], rt[32], rs[32], pt[32], ps[32];
+    char ct[32], cs[32], dt[32], ds[32], rt[32], rs[32], pt[32], ps[32], gt[32], gs[32];
     water_tex(ct, cs, sizeof ct, 6);
     water_tex(dt, ds, sizeof dt, 7);
     water_tex(rt, rs, sizeof rt, 4);
     water_tex(pt, ps, sizeof pt, 5);
+    water_tex(gt, gs, sizeof gt, 3);
     sb_printf(b, "#define SD_COPY(uv) %s.SampleLevel(%s, (uv), 0)\n#define SD_DEPTH(uv) %s.SampleLevel(%s, (uv), 0)\n", ct, cs, dt, ds);
     if (kind == 1)
         sb_printf(b, "#define SD_RIP(uv, l) %s.SampleLevel(%s, (uv), (l))\n#define SD_RIP_LOD(uv) %s.CalculateLevelOfDetail(%s, (uv))\n"
-                     "#define SD_PRN(uv) %s.SampleLevel(%s, (uv), 0)\n",
-            rt, rs, rt, rs, pt, ps);
+                     "#define SD_PRN(uv) %s.SampleLevel(%s, (uv), 0)\n"
+                     "#define SD_GRN(uv, l) %s.SampleLevel(%s, (uv), (l))\n",
+            rt, rs, rt, rs, pt, ps, gt, gs);
     sb_printf(b, "%s", k_sand_common);
     if (kind == 1)
         sb_printf(b, "%s", k_sand_surface_fns);

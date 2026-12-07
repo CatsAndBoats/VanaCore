@@ -323,6 +323,7 @@ typedef struct VanaSand
     int quality, view;
     float haze, glow;
     int twisters;
+    float grain;
 } VanaSand;
 void vanacore_gfx_set_sand(const VanaSand* settings);
 /* 1 while the sand is on and the zone has sand ground (/vana's Living Sand panel says so) */

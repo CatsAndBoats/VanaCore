@@ -100,6 +100,12 @@ static void depth_values(GfxDraw* d, const GfxScene* s, uint32_t w, uint32_t h, 
 static float lum(const float* c);
 static void mat_mul(float* o, const float* a, const float* b);
 
+/* A floor's terrain (the game's footsteps' codes, grass.h) that is sand: sand itself (3), and in Rabao (zone 247) grass (2) -
+ * the town's ground is one bare sand to the eye with a few green patches painted on it, and the game's collision calls whole
+ * squares of it grass: the sand stopped along straight edges through it. The surface's pixel function leaves what is green
+ * there alone (gfx_hlsl_sand.h, veg). */
+static int sand_terrain(int zone, unsigned char terrain) { return terrain == 3 || (terrain == 2 && zone == 247); }
+
 #include "sand_prints.h" /* the footprints: their map, who walks, the feet (needs g) */
 #include "sand_twister.h" /* the storms' whirlwinds, their funnels drawn again (needs g) */
 #include "sand_air.h"    /* the grains in the air and the heat's shimmer (needs g, the prints and the twisters) */
@@ -208,7 +214,7 @@ static int mesh_collect(const GrassFloors* f, Mesh* m)
     {
         const uint32_t mesh = f->pairs[2 * k + 1];
         for (uint32_t t = f->mesh_first[mesh]; t < f->mesh_first[mesh + 1]; ++t)
-            n += f->terrain[t] == 3;
+            n += sand_terrain(f->zone, f->terrain[t]);
     }
     if (!n)
         return 0;
@@ -227,7 +233,7 @@ static int mesh_collect(const GrassFloors* f, Mesh* m)
         const float* mx = &f->matrices[f->pairs[2 * k] * 12];
         for (uint32_t t = f->mesh_first[mesh]; t < f->mesh_first[mesh + 1] && m->nt < m->capt; ++t)
         {
-            if (f->terrain[t] != 3)
+            if (!sand_terrain(f->zone, f->terrain[t]))
                 continue;
             float p[3][3];
             for (int c = 0; c < 3; ++c)
@@ -640,6 +646,8 @@ static float rp_profile(float t)
     return (1.0f - u) * (1.0f - u); /* (the lee steep at the crest, easing into a rounded trough) */
 }
 
+#include "sand_grain.h" /* the sand's own fine grain, a tile made here (needs the tile's hash and noise) */
+
 /* The tile (SD_RIPPLE_N square, wrapping): SD_RIPPLE_WAVES ripples across x, their crest lines wandering (a phase bent by a
  * noise that wraps with it, which also splits and joins crests now and then as real ripples do) and their height uneven along
  * them; red the height, green a grain's roughness. Mips by the box */
@@ -661,10 +669,15 @@ static void ripple_make(void)
         for (int x = 0; x < n; ++x)
         {
             const float u = (float)x / (float)n, v = (float)y / (float)n;
-            const float bend = 0.9f * (rp_noise(u * 4.0f, v * 4.0f, 4) - 0.5f) + 0.22f * (rp_noise(u * 8.0f + 3.0f, v * 8.0f, 8) - 0.5f);
-            const float split = 0.5f * (rp_noise(u * 2.0f + 7.0f, v * 6.0f, 2 * 3) - 0.5f);
-            const float ph = u * (float)SD_RIPPLE_WAVES + bend + split * sinf(v * 6.2831853f * 3.0f);
-            const float amp = 0.65f + 0.35f * rp_noise(u * 8.0f, v * 3.0f + 11.0f, 8);
+            /* (their lines wander a little by noise alone, at four sizes - the wide bends are the world's, in the pixel
+             * function, where they never repeat: shifted to and fro down the tile by a sine, or bent far by the tile's own
+             * noise, they stood in rows of short pieces, the same row every tile) */
+            const float bend = 0.45f * (rp_noise(u * 4.0f, v * 4.0f, 4) - 0.5f) + 0.25f * (rp_noise(u * 6.0f + 7.0f, v * 6.0f, 6) - 0.5f) +
+                               0.15f * (rp_noise(u * 8.0f + 3.0f, v * 8.0f, 8) - 0.5f) + 0.08f * (rp_noise(u * 16.0f, v * 16.0f + 5.0f, 16) - 0.5f);
+            const float ph = u * (float)SD_RIPPLE_WAVES + bend;
+            /* (a noise that wraps with the tile both ways: one of three cells down it against eight did not, and the ripples'
+             * height jumped along a straight line every tile) */
+            const float amp = 0.8f + 0.2f * rp_noise(u * 4.0f + 11.0f, v * 4.0f + 3.0f, 4);
             h[y * n + x] = rp_profile(ph) * amp;
         }
     for (int y = 0; y < n; ++y)
@@ -770,6 +783,7 @@ static void sand_uniforms(GfxDraw* d, const GfxScene* s, const float* rinv, cons
     c[8] = s->fogcolor[0], c[9] = s->fogcolor[1], c[10] = s->fogcolor[2], c[11] = s->day_night;
     c[12] = s->ambient[0], c[13] = s->ambient[1], c[14] = s->ambient[2], c[15] = s->inside;
     d->u.texm[3][0] = g.creep, d->u.texm[3][1] = g.morph, d->u.texm[3][2] = g.set.glow;
+    d->u.texm[3][3] = grain_tex() ? g.set.grain : 0.0f;
 }
 
 /* the draw's state: fixed-function vertices (the world's place, the normal and wetness in t0, the world and crest in t1), the
@@ -790,10 +804,11 @@ static void draw_state(GfxDraw* d, const GfxScene* s, GfxTex* cc, GfxTex* dc)
     d->vs.ntex = 3, d->vs.tci[0] = 0, d->vs.tci[1] = 1, d->vs.tci[2] = 2;
     d->fs.sand = 1;
     d->fs.nstages = 8;
-    d->tex[4] = g.ripple, d->tex[5] = prints_tex(), d->tex[6] = cc, d->tex[7] = dc;
-    for (int i = 4; i < 8; ++i)
+    d->tex[3] = grain_tex(), d->tex[4] = g.ripple, d->tex[5] = prints_tex(), d->tex[6] = cc, d->tex[7] = dc;
+    for (int i = 3; i < 8; ++i)
         d->fs.st[i].tex = d->tex[i] ? 1 : 0, d->fs.st[i].ncoord = 2;
-    d->samp[4] = (GfxSampler){ 1, 1, 1, 2, 2, 2, 8, 0, 0, 0, { 0, 0 }, 0 }; /* WRAP, anisotropic-ish linear, mipped */
+    d->samp[3] = (GfxSampler){ 1, 1, 1, 2, 2, 2, 8, 0, 0, 0, { 0, 0 }, 0 }; /* WRAP, anisotropic-ish linear, mipped */
+    d->samp[4] = d->samp[3];
     d->samp[5] = (GfxSampler){ 1, 1, 1, 2, 2, 0, 1, 0, 0, 0, { 0, 0 }, 0 }; /* WRAP, LINEAR */
     d->samp[6] = (GfxSampler){ 3, 3, 3, 2, 2, 0, 1, 0, 0, 0, { 0, 0 }, 0 }; /* CLAMP, LINEAR */
     d->samp[7] = (GfxSampler){ 3, 3, 3, 1, 1, 0, 1, 0, 0, 0, { 0, 0 }, 0 }; /* CLAMP, POINT */
@@ -869,8 +884,9 @@ void sand_configure(const SandSettings* in)
     n.ripples = clampf(n.ripples, 0.0f, 2.0f), n.depth = clampf(n.depth, 0.0f, 2.0f), n.glints = clampf(n.glints, 0.0f, 2.0f);
     n.fade = clampf(n.fade, 5.0f, 3600.0f), n.kick = clampf(n.kick, 0.0f, 2.0f), n.drift = clampf(n.drift, 0.0f, 2.0f);
     n.shimmer = clampf(n.shimmer, 0.0f, 2.0f), n.wet = clampf(n.wet, 0.0f, 2.0f), n.haze = clampf(n.haze, 0.0f, 2.0f);
+    n.grain = clampf(n.grain, 0.0f, 2.0f);
     n.quality = n.quality < 1 ? 0 : 1;
-    n.view = n.view < 0 ? 0 : n.view > 8 ? 8 : n.view;
+    n.view = n.view < 0 ? 0 : n.view > 4 ? 4 : n.view;
     g.set = n;
 }
 
@@ -888,6 +904,7 @@ void sand_device_lost(void)
     g.vb = NULL;
     gfx_tex_destroy(g.ripple);
     g.ripple = NULL, g.ripple_failed = 0;
+    grain_device_lost();
     prints_device_lost();
     air_device_lost();
 }
@@ -962,6 +979,7 @@ static void surface_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
     g.wind = env->indoors > 0.5f ? 0.0f : clampf(env->wind, 0.0f, 1.5f);
     g.weather = env->weather, g.indoors = env->indoors;
     ripple_make();
+    grain_make();
     /* the ripples creep with the wind along the zone's way (their crests across it), by the share of the wind that blows that
      * way, as the grains hop up their gentle side and tumble down their steep one; their bends shifting as they go */
     {

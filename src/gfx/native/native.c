@@ -768,7 +768,7 @@ void vanacore_gfx_set_snow(const VanaSnow* in)
 void vanacore_gfx_set_sand(const VanaSand* in)
 {
     const SandSettings s = { in->enabled, in->ripples, in->depth, in->glints, in->prints, in->fade, in->kick, in->drift,
-        in->shimmer, in->wet, in->quality, in->view, in->haze, in->glow, in->twisters };
+        in->shimmer, in->wet, in->quality, in->view, in->haze, in->glow, in->twisters, in->grain };
     sand_configure(&s);
 }
 int vanacore_gfx_sand_here(void) { return sand_here(); }

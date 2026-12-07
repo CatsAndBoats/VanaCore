@@ -17,7 +17,7 @@ extern "C" {
  * fills it faster); kick (0 to 2) the grains thrown up at each step; drift (0 to 2) sand blowing along the ground and off the
  * crests; shimmer (0 to 2) the heat's over the far sand by day; wet (0 to 2) the shore's and the rain's darker, glossy sand;
  * quality 0 (no parallax, one size of glint) or 1; view a debug view (0 none, 1 the sand found, 2 the bent normal, 3 the prints'
- * heights); haze (0 to 2) the far dunes in a warm haze of dust that glows toward the sun; glow (0 to 2) the sand's own light:
+ * heights, 4 where the ripples stand: red the coarse kind, green the fine, blue the sand left smooth); haze (0 to 2) the far dunes in a warm haze of dust that glows toward the sun; glow (0 to 2) the sand's own light:
  * the sun's sheen along the ripples, the crests lit through against it, a fine gold shimmer of grains in its path, motes of
  * dust alight in the air toward it; twisters (0 off, 1 on) the storms' whirlwinds drawn again as churning funnels of dust in place of the game's flat ones */
 typedef struct SandSettings
@@ -30,6 +30,7 @@ typedef struct SandSettings
     float haze; /* (0 to 2) the desert's warm haze over the far dunes, glowing toward the sun */
     float glow; /* (0 to 2) the sun's sheen, the lit crests, the gold shimmer and motes */
     int twisters; /* (0 off, 1 on) the storms' whirlwinds: churning funnels of dust in place of the game's flat ones */
+    float grain;  /* (0 to 2) the sand's own fine grain laid over the game's blurred sand, near the camera */
 } SandSettings;
 
 /* What the weather and the place give the sand each frame (d3d8_sand.h, from the rain's and the weathers' state): the weather

@@ -12,8 +12,9 @@ bool g_sand_said = false;   // ... and whether the log has said it's on
 // the dunes' crests), sand.shimmer (0 to 2, the heat's over the far sand by day), sand.wet (0 to 2, the shore's and the rain's
 // darker sand), sand.haze (0 to 2, the far dunes in a warm haze of dust glowing toward the sun), sand.glow (0 to 2, the sun's
 // sheen along the ripples, the crests lit against it, the gold shimmer and the motes in its path), sand.twisters (the storms'
-// whirlwinds drawn again as churning funnels of dust in place of the game's flat ones; on by default), sand.quality (0 without the parallax and the fine glints, 1 all), sand.view (debug: 1 the sand found, 2 its normal, 3 the
-// prints). Both renderers. Snow Trails' snow.sand stands down while it's on (no prints twice)
+// whirlwinds drawn again as churning funnels of dust in place of the game's flat ones; on by default), sand.grain (0 to 2, the sand's own fine grain
+// over the game's blurred sand, near you), sand.quality (0 without the parallax and the fine glints, 1 all), sand.view (debug: 1 the sand found, 2 its normal, 3 the
+// prints, 4 where the ripples stand). Both renderers. Snow Trails' snow.sand stands down while it's on (no prints twice)
 void apply_sand(When when)
 {
     VanaSand sand{};
@@ -30,8 +31,9 @@ void apply_sand(When when)
     sand.haze = number(L"sand.haze", 1.0f, 0.0f, 2.0f);
     sand.glow = number(L"sand.glow", 1.0f, 0.0f, 2.0f);
     sand.twisters = flag(L"sand.twisters", true) ? 1 : 0;
+    sand.grain = number(L"sand.grain", 1.0f, 0.0f, 2.0f);
     sand.quality = static_cast<int>(number(L"sand.quality", 1.0f, 0.0f, 1.0f) + 0.5f);
-    sand.view = static_cast<int>(number(L"sand.view", 0.0f, 0.0f, 3.0f) + 0.5f);
+    sand.view = static_cast<int>(number(L"sand.view", 0.0f, 0.0f, 4.0f) + 0.5f);
     g_sand_floors = sand.enabled != 0;
     if ((sand.enabled != 0) != g_sand_said && when != When::Quiet)
         log::write(sand.enabled ? L"Graphics: Living Sand on (sand)" : L"Graphics: Living Sand off (sand)");
