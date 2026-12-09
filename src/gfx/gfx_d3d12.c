@@ -9047,7 +9047,7 @@ static int vn_replay(GfxTex* color, GfxTex* depth, const GfxScene* s)
         cs->vn_ps = ps, last = cs->lib, last_topo = cs->topo, last_ps = ps;
         const float cut = at && cs->cull == 1 ? 1.0f : 0.0f;
         if (cut != vn_cut)
-            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(l, ROOT_SUN, *(const UINT*)&cut, 19), vn_cut = cut;
+            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(l, ROOT_SUN, cut != 0.0f ? 0x3F800000u : 0u /* 1.0f, 0.0f */, 19), vn_cut = cut;
         if (at)
         {
             for (int t = 0; t < 8; ++t)
@@ -11494,6 +11494,38 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
     }
 }
 
+/* The light from the effects' strength this frame: elight, eased by a home point's teleport */
+static float el_strength(void)
+{
+    /* a home point's teleport (GfxScene.warping): the strength eases to elight_warp of itself over a quarter of a second, and
+     * back over one once it's done, by time */
+    const uint64_t now = gfx_now_ns();
+    const float dt = g_el.warp_ns && now > g_el.warp_ns ? fminf((float)((double)(now - g_el.warp_ns) * 1e-9), 0.1f) : 0.0f;
+    const float warp_to = g_el.warping ? fminf(fmaxf(g_fxs.elight_warp, 0.0f), 1.0f) : 1.0f;
+    if (!g_el.warp_ns)
+        g_el.warp_k = 1.0f;
+    g_el.warp_ns = now;
+    g_el.warp_k = warp_to < g_el.warp_k ? fmaxf(g_el.warp_k - dt * 4.0f, warp_to) : fminf(g_el.warp_k + dt, warp_to);
+    return fmaxf(g_fxs.elight, 0.0f) * g_el.warp_k;
+}
+
+/* The inputs of the light's first pass (x_in): the emissive, the depth, and the lanterns', the dimmed effects' and the
+ * characters' effects' own targets (left out of its light, elight2.zw; elight3.xy) */
+static void el_part_inputs(FxU* u, const GfxTex* emit, const GfxTex* depth, int32_t x_in[5])
+{
+    x_in[0] = emit->srv, x_in[1] = depth->srv, x_in[2] = x_in[3] = x_in[4] = emit->srv;
+    for (int k = 0; k < 3; ++k)
+    {
+        const int on = g_el.part[k] && g_el.part_serial[k] == g_serial && (k == 2 || el_share(k) != 1.0f);
+        if (on)
+            tex_state(g_el.part[k], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE), x_in[2 + k] = g_el.part[k]->srv;
+        if (k < 2)
+            u->elight2[2 + k] = on ? 1.0f - fminf(fmaxf(el_share(k), 0.0f), 4.0f) : 0.0f;
+        else /* the characters' effects: their own strength, whatever elight is (fx_elx) */
+            u->elight3[0] = g_fxs.elight > 0.0f ? fmaxf(g_fxs.elight_actor, 0.0f) : 0.0f, u->elight3[1] = on ? 1.0f : 0.0f;
+    }
+}
+
 static void el_run(GfxTex* onto, const float ovp[4])
 {
     mo_flush(0); /* the effects' redraws kept (el_redraw), into its targets before they're read */
@@ -11524,16 +11556,7 @@ static void el_run(GfxTex* onto, const float ovp[4])
     if (n <= first || !fx_tex(copy, lit->dxfmt, lit->w, lit->h))
         return;
     FxU* u = &g_el.u;
-    /* a home point's teleport (GfxScene.warping): the strength eases to elight_warp of itself over a quarter of a second, and
-     * back over one once it's done, by time */
-    const uint64_t now = gfx_now_ns();
-    const float dt = g_el.warp_ns && now > g_el.warp_ns ? fminf((float)((double)(now - g_el.warp_ns) * 1e-9), 0.1f) : 0.0f;
-    const float warp_to = g_el.warping ? fminf(fmaxf(g_fxs.elight_warp, 0.0f), 1.0f) : 1.0f;
-    if (!g_el.warp_ns)
-        g_el.warp_k = 1.0f;
-    g_el.warp_ns = now;
-    g_el.warp_k = warp_to < g_el.warp_k ? fmaxf(g_el.warp_k - dt * 4.0f, warp_to) : fminf(g_el.warp_k + dt, warp_to);
-    const float strength = fmaxf(g_fxs.elight, 0.0f) * g_el.warp_k;
+    const float strength = el_strength();
     /* how strong, how far, the threshold, and the most a surface's light is multiplied by: 3, more with a strength over 1 */
     u->elight[0] = strength, u->elight[1] = reach, u->elight[2] = 0.03f;
     u->elight[3] = 3.0f * fmaxf(strength, 1.0f);
@@ -11545,17 +11568,8 @@ static void el_run(GfxTex* onto, const float ovp[4])
     tex_state(depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     /* the lanterns' flames and the dimmed effects drawn this frame (el_emit) leave out all but elight_lantern and elight_dim
      * of their light (elight2.z, elight2.w); the characters' effects are a light of their own at elight_actor (elight3) */
-    int32_t x_in[5] = { emit->srv, depth->srv, emit->srv, emit->srv, emit->srv };
-    for (int k = 0; k < 3; ++k)
-    {
-        const int on = g_el.part[k] && g_el.part_serial[k] == g_serial && (k == 2 || el_share(k) != 1.0f);
-        if (on)
-            tex_state(g_el.part[k], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE), x_in[2 + k] = g_el.part[k]->srv;
-        if (k < 2)
-            u->elight2[2 + k] = on ? 1.0f - fminf(fmaxf(el_share(k), 0.0f), 4.0f) : 0.0f;
-        else /* the characters' effects: their own strength, whatever elight is (fx_elx) */
-            u->elight3[0] = g_fxs.elight > 0.0f ? fmaxf(g_fxs.elight_actor, 0.0f) : 0.0f, u->elight3[1] = on ? 1.0f : 0.0f;
-    }
+    int32_t x_in[5];
+    el_part_inputs(u, emit, depth, x_in);
     /* onto DLSS's output: the scene's inputs read where this frame's jitter moved the scene's draws to (fx_elc), and the
      * depth the output's (dlss_depth_up: held along edges from the frame before), where it can be made - the scene's own
      * at a pillar's edge is the pillar one frame and the wall behind the next, as the jitter moves it, and the light there
