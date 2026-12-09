@@ -75,12 +75,26 @@
 namespace vanacore::graphics {
 namespace {
 
-// FFXiMain.dll's camera object keeps the 3D projection's shape at +0x2F0, as h / (w * 0.75) (1 for
-// 4:3); the game sets it from the configured resolution, so any other window shape stretches the
-// scene. The code that sets it names the global the object hangs from (Ashita's aspect addon finds
-// it the same way): mov eax,[global]; test eax,eax; je; fld [esp+4]; fmul [0.25]; fmul [3.0]
+// FFXiMain.dll's camera object builds its projection (D3DX's PerspectiveFovRH, kept at +0x154 and sent
+// to the device) with the aspect 1 / (+0x2E8 * +0x2F0). The game sets +0x2F0 from the configured
+// resolution, as h / (w * 0.75), and +0x2E8 to 0.791 when it makes the camera, so even at the
+// resolution's own shape the world is projected for 1.264 * that shape: 1.686 on 16:9, about 5% too
+// wide. Every reader of the two fields takes their product. The code that sets +0x2F0 names the
+// global the object hangs from (Ashita's aspect addon finds it the same way):
+// mov eax,[global]; test eax,eax; je; fld [esp+4]; fmul [0.25]; fmul [3.0]
 constexpr char kAspectSetter[] = "A1 ?? ?? ?? ?? 85 C0 74 ?? D9 44 24 04 D8 0D ?? ?? ?? ?? D8 0D";
 constexpr std::uintptr_t kAspectField = 0x2F0;
+constexpr std::uintptr_t kAspectScale = 0x2E8;
+
+// The character creator draws its scene with a 3D object of its own (not the camera), projected for
+// 4:3 whatever the screen. Its aspect setter names its global: mov eax,[global];
+// fld [eax+2DCh]; fmul [eax+74Ch]; fstp [eax+74Ch]. +0x74C is h / w of the projection (m11 / m22) and
+// its projection matrix is at +0x2EC (m11) and +0x300 (m22), with the edges of its view (what it
+// culls by) at +0x2C0 = +0x2C4 / +0x74C and +0x2C8 = sqrt(+0x2C0^2 + 1), as its field-of-view setter
+// works them out. Only a projection made for exactly 4:3 (+0x74C = 0.75) is changed.
+constexpr char kSceneAspect[] = "A1 ?? ?? ?? ?? D9 80 DC 02 00 00 D8 88 4C 07 00 00 D9 98 4C 07 00 00";
+constexpr std::uintptr_t kSceneShape = 0x74C, kSceneM11 = 0x2EC, kSceneM22 = 0x300, kSceneTan = 0x2C4,
+                         kSceneEdge = 0x2C0, kSceneDiag = 0x2C8;
 
 // [graphics.effects]: upstream's scene-effect settings, by the same keys (xi-on-mac fx.txt: the effects,
 // then the lighting and the sun's shadows), then the cel look's and depth of field's (VanaCore's own)
@@ -150,6 +164,7 @@ ULONGLONG g_next_check = 0;
 
 // Only touched on the game's thread.
 std::uintptr_t g_aspect_global = 0;
+std::uintptr_t g_scene_global = 0; // the character creator's 3D object (kSceneAspect)
 bool g_aspect_searched = false;
 bool g_mouse_held = false;
 distance::Settings g_distance;                     // [graphics] drawdistance, drawdistance.mobs, fog
@@ -1250,6 +1265,28 @@ float window_shape()
     return static_cast<float>(client.right) / static_cast<float>(client.bottom);
 }
 
+// The character creator's scene, projected for 4:3, projected for `ratio` instead: its shape and what's worked out
+// from it, as its own field-of-view setter does. A shape the game sets again is taken up at the next frame.
+void fix_scene_aspect(float ratio)
+{
+    static float written = 0.0f; // the shape last set here, followed when the window's shape changes
+    if (g_scene_global == 0)
+        return;
+    auto* scene = *reinterpret_cast<std::uint8_t* const*>(g_scene_global);
+    if (scene == nullptr)
+        return;
+    auto field = [scene](std::uintptr_t offset) { return static_cast<float*>(static_cast<void*>(scene + offset)); };
+    const float shape = *field(kSceneShape), want = 1.0f / ratio;
+    if (!(std::fabs(shape - 0.75f) < 0.00075f || (written > 0 && shape == written)) || shape == want)
+        return;
+    written = want;
+    *field(kSceneShape) = want;
+    *field(kSceneM11) = *field(kSceneM22) * want;
+    const float edge = *field(kSceneTan) / want;
+    *field(kSceneEdge) = edge;
+    *field(kSceneDiag) = std::sqrt(edge * edge + 1.0f);
+}
+
 // The 3D scene projected for the shape it's shown at (aspect=auto) or the one asked for.
 void fix_aspect()
 {
@@ -1264,16 +1301,26 @@ void fix_aspect()
         log::write(setter != 0 ? L"Graphics: aspect ratio: the camera hangs from FFXiMain.dll+0x%X"
                                : L"Graphics: aspect ratio: couldn't find the game's camera; the scene keeps its shape",
                    static_cast<unsigned>(g_aspect_global - reinterpret_cast<std::uintptr_t>(game)));
+        const std::uintptr_t scene = game != nullptr ? scan::find(game, kSceneAspect) : 0;
+        if (scene != 0)
+            g_scene_global = *reinterpret_cast<const std::uintptr_t*>(scene + 1);
+        else
+            log::write(L"Graphics: aspect ratio: couldn't find the character creator's scene; it keeps its shape");
     }
+    const float ratio = g_aspect > 0 ? g_aspect : window_shape();
+    if (!(ratio > 0))
+        return;
+    fix_scene_aspect(ratio);
     if (g_aspect_global == 0)
         return;
     auto* camera = *reinterpret_cast<std::uint8_t* const*>(g_aspect_global);
     if (camera == nullptr)
         return;
-    const float ratio = g_aspect > 0 ? g_aspect : window_shape();
-    if (!(ratio > 0))
+    // the projection's aspect is 1 / (+0x2E8 * +0x2F0): +0x2E8 read each time, so it comes out the shape asked for
+    const float scale = *static_cast<const float*>(static_cast<const void*>(camera + kAspectScale));
+    if (!(scale > 0.01f && scale < 100.0f))
         return;
-    const float value = 4.0f / 3.0f / ratio;
+    const float value = 1.0f / (scale * ratio);
     auto* field = reinterpret_cast<float*>(camera + kAspectField);
     if (*field != value)
         *field = value;

@@ -6511,7 +6511,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  return float4(o, alpha);\n"
     "}\n"
     /* debug view 35, Lamp light: the world near black (6% of its brightness), each point light's reach laid on what it reaches like a
-     * decal - a faint disc in its colour (lines a pixel or two wide whatever the surface's slant: px, the world a pixel spans on it; a flame's or a spell's, whose colour is its effect's, orange), brightest at the light and gone at
+     * decal - its whole reach filled with its colour (Josh, 2026-12-09) (lines a pixel or two wide whatever the surface's slant: px, the world a pixel spans on it; a flame's or a spell's, whose colour is its effect's, orange), brightest at the light and gone at
      * its edge, a line at each quarter of its reach and a bright one at its end - the light it gives (shadows and all) faintly over
      * that, and the lights themselves as lamp_places' orbs (till 2026-12-09: the light alone, which in a lit room was the whole room
      * in one colour and said nothing of where each light was or how far it went, Josh) */
@@ -6531,7 +6531,8 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "    float t = d / Lk.w, q = frac(t * 4.0 + 0.5) - 0.5;\n"
     "    float edge = saturate(2.0 - abs(d - Lk.w) / px);\n"
     "    float quarter = t < 0.875 ? saturate(1.5 - abs(q) * Lk.w * 0.25 / px) * 0.45 : 0.0;\n"
-    "    sum += lc * (0.1 * (1.0 - saturate(t)) * (1.0 - saturate(t)) + quarter + edge);\n"
+    "    float fill = t < 1.0 ? 0.12 + 0.13 * (1.0 - t) * (1.0 - t) : 0.0;\n"
+    "    sum += lc * (fill + quarter + edge);\n"
     "  }\n"
     "  o += sum;\n"
     "  if (u.llc2.w > 0.0) {\n"

@@ -206,7 +206,7 @@ local MOVED_PANELS = { ['Snow Trails'] = { 'mods', 2 }, ['Mass Grass'] = { 'mods
                        ['True Sky'] = { 'mods', 6 }, -- (2026-11-29)
                        ['Mass Birds'] = { 'mods', 7 } } -- (2026-12-04)
 -- the Game Options tab's sections shown on the Mods page instead, by their heading (after the Graphics tab's)
-local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true }
+local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true, ['???'] = true }
 -- the pages showing them, which a Graphics preset reads too (preset_keys)
 local PANEL_HOSTS = {}
 for _, to in pairs(MOVED_PANELS) do
@@ -4561,6 +4561,18 @@ function M.hy.nav(x, top, w, bottom, searching)
                     end
                 end
             end
+            -- Keybinds under Pivot: the keybinds addon's window, not a page of this one
+            local khov, kclicked = M.hit('##hy.keybinds', x, ny, w, ih)
+            if khov then
+                M.fill(cdl, x, ny, w, ih, P.hover, 0, 0, 0.7)
+                M.tooltip('Make and change key binds (/keybinds)')
+            end
+            M.icon_centred(cdl, x + pad + S(6), ny + ih / 2, 'keyboard', khov and P.accent or P.faint, 10.5)
+            M.text_mid(cdl, x + pad + S(19), ny + ih / 2, 'Keybinds', P.white, fonts.text, BODY + 0.5)
+            if kclicked then
+                vana.chat.run('/keybinds')
+            end
+            ny = ny + ih
             -- the tools: Stats, Graphs, Debug and Console (/vana stats, /vana graph, /vana debug, /console)
             line()
             local tools = {
