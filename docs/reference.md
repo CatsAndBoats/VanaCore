@@ -294,6 +294,7 @@ In `[client]`:
 | `framepacing.smooth` | 1 | Above 60 FPS (and `fps.max=0`), the game at its normal speed: smooth timing (below) |
 | `autorun.walk` | 0 | `1` keeps a walk on auto-run the walk motion below 60 FPS (not a slow run) |
 | `timer.resolution` | 0 (Windows' default) | `1` asks Windows for a 1 ms timer for the game's process. Without it, since Windows 10 2004, the game's `Sleep` calls and `timeGetTime` move in 15.6 ms steps whatever other programs ask for, so a frame that waits a little waits a whole step: an uneven frame rate |
+| `priority` | 0 (normal) | `1` runs the game's process at Windows' above normal priority (Graphics > Display > CPU priority: Above normal). The game's work is mostly one thread, its main loop, which also makes the Direct3D calls; on a busy PC it waits its turn behind every other normal program even while the CPU as a whole looks idle. A game started at high or real time priority is left as it is; `0` again puts back the priority it had. Changes while the game runs |
 | `fps.display` | 1 | `1` shows an FPS counter, updated every 0.25s |
 | `fps.position` | 1 | The counter's corner: `0` top-left (under the label), `1` top-right, `2` bottom-right, `3` bottom-left |
 | `fps.padding` | 0 | How far the counter's numbers sit from the screen's corner, in pixels, 0-64: its box is cut to the numbers themselves (their outline too) with this much round them, and put right in the corner (`0`: the numbers touch it). `auto`: the box is the text's line with padding that grows with `font.size`, 8 pixels in from the corner |

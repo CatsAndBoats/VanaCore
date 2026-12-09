@@ -15,6 +15,7 @@
 #include "addons.hpp"
 #include "alliancelist.hpp"
 #include "castbar.hpp"
+#include "priority.hpp"
 #include "hudwin.hpp"
 #include "tpbar.hpp"
 #include "partylist.hpp"
@@ -1272,6 +1273,7 @@ void check_settings()
     chattabs::reload(g_ini.c_str());
     mapwin::reload(g_ini.c_str());
     castbar::reload(g_ini.c_str());
+    priority::reload(g_ini.c_str());
     buffwin::reload(g_ini.c_str());
     hudwin::reload(g_ini.c_str());
     macrobar::reload(g_ini.c_str());

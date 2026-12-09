@@ -193,6 +193,7 @@ exit /b 0</Command>
     </ClCompile>
     <ClCompile Include="dats.cpp" />
     <ClCompile Include="dat_textures.cpp" />
+    <ClCompile Include="bumpgen.cpp" />
     <ClCompile Include="bumpmap.cpp" />
     <ClCompile Include="casters.cpp" />
     <ClCompile Include="tall_trees.cpp" />
@@ -220,6 +221,8 @@ exit /b 0</Command>
     <ClCompile Include="polviewer.cpp" />
     <ClCompile Include="polsound.cpp" />
     <ClCompile Include="pollocks.cpp" />
+    <ClCompile Include="polnet.cpp" />
+    <ClCompile Include="priority.cpp" />
     <ClCompile Include="clients.cpp" />
     <ClCompile Include="ini.cpp" />
     <ClCompile Include="inicache.cpp" />
@@ -516,6 +519,7 @@ exit /b 0</Command>
     <ClInclude Include="dat_buf.hpp" />
     <ClInclude Include="dats.hpp" />
     <ClInclude Include="dat_textures.hpp" />
+    <ClInclude Include="bumpgen.hpp" />
     <ClInclude Include="bumpmap.hpp" />
     <ClInclude Include="casters.hpp" />
     <ClInclude Include="tall_trees.hpp" />
@@ -597,6 +601,8 @@ exit /b 0</Command>
     <ClInclude Include="polviewer.hpp" />
     <ClInclude Include="polsound.hpp" />
     <ClInclude Include="pollocks.hpp" />
+    <ClInclude Include="polnet.hpp" />
+    <ClInclude Include="priority.hpp" />
     <ClInclude Include="clients.hpp" />
     <ClInclude Include="settings.hpp" />
     <ClInclude Include="text.hpp" />
