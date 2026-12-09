@@ -386,6 +386,7 @@ exit /b 0</Command>
     <ClInclude Include="sampler.hpp" />
     <ClInclude Include="stats.hpp" />
     <ClInclude Include="stats_report.hpp" />
+    <ClInclude Include="stats_plots.hpp" />
     <ClInclude Include="vanaui.hpp" />
     <ClInclude Include="mousediag.hpp" />
     <ClInclude Include="addon_errlog.h" />
