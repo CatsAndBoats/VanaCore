@@ -872,7 +872,7 @@ end
 --
 -- As Windower splits them: weapon_skills is the first 256 bits; job_abilities is all 1024 of the next (the pet
 -- commands, ids 512 up, are in it: its resources keep them with the job abilities); job_traits the last 256. mounts
--- is the mounts the player has (their ids), from the server's mount list (0x0AE: 96 bits from +4). pet_commands is
+-- is the mounts the player has (their ids), from the server's mount list (0x0AE: up to 96 bits from +4; 64 on CatsEyeXI). pet_commands is
 -- VanaCore's own, the pet commands alone.
 function windower.ffxi.get_abilities()
     local result = { job_abilities = {}, weapon_skills = {}, job_traits = {}, pet_commands = {}, mounts = {} }
@@ -895,9 +895,10 @@ function windower.ffxi.get_abilities()
         end
     end
     local mounts = vana.packets.last(true, 0x0AE)
-    if mounts ~= nil and #mounts >= 0x10 then
+    -- CatsEyeXI sends it as 12 bytes (64 bits), retail as 16 (96): read the bits that are there.
+    if mounts ~= nil and #mounts > 4 then
         local owned = mounts:sub(0x05, 0x10)
-        for id = 0, 95 do
+        for id = 0, math.min(95, #owned * 8 - 1) do
             if has_bit(owned, id) then
                 result.mounts[#result.mounts + 1] = id
             end

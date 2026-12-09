@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+COMPAT = HERE.parent / "src" / "core" / "lua" / "compat"
 DOCS = HERE.parent / "docs" / "addons"
 OUT = HERE.parent / "addons" / "vanacore" / "apiexplorer" / "reference.lua"
 
@@ -279,6 +280,188 @@ def event_entries():
     return notes, entries
 
 
+# What the compatibility layers' undocumented functions do (a comment above one in compat\*.lua is used when it has one).
+# Windower's own API, as its wiki gives it; the layer follows it, so these describe what VanaCore's does too.
+COMPAT_DESC = {
+    "windower.ffxi.job_levels": "Every job's level, by job id.",
+    "windower.ffxi.player_extras": "Extra player fields (the layer's own helper for get_player).",
+    "windower.ffxi.in_mog_house": "True while you're in a Mog House (the zone-in packet's flag).",
+    "windower.ffxi.treasure_pool": "The treasure pool: each item's id, lot state and timer, by slot.",
+    "windower.chat.input": "Types text into the chat line and sends it, as if you'd typed it and pressed Enter.",
+    "windower.chat.is_open": "True while the chat line is open.",
+    "windower.chat.get_input": "The text in the chat line now.",
+    "windower.chat.set_input": "Replaces the text in the chat line.",
+    "windower.chat.add_to_input": "Adds text to the chat line where the cursor is.",
+    "windower.chat.paste": "Pastes the clipboard into the chat line.",
+    "windower.console.write": "Writes a line to the console window.",
+    "windower.console.visible": "True while the console window is open.",
+    "windower.console.clear": "Clears the console window.",
+    "windower.console.open": "Opens the console window.",
+    "windower.console.close": "Closes the console window.",
+    "windower.console.set_position": "Moves the console window to x, y.",
+    "windower.packets.inject_incoming": "Hands the game a packet as if the server had sent it (id, data).",
+    "windower.packets.inject_outgoing": "Sends the server a packet as if the game had (id, data).",
+    "windower.packets.last_incoming": "The last packet of that id the server sent, as a string of bytes, or nil.",
+    "windower.packets.last_outgoing": "The last packet of that id the game sent, as a string of bytes, or nil.",
+    "ashita.events.register": "Listens for an event (load, unload, command, d3d_present, packet_in, text_in, ...) under an alias; the handler gets Ashita's event table.",
+    "ashita.events.unregister": "Stops listening for an event under that alias.",
+    "ashita.fs.exists": "True if the file or folder is there.",
+    "ashita.fs.create_dir": "Makes a folder, with its parents.",
+    "ashita.fs.create_directory": "Makes a folder, with its parents.",
+    "ashita.fs.remove": "Deletes a file or an empty folder.",
+    "ashita.fs.rename": "Renames or moves a file or folder.",
+    "ashita.fs.get_install_directory": "The folder the game's files are in (VanaCore's install folder here).",
+    "ashita.fs.current_dir": "The install folder.",
+    "ashita.fs.current_directory": "The install folder.",
+    "ashita.fs.equals": "True if two paths are the same file or folder.",
+    "ashita.fs.equivalent": "True if two paths are the same file or folder.",
+    "ashita.time.clock": "Seconds since the game started, as a number with a fraction.",
+    "ashita.misc.execute": "Starts a program (file, parameters).",
+    "ashita.misc.hide_console": "Hides the console window.",
+    "ashita.misc.show_console": "Shows the console window.",
+    "AshitaCore.GetConfigurationManager": "The configuration manager: Ashita's ini-style settings by name.",
+    "AshitaCore.GetChatManager": "The chat manager: AddChatMessage, QueueCommand, ...",
+    "AshitaCore.GetMemoryManager": "The memory manager: the party, player, entity, target, inventory and recast objects.",
+    "AshitaCore.GetGuiManager": "The GUI manager: ImGui (vana.imgui here).",
+    "AshitaCore.GetPluginManager": "The plugin manager: the plugins loaded, and their objects.",
+    "AshitaCore.GetFontManager": "The font manager: on-screen text objects.",
+    "AshitaCore.GetPrimitiveManager": "The primitive manager: on-screen rectangles and images.",
+    "AshitaCore.GetResourceManager": "The resource manager: the game's names and descriptions by id.",
+    "AshitaCore.GetPacketManager": "The packet manager: AddIncomingPacket, AddOutgoingPacket, ...",
+    "AshitaCore.GetPointerManager": "The pointer manager: addresses Ashita found in the game's code, by name.",
+    "AshitaCore.GetProperties": "The launch properties (as Ashita's boot file gave them).",
+    "AshitaCore.SetForegroundWindow": "Brings a window to the front.",
+    "AshitaCore.GetSystemMetrics": "Windows' GetSystemMetrics for an index.",
+    "LogManager.Log": "Writes a line to VanaCore's log: Log(level, source, text), level 1 critical to 5 debug.",
+    "LogManager.Logf": "Like Log, formatting the text first.",
+    "windower.ffxi.get_mob_by_index": "The entity at that index (a table of its name, id, position, hp percent, ...), or nil.",
+    "windower.ffxi.get_mob_by_id": "The entity with that id, or nil.",
+    "windower.ffxi.get_mob_by_name": "The nearest entity of that name, or nil.",
+    "windower.ffxi.get_mob_array": "Every entity the game has up, by index.",
+    "windower.ffxi.get_player": "Your character: name, id, job, levels, hp, mp, tp, buffs, skills, vitals, ...",
+    "windower.ffxi.get_party_info": "Party counts: party1_count, party2_count, party3_count, alliance leader, ...",
+    "windower.ffxi.get_party": "Your party and alliance: p0 (you) to p5, a10 to a15, a20 to a25, each with name, hp, mp, tp, zone and mob.",
+    "windower.ffxi.get_info": "The game's state: zone, language, logged_in, mog_house, menu_open, chat_open, Vana'diel time, day, moon and weather.",
+    "windower.ffxi.get_bag_info": "A bag's name, how many slots it has, how many are used and how many are enabled.",
+    "windower.ffxi.lot_item": "Lots on the treasure pool's item at that index.",
+    "windower.ffxi.pass_item": "Passes on the treasure pool's item at that index.",
+    "windower.ffxi.wide_scan_stop_tracking": "Stops tracking the entity wide scan was following.",
+    "windower.ffxi.wide_scan_get_tracking_info": "What wide scan is tracking now: its index, id and name.",
+    "windower.unregister_event": "Removes an event handler by the id register_event gave.",
+    "windower.add_to_chat": "Writes text to the chat log in a mode (a message colour number).",
+    "windower.get_camera": "The camera: its position, and the point it looks at.",
+    "windower.copy_to_clipboard": "Puts text on the clipboard.",
+    "windower.file_exists": "True if the file is there.",
+    "windower.dir_exists": "True if the folder is there.",
+    "windower.create_dir": "Makes a folder, with its parents.",
+    "windower.get_dir": "The names of what's in a folder.",
+    "windower.convert_auto_trans": "Turns an auto-translate string into the text it shows (or the other way).",
+    "windower.get_mouse_position": "The mouse's x and y over the game window.",
+    "coroutine.schedule": "Runs a function after a delay in seconds, as a coroutine; returns it.",
+    "coroutine.close": "Ends a scheduled coroutine.",
+    "windower.text.create": "Makes a text object by name; set what it shows and where with the setters below.",
+    "windower.text.delete": "Removes a text object.",
+    "windower.text.set_text": "Sets the text a text object shows.",
+    "windower.text.set_location": "Moves a text object to x, y on the screen.",
+    "windower.text.get_location": "A text object's x and y.",
+    "windower.text.get_extents": "A text object's width and height as drawn now.",
+    "windower.text.set_visibility": "Shows or hides a text object.",
+    "windower.text.set_font": "Sets a text object's font family (and fallbacks).",
+    "windower.text.set_font_size": "Sets a text object's size.",
+    "windower.text.set_color": "Sets a text object's colour: alpha, red, green, blue (0 to 255).",
+    "windower.text.set_bg_color": "Sets the colour of the box behind a text object.",
+    "windower.text.set_bg_visibility": "Shows or hides the box behind a text object.",
+    "windower.text.set_bold": "Bolds a text object's text.",
+    "windower.text.set_italic": "Italicises a text object's text.",
+    "windower.text.set_right_justified": "Anchors a text object's right edge at its x.",
+    "windower.text.set_bottom_justified": "Anchors a text object's bottom edge at its y.",
+    "windower.text.set_stroke_width": "Sets the width of a text object's outline.",
+    "windower.text.set_stroke_color": "Sets the colour of a text object's outline.",
+    "windower.prim.create": "Makes a primitive (a coloured rectangle or an image) by name.",
+    "windower.prim.delete": "Removes a primitive.",
+    "windower.prim.set_color": "Sets a primitive's colour: alpha, red, green, blue (0 to 255).",
+    "windower.prim.set_position": "Moves a primitive to x, y.",
+    "windower.prim.get_position": "A primitive's x and y.",
+    "windower.prim.set_size": "Sets a primitive's width and height.",
+    "windower.prim.set_visibility": "Shows or hides a primitive.",
+    "windower.prim.set_fit_to_texture": "Sizes a primitive to its texture.",
+    "windower.prim.set_repeat": "Repeats a primitive's texture across it by x and y.",
+}
+
+# A table's notes on its page
+COMPAT_NOTES = {
+    "windower": ["Windower 4's API as VanaCore's layer (src/core/lua/compat/windower.lua) gives it to a Windower addon. These exist only in a Windower addon's Lua state: Try it runs the call in a small Windower addon this window loads (apiexplorer_windower), and shows what it returns."],
+    "AshitaCore": ["Ashita v4's AshitaCore as VanaCore's layer (src/core/lua/compat/ashita.lua) gives it to an Ashita addon. These exist only in an Ashita addon's Lua state: Try it runs the call in a small Ashita addon this window loads (apiexplorer_ashita), and shows what it returns. The managers it returns (chat, memory, party, entity, target, player, inventory, recast, resources, packets, gui, ...) have Ashita's SDK method names."],
+}
+
+# Members that are the layer's own plumbing, not API
+COMPAT_SKIP = re.compile(r"(^|\.)(__\w+|Player\.\w+|remap|dofile|loadfile)$")
+
+
+def compat_comment(lines: list[str], i: int) -> str:
+    """The `--` lines straight above line i, joined into one description."""
+    block: list[str] = []
+    j = i - 1
+    while j >= 0 and lines[j].lstrip().startswith("--"):
+        block.append(lines[j].lstrip()[2:].strip())
+        j -= 1
+    return plain(" ".join(reversed(block)))
+
+
+def compat_entries():
+    """windower.* and ashita.* from compat\\windower.lua and ashita.lua: every `function windower.x.y(args)` and every
+    `name = function (args)` member of a `partial('ns', {...})` or `ns = {...}` table, each with its comment above."""
+    spaces: dict[str, dict] = {}
+    entries = []
+    sources = (("windower", "windower.lua"), ("ashita", "ashita.lua"))
+    for kind, file in sources:
+        lines = (COMPAT / file).read_text(encoding="utf-8").split("\n")
+        table = None
+        for i, line in enumerate(lines):
+            m = (re.match(r"^(?:\w+(?:\.\w+)* = )?partial\('([\w.]+)'", line)
+                 or re.match(r"^((?:windower|ashita)(?:\.\w+)*) = \{\s*$", line)
+                 or re.match(r"^(AshitaCore|LogManager) = (?:partial\('\w+', )?\{\s*$", line))
+            if m:
+                table = m.group(1)
+            elif line.startswith("}"):
+                table = None
+            name = args = None
+            m = re.match(r"^function ((?:windower|ashita|coroutine|AshitaCore|LogManager)[\w.:]*)\((.*?)\)", line)
+            if m:
+                name, args = m.group(1), m.group(2)
+            elif table:
+                m = re.match(r"^    (\w+) = function \((.*?)\)", line)
+                if m:
+                    name, args = f"{table}.{m.group(1)}", m.group(2)
+            if not name or COMPAT_SKIP.search(name.replace(":", ".")):
+                continue
+            name = name.replace(":", ".")
+            ns, _, member = name.rpartition(".")
+            if not ns or ns == "coroutine":
+                continue
+            method = ns in ("AshitaCore", "LogManager") or args.split(",")[0].strip() == "self"
+            shown = [a.strip() for a in args.split(",") if a.strip() and a.strip() not in ("self", "_", "...")]
+            if args.strip() == "...":
+                shown = []
+            sig = f"{ns}{':' if method else '.'}{member}({', '.join(shown)})"
+            desc = compat_comment(lines, i) or COMPAT_DESC.get(name, "")
+            call = sig
+            if ns not in spaces:
+                spaces[ns] = {"page": "13-ashita-and-windower.md", "notes": [], "kind": kind}
+            entries.append({
+                "ns": ns,
+                "label": f"{member}({', '.join(shown)})",
+                "sig": sig,
+                "desc": desc,
+                "page": "13-ashita-and-windower.md",
+                "live": [],
+                "find": [name.replace(".", ".") if not method else f":{member}("],
+                "call": call,
+                "runs_in": kind,
+            })
+    return spaces, entries
+
+
 def main() -> None:
     comments = topic_comments()
     spaces, entries = reference_entries(comments)
@@ -290,6 +473,16 @@ def main() -> None:
         if name == "vana.events":
             order.append("events")
     spaces["events"] = {"page": "02-events.md", "notes": event_notes, "title": "Events (vana.on)"}
+
+    # the compatibility layers: windower.* (blue in the window) then ashita.* (purple); Try it runs them in an addon of that kind
+    compat_spaces, compat = compat_entries()
+    for kind in ("windower", "ashita"):
+        for name in sorted(n for n, v in compat_spaces.items() if v["kind"] == kind):
+            order.append(name)
+            spaces[name] = compat_spaces[name]
+            spaces[name]["notes"] = COMPAT_NOTES.get(name, [])
+    compat.sort(key=lambda e: e["label"].lower())  # A-Z within each table (the list and the page)
+    entries = entries + compat
 
     # 15's own list of events, against 02's tables
     listed = set(re.findall(r"`(\w+)`", re.search(r"Events: (.*?)\n\n", (DOCS / "15-api-reference.md").read_text(encoding="utf-8"), re.S).group(1)))
@@ -317,6 +510,8 @@ def main() -> None:
                   f"find = {lua_list(e['find'])}"]
         if e.get("call"):
             fields.append(f"call = {lua_string(e['call'])}")
+        if e.get("runs_in"):
+            fields.append(f"runs_in = {lua_string(e['runs_in'])}")
         if e.get("event"):
             fields.append(f"event = {lua_string(e['event'])}")
         if e.get("more"):

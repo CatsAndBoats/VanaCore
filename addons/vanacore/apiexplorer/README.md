@@ -19,6 +19,7 @@ your own addon.
 - A table's page has the docs page it's from, its notes (the properties `vana.ui`'s boxes take, the elements
   `vana.gameui` knows, ...) and each entry: what it takes and returns in blue (`vana.game.entity(index) -> table`, `[x]`
   an optional argument), what it does under it, and for a value its value now (`vana.version`, `vana.paths.*`).
+- **windower.\*** (blue headings) and **ashita.\*** (purple: `ashita.*`, `AshitaCore`, `LogManager`) list the compatibility layers: every call a Windower or Ashita addon can make, with what it does, from the comments in `src/core/lua/compat/`. **Try it** runs the call in a small addon of that kind this window writes to `addons\windower\apiexplorer_windower\` or `addons\ashita\apiexplorer_ashita\` and loads the first time (through `vana.addons.run`, which needs a VanaCore that has it), and the output shows what it returned. Unload them with `/addon unload apiexplorer_windower` (or `_ashita`).
 - **Events** lists every event `vana.on` takes: what the handler gets, what returning `true` does and when it's raised.
 - The filter box finds an entry by any word of its name or description: the page then shows every entry that matches,
   under its table.
