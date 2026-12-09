@@ -12,7 +12,8 @@ point of the world (`vana.world.place`), over or under the interface, behind wal
 `vana.world` also has what an addon marking things in the world needs beside its boxes: [rings of light and
 waymarks](#rings-of-light-on-the-ground-vanaworldmarks) drawn on the ground by the scene effects (`vana.world.marks`), [the
 ground under a pixel](#where-is-a-point-vanaworldto_screen-vanaworldvisible-and-vanaworldpick) for putting one down with the
-mouse (`vana.world.pick`), and [where a name is](#where-a-name-is-vanaworldname_at) on the screen (`vana.world.name_at`).
+mouse (`vana.world.pick`), [where a name is](#where-a-name-is-vanaworldname_at) on the screen (`vana.world.name_at`), and
+[lights of your own](#lights-of-your-own-vanaworldlights) lighting the world round them (`vana.world.lights`).
 
 ```lua
 local star = vana.ui.text({ text = '*', size = 18, color = '#FFD040', background = '#00000000' })
@@ -242,3 +243,42 @@ depth too: whatever stands between the camera and it hides it, where a sign draw
 A name or anything else over the column is yours to draw (project the top, `z - height` as the game has heights). The first 16 rings of every addon's together are drawn, those
 within 70 units of the camera, fading out past 50. On the game's own Direct3D 8 (no scene effects) nothing is drawn:
 `vana.graphics.info().active` is false there, and an addon can draw its own over the screen instead.
+
+## Lights of your own: `vana.world.lights`
+
+```lua
+local me = vana.game.entity(vana.game.party().members[1].target_index)
+vana.world.lights({
+    { x = me.x, y = me.y, z = me.z - 2, radius = 8, color = '#FFB060' },                  -- a lantern over you, with shadows
+    { x = 10, y = -20, z = -1, radius = 5, color = '#60A0FF', intensity = 2, shadows = false }, -- a glow, no shadows
+    { x = 0, y = 0, copy = true, shadows = false },  -- a copy of the lamp nearest (0, 0), at its height
+})
+vana.world.lights()   -- off
+```
+
+Point lights placed in the world, lit exactly as the zone's own lights are (the same point lights as every other light
+VanaCore adds: [docs/reference.md](../reference.md), Graphics > Point lights). The list is your addon's whole set each time;
+`nil` or an empty list takes them all off, and unloading does too. Each light:
+
+- `x`, `y`, `z`: where it is, as the game has positions (`z` the height, up smaller: 2 over someone's feet is `z - 2`).
+- `radius`: how far its light reaches, world units, 0.5 to 60 (10). It fades smoothly to nothing there.
+- `color`: `'#RRGGBB'` (white).
+- `intensity`: 0 to 10 (1): 1 is as bright as one of the zone's own lights of that colour. Lamp Light (`elight_lamp`) scales it
+  as it scales those.
+- `shadows`: `true` (the default: as strong as Graphics > Shadows' Strength), `false` none at all, or a strength 0 to 1. A light
+  without shadows costs next to nothing and never takes one of the 4 lights that cast the world's shadows.
+- `source_radius`: the light's disc, world units, 0 to 3: how soft its shadows' edges are (as Graphics > Shadows' Softness).
+- `character_reach`: how far from it the characters' shadows reach, world units (5).
+- `copy`: `true` takes the colour, brightness and reach of the zone's own light nearest it across the ground, within 12
+  units (none that near: no light), and its height when `z` is left out. It lights while that one does: a street lamp's
+  copy goes out by day. `color`, `radius` and `intensity` given change the copy.
+- `dim`: with `copy`, how bright the zone's own light it copies is itself from then on, times this, 0 to 10 (1).
+- `flame`: `true` adds no light: the flame VanaCore lights by (a fireplace's, a brazier's) within 3 units of `x`, `y` is
+  `intensity` times as bright and tinted by `color` (left out: its own colour).
+
+A `color` that isn't `'#RRGGBB'`, a light with no `x` and `y` (or no `z`, unless it's a copy or a flame), an entry that isn't a table or
+more than 64 lights is an error naming the entry, and none of the list is taken (the lights set before stay).
+
+Your lights, VanaCore's own (`addons\vanacore\vana\data\lights.json`) and every other addon's share the zone's own lights'
+24 places, the nearest the camera lit. They need the renderer `d3d12` with the lamps on (/vana > Graphics > Lighting, Indoor &
+Dungeon Lighting); elsewhere nothing is lit. **VanaCore 0.9.48 or later** (`vana.world.lights` is `nil` before).

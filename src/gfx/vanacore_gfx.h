@@ -99,6 +99,13 @@ void vanacore_gfx_set_character_players(const unsigned char* players, unsigned c
  * lights of 8 floats - where it is in the world as the game draws it, how far the game has it reach, its colour, its power now
  * (0 out) - and where each of `nplaces` other effects of the zone's is (3 floats). Copied. */
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces);
+/* Placed point lights (core/lights.cpp: data\lights.json and addons' vana.world.lights), lit as the zone's own are: `count` (up to
+ * 64) of GFX_PLACED_FLOATS (13) floats - where it is in the world as the game draws it (x, height, y; the height NaN: a copy's light's), how far it
+ * reaches (NaN: a copy's light's), its colour (r NaN: a copy's light's), its intensity, its shadows' strength 0 to 1, its disc's
+ * radius and its characters' shadows' reach (each < 0: as every light has it), and 1 for a copy of the zone's own light nearest it
+ * across the ground (2: a flame's tint and intensity, 3: the place's own lamps' scale), and a copy's own lamp's dim
+ * (gfx_shared.h GFX_PLACED_*). Copied; kept until changed. */
+void vanacore_gfx_set_placed_lights(const float* lights, unsigned count);
 
 /* The zone's lines, drawn by the effects (Direct3D 12 and 11) as glowing curtains: count boxes (up to 64), each
  * 8 floats - its centre in the world as the game draws it (x, height, y), its turn about the up axis (radians),

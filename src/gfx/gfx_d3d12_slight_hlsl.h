@@ -5,9 +5,9 @@
  * it is cast, in the world: it reaches round the caster, down onto the ground under them and behind them, where the bleed
  * round the sprite (elight_actor, fx_elc's levels) reaches only what is near it on the screen and at about its depth.
  *
- * Where each light is comes from the game (gfx_shared.c gfx_spell_lights; u.slight: the place in view space, w how far it
- * is faded in, and u.slc: how many, their strength, their reach, how much a wall between takes off). What colour comes
- * from the effect's own picture here, so a spell lights the world in the colour it is drawn in.
+ * Where each light is comes from the game (gfx_shared.c gfx_spell_lights), and it is a point light as every other is
+ * (gfx_d3d12_lights.h; u.lpos's first 4, w its reach, 0 off). What colour comes from the effect's own picture here, so a
+ * spell lights the world in the colour it is drawn in.
  *
  * sl_px: a view-space point's scene pixel (xy) and its distance (z). The same projection as fx_elc's to_px, which is
  * defined after this part of the source.
@@ -21,8 +21,8 @@
  * a frame, and the light fades out over the third of a second after it in the colour it had. Nothing drawn at it on the
  * screen, its colour fades too (5% a frame), so a light whose draws go on elsewhere doesn't stay lit (2026-12-02).
  *
- * The lamp lights ([graphics.effects] elight_lamp) of the zone's flames (d3d8_lamps.h; u.llight's first 8, u.llc) are the same:
- * fx_els's pixels 4 to 11 (the zone's own point lights, u.llight's other 24, have their colours in u.lcol), their colours read from all the effects' picture (input 2) over 2.5 world units round
+ * The lamp lights ([graphics.effects] elight_lamp) of the zone's flames (d3d8_lamps.h; u.lpos 4 to 11) are the same: fx_els's
+ * pixels 4 to 11 (the zone's own point lights, u.lpos 12 on, have their own colours), their colours read from all the effects' picture (input 2) over 2.5 world units round
  * the lamp, eased over frames so a flame's flicker is a soft one, and brought nearer full brightness than a spell's (a small
  * flame is little of those nine taps). The light both give is worked out in a layer (gfx_d3d12_lamp_hlsl.h fx_lamp) and read
  * from it by fx_elc (light_layer). */
@@ -38,11 +38,10 @@
     "  uint k = (uint)i.pos.x;\n" \
     "  float4 was = texel(1, int2(k, 0));\n" \
     "  bool lamp = k >= 4u;\n" \
-    "  float4 L = u.slight[min(k, 3u)];\n" \
-    "  if (lamp) L = u.llight[min(k - 4u, 7u)];\n" \
+    "  float4 L = u.lpos[min(k, 11u)];\n" \
     "  if (k >= 12u || L.w <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n" \
     "  float3 at = sl_px(L.xyz);\n" \
-    "  float rpx = clamp((lamp ? 2.5 : u.slc.z) * u.proj.y * 0.5 * u.vp.w / max(at.z, 1e-4), 4.0, 96.0) * 0.5;\n" \
+    "  float rpx = clamp((lamp ? 2.5 : L.w) * u.proj.y * 0.5 * u.vp.w / max(at.z, 1e-4), 4.0, 96.0) * 0.5;\n" \
     "  if (!(at.z > 0.05) || any(at.xy < u.vp.xy - rpx) || any(at.xy >= u.vp.xy + u.vp.zw + rpx)) return was;\n" \
     "  float3 sum = float3(0.0, 0.0, 0.0);\n" \
     "  [unroll] for (int t = 0; t < 9; ++t) {\n" \
@@ -57,7 +56,9 @@
     "  if (!(l > 1e-4)) return lamp ? was : was * 0.95;\n" \
     "  if (!lamp) return float4((c / l) * (l / (1.0 + l)), 1.0);\n" \
     "  float4 now = float4((c / l) * (l / (0.15 + l)), 1.0);\n" \
-    "  return was.a > 0.0 ? lerp(was, now, 0.2) : now;\n" \
+    /* (a lamp's colour eased over about a second, 0.02 a frame: at 0.2 it followed the flame's sprites as they played and as the camera \
+     * framed them, and a fireplace's light flickered over the room, Josh 2026-12-09) */ \
+    "  return was.a > 0.0 ? lerp(was, now, 0.02) : now;\n" \
     "}\n" \
     /* the light at a scene pixel from the layer (fx_lamp, input 8; half the size): the four texels round it, those at its own \
      * distance */ \
@@ -69,6 +70,7 @@
     "  [unroll] for (int n = 0; n < 4; ++n) {\n" \
     "    int2 o = int2(n & 1, n >> 1);\n" \
     "    float4 t = texel(8, clamp(b + o, int2(0, 0), int2(u.llc3.yz) - 1));\n" \
+    "    t.a = abs(t.a);\n" \
     "    float w = t.a > 0.0 ? ((o.x ? f.x : 1.0 - f.x) * (o.y ? f.y : 1.0 - f.y) + 1e-3) / (0.01 + abs(t.a - dist) / dist) : 0.0;\n" \
     "    sum += t.rgb * w, ws += w;\n" \
     "  }\n" \

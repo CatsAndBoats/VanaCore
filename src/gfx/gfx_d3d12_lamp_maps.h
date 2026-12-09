@@ -8,7 +8,7 @@
  * fraction), so none pops. With 16 squares the rest were capsules, and under a ring of lamps a character's shadow was a pill
  * (2026-12-02). A light within a character's sphere (a lamp hung low over its head) has its square too, looking down at it as wide
  * as LAMP_KMIN lets; a capsule passed it by as the light "at" the character, and the shadow went as the player walked under it.
- * Only a spell's light and the player's own (own_light) are at the character they shine from, and cast none of it. */
+ * A light carried by a character (gfx_d3d12_lights.h: a spell's on them, the player's own) casts none of that character. */
 #pragma once
 
 #define LAMP_MAP 2048
@@ -27,34 +27,28 @@ typedef struct LampTile
     float worth;
 } LampTile;
 
-/* the player's own light is lit this frame (own_light: the last of the zone's lights' places) */
-static int g_lamp_own;
-
 /* whether the characters' draws are kept for it (caster_wanted) */
 static int lamp_maps_wanted(void)
 {
-    return (g_fxs.elight_lamp > 0.0f && g_fxs.elight_lamp_shadow > 0.0f) || (g_fxs.elight_spell > 0.0f && g_fxs.elight_spell_block > 0.0f) ||
+    return (g_fxs.elight_lamp > 0.0f && pl_shadow_strength() > 0.0f) || (g_fxs.elight_spell > 0.0f && g_fxs.elight_spell_block > 0.0f) ||
            g_fxs.player_light > 0.0f;
 }
 
-/* how much light k (as fx_lamp numbers them) falls on a character whose middle is C (view space): its strength in the window of its
- * reach, as ll_lit has it; 0 off or out of reach. d: how far the light is from C */
+/* how much light k (u->lpos's) falls on a character whose middle is C (view space): its intensity in the window of its reach, as
+ * pl_lit has it; 0 off, out of reach or casting no shadow. d: how far the light is from C */
 static float lamp_light_worth(const FxU* u, uint32_t k, const float C[3], float* d)
 {
-    const int lamp = k >= GFX_SPELL_LIGHTS, own = k >= GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS;
-    const float* L = lamp ? u->llight[k - GFX_SPELL_LIGHTS] : u->slight[k];
-    const float* set = lamp ? u->llc : u->slc;
-    const float* col = own ? u->lcol[k - GFX_SPELL_LIGHTS - GFX_LAMP_LIGHTS] : NULL;
-    const float reach = col ? col[3] : set[2], lum = col ? fmaxf(col[0], fmaxf(col[1], col[2])) : 1.0f;
+    const float* L = u->lpos[k];
+    const float reach = L[3], lum = fmaxf(u->lcolr[k][0], fmaxf(u->lcolr[k][1], u->lcolr[k][2]));
     *d = 0.0f;
-    if (!(L[3] > 0.0f) || !(set[0] > 0.0f) || !(set[3] > 0.0f) || !(reach > 0.0f))
+    if (!(reach > 0.0f) || !(u->lsha[k][1] > 0.0f))
         return 0.0f;
     float dd = 0.0f;
     for (int j = 0; j < 3; ++j)
         dd += (C[j] - L[j]) * (C[j] - L[j]);
     *d = sqrtf(dd);
     const float x = (*d / reach) * (*d / reach), win = fmaxf(1.0f - x * x, 0.0f);
-    return L[3] * lum * win * win / (1.0f + 16.0f * x);
+    return lum * win * win / (1.0f + 16.0f * x);
 }
 
 /* a character's middle (view space) from where it stands and its body's radius (u->lchar's) */
@@ -64,13 +58,13 @@ static void lamp_char_middle(const FxU* u, const float at[4], float C[3])
         C[j] = at[j] + u->up[j] * (at[3] * 2.6f);
 }
 
-/* light k is one the character c is the source of: a spell's on it, or the player's own over their head, within a unit of the
- * body's line (as sl_chars has it) */
+/* light k is carried by the character c (g_pl: a spell's on it, the player's own over their head): within a unit of the body's line,
+ * as sl_chars has it */
 static int lamp_light_at(const FxU* u, uint32_t k, const float ch[4])
 {
-    if (k >= GFX_SPELL_LIGHTS && !(g_lamp_own && k == GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS - 1))
+    if (!g_pl[k].carried)
         return 0;
-    const float* L = k >= GFX_SPELL_LIGHTS ? u->llight[k - GFX_SPELL_LIGHTS] : u->slight[k];
+    const float* L = u->lpos[k];
     float a[3], ab[3], aa = 0.0f, t = 0.0f, dd = 0.0f;
     for (int j = 0; j < 3; ++j)
     {
@@ -112,9 +106,9 @@ static unsigned lamp_tiles(const FxU* u, LampTile* t, float* left)
 {
     unsigned n = 0;
     *left = 0.0f;
-    for (uint32_t k = 0; k < GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS; ++k)
+    for (uint32_t k = 0; k < GFX_POINT_LIGHTS; ++k)
     {
-        const float* L = k >= GFX_SPELL_LIGHTS ? u->llight[k - GFX_SPELL_LIGHTS] : u->slight[k];
+        const float* L = u->lpos[k];
         for (uint32_t c = 0; c < GFX_LAMP_CHARS; ++c)
         {
             if (!(u->lchar[c][3] > 0.0f) || lamp_light_at(u, k, u->lchar[c]))
@@ -126,16 +120,6 @@ static unsigned lamp_tiles(const FxU* u, LampTile* t, float* left)
             if (!(w > 0.0f) || !(d > 0.1f))
                 continue;
             p.worth = w / (1.0f + 0.01f * (p.C[0] * p.C[0] + p.C[1] * p.C[1] + p.C[2] * p.C[2]));
-            if (k >= GFX_SPELL_LIGHTS && k < GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS)
-            {
-                /* a flame's square drawn from 0.6 over the character's head, straight over the flame (sl_maps the same): a fireplace's
-                 * flame is lower than a head, and from it only the legs cast, long thin shadows gone in its falling light (2026-12-09) */
-                float hs = u->lchar[c][3] * 2.6f + 0.6f;
-                for (int j = 0; j < 3; ++j)
-                    hs += (p.C[j] - L[j]) * u->up[j];
-                for (int j = 0; j < 3 && hs > 0.0f; ++j)
-                    p.L[j] += u->up[j] * hs;
-            }
             n = lamp_tile_keep(t, n, &p, left);
         }
     }
@@ -252,7 +236,7 @@ static int lamp_has_body(const FxU* u, const float ch[4])
     return 0;
 }
 
-/* The squares drawn for this frame's lights and characters (u->llight, u->slight, u->lchar), and which each is of for fx_lamp: u->lsm,
+/* The squares drawn for this frame's lights and characters (u->lpos, u->lchar), and which each is of for fx_lamp: u->lsm,
  * a square's light * 16 + its character + 1, 0 none, and in its fraction how strong its shadow is (0.25 none to 0.75 whole).
  * u->llc3.w 1: the map stands for every pair (none is a capsule). The scene's draws are g_casters' (el_note's gen), or by now the
  * set before */

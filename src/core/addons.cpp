@@ -34,6 +34,7 @@
 #include "gamesave.hpp"
 #include "gameui.hpp"
 #include "groundmarks.hpp"
+#include "lights.hpp"
 #include "graphics.hpp"
 #include "gui.hpp"
 #include "ipc.hpp"
@@ -985,6 +986,7 @@ void remove(Addon& addon)
     ui::destroy_owned(addon.context.name);
     gameui::release(gameui::key(addon.context.source, addon.context.name)); // the game's interface as it was before it
     groundmarks::release(addon.context.name); // vana.world.marks
+    lights::release(addon.context.name);      // vana.world.lights
     raise::game_on_top(gameui::key(addon.context.source, addon.context.name), false); // vana.ui.game_on_top
     if (addon.context.flavour == Flavour::Ashita)
         ashita::release_addon(addon.context.name);

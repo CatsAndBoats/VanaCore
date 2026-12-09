@@ -19,6 +19,7 @@
 #include "d3d8.hpp"
 #include "game.hpp"
 #include "groundmarks.hpp"
+#include "lights.hpp"
 #include "hideui.hpp"
 #include "log.hpp"
 #include "lua_api.hpp"
@@ -870,7 +871,8 @@ int world_camera(lua_State* L)
 constexpr luaL_Reg kFunctions[] = {{"attach", world_attach},       {"place", world_place},     {"update", world_update},
                                    {"placement", world_placement}, {"detach", world_detach},   {"to_screen", world_to_screen},
                                    {"visible", world_visible},     {"marks", world_marks},     {"name_at", world_name_at},
-                                   {"pick", world_pick},           {"camera", world_camera},   {nullptr, nullptr}};
+                                   {"pick", world_pick},           {"camera", world_camera},   {"lights", lights::lua_set},
+                                   {nullptr, nullptr}};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Drawing

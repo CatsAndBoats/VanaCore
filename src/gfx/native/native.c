@@ -675,6 +675,7 @@ void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const flo
 {
     gfx_zone_lights_set(lights, count, places, nplaces);
 }
+void vanacore_gfx_set_placed_lights(const float* lights, unsigned count) { gfx_placed_lights_set(lights, count); }
 void vanacore_gfx_set_zonelines(const float* boxes, unsigned count, const float color[4], unsigned style, int glow,
                                 float height, float size, float fade)
 {

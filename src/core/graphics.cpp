@@ -66,6 +66,7 @@
 #include "zoneweather.hpp"
 #include "zonefloor.hpp"
 #include "zonelights.hpp"
+#include "lights.hpp"
 #include "zonelines.hpp"
 #include "sparkles.hpp"
 
@@ -2236,6 +2237,7 @@ void track_focus()
     const unsigned room = packets::mog_house_room();
     const unsigned model = !packets::in_mog_house() ? zone : zone != 0 && room != 0 ? zone_casters::kRoom + room : 0;
     const bool fixed = track_fixed_light(model);
+    lights::place(model, g_dir); // the placed lights for here (data\lights.json)
     track_rain_weathers(zone); // rain in thunder weather only where the zone has rain (graphics_rain.h)
     // dry grass outdoors only: not in a Mog House (the party list names the city there) or a zone with no sky (its DAT's fixed light)
     const bool outdoors = !fixed && !packets::in_mog_house();

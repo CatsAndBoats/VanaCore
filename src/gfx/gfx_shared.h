@@ -176,8 +176,32 @@ void gfx_spell_lights_forget(void);
 #define GFX_ZONE_LIGHTS 24
 #define LAMP_LIGHT_MERGE 2.5f
 #define LAMP_LIGHT_LIFT 0.35f /* a flame's light this far over its draws' middle, in world units */
+/* every light the back end lights by, one point light each whatever made it (gfx_d3d12.c PointLight): the spells', the flames',
+ * then the zone's own (and the player's) in that order, the first 12 with their colour read from the effects' picture */
+#define GFX_POINT_LIGHTS (GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS)
 void gfx_zone_lights_set(const float* lights, unsigned count, const float* places, unsigned nplaces);
-unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], const float cam[3], float reach);
+/* Placed lights (vanacore_gfx_set_placed_lights: core/lights.cpp, data\lights.json and addons' vana.world.lights): point lights as the
+ * zone's own are, GFX_PLACED_FLOATS floats each - where (the world as the game draws it; [1] NaN: a copy's light's height), how far it
+ * reaches (NaN: a copy's light's), its colour ([4] NaN: a copy's light's), its intensity, its shadows' strength, its disc's radius and
+ * its characters' shadows' reach (each < 0: as every light has it), and 1 for a copy: it takes after the zone's own light nearest it
+ * across the ground, within GFX_PLACED_COPY (none: no light), and lights only while that one does (a street lamp's by its hours).
+ * pick takes them with the zone's own, the nearest the camera; a placed one's id is GFX_PLACED_ID + its index, and gfx_placed_light
+ * gives its floats (NULL for one of the zone's) */
+#define GFX_PLACED_LIGHTS 64
+#define GFX_PLACED_FLOATS 13 /* [12]: a copy's zone light's own brightness from now on, times this (1: as it is) */
+#define GFX_PLACED_ID 0x8000u
+#define GFX_PLACED_COPY 12.0f
+void gfx_placed_lights_set(const float* lights, unsigned count);
+const float* gfx_placed_light(unsigned id);
+/* A placed flame entry ([11] 2: lights.json's "flame") within GFX_PLACED_FLAME of the flame light at `at` (the world's) across the
+ * ground, the nearest: its tint (rgb, 1 1 1 when it has no colour) and its intensity times the flame's (w). 0: none */
+#define GFX_PLACED_FLAME 3.0f
+int gfx_placed_flame(const float at[3], float out[4]);
+/* A placed "lamps" entry's ([11] 3) scales for every one of the place's own lights and flames: brightness, reach (1 1: none) */
+void gfx_placed_lamps(float out[2]);
+/* ... pick's `ids` (may be NULL): each picked light's index among the zone's, the same light from frame to frame */
+unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], unsigned ids[GFX_ZONE_LIGHTS], const float cam[3],
+    float reach);
 /* ... lit (1): the back end lights by them and this zone has some, so they stand in for the game's own point lights, which are the same */
 int gfx_zone_lights_lit(void);
 void gfx_lamp_lights_want(int on);
