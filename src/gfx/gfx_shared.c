@@ -353,6 +353,9 @@ unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], cons
             continue;
         }
         memcpy(out[i], g_lamp[i].at, 3 * sizeof(float));
+        /* (lit from the flame's top, not its draws' middle, which is low in a fireplace: from there only a character's legs stood in
+         * its way, and their shadows ran long over the floor and changed as the player walked to and from it (2026-12-09). Up is -y) */
+        out[i][1] -= LAMP_LIGHT_LIFT;
         out[i][3] = g_lamp[i].in;
         ++n;
     }

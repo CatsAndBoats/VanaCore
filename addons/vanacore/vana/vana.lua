@@ -6448,7 +6448,7 @@ end
 -- The window's own commands besides /vana, each switched off in Client > Commands ([commands] <name>=0, data.lua's
 -- COMMANDS) for a player whose own addon or plugin has one of that name: left to it then
 local OWN_COMMANDS = { hud = true, gamepad = true, gamepads = true, addons = true, plugins = true, pivot = true,
-                       api = true, apiexplorer = true }
+                       api = true, apiexplorer = true, debug = true }
 
 vana.events.on('command', function (e)
     local words = {}
@@ -6507,6 +6507,11 @@ vana.events.on('command', function (e)
         else
             hud.open_manager()
         end
+        return true
+    end
+    -- /debug: the Debug window (debug.lua) opened or closed, as /vana debug does
+    if command == '//debug' or command == '/debug' then
+        M.debug_toggle()
         return true
     end
     -- /gamepad: the window at the Client page's Gamepads; /gamepad test the Gamepad Test window

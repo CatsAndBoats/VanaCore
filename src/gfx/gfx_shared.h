@@ -175,6 +175,7 @@ void gfx_spell_lights_forget(void);
 #define GFX_LAMP_LIGHTS 8
 #define GFX_ZONE_LIGHTS 24
 #define LAMP_LIGHT_MERGE 2.5f
+#define LAMP_LIGHT_LIFT 0.35f /* a flame's light this far over its draws' middle, in world units */
 void gfx_zone_lights_set(const float* lights, unsigned count, const float* places, unsigned nplaces);
 unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], const float cam[3], float reach);
 /* ... lit (1): the back end lights by them and this zone has some, so they stand in for the game's own point lights, which are the same */

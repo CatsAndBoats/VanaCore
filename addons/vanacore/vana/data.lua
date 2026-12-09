@@ -2385,6 +2385,7 @@ TIPS.rows = {
     ['graphics.effects.elight_lamp'] = 'Torches, lanterns, braziers and crystals light the world round them, from where they stand, street lamps at night too. 0 is off. '
         .. 'With Indoor Light below 0 they are what lights a dungeon.',
     ['graphics.effects.elight_lamp_radius'] = 'How far the light of a lamp reaches, in yalms.',
+    ['graphics.effects.elight_fire'] = 'How brightly fireplaces, braziers and other flames light the room round them. 0 is none.',
     ['graphics.effects.elight_lamp_soft'] = 'How soft the edges of shadows in the light of a lamp or a spell are. 0 is sharp.',
     ['graphics.effects.elight_lamp_shadow'] = 'How dark the shadows are that characters and walls cast in the light of a lamp. 0 is none.',
     ['graphics.effects.player_light'] ='How bright the light round you is: at night, and indoors (DirectX 12), where it casts shadows.',
@@ -3434,6 +3435,7 @@ local COMMANDS = {
     { sub = 'The /vana window' },
     { 'hud', 'Open the HUD Manager', "/hud [element] opens or closes the HUD Manager, at that window's settings.\n"
                                      .. "/vana hud manager stays, and the game's Config > HUD runs it." },
+    { 'debug', 'The Debug window', 'Opens or closes the Debug window: debug views, DLSS crash tests, frame recording. /vana debug does the same.' },
     { 'gamepad', 'Client > Gamepads', 'Opens this window at Gamepads. /gamepad test opens the Gamepad Test window.' },
     { 'gamepads', 'Client > Gamepads', 'As /gamepad.' },
     { 'addons', 'The Addons page', 'Opens this window at the Addons page.' },
@@ -4811,6 +4813,7 @@ local TABS = {
                 -- stands, with shadows from what stands in its way. With Indoor Light below 0 they are what lights a dungeon
                 -- (free: past the slider's end by the number's box)
                 M.indoor(needs_dx12(free(slider('Lamp Lights', FX, 'elight_lamp', 2, 0, 10, 0.1, '%.1f'), 0, 30))),
+                M.indoor(needs_dx12(free(slider('Fire Light', FX, 'elight_fire', 3.6, 0, 10, 0.1, '%.1f'), 0, 10))),
                 M.indoor(needs_dx12(free(slider('Lamp Light Reach', FX, 'elight_lamp_radius', 20, 3, 40, 0.5, '%.1f'), 1, 100))),
                 M.indoor(needs_dx12(slider('Lamp Shadows', FX, 'elight_lamp_shadow', 1, 0, 1, 0.05))),
                 M.indoor(needs_dx12(slider('Lamp Shadow Softness', FX, 'elight_lamp_soft', 0, 0, 3, 0.05))),
@@ -8773,7 +8776,7 @@ M.DEBUG_VIEW = needs_dx(choice('Debug view', FX, 'debug', '0', {
     { header = 'Rings' },
     { '32', 'Rain rings' }, { '15', 'Shadow rings' },
     { header = 'Shadows' },
-    { '21', 'Edge-on fade' }, { '25', 'Facing the sun' }, { '27', 'Far shadow map' }, { '29', 'Round shadows on rock' },
+    { '21', 'Edge-on fade' }, { '25', 'Facing the sun' }, { '27', 'Far shadow map' }, { '35', 'Lamp light' }, { '29', 'Round shadows on rock' },
     { '22', 'Shadow maps alone' }, { '5', 'Shadows' }, { '23', 'Sharp & middle map share' }, { '24', 'Smooth normals' },
     { '28', 'Underside by smooth normal' },
     { header = 'World' },

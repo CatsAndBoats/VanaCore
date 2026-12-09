@@ -126,6 +126,16 @@ static unsigned lamp_tiles(const FxU* u, LampTile* t, float* left)
             if (!(w > 0.0f) || !(d > 0.1f))
                 continue;
             p.worth = w / (1.0f + 0.01f * (p.C[0] * p.C[0] + p.C[1] * p.C[1] + p.C[2] * p.C[2]));
+            if (k >= GFX_SPELL_LIGHTS && k < GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS)
+            {
+                /* a flame's square drawn from 0.6 over the character's head, straight over the flame (sl_maps the same): a fireplace's
+                 * flame is lower than a head, and from it only the legs cast, long thin shadows gone in its falling light (2026-12-09) */
+                float hs = u->lchar[c][3] * 2.6f + 0.6f;
+                for (int j = 0; j < 3; ++j)
+                    hs += (p.C[j] - L[j]) * u->up[j];
+                for (int j = 0; j < 3 && hs > 0.0f; ++j)
+                    p.L[j] += u->up[j] * hs;
+            }
             n = lamp_tile_keep(t, n, &p, left);
         }
     }

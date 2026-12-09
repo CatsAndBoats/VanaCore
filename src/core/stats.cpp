@@ -1974,11 +1974,6 @@ void controls()
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Each look at the numbers is the average of five seconds, instead of half a second:\nsteadier to read, slower to follow a change");
-    if (toggle("stats_breakdown", "Breakdown", g_breakdown))
-        g_breakdown_flip = true;
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Where the frame's time goes, beside the numbers: the CPU's and the GPU's parts as bars, and the tree\n"
-                          "(each addon, pass and call; the sampled game code while recording). Widens the window.");
 }
 
 } // namespace
@@ -2134,7 +2129,7 @@ void draw()
         return;
     draw_addon_detail(g_frame_ms);
     draw_plugin_detail(g_frame_ms);
-    // Breakdown (off at first, beside Pause): the window is one narrow column, Record Stats Report with Pause and 5s average,
+    // The breakdown (off at first; the title bar's arrow): the window is one narrow column, Record Stats Report with Pause and 5s average,
     // the frame's numbers, the PC's and the card's readings. On: that column at the left (20%) and, past a rule, the power
     // and clocks in a line, the frame's parts as bars, the search and the tree. Each scrolls on its own. The switch sizes
     // the window to fit (wide: 1000 at the least, less on a screen too narrow for it).
@@ -2159,14 +2154,12 @@ void draw()
         pop_theme();
         return;
     }
-    // left of the close button, while the breakdown shows: the tree folded to its top rows (the CPU, the GPU, the
-    // counters), or opened again
-    TitleButton fold{g_tops_open ? kIconFold : kIconUnfold,
-                     g_tops_open ? "Fold the tree: its top rows only (the CPU, the GPU, the counters)" : "Open the tree's top rows again",
-                     !g_tops_open};
-    title_bar(kIconStats, "Stats", nullptr, open, breakdown ? &fold : nullptr);
-    if (breakdown && fold.clicked)
-        g_fold = g_tops_open ? 1 : 2;
+    // left of the close button, in either size: the breakdown shown or hidden
+    TitleButton more{breakdown ? kIconFold : kIconUnfold,
+                     breakdown ? "Hide the breakdown" : "Show the breakdown: where the frame's time goes, as bars and a tree", breakdown};
+    title_bar(kIconStats, "Stats", nullptr, open, &more);
+    if (more.clicked)
+        g_breakdown = !g_breakdown, g_breakdown_flip = true;
 
     const ImVec2 top = ImGui::GetCursorScreenPos();
     const float gap = S(24), left_w = breakdown ? std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.20f) : 0.0f;

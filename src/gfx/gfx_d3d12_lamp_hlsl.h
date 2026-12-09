@@ -41,6 +41,9 @@
     "  }\n" \
     "  return vis;\n" \
     "}\n" \
+    /* (A flame's square, k 4 to 11, is drawn from over the character's head, 0.6 over it straight above the flame, not from the flame: \
+     * a fireplace's is lower than a character's head, and from there only the legs stood in its way, their shadows running long over the \
+     * floor and gone in its falling light, the player's shadow by the fire two thin lines (2026-12-09).) */ \
     /* sl_maps: how much of light k (at L) gets past the characters the map has a square for with it (input 11; done: which, a bit \
      * each): the pixel v from the light, j to one point of the light's disc. The way to that point is taken where it passes the body, \
      * so the shadow is sharp at the feet and softer away from them; the square's axes and planes as lamp_tile_matrix has them (no \
@@ -57,12 +60,15 @@
     "    uint c = (code - 1u) & 15u;\n" \
     "    done |= 1u << c;\n" \
     "    float4 C = u.lchar[c];\n" \
-    "    float3 a = C.xyz + u.up.xyz * (C.w * 2.6) - L;\n" \
+    "    float3 up = u.up.xyz, Cm = C.xyz + up * (C.w * 2.6);\n" \
+    /* (a flame's, from over the character's head, as lamp_tiles has it) */ \
+    "    float hs = k >= 4u && k < 12u ? max(dot(Cm - L, up) + C.w * 2.6 + 0.6, 0.0) : 0.0;\n" \
+    "    float3 a = Cm - (L + up * hs), vv = v - up * hs;\n" \
     "    float d = length(a), R = C.w * 4.2;\n" \
     "    a /= d;\n" \
-    "    float w = dot(v, a), n = max(d - R, 0.05), f = d + R;\n" \
+    "    float w = dot(vv, a), n = max(d - R, 0.05), f = d + R;\n" \
     "    if (w <= n) continue;\n" \
-    "    float3 up = u.up.xyz, x = v + (j - v) * saturate((w - d) / w);\n" \
+    "    float3 x = vv + (j - vv) * saturate((w - d) / w);\n" \
     "    float3 r = normalize(cross(abs(dot(a, up)) > 0.9 ? up.yzx : up, a));\n" \
     "    float kk = max(sqrt(max(d * d - R * R, 0.0)) / R, 0.35);\n" \
     "    float2 q = float2(dot(x, r), dot(x, cross(a, r))) * kk / max(dot(x, a), 1e-3);\n" \
@@ -111,6 +117,10 @@
     "  }\n" \
     "  return 0.0;\n" \
     "}\n" \
+    /* ll_disc: light k's disc's radius, its shadows' softness (u.llc3.x): a flame's (k 4 to 11, no light in the zone's DAT: a fireplace, \
+     * a brazier) at least 0.1, a fire being a wide light; sharp, the grate before a Mog House's fire threw hard bars over the floor \
+     * (2026-12-09); 0.3 blurred the fireplace's own outline away on the floor (Josh, the same day) */ \
+    "float ll_disc(uint k) { return k >= 4u && k < 12u ? max(u.llc3.x, 0.1) : u.llc3.x; }\n" \
     /* ll_lit: light k on the pixel (P, its normals N and Nl; eased: it's in its own shade by the smooth normal): what it gives (c, with \
       * nothing in its way), how strong a light of c that is (the result; 0 none), and its shadows' share of it (sh) */ \
     "float ll_lit(uint k, float3 P, float4 N, float3 Nl, bool eased, out float3 c, out float3 L, out float sh, out float term, out float nl, out float R) {\n" \
@@ -169,7 +179,7 @@
     "  uint4 rti = g_rtv.Load4(64u);\n" \
     "  g_nocut = true;\n" \
     "  int2 b4 = int2(i.pos.xy) & 3;\n" \
-    "  float by = float(BAYER[b4.y * 4 + b4.x]), dr = u.llc3.x * sqrt((by + 0.5) / 16.0);\n" \
+    "  float by = float(BAYER[b4.y * 4 + b4.x]), dr = sqrt((by + 0.5) / 16.0);\n" \
     "  bool people = u.llc2.z > 0.0 && !chr, eased = smoothed && !chr;\n" \
     /* every light, less what the characters and its own turn away from it take: exact. What the world takes of each (w, its part a ray \
       * could take) is left to the rays */ \
@@ -188,7 +198,7 @@
     "      float3 ax = normalize(abs(dir.y) < 0.9 ? cross(dir, float3(0.0, 1.0, 0.0)) : cross(dir, float3(1.0, 0.0, 0.0)));\n" \
     "      float th = by * 2.3999632 + float(k) * 0.7;\n" \
     "      uint done;\n" \
-    "      vis *= sl_maps(k, L, -dv, (ax * cos(th) + cross(dir, ax) * sin(th)) * dr, done);\n" \
+    "      vis *= sl_maps(k, L, -dv, (ax * cos(th) + cross(dir, ax) * sin(th)) * (dr * ll_disc(k)), done);\n" \
     "      if (u.llc3.w <= 0.0) vis *= sl_chars(P, dv, done);\n" \
     "    }\n" \
     "    sum += c * (1.0 - sh * (1.0 - vis));\n" \
@@ -227,7 +237,7 @@
     "      float bn = many <= 4u ? by : float((uint(by) + n * 5u) & 15u);\n" \
     "      float3 ax = normalize(abs(dir.y) < 0.9 ? cross(dir, float3(0.0, 1.0, 0.0)) : cross(dir, float3(1.0, 0.0, 0.0)));\n" \
     "      float th = bn * 2.3999632 + float(pick) * 0.7;\n" \
-    "      float3 T = L + (ax * cos(th) + cross(dir, ax) * sin(th)) * (u.llc3.x * sqrt((bn + 0.5) / 16.0));\n" \
+    "      float3 T = L + (ax * cos(th) + cross(dir, ax) * sin(th)) * (ll_disc(pick) * sqrt((bn + 0.5) / 16.0));\n" \
     /* the ray starts from the smooth surface over the polygon; where the polygon itself is edge-on to the light or turned from it \
       * and the smooth surface isn't, it also passes by what is within a unit: the next polygons of the same curve */ \
     "      float3 O = P + Nn * (0.06 + 0.004 * dist) + Nl * lift;\n" \

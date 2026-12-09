@@ -134,10 +134,18 @@ std::wstring module_name(HMODULE module)
 // time and goes back to the real return address. It works for any method without knowing its
 // arguments (they're __stdcall: the method pops them). Only the game's calls on the render thread
 // are timed (not VanaCore's own, inside its Present hook).
+//
+// The stubs are in the slots only while timing is on: when it goes off each slot that still holds its stub gets its
+// method back, so an addon's or plugin's own device hook can come out again (issue 43). A slot something else has
+// hooked over the stub keeps it (taking it out would cut that hook's chain), and a call already in a stub still
+// passes through, since the stubs' memory stays.
 
 struct Timed {
     const char* name = nullptr;
     void* original = nullptr;
+    void** vtable = nullptr;
+    int slot = 0;
+    bool in = false; // the stub is in the chain (in the slot, or under another hook)
     unsigned calls = 0;
     double ms = 0.0;
 };
@@ -162,6 +170,71 @@ thread_local Pending t_pending[kMaxDepth];
 thread_local int t_depth = 0;
 
 extern "C" void __stdcall timed_leave();
+void timed_common();
+
+bool g_timing_in = false; // the stubs are in the device's slots
+
+bool set_slot(void** vtable, int slot, void* to)
+{
+    DWORD protect = 0;
+    if (!VirtualProtect(&vtable[slot], sizeof(void*), PAGE_EXECUTE_READWRITE, &protect))
+        return false;
+    vtable[slot] = to;
+    VirtualProtect(&vtable[slot], sizeof(void*), protect, &protect);
+    return true;
+}
+
+// Times `vtable[slot]` as `name`. Skipped if it's timed already (a class shared by objects). A slot timed before
+// keeps its entry and stub, put back in over what the slot holds now.
+void time_slot(void** vtable, int slot, const char* name)
+{
+    if (g_stubs == nullptr)
+        return;
+    void* current = vtable[slot];
+    const auto* at = static_cast<const BYTE*>(current);
+    if (at >= g_stubs && at < g_stubs + kMaxTimed * 16)
+        return;
+    int index = -1;
+    for (int i = 0; i < g_timed_count; ++i)
+        if (g_timed[i].vtable == vtable && g_timed[i].slot == slot)
+            index = i;
+    if (index >= 0 && g_timed[index].in)
+        return; // left in under another hook when timing went off: still in its chain
+    if (index < 0) {
+        if (g_timed_count >= kMaxTimed)
+            return;
+        index = g_timed_count++;
+        BYTE* stub = g_stubs + index * 16;
+        stub[0] = 0x68; // push index
+        *reinterpret_cast<INT32*>(stub + 1) = index;
+        stub[5] = 0xE9; // jmp timed_common
+        *reinterpret_cast<INT32*>(stub + 6) = static_cast<INT32>(reinterpret_cast<BYTE*>(&timed_common) - (stub + 10));
+        g_timed[index].vtable = vtable;
+        g_timed[index].slot = slot;
+    }
+    Timed& timed = g_timed[index];
+    timed.name = name;
+    timed.original = current; // before the stub goes in: a call through it on another thread finds it
+    timed.in = set_slot(vtable, slot, g_stubs + index * 16);
+}
+
+// Timing off: each slot that still holds its stub gets its method back.
+void untime_all()
+{
+    int back = 0, left = 0;
+    for (int i = 0; i < g_timed_count; ++i) {
+        Timed& timed = g_timed[i];
+        if (!timed.in)
+            continue;
+        if (timed.vtable[timed.slot] != g_stubs + i * 16)
+            ++left;
+        else if (set_slot(timed.vtable, timed.slot, timed.original))
+            timed.in = false, ++back;
+        else
+            ++left;
+    }
+    log::write(L"Frames: timing off, %d Direct3D methods put back (%d left in, hooked over by something else)", back, left);
+}
 
 extern "C" void* __stdcall timed_enter(int index, void** return_slot)
 {
@@ -211,30 +284,6 @@ extern "C" __declspec(naked) void __stdcall timed_leave()
         pop edx
         pop eax
         jmp ecx
-    }
-}
-
-// Times `vtable[slot]` as `name`. Skipped if it's timed already (a class shared by objects).
-void time_slot(void** vtable, int slot, const char* name)
-{
-    if (g_timed_count >= kMaxTimed || g_stubs == nullptr)
-        return;
-    void* current = vtable[slot];
-    const auto* at = static_cast<const BYTE*>(current);
-    if (at >= g_stubs && at < g_stubs + kMaxTimed * 16)
-        return;
-    const int index = g_timed_count++;
-    g_timed[index].name = name;
-    g_timed[index].original = current;
-    BYTE* stub = g_stubs + index * 16;
-    stub[0] = 0x68; // push index
-    *reinterpret_cast<INT32*>(stub + 1) = index;
-    stub[5] = 0xE9; // jmp timed_common
-    *reinterpret_cast<INT32*>(stub + 6) = static_cast<INT32>(reinterpret_cast<BYTE*>(&timed_common) - (stub + 10));
-    DWORD protect = 0;
-    if (VirtualProtect(&vtable[slot], sizeof(void*), PAGE_EXECUTE_READWRITE, &protect)) {
-        vtable[slot] = stub;
-        VirtualProtect(&vtable[slot], sizeof(void*), protect, &protect);
     }
 }
 
@@ -356,11 +405,15 @@ static void update_timing()
             imports::for_each_module(&on_module);
             g_sleeps_hooked = true;
         }
-        if (g_timed_count == 0 && g_device != nullptr)
+        if (!g_timing_in && g_device != nullptr)
             time_device(g_device);
         g_on = true;
     } else {
         g_on = g_logging;
+        if (!g_on && g_timing_in) {
+            untime_all();
+            g_timing_in = false;
+        }
     }
 }
 
@@ -423,6 +476,7 @@ void time_device(void* device)
     for (int slot = 3; slot < static_cast<int>(std::size(kDeviceMethods)); ++slot)
         if (slot != d3d8::slot::Present) // VanaCore's own hook, timed as Present
             time_slot(vtable, slot, kDeviceMethods[slot]);
+    g_timing_in = true;
     // Buffers' and textures' locks, where waiting for the graphics card would show: their classes'
     // vtables, from throwaway ones (one of each kind the game makes).
     using d3d8::call;

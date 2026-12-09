@@ -624,6 +624,8 @@ typedef struct FxSettings
      * in world units, and how much what stands between takes off it (its shadows; 0 none) */
     float elight_lamp, elight_lamp_radius, elight_lamp_shadow;
     float elight_lamp_soft; /* ... and how soft those shadows' edges are: the light's own radius in world units */
+    float elight_fire; /* ... and how bright a flame the zone's DAT has no light for is (a Mog House's fireplace, a brazier), times the
+                        * rest: its colour is read off the flame's picture, and a small flame there made next to no light (2026-12-09) */
 #endif
     /* VanaCore's glow round trusts and avatars (gfx_glow), whatever the effects: how strong (a multiple of the game's
      * tint's alpha, 1 as it was) and how wide (a multiple of the blur's step) */
@@ -6502,7 +6504,9 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  float3 e = texel(6, q).rgb;\n"
     "  bool dbg = int(u.grade.w) == 9;\n"
     "  float z = view_z(texel(0, u.elight3.z == 2.0 ? p : q).r);\n"
-    "  if (z == 0.0) return dbg ? float4(e, c.a) : c;\n"
+    /* (debug view 35, Lamp light: the lamps' and the spells' light alone, with their shadows, on black) */
+    "  bool dbl = int(u.grade.w) == 35;\n"
+    "  if (z == 0.0) return dbg ? float4(e, c.a) : dbl ? float4(0.0, 0.0, 0.0, c.a) : c;\n"
     "  float dist = z * u.hand.x, R = u.elight.y;\n"
     "  float lvr = log2(max(R * u.proj.y * 0.5 * u.vp.w / dist, 1e-3) / u.elight2.x);\n"
     "  float3 L = float3(0.0, 0.0, 0.0);\n"
@@ -6550,10 +6554,12 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * blew a Mog House out to flat orange: Josh, 2026-12-09); elsewhere (the sky, what's blended, the grass) as above */
     "  if (u.llc2.w > 0.0) {\n"
     "    float3 lw = light_layer(rp, dist);\n"
+    "    if (dbl) return float4(lw / (1.0 + lw), c.a);\n"
     "    float4 al = u.llc2.x > 0.0 ? texel(10, int2(rp)) : float4(0.0, 0.0, 0.0, 0.0);\n"
     "    float3 la = al.a > 0.5 ? lw * al.rgb * 0.25 : lw * (s * pow(0.12 / clamp(b, 0.03, 1.0), 0.2) + u.llc2.y);\n"
     "    add += light_ease(la, c.rgb + add);\n"
     "  }\n"
+    "  if (dbl) return float4(0.0, 0.0, 0.0, c.a);\n"
     "  if (dbg) return float4(saturate(e + add), c.a);\n"
     "  return float4(c.rgb + add, c.a);\n"
     "}\n"
@@ -8358,6 +8364,7 @@ static const struct
     { "elight_lamp_radius", offsetof(FxSettings, elight_lamp_radius), 20.0f },
     { "elight_lamp_shadow", offsetof(FxSettings, elight_lamp_shadow), 1.0f },
     { "elight_lamp_soft", offsetof(FxSettings, elight_lamp_soft), 0.0f },
+    { "elight_fire", offsetof(FxSettings, elight_fire), 3.6f },
 #endif
 };
 
@@ -11432,7 +11439,8 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
                     continue;
                 for (int j = 0; j < 3; ++j)
                     u->llight[i][j] = l[0] * V[j] + l[1] * V[4 + j] + l[2] * V[8 + j] + V[12 + j];
-                u->llight[i][3] = l[3];
+                /* (a flame's, times Fire Light: ll_lit scales its colour by it, and the DAT's own lights' w goes to 2 too) */
+                u->llight[i][3] = i < GFX_LAMP_LIGHTS ? l[3] * fminf(fmaxf(g_fxs.elight_fire, 0.0f), 10.0f) : l[3];
             }
         }
         const uint32_t sl_w = GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS;
