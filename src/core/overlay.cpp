@@ -64,6 +64,7 @@
 #include "gamewin.hpp"
 #include "graphics.hpp"
 #include "gearload.hpp"
+#include "bighead.hpp"
 #include "fightwatch.hpp"
 #include "freezewatch.hpp"
 #include "backdrop.hpp"
@@ -1017,6 +1018,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         packetwatch::on_frame(); // [client] packets.watch: the setting read, the line of counts
         itemcount::on_frame();
         gearload::on_frame(); // gear parts that don't load, logged
+        bighead::on_frame(g_ini.c_str());
         fightwatch::on_frame(); // near Absolute Virtue: the frame's lighting and the scene's colour, logged (the white-out reports)
         itemlist::on_frame();
         hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
@@ -1266,6 +1268,7 @@ void check_settings()
     mousewalk::reload(g_ini.c_str());
     windowfx::reload(g_ini.c_str());
     noblink::reload(g_ini.c_str());
+    bighead::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
     autologin::reload(g_ini.c_str());
     helpbar::reload(g_ini.c_str());

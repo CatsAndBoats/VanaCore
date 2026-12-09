@@ -258,6 +258,7 @@ local function page_rows(page)
         end
         table.sort(sections, function (a, b)
             if a.name ~= b.name then
+                if a.name == '???' or b.name == '???' then return b.name == '???' end
                 return a.name < b.name
             end
             return a.at < b.at

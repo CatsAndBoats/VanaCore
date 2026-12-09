@@ -114,6 +114,7 @@ exit /b 0</Command>
     <ClCompile Include="camera.cpp" />
     <ClCompile Include="framepacing.cpp" />
     <ClCompile Include="gearload.cpp" />
+    <ClCompile Include="bighead.cpp" />
     <ClCompile Include="fightwatch.cpp" />
     <ClCompile Include="freezewatch.cpp" />
     <ClCompile Include="hideui.cpp" />

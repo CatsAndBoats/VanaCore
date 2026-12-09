@@ -979,4 +979,4 @@ License texts for code VanaCore includes are in `THIRD_PARTY_NOTICES.md`. Addons
 VanaCore is Copyright (C) 2026 Vekien, free software under the GNU General Public License v3 or later (`LICENSE`), with additional permissions for linking NVIDIA's DLSS SDK and AMD's FSR SDK and for the game and the plugins and addons VanaCore loads, and terms for its name and logo: `LICENSING.md`, which also says which licence covers which file. FINAL FANTASY XI is a registered trademark of Square Enix Holdings Co., Ltd.; VanaCore isn't made or endorsed by Square Enix, and a player needs their own copy of the game.
 # Big Head
 
-**/vana > Mods > ??? > Big Head** enlarges player characters' heads and headgear to 1.5× on your screen. Off by default (`[client] bighead=0`).
+**/vana > Mods > ??? > Big Head** enlarges player characters' heads and headgear to 2.2× on your screen. Off by default (`[client] bighead=0`).
