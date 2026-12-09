@@ -714,11 +714,17 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
          * them the texture ran straight down in streaks (Garlaige's walls, cut from the same corner of the atlas). A wall's is 0
          * exactly; a floor's falls as it's seen more edge-on, and at 0.35 pixels of the floor near the cut flipped between the
          * world's tiles and the game's as the camera turned - the floor at the player's feet moved */
+        /* ... but that was the angle between the two gradients alone, whatever their lengths: a wall a hair off plumb seen square
+         * on (one gradient along it, the other a sliver across) passed as a floor and was laid in streaks, a plumb one's rounding
+         * noise flickered over 0.03 (static), and a steep chamfer passed too. Now the surface's own normal, from the world's x,
+         * height (the next slot's z, d3d8_kerb.h uvw_begin) and z: a floor within about 47 degrees of level, Lower Jeuno's ramps
+         * (40) kept, Ru'Lude's frieze chamfers (55 and more) left to the game (2026-12-09) */
         sb_printf(b, "  g_uvr_r = float4(%s.t%d.zw, %s.t%d.xy);\n"
                      "  { float2 a = ddx(%s.t%d.xy), c = ddy(%s.t%d.xy);\n"
-                     "    float flat = abs(a.x * c.y - a.y * c.x) / (length(a) * length(c) + 1e-12);\n"
+                     "    float3 fn = cross(float3(a.x, ddx(%s.t%d.z), a.y), float3(c.x, ddy(%s.t%d.z), c.y));\n"
+                     "    float flat = abs(fn.y) / (length(fn) + 1e-20);\n"
                      "    float2 g = frac(%s.t0.xy) + 1e-4; float m = 4e-3;\n"
-                     "    g_uvr_in = flat > 0.03 && (%s(all(g >= g_uvr_r.xy - m) && all(g <= g_uvr_r.xy + g_uvr_r.zw + m))) ? 1.0 : 0.0; }\n"
+                     "    g_uvr_in = flat > 0.68 && (%s(all(g >= g_uvr_r.xy - m) && all(g <= g_uvr_r.xy + g_uvr_r.zw + m))) ? 1.0 : 0.0; }\n"
                      /* the gradients of both, before either is chosen: in a 2x2 block across the join of two pieces some pixels took
                       * the world's coordinates and some the game's, and their difference made the gradient - a line of wrong mips and
                       * a bent normal map down every join, crawling as the camera moved */
@@ -726,7 +732,7 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    float2 wd1 = ddx(%s.t%d.xy) * g_uvr_r.zw, wd2 = ddy(%s.t%d.xy) * g_uvr_r.zw;\n"
                      "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : gd1; g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : gd2; }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
-            v, us, v, us + 1, v, us, v, us, v, force ? "true || " : "", v, v, v, us, v, us, v, v, us);
+            v, us, v, us + 1, v, us, v, us, v, us + 1, v, us + 1, v, force ? "true || " : "", v, v, v, us, v, us, v, v, us);
     }
     if (pix)
     {
