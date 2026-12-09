@@ -12,6 +12,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VanaCore.LuaCore", "src\lua
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VanaCore.Gfx", "src\gfx\VanaCore.Gfx.vcxproj", "{6C1E2B4A-3F7D-4E59-9A2B-8D0C5E7F1A36}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VanaCore.Tls", "src\tls\VanaCore.Tls.vcxproj", "{E1C0AC59-2EA2-4632-90BF-CA1261141991}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VanaCore.GfxTest", "src\gfx\test\VanaCore.GfxTest.vcxproj", "{A4D7E9C2-5B18-4F3A-B6E1-2C9F0D8A7B45}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VanaCore.SettingsTest", "src\core\test\VanaCore.SettingsTest.vcxproj", "{5B8E1F4D-2A6C-4D93-8E07-C1F3A9B6D524}"
@@ -41,6 +43,10 @@ Global
 		{6C1E2B4A-3F7D-4E59-9A2B-8D0C5E7F1A36}.Debug|x86.Build.0 = Debug|Win32
 		{6C1E2B4A-3F7D-4E59-9A2B-8D0C5E7F1A36}.Release|x86.ActiveCfg = Release|Win32
 		{6C1E2B4A-3F7D-4E59-9A2B-8D0C5E7F1A36}.Release|x86.Build.0 = Release|Win32
+		{E1C0AC59-2EA2-4632-90BF-CA1261141991}.Debug|x86.ActiveCfg = Debug|Win32
+		{E1C0AC59-2EA2-4632-90BF-CA1261141991}.Debug|x86.Build.0 = Debug|Win32
+		{E1C0AC59-2EA2-4632-90BF-CA1261141991}.Release|x86.ActiveCfg = Release|Win32
+		{E1C0AC59-2EA2-4632-90BF-CA1261141991}.Release|x86.Build.0 = Release|Win32
 		{A4D7E9C2-5B18-4F3A-B6E1-2C9F0D8A7B45}.Debug|x86.ActiveCfg = Debug|Win32
 		{A4D7E9C2-5B18-4F3A-B6E1-2C9F0D8A7B45}.Debug|x86.Build.0 = Debug|Win32
 		{A4D7E9C2-5B18-4F3A-B6E1-2C9F0D8A7B45}.Release|x86.ActiveCfg = Release|Win32

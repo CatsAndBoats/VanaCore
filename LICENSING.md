@@ -74,6 +74,7 @@ version must replace them.
 | `third_party/luasocket/` | MIT |
 | `third_party/sqlite/` | Public domain: SQLite's amalgamation, unmodified |
 | `third_party/lsqlite3/` | MIT: lsqlite3, unmodified |
+| `third_party/mbedtls/` | Apache-2.0 (Mbed TLS is Apache-2.0 or GPL-2.0-or-later, at your choice), unmodified |
 | `third_party/stb/` | Public domain or MIT, at your choice: `stb_image.h`, unmodified, of which only its zlib decoder is compiled (`stb_zlib.c`) |
 | `third_party/imgui/` | MIT |
 | `third_party/asmjit/`, `third_party/asmtk/` | Zlib |
