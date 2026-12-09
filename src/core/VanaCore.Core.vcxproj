@@ -616,6 +616,23 @@ exit /b 0</Command>
   <ItemGroup>
     <ResourceCompile Include="VanaCore.Core.rc" />
   </ItemGroup>
+  <ItemDefinitionGroup>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir)luares;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <LuaResource Include="lua\vana.lua;lua\compat\ashita.lua;lua\compat\windower.lua;lua\settings.lua;lua\net.lua" />
+  </ItemGroup>
+  <!-- The Lua scripts go into the DLL (VanaCore.Core.rc) from copies with a zero byte after them: addons that read
+       compat\ashita.lua out of VanaCore.Core.dll (YunaUI, VenGo) read it up to the first zero byte. The resource
+       compiler pads a resource to 4 bytes with zeros, so a script whose size was a multiple of 4 had none after it
+       and they read on into the next script (0.9.46: "main function has more than 200 local variables").
+       addons.cpp load_script drops the zero. -->
+  <Target Name="LuaResources" BeforeTargets="ResourceCompile" Inputs="@(LuaResource)" Outputs="@(LuaResource->'$(IntDir)luares\res_%(Filename).lua')">
+    <MakeDir Directories="$(IntDir)luares" />
+    <Exec Command="powershell -NoProfile -NonInteractive -Command &quot;[IO.File]::WriteAllBytes('$(IntDir)luares\res_%(LuaResource.Filename).lua', [byte[]]([IO.File]::ReadAllBytes('%(LuaResource.FullPath)') + [byte]0))&quot;" />
+  </Target>
   <ItemGroup>
     <None Include="VanaCore.Core.def" />
     <None Include="lua\compat\ashita.lua" />

@@ -553,7 +553,11 @@ bool load_script(lua_State* L, int id, const char* name, std::string& error)
         error = std::string(name) + " is missing from VanaCore.Core.dll";
         return false;
     }
-    if (luaL_loadbuffer(L, bytes, SizeofResource(module, found), name) != 0) {
+    // each is stored with a zero byte (or the resource compiler's padding) after it (VanaCore.Core.vcxproj, LuaResources)
+    size_t size = SizeofResource(module, found);
+    while (size > 0 && bytes[size - 1] == '\0')
+        --size;
+    if (luaL_loadbuffer(L, bytes, size, name) != 0) {
         error = lua_tostring(L, -1);
         lua_pop(L, 1);
         return false;
