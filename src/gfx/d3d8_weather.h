@@ -132,6 +132,8 @@ static int wx_kind_of(int weather)
 /* the zone has that weather in its model DAT (or it isn't known): none in a zone the server gives a weather it has no look for */
 static int wx_zone_has(int weather)
 {
+    if (g_rain_zone == 206 && wx_kind_of(weather) == 3) /* Qu'Bia Arena: no snow inside the battlefield */
+        return 0;
     if (g_wx_set.preview >= 0 || !(g_rain_zone_weathers & 0x80000000u))
         return 1;
     return (g_rain_zone_weathers >> weather) & 1u;
@@ -182,7 +184,7 @@ static int wx_snow_too(int weather)
 {
     if (!g_wx_set.settle || weather < 0 || weather > 19 || wx_kind_of(weather) == 3 || !(g_wx_set.settle_in >> weather & 1u))
         return 0;
-    if (wx_indoors())
+    if (g_rain_zone == 206 || wx_indoors())
         return 0;
     return !g_wx_set.settle_zones || ((g_rain_zone_weathers & 0x80000000u) && (g_rain_zone_weathers & (1u << 12 | 1u << 13)));
 }
@@ -192,6 +194,8 @@ static void wx_tick(float dt)
 {
     const int weather = wx_weather();
     const int kind = g_wx_set.on && weather >= 0 && wx_zone_has(weather) ? wx_kind_of(weather) : -1;
+    if (g_rain_zone == 206)
+        g_wx_amt[3] = 0.0f; /* no lingering flakes on entry */
     /* a weather coming, or a new zone: its own heading (weather.wind.fixed off), so no two storms blow alike. The kind going
      * keeps the one it had as it fades */
     if (kind >= 0 && (kind != g_wx_was_kind || g_rain_zone != g_wx_was_zone))

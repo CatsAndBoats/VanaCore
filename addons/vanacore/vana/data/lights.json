@@ -1,6 +1,40 @@
 {
   "_about": "VanaCore's placed point lights (docs/reference.md, Graphics > Point lights). zones: by zone id; rooms: by Mog House room number (the log's 'placed lights' line at each zone-in names it); \"all\" in either: every zone's or every room's. Each light: x, y, z (as the game has positions, z the height, up smaller), radius, color \"#RRGGBB\", intensity, shadows (true, false or 0 to 1), source_radius, character_reach, copy, dim, flame; a place's \"lamps\": { intensity, radius } scales all its own lamps. Read again within a second of a save.",
   "zones": {
+    "251": {
+      "name": "Hall of the Gods",
+      "lights": [
+        { "x": 0, "y": -144, "flame": true, "intensity": 0.5 },
+        { "x": 0, "y": -152, "flame": true, "intensity": 0.5 },
+        { "x": 0, "y": -176, "flame": true, "intensity": 0.5 },
+        { "x": 0, "y": -184, "flame": true, "intensity": 0.5 },
+        { "x": 0, "y": -192, "flame": true, "intensity": 0.5 },
+        { "x": 0, "y": -200, "flame": true, "intensity": 0.5 }
+      ]
+    },
+    "10": {
+      "name": "The Shrouded Maw",
+      "lights": [
+        { "x": -297.5, "y": -235, "flame": true, "intensity": 0.8 },
+        { "x": -302.5, "y": -235, "flame": true, "intensity": 0.8 }
+      ]
+    },
+    "181": { "name": "The Celestial Nexus", "lamps": { "intensity": 0.20 } },
+    "170": { "name": "Full Moon Fountain", "lamps": { "intensity": 0.4 } },
+    "146": {
+      "name": "Balga's Dais",
+      "lamps": { "intensity": 0.10, "shadows": false },
+      "lights": [
+        { "x": 298.95, "y": 341.30, "z": -128.42, "radius": 18, "color": "#FFCD99", "intensity": 0.95, "shadows": true, "character_reach": 9 }
+      ]
+    },
+    "139": {
+      "name": "Horlais Peak",
+      "lamps": { "intensity": 0.25, "shadows": false },
+      "lights": [
+        { "x": -502.95, "y": -212.55, "z": 154, "radius": 18, "color": "#FFCD99", "intensity": 0.95, "shadows": true, "character_reach": 9 }
+      ]
+    },
     "144": {
       "name": "Waughroon Shrine",
       "lamps": { "intensity": 0.03, "shadows": false },
