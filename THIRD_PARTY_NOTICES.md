@@ -230,6 +230,15 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Mbed TLS
+
+Source: https://github.com/Mbed-TLS/mbedtls (Mbed TLS 4.2.0, with TF-PSA-Crypto), its library and headers vendored unmodified in `third_party/mbedtls`, with its default settings. Built into `src/tls` (VanaCore.Tls) and linked into VanaCore.exe and VanaCore.Core.dll: TLS 1.3 for a server that takes nothing older, on a Windows whose own TLS has no 1.3. Mbed TLS is dual-licensed Apache-2.0 or GPL-2.0-or-later; VanaCore takes it under Apache-2.0, whose full text is in `third_party/mbedtls/LICENSE`.
+
+```
+Copyright The Mbed TLS Contributors
+SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
+```
+
 ## stb_image
 
 Source: https://github.com/nothings/stb, `stb_image.h` v2.30, vendored unmodified in `third_party/stb`. VanaCore compiles

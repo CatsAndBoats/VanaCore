@@ -364,6 +364,7 @@ exit /b 0</Command>
   <ItemGroup>
     <ClInclude Include="..\shared\vanacore\boot_info.hpp" />
     <ClInclude Include="..\shared\vanacore\tls.hpp" />
+    <ClInclude Include="..\shared\vanacore\tls_bundled.hpp" />
     <ClInclude Include="..\shared\vanacore\version.hpp" />
     <ClInclude Include="addons.hpp" />
     <ClInclude Include="addons_hold.h" />
@@ -648,6 +649,10 @@ exit /b 0</Command>
     <!-- src\gfx: Direct3D 8 on Direct3D 12 (graphics.cpp) -->
     <ProjectReference Include="..\gfx\VanaCore.Gfx.vcxproj">
       <Project>{6C1E2B4A-3F7D-4E59-9A2B-8D0C5E7F1A36}</Project>
+    </ProjectReference>
+    <!-- src\tls: TLS 1.3 where Windows has none (the lobby's and PlayOnline's relays, shared\vanacore\tls.hpp) -->
+    <ProjectReference Include="..\tls\VanaCore.Tls.vcxproj">
+      <Project>{E1C0AC59-2EA2-4632-90BF-CA1261141991}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

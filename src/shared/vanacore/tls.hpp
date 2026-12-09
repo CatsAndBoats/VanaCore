@@ -1,7 +1,9 @@
 #pragma once
 
-// TLS over a socket, through Windows' own Schannel: VanaCore.exe's login (launcher\login.cpp) and the lobby's data link
-// and view relay in the game (core\loader_tls.h). Include winsock2.h before windows.h, as both do.
+// TLS over a socket, through Windows' own Schannel: VanaCore.exe's login (launcher\login.cpp), and in the game the
+// lobby's data link and view relay (core\loader_lobby.h) and PlayOnline's profile relay (core\loader_profile.h). A
+// server that takes nothing older than TLS 1.3 on a Windows without 1.3 (10 and older) goes through the built-in Mbed
+// TLS instead (tls_bundled.hpp). Include winsock2.h before windows.h, as they all do.
 
 #ifndef SECURITY_WIN32
 #define SECURITY_WIN32
@@ -13,11 +15,15 @@
 #include <schannel.h>
 #include <security.h>
 
+#include <vanacore/tls_bundled.hpp>
+
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "ws2_32.lib")
@@ -71,7 +77,22 @@ enum class Offer {
     Default, // Windows' default versions as SCHANNEL_CRED gives them: TLS 1.2 at most, on every Windows
     Tls13,   // Windows' default versions as SCH_CREDENTIALS gives them: TLS 1.3 too where Windows has it (11, Server 2022)
     Tls12,   // TLS 1.2 alone: Windows 7 offers only 1.0 unless asked
+    Bundled, // TLS 1.3 alone, through the built-in Mbed TLS: for a Windows without 1.3
 };
+
+// The key of a certificate given as its DER bytes (key_fingerprint); empty if Windows can't read it
+inline std::string key_fingerprint(const std::string& der)
+{
+    if (der.empty())
+        return {};
+    const PCCERT_CONTEXT certificate = CertCreateCertificateContext(
+        X509_ASN_ENCODING, reinterpret_cast<const BYTE*>(der.data()), static_cast<DWORD>(der.size()));
+    if (certificate == nullptr)
+        return {};
+    const std::string key = key_fingerprint(certificate);
+    CertFreeCertificateContext(certificate);
+    return key;
+}
 
 // schannel.h's SCH_CREDENTIALS, the settings that offer TLS 1.3 (SCHANNEL_CRED never does). Laid out here because the
 // header has it only behind SCHANNEL_USE_BLACKLISTS, which whoever includes schannel.h first would have to define. A
@@ -100,6 +121,7 @@ public:
 
     ~Client()
     {
+        bundled_.reset();
         if (have_context_)
             DeleteSecurityContext(&context_);
         if (have_credentials_)
@@ -118,12 +140,14 @@ public:
             error = L"already connected";
             return false;
         }
-        const SECURITY_STATUS status = acquire(offer);
-        if (status != SEC_E_OK) {
-            error = L"Windows' TLS wouldn't start (" + status_text(status) + L")";
-            return false;
+        if (offer != Offer::Bundled) {
+            const SECURITY_STATUS status = acquire(offer);
+            if (status != SEC_E_OK) {
+                error = L"Windows' TLS wouldn't start (" + status_text(status) + L")";
+                return false;
+            }
+            have_credentials_ = true;
         }
-        have_credentials_ = true;
         socket_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (socket_ == INVALID_SOCKET) {
             error = L"couldn't make a socket (winsock error " + std::to_wstring(WSAGetLastError()) + L")";
@@ -140,6 +164,10 @@ public:
         }
         connected_ = true;
         host_ = host;
+        if (offer == Offer::Bundled) {
+            bundled_ = Bundled::handshake(socket_, host, error);
+            return bundled_ != nullptr;
+        }
         return handshake({}, error);
     }
 
@@ -149,6 +177,8 @@ public:
     // The key the server's certificate holds (key_fingerprint), once the handshake is done; empty if it presented none
     std::string server_key() const
     {
+        if (bundled_ != nullptr)
+            return key_fingerprint(bundled_->certificate());
         PCCERT_CONTEXT certificate = nullptr;
         if (!have_context_ || QueryContextAttributesW(const_cast<CtxtHandle*>(&context_),
                                                       SECPKG_ATTR_REMOTE_CERT_CONTEXT, &certificate) != SEC_E_OK)
@@ -177,6 +207,8 @@ public:
     // Sends `size` bytes, in as many records as they take
     bool write(const char* data, size_t size)
     {
+        if (bundled_ != nullptr)
+            return bundled_->write(data, size);
         while (size > 0) {
             const size_t part = size < sizes_.cbMaximumMessage ? size : sizes_.cbMaximumMessage;
             std::vector<char> record(sizes_.cbHeader + part + sizes_.cbTrailer);
@@ -204,6 +236,8 @@ public:
     // `error`, empty for a plain close).
     bool read_some(std::string& text, std::wstring& error)
     {
+        if (bundled_ != nullptr)
+            return bundled_->read_some(text, error);
         const size_t had = text.size();
         if (!decrypt(text, error))
             return false;
@@ -377,18 +411,59 @@ private:
     std::wstring host_;
     SecPkgContext_StreamSizes sizes_{};
     std::vector<char> incoming_; // encrypted bytes not decrypted yet
+    std::unique_ptr<Bundled> bundled_; // Offer::Bundled's connection, in place of Schannel's
+};
+
+// The servers (address and port) only the built-in TLS 1.3 has reached in this process: their next connection goes
+// straight to it instead of failing Windows' three handshakes again.
+struct BundledServers {
+    std::mutex lock;
+    std::vector<std::pair<std::uint32_t, std::uint16_t>> list;
+
+    static BundledServers& get()
+    {
+        static BundledServers servers;
+        return servers;
+    }
+
+    bool has(std::uint32_t address, std::uint16_t port)
+    {
+        const std::lock_guard<std::mutex> hold(lock);
+        for (const auto& server : list)
+            if (server.first == address && server.second == port)
+                return true;
+        return false;
+    }
+
+    void add(std::uint32_t address, std::uint16_t port)
+    {
+        if (!has(address, port)) {
+            const std::lock_guard<std::mutex> hold(lock);
+            list.emplace_back(address, port);
+        }
+    }
 };
 
 // Connects with Windows' default TLS versions, and if that handshake failed, twice more. First offering TLS 1.3: a
 // server that takes nothing older (vanadreams.online, 2026-12) answers the default's 1.2 with an alert (0x80090326);
 // only Windows 11 and Server 2022 have 1.3, and an older Windows offers 1.2 again, or refuses the credentials with
 // nothing connected. Then asking for 1.2: Windows 7 offers only 1.0 unless asked for more (1.1 and 1.2 are off by
-// default for clients there) and the server takes 1.2 and up, refusing it (0x80090302). A server that connects today
-// connects as it did, at the first. Null, with the reason in `error`, if none connects.
+// default for clients there) and the server takes 1.2 and up, refusing it (0x80090302). Last, TLS 1.3 through the
+// built-in Mbed TLS, for a 1.3-only server on a Windows without 1.3 (10 and older): a server reached only so goes
+// straight to it after (BundledServers). A server that connects today connects as it did, at the first. Null, with the
+// reason in `error`, if none connects.
 inline std::unique_ptr<Client> connect(std::uint32_t address, std::uint16_t port, const std::wstring& host,
                                        DWORD timeout_ms, std::wstring& error)
 {
     auto client = std::make_unique<Client>();
+    if (BundledServers::get().has(address, port)) {
+        if (client->connect(address, port, host, Offer::Bundled, timeout_ms, error))
+            return client;
+        if (!client->connected())
+            return nullptr;
+        error.clear();
+        client = std::make_unique<Client>();
+    }
     if (client->connect(address, port, host, Offer::Default, timeout_ms, error))
         return client;
     if (!client->connected())
@@ -404,7 +479,15 @@ inline std::unique_ptr<Client> connect(std::uint32_t address, std::uint16_t port
     client = std::make_unique<Client>();
     if (client->connect(address, port, host, Offer::Tls12, timeout_ms, error))
         return client;
-    error = said + L"; asking for TLS 1.2, " + error;
+    if (client->connected())
+        said += L"; asking for TLS 1.2, " + error;
+    error.clear();
+    client = std::make_unique<Client>();
+    if (client->connect(address, port, host, Offer::Bundled, timeout_ms, error)) {
+        BundledServers::get().add(address, port);
+        return client;
+    }
+    error = said + L"; through the built-in TLS 1.3, " + error;
     return nullptr;
 }
 

@@ -62,6 +62,7 @@
   <ItemGroup>
     <ClInclude Include="..\shared\vanacore\boot_info.hpp" />
     <ClInclude Include="..\shared\vanacore\tls.hpp" />
+    <ClInclude Include="..\shared\vanacore\tls_bundled.hpp" />
     <ClInclude Include="account.hpp" />
     <ClInclude Include="ini.hpp" />
     <ClInclude Include="inject.hpp" />
@@ -78,6 +79,12 @@
   <ItemGroup>
     <ResourceCompile Include="VanaCore.Launcher.rc" />
     <Image Include="VanaCore.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- src\tls: TLS 1.3 where Windows has none (the login, shared\vanacore\tls.hpp) -->
+    <ProjectReference Include="..\tls\VanaCore.Tls.vcxproj">
+      <Project>{E1C0AC59-2EA2-4632-90BF-CA1261141991}</Project>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
