@@ -31,6 +31,12 @@ bool usable();
 // Any of the game's code or its timer is VanaCore's smooth timing's now (the TrueFPS plugin must not load over it).
 bool in_use();
 
+// The 60ths this frame stands for, for VanaCore's own code that reads the game's step accessor (camera.cpp's zoom): on the
+// smooth clock the accessor answers a caller it doesn't know with whole 60ths carried over frames (0 on most frames above
+// 60 FPS, 1 on the rest), so what eases by it moves on some frames and stands still on others. Then this is the frame's
+// real fraction, as the game's camera loops get it; else `game`, what the accessor said.
+float frame_ticks(float game);
+
 // For VanaCore's code that points one of the game's float operands at its own value (camera.cpp's zoom): `at` is the
 // 4-byte address after the instruction's two opcode bytes `op`. Smooth timing may have that instruction replaced by a
 // call to its own code (the camera's push-out, `fmul [-0.125]`); then the operand lives on in its saved copy of the
