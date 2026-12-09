@@ -33,4 +33,24 @@ const std::vector<Part>& parts(const std::string& owner, unsigned width, unsigne
 // isn't loaded or has crashed. Put that much higher, XIUI+ leaves the window where it is. Game thread
 int chat_lift(unsigned width, unsigned height, int left, int top, int right, int bottom);
 
+// XIUI+ asks whether a game menu is open by walking the game's window manager itself (its native_menu_controller's
+// UpdateMenuVisibility, at its Present and again in its guard inside the game's window draw), and while one is, numpad +
+// (and F in its compact layouts) goes to the game instead of focusing its chat, and only "/" starts its chat. The Chat
+// Filters hold windows ("menu    spoolmsg" and "menu    splmsg2", there for good while a channel is on Hold, empty
+// nearly always) pass its test for a menu and aren't on its list of windows it leaves out, so with a channel on Hold
+// it saw a menu open all the time (reported 2026-12-09). Made around the game's draw of a window (chat.cpp's
+// ctrl_draw_hook) and the plugins' Present (host.cpp): while it lasts, the hold windows' layout names start "Menu"
+// instead of "menu", which XIUI+ doesn't count, and they're put back as it ends. Not the hold window being drawn itself
+// (`drawing`), so its own draw sees its name. Nothing while XIUI+ isn't loaded or has crashed. Game thread
+class HoldMask {
+public:
+    explicit HoldMask(const void* drawing = nullptr);
+    ~HoldMask();
+    HoldMask(const HoldMask&) = delete;
+    HoldMask& operator=(const HoldMask&) = delete;
+
+private:
+    char* names_[2] = {};
+};
+
 } // namespace vanacore::xiuiplus

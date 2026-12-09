@@ -1563,7 +1563,10 @@ void __fastcall ctrl_draw_hook(void* ctrl, void* edx)
     } const corners;
     const hudwin::Scaled scaled(ctrl); // [client] <id>.scale: drawn bigger or smaller about its anchor point
     left_out.drawn = true; // (the game's draw runs its calc itself)
-    g_ctrl_draw(ctrl, edx);
+    {
+        const xiuiplus::HoldMask holds(ctrl); // XIUI+ asks whether a menu is open in this draw: the hold windows aren't one
+        g_ctrl_draw(ctrl, edx);
+    }
     buffwin::leave_window(buff_outer);
     itemslot::leave_window(outer);
     phraselist::on_draw(ctrl); // the auto-translate list: where it was drawn, to lay it over addons' drawing
