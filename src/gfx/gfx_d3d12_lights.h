@@ -17,7 +17,7 @@
 #pragma once
 
 #define PL_CASTERS 4
-#define PL_CHAR_REACH 5.0f /* how far from its light a character's shadow reaches, world units: whole to 3/5 of it (Josh: 4 or 5 yalms) */
+#define PL_CHAR_REACH 5.0f /* how far past its character a character's shadow reaches, world units: whole to 3/5 of it (Josh: 4 or 5 yalms) */
 #define PL_EASE 1.5f       /* a caster's ease in and out, a second */
 
 typedef struct PointLight

@@ -50,8 +50,11 @@
      * each): the pixel v from the light, j to one point of the light's disc. The way to that point is taken where it passes the body, \
      * so the shadow is sharp at the feet and softer away from them; the square's axes and planes as lamp_tile_matrix has them (no \
      * wider than LAMP_KMIN 0.35, its near plane no nearer than LAMP_NEAR 0.05); its place and size as lamp_tile_rect has them (the \
-     * first LAMP_BIG 8 of 512, the next 32 of 256), its strength the code's fraction (0.25 none, 0.75 whole) */ \
-    "float sl_maps(uint k, float3 L, float3 v, float3 j, out uint done) {\n" \
+     * first LAMP_BIG 8 of 512, the next 32 of 256), its strength the code's fraction (0.25 none, 0.75 whole). cr: how far a shadow \
+     * reaches past its character (0: all the way), whole to 3/5 of it. It was how far the ground was from the light, and a lamp \
+     * hung 4.8 over a Mog House floor or a fireplace across the room put a character's shadow there only where it fell near \
+     * enough: it came and went as the player walked (Josh, 2026-12-09) */ \
+    "float sl_maps(uint k, float3 L, float3 v, float3 j, float cr, out uint done) {\n" \
     "  float vis = 1.0;\n" \
     "  done = 0u;\n" \
     "  [loop] for (uint s = 0; s < 40; ++s) {\n" \
@@ -73,6 +76,7 @@
     "    float2 q = float2(dot(x, r), dot(x, cross(a, r))) * kk / max(dot(x, a), 1e-3);\n" \
     "    if (any(abs(q) >= 0.995)) continue;\n" \
     "    float z = min(f / (f - n) * (1.0 - n / w), 0.99999), str = saturate((cv - float(code) - 0.25) * 2.0);\n" \
+    "    if (cr > 0.0) str *= saturate((cr - (w - d)) / (0.4 * cr));\n" \
     "    bool big = s < 8u;\n" \
     "    int sz = big ? 512 : 256;\n" \
     "    int2 o = big ? int2(s & 3u, s >> 2) * 512 : int2(((s - 8u) & 7u) * 256, 1024 + ((s - 8u) >> 3) * 256);\n" \
@@ -206,9 +210,9 @@
     "      float3 jd = (ax * cos(th) + cross(dir, ax) * sin(th)) * (sk.x * br);\n" \
     "      if (people) {\n" \
     "        uint done;\n" \
-    "        float cv = sl_maps(k, L, -dv, jd, done);\n" \
-    "        if (u.llc3.w <= 0.0) cv *= sl_chars(P, dv, done, sk.x);\n" \
-    "        vis *= lerp(1.0, cv, sk.z > 0.0 ? saturate((sk.z - dd) / (0.4 * sk.z)) : 1.0);\n" \
+    "        float cv = sl_maps(k, L, -dv, jd, sk.z, done);\n" \
+    "        if (u.llc3.w <= 0.0) cv *= lerp(1.0, sl_chars(P, dv, done, sk.x), sk.z > 0.0 ? saturate((sk.z - dd) / (0.4 * sk.z)) : 1.0);\n" \
+    "        vis *= cv;\n" \
     "      }\n" \
     "      if (sk.w > 0.0 && vis > 0.0) {\n" \
     "        float wv = 1.0;\n" \
