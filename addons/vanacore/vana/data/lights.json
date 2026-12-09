@@ -1,6 +1,13 @@
 {
   "_about": "VanaCore's placed point lights (docs/reference.md, Graphics > Point lights). zones: by zone id; rooms: by Mog House room number (the log's 'placed lights' line at each zone-in names it); \"all\" in either: every zone's or every room's. Each light: x, y, z (as the game has positions, z the height, up smaller), radius, color \"#RRGGBB\", intensity, shadows (true, false or 0 to 1), source_radius, character_reach, copy, dim, flame; a place's \"lamps\": { intensity, radius } scales all its own lamps. Read again within a second of a save.",
   "zones": {
+    "144": {
+      "name": "Waughroon Shrine",
+      "lamps": { "intensity": 0.03, "shadows": false },
+      "lights": [
+        { "x": -339.5, "y": -260.5, "z": 100, "radius": 18, "color": "#FFCD99", "intensity": 0.95, "shadows": true, "character_reach": 9 }
+      ]
+    },
     "245": { "name": "Lower Jeuno: every lamp a little brighter and reaching further (Josh, 2026-12-09)", "lamps": { "intensity": 1.25, "radius": 1.25 } }
   },
   "rooms": {

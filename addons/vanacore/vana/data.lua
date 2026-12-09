@@ -5784,7 +5784,7 @@ local TABS = {
                 header('???'),
                 toggle('Big Head', 'client', 'bighead', false),
                 header('Sparkles'),
-                warning('Affects the Nyzul Isle portal in the Alzadaal Undersea Ruins.', 'grey'),
+                warning('By default, affects the Nyzul Isle portal and the Burning Circle in Waughroon Shrine.', 'grey'),
                 needs_dx(toggle('Show sparkles', 'graphics', 'sparkles', true)),
                 needs_dx(slider('Strength', 'graphics', 'sparkles.strength', 1, 0, 2, 0.05, '%.2fx')),
                 needs_dx(free(slider('Size', 'graphics', 'sparkles.size', 1, 0.25, 3, 0.05, '%.2fx'), 0.25, 4)),

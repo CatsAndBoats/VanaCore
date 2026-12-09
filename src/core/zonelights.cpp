@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 
@@ -85,13 +86,15 @@ std::vector<float> read_pairs(const std::uint8_t* p, std::size_t length)
 Zone g_zone;
 float g_sent = -1.0f; // the minute the lights were last given for; under 0: not yet
 
-// The flames found here (set): cache\flames\<zone>.txt, a flame a line (x height y as the world is drawn); seeded once the zone's
+// The flames found here (set): cache\flames\<zone>.txt, a flame a line (x height y as the world is drawn, and its size: its
+// widest draw's radius, left out by an older file); seeded once the zone's
 // places are given (update), and written again when more are found (checked every kFlamesEvery ms)
 constexpr unsigned kFlamesMost = 256;
 constexpr ULONGLONG kFlamesEvery = 5000;
 std::wstring g_flames;          // the file; empty: none (no zone)
 bool g_flames_seed = false;     // to be given once the zone's places are
 unsigned g_flames_saved = 0;    // how many it holds
+float g_flames_sizes = 0.0f;    // ... their sizes added up (written again when they grow)
 ULONGLONG g_flames_at = 0;
 
 void seed_flames(unsigned zone)
@@ -99,10 +102,19 @@ void seed_flames(unsigned zone)
     g_flames_seed = false;
     std::vector<float> xyz;
     std::ifstream in(g_flames);
-    float x, h, y;
-    while (xyz.size() < kFlamesMost * 3 && in >> x >> h >> y)
-        xyz.insert(xyz.end(), {x, h, y});
-    g_flames_saved = static_cast<unsigned>(xyz.size() / 3);
+    std::string line;
+    g_flames_sizes = 0.0f;
+    while (xyz.size() < kFlamesMost * 4 && std::getline(in, line))
+    {
+        std::istringstream row(line);
+        float x, h, y, size = 0.0f;
+        if (!(row >> x >> h >> y))
+            continue;
+        row >> size;
+        xyz.insert(xyz.end(), {x, h, y, size});
+        g_flames_sizes += size;
+    }
+    g_flames_saved = static_cast<unsigned>(xyz.size() / 4);
     if (xyz.empty())
         return;
     vanacore_gfx_seed_lamp_flames(xyz.data(), g_flames_saved);
@@ -115,17 +127,20 @@ void save_flames()
     if (g_flames.empty() || g_flames_seed || now - g_flames_at < kFlamesEvery)
         return;
     g_flames_at = now;
-    float xyz[kFlamesMost * 3];
+    float xyz[kFlamesMost * 4];
     const unsigned n = vanacore_gfx_lamp_flames(xyz, kFlamesMost);
-    if (n <= g_flames_saved)
+    float sizes = 0.0f;
+    for (unsigned i = 0; i < n; ++i)
+        sizes += xyz[i * 4 + 3];
+    if (n < g_flames_saved || (n == g_flames_saved && sizes <= g_flames_sizes + 0.01f))
         return;
     CreateDirectoryW(g_flames.substr(0, g_flames.find_last_of(L'\\')).c_str(), nullptr);
     std::ofstream out(g_flames, std::ios::trunc);
     out.setf(std::ios::fixed), out.precision(3);
     for (unsigned i = 0; i < n; ++i)
-        out << xyz[i * 3] << ' ' << xyz[i * 3 + 1] << ' ' << xyz[i * 3 + 2] << '\n';
+        out << xyz[i * 4] << ' ' << xyz[i * 4 + 1] << ' ' << xyz[i * 4 + 2] << ' ' << xyz[i * 4 + 3] << '\n';
     if (out)
-        g_flames_saved = n;
+        g_flames_saved = n, g_flames_sizes = sizes;
 }
 
 unsigned g_zone_id = 0;

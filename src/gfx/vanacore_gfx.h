@@ -107,7 +107,7 @@ void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const flo
  * (gfx_shared.h GFX_PLACED_*). Copied; kept until changed. */
 void vanacore_gfx_set_placed_lights(const float* lights, unsigned count);
 /* The zone's flames the lamp lights have found (drawn a second in all; gfx_shared.h gfx_lamp_flames): each where its light stands
- * in the world as the game draws it (3 floats), into `out`, up to `most`; the count. And flames found before, for this zone (after
+ * in the world as the game draws it and its size (4 floats: x, height, y, the radius of its widest draw, 0 not known), into `out`, up to `most`; the count. And flames found before, for this zone (after
  * vanacore_gfx_set_zone_lights): those at one of its effects' places are lit from now, in a flame's warm colour till drawn. */
 unsigned vanacore_gfx_lamp_flames(float* out, unsigned most);
 void vanacore_gfx_seed_lamp_flames(const float* xyz, unsigned count);

@@ -202,17 +202,19 @@ const float* gfx_placed_light(unsigned id);
 #define GFX_PLACED_FLAME 3.0f
 int gfx_placed_flame(const float at[3], float out[4]);
 /* A placed "lamps" entry's ([11] 3) scales for every one of the place's own lights and flames: brightness, reach (1 1: none) */
-void gfx_placed_lamps(float out[2]);
+void gfx_placed_lamps(float out[3]); /* intensity, reach, shadow strength (-1: inherit) */
 /* ... pick's `ids` (may be NULL): each picked light's index among the zone's, the same light from frame to frame */
 unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], unsigned ids[GFX_ZONE_LIGHTS], const float cam[3],
     float reach);
 /* ... lit (1): the back end lights by them and this zone has some, so they stand in for the game's own point lights, which are the same */
 int gfx_zone_lights_lit(void);
 void gfx_lamp_lights_want(int on);
-void gfx_lamp_light_add(const float p[3], float far2);
+/* (radius: how far across the draw's middle it is, world units: a flame's light is as bright as its biggest draw is wide, a small
+ * lantern's a fifth of a hearth's, LAMP_SIZE_FULL) */
+void gfx_lamp_light_add(const float p[3], float far2, float radius);
 unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], const float ahead[3], unsigned most);
 /* The flames found in this zone (drawn a second in all), each where its light stands (x, height, y as the world is drawn), into
- * `out` (3 floats each, up to `most`): the count. And flames found before (core/zonelights.cpp's cache), each kept if it is at
+ * `out` (4 floats each: and its size, the radius of its widest draw; up to `most`): the count. And flames found before (core/zonelights.cpp's cache), each kept if it is at
  * one of the zone's effects' places, lit from now as if drawn (in a flame's warm colour till it is) */
 unsigned gfx_lamp_flames(float* out, unsigned most);
 void gfx_lamp_flames_seed(const float* xyz, unsigned count);

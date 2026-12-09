@@ -121,8 +121,9 @@ static unsigned pl_gather(int sl_on, float sl_strength, float ll, const float ca
         unsigned ids[GFX_ZONE_LIGHTS];
         const float reach = fminf(fmaxf(g_fxs.elight_lamp_radius, 1.0f), 100.0f), fire = fminf(fmaxf(g_fxs.elight_fire, 0.0f), 10.0f);
         const float shadow = pl_shadow_strength();
-        float lamps[2]; /* (lights.json's "lamps" for the place: its flames as its own lights, gfx_zone_lights_pick) */
+        float lamps[3]; /* (lights.json's "lamps" for the place: its flames as its own lights, gfx_zone_lights_pick) */
         gfx_placed_lamps(lamps);
+        const float lamp_shadow = lamps[2] >= 0.0f ? lamps[2] : shadow;
         /* (a place just taken comes out once at 0: off, so fx_els lets go of the colour its slot's last flame had) */
         gfx_lamp_lights(at, cam, ahead, (unsigned)fminf(fmaxf(g_fxs.elight_lamp_count, 1.0f), (float)GFX_LAMP_LIGHTS));
         for (uint32_t i = 0; i < GFX_LAMP_LIGHTS; ++i)
@@ -131,14 +132,14 @@ static unsigned pl_gather(int sl_on, float sl_strength, float ll, const float ca
                 float t[4] = { 1, 1, 1, 1 }; /* (a placed flame entry's tint and intensity, lights.json: else as it is) */
                 gfx_placed_flame(at[i], t);
                 const float k = at[i][3] * fire * ll * t[3] * lamps[0], c[3] = { k * t[0], k * t[1], k * t[2] };
-                pl_set(GFX_SPELL_LIGHTS + i, at[i], fminf(reach * lamps[1], 100.0f), c, shadow, 0, 0x20000u + i), ++n;
+                pl_set(GFX_SPELL_LIGHTS + i, at[i], fminf(reach * lamps[1], 100.0f), c, lamp_shadow, 0, 0x20000u + i), ++n;
             }
         const unsigned nz = gfx_zone_lights_pick(zat, zcol, ids, cam, reach);
         for (uint32_t i = 0; i < nz; ++i)
             if (zat[i][3] > 0.0f)
             {
                 const float w = zat[i][3] * ll, c[3] = { zcol[i][0] * w, zcol[i][1] * w, zcol[i][2] * w };
-                pl_set(GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i, zat[i], zcol[i][3], c, shadow, 0, 0x30000u + ids[i]), ++n;
+                pl_set(GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i, zat[i], zcol[i][3], c, ids[i] < GFX_PLACED_ID ? lamp_shadow : shadow, 0, 0x30000u + ids[i]), ++n;
                 pl_placed(&g_pl[GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i], ids[i]);
             }
     }

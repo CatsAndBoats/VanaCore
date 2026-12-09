@@ -57,6 +57,12 @@ float clamped(const json::Value& v, const char* key, float fallback, float least
     return f != nullptr && f->is_number() ? std::clamp(static_cast<float>(f->number), least, most) : fallback;
 }
 
+float shadow_setting(const json::Value& v)
+{
+    const json::Value* s = v.find("shadows");
+    return s && s->is_bool() ? (s->boolean ? -1.0f : 0.0f) : clamped(v, "shadows", -1.0f, 0.0f, 1.0f);
+}
+
 // One light as lights.json and vana.world.lights give it (the same fields). False with `error` (what is wrong with it)
 bool read(const json::Value& v, Light& out, std::string& error)
 {
@@ -99,11 +105,7 @@ bool read(const json::Value& v, Light& out, std::string& error)
         out.r = kNone;
     out.intensity = clamped(v, "intensity", 1.0f, 0.0f, 10.0f);
     out.dim = clamped(v, "dim", 1.0f, 0.0f, 10.0f);
-    const json::Value* shadows = v.find("shadows");
-    if (shadows != nullptr && shadows->is_bool())
-        out.shadows = shadows->boolean ? -1.0f : 0.0f;
-    else
-        out.shadows = clamped(v, "shadows", -1.0f, 0.0f, 1.0f);
+    out.shadows = shadow_setting(v);
     out.source_radius = clamped(v, "source_radius", -1.0f, 0.0f, 3.0f);
     out.character_reach = clamped(v, "character_reach", -1.0f, 0.0f, 60.0f);
     return true;
@@ -145,6 +147,7 @@ void read_file(const std::wstring& path, unsigned model)
         if (lamps != nullptr && lamps->is_object()) {
             Light l;
             l.lamps = true;
+            l.shadows = shadow_setting(*lamps);
             l.intensity = clamped(*lamps, "intensity", 1.0f, 0.0f, 10.0f);
             l.radius = clamped(*lamps, "radius", 1.0f, 0.1f, 10.0f);
             g_file.push_back(l);

@@ -157,7 +157,7 @@ static float g_placed[GFX_PLACED_LIGHTS][GFX_PLACED_FLOATS];
 static int g_placed_from[GFX_PLACED_LIGHTS];
 static unsigned g_placed_n;
 static float g_zone_dim[ZONE_LIGHTS_MOST]; /* each zone light's brightness times what a placed copy of it asks (dim) */
-static float g_lamps[2] = { 1.0f, 1.0f };   /* every one of the place's own lights' brightness and reach times this (a "lamps" entry) */
+static float g_lamps[3] = { 1.0f, 1.0f, -1.0f }; /* intensity and reach multipliers, shadow strength (-1: inherit) */
 
 /* each copy's light: the zone's own nearest it across the ground, within GFX_PLACED_COPY */
 static void placed_resolve(void)
@@ -165,13 +165,14 @@ static void placed_resolve(void)
     for (unsigned j = 0; j < ZONE_LIGHTS_MOST; ++j)
         g_zone_dim[j] = 1.0f;
     g_lamps[0] = g_lamps[1] = 1.0f;
+    g_lamps[2] = -1.0f;
     for (unsigned i = 0; i < g_placed_n; ++i)
     {
         const float* p = g_placed[i];
         float best = GFX_PLACED_COPY * GFX_PLACED_COPY;
         g_placed_from[i] = -1;
         if (p[11] == 3.0f)
-            g_lamps[0] = p[7], g_lamps[1] = p[3];
+            g_lamps[0] = p[7], g_lamps[1] = p[3], g_lamps[2] = p[8];
         for (unsigned j = 0; p[11] == 1.0f && j < g_zone_nlights; ++j)
         {
             const float dx = g_zone_lights[j][0] - p[0], dz = g_zone_lights[j][2] - p[2];
@@ -239,9 +240,9 @@ int gfx_placed_flame(const float at[3], float out[4])
     return found;
 }
 
-void gfx_placed_lamps(float out[2])
+void gfx_placed_lamps(float out[3])
 {
-    out[0] = g_lamps[0], out[1] = g_lamps[1];
+    memcpy(out, g_lamps, sizeof g_lamps);
 }
 
 /* how far one of the zone's lights reaches: `reach` for the 10 units the game has most of them reach */
@@ -342,7 +343,7 @@ static const float* zone_flame(const float p[3])
  * it, `out` put out by that (a street lamp by day), `slot` its light's place (-1 none). */
 static struct
 {
-    float at[3], sum, drawn, missed;
+    float at[3], sum, drawn, missed, size; /* size: its widest draw's radius (0: not known, from a cache without it) */
     unsigned seen;
     int out, slot, now; /* now: drawn since the lamps' hours last changed */
 } g_flame[LAMP_FLAMES_MOST];
@@ -396,6 +397,10 @@ int gfx_zone_lights_lit(void)
 
 /* the flame within LAMP_FLAME_ONE across of `p`, the nearest; -1 none */
 #define LAMP_FLAME_ONE 1.5f
+/* a flame whose widest draw is this wide across its middle (world units) or more lights at its full strength; a smaller one as much
+ * less, to LAMP_SIZE_LEAST of it */
+#define LAMP_SIZE_FULL 1.5f
+#define LAMP_SIZE_LEAST 0.15f
 static int lamp_flame_near(const float p[3])
 {
     int at = -1;
@@ -420,7 +425,7 @@ static int lamp_flame_new(const float place[3], float height)
     return f;
 }
 
-void gfx_lamp_light_add(const float p[3], float far2)
+void gfx_lamp_light_add(const float p[3], float far2, float radius)
 {
     (void)far2;
     if (!g_lamp_want)
@@ -447,6 +452,7 @@ void gfx_lamp_light_add(const float p[3], float far2)
             return;
     }
     g_flame[at].sum += p[1];
+    g_flame[at].size = fmaxf(g_flame[at].size, radius);
     ++g_flame[at].seen;
 }
 
@@ -455,7 +461,7 @@ unsigned gfx_lamp_flames(float* out, unsigned most)
     unsigned n = 0;
     for (unsigned f = 0; f < g_nflames && n < most; ++f)
         if (g_flame[f].drawn >= 1.0f)
-            memcpy(out + 3 * n++, g_flame[f].at, 3 * sizeof(float));
+            memcpy(out + 4 * n, g_flame[f].at, 3 * sizeof(float)), out[4 * n + 3] = g_flame[f].size, ++n;
     return n;
 }
 
@@ -472,13 +478,13 @@ void gfx_lamp_flames_seed(const float* xyz, unsigned count)
 {
     for (unsigned i = 0; i < count; ++i)
     {
-        const float* p = xyz + 3 * i;
+        const float* p = xyz + 4 * i;
         const float* zp = zone_flame(p);
         if (!zp || lamp_flame_near(zp) >= 0)
             continue;
         const int f = lamp_flame_new(zp, p[1]);
         if (f >= 0)
-            g_flame[f].drawn = 1.0f; /* (confirmed: its height as found then) */
+            g_flame[f].drawn = 1.0f, g_flame[f].size = p[3]; /* (confirmed: its height and size as found then) */
     }
 }
 
@@ -593,7 +599,10 @@ unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], cons
         /* (lit from the flame's top, not its draws' middle, which is low in a fireplace: from there only a character's legs stood in
          * its way, and their shadows ran long over the floor and changed as the player walked to and from it (2026-12-09). Up is -y) */
         out[i][1] -= LAMP_LIGHT_LIFT;
-        out[i][3] = g_lamp[i].in;
+        /* (as bright as the flame is big: Waughroon Shrine's six small lanterns, each lit as a hearth, blew its arena out to flat
+         * orange, Josh 2026-12-09) */
+        const float big = g_flame[f].size > 0.0f ? fminf(fmaxf(g_flame[f].size / LAMP_SIZE_FULL, LAMP_SIZE_LEAST), 1.0f) : 1.0f;
+        out[i][3] = g_lamp[i].in * big;
         ++n;
     }
     return n;

@@ -110,7 +110,7 @@ std::vector<Place> parse(const std::wstring& text)
 
 const wchar_t* default_places()
 {
-    return L"72:20,-20,-4.75,4.5,3.5,#A8E8FF"; // the Nyzul Isle portal (Alzadaal Undersea Ruins, H-9)
+    return L"72:20,-20,-4.75,4.5,3.5,#A8E8FF;144:-339.60,-260.34,104.30,2.2,2.5,#FFAA55";
 }
 
 void apply(const Settings& settings)
