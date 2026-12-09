@@ -1,6 +1,12 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.46
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.47
+
+### Fixed
+- Lamp lights light the surfaces' own colour: once the scene is drawn, its opaque draws are drawn again against its finished depth with their stages' colour and no light on it (alb_replay, GfxFsKey.nmap 7), and fx_elc adds the lamp's light times that colour, with the same falloff, facing and traced shadows. Added over the finished picture as a gain, a lamp was a brightness pushed up, and a dark room (Dark interiors) had next to no colour left for it to light. Where nothing was drawn (the sky, what's blended, the grass) it's as before; with DLSS on, as before for now (gfx_d3d12.c, gfx_hlsl.c, gfx.h)
+- Addons that read VanaCore's Ashita layer out of VanaCore.Core.dll (YunaUI, VenGo, chadcoremenu) work again: each Lua script built into the DLL has a zero byte after it. They read compat\ashita.lua from its opening up to the first zero byte, and the only zero there was the resource compiler's padding to 4 bytes; in 0.9.46 ashita.lua came to 227,760 bytes, a multiple of 4, so none followed it and they read on into windower.lua ("main function has more than 200 local variables" at line 7165, windower.lua's identity_rows). The LuaResources target copies the five scripts to $(IntDir)luares with the zero after them, the .rc takes those copies (through the resource compiler's include path), and load_script drops trailing zeros before compiling (VanaCore.Core.vcxproj, VanaCore.Core.rc, addons.cpp)
+
+## 0.9.46
 
 ### Changed
 - Indoor lighting: a Mog House takes Indoor lighting one step darker than the setting (to -1 at the least), as it stood far brighter than a cave or a city's rooms at the same setting, lit whole by the game's point light and its lamp light. The lamps' light now falls off on what is turned away from them (down to almost none, eased a little past side-on), where it kept 0.35 and a character's far side stood lit as its front; and it lifts dark surfaces less (0.2th power of their brightness, the 0.4th lifted every dark thing to one flat haze) with less of the lamp's own colour washed over everything in reach (0.01, was 0.06). indoor_light is one value now (g_gfx_indoor_light), its two ways worked out where used (d3d8_sun.c indoor_level, d3d8_indoor_bright) (d3d8_sun.c, d3d8_sun.h, d3d8_night.h, gfx.h, gfx_dispatch.c, gfx_d3d12.c, gfx_d3d12_lamp_hlsl.h)
