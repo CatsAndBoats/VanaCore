@@ -576,8 +576,8 @@ static void hgt_expr(char* out, size_t n, const char* coord)
  * hides what is behind it; the coordinates the draw then reads (vin.t0) are where the ray met the stone. With pom_shadow, a
  * few steps from there toward the sun (sun: u.tfactor for the game's own shaders, the directional light for the lit pixel
  * function) find whether a nearer stone shades it (nm_shadow).
- * T and B are the cotangent frame emit_normal_map builds (the coordinates' gradients times |det|); nm_dip how deep it ended (0
- * the stones' tops, 1 the joints' bottom) */
+ * Tg and Bg are the coordinates' gradients over the face's plane (emit_normal_map's dp1, dp2, du1, du2); nm_dip how deep it
+ * ended (0 the stones' tops, 1 the joints' bottom) */
 static void emit_pom(Sb* b, const char* sun)
 {
     char h0[160], h1[160], h2[160], h3[160];
@@ -585,10 +585,19 @@ static void emit_pom(Sb* b, const char* sun)
     hgt_expr(h1, sizeof h1, "pc");
     hgt_expr(h2, sizeof h2, "pp");
     hgt_expr(h3, sizeof h3, "ph + lO * (dh * f)");
+    /* ... by the face's own plane (Nf, from the position's gradients), not the game's normal: that is smoothed round a wall's
+     * corner, up to 45 degrees off either face near it, and the walk taken along it slid the bricks into a jumbled column down
+     * every corner (Ru'Lude, 2026-12-09). The normal map still bends the smooth one */
     sb_printf(b, "    {\n"
-                 "      float3 Tg = T / max(abs(det), 1e-24), Bg = B / max(abs(det), 1e-24);\n"
                  "      float3 V = normalize(-pe);\n"
-                 "      float vn = dot(V, Ng);\n"
+                 "      float3 Nf = cross(dp1, dp2);\n"
+                 "      Nf = dot(Nf, Nf) > 1e-36 ? normalize(Nf) : Ng;\n"
+                 "      if (dot(Nf, V) < 0.0) Nf = -Nf;\n"
+                 "      float3 q2 = cross(dp2, Nf), q1 = cross(Nf, dp1);\n"
+                 "      float qd = dot(dp1, q2);\n"
+                 "      qd = abs(qd) > 1e-24 ? qd : 1e-24;\n"
+                 "      float3 Tg = (q2 * du1.x + q1 * du2.x) / qd, Bg = (q2 * du1.y + q1 * du2.y) / qd;\n"
+                 "      float vn = dot(V, Nf);\n"
                  "      if (vn > 0.03) {\n"
                  "        float Dw = u.fogcolor.w / max(length(Tg), 1e-12);\n"
                  "        float2 dO = -float2(dot(Tg, V), dot(Bg, V)) / max(vn, 0.2) * Dw;\n"
@@ -606,7 +615,7 @@ static void emit_pom(Sb* b, const char* sun)
         h0, h1, h2);
     if (sun)
         sb_printf(b, "        float3 Ls = normalize(%s);\n"
-                     "        float ln = dot(Ls, Ng);\n"
+                     "        float ln = dot(Ls, Nf);\n"
                      "        if (ln > 0.02 && dh > 0.002) {\n"
                      "          float2 lO = float2(dot(Tg, Ls), dot(Bg, Ls)) / max(ln, 0.15) * Dw;\n"
                      "          float occ = 0.0;\n"
