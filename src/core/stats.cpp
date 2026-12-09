@@ -96,6 +96,7 @@ struct Acc {
     double pipelines = 0.0;
     double grass = 0.0, grass_tufts = 0.0; // making squares of grass tufts (of direct3d), and the tufts made
     double redrawn = 0.0;                  // the moving things drawn again for DLSS's or FSR's motion and masks
+    double world[VANA_GFX_WORKS] = {};     // VanaCore's world's work (of direct3d): True Sky, Mass Grass, the weather...
 };
 
 // A stretch of frames, collected: a look's (half a second's, or five), or a recording's (its looks added up)
@@ -131,6 +132,8 @@ void add(Window& into, const Window& w)
     a.encode += b.encode, a.gpu_wait += b.gpu_wait, a.swap += b.swap, a.helper += b.helper, a.gpu += b.gpu, a.draws += b.draws;
     a.upload += b.upload, a.skipped += b.skipped, a.pipelines += b.pipelines;
     a.grass += b.grass, a.grass_tufts += b.grass_tufts, a.redrawn += b.redrawn;
+    for (int k = 0; k < VANA_GFX_WORKS; ++k)
+        a.world[k] += b.world[k];
     into.seconds += w.seconds;
     for (int s = 0; s < kSectionCount; ++s)
         into.sections[s] += w.sections[s];
@@ -288,6 +291,8 @@ void watch(const frametime::Parts& p)
         a.encode += g.encode_ms, a.gpu_wait += g.gpu_wait_ms, a.swap += g.swap_ms, a.helper += g.helper_wait_ms, a.gpu += g.gpu_ms;
         a.draws += g.draws, a.upload += g.upload_kb, a.skipped += g.skipped, a.pipelines += g.pipelines;
         a.grass += g.grass_ms, a.grass_tufts += g.grass_tufts, a.redrawn += g.redrawn;
+        for (int k = 0; k < VANA_GFX_WORKS; ++k)
+            a.world[k] += g.work_ms[k];
     }
 }
 
@@ -518,6 +523,40 @@ Node part_node(const Window& w, int s, double fk)
     return part;
 }
 
+// VanaCore's world on the CPU (True Sky, Mass Grass, the weather...): its own draws and their work, done in the game's
+// Direct3D calls (at the scene's end; the sky at the world's first draw), each as named for its part of the GPU
+Node world_cpu(const Acc& a)
+{
+    Node world = leaf("VanaCore's world (True Sky, Mass Grass, water, the weather...), inside the above", 0.0);
+    for (int k = 0; k < VANA_GFX_WORKS; ++k) {
+        Node work = leaf(vanacore_gfx_work_name(k), a.world[k] / a.gfx);
+        if (k == VANA_GFX_WORK_GRASS && a.grass > 0.0)
+            work.children.push_back(leaf("Squares of tufts made as you come up to them (grass.build)", a.grass / a.gfx));
+        world.ms += work.ms;
+        if (work.ms > 0.0005)
+            world.children.push_back(std::move(work));
+    }
+    sort_by_time(world.children);
+    return world;
+}
+
+// A GPU scope's parts that are VanaCore's world (VANA_GPU_PART_WORLD on: True Sky, Mass Grass, the weather...): two or more
+// as one line under it, each in that; one as it is
+void world_parts(Node& scope, std::vector<Node>& world)
+{
+    if (world.size() < 2) {
+        for (Node& n : world)
+            scope.children.push_back(std::move(n));
+        return;
+    }
+    Node group = leaf("VanaCore's world (True Sky, Mass Grass, water, the weather...)", 0.0);
+    for (const Node& n : world)
+        group.ms += n.ms;
+    group.children = std::move(world);
+    sort_by_time(group.children);
+    scope.children.push_back(std::move(group));
+}
+
 // `over`: the time the counts that aren't a frame's are over ("in this half second")
 View build(const Window& w, const char* over)
 {
@@ -557,7 +596,7 @@ View build(const Window& w, const char* over)
     if (a.gfx > 0) {
         d3d.children.push_back(leaf("(DirectX 12) drawing the calls into command lists, inside the above", a.encode / a.gfx));
         d3d.children.push_back(leaf("(DirectX 12) waiting for the GPU to free a frame, inside the above", a.gpu_wait / a.gfx));
-        d3d.children.push_back(leaf("Grass: squares of tufts made as you come up to them (grass.build), inside the above", a.grass / a.gfx));
+        d3d.children.push_back(world_cpu(a));
     }
 
     // VanaCore's own work, by part, with each addon
@@ -605,7 +644,8 @@ View build(const Window& w, const char* over)
             if (ms > 0.0005) {
                 Node scope = leaf(vanacore_gfx_scope_name(i), ms);
                 scope.measure = i == VANA_GPU_SCOPE_COMPOSITE;
-                // its passes, the GPU idle between command lists, the rest
+                // its passes, the GPU idle between command lists, the rest; VanaCore's world's together
+                std::vector<Node> world;
                 for (int p = 0; p < VANA_GPU_PARTS; ++p) {
                     const double part_ms = w.gpu_parts[i][p] * gk;
                     if (part_ms <= 0.0005)
@@ -647,8 +687,9 @@ View build(const Window& w, const char* over)
                         else if (w.measuring)
                             part.note = "measuring each feature...";
                     }
-                    scope.children.push_back(std::move(part));
+                    (p >= VANA_GPU_PART_WORLD ? world : scope.children).push_back(std::move(part));
                 }
+                world_parts(scope, world);
                 sort_by_time(scope.children);
                 if (scope.children.size() == 1 && scope.children[0].children.empty() && !scope.measure)
                     scope.children.clear(); // one part: the scope itself
@@ -1070,6 +1111,12 @@ void timeline_plot(const std::vector<Point>& points)
 // The search box's text, lower case: empty shows everything
 std::string g_filter;
 
+// The title bar's tree button: its click's, for the tree's top rows (the CPU, the GPU, the counters) at the next draw, 0
+// nothing, 1 all closed, 2 all open; and whether any of them was open when last drawn, and in the draw going on
+int g_fold = 0;
+bool g_tops_open = true, g_tops_now = false;
+int g_tops_drawn = 0;
+
 bool name_matches(const std::string& name)
 {
     std::string lower = name;
@@ -1135,6 +1182,8 @@ void row(const Node& n, double frame_ms, int top_index, double open_share = 0.0,
     if (top_index >= 0) {
         ImGui::PushStyleColor(ImGuiCol_Text, colour(top_index));
         push_font(g_fonts.semi, kText);
+        if (g_fold != 0 && !is_leaf)
+            ImGui::SetNextItemOpen(g_fold == 2, ImGuiCond_Always); // the title bar's tree button (what's under them stays as it was)
     }
     if (filtering && !matched && !above_matched && !is_leaf)
         ImGui::SetNextItemOpen(true, ImGuiCond_Always); // down to what matched
@@ -1142,6 +1191,7 @@ void row(const Node& n, double frame_ms, int top_index, double open_share = 0.0,
     const bool open = ImGui::TreeNodeEx(n.name.c_str(), flags);
     row_label(n, label_x, open && !is_leaf);
     if (top_index >= 0) {
+        g_tops_now |= open && !is_leaf, ++g_tops_drawn;
         ImGui::PopFont();
         ImGui::PopStyleColor();
     }
@@ -1925,28 +1975,6 @@ void controls()
         ImGui::SetTooltip("Each look at the numbers is the average of five seconds, instead of half a second:\nsteadier to read, slower to follow a change");
 }
 
-// The search box, as the /vana window's: darker than the page with a lighter edge (the accent's while it's typed in),
-// the magnifier in it
-void search_box(char* buffer, size_t size)
-{
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    const float w = ImGui::GetContentRegionAvail().x, h = S(32);
-    const ImVec2 end(at.x + w, at.y + h);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(at, end, u32(P::search), S(4));
-    icon(dl, at.x + S(15), at.y + h * 0.5f, kIconSearch, P::dim, 12.0f);
-    ImGui::SetCursorScreenPos(ImVec2(at.x + S(28), at.y));
-    ImGui::SetNextItemWidth(w - S(32));
-    for (const ImGuiCol frame : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive})
-        ImGui::PushStyleColor(frame, vec4(P::search, 0.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(2), std::floor((h - ImGui::GetFontSize()) * 0.5f)));
-    ImGui::InputTextWithHint("##stats_search", "Search: an addon, a texture, a pass, a function...", buffer, size);
-    const bool active = ImGui::IsItemActive(), hovered = ImGui::IsItemHovered();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(3);
-    dl->AddRect(at, end, u32(active ? P::accent_lo : hovered ? mix(P::search_edge, P::accent_lo, 0.5f) : P::search_edge), S(4));
-}
-
 } // namespace
 
 void install(const wchar_t* install_dir)
@@ -2112,7 +2140,13 @@ void draw()
         pop_theme();
         return;
     }
-    title_bar(kIconStats, "Stats", nullptr, open);
+    // left of the close button: the tree folded to its top rows (the CPU, the GPU, the counters), or opened again
+    TitleButton fold{g_tops_open ? kIconFold : kIconUnfold,
+                     g_tops_open ? "Fold the tree: its top rows only (the CPU, the GPU, the counters)" : "Open the tree's top rows again",
+                     !g_tops_open};
+    title_bar(kIconStats, "Stats", nullptr, open, &fold);
+    if (fold.clicked)
+        g_fold = g_tops_open ? 1 : 2;
 
     // Two columns, a rule between them. The left (20%): Record Stats Report with Pause and 5s average, the frame's numbers,
     // the PC's and the card's readings. The right: the power and clocks in a line, the frame's parts as bars, the search
@@ -2144,7 +2178,7 @@ void draw()
     ImGui::Spacing();
     {
         static char buffer[64] = "";
-        search_box(buffer, sizeof buffer);
+        search_box("##stats_search", "Search: an addon, a texture, a pass, a function...", buffer, sizeof buffer);
         g_filter = buffer;
         for (char& c : g_filter)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -2152,6 +2186,7 @@ void draw()
 
     if (g_have) {
         ImGui::Spacing();
+        g_tops_now = false, g_tops_drawn = 0;
 
         const auto table = [](const char* id, const auto& rows) {
             if (ImGui::BeginTable(id, 4,ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY,
@@ -2208,6 +2243,8 @@ void draw()
             }
             ImGui::EndTabBar();
         }
+        if (g_tops_drawn > 0) // (the tree button's state: as the rows now shown are)
+            g_tops_open = g_tops_now, g_fold = 0;
     }
     ImGui::EndChild();
 

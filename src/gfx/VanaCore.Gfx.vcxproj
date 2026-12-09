@@ -107,6 +107,7 @@
     <ClInclude Include="d3d8_water_tris.h" />
     <ClInclude Include="d3d8_chatfont.h" />
     <ClInclude Include="d3d8_kerb.h" />
+    <ClInclude Include="d3d8_sundisc.h" />
     <ClInclude Include="d3d8_chatfont_big.h" />
     <ClInclude Include="d3d8_chatfont_report.h" />
     <ClInclude Include="d3d8_chatfont_under.h" />
@@ -149,6 +150,7 @@
     <ClInclude Include="gfx_d3d12_rt.h" />
     <ClInclude Include="gfx_d3d12_rtfx.h" />
     <ClInclude Include="gfx_d3d12_mo_fill.h" />
+    <ClInclude Include="gfx_d3d12_mobatch.h" />
     <ClInclude Include="gfx_d3d12_rt_hlsl.h" />
     <ClInclude Include="gfx_d3d12_rays_hlsl.h" />
     <ClInclude Include="gfx_d3d12_snow_hlsl.h" />
@@ -160,12 +162,14 @@
     <ClInclude Include="gfx_d3d12_backdrop.h" />
     <ClInclude Include="gfx_d3d12_sky.h" />
     <ClInclude Include="gfx_d3d12_occl.h" />
+    <ClInclude Include="gfx_d3d12_shadercache.h" />
     <ClInclude Include="gfx_d3d12_lamp_hlsl.h" />
     <ClInclude Include="gfx_d3d12_lamp_maps.h" />
     <ClInclude Include="gfx_d3d12_slight_hlsl.h" />
     <ClInclude Include="gfx_sun_bounds.h" />
     <ClInclude Include="gfx_sun_cache.h" />
     <ClInclude Include="gfx_sun_layers.h" />
+    <ClInclude Include="gfx_sun_movers_hlsl.h" />
     <ClInclude Include="gfx_sun_slice.h" />
     <ClInclude Include="gfx_rename.h" />
     <ClInclude Include="gfx_hlsl.h" />

@@ -43,6 +43,7 @@
 #include "chat.hpp"
 #include "clipboard.hpp"
 #include "commands.hpp"
+#include "console.hpp"
 #include "craftlog.hpp"
 #include "ini.hpp"
 #include "log.hpp"
@@ -176,6 +177,15 @@ struct Held {
 };
 std::vector<Held> g_held;
 
+// Ashita and Windower addons that only repeat a VanaCore feature (notice()): the name in lower case and what to say. Told:
+// the names said this session, each once whatever notice() is called again with
+struct Notice {
+    std::string name;
+    std::string why;
+};
+std::vector<Notice> g_notices;
+std::vector<std::string> g_told;
+
 // Lua runs on the game thread (frames and its command line). The lock keeps a second thread out, and
 // the log says if one ever turns up.
 std::recursive_mutex g_lock;
@@ -237,19 +247,6 @@ Addon* owner(lua_State* L)
     return nullptr;
 }
 
-// The first line of an error, for the chat log, with a script's path cut back to the addons folder:
-// "...\build\Debug\addons\x\x.lua:3: ..." becomes "addons\x\x.lua:3: ...".
-std::string chat_line(std::string_view message)
-{
-    std::string line(message.substr(0, message.find('\n')));
-    const bool path = line.starts_with("...") || (line.size() > 2 && line[1] == ':' && line[2] == '\\');
-    const size_t script = line.find(".lua:");
-    const size_t folder = script == std::string::npos ? std::string::npos : line.rfind("addons\\", script);
-    if (path && folder != std::string::npos)
-        line.erase(0, folder);
-    return line;
-}
-
 // The count of an addon's errors held back (addon_errlog.h), in the log, once their window is over or `closing`.
 void write_held_errors(Addon& addon, ULONGLONG now, bool closing = false)
 {
@@ -280,13 +277,15 @@ void report(Addon& addon, std::string_view what, std::string_view message, std::
             addon.recent.push_back({time, std::string(what), text, 1});
         }
     }
-    const std::string first_line = chat_line(message);
+    const std::string first_line = console::error_text(message); // its lines to the traceback: GearSwap's is the third
+    console::error(addon.context.name, addon.crashed, message, details); // every error, whole, in /console
     const ULONGLONG now = GetTickCount64();
     write_held_errors(addon, now); // a window that's over, before this error opens the next
     const ErrorWrite write = note_error(addon.error_log, first_line, now);
     if (write != ErrorWrite::Held)
         log::write(L"Addon %hs: error in %hs: %hs", addon.context.name.c_str(), std::string(what).c_str(),
                    std::string(details).c_str());
+    const console::Mute mute; // (the console has it already)
     if (write == ErrorWrite::Full && !addon.error_log.quiet_said) // once it's said to keep erroring, the log only
         say_error(addon.display + ": " + first_line);
     else if (write == ErrorWrite::HeldFirst)
@@ -802,6 +801,20 @@ void replay_zone_in(Addon& addon)
     raise_packet(addon, true, 0x00A, size, data.data(), modified.data(), size, data.data(), false, false);
 }
 
+// A loaded Ashita or Windower addon that notice() names: its line in the chat log, once this session
+void tell_notice(const Addon& addon)
+{
+    if (addon.source == Flavour::VanaCore || addon.unload_requested)
+        return;
+    const std::string key = lower(addon.context.name);
+    const auto notice = std::find_if(g_notices.begin(), g_notices.end(), [&](const Notice& each) { return each.name == key; });
+    if (notice == g_notices.end() || std::find(g_told.begin(), g_told.end(), key) != g_told.end())
+        return;
+    g_told.push_back(key);
+    say(std::string("(") + kind(addon.context.flavour) + " Addon) " + addon.display + ": " + notice->why);
+    log::write(L"Addons: %hs repeats a VanaCore feature: %hs", addon.display.c_str(), notice->why.c_str());
+}
+
 // Loads addon `name` from `only`'s folder, or the first that has it.
 bool load(const std::string& name, const Source* only = nullptr)
 {
@@ -857,6 +870,8 @@ bool load(const std::string& name, const Source* only = nullptr)
     g_addons.push_back(std::move(created));
     // free to change the game's interface (vana.gameui) from its first line; remove() puts back what it changed
     gameui::attach(gameui::key(source->word, name), display);
+    console::addon(name, display, static_cast<int>(addon.context.flavour)); // /console: its lines are its
+    const console::As as(name); // and VanaCore's about it (Loaded, Couldn't load)
     const std::string label = std::string("(") + kind(addon.context.flavour) + " Addon) ";
     log::write(L"Addons: loading %hs (%hs addon)", file.c_str(), kind(addon.context.flavour));
 
@@ -870,7 +885,7 @@ bool load(const std::string& name, const Source* only = nullptr)
         loaded = addon.errors == 0 || addon.context.flavour == Flavour::Windower;
     } else {
         log::write(L"Addons: %hs failed to start: %hs", display.c_str(), error.c_str());
-        say_error(label + "Couldn't load " + display + ": " + chat_line(error));
+        say_error(label + "Couldn't load " + display + ": " + console::error_text(error));
     }
     if (!loaded) {
         addon.state = 0;
@@ -906,6 +921,9 @@ bool load(const std::string& name, const Source* only = nullptr)
     }
     if (!g_silent)
         say(label + chat::colour(chat::kSuccess, "Loaded: ") + display + details);
+    else // the console has it still
+        console::add(console::Kind::Info, name, label + "Loaded: " + display + details);
+    tell_notice(addon);
     if (g_login_line && addon.context.flavour == Flavour::Ashita)
         replay_zone_in(addon);
     return true;
@@ -932,6 +950,7 @@ void unload(Addon& addon, bool quiet = false, std::string reason = {})
 {
     const std::string display = addon.display;
     const std::string label = std::string("(") + kind(addon.context.flavour) + " Addon) ";
+    const console::As as(addon.context.name);
     addon.state = reason == "reloading" ? 5 : 4;
     if (!addon.crashed && !addon.unload_raised)
         raise(addon, "unload");
@@ -942,8 +961,11 @@ void unload(Addon& addon, bool quiet = false, std::string reason = {})
     remove(addon);
     log::write(L"Addons: unloaded %hs%hs%hs", display.c_str(), reason.empty() ? "" : ": ", reason.c_str());
     addon_trace::unloaded(traced_name, reason);
+    const std::string why = reason.empty() ? "" : " (" + reason + ")";
     if (!quiet && !g_silent)
-        say(label + chat::colour(chat::kSuccess, "Unloaded: ") + display + (reason.empty() ? "" : " (" + reason + ")"));
+        say(label + chat::colour(chat::kSuccess, "Unloaded: ") + display + why);
+    else if (!quiet) // the console has it still
+        console::add(console::Kind::Info, traced_name, label + "Unloaded: " + display + why);
 }
 
 void remove(Addon& addon)
@@ -1051,7 +1073,7 @@ void exec(Addon& addon, const std::string& code)
         error.clear();
     }
     if (!error.empty())
-        say_error(addon.display + ": " + chat_line(error));
+        say_error(addon.display + ": " + console::error_text(error));
     process_requests();
 }
 
@@ -1712,7 +1734,7 @@ void queue_at(ULONGLONG at, std::string line)
 // Commands in order, as Ashita runs a bind's or a script string's: "/wait <seconds>" among them ("/sleep", "/pause"; a
 // second with no number) holds up the ones after it. Those before any wait run now (at the next frame when `queued`), the
 // rest at their time, without waiting for a script's lines.
-void run_lines(const std::vector<std::string>& lines, bool queued)
+void run_lines(const std::vector<std::string>& lines, bool queued, bool typed = false)
 {
     const ULONGLONG now = GetTickCount64();
     ULONGLONG at = now;
@@ -1722,7 +1744,7 @@ void run_lines(const std::vector<std::string>& lines, bool queued)
         else if (at > now)
             queue_at(at, line);
         else if (queued)
-            chat::run(1, line);
+            chat::run(typed ? 1 | chat::kTyped : 1, line); // typed: the console's line, as the player's own
         else
             chat::execute(1, line);
     }
@@ -2054,19 +2076,21 @@ bool freecam_command(const std::string& command, const std::vector<std::string>&
         say_error("The free camera needs a character in the world.");
     else
         say(on ? "Free camera on (your character stands still): W A S D fly, E or Space up, Q or C down, Shift fast, wheel "
-                 "for speed, right button or arrows to look. /freecam again returns."
+                 "for speed, drag with either mouse button or the arrows to look. /freecam again returns."
                : "Free camera off.");
     return true;
 }
 
 bool vanacore_command(std::string_view line)
 {
-    if (binds::command(line))
+    if (binds::command(line, g_command_injected)) // an addon's binds (Trust's arrows, on each menu) say nothing
         return true;
     const std::vector<std::string> parts = words(line);
     if (parts.empty() || !commands::on(parts[0])) // switched off in Client > Commands: the addons', plugins' and game's
         return false;
     const std::string command = lower(parts[0]);
+    if (console::command(parts, !g_command_injected)) // /console, and Windower's //lua load|unload|reload|list
+        return true;
     if (command == "//addon" || command == "/addon") {
         addon_command(parts, !g_command_injected);
         return true;
@@ -2616,10 +2640,10 @@ bool required(std::string_view name, bool plugin)
     return is_required(name, plugin);
 }
 
-void run_commands(const std::vector<std::string>& lines)
+void run_commands(const std::vector<std::string>& lines, bool typed)
 {
     const std::lock_guard lock(g_lock);
-    run_lines(lines, true);
+    run_lines(lines, true, typed);
 }
 
 void execute_script_string(const std::string& script, const std::string& args, bool queued)
@@ -2639,6 +2663,7 @@ void install(const wchar_t* install_dir, const wchar_t* settings_ini)
     g_install = ansi(install_dir) + "\\";
     g_settings_ini = settings_ini != nullptr ? settings_ini : L"";
     addon_trace::install(install_dir, g_settings_ini.c_str());
+    console::install(g_settings_ini.c_str()); // /console, open at the start if it was left open
     chat::set_command_handler(&on_command);
     chat::set_text_handler(&on_text);
     log::write(L"Addons: from %ls\\addons (vanacore, ashita, windower), with %hs; scripts\\boot.txt runs at start",
@@ -2822,44 +2847,7 @@ bool profile_stop(const std::string& name, std::string& report, std::string& err
     return run_chunk(*addon, kProfileStop, report, error);
 }
 
-void hold(const std::string& name, const std::string& why)
-{
-    const std::lock_guard lock(g_lock);
-    const std::string key = lower(name);
-    Held* held = nullptr;
-    for (Held& each : g_held)
-        if (each.name == key)
-            held = &each;
-    if (held == nullptr) {
-        g_held.push_back({key, why, false});
-        held = &g_held.back();
-    }
-    held->why = why;
-    Addon* const addon = find(key);
-    if (addon == nullptr || addon->unload_requested)
-        return;
-    held->wanted = true;
-    say(addon->display + " unloaded: " + why);
-    if (g_depth == 0)
-        unload(*addon, true);
-    else
-        addon->unload_requested = true;
-}
-
-void release(const std::string& name)
-{
-    const std::lock_guard lock(g_lock);
-    const std::string key = lower(name);
-    for (auto it = g_held.begin(); it != g_held.end(); ++it) {
-        if (it->name != key)
-            continue;
-        const bool wanted = it->wanted;
-        g_held.erase(it);
-        if (wanted && find(key) == nullptr)
-            load(key);
-        return;
-    }
-}
+#include "addons_hold.h" // hold, release, notice, clear_notice: addons a VanaCore feature stands in for
 
 bool replace_self(lua_State* L, std::function<void()> replace, std::function<bool()> restore)
 {
@@ -3114,8 +3102,11 @@ bool on_mouse(int type, int x, int y, int game_x, int game_y, int delta, bool bl
         lua_pushliteral(L, "mouse");
         lua_pushinteger(L, type);
         const bool game_pixels = addon.context.flavour == Flavour::Ashita;
-        lua_pushinteger(L, game_pixels ? game_x : x);
-        lua_pushinteger(L, game_pixels ? game_y : y);
+        int at_x = game_pixels ? game_x : x, at_y = game_pixels ? game_y : y;
+        if (addon.context.flavour == Flavour::Windower) // its text and shapes where it placed them (moved in Addons > Layout)
+            ui::to_own("windower/" + addon.context.name, at_x, at_y);
+        lua_pushinteger(L, at_x);
+        lua_pushinteger(L, at_y);
         lua_pushinteger(L, delta);
         lua_pushboolean(L, blocked || taken);
         lua_pushinteger(L, modifiers);
@@ -3131,20 +3122,23 @@ bool on_mouse(int type, int x, int y, int game_x, int game_y, int delta, bool bl
     return taken;
 }
 
-bool on_key(WPARAM wparam, LPARAM lparam, bool blocked)
+bool on_key(WPARAM wparam, LPARAM lparam, bool blocked, bool windower_only)
 {
     const std::lock_guard lock(g_lock);
     if (g_depth != 0)
         return false; // a message pumped while Lua runs: not into Lua again
     enter_thread("the keyboard");
-    // While typing in the chat line (keyboard.blockbindsduringinput on), Ashita and Windower addons get no key presses, as
-    // binds wait then: XIUI's hotbar keys fired as their digits were typed. Releases still go, so a key held before is let
-    // go. VanaCore's own (the /vana search boxes) still get them, and key_data / key_state are untouched.
+    // While typing in the chat line (keyboard.blockbindsduringinput on), Ashita addons get no key presses, as binds wait
+    // then: XIUI's hotbar keys fired as their digits were typed. Releases still go, so a key held before is let go.
+    // VanaCore's own (the /vana search boxes) and Windower's still get them: Windower raises its keyboard event as one
+    // types, and its addons ask windower.chat.is_open() themselves (its Tab addon; Trust's command list, Ctrl + Up while
+    // a Trust command is typed). key_data / key_state are untouched.
     const bool typing = (lparam & (1u << 31)) == 0 && binds::typing_blocks();
     bool taken = false;
     for (size_t i = 0; i < g_addons.size(); ++i) {
         Addon& addon = *g_addons[i];
-        if (addon.unload_requested || !addon.key || (typing && addon.context.flavour != lua_api::Flavour::VanaCore))
+        if (addon.unload_requested || !addon.key || (typing && addon.context.flavour == lua_api::Flavour::Ashita) ||
+            (windower_only && addon.context.flavour != lua_api::Flavour::Windower))
             continue;
         lua_State* L = addon.L;
         push_hook(addon, "raise");

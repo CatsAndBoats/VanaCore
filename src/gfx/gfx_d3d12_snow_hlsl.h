@@ -52,7 +52,8 @@ static float g_snow_relief;
     "  float4 snowc;  // ... the scene's ambient light; w the shelter map's reference height\n" \
     "  float4 snowm;  // ... the shelter map's corner in the world (x, z); z what the night leaves of the sun's or moon's light, w weather.snow.relief\n" \
     "  float4 snowe[16]; // ... the characters nearest the camera, each its own snow: x, z, how far it has built, its body's radius\n" \
-    SNOWP_U_HLSL
+    SNOWP_U_HLSL \
+    "  float4 snowb;  // ... x weather.snow.brightness, y weather.snow.relief.scale\n"
 
 /* the shelter map's texel (d3d8_rain.h g_cover: the roof's height in red and green), by its heap slot + 1 in u.snow.w. Among
  * the helpers Direct3D 11 swaps for its own (gfx_d3d11.c fx_source's BIND: open sky). Behind a real branch (SLOT_READS_HLSL) */
@@ -166,12 +167,13 @@ static float g_snow_relief;
      * and thins out down the joints between them, so the paving stays cut under it - by how deep in the stones the pixel is, \
      * as the reflections read it (the detail target's bent normal, shortened 1 to a half: gfx_hlsl.c POM_DIP, gfx_pom.h \
      * pom_refl). How far down it reaches goes by a noise in the world, some ten yalms and three across - drifted full in one \
-     * stretch, the joints bare in the next - and further as the snow builds. Not where a pixel covers more ground than a \
-     * joint is wide (foot): far off it would be a shimmer */ \
+     * stretch, the joints bare in the next - and further as the snow builds; the noise drawn u.snowb.y times larger \
+     * (weather.snow.relief.scale). Not where a pixel covers more ground than a joint is wide (foot): far off it would be a \
+     * shimmer */ \
     "float snow_relief(float2 fpx, float3 W, float amt, float foot) {\n" \
     "  float4 nd = detail_at(fpx);\n" \
     "  float dep = saturate(2.0 * (1.0 - sqrt(dot(nd.xyz, nd.xyz))));\n" \
-    "  float2 q = float2(W.x * 0.8 - W.z * 0.6, W.x * 0.6 + W.z * 0.8);\n" \
+    "  float2 q = float2(W.x * 0.8 - W.z * 0.6, W.x * 0.6 + W.z * 0.8) / max(u.snowb.y, 0.25);\n" \
     "  float n = 0.65 * snow_noise(q * 0.11 + 5.0) + 0.35 * snow_noise(q * 0.37 + 31.0);\n" \
     "  float reach = lerp(0.32, 1.2, smoothstep(0.36, 0.64, n)) + 0.3 * (amt - 0.7);\n" \
     "  return 1.0 - smoothstep(reach, reach + 0.3, dep) * u.snowm.w * (1.0 - smoothstep(0.03, 0.09, foot));\n" \
@@ -179,21 +181,26 @@ static float g_snow_relief;
     /* (snow_lies2: the cover before the relief, what the relief leaves of it apart in rel, and fg how level the triangle is - \
      * the lip is looked for by those, snow_coat) */ \
     "float snow_lies2(uint dk, float2 fpx, float3 P, out float3 N, out float lump, out float rel, out float fg) {\n" \
-    "  float foot; bool paved = false;\n" \
+    "  float foot; bool paved = false, cut = false;\n" \
     "  float3 G = snow_face(dk, fpx, P, foot), up = -u.snowy.xyz;\n" \
     "  N = G; lump = 0.5; rel = 1.0; fg = dot(G, up);\n" \
     "  if (u.sunuv.w > 0.0) {\n" \
     "    float4 Ns = smooth_at(fpx, P);\n" \
-    "    if (Ns.w <= 0.0) { Ns = normal_det(1.0, fpx, P); paved = Ns.w > 0.0; }\n" \
+    "    if (Ns.w > 0.0) { float4 nd = detail_at(fpx); cut = dot(nd.xyz, nd.xyz) > 12.25; }\n" \
+    "    else { Ns = normal_det(1.0, fpx, P); paved = Ns.w > 0.0; }\n" \
     "    if (Ns.w <= 0.0) return -1.0;\n" \
-    "    N = dot(Ns.xyz, P) > 0.0 ? -Ns.xyz : Ns.xyz;\n" \
+    "    N = (cut ? dot(Ns.xyz, up) < 0.0 : dot(Ns.xyz, P) > 0.0) ? -Ns.xyz : Ns.xyz;\n" \
     "  }\n" \
     "  float fs = dot(N, up);\n" \
-    "  if (max(fs, fg) <= 0.2) return 0.0;\n" \
+    /* (a two-sided cut-out - a tree's leaves and branch cards, its smooth normal four or five long - goes by its face to the \
+     * sky alone: the depth's slope is the face the camera sees, and through the gaps in the leaves no slope at all. fg 1 \
+     * leaves it no lip, whose search runs up the face through those gaps) */ \
+    "  if (cut) fg = 1.0;\n" \
+    "  if (max(fs, cut ? fs : fg) <= 0.2) return 0.0;\n" \
     "  float3 W = snow_world(P);\n" \
     "  float amt = u.snow.x * snow_open(W);\n" \
     "  if (amt <= 0.001) return 0.0;\n" \
-    "  float fu = lerp(fs, min(fs, fg + 0.25), 1.0 - smoothstep(70.0, 120.0, length(P)));\n" \
+    "  float fu = cut ? fs : lerp(fs, min(fs, fg + 0.25), 1.0 - smoothstep(70.0, 120.0, length(P)));\n" \
     "  float2 pat = snow_pat(W.xz + W.y * float2(0.37, -0.29), foot);\n" \
     "  lump = pat.y;\n" \
     "  float th = lerp(1.32, 0.64, amt);\n" \
@@ -249,7 +256,9 @@ static float g_snow_relief;
     "    float3 E = P + U * m, W = snow_world(E), D = Th - E, N2; float l2, top;\n" \
     "    float hang = 0.1 + 0.18 * snow_noise((W.xz + W.y * float2(0.37, -0.29)) * 3.1 + 7.0);\n" \
     "    [branch] if (!front && rise < hang) {\n" \
-    "      [branch] if (dot(D, D) < 0.03 && !(u.aoc.w > 0.0 && texel(10, int2(hx)).r > 0.5)) top = max(snow_lies(2, hx, Th, N2, l2), 0.0);\n" \
+    "      float2 hm = u.aoc.w > 0.0 ? texel(10, int2(hx)).rg : float2(0.0, 0.0);\n" /* (a character's top; the game's water's) */ \
+    "      [branch] if (hm.g > 0.5 && hm.r <= 0.5) top = 0.0;\n" \
+    "      else [branch] if (dot(D, D) < 0.03 && hm.r <= 0.5) top = max(snow_lies(2, hx, Th, N2, l2), 0.0);\n" \
     "      else top = snow_top(W, foot);\n" \
     "      lip = top * (1.0 - smoothstep(0.6 * hang, hang, rise));\n" \
     "    }\n" \
@@ -261,7 +270,10 @@ static float g_snow_relief;
     "  float3 P = view_pos(fpx, z), up = -u.snowy.xyz, N;\n" \
     "  float cover, lump = 0.5, lip = 0.0, rel = 1.0, fg;\n" \
     "  bool grs = u.snowq.w > 0.5 && texel(8, int2(fpx)).r != texel(2, int2(fpx)).r;\n" \
-    "  bool chr = !grs && u.aoc.w > 0.0 && texel(10, int2(fpx)).r > 0.5;\n" \
+    "  float2 cm = !grs && u.aoc.w > 0.0 ? texel(10, int2(fpx)).rg : float2(0.0, 0.0);\n" \
+    "  bool chr = cm.r > 0.5;\n" \
+    /* (the game's water, or the bed seen through it: the mask's green, gfx_d3d12_cmask.h wmask_usable) */ \
+    "  if (!chr && cm.g > 0.5) return float4(c, 0.0);\n" \
     "  if (grs) {\n" \
     "    N = up; fg = 1.0;\n" \
     "    cover = 0.9 * snow_top(snow_world(P), 2.0 * abs(z) / max(abs(u.proj.x) * u.vp.z, 1e-3));\n" \
@@ -298,6 +310,7 @@ static float g_snow_relief;
     /* (the world's keeps a share of what it lies on: ground that is snow already - a snowfield's own texture, the prints \
      * pressed into it - shows through, and it lies thinner on dark rock; the lip's underside a little darker) */ \
     "  if (!chr) S *= (0.72 + 0.28 * saturate(lp / max(lit, 1e-3))) * (1.0 - 0.12 * lip / cover);\n" \
+    "  S *= u.snowb.x;\n" /* (weather.snow.brightness) */ \
     "  return float4(lerp(c, max(c, S), cover), cover);\n" \
     "}\n" \
     SNOWP_FUNCS_HLSL

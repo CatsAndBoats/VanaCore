@@ -940,7 +940,7 @@ end
 
 -- the keys a preset holds: every setting of its pages that resets, but PRESET_SKIP's and the kind's `without` tab's (`all`:
 -- that tab's too, for Characters' copies); a Graphics panel shown on another page (Game Options' Mass Grass) is the page
--- its row.preset_page names
+-- its row.preset_page names. Never a row.no_preset's (Graphics > Display, Game Options > Settings: data.lua)
 local function preset_keys(all)
     local keys, seen = {}, {}
     for _, page in ipairs(PAGES) do
@@ -948,7 +948,7 @@ local function preset_keys(all)
             for _, whole in ipairs(with_assets(page_rows(page))) do
                 local home = whole.preset_page or page.id
                 for _, row in ipairs(whole.parts or { whole }) do -- (a chat window's place: its sliders and switch)
-                    if M.resettable(row) and row.section ~= 'layout' and row.section ~= 'gamepads'
+                    if M.resettable(row) and row.section ~= 'layout' and row.section ~= 'gamepads' and not whole.no_preset
                        and (all or whole.old_tab == nil or whole.old_tab ~= preset_kind.without) then
                         local full = row.section .. '.' .. row.key
                         if (PRESET_PAGES[home] or preset_moved(page.id, full)) and not PRESET_SKIP[full] and not seen[full] then
@@ -964,7 +964,7 @@ local function preset_keys(all)
 end
 
 -- Client > Characters' copies (copy.lua): the settings each sends. 'graphics': a Graphics preset's (the Graphics and
--- Experimental pages, Mass Grass) and Client > Game's renderer, background resolution, frame rate and picture rows (not the
+-- Experimental pages, Mass Grass) and Graphics > Display's renderer, background resolution, frame rate and picture rows (not the
 -- window's mode, resolution or place: the Alt's own). 'options': a HUD preset's and the rest of Game Options (the world,
 -- camera, trusts, zone lines and damage numbers rows a HUD preset leaves out). With each, the loaded preset's name.
 -- { { section, key, restart } }, an effect's switch (<key>.enabled) after its strength.
@@ -1690,7 +1690,7 @@ local function draw_dx_pill(dl, sec, row, x, cy)
     local over = M.over(x, cy - ph / 2, pw, ph)
     if over then
         M.tooltip((label == 'DX12' and 'Needs DirectX 12' or 'Needs DirectX 11 or 12')
-                  .. '. The renderer is under Client > Game, and changes at the next start.')
+                  .. '. The renderer is under Graphics > Display, and changes at the next start.')
     end
     return pw, over
 end
@@ -1833,7 +1833,8 @@ local function open_number(row, id, y)
     st.number_focus = true
 end
 
--- a choice's options as the segments' words and the dropdown's list; segments when they're few and short. A dropdown alone
+-- a choice's options as the segments' words and the dropdown's list; segments when they're few and short (4, or 5 for a row
+-- marked `segments`: data.lua's as_buttons) and fit. A dropdown alone
 -- on its row is one width whatever its options, its reset where a slider's is (a slider and its reset are M.SLIDER_W)
 local function choice_shape(row)
     local labels = {}
@@ -1843,7 +1844,7 @@ local function choice_shape(row)
         end
     end
     local total = M.segments_width(labels)
-    local as_segments = not row.dropdown and #labels <= 4 and total <= S(290)
+    local as_segments = not row.dropdown and #labels <= (row.segments and 5 or 4) and total <= S(290)
     return labels, as_segments, total, S(M.SLIDER_W - M.RESET_W)
 end
 
@@ -1931,8 +1932,9 @@ local function draw_range(row, id, sx, cy, enabled, alpha, width, value_w)
 end
 
 -- A slider row's control at sx: its reset icon (unless no_reset), the track, then the value (a press on it opens a typed
--- number). `width` and `value_w` size it (draw.lua's usual when nil)
-local function draw_slider(row, id, sx, cy, enabled, alpha, width, value_w)
+-- number). `width` and `value_w` size it (draw.lua's usual when nil); `under`: no reset, the value under the track (the
+-- HUD Manager's X, Y and Scale on one line)
+local function draw_slider(row, id, sx, cy, enabled, alpha, width, value_w, under)
     local value = M.read(row)
     -- while it's held: where it's been dragged to, not the setting. A row that writes only once it's let go (DLSS's and
     -- FSR's Quality, the chat's and camera's previews) still reads its old value, and the knob snapped back to it each
@@ -1943,8 +1945,8 @@ local function draw_slider(row, id, sx, cy, enabled, alpha, width, value_w)
     local text = slider_text(row, value)
     local can_reset = M.differs(row, value)
     local v, moved, released, value_clicked, reset_clicked = M.slider(id, sx, cy, value, row.min, row.max, row.step, enabled,
-        { text = text, reset = not row.no_reset, can_reset = can_reset, marks = row.marks, alpha = alpha, width = width, value_w = value_w,
-          curve = row.curve })
+        { text = text, reset = not row.no_reset and not under, can_reset = can_reset, marks = row.marks, alpha = alpha, width = width,
+          value_w = value_w, under = under, curve = row.curve })
     if moved then
         if st.drag == nil and M.edit_note ~= nil then
             M.edit_note(row) -- (the setting as it is before the drag's first write; the HUD Manager's undo)
@@ -2088,6 +2090,43 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
         draw_range(row, id, right - S(M.SLIDER_W), cy, enabled, alpha, S(M.SLIDER_W), sec ~= nil and section_value_w(sec) or nil)
     elseif row.kind == 'colour' then
         left = draw_colour(row, id, right, cy, enabled, alpha)
+    elseif row.kind == 'text' then
+        -- a line typed in (Discord's Application ID; data.lua), a drop-down's width: written when the box is left or on
+        -- Enter (Escape puts back what was there), row.digits only its digits. While it isn't typed in it shows the setting
+        local width, h = S(M.SLIDER_W - M.RESET_W), S(24)
+        left = right - width
+        st.fields = st.fields or {}
+        local field = st.fields[id] or { text = { '' }, active = false }
+        st.fields[id] = field
+        if not field.active then
+            field.text[1] = tostring(M.read(row) or '')
+        end
+        local fade = (enabled and 1 or 0.4) * (alpha or 1)
+        M.fill(dl, left, cy - h / 2, width, h, P.well, S(5), nil, fade)
+        M.outline(dl, left, cy - h / 2, width, h, P.text2, S(5), nil, 1, 0.45 * fade)
+        imgui.SetCursorScreenPos({ left + S(2), cy - h / 2 + 1 })
+        imgui.SetNextItemWidth(width - S(4))
+        imgui.PushStyleColor(M.COL.FrameBg, M.rgba(P.well, 0))
+        imgui.PushStyleColor(M.COL.FrameBgHovered, M.rgba(P.well, 0))
+        imgui.PushStyleColor(M.COL.FrameBgActive, M.rgba(P.well, 0))
+        imgui.PushStyleVar(M.VAR.FramePadding, { S(8), math.max(0, (h - 2 - S(BODY - 0.5)) / 2) })
+        imgui.PushStyleVar(M.VAR.FrameBorderSize, 0)
+        M.push(fonts.text, BODY - 0.5)
+        imgui.BeginDisabled(not enabled)
+        -- 1: CharsDecimal (ImGui 1.92's), for a row of digits
+        imgui.InputTextWithHint('##' .. id .. '.text', row.placeholder or '', field.text, 64, row.digits and 1 or 0)
+        local active, left_box = imgui.IsItemActive(), imgui.IsItemDeactivatedAfterEdit()
+        imgui.EndDisabled()
+        M.pop()
+        imgui.PopStyleVar(2)
+        imgui.PopStyleColor(3)
+        field.active = active
+        if left_box then
+            local typed = row.digits and field.text[1]:gsub('%D', '') or field.text[1]
+            if typed ~= tostring(M.read(row) or '') then
+                changed(row, typed, true)
+            end
+        end
     end
     if left ~= nil then
         M.row_reset(row, id, left - S(M.RESET_W), cy, enabled, alpha)
@@ -2676,8 +2715,7 @@ local function draw_pad(row, lx, right, y)
     -- in use: the tile and its icon green
     M.fill(dl, lx, cy - tile / 2, tile, tile, in_use and M.mix(P.well, P.teal, 0.18) or P.well, S(7))
     M.outline(dl, lx, cy - tile / 2, tile, tile, in_use and M.mix(P.well_edge, P.teal, 0.7) or P.well_edge, S(7))
-    -- (the icon font's glyph sits a little left and high of its box: nudged to the tile's middle)
-    M.icon_centred(dl, lx + tile / 2 + S(1.2), cy + S(1.2), 'gamepad', in_use and P.teal or (dead and P.faint or P.dim), 11)
+    M.icon_centred(dl, lx + tile / 2, cy, 'gamepad', in_use and P.teal or (dead and P.faint or P.dim), 11)
     local text_x = lx + tile + S(10)
     local state_text = PAD_STATES[state] or 'Available'
     local state_colour = in_use and P.teal or (dead and P.rose or P.dim)
@@ -4467,10 +4505,12 @@ function M.hy.nav(x, top, w, bottom, searching)
                     sub_color = sec.head.nav_color or sub_color
                     if nav_icon == 'bullet' then
                         M.circle(cdl, tx + S(4), ny0 + sh / 2, S(2.5), sub_color)
+                        tx = tx + S(10)
                     else
+                        -- an icon is wider than the bullet: a space after it, as an addon's cube has
                         M.icon_centred(cdl, tx + S(4), ny0 + sh / 2, nav_icon, sub_color, 8)
+                        tx = tx + S(13)
                     end
-                    tx = tx + S(10)
                 end
                 local name = M.fit(full, w - (tx - x) - S(4), font, BODY - 0.5)
                 M.text_mid(cdl, tx, ny0 + sh / 2, name, sub_color, font, BODY - 0.5)
@@ -4522,12 +4562,13 @@ function M.hy.nav(x, top, w, bottom, searching)
                     end
                 end
             end
-            -- the tools: Stats, Graphs and Debug (/vana stats, /vana graph, /vana debug)
+            -- the tools: Stats, Graphs, Debug and Console (/vana stats, /vana graph, /vana debug, /console)
             line()
             local tools = {
                 { 'Stats', 'stats', '/vana stats', 'Where a frame goes (/vana stats)' },
                 { 'Graphs', 'chart', '/vana graph', 'FPS and more, 1 minute (/vana graph)' },
                 { 'Debug', 'bug', '/vana debug', 'DLSS crash tests, frame recording (/vana debug)' },
+                { 'Console', 'terminal', '/console', "Addons' and plugins' output and errors, and a command line (/console)" },
             }
             for i, tool in ipairs(tools) do
                 local hov, clicked = M.hit('##hy.tool.' .. i, x, ny, w, ih)
@@ -4591,7 +4632,7 @@ local function draw_sidebar(x, y, w, h)
 end
 
 -- THE PANELS: a section is drawn as cards, a faint fill with a hairline edge, 6 round, 8 in from
--- the page's edges. A section with sub-panels (its subheaders that aren't a group's or a headline: Client > Game's Display,
+-- the page's edges. A section with sub-panels (its subheaders that aren't a group's or a headline: Graphics > Display's Screen,
 -- Resolution ...) is a title and a card for each sub-panel; any other is one card, its heading and rows in it, and a headline
 -- (DLSS 5, FSR beside DLSS) starts another. What isn't in a card (the rows before the first sub-panel, a section with no
 -- heading) is on the page. A card's height is what it was drawn at last (the rows set it as they go: M.hy.card_h); the first
@@ -5775,12 +5816,25 @@ function hud.addon_name(owner)
 end
 
 -- a window's own name in the Addon View: ImGui's without its id ("Party Finder"), "Text" for an addon's text and shapes,
--- "Drawing" for a plugin's (what it draws itself, its minimap, with its fonts and primitives)
+-- "Drawing" for a plugin's (what it draws itself, its minimap, with its fonts and primitives), and a part of a plugin's
+-- drawing by its own name (XIUI+'s elements: "Party", "Chat 2", fonts.cpp's "Party##objects/plugin/XIUIplus/party")
 function hud.window_title(w)
     if w.name:find('##objects/', 1, true) ~= nil then
+        local part = w.name:match('^(.-)##objects/')
+        if part ~= nil and part ~= '' and part ~= 'Text and shapes' then
+            return part
+        end
         return w.owner:match('^plugin/') and 'Drawing' or 'Text'
     end
     return (M.layout.title(w.name))
+end
+
+-- XIUI+'s own editor (its /xiuiplus edit), from the HUD Manager's button over its elements: the HUD Manager closed first
+-- (not back to /vana), so the editor is in front
+function hud.xiuiplus_editor()
+    M.hudman.back = nil
+    hud.close_manager()
+    vana.chat.run('/xiuiplus edit')
 end
 
 -- The Addon View's addons: each owner of a window Addons > Layout has (not this window's), as { owner, name, kind
@@ -5893,6 +5947,10 @@ function hud.addon_section(addon)
                             tip = not w.shown and 'Not on the screen now: its place is kept for when it is' or w.pinned
                                   and 'Placed by its addon: moved, it keeps that far from where the addon puts it' or nil,
                             reset = function () vana.layout.reset(w.name) end }
+    end
+    if addon.owner:lower() == 'plugin/xiuiplus' then
+        table.insert(rows, 1, { kind = 'button', label = 'Open XIUI+ Editor', run = hud.xiuiplus_editor,
+                                tip = 'XIUI+\'s own editor (/xiuiplus edit): every element\'s place, size and settings, kept by XIUI+' })
     end
     built.owner, built.signature = addon.owner, signature
     built.sec = { title = addon.name, owner = addon.owner, rows = rows }

@@ -44,6 +44,7 @@
 #include "clipboard.hpp"
 #include "compat/ashita/host.hpp"
 #include "compat/windower/objects.hpp"
+#include "console.hpp"
 #include "dats.hpp"
 #include "equipstats.hpp"
 #include "font_folder.hpp"
@@ -65,6 +66,7 @@
 #include "lua_entity.hpp"
 #include "lua_maxhp.hpp"
 #include "lua_sqlite.hpp"
+#include "luacore.hpp"
 #include "zoneload.hpp"
 #include "lua_gamewin.hpp"
 #include "lua_imgui.hpp"
@@ -855,6 +857,7 @@ int log_line(lua_State* L)
     {
         const std::string line = lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "";
         log::write(L"%hs: %hs", context(L).name.c_str(), line.c_str());
+        console::print(context(L).name, line); // /console: Windower's print and windower.console.write come here
     }
     return 0;
 }
@@ -869,12 +872,16 @@ int chat_write(lua_State* L)
     return 0;
 }
 
-// chat.run(line[, mode]): runs the line as if typed, on the next frame.
+// chat.run(line[, mode[, from_addon]]): runs the line as if typed, on the next frame. from_addon: it's a line the addon hands
+// the game on its own account, as Windower's input and Ashita's QueueCommand do (chat::kFromAddon: an alias whose command
+// runs its own trigger doesn't run again for it).
 int chat_run(lua_State* L)
 {
     size_t length = 0;
     const char* line = luaL_checklstring(L, 1, &length);
-    const int mode = static_cast<int>(luaL_optinteger(L, 2, 1));
+    int mode = static_cast<int>(luaL_optinteger(L, 2, 1)) & ~(chat::kTyped | chat::kFromAddon);
+    if (lua_toboolean(L, 3))
+        mode |= chat::kFromAddon;
     chat::run(mode, std::string(line, length));
     return 0;
 }
@@ -1667,12 +1674,23 @@ const char* set_properties(lua_State* L, ui::Box& box, int index, char (&bad_key
     return nullptr;
 }
 
+// A new box for the calling addon; a Windower addon's is one of its text and shapes that Addons > Layout moves together
+// (ui.hpp's Box::group)
+ui::Box& create_box(lua_State* L)
+{
+    const Context& c = context(L);
+    ui::Box& box = ui::create(c.name);
+    if (c.flavour == Flavour::Windower)
+        box.group = "windower/" + c.name;
+    return box;
+}
+
 // ui.text([properties]): a new text box, shown until destroyed or the addon unloads.
 int ui_text(lua_State* L)
 {
     if (!lua_isnoneornil(L, 1))
         luaL_checktype(L, 1, LUA_TTABLE);
-    ui::Box& box = ui::create(context(L).name);
+    ui::Box& box = create_box(L);
     box.x = box.y = 100;
     char bad_key[64] = {};
     const char* problem = lua_istable(L, 1) ? set_properties(L, box, 1, bad_key) : nullptr;
@@ -1693,7 +1711,7 @@ int ui_rect(lua_State* L)
 {
     if (!lua_isnoneornil(L, 1))
         luaL_checktype(L, 1, LUA_TTABLE);
-    ui::Box& box = ui::create(context(L).name);
+    ui::Box& box = create_box(L);
     box.rect = true;
     box.x = box.y = 100;
     box.width = 100;
@@ -1719,7 +1737,7 @@ int ui_rect(lua_State* L)
 int ui_image(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TTABLE);
-    ui::Box& box = ui::create(context(L).name);
+    ui::Box& box = create_box(L);
     box.image = true;
     box.x = box.y = 100;
     box.style.background[0] = box.style.background[1] = box.style.background[2] = 255.0f; // untinted, opaque
@@ -1872,14 +1890,18 @@ int box_tostring(lua_State* L)
     return 1;
 }
 
-// ui.screen(): the back buffer's width and height (0, 0 before the first frame).
+// ui.screen(): the interface's width and height, the pixels addons draw in, then the game's own frame's (its back buffer),
+// which differ when the frame is drawn at another size (0s before the first frame).
 int ui_screen(lua_State* L)
 {
-    unsigned width = 0, height = 0;
+    unsigned width = 0, height = 0, game_width = 0, game_height = 0;
     ui::screen(width, height);
+    ui::game_screen(game_width, game_height);
     lua_pushnumber(L, width);
     lua_pushnumber(L, height);
-    return 2;
+    lua_pushnumber(L, game_width); // the game's own frame (its back buffer), which the interface's is drawn over
+    lua_pushnumber(L, game_height);
+    return 4;
 }
 
 // ui.game_on_top([on]): the game's own windows (menus, shops, item details, the macro bar, ...) are drawn over this addon's
@@ -3029,7 +3051,7 @@ int gameui_image(lua_State* L)
 
 // gameui.hidden(element): who has one of the game's windows hidden, as one string of names ("yunaui, hidetarget"; an
 // addon's as its folder spells it; fancychat, which keeps the chat windows closed and the chat line off the screen with no
-// vana.gameui, for 'chat_log' and 'chat_input'), or nil while nobody does. The player's own [client] <element>.hide is
+// vana.gameui, for 'chat_log' and 'chat_input'; XIUIplus, the plugin, for 'chat_log'), or nil while nobody does. The player's own [client] <element>.hide is
 // not in it. For the HUD Manager's Hide switches, which show an addon's hide as theirs.
 int gameui_hidden(lua_State* L)
 {
@@ -3041,6 +3063,8 @@ int gameui_hidden(lua_State* L)
                            (std::strcmp(element, "chat_input") == 0 && chat::input_bar_addon());
         if (fancy)
             by += by.empty() ? "fancychat" : ", fancychat";
+        if (std::strcmp(element, "chat_log") == 0 && chat::chat_plugin_pinned())
+            by += by.empty() ? "XIUIplus" : ", XIUIplus";
         std::snprintf(names, sizeof names, "%s", by.c_str());
     }
     if (names[0] == '\0')
@@ -3233,13 +3257,17 @@ int packets_inject(lua_State* L)
     return 0;
 }
 
-// vana.packets.last(incoming, id): the last packet of that id the game received (or sent) and when it came (seconds,
-// each later than the one before), nil if none yet
+// vana.packets.last(incoming, id[, sub]): the last packet of that id the game received (or sent) and when it came
+// (seconds, each later than the one before), nil if none yet. For the job data packet (0x044) received, which comes as
+// a pair, a third argument picks the main job's (false) or the sub job's (true).
 int packets_last(lua_State* L)
 {
     const bool incoming = lua_toboolean(L, 1) != 0;
+    const auto id = static_cast<std::uint16_t>(luaL_checkinteger(L, 2) & 0x1FF);
     double at = 0;
-    const std::string packet = packets::last(incoming, static_cast<std::uint16_t>(luaL_checkinteger(L, 2) & 0x1FF), &at);
+    const std::string packet = incoming && id == 0x044 && !lua_isnoneornil(L, 3)
+                                   ? packets::last_job_data(lua_toboolean(L, 3) != 0, &at)
+                                   : packets::last(incoming, id, &at);
     if (packet.empty()) {
         lua_pushnil(L);
         return 1;
@@ -3748,6 +3776,7 @@ void open(lua_State* L, Context& context)
             // (GearSwap copied in alone: require 'files')
             const std::string carried = context.install + "addons\\vanacore\\libs\\windower\\libs\\";
             path += ";" + carried + "?.lua;" + carried + "?\\init.lua";
+            luacore::ensure(); // the addon's own DLL finds Lua as Windower's LuaCore.dll (luacore.hpp)
         }
     }
     set_string(L, "path", path);

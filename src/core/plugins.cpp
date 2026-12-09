@@ -2,16 +2,20 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "addons.hpp"
 #include "binds.hpp"
 #include "chat.hpp"
 #include "compat/ashita/host.hpp"
 #include "compat/windower/host.hpp"
+#include "console.hpp"
 #include "framepacing.hpp"
 #include "framerate.hpp"
 #include "log.hpp"
@@ -151,6 +155,10 @@ struct Held {
     std::string args;
 };
 std::vector<Held> g_held;
+// Plugins that only repeat a VanaCore feature (notice()): the name in lower case and what to say; told, the names said this
+// session, each once
+std::vector<std::pair<std::string, std::string>> g_notices;
+std::vector<std::string> g_told;
 unsigned g_changes = 0; // changes()
 bool g_silent = false;     // [addons] plugins.silent, Ashita's SetSilentPlugins: no chat line as a plugin loads or unloads
 bool g_silent_ini = false; // plugins.silent as last read: SetSilentPlugins holds until the setting changes
@@ -168,6 +176,18 @@ bool loaded(const std::string& name, Loaded& out)
         return true;
     }
     return false;
+}
+
+// A loaded plugin that notice() names: its line in the chat log, once this session
+void tell_notice(const std::string& name)
+{
+    const auto notice = std::find_if(g_notices.begin(), g_notices.end(), [&](const auto& each) { return each.first == name; });
+    Loaded details;
+    if (notice == g_notices.end() || std::find(g_told.begin(), g_told.end(), name) != g_told.end() || !loaded(name, details))
+        return;
+    g_told.push_back(name);
+    say(std::string("(") + details.source->label + " Plugin) " + details.display + ": " + notice->second);
+    log::write(L"Plugins: %hs repeats a VanaCore feature: %hs", details.display.c_str(), notice->second.c_str());
 }
 
 } // namespace
@@ -261,6 +281,8 @@ bool load(const std::string& name_in, const std::string& kind, const std::string
         framepacing::step_aside();
         framerate::step_aside();
     }
+    console::source(display, display, is_windower ? console::Origin::WindowerPlugin : console::Origin::AshitaPlugin);
+    const console::As as(display); // /console: what's said of it is its
     std::string error;
     if (is_windower ? !windower::load(display, path, error) : !ashita::load(display, path, args, error)) {
         log::write(L"Plugins: %hs wasn't loaded: %hs", display.c_str(), error.c_str());
@@ -272,6 +294,7 @@ bool load(const std::string& name_in, const std::string& kind, const std::string
     loaded(name, details);
     if (!g_silent)
         say(label + chat::colour(chat::kSuccess, "Loaded: ") + details.display + details.details);
+    tell_notice(name);
     return true;
 }
 
@@ -283,6 +306,7 @@ bool unload(const std::string& name_in)
         say(name_in + " isn't loaded");
         return false;
     }
+    const console::As as(details.display);
     if (details.source == &kSources[1])
         windower::unload(name);
     else
@@ -332,6 +356,17 @@ void release(const std::string& name_in)
             load(name, held.kind, held.args);
         return;
     }
+}
+
+void notice(const std::string& name_in, const std::string& why)
+{
+    const std::string name = lower(name_in);
+    const auto found = std::find_if(g_notices.begin(), g_notices.end(), [&](const auto& each) { return each.first == name; });
+    if (found != g_notices.end())
+        found->second = why;
+    else
+        g_notices.emplace_back(name, why);
+    tell_notice(name);
 }
 
 void shutdown(bool as_game_thread)
@@ -454,6 +489,33 @@ bool on_key(WPARAM key, LPARAM flags)
     return windower::on_key(key, flags, blocked) || blocked;
 }
 
+namespace {
+// The key message take_key let through from the queue, which the window procedure gets next (as binds.cpp's)
+struct LetThrough {
+    UINT message = 0;
+    WPARAM wparam = 0;
+    LPARAM lparam = 0;
+};
+LetThrough g_let_through;
+} // namespace
+
+bool take_key(UINT message, WPARAM wparam, LPARAM lparam, bool queued)
+{
+    const LetThrough last = std::exchange(g_let_through, LetThrough{});
+    if (!queued && last.message == message && last.wparam == wparam && last.lparam == lparam)
+        return false;
+    const bool press = message == WM_KEYDOWN || (message == WM_SYSKEYDOWN && wparam != VK_F4);
+    const bool taken = on_key(wparam, lparam) || addons::on_key(wparam, lparam, false) || (press && ashita::keyboard_blocked());
+    if (queued && !taken)
+        g_let_through = LetThrough{message, wparam, lparam};
+    return taken;
+}
+
+bool mouse_blocked()
+{
+    return ashita::mouse_blocked();
+}
+
 bool wants_gamepad()
 {
     return ashita::wants_gamepad();
@@ -464,9 +526,9 @@ void on_controller_state(void* device, DWORD size, void* data)
     ashita::on_controller_state(device, size, data);
 }
 
-void on_controller_data(void* device, DWORD object_size, void* data, DWORD* count)
+void on_controller_data(void* device, DWORD object_size, void* data, DWORD* count, DWORD capacity, DWORD flags)
 {
-    ashita::on_controller_data(device, object_size, data, count);
+    ashita::on_controller_data(device, object_size, data, count, capacity, flags);
 }
 
 bool on_controller_button(std::uint32_t& offset, std::int32_t& value, bool injected)
@@ -523,6 +585,33 @@ void on_present(void*, const RECT* source, const RECT* dest, HWND window, const 
 void on_scene(void* device, bool begin)
 {
     ashita::on_scene(device, begin);
+}
+
+bool wants_draws()
+{
+    return ashita::wants_draws();
+}
+
+bool on_draw_primitive(std::uint32_t type, std::uint32_t start_vertex, std::uint32_t count)
+{
+    return ashita::on_draw_primitive(type, start_vertex, count);
+}
+
+bool on_draw_indexed_primitive(std::uint32_t type, std::uint32_t min_index, std::uint32_t num_vertices, std::uint32_t start_index,
+                               std::uint32_t count)
+{
+    return ashita::on_draw_indexed_primitive(type, min_index, num_vertices, start_index, count);
+}
+
+bool on_draw_primitive_up(std::uint32_t type, std::uint32_t count, const void* vertices, std::uint32_t stride)
+{
+    return ashita::on_draw_primitive_up(type, count, vertices, stride);
+}
+
+bool on_draw_indexed_primitive_up(std::uint32_t type, std::uint32_t min_index, std::uint32_t num_vertices, std::uint32_t count,
+                                  const void* indices, std::uint32_t index_format, const void* vertices, std::uint32_t stride)
+{
+    return ashita::on_draw_indexed_primitive_up(type, min_index, num_vertices, count, indices, index_format, vertices, stride);
 }
 
 void draw_objects(void* device)

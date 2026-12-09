@@ -94,6 +94,8 @@ exit /b 0</Command>
     <ClCompile Include="tpbar.cpp" />
     <ClCompile Include="partylist.cpp" />
     <ClCompile Include="partyrows.cpp" />
+    <ClCompile Include="mousewalk.cpp" />
+    <ClCompile Include="windowfx.cpp" />
     <ClCompile Include="noblink.cpp" />
     <ClCompile Include="fishing.cpp" />
     <ClCompile Include="autologin.cpp" />
@@ -166,6 +168,7 @@ exit /b 0</Command>
     <ClCompile Include="compat\ashita\memory.cpp" />
     <ClCompile Include="compat\ashita\paths.cpp" />
     <ClCompile Include="compat\ashita\resources.cpp" />
+    <ClCompile Include="compat\ashita\xiuiplus.cpp" />
     <ClCompile Include="compat\windower\host.cpp">
       <!-- Not host.obj: compat\ashita\host.cpp makes that. -->
       <ObjectFileName>$(IntDir)windower_%(Filename).obj</ObjectFileName>
@@ -213,6 +216,7 @@ exit /b 0</Command>
     <ClCompile Include="image.cpp" />
     <ClCompile Include="imports.cpp" />
     <ClCompile Include="client.cpp" />
+    <ClCompile Include="pollogin.cpp" />
     <ClCompile Include="polviewer.cpp" />
     <ClCompile Include="pollocks.cpp" />
     <ClCompile Include="clients.cpp" />
@@ -266,6 +270,7 @@ exit /b 0</Command>
     <ClCompile Include="logclean.cpp" />
     <ClCompile Include="debugrec.cpp" />
     <ClCompile Include="perf.cpp" />
+    <ClCompile Include="console.cpp" />
     <ClCompile Include="phraselist.cpp" />
     <ClCompile Include="raise.cpp" />
     <ClCompile Include="hwmon.cpp" />
@@ -323,6 +328,7 @@ exit /b 0</Command>
       <PreprocessorDefinitions>LSQLITE_VERSION="0.9.6";_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="lua_sqlite.cpp" />
+    <ClCompile Include="luacore.cpp" />
   </ItemGroup>
   <!-- AsmJit (third_party\asmjit, its x86 assembler only) and AsmTK (third_party\asmtk, AsmJit's text parser), as they
        are, for Ashita addons' ashita.memory.assembler (asm_text.cpp): their own warning level, objects in a folder of
@@ -359,6 +365,7 @@ exit /b 0</Command>
     <ClInclude Include="..\shared\vanacore\tls.hpp" />
     <ClInclude Include="..\shared\vanacore\version.hpp" />
     <ClInclude Include="addons.hpp" />
+    <ClInclude Include="addons_hold.h" />
     <ClInclude Include="addonmsg.hpp" />
     <ClInclude Include="addonpkg.hpp" />
     <ClInclude Include="addonpkg_link.hpp" />
@@ -371,6 +378,7 @@ exit /b 0</Command>
     <ClInclude Include="logclean.hpp" />
     <ClInclude Include="debugrec.hpp" />
     <ClInclude Include="perf.hpp" />
+    <ClInclude Include="console.hpp" />
     <ClInclude Include="phraselist.hpp" />
     <ClInclude Include="raise.hpp" />
     <ClInclude Include="hwmon.hpp" />
@@ -397,6 +405,8 @@ exit /b 0</Command>
     <ClInclude Include="tpbar.hpp" />
     <ClInclude Include="partylist.hpp" />
     <ClInclude Include="partyrows.hpp" />
+    <ClInclude Include="mousewalk.hpp" />
+    <ClInclude Include="windowfx.hpp" />
     <ClInclude Include="noblink.hpp" />
     <ClInclude Include="fishing.hpp" />
     <ClInclude Include="autologin.hpp" />
@@ -419,6 +429,8 @@ exit /b 0</Command>
     <ClInclude Include="camera.hpp" />
     <ClInclude Include="camera_walls.h" />
     <ClInclude Include="camera_stick.h" />
+    <ClInclude Include="camera_view.h" />
+    <ClInclude Include="camera_flymouse.h" />
     <ClInclude Include="framepacing.hpp" />
     <ClInclude Include="gearload.hpp" />
     <ClInclude Include="fightwatch.hpp" />
@@ -436,6 +448,7 @@ exit /b 0</Command>
     <ClInclude Include="jplabels_data.h" />
     <ClInclude Include="chatfont_wide.h" />
     <ClInclude Include="chatfont_shadow.h" />
+    <ClInclude Include="chatfont_whole.h" />
     <ClInclude Include="chat_lineheight.h" />
     <ClInclude Include="text_fit.h" />
     <ClInclude Include="text_replay.h" />
@@ -484,6 +497,7 @@ exit /b 0</Command>
     <ClInclude Include="compat\ashita\abi.hpp" />
     <ClInclude Include="compat\ashita\backend.hpp" />
     <ClInclude Include="compat\ashita\host.hpp" />
+    <ClInclude Include="compat\ashita\xiuiplus.hpp" />
     <ClInclude Include="compat\windower\abi.hpp" />
     <ClInclude Include="compat\windower\host.hpp" />
     <ClInclude Include="compat\windower\objects.hpp" />
@@ -575,12 +589,14 @@ exit /b 0</Command>
     <ClInclude Include="resource.hpp" />
     <ClInclude Include="session.hpp" />
     <ClInclude Include="client.hpp" />
+    <ClInclude Include="pollogin.hpp" />
     <ClInclude Include="polviewer.hpp" />
     <ClInclude Include="pollocks.hpp" />
     <ClInclude Include="clients.hpp" />
     <ClInclude Include="settings.hpp" />
     <ClInclude Include="text.hpp" />
     <ClInclude Include="textcache.hpp" />
+    <ClInclude Include="textshade.hpp" />
     <ClInclude Include="decorations.hpp" />
     <ClInclude Include="trusts.hpp" />
     <ClInclude Include="ui.hpp" />

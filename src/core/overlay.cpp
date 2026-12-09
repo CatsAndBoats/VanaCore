@@ -21,6 +21,8 @@
 #include "itemtips.hpp"
 #include "tipicons.hpp"
 #include "winimage.hpp"
+#include "mousewalk.hpp"
+#include "windowfx.hpp"
 #include "noblink.hpp"
 #include "fishing.hpp"
 #include "autologin.hpp"
@@ -37,6 +39,7 @@
 #include "chatfont.hpp"
 #include "chattabs.hpp"
 #include "commands.hpp"
+#include "console.hpp"
 #include "clients.hpp"
 #include "configmenu.hpp"
 #include "gamesettings.hpp"
@@ -128,7 +131,6 @@ constexpr int kDefaultSize = 20;
 
 std::wstring g_title;
 std::wstring g_logo_path;
-std::wstring g_icon_file; // VanaCore.exe: its icon is the window's
 bool g_show_fps = true; // [client] fps.display
 int g_fps_corner = 1;    // [client] fps.position: 0 top-left, 1 top-right (the default), 2 bottom-right, 3 bottom-left
 int g_fps_padding = 0;   // [client] fps.padding: from the counter's numbers to the corner; -1 (auto): as the label's box, kMargin in
@@ -238,8 +240,9 @@ HRESULT __stdcall end_scene(void* device)
     return g_end_scene(device);
 }
 
-// The game's draw calls, for addons' d3d_dp, d3d_dip, d3d_dpup and d3d_dipup (only while one listens): a draw one blocks
-// isn't made. What VanaCore and the plugins draw in Present isn't the game's, and isn't told.
+// The game's draw calls, for Ashita plugins' Direct3DDraw* (while one uses Direct3D) and then addons' d3d_dp, d3d_dip,
+// d3d_dpup and d3d_dipup (only while one listens), as the scenes go: a draw one blocks isn't made. What VanaCore and the
+// plugins draw in Present isn't the game's, and isn't told.
 using DrawPrimitive = HRESULT(__stdcall*)(void* device, DWORD type, UINT start_vertex, UINT count);
 using DrawIndexedPrimitive = HRESULT(__stdcall*)(void* device, DWORD type, UINT min_index, UINT num_vertices, UINT start_index,
                                                  UINT count);
@@ -253,22 +256,25 @@ DrawIndexedPrimitiveUP g_draw_indexed_primitive_up = nullptr;
 
 HRESULT __stdcall draw_primitive(void* device, DWORD type, UINT start_vertex, UINT count)
 {
-    if (!g_in_present && addons::wants_draws() && addons::on_draw_primitive(type, start_vertex, count))
+    if (!g_in_present && ((plugins::wants_draws() && plugins::on_draw_primitive(type, start_vertex, count)) ||
+                          (addons::wants_draws() && addons::on_draw_primitive(type, start_vertex, count))))
         return S_OK;
     return g_draw_primitive(device, type, start_vertex, count);
 }
 
 HRESULT __stdcall draw_indexed_primitive(void* device, DWORD type, UINT min_index, UINT num_vertices, UINT start_index, UINT count)
 {
-    if (!g_in_present && addons::wants_draws() &&
-        addons::on_draw_indexed_primitive(type, min_index, num_vertices, start_index, count))
+    if (!g_in_present &&
+        ((plugins::wants_draws() && plugins::on_draw_indexed_primitive(type, min_index, num_vertices, start_index, count)) ||
+         (addons::wants_draws() && addons::on_draw_indexed_primitive(type, min_index, num_vertices, start_index, count))))
         return S_OK;
     return g_draw_indexed_primitive(device, type, min_index, num_vertices, start_index, count);
 }
 
 HRESULT __stdcall draw_primitive_up(void* device, DWORD type, UINT count, const void* vertices, UINT stride)
 {
-    if (!g_in_present && addons::wants_draws() && addons::on_draw_primitive_up(type, count, vertices, stride))
+    if (!g_in_present && ((plugins::wants_draws() && plugins::on_draw_primitive_up(type, count, vertices, stride)) ||
+                          (addons::wants_draws() && addons::on_draw_primitive_up(type, count, vertices, stride))))
         return S_OK;
     return g_draw_primitive_up(device, type, count, vertices, stride);
 }
@@ -276,8 +282,11 @@ HRESULT __stdcall draw_primitive_up(void* device, DWORD type, UINT count, const 
 HRESULT __stdcall draw_indexed_primitive_up(void* device, DWORD type, UINT min_index, UINT num_vertices, UINT count,
                                             const void* indices, DWORD index_format, const void* vertices, UINT stride)
 {
-    if (!g_in_present && addons::wants_draws() &&
-        addons::on_draw_indexed_primitive_up(type, min_index, num_vertices, count, indices, index_format, vertices, stride))
+    if (!g_in_present &&
+        ((plugins::wants_draws() && plugins::on_draw_indexed_primitive_up(type, min_index, num_vertices, count, indices,
+                                                                          index_format, vertices, stride)) ||
+         (addons::wants_draws() &&
+          addons::on_draw_indexed_primitive_up(type, min_index, num_vertices, count, indices, index_format, vertices, stride))))
         return S_OK;
     return g_draw_indexed_primitive_up(device, type, min_index, num_vertices, count, indices, index_format, vertices, stride);
 }
@@ -298,6 +307,8 @@ bool g_drawn = false;
 LARGE_INTEGER g_frequency{};
 LARGE_INTEGER g_window_start{}; // FPS is counted over 1s windows
 int g_frames = 0;
+bool g_short_window = false; // the window after the game came in front (or went back): a quarter second
+bool g_fps_background = false; // the game was in the background at the last frame counted
 LARGE_INTEGER g_label_start{}; // the label's first frame (0 before it)
 double g_label_shown = 1.0;    // how far in the label is: 1 at rest, 0 gone (an FPS counter under it follows)
 
@@ -665,8 +676,8 @@ std::uint32_t background_argb(double opacity)
            channel(g_style.background[1]) << 8 | channel(g_style.background[2]);
 }
 
-// The window's icons (the title bar's and Alt+Tab's, and the taskbar's) as VanaCore.exe's, in place of
-// the game's own.
+// The window's icons (the title bar's and Alt+Tab's, and the taskbar's) as VanaCore's, in place of the
+// game's own (PlayOnline's on retail): VanaCore.Core.dll's own icon 1, the one VanaCore.exe and the App carry.
 HICON g_big_icon = nullptr;   // what set_icon made, kept so update_title can put them back
 HICON g_small_icon = nullptr;
 
@@ -679,18 +690,15 @@ void set_icon(HWND window)
             SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(g_small_icon));
         return;
     }
-    const HMODULE file = LoadLibraryExW(g_icon_file.c_str(), nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE);
-    if (file == nullptr) {
-        log::write(L"Overlay: couldn't read the icon from %ls (error %lu)", g_icon_file.c_str(), GetLastError());
-        return;
-    }
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&set_icon), &self);
     // Kept for the window's life (the process's): WM_SETICON doesn't copy them
     const auto load = [&](int size) {
-        return static_cast<HICON>(LoadImageW(file, MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+        return static_cast<HICON>(LoadImageW(self, MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
     };
     const HICON big_icon = load(GetSystemMetrics(SM_CXICON));
     const HICON small_icon = load(GetSystemMetrics(SM_CXSMICON));
-    FreeLibrary(file);
     g_big_icon = big_icon;
     g_small_icon = small_icon;
     if (big_icon != nullptr)
@@ -698,7 +706,7 @@ void set_icon(HWND window)
     if (small_icon != nullptr)
         SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small_icon));
     if (big_icon == nullptr && small_icon == nullptr)
-        log::write(L"Overlay: %ls has no icon; the window keeps the game's", g_icon_file.c_str());
+        log::write(L"Overlay: couldn't load VanaCore's icon (error %lu); the window keeps the game's", GetLastError());
 }
 
 // The window's title: the character's name while one is in the world (the player's party slot and
@@ -829,10 +837,11 @@ void draw(void* device, const d3d8::SurfaceDesc& desc, unsigned width, unsigned 
             targetwin::draw(device, width, height); // [client] target.lock=glow: the Target window's glowing border
             chattabs::draw(device, width, height);  // chattabs.font: the chat log's tabs' names in True Font
             macrotext::draw(device, width, height); // menu.font, macrobar.font: the macro bar's names and keys' labels in True Font
-            labeltext::draw(device, width, height); // buttons.font, titles.font: the Config windows' labels in True Font
+            labeltext::draw(device, width, height); // buttons.font, titles.font, mainmenu.font: the Config and main menu windows' labels
             listtext::draw(device, width, height);  // items.font, party.font: the item lists' names, the party list's text in True Font
             statuswindow::draw(device, width, height); // status.name.font: the Status window's name in True Font
             text::record(false);
+            screenshot::game_text_drawn(); // a shot without VanaCore's drawing keeps this, the game's text in True Font
             damagetext::draw_preview(device, width, height); // [graphics] damage.preview: sample numbers
         }
         g_label_shown = label_shown();
@@ -925,19 +934,28 @@ void redraw_raised(void* device, unsigned width, unsigned height)
 // frames is shown with the ones made between it and the last, and they count: 30 rendered, 60 on the screen. Called
 // after VanaCore's limit: a frame it held is timed by its place in the limit's cadence (framerate::frame_slot), so one
 // that came late and the one let straight through after it don't read as 61 or 62 for that second (121-124 shown at 2x).
+// The game coming in front (or going to the background, fps.background's limit) starts the count again, and its first
+// reading is shown a quarter second on: not a second of the old rate mixed into the new one.
 void count_frame()
 {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     if (const long long slot = framerate::frame_slot(); slot != 0)
         now.QuadPart = slot;
+    if (const bool background = window::in_background(); background != g_fps_background) {
+        g_fps_background = background;
+        g_window_start.QuadPart = 0;
+        g_short_window = true;
+    }
     if (g_window_start.QuadPart == 0) {
         g_window_start = now;
+        g_frames = 0;
         return;
     }
     ++g_frames;
     const LONGLONG elapsed = now.QuadPart - g_window_start.QuadPart;
-    if (elapsed >= g_frequency.QuadPart) {
+    if (elapsed >= (g_short_window ? g_frequency.QuadPart / 4 : g_frequency.QuadPart)) {
+        g_short_window = false;
         const double fps = g_frames * static_cast<double>(graphics::shown_per_frame()) *
                            static_cast<double>(g_frequency.QuadPart) / static_cast<double>(elapsed);
         g_fps.set(std::to_wstring(std::lround(fps)), fps_style());
@@ -1013,6 +1031,8 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         alliancelist::on_frame();
         tpbar::on_frame();
         partylist::on_frame(); // [client] party.names.upper, party.hp.color: the lists' row code patched
+        mousewalk::on_frame(); // [input] mouse.noleftwalk: the game's left-button walk patched
+        windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
         noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
         fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
         autologin::on_frame(); // [client] autologin: the title screen's windows answered
@@ -1061,6 +1081,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         const stats::Scope timing(stats::kImGui);
         perf::draw();  // /vana graph's window: ImGui, in the frame the plugins and addons draw in
         stats::draw(); // and /vana stats'
+        console::draw(); // and /console's
         gui::end_frame();
     }
     {
@@ -1241,6 +1262,8 @@ void check_settings()
     alliancelist::reload(g_ini.c_str());
     tpbar::reload(g_ini.c_str());
     partylist::reload(g_ini.c_str());
+    mousewalk::reload(g_ini.c_str());
+    windowfx::reload(g_ini.c_str());
     noblink::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
     autologin::reload(g_ini.c_str());
@@ -1265,6 +1288,7 @@ void check_settings()
     binds::reload(g_ini.c_str());
     commands::reload(g_ini.c_str());
     addons::reload(g_ini.c_str());
+    console::reload(g_ini.c_str()); // [client] console
     plugins::reload(g_ini.c_str());
     if (g_style == style && g_show_fps == show_fps && g_fps_corner == corner && g_fps_padding == padding)
         return;
@@ -1292,11 +1316,10 @@ void on_game_loaded(HMODULE module)
 
 } // namespace
 
-void install(const wchar_t* ini, std::wstring title, std::wstring label, std::wstring logo, std::wstring icon_file)
+void install(const wchar_t* ini, std::wstring title, std::wstring label, std::wstring logo)
 {
     g_title = std::move(title);
     g_logo_path = std::move(logo);
-    g_icon_file = std::move(icon_file);
     // Until a character is in the world the window is called what the game calls it, which window switchers
     // (XI Focus) take as "not logged in yet" and read again; a name of ours would be kept as the slot's name.
     // [client] title.vanacore=1 keeps VanaCore's own.

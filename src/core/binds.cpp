@@ -5,6 +5,8 @@
 #include <cctype>
 #include <mutex>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "addons.hpp"
@@ -82,6 +84,13 @@ constexpr KeyName kNames[] = {
     {"mbutton", VK_MBUTTON}, {"mouse3", VK_MBUTTON}, {"xbutton1", VK_XBUTTON1}, {"mouse4", VK_XBUTTON1},
     {"mouseback", VK_XBUTTON1}, {"xbutton2", VK_XBUTTON2}, {"mouse5", VK_XBUTTON2}, {"mouseforward", VK_XBUTTON2},
     {"wheelup", kWheelUp}, {"wheeldown", kWheelDown}, {"wheelleft", kWheelLeft}, {"wheelright", kWheelRight},
+};
+
+// The symbols typed with Shift on US keys, and the key each is on
+constexpr std::pair<std::string_view, std::string_view> kShifted[] = {
+    {"~", "`"}, {"!", "1"}, {"@", "2"}, {"#", "3"}, {"$", "4"}, {"%", "5"}, {"^", "6"}, {"&", "7"}, {"*", "8"}, {"(", "9"},
+    {")", "0"}, {"_", "-"}, {"+", "="}, {"{", "["}, {"}", "]"}, {"|", "\\"}, {":", ";"}, {"\"", "'"}, {"<", ","}, {">", "."},
+    {"?", "/"},
 };
 
 bool is_mouse_key(unsigned key)
@@ -166,7 +175,16 @@ bool parse_key(const std::string& text, Bind& out)
             break;
         ++at;
     }
-    out.key = key_named(text.substr(at));
+    const std::string key = text.substr(at);
+    out.key = key_named(key);
+    // A symbol typed with Shift is its key with Shift (US keys, as ` is): Windower init.txts have "bind ~ console", Shift
+    // and the console key, which Windower itself has no name for
+    for (const auto& [symbol, base] : kShifted) {
+        if (out.key == 0 && key == symbol) {
+            out.key = key_named(std::string(base));
+            out.modifiers |= kShift;
+        }
+    }
     out.name = text;
     return out.key != 0;
 }
@@ -219,16 +237,37 @@ void list()
         say("  " + bind.name + (bind.up ? " (up)" : "") + ": " + bind.command);
 }
 
+// A press/release word (up, -up, -u; down, -down, -d): true if `word` is one, `up` then saying which
+bool flag_word(const std::string& word, bool& up)
+{
+    const std::string flag = lower(word);
+    up = flag == "up" || flag == "-up" || flag == "-u";
+    return up || flag == "down" || flag == "-down" || flag == "-d";
+}
+
+// Whether `word` (a flag word) in front of the key is a flag, not the key: "up" and "down" are keys too (Trust's "bind up
+// block"), so it's a flag only when a key follows it and, `command`, something after that key
+bool leading_flag(std::string_view line, size_t at, const std::string& word, bool command, bool& up)
+{
+    bool is_up = false;
+    if (!flag_word(word, is_up))
+        return false;
+    Bind next;
+    if (!parse_key(next_word(line, at), next) || (command && rest(line, at).empty()))
+        return false;
+    up = is_up;
+    return true;
+}
+
 void bind(std::string_view line, size_t at)
 {
     Bind bind;
     std::string word = next_word(line, at);
     for (int flags = 0; flags < 2; ++flags) {
-        const std::string flag = lower(word);
-        if (flag == "up" || flag == "-up" || flag == "-u")
-            bind.up = true;
-        else if (flag != "down" && flag != "-down" && flag != "-d")
+        bool flag_up = false;
+        if (!leading_flag(line, at, word, true, flag_up))
             break;
+        bind.up = bind.up || flag_up;
         word = next_word(line, at);
     }
     if (word.empty()) {
@@ -239,10 +278,11 @@ void bind(std::string_view line, size_t at)
         say_error("/bind: \"" + word + "\" isn't a key VanaCore knows (f1, a, 1, numpad1, up, insert, mbutton, wheelup, ...)");
         return;
     }
-    // Windower's "bind f9 up gs c x"
+    // Windower's "bind <key> [down|up] <command>" (bind f9 up gs c x): a flag after the key when a command follows it
     size_t after = at;
-    if (lower(next_word(line, after)) == "up") {
-        bind.up = true;
+    bool flag_up = false;
+    if (flag_word(next_word(line, after), flag_up) && !rest(line, after).empty()) {
+        bind.up = bind.up || flag_up;
         at = after;
     }
     bind.command = rest(line, at);
@@ -273,17 +313,17 @@ void unbind(std::string_view line, size_t at, bool all)
         return;
     }
     bool up = false;
-    if (lower(word) == "up" || lower(word) == "-up" || lower(word) == "-u") {
-        up = true;
+    if (leading_flag(line, at, word, false, up))
         word = next_word(line, at);
-    }
     Bind key;
     if (word.empty() || !parse_key(word, key)) {
-        say_error("/unbind <key> | all");
+        say_error("/unbind <key> [down|up] | all");
         return;
     }
-    if (lower(next_word(line, at)) == "up")
-        up = true;
+    // Windower's "unbind <key> [down|up]"
+    bool after_up = false;
+    if (flag_word(next_word(line, at), after_up))
+        up = up || after_up;
     key.up = up;
     size_t removed = 0;
     {
@@ -316,7 +356,8 @@ std::vector<std::string> lines_of(const std::string& command)
         if (end == std::string::npos)
             end = command.size();
         const std::string part = rest(std::string_view(command).substr(start, end - start), 0);
-        if (!part.empty() && part[0] != '#')
+        // Windower's "block": the key is kept from the game, and nothing runs (Trust: bind up block)
+        if (!part.empty() && part[0] != '#' && lower(part) != "block")
             lines.push_back(line_for(part));
         start = end + 1;
     }
@@ -681,6 +722,18 @@ void set_block_during_input(bool block)
         log::write(L"Binds: keyboard.blockbindsduringinput=%d (set by an addon or plugin)", block ? 1 : 0);
 }
 
+bool silent()
+{
+    return g_silent;
+}
+
+void set_silent(bool on)
+{
+    if (g_silent != on)
+        log::write(L"Binds: keyboard.silentbinds=%d (set by an addon or plugin)", on ? 1 : 0);
+    g_silent = on;
+}
+
 bool typing_blocks()
 {
     if (!g_block_during_input)
@@ -691,23 +744,23 @@ bool typing_blocks()
     return open;
 }
 
-bool command(std::string_view line)
+bool command(std::string_view line, bool quiet)
 {
     size_t at = 0;
     const std::string name = lower(next_word(line, at));
-    if (name == "/bind" || name == "//bind") {
+    const bool is_bind = name == "/bind" || name == "//bind";
+    const bool is_unbind = name == "/unbind" || name == "//unbind";
+    const bool is_unbindall = name == "/unbindall" || name == "//unbindall";
+    if (!is_bind && !is_unbind && !is_unbindall)
+        return false;
+    const bool was_silent = g_silent;
+    g_silent = g_silent || quiet;
+    if (is_bind)
         bind(line, at);
-        return true;
-    }
-    if (name == "/unbind" || name == "//unbind") {
-        unbind(line, at, false);
-        return true;
-    }
-    if (name == "/unbindall" || name == "//unbindall") {
-        unbind(line, at, true);
-        return true;
-    }
-    return false;
+    else
+        unbind(line, at, is_unbindall);
+    g_silent = was_silent;
+    return true;
 }
 
 unsigned key_code(std::string_view name)

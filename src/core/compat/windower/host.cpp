@@ -16,6 +16,7 @@
 #include <string>
 
 #include "../../chat.hpp"
+#include "../../console.hpp"
 #include "../../crash.hpp"
 #include "../../d3d8.hpp"
 #include "../../imports.hpp"
@@ -23,6 +24,7 @@
 #include "../../plugin_fault.hpp"
 #include "../../plugin_memory.hpp"
 #include "../../stats.hpp"
+#include "../../window.hpp"
 #include "../plugin_move.hpp"
 #include "abi.hpp"
 #include "objects.hpp"
@@ -103,6 +105,7 @@ bool call_plugin(Plugin& plugin, const char* what, Call call)
         // catch in Windower would; it carries on.
         const std::string reason = fault.message[0] != '\0' ? fault.message : "a C++ exception";
         log::write(L"Windower plugins: %hs failed in %hs: %hs (it carries on)", plugin.display.c_str(), what, reason.c_str());
+        const console::As as(plugin.display, console::Origin::WindowerPlugin);
         say_error("(Windower Plugin) " + plugin.display + " failed in " + what + ": " + reason);
         return false;
     }
@@ -111,6 +114,7 @@ bool call_plugin(Plugin& plugin, const char* what, Call call)
         const std::string details = describe(fault);
         log::write(L"Windower plugins: %hs crashed in %hs: %hs; it's disabled (its DLL stays loaded)", plugin.display.c_str(), what,
                    details.c_str());
+        const console::As as(plugin.display, console::Origin::WindowerPlugin, static_cast<int>(console::Kind::Crash));
         say_error("(Windower Plugin) " + plugin.display + " crashed (" + details + "): disabled until the game restarts");
     }
     return ok;
@@ -393,6 +397,94 @@ BOOL WINAPI set_file_attributes_w(LPCWSTR path, DWORD attributes)
     return g_SetFileAttributesW(WidePath(path).get(), attributes);
 }
 
+// Settings files (.ini) read and written through Windows' profile functions (Nameplate's
+// plugins\settings\nameplate\defaults.ini): the file redirected as any other.
+// (cppcheck takes WidePath(file).get() for a dangling temporary, as on the file functions above: it lasts the call)
+// cppcheck-suppress-begin danglingTempReference
+ORIGINAL(GetPrivateProfileIntA);
+ORIGINAL(GetPrivateProfileIntW);
+ORIGINAL(GetPrivateProfileStringA);
+ORIGINAL(GetPrivateProfileStringW);
+ORIGINAL(GetPrivateProfileSectionA);
+ORIGINAL(GetPrivateProfileSectionW);
+ORIGINAL(GetPrivateProfileSectionNamesA);
+ORIGINAL(GetPrivateProfileSectionNamesW);
+ORIGINAL(WritePrivateProfileStringA);
+ORIGINAL(WritePrivateProfileStringW);
+ORIGINAL(WritePrivateProfileSectionA);
+ORIGINAL(WritePrivateProfileSectionW);
+
+UINT WINAPI get_profile_int_a(LPCSTR section, LPCSTR key, INT fallback, LPCSTR file)
+{
+    return g_GetPrivateProfileIntA(section, key, fallback, NarrowPath(file).get());
+}
+UINT WINAPI get_profile_int_w(LPCWSTR section, LPCWSTR key, INT fallback, LPCWSTR file)
+{
+    return g_GetPrivateProfileIntW(section, key, fallback, WidePath(file).get());
+}
+DWORD WINAPI get_profile_string_a(LPCSTR section, LPCSTR key, LPCSTR fallback, LPSTR out, DWORD size, LPCSTR file)
+{
+    return g_GetPrivateProfileStringA(section, key, fallback, out, size, NarrowPath(file).get());
+}
+DWORD WINAPI get_profile_string_w(LPCWSTR section, LPCWSTR key, LPCWSTR fallback, LPWSTR out, DWORD size, LPCWSTR file)
+{
+    return g_GetPrivateProfileStringW(section, key, fallback, out, size, WidePath(file).get());
+}
+DWORD WINAPI get_profile_section_a(LPCSTR section, LPSTR out, DWORD size, LPCSTR file)
+{
+    return g_GetPrivateProfileSectionA(section, out, size, NarrowPath(file).get());
+}
+DWORD WINAPI get_profile_section_w(LPCWSTR section, LPWSTR out, DWORD size, LPCWSTR file)
+{
+    return g_GetPrivateProfileSectionW(section, out, size, WidePath(file).get());
+}
+DWORD WINAPI get_profile_section_names_a(LPSTR out, DWORD size, LPCSTR file)
+{
+    return g_GetPrivateProfileSectionNamesA(out, size, NarrowPath(file).get());
+}
+DWORD WINAPI get_profile_section_names_w(LPWSTR out, DWORD size, LPCWSTR file)
+{
+    return g_GetPrivateProfileSectionNamesW(out, size, WidePath(file).get());
+}
+BOOL WINAPI write_profile_string_a(LPCSTR section, LPCSTR key, LPCSTR value, LPCSTR file)
+{
+    return g_WritePrivateProfileStringA(section, key, value, NarrowPath(file).get());
+}
+BOOL WINAPI write_profile_string_w(LPCWSTR section, LPCWSTR key, LPCWSTR value, LPCWSTR file)
+{
+    return g_WritePrivateProfileStringW(section, key, value, WidePath(file).get());
+}
+BOOL WINAPI write_profile_section_a(LPCSTR section, LPCSTR value, LPCSTR file)
+{
+    return g_WritePrivateProfileSectionA(section, value, NarrowPath(file).get());
+}
+BOOL WINAPI write_profile_section_w(LPCWSTR section, LPCWSTR value, LPCWSTR file)
+{
+    return g_WritePrivateProfileSectionW(section, value, WidePath(file).get());
+}
+
+// The profile functions of `module`'s imports from `dll` redirected: how many
+int hook_profiles(HMODULE module, const char* dll)
+{
+    int hooked = 0;
+#define HOOK(name, replacement) hooked += imports::hook(module, dll, #name, &replacement, g_##name) ? 1 : 0
+    HOOK(GetPrivateProfileIntA, get_profile_int_a);
+    HOOK(GetPrivateProfileIntW, get_profile_int_w);
+    HOOK(GetPrivateProfileStringA, get_profile_string_a);
+    HOOK(GetPrivateProfileStringW, get_profile_string_w);
+    HOOK(GetPrivateProfileSectionA, get_profile_section_a);
+    HOOK(GetPrivateProfileSectionW, get_profile_section_w);
+    HOOK(GetPrivateProfileSectionNamesA, get_profile_section_names_a);
+    HOOK(GetPrivateProfileSectionNamesW, get_profile_section_names_w);
+    HOOK(WritePrivateProfileStringA, write_profile_string_a);
+    HOOK(WritePrivateProfileStringW, write_profile_string_w);
+    HOOK(WritePrivateProfileSectionA, write_profile_section_a);
+    HOOK(WritePrivateProfileSectionW, write_profile_section_w);
+#undef HOOK
+    return hooked;
+}
+// cppcheck-suppress-end danglingTempReference
+
 // Visual C++ 2008's runtime, which Windower 3 plugins use: its file functions open files through
 // its own imports, so the plugin's imports of them are redirected instead.
 using Fopen = FILE*(__cdecl*)(const char* path, const char* mode);
@@ -490,7 +582,10 @@ void on_module(HMODULE module)
         HOOK(SetFileAttributesA, set_file_attributes_a);
         HOOK(SetFileAttributesW, set_file_attributes_w);
 #undef HOOK
+        hooked += hook_profiles(module, dll);
     }
+    for (const char* dll : {"api-ms-win-core-privateprofile-l1-1-0.dll", "api-ms-win-core-privateprofile-l1-1-1.dll"})
+        hooked += hook_profiles(module, dll);
     const auto hook_runtime = [&](const char* dll, const char* function, void* replacement, void*& original) {
         void* previous = nullptr;
         if (imports::hook(module, dll, function, replacement, &previous)) {
@@ -579,6 +674,10 @@ bool load(const std::string& display, const std::string& path, std::string& erro
     const HMODULE module = LoadLibraryExA(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     const DWORD code = GetLastError();
     plugin_memory::loaded(module, display);
+    if (module != nullptr) {
+        window::plugin_pixels(module); // (as Ashita plugins')
+        plugin_move::plugin_module(module, display);
+    }
     // its DLL let go of, uncounted
     const auto free_module = [&] {
         FreeLibrary(module);

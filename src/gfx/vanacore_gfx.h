@@ -57,12 +57,14 @@ void vanacore_gfx_set_focus(float x, float y, float z, int known);
  * sees (0: not now - no shadows, Direct3D 11), and in *stretch (when wanted) how far a piece's shadow reaches along the ground for
  * each unit of its height, a tall piece wanted from that much farther; and, while the game's own renderer draws one of them for it,
  * the piece (nonzero: the game's own, its address) - each draw kept for those maps alone, by that piece, and none drawn into the
- * scene - 0 after */
-float vanacore_gfx_seek_reach(float* stretch);
+ * scene; moves 1 for a door or a lift, drawn into them each frame with the moving casters, never kept - 0 after. *movers (when
+ * given) 1 while the zone's own meshes cast in the pass's place ([graphics.effects] sun_zone_mesh): the pass draws only what they
+ * leave out then, the zone's doors and lifts */
+float vanacore_gfx_seek_reach(float* stretch, int* movers);
 /* The shadows' record (/vana stats, core/stats_shadows.hpp): every frame's shadow state into the CSV file at `path` (UTF-8, as fopen
  * takes it), at most max_mb MB (0: 40), until a call with a null path closes it. 1 when it started: Direct3D 12 alone */
 int vanacore_gfx_sun_record(const char* path, unsigned max_mb);
-void vanacore_gfx_seek(uint32_t piece);
+void vanacore_gfx_seek(uint32_t piece, int moves);
 /* Extended trees (core/tall_trees.cpp): while on (1), the game's draws give only the triangles of the band of a mesh's own y from
  * y_bot to y_top (y counts down) - a giant tree's copy, drawn higher - its vertices moved onto a frustum of `sides` (a corner at
  * `phase` radians) from radius r_bot to r_top: sides 0 leaves them as they are. 2: the draws whole, normals normalized (its
@@ -295,6 +297,10 @@ typedef struct VanaZoneMesh
     float canopy_lo[2], canopy_cell;
 } VanaZoneMesh;
 void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* mesh);
+/* The sub-area the player is in: a town's house or shop, whose rooms the game draws from a DAT of their own in place of the
+ * building's closed shell (core/zone_casters.cpp). Its meshes' solid parts in the world, 3 floats a vertex, a triangle each three,
+ * as VanaZoneMesh's pos: roofs for the rain's and the snow's shelter (gfx: d3d8_rain.h). zone 0 or no triangles: none */
+void vanacore_gfx_set_sub_area_mesh(int zone, const float* pos, unsigned npos);
 /* Bit 1 while the reflections want the zone's floors too (Direct3D 12, [graphics.effects] refl and refl_floors on): they keep to
  * the kinds of ground the collision has under each pixel (floors.c), so the floors are read for them as for the grass. */
 int vanacore_gfx_floors_wanted(void);
@@ -460,7 +466,9 @@ typedef struct VanaWeather
     float prints, prints_fill;        /* the prints characters leave in it: how deep, 0 none to 1 (weather.snow.prints), and the seconds one takes to fill in (weather.snow.prints.fill) */
     float paths, paths_fill;          /* the paths they wear in it: how far toward bare, 0 none to 1 (weather.snow.paths), and the seconds untrodden until it lies whole again (weather.snow.paths.fill) */
     float relief;                     /* on Stone Relief's paving: how much of the joints between the stones the snow leaves, 0 an even blanket to 1 (weather.snow.relief) */
-    unsigned settle_in;               /* the weathers the snow lies in, bit n 0x057's weather n (weather.snow.in.*: snow and blizzards, and clouds, as made; clear, sunshine, fog, wind, light, dark) */
+    float relief_scale;               /* ... how big its stretches are, the pattern's noise this much larger (weather.snow.relief.scale, 0.25 to 4) */
+    float bright;                     /* the settled snow's colour, times (weather.snow.brightness, 0.5 to 1.5) */
+    unsigned settle_in;              /* the weathers the snow lies in, bit n 0x057's weather n (weather.snow.in.*: snow and blizzards, and clouds, as made; clear, sunshine, fog, wind, light, dark) */
     int settle_zones;                 /* 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
 } VanaWeather;
 void vanacore_gfx_set_weather_fx(const VanaWeather* settings);
@@ -817,6 +825,9 @@ int vanacore_gfx_text_area(int area);
 /* The area a letter of the font sheet drawn now (outside the chat rows) is in: the window's (VANA_FONT_LISTS for a window given Menu
  * Lists), VANA_FONT_MENUS for any other. chattext.cpp takes the letters of the areas it draws whole by it. */
 int vanacore_gfx_text_area_now(void);
+/* The clip the game draws in now (its viewport: X, Y, width, height in its own pixels, the interface's units as the letters'
+ * pens are). chattext.cpp keeps it with a chat row's letters: the game draws rows its clip hides (listtext.cpp draw_run). */
+void vanacore_gfx_clip_now(uint32_t xywh[4]);
 /* Around the game's drawing of chat rows (1 before, 0 after; nested): their glyphs are the ones vanacore_gfx_set_chat_font takes
  * and chat.shadow shadows, wherever they are (the chat windows', the chat log maximized's). */
 void vanacore_gfx_chat_drawing(int on);
@@ -1004,6 +1015,13 @@ void vanacore_gfx_set_mover(int slot, float ax, float ay, float scale);
 /* That slot's box in the last finished frame, as the plugin put it (unmoved): x0, y0, x1, y1 in the game's pixels. 0 when it
  * drew nothing on the screen then. */
 int vanacore_gfx_mover_box(int slot, float* box);
+/* That slot's drawing in parts (XIUI+'s elements), `count` of them (up to 64), 8 floats each: where the plugin puts it (x0,
+ * y0, x1, y1, unmoved), its move (ax, ay, scale, as set_mover's) and its kind (0 a part, 1 an editor's place, where no draw
+ * joins a part by being near it). Each screen-space draw goes with the part it's in (d3d8.c mover_part) and is moved by its
+ * move; one in none goes as set_mover says. Count 0: none. */
+void vanacore_gfx_set_mover_parts(int slot, int count, const float* parts);
+/* Part `part`'s box in the last finished frame, as vanacore_gfx_mover_box's. 0 when it drew nothing then. */
+int vanacore_gfx_mover_part_box(int slot, int part, float* box);
 
 /* That layer as drawn this frame (BGRA, premultiplied alpha) into pixels with pitch, for a screenshot
  * with VanaCore's drawing (NULL pixels: only its size). 0 when nothing was drawn into it. */
@@ -1069,6 +1087,8 @@ void vanacore_gfx_record(int on);
 /* The last frame the profile saw, in ms: the game's Direct3D calls (encode: drawing them), Present (waiting for the
  * GPU, the swap chain), waits on the DLSS helper; GPU time (a frame or two behind: its timestamps are read back);
  * its draws, upload KB and pipelines made. 0 when there's none (the profile off, Direct3D 11). */
+#define VANA_GFX_WORKS 11 /* (VanaGfxFrame.work_ms's) */
+#define VANA_GFX_WORK_GRASS 1 /* ... Mass Grass's (grass_ms is of it) */
 typedef struct VanaGfxFrame
 {
     float d3d_ms, encode_ms, present_ms, gpu_wait_ms, swap_ms, helper_wait_ms, gpu_ms;
@@ -1076,8 +1096,10 @@ typedef struct VanaGfxFrame
     float grass_ms;       /* of d3d_ms: making squares of grass tufts (grass.c, in the scene's end) */
     uint32_t grass_tufts; /* ... the tufts and flowers it made */
     uint32_t redrawn;     /* the moving things drawn again for DLSS's or FSR's motion and masks: their GPU time is the game's draws' */
+    float work_ms[VANA_GFX_WORKS]; /* of d3d_ms: VanaCore's world (True Sky, Mass Grass, water, the weather...), each named by vanacore_gfx_work_name */
 } VanaGfxFrame;
 int vanacore_gfx_frame_stats(VanaGfxFrame* out);
+const char* vanacore_gfx_work_name(int work);
 
 /* The GPU's time by what it was doing (VanaCore's /vana stats; Direct3D 12's profile), in ms a frame, named by
  * vanacore_gfx_scope_name: the game's scene, the sun's shadow maps, each scene effect, DLSS, and the interface drawn
@@ -1088,14 +1110,16 @@ int vanacore_gfx_frame_stats(VanaGfxFrame* out);
 #define VANA_GPU_SCOPE_COMPOSITE 6
 /* Each scope by part (vanacore_gfx_part_name(scope, part)): its passes, the GPU idle between command lists, and part 0
  * the rest of it (what isn't one of its passes) */
-#define VANA_GPU_PARTS 45
+#define VANA_GPU_PARTS 54
+#define VANA_GPU_PART_WORLD 44 /* the parts from this one on are VanaCore's world, its own draws (True Sky, Mass Grass, the weather...),
+                                * in the order of vanacore_gfx_work_name's */
 #define VANA_GPU_PART_WAIT_DLSS 34 /* DLSS's: waiting on the helper's DLSS (the helper's own timing is in that) */
 #define VANA_GPU_PART_COMP 19      /* the composite's shader, which vanacore_gfx_measure breaks down by feature */
 /* The composite's shader by feature (vanacore_gfx_measure): what each costs, its draw with everything less its draw with
  * that one off, ms a frame, < 0 till it's been measured (feature_off: it's off, so it costs nothing). Feature 0 is the
  * whole draw as measured, VANA_GPU_FEATURES - 1 the draw with all of them off (reading the scene and depth, writing it).
  * Named by vanacore_gfx_feature_name, whose parent is the feature it's a part of (-1: none). */
-#define VANA_GPU_FEATURES 10
+#define VANA_GPU_FEATURES 11
 typedef struct VanaGfxScopes
 {
     float ms[VANA_GPU_SCOPES];

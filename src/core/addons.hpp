@@ -31,8 +31,8 @@ bool required(std::string_view name, bool plugin);
 
 // A bind's commands (binds.cpp), in order, as Ashita runs a bind: "/wait <seconds>" among them ("/sleep", "/pause"; a
 // second with no number) holds up the ones after it. Those before any wait run at the next frame, the rest at their
-// time, without waiting for a script's lines. On the game's thread.
-void run_commands(const std::vector<std::string>& lines);
+// time, without waiting for a script's lines. On the game's thread. `typed`: those run as typed, not injected (/console's).
+void run_commands(const std::vector<std::string>& lines, bool typed = false);
 
 // Ashita's IChatManager::ExecuteScriptString, which /execstr runs: `script` split at each ';' (each part trimmed; empty
 // ones and ones starting with '#' skipped), "%1%" in a part the first word of `args`, then run as run_commands runs a
@@ -56,8 +56,10 @@ void on_frame();
 bool on_mouse(int type, int x, int y, int game_x, int game_y, int delta, bool blocked, const std::string* by_gui);
 
 // A key message (WM_KEYDOWN, WM_KEYUP and the SYS ones): each addon's 'key' event, (wparam, lparam,
-// blocked). True when one took it.
-bool on_key(WPARAM wparam, LPARAM lparam, bool blocked);
+// blocked). True when one took it. `windower_only`: a key a bind took (kept from the game), which Windower addons' 'key'
+// event still has, not blocked, as Windower's keyboard event does: Trust binds the arrows to "block" and moves its menus
+// on them, passing over a key that comes blocked
+bool on_key(WPARAM wparam, LPARAM lparam, bool blocked, bool windower_only = false);
 
 // True while an addon listens for 'packet_in' or 'packet_out' (packets.cpp passes the game's packets
 // through them).
@@ -149,6 +151,12 @@ int ask_numbers(const std::string& name, const char* code, double* values, int m
 // again, and loads it if holding it unloaded it or refused a load. Game thread, outside addons' Lua.
 void hold(const std::string& name, const std::string& why);
 void release(const std::string& name);
+
+// An Ashita or Windower addon that only repeats what a VanaCore feature does (fps, whose /fps <divisor> VanaCore's frame
+// rate undoes: framerate.cpp). It stays loaded; `why` goes to the chat log once a session, as it loads or now if it's
+// loaded. clear_notice() takes it back (the feature off). Game thread, outside addons' Lua.
+void notice(const std::string& name, const std::string& why);
+void clear_notice(const std::string& name);
 
 // The addon of `L`, a VanaCore one (addons\vanacore), replacing its own files (vana.addons.package_update_self) at the
 // next frame, outside any Lua: unloaded (its unload event runs), `replace` run, then loaded again from the same folder;

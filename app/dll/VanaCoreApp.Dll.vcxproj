@@ -45,6 +45,7 @@
     <ClCompile Include="exports.cpp" />
     <ClCompile Include="home.cpp" />
     <ClCompile Include="home_addons.cpp" />
+    <ClCompile Include="home_autostart.cpp" />
     <ClCompile Include="home_bundled.cpp" />
     <ClCompile Include="home_pages.cpp" />
     <ClCompile Include="home_profiles.cpp" />
@@ -72,6 +73,7 @@
   <ItemGroup>
     <None Include="exports.def" />
     <None Include="..\res\logo.png" />
+    <None Include="..\res\pol.png" />
     <None Include="..\res\background.jpg" />
     <None Include="..\res\symbols.ttf" />
     <None Include="..\res\ptserif_bold.ttf" />

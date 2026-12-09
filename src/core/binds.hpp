@@ -35,6 +35,9 @@ bool typing_blocks();
 // the ini are the lasting setting, and a file change through reload() wins).
 bool block_during_input();
 void set_block_during_input(bool block);
+// keyboard.silentbinds, the same way: IKeyboard::Get/SetSilentBinds
+bool silent();
+void set_silent(bool on);
 
 // /bind, //bind, /unbind, //unbind, /unbindall: true if `line` is one of them (done).
 //   /bind [up|down] <key> <command>   the key: modifiers (^ Ctrl, ! Alt, @ Win, # Apps, + or ~ Shift; % only while
@@ -44,8 +47,9 @@ void set_block_during_input(bool block);
 //                                     wheelleft, wheelright). The command as typed: /ma "Cure" <t>, /addon load x,
 //                                     or Windower's console form (gs c toggle, input /ma ...).
 //   /bind                             lists the binds
-//   /unbind <key> | all               takes binds off
-bool command(std::string_view line);
+//   /unbind <key> [down|up] | all     takes binds off
+// `quiet` (an addon's, a script's or a bind's line): no "Bound ..." lines in the chat log, as keyboard.silentbinds; errors still show
+bool command(std::string_view line, bool quiet = false);
 
 // A key message from the game's window (WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP): true if a bind took it (its
 // command run on a press, or on a release for an up bind; the key kept from the game either way).

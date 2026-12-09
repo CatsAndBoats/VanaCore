@@ -9,7 +9,10 @@
 
 #include "imports.hpp"
 #include "log.hpp"
+#include "mcp.hpp"
+#include "pollogin.hpp"
 #include "scan.hpp"
+#include "shutdown.hpp"
 
 namespace vanacore::polviewer {
 namespace {
@@ -39,6 +42,16 @@ static_assert(kGamePageSize == 39 + 68, "Content-Length must be the body's");
 // throttling" does.
 constexpr char kBackgroundWait[] = "53 6A 10 FF 15 ?? ?? ?? ?? 83 6D EC 01 75 EA 57";
 constexpr std::ptrdiff_t kWaitAt = 2;
+
+// app.dll's frame: the SleepEx that waits for its next frame (push eax; call [SleepEx]; push [esi+4]; call [IsIconic]),
+// once a frame on PlayOnline's own thread. That call is made through VanaCore's pointer (g_frame_call), which runs what
+// the MCP server's tools asked of the game's thread before it sleeps: before FINAL FANTASY XI draws there's no Present to
+// run them, so the lua tool had nothing to run on. The call's operand is the third byte (FF 15 imm32).
+constexpr char kFrameWait[] = "50 FF 15 ?? ?? ?? ?? FF 76 04 FF 15";
+constexpr std::ptrdiff_t kFrameCallAt = 3;
+using SleepExFn = DWORD(WINAPI*)(DWORD ms, BOOL alertable);
+SleepExFn* g_sleep_slot = nullptr; // app.dll's import of SleepEx, called through each time (a later hook of it is kept)
+SleepExFn g_frame_call = nullptr;   // what the patched call reads: frame_wait
 
 using Recv = int(WINAPI*)(SOCKET socket, char* data, int size, int flags);
 using SetHook = HHOOK(WINAPI*)(int id, HOOKPROC proc, HINSTANCE module, DWORD thread);
@@ -81,8 +94,63 @@ void on_polcore(HMODULE module)
     log::write(L"PlayOnline: the member list takes up to 20 accounts ([client] retail.accounts)");
 }
 
-// app.dll (or appEU.dll) as it loads, before its DllMain
-void on_app(HMODULE module)
+bool g_background = true; // [client] retail.background
+
+// FINAL FANTASY XI in this PlayOnline: FFXiMain.dll has loaded (g_game), and when it was last looked for since
+std::atomic<bool> g_game{false};
+ULONGLONG g_game_looked = 0;
+
+void on_game(HMODULE /*module*/)
+{
+    g_game.store(true, std::memory_order_relaxed);
+}
+
+// PlayOnline ends with the game. It did only when the game's teardown faulted (the crash handler ends the process); a game
+// that closed cleanly, /shutdown's included, went back to PlayOnline's screens, and players had a PlayOnline to close by
+// hand for each (five boxed with /shutdown sent to all, 2026-12-08: every one came back). Once FFXiMain.dll has gone
+// (the game's teardown done, back in PlayOnline's frames), the process ends: addons and plugins unloaded first, if the
+// game's window closing hadn't done it already. Looked at once a second, on PlayOnline's frame thread.
+void end_with_game()
+{
+    if (!g_game.load(std::memory_order_relaxed))
+        return;
+    const ULONGLONG now = GetTickCount64();
+    if (now - g_game_looked < 1000)
+        return;
+    g_game_looked = now;
+    if (GetModuleHandleW(L"FFXiMain.dll") != nullptr)
+        return;
+    log::write(L"PlayOnline: FINAL FANTASY XI has closed; PlayOnline ends with it");
+    shutdown::run_bounded(L"FFXI has closed", 3000);
+    TerminateProcess(GetCurrentProcess(), 0);
+}
+
+DWORD WINAPI frame_wait(DWORD ms, BOOL alertable)
+{
+    end_with_game();
+    mcp::on_pol_frame();
+    pollogin::on_frame();
+    return (*g_sleep_slot)(ms, alertable);
+}
+
+void patch_frame(HMODULE module)
+{
+    const std::uintptr_t site = scan::find(module, kFrameWait);
+    auto* operand = reinterpret_cast<SleepExFn**>(site + kFrameCallAt);
+    DWORD old = 0;
+    if (site == 0 || !in_module(module, reinterpret_cast<std::uintptr_t>(*operand), sizeof(SleepExFn)) ||
+        !VirtualProtect(operand, sizeof(*operand), PAGE_EXECUTE_READWRITE, &old)) {
+        log::write(L"PlayOnline: app.dll's frame wait wasn't found; the MCP server's tools wait for the game's first frame");
+        return;
+    }
+    g_sleep_slot = *operand;
+    g_frame_call = &frame_wait;
+    *operand = &g_frame_call;
+    VirtualProtect(operand, sizeof(*operand), old, &old);
+    FlushInstructionCache(GetCurrentProcess(), operand, sizeof(*operand));
+}
+
+void patch_background(HMODULE module)
 {
     const std::uintptr_t site = scan::find(module, kBackgroundWait);
     auto* wait = reinterpret_cast<std::uint8_t*>(site + kWaitAt);
@@ -95,6 +163,14 @@ void on_app(HMODULE module)
     VirtualProtect(wait, 1, old, &old);
     FlushInstructionCache(GetCurrentProcess(), wait, 1);
     log::write(L"PlayOnline: runs at full speed in the background ([client] retail.background)");
+}
+
+// app.dll (or appEU.dll) as it loads, before its DllMain
+void on_app(HMODULE module)
+{
+    patch_frame(module);
+    if (g_background)
+        patch_background(module);
 }
 
 // PolHook.dll's SetWindowsHookExA: its MakeHook (called by pol.exe with its window, the result not looked at) asks for a
@@ -173,10 +249,11 @@ void install(const wchar_t* ini)
         imports::when_loaded(L"polcore.dll", &on_polcore);
         imports::when_loaded(L"polcoreEU.dll", &on_polcore);
     }
-    if (!has_ini || GetPrivateProfileIntW(L"client", L"retail.background", 1, ini) != 0) {
-        imports::when_loaded(L"app.dll", &on_app);
-        imports::when_loaded(L"appEU.dll", &on_app);
-    }
+    g_background = !has_ini || GetPrivateProfileIntW(L"client", L"retail.background", 1, ini) != 0;
+    pollogin::install(ini); // [client] retail.slot: its frames come from the frame wait
+    imports::when_loaded(L"app.dll", &on_app);
+    imports::when_loaded(L"appEU.dll", &on_app);
+    imports::when_loaded(L"FFXiMain.dll", &on_game); // PlayOnline ends with the game (end_with_game)
     if (!has_ini || GetPrivateProfileIntW(L"client", L"retail.mouse", 1, ini) != 0)
         imports::when_loaded(L"PolHook.dll", &on_polhook);
     if (!has_ini || GetPrivateProfileIntW(L"client", L"retail.fastlogin", 1, ini) != 0) {

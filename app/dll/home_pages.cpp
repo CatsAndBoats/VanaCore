@@ -294,6 +294,11 @@ void Home::fact(float x, float cy, bool ok, const std::wstring& title, const std
 void Home::draw_page(const D2D1_RECT_F& r)
 {
     canvas_.fill(r.left, r.top, r.right - r.left, r.bottom - r.top, 8, ui::rgb(ui::pal::ink, 0.92f));
+    if (view_ == kServerView && tab_ == kOverview && current().retail()) { // PlayOnline's globe, faint, off the top right corner
+        constexpr float kGlobe = 136, kIn = 28, kDown = 82;             // (its radius; its middle that far in and down)
+        const float gx = r.right - kIn, gy = r.top + kDown;
+        canvas_.image_within(L"res:POL", D2D1::RectF(gx - kGlobe, gy - kGlobe, gx + kGlobe, gy + kGlobe), r, 8, 0.12f);
+    }
     canvas_.inset_shadow(r, 8, 14);
     canvas_.outline(r.left, r.top, r.right - r.left, r.bottom - r.top, 8, ui::rgb(ui::pal::white, 0.08f));
     const D2D1_RECT_F in = D2D1::RectF(r.left + 16, r.top + 14, r.right - 16, r.bottom - 14);
@@ -438,8 +443,8 @@ void Home::page_graphics(const D2D1_RECT_F& r)
         hits_.add(kRenderer + i, b);
         x += bw + 6;
     }
-    // the window's mode, the game's resolution and the interface's, then the frame rate: /vana's drop-downs (Client > Display,
-    // Resolution, Frame rate), three a row
+    // the window's mode, the game's resolution and the interface's, then the frame rate: /vana's drop-downs (Graphics > Display's
+    // Screen, Resolution, Frame rate), three a row
     y += 38;
     static const wchar_t* const kLabels[] = {L"MODE", L"RESOLUTION", L"UI RESOLUTION", L"MAX FPS", L"CUTSCENE FPS", L"BACKGROUND FPS"};
     const float gap = 12, w = (r.right - r.left - gap * 2) / 3;
@@ -515,8 +520,12 @@ std::wstring Home::drop_value(int d) const
 {
     if (d == kLoginVersion) // (the server form's, not a file's: "" Auto)
         return form_.version;
+    if (d == kPolSlot) // (Retail's profile form's: "" none)
+        return account_slot_;
     if (d == kAddonFont) // ([client] imgui.font: unset, Agave)
         return trimmed(ini_get(L"client", L"imgui.font"));
+    if (d == kVanaCoreVersion) // ([app] vanacore.version: unset, Auto)
+        return picked_version();
     if (d >= kMaxFps) {
         const FpsKey& k = kFpsKeys[d - kMaxFps];
         const std::wstring v = trimmed(ini_get(L"client", k.key, k.fallback));
@@ -554,6 +563,10 @@ std::vector<Home::Choice> Home::choices(int d) const
         return font_choices();
     if (d == kLoginVersion)
         return version_choices();
+    if (d == kPolSlot)
+        return slot_choices();
+    if (d == kVanaCoreVersion)
+        return vanacore_choices();
     if (d >= kMaxFps) { // (/vana's Max FPS, Cutscene FPS, Background FPS; a rate the file has that isn't listed too)
         if (d == kCutsceneFps)
             out.push_back({L"", L"Same as Max FPS"});
@@ -677,8 +690,12 @@ void Home::pick(int index)
     const std::wstring& value = list[index].value;
     if (drop_ == kLoginVersion) {
         form_.version = value;
+    } else if (drop_ == kPolSlot) {
+        account_slot_ = value;
     } else if (drop_ == kAddonFont) {
         ini_set(L"client", L"imgui.font", value.empty() ? nullptr : &value);
+    } else if (drop_ == kVanaCoreVersion) {
+        pick_version(value);
     } else if (drop_ >= kMaxFps) {
         ini_set(L"client", kFpsKeys[drop_ - kMaxFps].key, value.empty() ? nullptr : &value);
     } else if (drop_ == kMode) {

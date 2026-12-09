@@ -29,8 +29,10 @@
 #include "buttons.hpp"
 #include "buttonspace.hpp"
 #include "castbar.hpp"
+#include "console.hpp"
 #include "chatfont.hpp"
 #include "chatpages.hpp"
+#include "compat/ashita/xiuiplus.hpp"
 #include "hudwin.hpp"
 #include "gametext.hpp"
 #include "gameui.hpp"
@@ -50,6 +52,7 @@
 #include "outline.hpp"
 #include "phraselist.hpp"
 #include "pluginapi.hpp"
+#include "plugins.hpp"
 #include "profilewin.hpp"
 #include "raise.hpp"
 #include "scan.hpp"
@@ -113,6 +116,7 @@ bool g_in_text = false;   // a text handler running: lines it writes go straight
 bool g_writing = false;   // flush() writing VanaCore's own lines (injected)
 bool g_installed = false;
 bool g_injecting = false; // running a line from run()
+bool g_from_addon = false; // ... one an addon or plugin handed the game (kFromAddon)
 bool g_in_handler = false;
 bool g_lines_dropped = false;
 std::deque<std::pair<int, std::string>> g_waiting; // lines for the chat log, oldest first
@@ -1120,6 +1124,10 @@ bool g_input_hide_addon = false;
 bool g_input_was_hidden = false; // input_hidden() as of the last frame: off again, the line goes back on the screen
 bool g_chat_pinned = false; // fancychat (not Show with legacy chat, not auto-hidden) keeps the game's chat windows closed
                             // (an addon's vana.gameui.hide('chat_log') is asked in chat_calc_hook)
+// The XIUI+ Ashita plugin (its file XIUIplus.dll) loaded and not crashed: it draws its own chat, so both logs are kept
+// closed the same way, as for fancychat. It skips the logs' draw itself, but under VanaCore a new line still opened them
+// over its chat (issue 33). Asked twice a second; with its own chat turned off the logs stay closed while it's loaded.
+bool g_chat_plugin = false;
 // [client] chat.hide=1, chat2.hide=1: log 1's or log 2's window kept closed the same way (the pin below) with no addon,
 // so it isn't seen: its lines never show, the chat line opening or Escape included. The chat line itself stays.
 bool g_chat_hide[2] = {};
@@ -1213,10 +1221,11 @@ int chat_log_of(const char* window)
     return -1;
 }
 
-// Whether log `which` (chat_log_of) is kept closed: by fancychat, [client] chat.hide / chat2.hide, or an addon's vana.gameui.hide
+// Whether log `which` (chat_log_of) is kept closed: by fancychat, XIUI+, [client] chat.hide / chat2.hide, or an addon's
+// vana.gameui.hide
 bool chat_log_pinned(int which)
 {
-    return which >= 0 && (g_chat_pinned || g_chat_hide[which] || gameui::hidden("chat_log"));
+    return which >= 0 && (g_chat_pinned || g_chat_plugin || g_chat_hide[which] || gameui::hidden("chat_log"));
 }
 
 void __fastcall chat_calc_hook(char* window, void* edx, char open)
@@ -1541,7 +1550,7 @@ void __fastcall ctrl_draw_hook(void* ctrl, void* edx)
     const char* layout = layout_of(ctrl);
     const chatfont::Area area(layout); // True Font: the text in it in its area's font (items.font, help.font, input.font)
     const macrotext::Window macro_bar(layout); // ... the macro bar's names and keys' labels VanaCore's own text, drawn whole
-    const labeltext::Window whole_labels(ctrl, layout); // ... and the Config windows' titles, settings' names and options
+    const labeltext::Window whole_labels(ctrl, layout); // ... and the Config and main menu windows' labels
     const listtext::Window whole_names(ctrl, layout);   // ... and the item lists' names (windows noted as they're drawn)
     const itemrarity::Details details(chatfont::details_window(layout) ? ctrl : nullptr); // tips.rarity: its item's colour
     // [client] window.corners: what the window draws inside its background (text, rows, item squares) kept inside its cut or
@@ -2701,7 +2710,9 @@ void set_text_handler(TextHandler handler)
 
 void write(int mode, std::string_view text, std::string_view source)
 {
-    log::write(L"%hs: %hs", std::string(source).c_str(), plain(text).c_str());
+    const std::string flat = plain(text);
+    log::write(L"%hs: %hs", std::string(source).c_str(), flat.c_str());
+    console::from_chat(mode, text, flat, source); // the /console window's line
     size_t start = 0;
     while (start <= text.size()) {
         size_t end = text.find('\n', start);
@@ -2753,6 +2764,23 @@ void run(int mode, std::string line)
     g_commands.emplace_back(mode, std::move(line));
 }
 
+// Ashita's and Windower's timestamp addons stamp the same lines (two times on each with both): held off while
+// chat.timestamps is on. From on_frame, outside any addon's Lua (chatlog_refresh also runs as an addon prints)
+namespace {
+void hold_timestamp()
+{
+    static int held = -1;
+    if (held == (g_stamps ? 1 : 0))
+        return;
+    held = g_stamps ? 1 : 0;
+    if (g_stamps)
+        addons::hold("timestamp", "VanaCore is adding timestamps to the chat log (/vana > Interface > Chat > Timestamps); "
+                                  "it loads again when they're off");
+    else
+        addons::release("timestamp");
+}
+} // namespace
+
 void on_frame()
 {
     if (!g_installed) {
@@ -2761,6 +2789,7 @@ void on_frame()
     }
     watch_logs_before(); // (before anything of VanaCore's moves a log)
     chatlog_refresh();
+    hold_timestamp();
     for (int index = 0; index < 2; ++index)
         if (log_moved(index))
             place_chat(index); // a new chat window (logging in, log 2 turned on) or UI area: put in place again
@@ -2773,6 +2802,8 @@ void on_frame()
         const int bits = addons::ask("fancychat", kFancyChatAsk);
         g_input_hide_addon = (bits & 1) != 0;
         g_chat_pinned = (bits & 2) != 0 && g_chat_calc != nullptr;
+        plugins::Details xiui;
+        g_chat_plugin = g_chat_calc != nullptr && plugins::details("XIUIplus", xiui) && !xiui.crashed;
         unlatch_legacy();
         set_place_rests((bits & 8) != 0);
         int left = 0, top = 0, right = 0, bottom = 0;
@@ -2791,8 +2822,15 @@ void on_frame()
     g_menu_anchor = g_menu_patched && g_logs[0].global != nullptr ? *g_logs[0].global : nullptr;
     g_menu_anchor2 = g_menu_patched && g_logs[1].global != nullptr ? *g_logs[1].global : nullptr;
     int menu_x = 0, menu_bottom = 0;
-    if (g_menu_custom && ui_point(g_menu_px, g_menu_py, menu_x, menu_bottom))
+    if (g_menu_custom && ui_point(g_menu_px, g_menu_py, menu_x, menu_bottom)) {
+        // over the XIUI+ plugin's chat, where its "Keep menus above chat" would lift them (as hudwin's windows are,
+        // above_plugin_chat): it does every frame from wherever they're put, so they came up a frame here first. By the
+        // last one's size (their bottoms are put here, and the lift goes by the bottom)
+        menu_bottom -= xiuiplus::chat_lift(static_cast<unsigned>(std::max<short>(g_ui_end[0], 0)),
+                                           static_cast<unsigned>(std::max<short>(g_ui_end[1], 0)), menu_x, menu_bottom - g_menu_seen_h,
+                                           menu_x + g_menu_seen_w, menu_bottom);
         g_menu_x = menu_x, g_menu_bottom = menu_bottom;
+    }
     replace_menus(); // an open menu goes where the settings now put it
     publish_window_opacity();
     flush();
@@ -2819,9 +2857,11 @@ void on_frame()
             log::write(L"Chat: can't run \"%hs\": FFXI's command line isn't hooked", plain(line).c_str());
             continue;
         }
-        g_injecting = true;
-        parse_input(line.c_str(), mode);
+        g_injecting = (mode & kTyped) == 0;
+        g_from_addon = (mode & kFromAddon) != 0;
+        parse_input(line.c_str(), mode & ~(kTyped | kFromAddon));
         g_injecting = false;
+        g_from_addon = false;
     }
 }
 
@@ -2831,10 +2871,12 @@ void execute(int mode, const std::string& line)
         run(mode, line);
         return;
     }
-    const bool injecting = g_injecting;
+    const bool injecting = g_injecting, from_addon = g_from_addon;
     g_injecting = true;
-    parse_input(line.c_str(), mode);
+    g_from_addon = (mode & kFromAddon) != 0;
+    parse_input(line.c_str(), mode & ~kFromAddon);
     g_injecting = injecting;
+    g_from_addon = from_addon;
 }
 
 bool ready()
@@ -3156,6 +3198,11 @@ bool input_bar_addon()
 bool chat_addon_pinned()
 {
     return g_chat_pinned;
+}
+
+bool chat_plugin_pinned()
+{
+    return g_chat_plugin;
 }
 
 bool raising()

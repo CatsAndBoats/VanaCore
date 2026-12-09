@@ -236,3 +236,68 @@ static void near_layer(const SunCtx* x, const SunCascade* cnear, uint32_t size, 
     else if (roll_slice(&g_fx.smapnsb, x, &r->k, r))
         near_commit(x, r, 1);
 }
+
+/* where this frame's cascade (slice) lies in the one a map was drawn through (layer: a still layer's, sun_far_hold,
+ * sun_near_hold), for sun_look's fading edge (u.smap3, smapn3, smapm3): x, y its centre in the layer's -1..1, z its half-width
+ * over the layer's; (0, 0, 1) when the map was drawn through the slice itself. Both are along the same sun's axes (a layer is
+ * drawn again when the sun turns): only the centre and the radius differ. A map drawn through its layer faded by the layer's
+ * square, which stays put until the layer is drawn again: the sharp map's hand-over to the far one moved a unit or more at a
+ * time, and the shadows along it popped as the player walked (Selbina, 2026-12-07) */
+static void sun_square(const SunCascade* layer, const SunCascade* slice, float out[4])
+{
+    const float q = slice->across / layer->across;
+    out[0] = layer->S[12] - slice->S[12] * q, out[1] = layer->S[13] - slice->S[13] * q, out[2] = q, out[3] = 0.0f;
+}
+
+/* fx_blur's inputs 2 to 7 (SUN_MOVERS_HLSL): the sharp, middle and far maps, each with the still layer it was made from this
+ * frame, ready to read; a map's flag (u->smapn3[3], smapm3[3], smap3[3]: 1 when made from its layer) taken off where it, its
+ * layer or the zone's smoothing (sun_soft_zone, aoc.z) isn't there. ao_in: fx_ao's inputs (1 the far map, 2 the sharp one, 7
+ * the middle one) */
+static void blur_moving(FxU* u, const int32_t* ao_in, int32_t* in)
+{
+    struct
+    {
+        float* on;
+        int32_t map;
+        SunMap* layer;
+        int at;
+    } m[3] = { { &u->smapn3[3], ao_in[2], &g_fx.smapns, 2 }, { &u->smapm3[3], ao_in[7], &g_fx.smapms, 4 },
+        { &u->smap3[3], ao_in[1], &g_fx.smaps, 6 } };
+    for (int i = 0; i < 3; ++i)
+    {
+        if (*m[i].on <= 0.0f || u->aoc[2] <= 0.0f || m[i].map < 0 || !m[i].layer->res || m[i].layer->srv < 0)
+        {
+            *m[i].on = 0.0f;
+            continue;
+        }
+        sun_state(m[i].layer, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        in[m[i].at] = m[i].map, in[m[i].at + 1] = m[i].layer->srv;
+    }
+}
+
+/* fx_ao's still layers, by their heap slot + 1 (u->smapl: the sharp map's, the middle one's, the far one's; 0 none), for sun_look
+ * to tell a character's caster from the zone's (LAYER_AT: nearer the light than the layer holds there), so the shadows characters
+ * cast take their own softness (sun_soft_movers: u->smapc, their penumbra over the zone's, sun_fit's k->soft, and 1 for hard
+ * edges, as u->aoq.y is the zone's). Each where its map was made from its layer this frame (smapn3[3], smapm3[3], smap3[3]) and
+ * is fx_ao's (ao_in: 2 the sharp map, 7 the middle one, 1 the far one); none at all while the two softnesses are the same, which
+ * spends no taps on it. Where none is told, a character's shadow is as soft as the zone's (the holds at 0: sun_near_hold,
+ * sun_far_hold) */
+static void sun_tell_layers(FxU* u, const int32_t* ao_in)
+{
+    SunMap* const layer[3] = { &g_fx.smapns, &g_fx.smapms, &g_fx.smaps };
+    const float made[3] = { u->smapn3[3], u->smapm3[3], u->smap3[3] };
+    const int32_t map[3] = { ao_in[2], ao_in[7], ao_in[1] };
+    const int differ = g_fxs.sun_soft_movers != g_fxs.sun_soft;
+    u->smapc[0] = fmaxf(g_fxs.sun_soft_movers, SUN_SIZE) / fmaxf(g_fxs.sun_soft, SUN_SIZE);
+    u->smapc[1] = g_fxs.sun_soft_movers <= 0.0f ? 1.0f : 0.0f;
+    u->smapc[2] = u->smapc[3] = 0.0f;
+    for (int i = 0; i < 4; ++i)
+        u->smapl[i] = 0.0f;
+    for (int i = 0; differ && i < 3; ++i)
+    {
+        if (made[i] <= 0.0f || map[i] < 0 || !layer[i]->res || layer[i]->srv < 0)
+            continue;
+        sun_state(layer[i], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        u->smapl[i] = (float)(layer[i]->srv + 1);
+    }
+}

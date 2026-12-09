@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cwchar>
 #include <cwctype>
 #include <vector>
@@ -17,10 +18,12 @@ namespace vcapp {
 
 namespace {
 
-// the rail down the left (kRail wide), the head right of it, the tabs and their page under it, the glass bar (kBar tall)
-// at the bottom right of the rail
-constexpr float kW = 720, kH = 540, kRailW = 68, kHead = 64, kBar = 86, kPlayW = 140, kPlayH = 42;
-constexpr float kRailTop = 60, kRailRow = 44, kRailBottom = kH - 54; // the rail's servers, a row each, the gear under them
+// the rail down the left (kRail wide) to the bottom, the head right of it, the tabs and their page under it, and under that
+// the glass bar (kBar from the bottom, kGap round it): a panel floating like the page, as wide
+constexpr float kW = 720, kH = 540, kRailW = 68, kHead = 64, kBar = 86, kGap = 12, kPlayW = 140, kPlayH = 42;
+constexpr float kRailTop = 60, kRailRow = 44, kRailBottom = kH - 12; // the rail's servers, a row each
+constexpr float kCloseX = 7.5f;                                           // the close X's size (either side of its middle)
+constexpr float kAutoW = 150, kAutoSep = 12; // AUTO START's width, the room either side of the line before it
 constexpr std::uint32_t kVersionColour = 0xF3DE9C; // the head's version: a light yellow
 constexpr std::uint32_t kNewColour = 0xFFD84A;     // a tab's NEW: a bright yellow
 constexpr wchar_t kClass[] = L"VanaCoreApp.Home";
@@ -93,8 +96,10 @@ Home::Home(const VanaCoreAppHost& host) : host_(host), dir_(host.dir), app_ini_(
     if (GetFileAttributesW((dir_ + L"\\VanaCore.exe").c_str()) != INVALID_FILE_ATTRIBUTES)
         game_ = dir_ + L"\\VanaCore.exe";
     reload_version();
-    if (!game_.empty()) // VanaCore's addon and plugin folders, each with its README, where they aren't there
+    if (!game_.empty()) { // VanaCore's addon and plugin folders, each with its README, where they aren't there
         vanacore::folders::make(dir_, [](const std::wstring&) {});
+        migrate::fix_windower_comments(dir_); // (boot scripts an older From Windower ran init.txt's // comments in)
+    }
     load_servers(); // (the one picked: its file is ini_)
     detect();
     load_pivot();
@@ -129,19 +134,29 @@ bool Home::play()
         args += L" --ini \"" + s.accounts[s.account].file + L"\""; // (Retail's profile)
     if (!s.accounts.empty() || !s.retail())
         write_launch(server_ini(s), s.retail() ? s.accounts[s.account].user : s.name);
+    return launch(args, nullptr);
+}
+
+// VanaCore.exe with `args` (wiped after: a private server's password is in them), in the App's folder; its process in *process
+// when that's asked for (null: not known). False: error_ says why.
+bool Home::launch(std::wstring& args, HANDLE* process)
+{
     struct Wipe { // (the password's in it)
         std::wstring& s;
         ~Wipe() { SecureZeroMemory(s.data(), s.size() * sizeof(wchar_t)); }
     } wipe{args};
     SHELLEXECUTEINFOW info{sizeof info};
-    info.fMask = SEE_MASK_NOASYNC;
+    info.fMask = SEE_MASK_NOASYNC | (process != nullptr ? SEE_MASK_NOCLOSEPROCESS : 0);
     info.hwnd = window_;
     info.lpFile = game_.c_str();
     info.lpParameters = args.c_str();
     info.lpDirectory = host_.dir;
     info.nShow = SW_SHOWNORMAL;
-    if (ShellExecuteExW(&info))
+    if (ShellExecuteExW(&info)) {
+        if (process != nullptr)
+            *process = info.hProcess;
         return true;
+    }
     const DWORD error = GetLastError();
     error_ = error == ERROR_CANCELLED ? L"Windows asked for administrator rights and they weren't given. VanaCore needs them to start the game: press START again and choose Yes."
                                      : L"Windows couldn't start " + game_ + L" (error " + std::to_wstring(error) + L"). Check it's there and that nothing (an antivirus) is holding it.";
@@ -156,20 +171,21 @@ void Home::render()
     tips_.clear();
     bars_.clear();
     canvas_.card(0);
-    const D2D1_RECT_F glass = D2D1::RectF(kRailW, kH - kBar, kW, kH);
-    canvas_.backdrop(&glass);
+    const D2D1_RECT_F glass = D2D1::RectF(kRailW + kGap, kH - kBar, kW - kGap, kH - kGap);
+    canvas_.backdrop(&glass, 8); // (the page's corners)
     if (tab_ == kErrors && errors().empty())
         tab_ = kOverview;
     draw_rail();
     draw_head();
     // the tabs under the head, their page under them
     draw_tabs(kRailW + 16, kHead);
-    draw_page(D2D1::RectF(kRailW + 12, kHead + 36, kW - 12, kH - kBar - 12));
+    draw_page(D2D1::RectF(kRailW + kGap, kHead + 36, kW - kGap, kH - kBar - kGap));
     draw_footer();
     if (menu_)
         draw_menu();
     const bool drops = (view_ == kServerView && tab_ == kGraphics) || (view_ == kAppView && app_tab_ == kAppSettings) ||
-                       (view_ == kAddView && add_tab_ == kByHand) || (view_ == kServerView && tab_ == kConfig);
+                       (view_ == kAddView && add_tab_ == kByHand) || (view_ == kServerView && tab_ == kConfig) ||
+                       (view_ == kServerView && tab_ == kAccounts); // (a profile's PlayOnline slot)
     if (drop_ >= 0 && drops)
         draw_drop();
     else
@@ -189,12 +205,12 @@ void Home::server_tile(const Server& s, const D2D1_RECT_F& r, float radius)
                          (r.top + r.bottom) / 2, ui::rgb(s.ink));
 }
 
-// The rail: VanaCore's logo, each server (the picked one square-ish with a bar and a ring, the rest round), + to add one, and
-// VanaCore's own settings at the foot; the wheel scrolls the servers when there are more than fit
+// The rail, top to bottom: VanaCore's logo, each server (the picked one square-ish with a bar and a ring, the rest round), and
+// + to add one; the wheel scrolls the servers when there are more than fit
 void Home::draw_rail()
 {
     canvas_.clip(D2D1::RectF(0, 0, kRailW, kH)); // (a round rectangle cut at the rail's edge: the card's corners kept)
-    canvas_.fill(0, 0, kRailW + 20, kH, ui::kRadius, ui::rgb(0x060810, 0.55f));
+    canvas_.fill(0, 0, kRailW + 20, kH, ui::kRadius, ui::rgb(0x04050A, 0.68f));
     canvas_.unclip();
     canvas_.line(kRailW - 0.5f, 0, kRailW - 0.5f, kH, ui::rgb(ui::pal::white, 0.06f));
     const float mx = kRailW / 2;
@@ -237,20 +253,10 @@ void Home::draw_rail()
     canvas_.unclip();
     if (count > rows) // where in the list
         scroll_bar(&rail_scroll_, count - rows, static_cast<float>(rows) / count, kRailW - kBarW - 3, kRailTop, kRailBottom - kRailTop);
-    // VanaCore's own settings and logs
-    const float gy = kH - 32;
-    const bool on = view_ == kAppView, over = hover_ == kRailApp;
-    const D2D1_RECT_F g = D2D1::RectF(mx - 19, gy - 19, mx + 19, gy + 19);
-    if (on)
-        canvas_.fill(0, gy - 12, 4, 24, 2, ui::rgb(ui::pal::white));
-    if (on || over)
-        canvas_.fill(g.left, g.top, 38, 38, 10, ui::rgb(ui::pal::white, on ? 0.12f : 0.07f));
-    canvas_.glyph(ui::icon::settings, ui::Font::IconBig, mx, gy, ui::rgb(on || over ? ui::pal::white : ui::pal::dim));
-    hits_.add(kRailApp, g);
-    tip(kRailApp, L"VanaCore settings and logs");
 }
 
-// The head right of the rail: the server's tile, name and line; Add a server's, or VanaCore's own
+// The head right of the rail: the server's tile, name and line; Add a server's, or VanaCore's own. At its right, VanaCore's
+// own settings and logs (the gear) beside the close X
 void Home::draw_head()
 {
     const float x = kRailW + 20, right = kW - 14;
@@ -272,7 +278,7 @@ void Home::draw_head()
     } else {
         title = L"VanaCore";
     }
-    const float room = right - 30 - tx;
+    const float room = right - 66 - tx; // (the gear and the X)
     canvas_.text(canvas_.fit(title, ui::Font::Title, room, false), ui::Font::Title, tx, 25, ui::rgb(ui::pal::white));
     if (view_ == kAppView) { // the installed VanaCore's version (light yellow), UP TO DATE, who made it
         float bx = tx;
@@ -281,12 +287,18 @@ void Home::draw_head()
             const std::wstring version = L"v" + vanacore_, dash = L"  -  ";
             canvas_.text(version, ui::Font::Small, bx, sy, ui::rgb(kVersionColour));
             bx += canvas_.text_width(version, ui::Font::Small);
-            if (up_to_date()) {
-                const std::wstring pill = L"UP TO DATE";
+            if (up_to_date()) { // (a version picked in Settings, not the newest: VERSION PICKED, in the version's yellow)
+                bool picked;
+                {
+                    std::lock_guard<std::mutex> lock(update_->mutex);
+                    picked = update_->picked;
+                }
+                const std::wstring pill = picked ? L"VERSION PICKED" : L"UP TO DATE";
+                const std::uint32_t tone = picked ? kVersionColour : ui::pal::teal;
                 const float pw = canvas_.text_width(pill, ui::Font::Label) + 16, ph = 18, px = bx + 8;
-                canvas_.fill(px, sy - ph / 2, pw, ph, ph / 2, ui::rgb(ui::pal::teal, 0.18f));
-                canvas_.outline(px, sy - ph / 2, pw, ph, ph / 2, ui::rgb(ui::pal::teal, 0.6f));
-                canvas_.text_centred(pill, ui::Font::Label, px + pw / 2, sy, ui::rgb(ui::pal::teal));
+                canvas_.fill(px, sy - ph / 2, pw, ph, ph / 2, ui::rgb(tone, 0.18f));
+                canvas_.outline(px, sy - ph / 2, pw, ph, ph / 2, ui::rgb(tone, 0.6f));
+                canvas_.text_centred(pill, ui::Font::Label, px + pw / 2, sy, ui::rgb(tone));
                 bx = px + pw - 4;
             }
             canvas_.text(dash, ui::Font::Small, bx, sy, ui::rgb(ui::pal::dim));
@@ -296,22 +308,38 @@ void Home::draw_head()
     } else {
         canvas_.text(canvas_.fit(line, ui::Font::Small, room, false), ui::Font::Small, tx, 46, ui::rgb(ui::pal::text2));
     }
-    const float cx = right - 8, cy = 22;
-    canvas_.close_x(cx, cy, hover_ == kClose);
-    hits_.add(kClose, D2D1::RectF(cx - 13, cy - 13, cx + 13, cy + 13));
+    const float cx = right - 8, cy = 22, hit = kCloseX + 8;
+    canvas_.close_x(cx, cy, hover_ == kClose, kCloseX);
+    hits_.add(kClose, D2D1::RectF(cx - hit, cy - hit, cx + hit, cy + hit));
+    // the gear left of it: lit under the mouse, and while VanaCore's own settings are open
+    const float gx = cx - 36;
+    const bool on = view_ == kAppView, over = hover_ == kRailApp;
+    const D2D1_RECT_F g = D2D1::RectF(gx - 16, cy - 16, gx + 16, cy + 16);
+    if (on || over)
+        canvas_.fill(g.left, g.top, 32, 32, 8, ui::rgb(ui::pal::white, on ? 0.12f : 0.07f));
+    canvas_.glyph(ui::icon::settings, ui::Font::IconBig, gx, cy, ui::rgb(on || over ? ui::pal::white : ui::pal::dim));
+    hits_.add(kRailApp, g);
+    tip(kRailApp, L"VanaCore settings and logs");
 }
 
-// The glass bar right of the rail: the server's account (Retail's profile) and START side by side in its middle
+// The glass bar under the page: the server's account (Retail's profile) and START side by side in its middle; on Retail, AUTO
+// START after them, a short line between
 void Home::draw_footer()
 {
-    const float mid = kH - kBar / 2, left = kRailW, w = kW - kRailW;
-    if (draw_update(left, w, kH, mid)) // (VanaCore being updated: its line and bar in their place, home_update.cpp)
+    const float top = kH - kBar, bottom = kH - kGap, left = kRailW + kGap, w = kW - kRailW - 2 * kGap;
+    float mid = (top + bottom) / 2;
+    if (draw_update(left, w, bottom, mid)) // (VanaCore being updated: its line and bar in their place, home_update.cpp)
+        return;
+    if (draw_auto(left, w, mid)) // (AUTO START starting its profiles: which, and how far along, home_autostart.cpp)
         return;
     const Server& s = current();
     const float gap = 10;
+    const bool autos = s.retail();
+    const std::wstring autostart = L"AUTO START";
+    const float aw = autos ? std::max(kAutoW, canvas_.text_width(autostart, ui::Font::Status) + 40) : 0, sep = autos ? 2 * kAutoSep : 0;
     const std::wstring name = s.accounts.empty() ? L"NO ACCOUNT" : upper(s.accounts[s.account].user);
     const float pw = std::min(220.0f, std::max(150.0f, canvas_.text_width(name, ui::Font::Status) + 64));
-    float x = left + (w - pw - gap - kPlayW) / 2;
+    float x = left + (w - pw - gap - kPlayW - sep - aw) / 2;
     const D2D1_RECT_F p = draw_picker(x, pw, mid, name, kAccount, menu_);
     tip(kAccount, s.retail() ? L"Pick a profile" : s.accounts.empty() ? L"Add the account you log in with" : L"Pick an account");
     x = p.right + gap;
@@ -321,6 +349,22 @@ void Home::draw_footer()
     canvas_.button(play, L"START", ui::Button::Play, t, on, 0, ui::Font::Play);
     if (on)
         hits_.add(kPlay, play);
+    if (!autos)
+        return;
+    const float lx = std::round(play.right + kAutoSep) + 0.5f; // (a hairline, on a pixel)
+    canvas_.line(lx, mid - 13, lx, mid + 13, ui::rgb(ui::pal::white, 0.22f));
+    // dimmed with no profile on the list: pressed, it opens the Profiles tab to switch some on
+    const D2D1_RECT_F a = D2D1::RectF(play.right + sep, play.top, play.right + sep + aw, play.bottom);
+    const std::size_t count = auto_list().size();
+    const bool there = can_auto_start(), ready = there && count > 0;
+    const float ta = !ready || hover_ != kAutoStart ? 0.0f : pressed_ == kAutoStart ? 1.0f : 0.6f;
+    canvas_.button(a, autostart, ui::Button::Orange, ta, ready, 0, ui::Font::Status);
+    if (!there)
+        return;
+    hits_.add(kAutoStart, a);
+    tip(kAutoStart, count == 0 ? L"Switch on Auto Start for profiles on the Profiles tab"
+                    : count == 1 ? L"Starts the one profile with Auto Start on"
+                                 : L"Starts the " + std::to_wstring(count) + L" profiles with Auto Start on, each in its own PlayOnline");
 }
 
 // The glass bar's account button `w` wide from `left`: dark glass, the account in START's lettering (cut to fit), a caret; its
@@ -484,6 +528,8 @@ void Home::draw_tabs(float x, float y)
 
 void Home::press(int hit)
 {
+    if (auto_.running && hit != kClose) // (AUTO START starting its profiles: the App waits for it; its X shuts it)
+        return;
     if (drop_ >= 0) { // a click anywhere with a drop-down open: it shuts (a pick in its list kept)
         if (hit >= kDropItem)
             pick(hit - kDropItem);
@@ -530,6 +576,16 @@ void Home::press(int hit)
         }
         view_ = kServerView;
         tab_ = kErrors;
+    } else if (hit == kAutoStart) {
+        if (!can_auto_start() || updating() || migration_->running)
+            return;
+        if (auto_list().empty()) { // (none on yet: the Profiles tab, where their switches are)
+            view_ = kServerView;
+            tab_ = kAccounts;
+            note_ = L"Switch on Auto Start for the profiles AUTO START starts";
+        } else if (!start_auto()) {
+            return; // (all started: the App's shut)
+        }
     } else if (hit == kAccount) {
         if (current().accounts.empty()) { // (none yet: the Accounts tab, its form open)
             view_ = kServerView;
@@ -766,6 +822,16 @@ LRESULT Home::handle(UINT message, WPARAM wparam, LPARAM lparam)
             KillTimer(window_, kTipTimer);
             tip_up_ = hover_ != kNone;
             if (tip_up_)
+                render();
+            return 0;
+        }
+        if (wparam == kMarqueeTimer) { // (a marquee's next frame: it sets the timer again while it's still drawn)
+            KillTimer(window_, kMarqueeTimer);
+            render();
+            return 0;
+        }
+        if (wparam == kAutoTimer) { // (AUTO START's next move; false: the App's shut)
+            if (auto_step())
                 render();
             return 0;
         }

@@ -92,7 +92,7 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | | |
 |---|---|
 | `vana.chat.write(text[, mode])` | A line in the chat log (mode 1 white, 2 green, 68 red, 104 yellow, 106 cream) |
-| `vana.chat.run(line[, mode])` | Run as typed, next frame |
+| `vana.chat.run(line[, mode[, from_addon]])` | Run as typed, next frame; `from_addon`: a line the addon hands the game on its own account (an alias whose command runs its own trigger doesn't run again for it) |
 | `vana.chat.preview(key, value)` | VanaCore's own: a chat window's place previewed as /vana's slider drags |
 | `vana.encoding.to_shift_jis(utf8) → sjis` | |
 | `vana.encoding.from_shift_jis(sjis) → utf8` | |
@@ -112,7 +112,7 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | `box.<property>`, `box:set(props)` | Read and write properties |
 | `box:show()`, `box:hide()`, `box:destroy()` | |
 | `box.destroyed` | True once destroyed |
-| `vana.ui.screen() → width, height` | VanaCore's interface size (0, 0 before the first frame) |
+| `vana.ui.screen() → width, height, game_width, game_height` | VanaCore's interface size, then the game's own frame's (its back buffer); 0s before the first frame |
 | `vana.ui.icon(name) → glyph, font` | A Material Symbols icon by name; `nil` if none |
 | `vana.ui.add_image([path]) → path` | Copies a .png, .jpg, .bmp or .gif into VanaCore's images folder (over a file of that name) once it's known to decode; its path from VanaCore's folder (`images\<name>`), as `[client] window.image` takes it. With no path, Windows' Open dialog asks for one. `nil, why` if it can't be used; `nil` if the dialog is cancelled |
 | `vana.ui.add_font([path]) → family` | Copies a .ttf, .otf, .ttc, .woff or .woff2 into VanaCore's fonts folder (it loads at every start) and loads it now; with no path, Windows' Open dialog asks for one. `nil, why` if it can't be used; `nil` if the dialog is cancelled |
@@ -287,7 +287,7 @@ frame, on the game's thread.
 | | |
 |---|---|
 | `vana.packets.inject(incoming, id, data)` | Into the next buffer |
-| `vana.packets.last(incoming, id) → data, at \| nil` | The last of that id |
+| `vana.packets.last(incoming, id[, sub]) → data, at \| nil` | The last of that id (`sub` picks 0x044's main or sub job one) |
 | `vana.packets.queue(id, length, align, p1, p2, fill) → bool` | The game's own outgoing queue; `fill(pointer)` |
 
 ## `vana.memory` ([Memory and FFI](11-memory-and-ffi.md))

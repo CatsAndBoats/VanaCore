@@ -225,6 +225,11 @@ struct Last {
 std::mutex g_last_lock;
 Last g_last[2][0x200]; // [0] sent, [1] received
 double g_last_at = 0;
+// The job data packet (0x044) comes as a pair, the main job's then the sub job's (its byte 5): the last of its id is
+// the sub job's, so each job's is kept apart too ([0] the main job's, [1] the sub job's), or the main job's blue magic
+// was lost until the server sent it again on a spell change (get_mjob_data's spells empty, reported 2026-12-06)
+constexpr std::uint16_t kJobData = 0x044;
+Last g_job_data[2];
 // When the server's last zone-out packet (0x00B) came (GetTickCount64), 0 once the character is back (see zoning())
 std::atomic<ULONGLONG> g_zone_out_at{0};
 // When the last buffer from the server came (GetTickCount64), 0 before the first (see server_silence())
@@ -280,17 +285,20 @@ void keep_last(bool incoming, const std::uint8_t* packet, size_t length)
     last.length = static_cast<std::uint16_t>(length);
     g_last_at = std::max(static_cast<double>(GetTickCount64()) / 1000.0, g_last_at + 0.000001);
     last.at = g_last_at;
+    if (incoming && (word(packet) & 0x1FF) == kJobData && length > 5)
+        g_job_data[packet[5] != 0 ? 1 : 0] = last;
 }
 
 void remember(bool incoming, const std::uint8_t* packet, size_t length)
 {
     if (length < 4 || length > kMaxPacket)
         return;
-    // The zone-out's byte 4 is its type: 2 a zone change (the new zone's server follows it), 1 the character leaving play
-    // (the title screen, /shutdown). Only a zone change is a gap to wait through; a logout is a logout at once, so the
-    // login status doesn't read "between zones" for two minutes at the title screen.
+    // The zone-out's byte 4 is its type (GP_GAME_LOGOUT_STATE): 2 a zone change (the new zone's server follows it), 3 into
+    // the Mog House (retail sends it; LandSandBoat sends 2 for that too), 1 the character leaving play (the title screen,
+    // /shutdown). Only a zone change is a gap to wait through; a logout is a logout at once, so the login status doesn't
+    // read "between zones" for two minutes at the title screen.
     if (incoming && (word(packet) & 0x1FF) == 0x00B) {
-        const bool zone_change = length <= 4 || packet[4] == 2;
+        const bool zone_change = length <= 4 || packet[4] == 2 || packet[4] == 3;
         g_zone_out_at = zone_change ? GetTickCount64() : 0;
         g_warp_at = 0;
     }
@@ -700,6 +708,15 @@ std::string last(bool incoming, std::uint16_t id, double* at)
 {
     const std::lock_guard lock(g_last_lock);
     const Last& last = g_last[incoming][id & 0x1FF];
+    if (at != nullptr)
+        *at = last.at;
+    return std::string(reinterpret_cast<const char*>(last.data), last.length);
+}
+
+std::string last_job_data(bool sub, double* at)
+{
+    const std::lock_guard lock(g_last_lock);
+    const Last& last = g_job_data[sub ? 1 : 0];
     if (at != nullptr)
         *at = last.at;
     return std::string(reinterpret_cast<const char*>(last.data), last.length);

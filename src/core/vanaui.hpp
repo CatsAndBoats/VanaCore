@@ -37,7 +37,11 @@ extern const char* const kIconSave;   // floppy-disk
 extern const char* const kIconTrash;  // trash
 extern const char* const kIconPause;  // pause
 extern const char* const kIconPlay;   // play
-extern const char* const kIconDot;    // not a glyph: button() draws a dot (Font Awesome's circle is a ring)
+extern const char* const kIconTerminal; // terminal: the console
+extern const char* const kIconCopy;   // copy
+extern const char* const kIconFold;   // angles-up
+extern const char* const kIconUnfold; // angles-down
+extern const char* const kIconDot;   // not a glyph: button() draws a dot (Font Awesome's circle is a ring)
 
 extern float g_scale; // S(16) is ImGui's font size: worked out as each window begins (push_theme)
 
@@ -77,10 +81,18 @@ void pop_theme();
 
 // A window here: no title bar of ImGui's (title_bar draws it), the page's margin round what's in it
 bool begin_window(const char* name, ImGuiWindowFlags flags = 0);
-// The window's top, as the /vana Debug window's: its icon and name, the command at the right and the close button, a
-// hairline under it. Dragged by it (by any place in the window with nothing on it). What's under it is in a child, so it
-// scrolls under the top line; end_window ends both.
-void title_bar(const char* glyph, const char* title, const char* command, bool& open);
+// An icon button in the title bar, left of the close button (title_bar's `extra`): its glyph and tooltip, drawn in the accent
+// while `on`; `clicked` says whether it was clicked this frame
+struct TitleButton {
+    const char* glyph = nullptr;
+    const char* tip = nullptr;
+    bool on = false;
+    bool clicked = false;
+};
+// The window's top, as the /vana Debug window's: its icon and name, the command at the right, `extra` (if any) and the close
+// button, a hairline under it. Dragged by it (by any place in the window with nothing on it). What's under it is in a child,
+// so it scrolls under the top line; end_window ends both.
+void title_bar(const char* glyph, const char* title, const char* command, bool& open, TitleButton* extra = nullptr);
 void end_window(bool shown);
 
 // draw.lua's M.switch with its label after it; returns whether it was flipped
@@ -95,6 +107,10 @@ float button_width(const char* label, const char* glyph, float height = 26.0f);
 // a button as wide while its label changes
 bool button(const char* id, const char* label, const char* glyph, Kind kind, float height = 26.0f, unsigned glyph_rgb = 0,
             float glyph_alpha = 1.0f, float min_width = 0.0f);
+
+// The search box, as the /vana window's: darker than the page with a lighter edge (the accent's while it's typed in), the
+// magnifier in it, `width` wide (0: the rest of the line). True while it's being typed in.
+bool search_box(const char* id, const char* hint, char* buffer, size_t size, float width = 0.0f);
 
 // A table's header row: semibold, small, dim, as the /vana window's column heads
 void headers_row();

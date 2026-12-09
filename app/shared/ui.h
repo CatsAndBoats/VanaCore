@@ -35,8 +35,9 @@ constexpr wchar_t play = 0xE037, undo = 0xE166, download = 0xF090, check = 0xF0B
                   close = 0xE5CD, settings = 0xE8B8, folder = 0xE2C8, up = 0xE316, down = 0xE313, gamepad = 0xEA28,
                   open = 0xE89E, cancel = 0xE888, edit = 0xF097, add = 0xE145, trash = 0xE92E, circle = 0xE836, shortcut = 0xF57A;
 }
-// (Play: the home's big one, a blue gradient in a cyan border; Purple: a purple gradient left to right, Discord's)
-enum class Button { Accent, Secondary, Ghost, Play, Purple };
+// (Play: the home's big one, a blue gradient in a cyan border; Orange: Play's face in orange, the home's AUTO START; Purple: a
+// purple gradient left to right, Discord's)
+enum class Button { Accent, Secondary, Ghost, Play, Purple, Orange };
 // A button's height, and the room either side of its icon and label (button_width)
 constexpr float kButtonH = 32, kButtonPad = 12;
 
@@ -82,12 +83,16 @@ public:
     // The card: its shadow, its page, the head's tint `head` tall (0: none) and the hairline round it
     void card(float head);
     // The background picture (the RCDATA resource BACKDROP; none: nothing) covering the card, under a dark tint, deeper at the
-    // top and the bottom; and `glass` (none: no glass) frosted, the picture blurred under it. After card().
-    void backdrop(const D2D1_RECT_F* glass = nullptr);
+    // top and the bottom; and `glass` (none: no glass) frosted, the picture blurred under it, its corners `glass_radius`. After
+    // card().
+    void backdrop(const D2D1_RECT_F* glass = nullptr, float glass_radius = 0);
     // An icon (ui::icon's), its middle at (cx, cy)
     void glyph(wchar_t code, Font font, float cx, float cy, D2D1_COLOR_F colour);
     // A progress bar `w` wide from (x, y), `t` 0..1 of it filled
     void bar(float x, float y, float w, float t);
+    // bar()'s track with a stretch of it sliding along, round and round (work with no amount to show): drawn as it is now,
+    // so whoever draws it draws again soon after
+    void marquee(float x, float y, float w);
     // A picture from the module's RCDATA resource `name` (PNG, JPEG; loaded the first time) in `r`; `t` 0 at rest, 0.6 under
     // the mouse (lighter), 1 pressed (darker, a little smaller); `on` false: dimmed. False: no such picture.
     bool picture(const wchar_t* name, const D2D1_RECT_F& r, float t = 0, bool on = true);
@@ -96,6 +101,8 @@ public:
     // An image covering `r`, its corners rounded `radius`: `key` "res:NAME" (the module's RCDATA resource) or a file's full path
     // (PNG, JPEG, BMP, ICO; read the first time it's drawn, so a changed file needs a new name). False: no such image.
     bool image(const std::wstring& key, const D2D1_RECT_F& r, float radius);
+    // image()'s in `r`, `opacity` of it, cut to the rounded rectangle `within` (corners `radius`): a watermark kept in its panel
+    bool image_within(const std::wstring& key, const D2D1_RECT_F& r, const D2D1_RECT_F& within, float radius, float opacity);
     void fill(float x, float y, float w, float h, float r, D2D1_COLOR_F colour);
     void outline(float x, float y, float w, float h, float r, D2D1_COLOR_F colour);
     void line(float x1, float y1, float x2, float y2, D2D1_COLOR_F colour, float width = 1.0f);
@@ -112,8 +119,8 @@ public:
     // `text` cut to `room` with an ellipsis: at its end, or at its start (a path: its file's name shows)
     std::wstring fit(const std::wstring& text, Font font, float room, bool from_start) const;
     void logo(float x, float y, float size);
-    // The close X, rose under the mouse; its hit area is 13 round its middle
-    void close_x(float cx, float cy, bool hover);
+    // The close X, `s` either side of its middle, rose under the mouse; its hit area is s + 8 round its middle
+    void close_x(float cx, float cy, bool hover, float s = 5.0f);
     // A button in `r`; `t` 0 at rest, 0.6 under the mouse, 1 pressed; `on` false: dimmed; `icon` (0: none) before its label,
     // in `font` (Button: Icon's size, Play: IconBig's)
     void button(const D2D1_RECT_F& r, const std::wstring& label, Button style, float t, bool on = true, wchar_t icon = 0,
@@ -156,7 +163,7 @@ private:
     Image* named(const wchar_t* name);
     void shade(float y0, float y1, float a0, float a1);
     void gradient(const D2D1_RECT_F& r, float radius, D2D1_COLOR_F c0, D2D1_COLOR_F c1, bool across);
-    void play_face(const D2D1_RECT_F& r, float t, float alpha);
+    void play_face(const D2D1_RECT_F& r, float t, float alpha, bool orange);
     void size_window(bool centre);
     IDWriteTextLayout* layout(const std::wstring& text, Font font) const;
 

@@ -110,7 +110,7 @@ M.FA = {
     puzzle = 0xF12E, plug = 0xF1E6, info = 0xF05A, wand = 0xE2CA, seedling = 0xF4D8, comment = 0xF075, keyboard = 0xF11C,
     down = 0xF078, up = 0xF077, right = 0xF054, close = 0xF00D, check = 0xF00C, reset = 0xF0E2, reload = 0xF021,
     folder = 0xF07C, bolt = 0xF0E7, gauge = 0xF625, chip = 0xF2DB, camera = 0xF030, half = 0xF042, question = 0xF059,
-    bug = 0xF188, globe = 0xF0AC, discord = 0xF392, github = 0xF09B, minus = 0xF068, plus = 0xF067, map = 0xF279,
+    bug = 0xF188, terminal = 0xF120, globe = 0xF0AC, discord = 0xF392, github = 0xF09B, minus = 0xF068, plus = 0xF067, map = 0xF279,
     layers = 0xF5FD, search = 0xF002, cat = 0xF6BE, heart = 0xF004, save = 0xF0C7, trash = 0xF1F8, download = 0xF019,
     gamepad = 0xF11B, crown = 0xF521, sliders = 0xF1DE, lock = 0xF023, warning = 0xF071, chart = 0xF201, tree = 0xF1BB, arrow = 0xF061,
     arrow_down = 0xF063, -- Client > Characters: the Main's down to the copies, down to the Alt's
@@ -343,6 +343,42 @@ function M.measure(str, font, size)
 end
 local measure = M.measure
 
+-- An icon's ink: the middle of its glyph as drawn, from where its text is placed. The icon font's glyphs have 4 px of
+-- spacing after them (gui.cpp add_fonts, as Ashita's) and sit a little high in their line, so an icon centred by its text
+-- box was drawn 2 px left and high of the middle it's centred on, and the box that takes its click looked to reach further
+-- right and down than up and left. Kept as measure's are; the text box's middle when the glyph can't be read.
+local inked, inked_scale = {}, nil
+function M.ink(str, font, size)
+    if inked_scale ~= M.scale then
+        inked, inked_scale = {}, M.scale
+    end
+    local key = tostring(font) .. '|' .. tostring(size) .. '|' .. str
+    local entry = inked[key]
+    if entry == nil then
+        local b1, b2, b3 = str:byte(1, 3)
+        local glyph
+        if #str == 3 and b1 >= 0xE0 then -- a code point of three bytes, as Font Awesome's are (utf8 above)
+            push(font, size)
+            local ok, found = pcall(function ()
+                return imgui.GetFontBaked():FindGlyph((b1 - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80))
+            end)
+            pop()
+            if ok and found ~= nil and found.X1 > found.X0 and found.Y1 > found.Y0 then
+                glyph = found
+            end
+        end
+        if glyph ~= nil then
+            entry = { (glyph.X0 + glyph.X1) / 2, (glyph.Y0 + glyph.Y1) / 2 }
+        else
+            local w, h = measure(str, font, size)
+            entry = { w / 2, h / 2 }
+        end
+        inked[key] = entry
+    end
+    return entry[1], entry[2]
+end
+local ink = M.ink
+
 function M.text(dl, x, y, str, color, font, size, alpha)
     push(font, size)
     dl:AddText({ x, y }, u32(color, alpha), str)
@@ -525,9 +561,9 @@ end
 -- to top-right (across the arrow, which points up-left)
 function DRAWN.pointer_off(dl, cx, cy, size, c)
     local str = fa('pointer')
-    local w, h = measure(str, fonts.icons, size)
+    local mx, my = ink(str, fonts.icons, size)
     push(fonts.icons, size)
-    dl:AddText({ cx - w / 2, cy - h / 2 }, c, str)
+    dl:AddText({ math.floor(cx - mx + 0.5), math.floor(cy - my + 0.5) }, c, str)
     pop()
     local r = size * M.scale * 0.6
     dl:AddLine({ cx - r, cy + r }, { cx + r, cy - r }, c, math.max(1, size * M.scale * 0.14))
@@ -539,8 +575,8 @@ function M.icon_centred(dl, cx, cy, name, color, size, alpha)
         return
     end
     local str = fa(name)
-    local w, h = measure(str, fonts.icons, size)
-    text(dl, cx - w / 2, cy - h / 2, str, color, fonts.icons, size, alpha)
+    local mx, my = ink(str, fonts.icons, size) -- by its ink, not its text box (M.ink)
+    text(dl, math.floor(cx - mx + 0.5), math.floor(cy - my + 0.5), str, color, fonts.icons, size, alpha)
 end
 local icon_centred = M.icon_centred
 
@@ -782,7 +818,8 @@ end
 
 -- A slider. `opts`: text (the value as shown), reset (a reset icon before the track, lit when `can_reset`), marks
 -- ({ { value, name }, ... } under the track), alpha, width (the whole, SLIDER_W unless given) and value_w (the value's
--- column, 48 unless given), curve (the power its value goes up by along the track: 2 gives the low end more of it; straight
+-- column, 48 unless given), under (the value under the track's middle instead, small, the track the whole width: the
+-- HUD Manager's X, Y and Scale on one line), curve (the power its value goes up by along the track: 2 gives the low end more of it; straight
 -- unless given). Returns value, changed (while dragged), released (the drag ended), value_clicked (the
 -- value's text pressed: a typed number), reset_clicked.
 function M.slider(id, x, cy, value, min, max, step, enabled, opts)
@@ -798,8 +835,8 @@ function M.slider(id, x, cy, value, min, max, step, enabled, opts)
         reset_clicked = M.reset_icon(id .. '.reset', x, cy, opts.can_reset, enabled, opts.alpha)
         x = x + S(M.RESET_W)
     end
-    local value_w = opts.value_w or S(48)
-    local track_w = (opts.width or S(M.SLIDER_W)) - value_w - S(8) - (opts.reset and S(20) or 0)
+    local value_w = opts.under and 0 or opts.value_w or S(48)
+    local track_w = (opts.width or S(M.SLIDER_W)) - (opts.under and 0 or value_w + S(8)) - (opts.reset and S(20) or 0)
     local h = S(18)
     -- the press area runs past the track's ends up to the reset icon and the value, so the knob at either end (drawn half
     -- past it) is the slider's and not the window's background (a press there dragged the window)
@@ -849,6 +886,17 @@ function M.slider(id, x, cy, value, min, max, step, enabled, opts)
     local lit = ease(id .. '.lit', (hovered or active) and enabled and 1 or 0)
     circle(dl, kx, cy, kr + S(1) * lit, active and P.accent2 or mix(P.knob, P.accent2, lit * 0.5), alpha)
     -- the value: a press on it opens a typed number
+    if opts.under then
+        local shown = opts.text or tostring(value)
+        local tw = measure(shown, fonts.text, SMALL - 1)
+        local tx, ty = x + (track_w - tw) / 2, cy + S(9)
+        local uhov, uclick = hit(id .. '.value', tx - S(4), ty, tw + S(8), S(15))
+        if uhov and enabled then
+            fill(dl, tx - S(4), ty, tw + S(8), S(15), P.hover, S(3))
+        end
+        text(dl, tx, ty + S(1), shown, P.text2, fonts.text, SMALL - 1, alpha)
+        return value, changed, released, uclick and enabled, reset_clicked
+    end
     local vx = x + track_w + S(8)
     local vhov, vclick = hit(id .. '.value', vx, cy - S(10), value_w, S(20))
     if vhov and enabled then
@@ -919,7 +967,7 @@ function M.range_slider(id, x, cy, lo, hi, min, max, step, enabled, opts)
 end
 
 M.SEG_SIZE = BODY - 1 -- the segments' text
-M.SEG_PAD = 10        -- either side of each word
+M.SEG_PAD = 6         -- either side of each word (10 until 2026-12-07: Josh, tighter all round)
 
 function M.segments_width(labels, size)
     size = size or M.SEG_SIZE
@@ -1561,8 +1609,7 @@ function M.button(id, x, cy, label, icon_name, kind, enabled, alpha_scale, heigh
         return clicked and enabled ~= false, w
     end
     if icon_name then
-        -- a glyph a pixel lower: centred on its line it sits above the label's letters (a drawn icon is centred on cy)
-        icon_centred(dl, at + S(4), DRAWN[icon_name] and cy or cy + S(1), icon_name, fg, 10, alpha)
+        icon_centred(dl, at + S(4), cy, icon_name, fg, 10, alpha)
         at = at + S(14)
     end
     text_mid(dl, at, cy, label, fg, font, size, alpha)

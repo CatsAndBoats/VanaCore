@@ -38,9 +38,11 @@ void d3d8_set_squeeze(int on);
  * ([ui] aspect): text VanaCore draws over the game's windows follows the squeeze then, and only then (the game's
  * interface isn't squeezed when its menu target is of another shape than the aspect's). 0 again at Present. */
 int d3d8_ui_squeezed(uint32_t w, uint32_t h);
-/* vanacore_gfx_set_mover and vanacore_gfx_mover_box */
+/* vanacore_gfx_set_mover and vanacore_gfx_mover_box, vanacore_gfx_set_mover_parts and vanacore_gfx_mover_part_box */
 void d3d8_set_mover(int slot, float ax, float ay, float scale);
 int d3d8_mover_box(int slot, float* box);
+void d3d8_set_mover_parts(int slot, int count, const float* parts);
+int d3d8_mover_part_box(int slot, int part, float* box);
 /* where the player stands, in the world as the game draws it; known 0 when not (vanacore_gfx_set_focus) */
 void d3d8_set_focus(float x, float y, float z, int known);
 /* the characters and fixtures near the player, 4 floats each (vanacore_gfx_set_characters) */
@@ -93,8 +95,8 @@ void d3d8_set_relief(int on);
 void d3d8_set_grab(int on);
 /* While VanaCore's caster pass has the game draw a piece of the zone whatever its camera sees (vanacore_gfx_seek), the piece
  * (nonzero), else 0: its draws go to the sun's maps alone (GfxDraw.sought, seek_note), never into the scene, each marked with the
- * piece and its place among the piece's draws (GfxDraw.piece, piece_draw) */
-void d3d8_set_seek(uint32_t piece);
+ * piece and its place among the piece's draws (GfxDraw.piece, piece_draw); moves 1 for a door or a lift (GfxDraw.mover) */
+void d3d8_set_seek(uint32_t piece, int moves);
 /* the grass ([graphics] grass*, grass.h): settings, then the zone the player is in (0: none) */
 void d3d8_set_grass(const GrassSettings* settings);
 void d3d8_set_grass_zone(int zone);
@@ -134,6 +136,8 @@ void d3d8_set_rain(const RainSettings* settings);
 void d3d8_set_cover(const GrassFloors* collision);
 /* the zone's own meshes' solid triangles (in the world, vanacore_gfx_set_zone_mesh), roofs for the rain's shelter too; 0: none */
 void d3d8_set_cover_mesh(int zone, const float* pos, uint32_t npos);
+/* ... and the sub-area's the player is in (vanacore_gfx_set_sub_area_mesh: a house's rooms); 0: none */
+void d3d8_set_cover_sub(int zone, const float* pos, uint32_t npos);
 /* ... and the leaves over it (d3d8_canopy.h): a grid over the zone, nx by nz cells of `cell` yalms from the corner lo (x, z), each
  * its highest cut-out surface's y in sixteenths of a yalm (INT16_MAX none); copied. The settling snow lies thinner under them.
  * zone 0, or none: let go */
@@ -169,7 +173,9 @@ typedef struct WeatherSettings
     float prints, prints_fill; /* ... the prints characters leave in it (d3d8_snowprints.h): how deep, 0 none to 1, and the seconds one takes to fill in */
     float paths, paths_fill;   /* ... the paths they wear in it: how far toward bare, 0 none to 1, and the seconds untrodden until it lies whole again */
     float relief;              /* ... on Stone Relief's paving: how much of the joints the snow leaves, 0 an even blanket to 1 */
-    uint32_t settle_in;        /* ... the weathers it lies in, bit n 0x057's weather n (weather.snow.in.*): snow, blizzards and clouds as made */
+    float relief_scale;        /* ... how big its stretches are: the pattern's noise this much larger (0.25 to 4) */
+    float bright;              /* ... its colour, times (0.5 to 1.5) */
+    uint32_t settle_in;       /* ... the weathers it lies in, bit n 0x057's weather n (weather.snow.in.*): snow, blizzards and clouds as made */
     int settle_zones;          /* ... 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
 } WeatherSettings;
 void d3d8_set_weather_fx(const WeatherSettings* settings);
@@ -270,6 +276,7 @@ void d3d8_chat_font_debug(int on);
 void d3d8_chat_font_report(char* text, unsigned size);
 int d3d8_text_area(int area);
 int d3d8_text_area_now(void);
+void d3d8_clip_now(uint32_t xywh[4]);
 struct VanaTipPart;
 void d3d8_set_tip_parts(const struct VanaTipPart* parts);
 float d3d8_tips_extra(void);

@@ -55,6 +55,7 @@
 #include "gfx_d3d12_rays_hlsl.h" /* the god rays' (FX_RAYS_HLSL) */
 #include "gfx_d3d12_slight_hlsl.h" /* the spell lights' (FX_SLIGHT_HLSL) */
 #include "gfx_d3d12_lamp_hlsl.h" /* the light they and the lamps give (FX_LAMP_HLSL) */
+#include "gfx_sun_movers_hlsl.h" /* SUN_MOVERS_HLSL: fx_blur's zone smoothing leaves the moving casters' shadows sharp */
 #include "gfx_d3d12_snow_hlsl.h" /* the settling snow in the composite (FX_HLSL: SNOW_U_HLSL, SNOW_PROTO_HLSL, SNOW_COAT_HLSL, SNOW_REFL_HLSL, and SNOW_FUNCS_HLSL in its last part) */
 #include "gfx_d3d12_wet_hlsl.h" /* the rain's wet gloss (FX_HLSL: WET_FACTORS_HLSL, FLOOR_NORMAL_HLSL, WET_LAYER_HLSL, WET_GLOSS_HLSL) */
 #ifdef VANACORE
@@ -198,6 +199,8 @@ struct GfxBuf
  * or texture they read (its mo_batch) draws them before it changes or goes */
 static void mo_flush(int timed);
 static uint32_t g_mob_id = 1, g_mob_n;
+enum { MOB_MOTION, MOB_MASK, MOB_EMIT, MOB_PART0, MOB_N = MOB_PART0 + 4 }; /* the kinds kept (g_mob): the light from the effects' last */
+static int g_mob_el; /* el_emit's redraw being kept: its kind (MOB_EMIT on), 0 none (gfx_d3d12_mobatch.h) */
 #define MO_TOUCH(x) \
     do \
     { \
@@ -308,8 +311,20 @@ enum
      * before it as theirs, and a crowd's ran out the frame's timestamps, the rest of the scene going to whichever was last.
      * They're the game's draws' (GP_REST), counted in Prof.redraws) */
     GP_FG_NAMES,    /* the names over heads drawn onto frame generation's frames (fgn_frame) */
-    GP_TRUESKY,     /* VanaCore's sky, in place of the game's dome (gfx_sky) */
     GP_OCCL,        /* the occlusion test: the zone's pieces against the scene's depth (gfx_d3d12_occl.h) */
+    /* VanaCore's world, from here on (VANA_GPU_PART_WORLD: /vana stats puts them together): True Sky, and gfx.h's GFX_WORK_* in
+     * their order from GP_GRASS (gfx_work_part) */
+    GP_TRUESKY,     /* VanaCore's sky, in place of the game's dome (gfx_sky) */
+    GP_GRASS,
+    GP_WATER,
+    GP_RAIN,
+    GP_WEATHER,
+    GP_SETTLE,
+    GP_TRAILS,
+    GP_BIRDS,
+    GP_FLOORS,
+    GP_ZONEMESH,
+    GP_SAND,
     GP_N
 };
 #define GPU_QS 1024 /* scope timestamps a frame: more are dropped */
@@ -457,6 +472,8 @@ typedef struct FxSettings
     float sun_soft_chars; /* the shadows on characters (sun_map_view) blurred this far across them, world units (fx_blur); 0 (the
                            * default): the zone's smoothing (sun_soft_zone) on them as on the rest - their own, narrower, let a
                            * Rock Golem's rocky shading flicker from frame to frame (Sanctuary of Zi'Tah, 2026-11-02) */
+    float sun_soft_movers; /* the softness of the shadows characters cast (and all else drawn as moving: SUN_MOVING), as sun_soft is
+                            * the zone's: sun_look tells their casters by the maps' still layers (sun_tell_layers); 0 hard */
     float normalmap;  /* texture packs' normal maps: 0 off (the panel's toggle) */
     float normalmap_strength; /* ... how far they bend the normal: 1 as made, 0 flat, up to 4 */
     float normalmap_view;     /* ... 0 lit, 1 the bent normal as the colour, 2 lit with the maps' Y turned over */
@@ -665,6 +682,7 @@ enum
     CF_ZONE,  /* VanaCore's zone lines */
     CF_BLOOM,
     CF_RAYS,
+    CF_SNOW,  /* the settling snow's coat (SNOW_COAT_HLSL) */
     CF_NONE,
     CF_N
 };
@@ -889,7 +907,7 @@ typedef struct Prof
 static Prof g_prof;
 #ifdef VANACORE
 #include "vanacore_gfx.h"
-#include "zonemesh.h" /* zonemesh_resident: the zone's own meshes in place of the caster pass (gfx_sun_cache.h gfx_seek_reach) */
+#include "zonemesh.h" /* zonemesh_resident: the zone's own meshes held (their curved surfaces, sun_curved) */
 #include "grass.h"
 static int g_profile_env;              /* the profile as [graphics] profile had it at the start */
 static Prof g_prof_prev;               /* g_prof at the last frame: this frame's, the difference */
@@ -1056,9 +1074,12 @@ static void prof_frame(uint64_t present_start)
             skipped += a->skips[i] - b->skips[i];
         o->skipped = (uint32_t)skipped;
         {
-            uint64_t grass_ns;
+            uint64_t grass_ns, work_ns[GFX_WORK_N];
             grass_made_take(&grass_ns, &o->grass_tufts);
             o->grass_ms = (float)((double)grass_ns * 1e-6);
+            gfx_work_take(work_ns); /* (VanaCore's world: gfx_work) */
+            for (int w = 0; w < GFX_WORK_N; ++w)
+                o->work_ms[w] = (float)((double)work_ns[w] * 1e-6);
         }
         g_frame_stats_ok = 1;
         g_prof_prev = g_prof;
@@ -1840,64 +1861,6 @@ int vanacore_gfx_scopes(VanaGfxScopes* out)
             out->feature_ms[v] = ms >= 0.0 && whole >= 0.0 ? (float)fmax(whole - ms, 0.0) : -1.0f;
     }
     return 1;
-}
-
-const char* vanacore_gfx_scope_name(int i)
-{
-    static const char* const NAMES[GS_N] = { "The game's scene (world, characters, particles)", "Sun shadow maps",
-        "Effects setup (the scene copied)", "Ambient occlusion", "Bloom", "God rays",
-        "Composite (fog, shadows, colour grade, outlines)", "Reflections, bounce light and clarity", "Depth of field", "FXAA", "DLSS",
-        "The interface drawn over the scene, and the rest", "The profile measuring the composite (an extra draw a frame, while it's open)" };
-    return i >= 0 && i < GS_N ? NAMES[i] : "";
-}
-
-const char* vanacore_gfx_part_name(int scope, int part)
-{
-    static const char* const NAMES[GP_N] = { "The rest (state changes between its passes)",
-        "The GPU idle between command lists (waiting for the CPU to hand it more)",
-        "VanaCore's glow (a character's picture blurred, laid over)", "Mip chains for textures drawn smaller (the scene filter)",
-        "The far map (sun_distance)", "The near, sharp map (sun_near)", "The characters' own map (sun_soft_chars)",
-        "The scene copied (for the passes to read)", "Depth for it (linear, and three smaller levels)",
-        "The lookups (occlusion, the sun's maps)", "Blurred (across, then down)",
-        "Blended with the frame before (temporal)", "The bright parts, at a quarter size", "Blurred at a quarter size",
-        "At an eighth, blurred", "The bright sky (the mask)", "The rays (64 steps toward the sun)", "Blurred",
-        "Smoothing (the cel look's filter, smooth)", "The composite shader (all its features in one pass)",
-        "The sky's colour (fog_color=sky)", "Clarity: its blur (at a quarter size)", "Clarity: laid over",
-        "Reflections (a layer at the occlusion's size)", "Bounce light (a layer at the occlusion's size)",
-        "Bounce light blended with the frame before (temporal)", "Reflections and bounce light laid over the scene",
-        "The focus (one texel)", "The scene at half size", "The blur (40 taps)",
-        "Laid over the scene", "FXAA", "Its inputs (colour, depth, motion)", "Its output onto the frame (and the colour grade, laid last)",
-        "Waiting on the helper's DLSS (its own queue)", "The interface held for DLSS, drawn over its output",
-        "Frame generation: the frame handed over (copied)", "Waiting on the helper's frame generation (its own queue)",
-        "The frame onto the window (and sharpen)", "VanaCore's interface (ImGui) laid over", "The FPS overlay",
-        "Light from the effects (what flames and spells added, blurred, laid over)",
-        "Frame generation: the names over heads drawn onto its frames (nameplates.framegen)",
-        "VanaCore's sky (sky), in place of the game's dome",
-        "The occlusion test (the zone's pieces against the scene's depth: occl)" };
-    if (scope < 0 || scope >= GS_N || part < 0 || part >= GP_N)
-        return "";
-    if (part == GP_REST && scope == GS_SCENE)
-        return "The game's draws";
-    if (part == GP_REST && scope == GS_SUN)
-        return "The rest (the cache, clears, state changes)";
-    if (part == GP_REST && scope == GS_UI)
-        return "The game's interface draws, and the rest";
-    if (part == GP_REST && scope == GS_MEASURE)
-        return "The composite shader, drawn again";
-    if (part == GP_GAP && scope == GS_SCENE)
-        return "The GPU idle between command lists (waiting for the game's draws)";
-    return NAMES[part];
-}
-
-const char* vanacore_gfx_feature_name(int feature, int* parent)
-{
-    static const char* const NAMES[CF_N] = { "The whole draw, as measured", "Ambient occlusion and shadows laid on",
-        "Ink lines (outline)", "Creases (outline_crease)", "Cel bands (bands)", "Height fog (fog)", "Zone lines",
-        "Bloom laid on", "God rays laid on",
-        "Every feature off (reading the scene and depth, writing it)" };
-    if (parent)
-        *parent = feature == CF_CREASE ? CF_LINES : -1;
-    return feature >= 0 && feature < CF_N ? NAMES[feature] : "";
 }
 
 void vanacore_gfx_measure(void)
@@ -3144,61 +3107,7 @@ static uint32_t* copy_tok(const uint32_t* t, uint32_t* n)
     return c;
 }
 
-/* Compiled shaders kept on disk (FFXI_CACHE_DIR, or %LOCALAPPDATA%/FFXI, in shaders/): D3DCompile takes most of a second
- * for the scene effects' or a big pipeline's, and every launch made them again - the effects came on seconds into the
- * first zone, and a pipeline new to the session left its draws out for a frame or two. Each by a hash of its source,
- * entry point, target and flags; written to a file of its own, then renamed, so a reader never sees half of one. */
-static char g_shader_dir[900];
-
-static void shader_cache_init(void)
-{
-    const char* dir = getenv("FFXI_CACHE_DIR");
-    char base[800];
-    if (dir && *dir)
-        snprintf(base, sizeof base, "%s", dir);
-    else if (getenv("LOCALAPPDATA"))
-        snprintf(base, sizeof base, "%s\\FFXI", getenv("LOCALAPPDATA"));
-    else
-        return;
-    CreateDirectoryA(base, NULL);
-    snprintf(g_shader_dir, sizeof g_shader_dir, "%s\\shaders", base);
-    CreateDirectoryA(g_shader_dir, NULL);
-}
-
-static ID3DBlob* shader_cache_read(const char* path)
-{
-    HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE)
-        return NULL;
-    ID3DBlob* b = NULL;
-    DWORD size = GetFileSize(f, NULL), got = 0;
-    if (size >= 32 && size < (16u << 20) && SUCCEEDED(D3DCreateBlob(size, &b)))
-    {
-        uint8_t* p = (uint8_t*)ID3D10Blob_GetBufferPointer(b);
-        uint32_t total = 0;
-        if (!ReadFile(f, p, size, &got, NULL) || got != size || memcmp(p, "DXBC", 4) || (memcpy(&total, p + 24, 4), total != size))
-        {
-            ID3D10Blob_Release(b);
-            b = NULL;
-        }
-    }
-    CloseHandle(f);
-    return b;
-}
-
-static void shader_cache_write(const char* path, ID3DBlob* code)
-{
-    char tmp[1100];
-    snprintf(tmp, sizeof tmp, "%s.%lu.tmp", path, (unsigned long)GetCurrentThreadId());
-    HANDLE f = CreateFileA(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE)
-        return;
-    DWORD put = 0, size = (DWORD)ID3D10Blob_GetBufferSize(code);
-    int ok = WriteFile(f, ID3D10Blob_GetBufferPointer(code), size, &put, NULL) && put == size;
-    CloseHandle(f);
-    if (!ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING))
-        DeleteFileA(tmp);
-}
+#include "gfx_d3d12_shadercache.h" /* shader_cache_init, _read, _write: compiled shaders kept on disk, for compile() */
 
 static ID3DBlob* compile(const char* src, const char* entry, const char* target)
 {
@@ -3210,7 +3119,7 @@ static ID3DBlob* compile(const char* src, const char* entry, const char* target)
         h ^= fnv(entry, strlen(entry)) * 0x9E3779B97F4A7C15ull;
         h ^= (fnv(target, strlen(target)) + flags) * 0xC2B2AE3D27D4EB4Full;
         snprintf(cached, sizeof cached, "%s\\%016llx.dxbc", g_shader_dir, (unsigned long long)h);
-        ID3DBlob* b = shader_cache_read(cached);
+        ID3DBlob* b = g_compile_fresh_tid == GetCurrentThreadId() ? NULL : shader_cache_read(cached);
         if (b)
             return b;
     }
@@ -3608,8 +3517,13 @@ static ID3D12PipelineState* pipeline_for(const PipeKey* k, const uint32_t* vs_to
  * is cleared with it each frame (gfx_clear). Where the depth has no stencil, or the game uses the stencil itself, it's the
  * characters' depth drawn again (sun_map_view) as it was. */
 #define CHAR_STENCIL 0x80
+/* ... and the game's water's (GfxDraw game_water), while the settling snow lies: its pixels the mask's green (cmask_pass), where
+ * the snow lies on nothing. A stream the game draws as layers over a bed painted as water had the snow lying on the bed under
+ * them, white from bank to bank (Jugner Forest, 2026-12-08): the bed is drawn with its normals, as a bank is */
+#define WATER_STENCIL 0x40
 static int g_game_stencil; /* the game drew with the stencil on (a draw that isn't a character's): left as it is, no bit of ours */
 static int cmask_usable(const GfxTex* ds);
+static int wmask_usable(const GfxTex* ds);
 #endif
 
 static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
@@ -3634,6 +3548,9 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
         if (!k.depth.stencil && d->is_char && cmask_usable(ds))
             k.depth.stencil = 1, k.depth.sfail = k.depth.szfail = 1, k.depth.spass = 3, k.depth.sfunc = 8, k.depth.sread = 0xFF,
             k.depth.swrite = CHAR_STENCIL; /* KEEP, KEEP, REPLACE, ALWAYS: our bit only */
+        else if (!k.depth.stencil && d->game_water && wmask_usable(ds))
+            k.depth.stencil = 1, k.depth.sfail = k.depth.szfail = 1, k.depth.spass = 3, k.depth.sfunc = 8, k.depth.sread = 0xFF,
+            k.depth.swrite = WATER_STENCIL;
 #endif
         if (!k.depth.stencil)
             k.depth.sfail = k.depth.szfail = k.depth.spass = k.depth.sfunc = k.depth.sread = k.depth.swrite = 0;
@@ -3881,6 +3798,8 @@ typedef struct Caster
     uint8_t plant;            /* a tree's, a bush's or grass (draw_plant): left out of the sun's maps with sun_plants 0 */
     uint8_t sought;           /* a piece of the zone round the player, drawn for the sun's maps alone by the caster pass (GfxDraw.sought,
                                * caster_only), not in the scene */
+    uint8_t mover;            /* ... a door's or a lift's (GfxDraw.mover): with the moving casters each frame, never kept
+                               * (live_left_out) */
     uint8_t cull, textured, mfx; /* its D3DCULL; bind and tex hold every stage's: for the water's mirror (gfx_d3d12_mirror.h); mfx: an effect's model kept for the reflections' (gfx_d3d12_rtfx.h), no caster */
     uint8_t world;            /* ... in world space (GfxDraw.sought 2): its uniforms' transform is its world matrix alone, so it goes
                                * into a map by the map's own matrix, not through the camera (sun_draw); clip0 is where it stands */
@@ -4352,6 +4271,8 @@ static void draw_encode(const GfxDraw* d)
 #ifdef VANACORE
         if (!d->depth.stencil && d->is_char && cmask_usable(ds)) /* its pipeline writes the characters' bit (pipeline) */
             suse = 1, sref = CHAR_STENCIL;
+        else if (!d->depth.stencil && d->game_water && wmask_usable(ds)) /* ... the game's water's */
+            suse = 1, sref = WATER_STENCIL;
 #endif
         if (suse && sref != g_drawn.stencil_ref)
             ID3D12GraphicsCommandList_OMSetStencilRef(l, sref), g_drawn.stencil_ref = sref;
@@ -4653,7 +4574,7 @@ static void caster_only(const GfxDraw* d)
     Caster* rec = caster_new(d);
     if (!rec)
         return;
-    rec->dead = 1, rec->sought = 1, rec->world = d->sought == 2; /* (dead until all of it is had) */
+    rec->dead = 1, rec->sought = 1, rec->world = d->sought == 2, rec->mover = d->mover; /* (dead until all of it is had) */
     rec->piece = d->piece, rec->piece_draw = d->piece_draw;
     g_sought_serial = g_serial;     /* the pass drew this frame (sun_pass_only) */
     size_t need = offsetof(GfxU, light) + (size_t)d->vs.nlights * sizeof(GfxLight);
@@ -5058,6 +4979,11 @@ static const char FX_HLSL_1[] =
     "  float4 lcol[24];  // ... the zone's own lights' colours, w how far each reaches\n"
     "  float4 lsm[10];   // ... the characters' shadow map's squares (input 11, lamp_maps): its light * 16 + its character + 1, 0 none; the fraction its strength\n"
     SNOW_U_HLSL
+    "  float4 smap3;  // where each sun map's own square this frame (round the player) lies in the still layer it's drawn through\n"
+    "  float4 smapn3; // (sun_far_hold, sun_near_hold): xy its centre in the layer map's -1..1, z its half-width over the layer's;\n"
+    "  float4 smapm3; // sun_look's fading edge goes by it. z 0: the map's own square (Direct3D 11's, a map drawn whole)\n"
+    "  float4 smapc;  // characters' shadows (sun_soft_movers): x their penumbra over the zone's, y 1 for hard edges\n"
+    "  float4 smapl;  // ... told by the sharp, middle and far maps' still layers: heap slot + 1, 0 none (sun_look)\n"
     "};\n"
     "cbuffer CU : register(b0) { FxU u; };\n"
     "cbuffer FB : register(b1) { uint4 fti[2]; uint4 fsi[2]; };\n"
@@ -5118,13 +5044,14 @@ static const char FX_HLSL_1[] =
     "}\n"
     /* the scene's smooth normal at px (vn_replay: its interpolated vertex normal, in the detail target longer than a normal
      * map's), w 1 where the game lights the surface by it (twice as long), 2 where it doesn't (three times: a zone shader's baked
-     * colour); w 0 where there's none, or something else is at P now */
+     * colour); w 0 where there's none, or something else is at P now. A two-sided cut-out's (vn_replay's sun_f.w: leaves) is
+     * two longer again, four or five times (the settling snow: snow_lies2) */
     "float4 smooth_at(float2 px, float3 P) {\n"
     "  if (u.sunuv.w > 0.0) {\n"
     "    float4 nd = detail_at(px);\n"
     "    float l2 = dot(nd.xyz, nd.xyz);\n"
     "    if (nd.w != 0.0 && l2 > 2.0 && abs(abs(nd.w) - abs(P.z)) < 0.01 * abs(P.z) + 0.05)\n"
-    "      return float4(nd.xyz * rsqrt(l2), l2 > 6.25 ? 2.0 : 1.0);\n"
+    "      return float4(nd.xyz * rsqrt(l2), l2 > 6.25 && (l2 < 12.25 || l2 > 20.25) ? 2.0 : 1.0);\n"
     "  }\n"
     "  return float4(0.0, 0.0, 0.0, 0.0);\n"
     "}\n"
@@ -5209,29 +5136,39 @@ static const char FX_HLSL_1[] =
     "  float reach = lerp(32.0, 8.0, g_snug);\n"
     "  float4 lc = mul(lm, float4(Q, 1.0));\n"
     "  float2 uv = float2(lc.x * 0.5 + 0.5, 0.5 - lc.y * 0.5);\n"
-    "  float2 e = abs(lc.xy);\n"
+    /* the fading edge goes by the map's own square this frame (sl: sun_square, round the player), not by the still layer's it is
+     * drawn through: that stays put until the layer is drawn again (every sun_near_hold frames, or the player past its margin),
+     * and the sharp map's hand-over to the far one moved by a unit or more at a time - the shadows along it (a cliff's on
+     * Selbina's right, some 8 units off) popped sharp and coarse as the player walked back and forth (2026-12-07). Nothing past
+     * the layer's own square, which the slice's 0.95 never reaches but for a sliver while the layer catches up */
+    "  float4 sl = km == 2u ? u.smapn3 : km == 7u ? u.smapm3 : u.smap3;\n"
+    "  float2 e = abs(lc.xy), es = sl.z > 0.0 ? abs(lc.xy - sl.xy) / sl.z : e;\n"
     /* sun_gate 16: no fading edge, in the map or out */
-    "  edge = lc.z >= 1.0 ? 0.0 : (gate & 80) != 0 ? (max(e.x, e.y) < 1.0 ? 1.0 : 0.0) : 1.0 - smoothstep(km == 2u && u.smapm2.z > 0.0 ? u.smapm2.z : 0.8, 0.95, max(e.x, e.y));\n"
+    "  edge = lc.z >= 1.0 || max(e.x, e.y) >= 1.0 ? 0.0 : (gate & 80) != 0 ? 1.0 : 1.0 - smoothstep(km == 2u && u.smapm2.z > 0.0 ? u.smapm2.z : 0.8, 0.95, max(es.x, es.y));\n"
     "  if (edge <= 0.0) return 1.0;\n"
     "  if ((gate & 64) != 0) return tx2[slot(km)].SampleCmpLevelZero(smpc[fsi[0].w], uv, lc.z - p.y);\n"
     "  float z = lc.z - p.y, sz = size_of(km).x, tx = 1.0 / sz;\n"
     "  float a = k * 6.2831853, ca = cos(a), sa = sin(a);\n"
-    "  float bs = 0.0, bn = 0.0;\n"
+    /* bc: of the casters found, those a character's (sun_soft_movers): nearer the light than the map's still layer holds there (hl:
+     * its heap slot + 1, u.smapl; 0 none, Direct3D 11 and the two softnesses alike: none told, all the zone's) */
+    "  float bs = 0.0, bn = 0.0, bc = 0.0, hl = km == 2u ? u.smapl.x : km == 7u ? u.smapl.y : u.smapl.z;\n"
     /* the casters looked for with no fewer than 8 (sun_taps): they aren't turned with the pattern, and with too few a shadow's
      * soft edge, where only some of them find one, could find none and come out lit */
     "  int n = sun_taps(dist, k), nb = max(n, 8);\n"
     "  [loop] for (int s = 0; s < nb; ++s) {\n"
     "    float2 q = clamp((uv + DISK[s] * (reach * tx)) * sz, 0.0, sz - 1.0);\n"
     "    float d = texel(km, int2(q)).r;\n"
-    "    if (d < z) { bs += d; bn += 1.0; }\n"
+    "    if (d < z) { bs += d; bn += 1.0; bc += LAYER_AT(hl, q) - 0.05 / du > d ? 1.0 : 0.0; }\n"
     "  }\n"
     "  if (bn == 0.0) return 1.0;\n"
     "  bd = (z - bs / bn) * du;\n"
     /* the penumbra: wider the farther the caster, never narrower than 2 cm (no hard pixel edge); with no
-     * softness (sun_soft 0) half a texel, as sharp as the map has it */
-    "  float least = u.aoq.y > 0.0 ? 0.5 * tx : max(1.5 * tx, 0.02 / (p.x * sz));\n"
+     * softness (sun_soft 0) half a texel, as sharp as the map has it. Each by the zone's softness and the characters' (smapc), as
+     * the casters found are theirs (fc) */
+    "  float fc = bc / bn, lh = 0.5 * tx, ls = max(1.5 * tx, 0.02 / (p.x * sz));\n"
+    "  float least = lerp(u.aoq.y > 0.0 ? lh : ls, u.smapc.y > 0.0 ? lh : ls, fc);\n"
     /* wide: a filter of at least this many texels' reach (sun_map's walls turned edge-on, whose stripes it averages out) */
-    "  float pen = clamp((z - bs / bn) * p.z, max(least, wide * tx), reach * tx);\n"
+    "  float pen = clamp((z - bs / bn) * p.z * lerp(1.0, u.smapc.x, fc), max(least, wide * tx), reach * tx);\n"
     /* casters nearer the surface than sun_min are its own neighbouring faces (a ledge of the same
      * rock): no shadow from them. sun_min 0 keeps them all (smoothstep with equal edges is undefined: from XI on Anything,
      * rubymatrix/xi-on-anything ef145a0) */
@@ -5670,6 +5607,7 @@ static const char FX_HLSL_1[] =
     "  }\n"
     "  return wt > 0.0 ? ws / wt : c.x;\n"
     "}\n"
+    SUN_MOVERS_HLSL
     "float4 fx_blur(FO i) : SV_Target {\n"
     "  int2 p = int2(i.pos.xy), hi = int2(u.size.zw) - 1, dir = fdir();\n"
     "  float4 c = texel(0, p);\n"
@@ -5717,6 +5655,9 @@ static const char FX_HLSL_1[] =
     "      if (l2 > 1e-12) lvl = smoothstep(0.85, 0.97, abs(dot(nn * rsqrt(l2), u.up.xyz)));\n"
     "    }\n"
     "    lvl = max(lvl, max(smoothstep(30.0, 45.0, c.y), smoothstep(0.8, 0.95, dot(u.sunsh.xyz, u.up.xyz))));\n"
+    /* ... nor where a character's shadow falls, on any ground: sloped, with the light low, it was smeared half a unit each way, a
+     * blob past the feet (Selbina's beach under the moon, 2026-12-07). Only the zone's own shadows are smoothed (movers) */
+    "    if (lvl < 0.99) lvl = max(lvl, movers(view_pos(sp, c.y * u.hand.x), u.aoc.z));\n"
     "    if (lvl < 0.99) {\n"
     "      float st = max(u.aoc.z * u.proj.y * 0.5 * u.size.w / c.y / 6.0, 0.5);\n"
     "      float2 zs = 0.0;\n"
@@ -6321,8 +6262,8 @@ static const char FX_HLSL_1[] =
     "float gm_r(float3 d, float3 X, float3 Z, float sq) {\n"
     "  float2 q = float2(dot(d, X), dot(d, Z));\n"
     "  return sq > 0.5 ? max(abs(q.x), abs(q.y)) : length(q);\n"
-    "}\n"
-    "float3 ground_marks(float2 px, float z) {\n"
+    "}\n";
+static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  float3 X = u.gmx.xyz, Y = u.up.xyz, Z = u.gmz.xyz, sum = float3(0.0, 0.0, 0.0);\n"
     "  float3 D = view_pos(px, u.hand.x);\n"
     "  float len = length(D), tmax = z != 0.0 ? z * u.hand.x : 1e9, tm = u.gmc.y;\n"
@@ -6418,11 +6359,11 @@ static const char FX_HLSL_1[] =
     "    sum += lerp(cs.rgb, hi, 0.5) * acc * 0.8 * cs.w * bfade;\n"
     "  }\n"
     "  return sum;\n"
-    "}\n";
+    "}\n"
     /* the zone lines laid over the finished scene, after the game's late world draws (the effects' compose runs at the
      * first of its unfogged blended draws, and what it draws after - a lit overlay on a bridge's deck - went over them):
      * the pass's colour is premultiplied (blended ONE, 1 - alpha: the fill's lerp, and the light added) */
-static const char FX_HLSL_2[] = RT_FX_FUNCS_HLSL "float4 fx_zlate(FO i) : SV_Target {\n" RT_FX_COARSE_HLSL /* (the effects' trace: gfx_d3d12_rt_hlsl.h) */
+    RT_FX_FUNCS_HLSL "float4 fx_zlate(FO i) : SV_Target {\n" RT_FX_COARSE_HLSL /* (the effects' trace: gfx_d3d12_rt_hlsl.h) */
     "  int2 px = int2(i.pos.xy);\n"
     "  float z = view_z(texel(2, px).r);\n"
     "  if (int(u.grade.w) == 10) {\n"
@@ -7289,9 +7230,9 @@ static const char FX_HLSL_2[] = RT_FX_FUNCS_HLSL "float4 fx_zlate(FO i) : SV_Tar
     "  float e = abs(frac(t + 0.5) - 0.5);\n"
     "  if (t > 0.5 && t < 3.5) o *= lerp(0.25, 1.0, smoothstep(0.0, 1.5 * fwidth(t), e));\n"
     "  return o;\n"
-    "}\n"
+    "}\n";
     /* the characters' mask (cmask_pass): white where the stencil test passes, the characters' bit set by their draws */
-    "float4 fx_cmask(FO i) : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }\n"
+static const char FX_HLSL_3[] = "float4 fx_cmask(FO i) : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }\n"
     "float4 fx_comp(FO i) : SV_Target {\n"
     "  int2 px = int2(i.pos.xy);\n"
     "  float4 c = texel(6, px);\n"
@@ -7441,8 +7382,8 @@ static const char FX_HLSL_2[] = RT_FX_FUNCS_HLSL "float4 fx_zlate(FO i) : SV_Tar
     "  float4 c = u.post2.w > 0.5 ? texel(0, int2(i.pos.xy)) : tap(0, i.uv);\n"
     "  c.rgb = moon_grade(post_grade(c.rgb));\n"
     "  return c;\n"
-    "}\n";
-static const char FX_HLSL_3[] = SNOW_FUNCS_HLSL FX_LAMP_HLSL /* (gfx_d3d12_lamp_hlsl.h: the lamps' and the spells' light, fx_lamp and fx_lampb) */
+    "}\n"
+    SNOW_FUNCS_HLSL FX_LAMP_HLSL /* (gfx_d3d12_lamp_hlsl.h: the lamps' and the spells' light, fx_lamp and fx_lampb) */
     /* VanaCore's DLSS inputs, at (0, 0) of targets the size of the scene's viewport (input 0 the scene's depth):
      * the depth as it is, and each pixel's motion, in render pixels to where it was the frame before - the
      * camera's alone, through its view and projection then (u.reproj); the sky's as if far off. With dlss_motion
@@ -7968,7 +7909,9 @@ typedef struct FxU
         rtx[4], rbf[4], /* the ray-traced reflections (refl_rt_blur): x the blur's radius in texels of their layer; rbf: refl_bump_near */
         slc[4], slight[GFX_SPELL_LIGHTS][4], /* the spell lights (el_run, fx_els, fx_elc) */
         llc[4], llc2[4], llight[GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS][4], lchar[GFX_LAMP_CHARS][4], llc3[4], lcol[GFX_ZONE_LIGHTS][4], lsm[10][4], // cppcheck-suppress unusedStructMember ; the lamp lights (the same; lsm: LAMP_TILES / 4)
-        snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4]; /* the settling snow (snow_coat_u, gfx_d3d12_snow_hlsl.h) */
+        snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], /* the settling snow (snow_coat_u, gfx_d3d12_snow_hlsl.h) */
+        smap3[4], smapn3[4], smapm3[4], /* the far, sharp and middle maps' own squares in their still layers (sun_square) */
+        smapc[4], smapl[4]; /* the characters' shadows' softness (sun_soft_movers), the layers that tell them (sun_tell_layers) */
 } FxU;
 static void mfx_late_in(int32_t* in, FxU* u); /* (gfx_d3d12_rtfx.h) */
 
@@ -8063,6 +8006,7 @@ static struct
     ID3DBlob *easu, *rcas; /* FSR 1's (fx_easu, fx_rcas): likewise - without them FSR 1 is off, nothing else */
     ID3D12PipelineState* skycol_pso;
     ID3D12PipelineState* glow_keep; /* VanaCore's glow into the frame's layer of them (gfx_glow: glow_kept), blended */
+    ID3D12PipelineState* cmask_water; /* fx_cmask where the game's water marked the stencil (WATER_STENCIL), into the mask's green */
     ID3D12PipelineState* pso[FX_NPS]; /* FX_AO .. FX_RAYS: onto their own formats */
     struct
     {
@@ -8088,7 +8032,8 @@ static struct
     FxTex src, ao0, ao1, b1a, b1b, b2a, b2b, ra, rb, sm;
     FxTex rl;      /* the reflections' layer, at the occlusion's size (fx_ssr) */
     FxTex rlb[2];  /* ... blurred (rt_blur_pass: refl_rt_blur), across then down */
-    FxTex cmask;   /* the characters' mask (cmask_pass), R8, the scene's size: white where a character's draw marked the stencil */
+    FxTex cmask;   /* the characters' mask (cmask_pass), R8G8, the scene's size: red where a character's draw marked the stencil, green
+                    * where the game's water's did (while the settling snow lies) */
     uint64_t cmask_serial; /* the frame it was made for */
     FxTex amask[2]; /* ... taken small and blurred for an aura's glow (zl_run), across then down */
     FxTex gi, gic; /* the bounce light's layer, at its own smaller size (fx_gi), and the scene at that size to read its colours from */
@@ -8237,6 +8182,7 @@ static const struct
     { "sun", offsetof(FxSettings, sun), 0.6f },
     { "sun_distance", offsetof(FxSettings, sun_distance), 150.0f },
     { "sun_soft", offsetof(FxSettings, sun_soft), 0.0f },
+    { "sun_soft_movers", offsetof(FxSettings, sun_soft_movers), 0.0f }, /* the characters' (Softness: Characters, 2026-12-07) */
     { "sun_face", offsetof(FxSettings, sun_face), 1.0f },
     { "sun_min", offsetof(FxSettings, sun_min), 0.0f },
     { "sun_direct", offsetof(FxSettings, sun_direct), 0.5f },
@@ -8262,7 +8208,9 @@ static const struct
     /* 25 until 2026-11-21, then 50 (thin shadows past it popped as its edge went by, East Ronfaure [S]) until 2026-11-23: 10,
      * sharp close up, the popping to be met another way; registry.cpp's reset_old_defaults takes a saved 25 or 50 out once */
     { "sun_near", offsetof(FxSettings, sun_near), 10.0f },
-    { "sun_mid", offsetof(FxSettings, sun_mid), 0.0f }, /* off again (2026-11-21: GPU timeouts reported after 0.8.284 turned it on) */
+    /* the middle map: 60 since 2026-12-07 (80 in 0.8.284, then 0 from 2026-11-21 on GPU timeouts reported after it): the sharp
+     * map stays 10 for its centimetre texels, and a cliff a little way off is the middle map's 3 cm, not the far map's 7 to 15 */
+    { "sun_mid", offsetof(FxSettings, sun_mid), 60.0f },
     { "sun_handoff", offsetof(FxSettings, sun_handoff), 0.5f },
     { "moghouse", offsetof(FxSettings, moghouse), 0.0f }, /* XI on Anything's default: none */
     { "temporal", offsetof(FxSettings, temporal), 0.99f },
@@ -8531,10 +8479,11 @@ static ID3D12PipelineState* fx_make_pso_ex(ID3DBlob* ps, DXGI_FORMAT fmt, int bl
 static ID3D12PipelineState* fx_make_pso(ID3DBlob* ps, DXGI_FORMAT fmt) { return fx_make_pso_ex(ps, fmt, 0); }
 
 #ifdef VANACORE
-/* the characters' mask's pipeline (fx_cmask): into an R8 target, drawn where the scene's stencil has the characters' bit
- * (CHAR_STENCIL: their draws wrote it), the depth-stencil bound read-only; no depth test. NULL if it can't be made: the
- * characters' depth drawn again does it then (cmask_usable) */
-static ID3D12PipelineState* fx_make_pso_cmask(ID3DBlob* ps)
+/* the characters' mask's pipeline (fx_cmask): into the R8G8 target's `channel`, drawn where the scene's stencil has `bit`
+ * (CHAR_STENCIL, red: the characters' draws wrote it; WATER_STENCIL, green: the game's water's), the depth-stencil bound
+ * read-only; no depth test. NULL if it can't be made: the characters' depth drawn again does it then (cmask_usable), and the
+ * snow lies under the game's water as before (wmask_usable) */
+static ID3D12PipelineState* fx_make_pso_cmask(ID3DBlob* ps, UINT8 bit, UINT8 channel)
 {
     if (!g_fx.vs || !ps)
         return NULL;
@@ -8544,7 +8493,7 @@ static ID3D12PipelineState* fx_make_pso_cmask(ID3DBlob* ps)
     pd.VS.pShaderBytecode = ID3D10Blob_GetBufferPointer(g_fx.vs), pd.VS.BytecodeLength = ID3D10Blob_GetBufferSize(g_fx.vs);
     pd.PS.pShaderBytecode = ID3D10Blob_GetBufferPointer(ps), pd.PS.BytecodeLength = ID3D10Blob_GetBufferSize(ps);
     D3D12_RENDER_TARGET_BLEND_DESC* c = &pd.BlendState.RenderTarget[0];
-    c->RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    c->RenderTargetWriteMask = channel;
     c->SrcBlend = c->SrcBlendAlpha = D3D12_BLEND_ONE;
     c->DestBlend = c->DestBlendAlpha = D3D12_BLEND_ZERO;
     c->BlendOp = c->BlendOpAlpha = D3D12_BLEND_OP_ADD;
@@ -8555,7 +8504,7 @@ static ID3D12PipelineState* fx_make_pso_cmask(ID3DBlob* ps)
     pd.RasterizerState.DepthClipEnable = TRUE;
     pd.DepthStencilState.DepthEnable = FALSE;
     pd.DepthStencilState.StencilEnable = TRUE;
-    pd.DepthStencilState.StencilReadMask = CHAR_STENCIL;
+    pd.DepthStencilState.StencilReadMask = bit;
     pd.DepthStencilState.StencilWriteMask = 0;
     D3D12_DEPTH_STENCILOP_DESC st = { D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, D3D12_COMPARISON_FUNC_EQUAL };
     pd.DepthStencilState.FrontFace = st;
@@ -8563,13 +8512,14 @@ static ID3D12PipelineState* fx_make_pso_cmask(ID3DBlob* ps)
     pd.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
     pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pd.NumRenderTargets = 1;
-    pd.RTVFormats[0] = DXGI_FORMAT_R8_UNORM;
+    pd.RTVFormats[0] = DXGI_FORMAT_R8G8_UNORM;
     pd.SampleDesc.Count = 1;
     ID3D12PipelineState* p = NULL;
     if (FAILED(ID3D12Device_CreateGraphicsPipelineState(g_dev, &pd, &IID_ID3D12PipelineState, (void**)&p)))
     {
         InterlockedIncrement(&g_failures);
-        fprintf(stderr, "[recomp] gfx: the characters' mask pipeline failed; their share of the occlusion uses their depth drawn again\n");
+        fprintf(stderr, bit == CHAR_STENCIL ? "[recomp] gfx: the characters' mask pipeline failed; their share of the occlusion uses their depth drawn again\n"
+                                            : "[recomp] gfx: the game's water's mask pipeline failed; the settling snow lies under its water\n");
         return NULL;
     }
     return p;
@@ -8650,11 +8600,15 @@ static ID3D12PipelineState* fx_mip_pso(DXGI_FORMAT fmt)
 static const char* sky_hlsl(void); /* VanaCore's sky's own source (gfx_d3d12_sky.h) */
 static void sky_build(void);        /* ... and its clouds' passes */
 static void occl_build(void);      /* the occlusion test's shaders and pipelines (gfx_d3d12_occl.h) */
+static volatile LONG g_fx_fresh;   /* 1: the next fx_build compiles every shader, none from the cache (Recompile shaders) */
 
 /* the shaders and pipelines: on the thread pool the first time a scene asks (the game never waits
  * for the compiler), or in place for the tests */
 static void fx_build(void)
 {
+    const int fresh = InterlockedExchange(&g_fx_fresh, 0) != 0;
+    if (fresh)
+        g_compile_fresh_tid = GetCurrentThreadId();
     gfx_fx_build_begin("d3d12");
     /* the vertex shader, each pixel shader, the pipelines made from them (one step), FSR 1's two, VanaCore's sky, the scene
      * target's pipelines, the depth's, the names' for frame generation and the sky's colour */
@@ -8710,7 +8664,9 @@ static void fx_build(void)
         g_fx.glow_keep = fx_make_pso_ex(g_fx.ps[FX_GLOWC], DXGI_FORMAT_R16G16B16A16_FLOAT, 1);
 #ifdef VANACORE
     if (ok) /* not needed by the others: left NULL, the characters' share of the occlusion has its older way */
-        g_fx.pso[FX_CMASK] = fx_make_pso_cmask(g_fx.ps[FX_CMASK]);
+        g_fx.pso[FX_CMASK] = fx_make_pso_cmask(g_fx.ps[FX_CMASK], CHAR_STENCIL, D3D12_COLOR_WRITE_ENABLE_RED);
+    if (ok) /* the game's water, the mask's green, for the settling snow: left NULL, the snow lies on its bed as before */
+        g_fx.cmask_water = fx_make_pso_cmask(g_fx.ps[FX_CMASK], WATER_STENCIL, D3D12_COLOR_WRITE_ENABLE_GREEN);
 #endif
     InterlockedIncrement(&g_fx.step);
     if (ok)
@@ -8759,6 +8715,8 @@ static void fx_build(void)
     InterlockedIncrement(&g_fx.step);
     FX_AT(NULL);
 #undef FX_AT
+    if (fresh)
+        g_compile_fresh_tid = 0;
     gfx_fx_build_end(ok);
     InterlockedExchange(&g_fx.state, ok ? 2 : 3);
 }
@@ -9018,6 +8976,10 @@ static int vn_replay(GfxTex* color, GfxTex* depth, const GfxScene* s)
     ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
     set_viewport(s->vp);
     ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_SUN, 4, g_vn_f, 16); /* (gfx_hlsl.c emit_fs_tail: sun_f) */
+    /* sun_f.w 1 while the caster is cut out by its alpha and drawn from both sides (D3DCULL_NONE: a tree's leaves and branch
+     * cards, a grate): emit_fs_tail stores its normal two longer, so the settling snow lies on its face to the sky, not the one
+     * the camera sees (a drooping branch's snow came and went as the camera crossed its plane) */
+    float vn_cut = 0.0f;
     g_targets_bound = 0;
     drawn_forget();
     D3D12_GPU_VIRTUAL_ADDRESS bound_vb[GFX_NSTREAMS];
@@ -9063,6 +9025,9 @@ static int vn_replay(GfxTex* color, GfxTex* depth, const GfxScene* s)
                 continue; /* building: next frame */
         }
         cs->vn_ps = ps, last = cs->lib, last_topo = cs->topo, last_ps = ps;
+        const float cut = at && cs->cull == 1 ? 1.0f : 0.0f;
+        if (cut != vn_cut)
+            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(l, ROOT_SUN, *(const UINT*)&cut, 19), vn_cut = cut;
         if (at)
         {
             for (int t = 0; t < 8; ++t)
@@ -9627,6 +9592,7 @@ typedef struct SunCascade
     float S[16];    /* the world to the map */
     float lmat[16]; /* view space to the map: x, y -1..1, z 0..1 */
     float texel, bias, soft, slope, range, across;
+    float back;     /* how far sunward of its sphere it takes casters (SUN_BACK, or to the far map's end: sun_fit) */
     float ox, oy;   /* the world's texel at the map's pixel (x, y) is (x + ox, oy - y): a fading caster's pattern (sun_f) */
     float c[3];     /* the sphere's centre in the world, before the snap (near_stale) */
 } SunCascade;
@@ -9635,6 +9601,13 @@ typedef struct SunCascade
 #define SUN_BACK 200.0f
 
 #include "gfx_sun_record.h" /* gfx_sun_record: every frame's shadow state while a /vana stats recording runs (srec_*) */
+
+/* The far map's cascade while the sharp and middle maps are fitted and drawn (sun_map; NULL: none), so neither lacks a caster
+ * the far map has. Their casters are culled against its footprint (beyond_map): the sharp map is the only one looked at where
+ * it reaches, and zoomed out it reaches the whole plaza: a building culled from it alone by its first vertex (96 units past a
+ * map 174 across) left the plaza lit while the far map held its shadow unused (Port Jeuno, 2026-11-01 22:57, the sharp layer
+ * drawn again through a smaller sphere). And they take casters as far sunward as it does (sun_fit). */
+static const SunCascade* g_sun_cull;
 
 /* grow: the sphere's radius times this (1: the slice's own; the near map's still layer takes a margin round it) */
 static void sun_fit(const GfxScene* s, const float* invV, const float* L, float t0, float t1, uint32_t size, float grow,
@@ -9675,7 +9648,14 @@ static void sun_fit(const GfxScene* s, const float* invV, const float* L, float 
     float nx = floorf((c[0] * r[0] + c[1] * r[1] + c[2] * r[2]) / tx), ny = floorf((c[0] * u[0] + c[1] * u[1] + c[2] * u[2]) / tx);
     float cx = nx * tx, cy = ny * tx;
     float cz = c[0] * f[0] + c[1] * f[1] + c[2] * f[2];
-    float back = SUN_BACK, range = 2.0f * R + back, z0 = cz - R - back;
+    /* the sharp and middle maps take casters as far sunward as the far map (g_sun_cull) does, SUN_BACK past its sphere (the near
+     * layer a margin more, grow): past their own, a caster 200 to 350 units sunward was the far map's alone, a lit square cut round
+     * the player in a tall caster's shadow on Qufim Island, coming and going walking to and from the sun (Sharp range Max, 12-07) */
+    const SunCascade* w = g_sun_cull != k ? g_sun_cull : NULL;
+    /* (wz: the far map's sphere's sunward side, along this sun) */
+    const float wz = w ? w->c[0] * f[0] + w->c[1] * f[1] + w->c[2] * f[2] - 0.5f * w->across : 0.0f;
+    float back = SUN_BACK + (w ? fmaxf(cz - wz - R / grow, 0.0f) : 0.0f), range = 2.0f * R + back, z0 = cz - R - back;
+    k->back = back;
     memcpy(k->c, c, sizeof k->c);
     float S[16] = {
         r[0] / R, u[0] / R, f[0] / range, 0,
@@ -9770,12 +9750,6 @@ static void sun_state(SunMap* m, D3D12_RESOURCE_STATES want)
 /* True when a caster standing at `at` can't reach the cascade's map (SUN_REACH or more past its sides). The
  * cache keeps what was seen for 10 seconds (30 before), far past the maps with a long draw distance: thousands of
  * casters, each drawn into both maps every frame, until a relog cleared them. */
-/* The cascade the casters are culled against (beyond_map) while a map is drawn: the far map's for the sharp map too (sun_map),
- * so the sharp map never lacks a caster the far map has. The sharp map is the only one looked at where it reaches, and zoomed
- * out it reaches the whole plaza: a building culled from it alone by its first vertex (96 units past a map 174 across) left
- * the plaza lit while the far map held its shadow unused (Port Jeuno, 2026-11-01 22:57, the sharp layer drawn again through a
- * smaller sphere). NULL: the map's own. */
-static const SunCascade* g_sun_cull;
 static const SunCascade* sun_cull(const SunCascade* k) { return g_sun_cull ? g_sun_cull : k; }
 
 static int beyond_map(const SunCascade* k, const float at[3])
@@ -9878,7 +9852,9 @@ static int live_left_out(const Caster* cs, const SunCascade* k, const float* cli
         return 1;
     if (cache && ((cs->entry && cache_instead(&g_cache[cs->entry - 1])) || (cs->snapped && sun_pass_only())))
         return 1;
-    const int still = cs->fixed || cs->own;
+    /* (a door or a lift with the moving casters: in a still layer, its shadow stood where it was until the layer was drawn again,
+     * up to sun_near_hold frames - half a second - so an opening door's went in steps) */
+    const int still = !cs->mover && (cs->fixed || cs->own);
     if ((part == SUN_STILL && !still) || (part == SUN_MOVING && still))
         return 1;
     float at[3];
@@ -10253,11 +10229,11 @@ static int still_stale(const SunStill* st, const SunCascade* cf, const float* L,
             why |= WHY_RADIUS;
         else
         {
-            /* the centres along the map's x and y (S[12], S[13]: minus the centre over R), and the near end along the light (S[14]:
-             * minus it over the range) */
+            /* the centres along the map's x and y (S[12], S[13]: minus the centre over R), and its near and far ends along the light
+             * (S[14]: minus the near one over the range; the middle map's near end goes by the far map's, sun_fit) */
             const float dx = cf->S[12] * Rn - k->S[12] * R, dy = cf->S[13] * Rn - k->S[13] * R;
-            const float dz = cf->S[14] * cf->range - k->S[14] * k->range;
-            if (dx * dx + dy * dy > 0.0025f * R * R || fabsf(dz) > 0.05f * R)
+            const float dz = cf->S[14] * cf->range - k->S[14] * k->range, dzf = dz + k->range - cf->range;
+            if (dx * dx + dy * dy > 0.0025f * R * R || fabsf(dz) > 0.05f * R || fabsf(dzf) > 0.05f * R)
                 why |= WHY_MOVED;
         }
     }
@@ -10283,8 +10259,8 @@ static struct
 
 /* the near layer is to be drawn again: hold frames since it was, a frame without the sharp map since, another size or other
  * settings, the sun turned (as still_stale), or this frame's slice (cn) no longer inside the layer's cascade - its sphere, where
- * the layer's map puts its centre, past the layer's square (a couple of texels kept spare), its casters' reach (SUN_BACK
- * sunward of it) past the layer's depth - or under 0.6 of the layer's size (the camera came in close: sharper drawn again) */
+ * the layer's map puts its centre, past the layer's square (a couple of texels kept spare), its casters' reach (back, sunward
+ * of it) past the layer's depth - or under 0.6 of the layer's size (the camera came in close: sharper drawn again) */
 static int near_stale(const SunCascade* cn, const float* L, uint32_t size, uint32_t hold)
 {
     const SunCascade* k = &g_still_near.k;
@@ -10309,7 +10285,7 @@ static int near_stale(const SunCascade* cn, const float* L, uint32_t size, uint3
             const float y = c[0] * k->S[1] + c[1] * k->S[5] + c[2] * k->S[9] + k->S[13];
             const float z = (c[0] * k->S[2] + c[1] * k->S[6] + c[2] * k->S[10] + k->S[14]) * k->range; /* from the layer's sunward end */
             const float side = (R - Rn - 2.0f * k->texel) / R; /* how far off the layer's centre the slice's may stand, over R */
-            if (fabsf(x) > side || fabsf(y) > side || z - Rn - SUN_BACK < 0.0f || z + Rn > k->range)
+            if (fabsf(x) > side || fabsf(y) > side || z - Rn - cn->back < 0.0f || z + Rn > k->range)
                 why |= WHY_MOVED;
         }
     }
@@ -10488,6 +10464,9 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
     srec_map(0, kf, kf != &cfar);
     u->smap[1] = kf->texel, u->smap[2] = kf->bias, u->smap[3] = kf->soft;
     u->smap2[0] = kf->slope, u->smap2[3] = kf->range;
+    sun_square(kf, &cfar, u->smap3);
+    u->smap3[3] = kf != &cfar ? 1.0f : 0.0f; /* made from its layer: fx_blur tells the movers' shadows from it (movers) */
+    u->smapn3[3] = 0.0f;
     u->smapn2[1] = 0.0f;
     g_fx.st_near_r = 0.0f;
     const uint32_t nsize = sun_size(g_fxs.sun_detail);
@@ -10523,6 +10502,8 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
         mat_mul(u->lmatn, invV, kn->S); /* this frame's view space to the map (sun_fit's lmat, for the cascade drawn) */
         srec_map(1, kn, kn != &cnear);
         u->smapn[0] = kn->texel, u->smapn[1] = kn->bias, u->smapn[2] = kn->soft, u->smapn[3] = kn->slope;
+        sun_square(kn, &cnear, u->smapn3);
+        u->smapn3[3] = kn != &cnear ? 1.0f : 0.0f;
         u->smapn2[0] = kn->range, u->smapn2[1] = 1.0f, u->smapm2[2] = 0.95f - fminf(fmaxf(g_fxs.sun_handoff, 0.05f), 0.9f);
         g_fx.st_near_r = 0.5f * kn->across;
     }
@@ -10591,17 +10572,17 @@ static void sun_setup_note(const GfxTex* color)
 {
     const float v[] = { g_fxs.sun, g_fxs.sun_distance, g_fxs.sun_near, g_fxs.sun_detail, g_fxs.sun_soft, g_fxs.sun_soft_zone,
         g_fxs.sun_soft_chars, g_fxs.sun_min, g_fxs.sun_face, g_fxs.sun_rings, g_fxs.sun_far_hold, g_fxs.sun_near_hold, g_fxs.sun_fade,
-        g_fxs.sun_plants, g_fxs.sun_casters, g_fxs.sun_direct, g_fxs.sun_dusk, g_fxs.temporal, g_fxs.sun_mid };
+        g_fxs.sun_plants, g_fxs.sun_casters, g_fxs.sun_direct, g_fxs.sun_dusk, g_fxs.temporal, g_fxs.sun_mid, g_fxs.sun_soft_movers };
     static float last[sizeof v / sizeof v[0]];
     static int told;
     if (told && !memcmp(last, v, sizeof v))
         return;
     told = 1, memcpy(last, v, sizeof v);
     fprintf(stderr, "[recomp] gfx: shadows: setup (d3d12): sun %.2f, reach %.0f, middle map %.0f, sharp past the player %.0f at %.0f "
-                    "texels, softness %.3f "
+                    "texels, softness %.3f, characters' shadows %.3f "
                     "(zone %.2f, characters %.3f), ignore casters under %.1f, shade faces turned away %.2f, rings %s, holds far %.0f sharp %.0f, "
                     "fade %.0f s, plants %s, casters %.0f, fade under cloud %.2f, dusk %s, temporal %.2f, a scene of %ux%u\n", v[0], v[1], v[18],
-        v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9] != 0.0f ? "on" : "off", v[10], v[11], v[12], v[13] != 0.0f ? "on" : "off", v[14], v[15],
+        v[2], v[3], v[4], v[19], v[5], v[6], v[7], v[8], v[9] != 0.0f ? "on" : "off", v[10], v[11], v[12], v[13] != 0.0f ? "on" : "off", v[14], v[15],
         v[16] != 0.0f ? "on" : "off", v[17], color->w, color->h);
 }
 
@@ -10827,6 +10808,7 @@ void gfx_glow(GfxTex* src, const float tint[4])
 }
 
 #include "gfx_d3d12_sky.h" /* gfx_sky, sky_hlsl: VanaCore's sky in place of the game's dome */
+#include "gfx_d3d12_parts.h" /* gfx_work_part, and the profile's scopes, parts and features named (vanacore_gfx_part_name) */
 #include "gfx_d3d12_occl.h" /* occl_scene: the zone's pieces tested against the scene's depth ([graphics] occl) */
 
 #ifdef VANACORE
@@ -10878,6 +10860,7 @@ static struct
 /* The emit target for the scene `color`, its size and format, cleared. 0: none */
 static int el_clear(GfxTex* color)
 {
+    mo_flush(0); /* (its redraws kept: into it as it was, before it's cleared or goes) */
     if (g_el.emit && (g_el.emit->w != color->w || g_el.emit->h != color->h || g_el.emit->fmt != color->fmt))
         gfx_tex_destroy(g_el.emit), g_el.emit = NULL;
     if (!g_el.emit)
@@ -10925,6 +10908,7 @@ static void el_note(GfxTex* color, GfxTex* depth, int fmt, const GfxScene* s, in
 /* The light from the effects off: its targets let go */
 static void el_off(void)
 {
+    mo_flush(0); /* (its redraws kept: drawn before its targets go) */
     g_el.pend_serial = g_el.post_serial = g_el.emit_serial = g_el.early_serial = 0;
     if (g_el.emit)
         gfx_tex_destroy(g_el.emit), g_el.emit = NULL;
@@ -10983,6 +10967,30 @@ static int el_wanted(float inside)
  * kept whole and added to (D3DBLEND_ONE, D3DBLENDOP_ADD), not the interface - drawn again into the light's own target,
  * against the scene's depth as it was. Till el_run; for DLSS 5 (g_el.hint), till the scene is through DLSS: an effect the
  * game draws after the names over heads is still one it's to see as a light (dlss5_fx_light) */
+static int mo_keep(const GfxDraw* d);
+
+/* el_emit's redraw of d into `into` (its target, or a part of it: `kind`, MOB_EMIT on), kept to be drawn with the others
+ * (gfx_d3d12_mobatch.h: two switches of the target and a draw's encoding an effect, else); drawn now if it writes depth or the
+ * stencil (kept, it would write them later than the game did) or can't be kept */
+static void el_redraw(const GfxDraw* d, GfxTex* into, int kind)
+{
+    GfxTex* rt = g_rt;
+    const int bound = g_targets_bound;
+    g_rt = into;
+    g_mob_el = d->depth.zwrite || d->depth.stencil || d->is_char ? 0 : kind;
+    if (g_mob_el && mo_keep(d))
+        g_rt = rt, g_targets_bound = bound; /* (the scene's targets still bound) */
+    else
+    {
+        GfxTex* seen = into->depth_seen;
+        g_targets_bound = 0;
+        draw_encode(d);
+        into->depth_seen = seen;
+        g_rt = rt, g_targets_bound = 0;
+    }
+    g_mob_el = 0;
+}
+
 static void el_emit(const GfxDraw* d)
 {
     /* an effect's own model before the scene ended, with the light on: the target begun at the first of them (el_begin) */
@@ -10990,28 +10998,17 @@ static void el_emit(const GfxDraw* d)
         el_wanted(1.0f))
         el_begin(g_rt);
     if (g_el.emit_serial != g_serial || g_rt != g_el.color || g_rt_face || g_rt_level || !g_el.emit || d->vs.rhw ||
-        d->overlay || d->screen_fx || !d->pipe.blend || d->pipe.dst != 2 || d->pipe.op != 1)
+        d->overlay || d->fg_late || d->screen_fx || !d->pipe.blend || d->pipe.dst != 2 || d->pipe.op != 1)
         return;
     g_el.taken++;
-    GfxTex* rt = g_rt;
-    GfxTex* seen = g_el.emit->depth_seen;
-    g_rt = g_el.emit, g_targets_bound = 0;
-    draw_encode(d);
-    g_el.emit->depth_seen = seen;
-    g_rt = rt, g_targets_bound = 0;
+    el_redraw(d, g_el.emit, MOB_EMIT);
     /* a lantern's flame, a dimmed effect or a character's effect (el_lantern): drawn again alone, so the light takes only its
      * share of it (fx_elx) */
     if (d->el_lantern == 3 || (d->el_lantern && d->el_lantern <= 2 && el_share(d->el_lantern - 1) != 1.0f))
     {
         GfxTex* lant = el_part(d->el_lantern - 1);
         if (lant)
-        {
-            GfxTex* lseen = lant->depth_seen;
-            g_rt = lant, g_targets_bound = 0;
-            draw_encode(d);
-            lant->depth_seen = lseen;
-            g_rt = rt, g_targets_bound = 0;
-        }
+            el_redraw(d, lant, MOB_PART0 + d->el_lantern - 1);
     }
     /* one DLSS 5 isn't to take as a light (dlss5_skip_tex): drawn again alone too, for its glow to leave out (fx_dlssg); the
      * scene's own light from the effects keeps it */
@@ -11019,13 +11016,7 @@ static void el_emit(const GfxDraw* d)
     {
         GfxTex* skip = el_part(3);
         if (skip)
-        {
-            GfxTex* sseen = skip->depth_seen;
-            g_rt = skip, g_targets_bound = 0;
-            draw_encode(d);
-            skip->depth_seen = sseen;
-            g_rt = rt, g_targets_bound = 0;
-        }
+            el_redraw(d, skip, MOB_PART0 + 3);
     }
 }
 
@@ -11371,6 +11362,7 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
 
 static void el_run(GfxTex* onto, const float ovp[4])
 {
+    mo_flush(0); /* the effects' redraws kept (el_redraw), into its targets before they're read */
     GfxTex *color = g_el.color, *depth = g_el.depth, *emit = g_el.emit;
     const DXGI_FORMAT RGBA = DXGI_FORMAT_R16G16B16A16_FLOAT;
     if (!color || !depth || !emit)
@@ -11867,18 +11859,19 @@ static DXGI_FORMAT g_fgn_z_fmt, g_fgn_ui_fmt;
  * let go - the pipelines after the GPU's frames (defer) - and the build state put back to not built, so the next scene
  * that asks starts it over on the thread pool, as the first did (fx_ready); the effects are off till it's done, and the
  * notice shows it. */
-static volatile LONG g_fx_rebuild;
+static volatile LONG g_fx_rebuild; /* 1 let go (a new device: the cached shaders are as good as ever), 2 also compiled fresh */
 
 void gfx_fx_rebuild(void)
 {
-    InterlockedExchange(&g_fx_rebuild, 1);
+    InterlockedExchange(&g_fx_rebuild, 2);
 }
 
 static void fx_rebuild_take(void)
 {
     if (!InterlockedCompareExchange(&g_fx_rebuild, 0, 0) || InterlockedCompareExchange(&g_fx.state, 0, 0) == 1)
         return;
-    InterlockedExchange(&g_fx_rebuild, 0);
+    if (InterlockedExchange(&g_fx_rebuild, 0) == 2)
+        InterlockedExchange(&g_fx_fresh, 1);
 #define LET_GO_PSO(p) do { if (p) defer((IUnknown*)(p), NULL, -1), (p) = NULL; } while (0)
 #define LET_GO_BLOB(b) do { if (b) ID3D10Blob_Release(b), (b) = NULL; } while (0)
     LET_GO_BLOB(g_fx.vs);
@@ -11898,6 +11891,7 @@ static void fx_rebuild_take(void)
     LET_GO_BLOB(g_fx.rcas);
     LET_GO_PSO(g_fx.skycol_pso);
     LET_GO_PSO(g_fx.glow_keep);
+    LET_GO_PSO(g_fx.cmask_water);
     for (uint32_t i = 0; i < FX_FORMATS; ++i)
     {
         LET_GO_PSO(g_fx.by_fmt[i].comp);
@@ -13082,7 +13076,9 @@ static int dlss_on_draw(const GfxDraw* d)
     shot_on_draw(d);
     if (g_dlss.pend_serial == g_serial && g_dlss.pend_color)
     {
-        if (g_rt == g_dlss.pend_color && d->overlay && dlss_hold(d))
+        /* (and VanaCore's weathers' particles while frame generation makes frames: GfxDraw.fg_late, held as the
+         * interface is, without running DLSS at them) */
+        if (g_rt == g_dlss.pend_color && (d->overlay || d->fg_late) && dlss_hold(d))
             return 2;
         int reads = 0;
         for (int i = 0; i < 8; ++i)
@@ -13126,7 +13122,7 @@ static int dlss_on_draw(const GfxDraw* d)
             g_fg_hudless_next |= d->tex[i] == g_dlss.scene;
         return 0;
     }
-    if (d->overlay)
+    if (d->overlay || d->fg_late)
         return 1;
     g_dlss.out_serial = 0;
     return 0;
@@ -13386,175 +13382,7 @@ static const MoEntry* mo_nearest(uint64_t kind, uint32_t n, const float* pos)
 
 static int fg_wanted(void);
 
-/* --- The moving things' redraws, drawn together ([graphics.effects] dlss_motion_batch) ----------------------------------
- * A redraw into the motion target (mo_encode) or the mask (mask_draw) was encoded just after its draw: the targets bound for it
- * and the scene's again after, its pipeline and the scene's in turn, its uniforms copied again - as dear as a draw of its own,
- * for each of a crowd's 1,300 character parts (6 ms of a 27 ms frame in a town's crowd, 2026-10-25). Each is kept instead
- * (mo_keep), with what its draw bound (g_enc), and they're drawn together (mo_flush): before the targets are read (dlss_run),
- * when the scene is done, at the frame's end, or before what they read changes - the depth they're tested against (another
- * target, a clear), a buffer or texture (its mo_batch: an upload, its end). Tested against the scene's finished depth, a moving
- * thing behind something drawn after it leaves no motion over that */
-typedef struct MoRec
-{
-    ID3D12PipelineState* pso;
-    GfxTex* ds;                    /* the depth it's tested against */
-    GfxTex* tex[8];                /* the textures it samples, for their state */
-    GfxBuf* buf[GFX_NSTREAMS + 1]; /* the buffers it reads where they are (the last: its indices), for their state */
-    D3D12_GPU_VIRTUAL_ADDRESS vb[GFX_NSTREAMS], ub;
-    D3D12_INDEX_BUFFER_VIEW ibv; /* BufferLocation 0: no indices */
-    D3D12_VIEWPORT vp;
-    uint32_t bind[16];
-    uint32_t n, vstart;
-    float sun[20]; /* the Sun buffer's: g_mo_m, then g_mo_f */
-    uint8_t topo;  /* D3D12_PRIMITIVE_TOPOLOGY */
-} MoRec;
-
-static struct
-{
-    MoRec* r;
-    uint32_t n, cap;
-} g_mob[2]; /* the motion target's (0) and the mask's (1) */
-
-/* d's redraw (g_mout, g_maskout and the rest set as for draw_encode) kept for mo_flush: 1 when it's kept (or left out: its
- * pipeline is still building, as draw_encode leaves it), 0 when it's to be drawn now - dlss_motion_batch 0, or its own draw
- * wasn't the one gfx_draw just encoded */
-static int mo_keep(const GfxDraw* d)
-{
-    if (g_fxs.dlss_motion_batch == 0.0f || g_enc.d != d)
-        return 0;
-    GfxTex* ds = depth_attachment();
-    ID3D12PipelineState* p = pipeline(d, ds);
-    if (!p)
-    {
-        gfx_prof_skip(GFX_SKIP_PIPELINE);
-        return 1;
-    }
-    const int k = g_maskout != 0;
-    if (g_mob[k].n == g_mob[k].cap)
-    {
-        const uint32_t cap = g_mob[k].cap ? g_mob[k].cap * 2 : 1024;
-        MoRec* more = (MoRec*)realloc(g_mob[k].r, cap * sizeof(MoRec));
-        if (!more)
-            return 0;
-        g_mob[k].r = more, g_mob[k].cap = cap;
-    }
-    MoRec* r = &g_mob[k].r[g_mob[k].n];
-    r->pso = p, r->ds = ds;
-    memcpy(r->tex, g_enc.tex, sizeof r->tex);
-    memcpy(r->bind, g_enc.bind, sizeof r->bind);
-    memcpy(r->vb, g_enc.vb, sizeof r->vb);
-    r->ub = g_enc.ub, r->ibv = g_enc.ibv;
-    memset(r->buf, 0, sizeof r->buf);
-    /* a buffer of the game's: its copy in the ring when this frame's upload of it had what the draw reads (a character's,
-     * rewritten between draws), else read where it is, and its next upload draws these first */
-    for (int s = 0; s < GFX_NSTREAMS; ++s)
-    {
-        GfxBuf* b = d->buf[s];
-        if (!b || r->vb[s] != b->gpu + d->buf_off[s])
-            continue;
-        const D3D12_GPU_VIRTUAL_ADDRESS up = buf_ring(b, d->buf_off[s], d->cpu_size[s]);
-        if (up)
-            r->vb[s] = up;
-        else
-            r->buf[s] = b, b->mo_batch = g_mob_id;
-    }
-    if (g_mout && g_mo_slot >= 0 && g_mo_slot < GFX_NSTREAMS && g_mo_va)
-        r->vb[g_mo_slot] = g_mo_va; /* the frame before's positions (mo_draw) */
-    r->n = vertex_count(d->prim, d->count), r->vstart = d->vertex_start;
-    if (d->prim != GFX_TRIANGLEFAN && d->ibuf && r->ibv.BufferLocation)
-    {
-        const uint32_t ib = r->n * d->index_size;
-        const D3D12_GPU_VIRTUAL_ADDRESS up = buf_ring(d->ibuf, d->ibuf_off, ib);
-        if (up)
-            r->ibv.BufferLocation = up, r->ibv.SizeInBytes = ib;
-        else
-            r->buf[GFX_NSTREAMS] = d->ibuf, d->ibuf->mo_batch = g_mob_id;
-    }
-    for (int i = 0; i < 8; ++i)
-        if (r->tex[i])
-            r->tex[i]->mo_batch = g_mob_id;
-    if (ds)
-        ds->mo_batch = g_mob_id;
-    r->vp = viewport_for(d->vp);
-    r->topo = (uint8_t)topology(d->prim);
-    memcpy(r->sun, g_mo_m, sizeof g_mo_m), memcpy(r->sun + 16, g_mo_f, sizeof g_mo_f);
-    g_mob[k].n++, g_mob_n++;
-    return 1;
-}
-
-/* The redraws kept (mo_keep), drawn: the motion target's, then the mask's, each bound once. timed: their time counts as the
- * draws' encoding (not from within gfx_draw, which counts its own) */
-static void mo_flush(int timed)
-{
-    if (!g_mob_n)
-        return;
-    const uint64_t t0 = timed && gfx_profiling ? gfx_now_ns() : 0;
-    g_mob_n = 0, g_mob_id++; /* (first: what's marked with the batch drawn below asks for nothing more) */
-    for (int k = 0; k < 2; ++k)
-    {
-        FxTex* t = k ? &g_mo.m : &g_mo.t;
-        if (!g_mob[k].n || !t->res)
-        {
-            g_mob[k].n = 0;
-            continue;
-        }
-        const D3D12_CPU_DESCRIPTOR_HANDLE rtv = heap_cpu(&g_rtv, t->rtv);
-        const char* what = k ? "the game's (again, into the moving things' mask, kept)" : "the game's (again, into the motion target, kept)";
-        GfxTex* bound_ds = NULL;
-        int bound = 0;
-        for (uint32_t i = 0; i < g_mob[k].n; ++i)
-        {
-            const MoRec* r = &g_mob[k].r[i];
-            fx_state(t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            for (int j = 0; j < 8; ++j)
-                if (r->tex[j])
-                    tex_state(r->tex[j], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            for (int s = 0; s <= GFX_NSTREAMS; ++s)
-                if (r->buf[s])
-                    buf_state(r->buf[s], BUF_READ);
-            if (r->ds)
-                tex_state(r->ds, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-            ID3D12GraphicsCommandList* l = list();
-            if (!bound || r->ds != bound_ds)
-            {
-                D3D12_CPU_DESCRIPTOR_HANDLE dsv;
-                if (r->ds)
-                    dsv = target_view(r->ds, 0, 0);
-                ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, r->ds ? &dsv : NULL);
-                const D3D12_RECT sc = { 0, 0, (LONG)t->w, (LONG)t->h };
-                ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
-                bound = 1, bound_ds = r->ds;
-            }
-            set_pso(r->pso);
-            set_topology((D3D12_PRIMITIVE_TOPOLOGY)r->topo);
-            if (memcmp(&r->vp, &g_drawn.vp, sizeof r->vp))
-                ID3D12GraphicsCommandList_RSSetViewports(l, 1, &r->vp), g_drawn.vp = r->vp;
-            if (memcmp(r->bind, g_drawn.bind, sizeof r->bind))
-                ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_BIND, 16, r->bind, 0), memcpy(g_drawn.bind, r->bind, sizeof r->bind);
-            ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, ROOT_U, r->ub);
-            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_SUN, 20, r->sun, 0);
-            for (int s = 0; s < GFX_NSTREAMS; ++s)
-                if (r->vb[s] != g_drawn.stream[s])
-                    ID3D12GraphicsCommandList_SetGraphicsRootShaderResourceView(l, ROOT_STREAM0 + s, r->vb[s]), g_drawn.stream[s] = r->vb[s];
-            DrawNote* dn = dred_draw(l, what, r->n);
-            if (dn)
-                dn->flags = r->ibv.BufferLocation ? DN_INDEXED : 0, dn->start = r->ibv.BufferLocation ? 0 : r->vstart;
-            if (r->ibv.BufferLocation)
-            {
-                set_index_buffer(&r->ibv);
-                ID3D12GraphicsCommandList_DrawIndexedInstanced(l, r->n, 1, 0, 0, 0);
-            }
-            else
-                ID3D12GraphicsCommandList_DrawInstanced(l, r->n, 1, r->vstart, 0);
-            if (++g_cmd_draws >= SPLIT_DRAWS) /* (as a long scene goes: the GPU working while the rest is encoded) */
-                submit(0), bound = 0;
-        }
-        g_mob[k].n = 0;
-    }
-    g_targets_bound = 0; /* the target being drawn to, bound again for the next draw */
-    if (t0)
-        g_prof.draw_ns += gfx_now_ns() - t0;
-}
+#include "gfx_d3d12_mobatch.h" /* mo_keep, mo_flush: the redraws kept and drawn together (the moving things', the light from the effects') */
 
 /* mo_draw's draw into the motion target: d again, with m its transform the frame before, src where its positions then are
  * (GFX_MO_SAME: this frame's; else stream slot's, at va, pbytes of them before a shader's constants) */
@@ -16338,7 +16166,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             u.hist[1] = g_fxs.temporal > 0.0f ? (float)fmod((double)g_serial * 0.6180339887, 1.0) : 0.0f;
             u.hist[2] = fminf(fmaxf(g_fxs.temporal, 0.0f), 0.99f);
             u.aoq[0] = AO_TAPS[fx_level(g_fxs.ao_quality)];
-            u.aoq[1] = g_fxs.sun_soft <= 0.0f ? 1.0f : 0.0f;
+            u.aoq[1] = g_fxs.sun_soft <= 0.0f ? 1.0f : 0.0f; /* (the characters' shadows' own: sun_tell_layers, u.smapc) */
             /* the depth buffer's step (fx_ao: the normal and the taps keep clear of what a step is) */
             u.aoq[2] = depth->fmt == F_D16 ? 1.0f / 65535.0f : 1.0f / 16777215.0f;
             /* the occlusion's pattern held still (fx_ao): DLSS or FSR gathers the frames, or the temporal pass too few to even
@@ -16416,7 +16244,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         if (fx_tex(&g_fx.src, color->dxfmt, color->w, color->h) && fx_tex(&g_fx.ao0, RGBA, aw, ah) && fx_tex(&g_fx.ao1, RGBA, aw, ah) &&
             fx_tex(&g_fx.b1a, RGBA, bw, bh) && fx_tex(&g_fx.b1b, RGBA, bw, bh) && fx_tex(&g_fx.b2a, RGBA, (bw + 1) / 2, (bh + 1) / 2) &&
             fx_tex(&g_fx.b2b, RGBA, (bw + 1) / 2, (bh + 1) / 2) && fx_tex(&g_fx.ra, RGBA, bw, bh) && fx_tex(&g_fx.rb, RGBA, bw, bh) &&
-            (!use_cm || fx_tex(&g_fx.cmask, DXGI_FORMAT_R8_UNORM, color->w, color->h)))
+            (!use_cm || fx_tex(&g_fx.cmask, DXGI_FORMAT_R8G8_UNORM, color->w, color->h)))
         {
             ID3D12GraphicsCommandList* l = list();
             g_fx.tr_ran = 1;
@@ -16458,7 +16286,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
                 /* input 10: the characters' depth from the camera (sun_map_view), with sun_soft_chars */
                 /* input 11: the characters' mask from the stencil (cmask_pass), for ao_chars' share; input 7: the middle map (sun_mid) */
                 if (!sunm)
-                    u.smapn2[2] = 0.0f, u.smapm2[1] = 0.0f;
+                    u.smapn2[2] = 0.0f, u.smapm2[1] = 0.0f, u.smap3[3] = u.smapn3[3] = u.smapm3[3] = 0.0f;
                 int32_t ao_in[12] = { world->srv, sunm ? g_fx.smap.srv : -1, sunm && u.smapn2[1] > 0.0f ? g_fx.smapn.srv : -1,
                     -1, -1, -1, -1, u.smapm2[1] > 0.0f ? g_fx.smapm.srv : -1, depth->srv, -1,
                     u.smapn2[2] > 0.0f ? g_fx.smapv.srv : -1, use_cm ? g_fx.cmask.srv : -1 };
@@ -16480,11 +16308,15 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
                     tex_state(g_snap_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                     ao_in[9] = g_snap_depth->srv, u.aoc2[2] = (float)((uint32_t)u.aoc2[2] | 512u);
                 }
+                sun_tell_layers(&u, ao_in); /* (the characters' shadows' own softness, sun_soft_movers) */
                 gpu_part(GP_AO);
                 fx_pass(&g_fx.ao0, FX_AO, &u, ao_in, 12, 0, 0);
                 gpu_part(GP_AO_BLUR);
-                /* input 10 the characters' depth (sun_soft_chars: fx_blur blurs the shadows on them), 11 their mask (ao_soft_chars) */
+                /* input 10 the characters' depth (sun_soft_chars: fx_blur blurs the shadows on them), 11 their mask (ao_soft_chars);
+                 * 2 to 7 the sharp, middle and far maps each with the still layer it was made from, where it was (movers: the
+                 * zone's smoothing, sun_soft_zone, leaves the moving casters' shadows sharp) */
                 int32_t blur_in[12] = { g_fx.ao0.srv, -1, -1, -1, -1, -1, -1, -1, -1, -1, ao_in[10], ao_in[11] };
+                blur_moving(&u, ao_in, blur_in);
                 fx_pass(&g_fx.ao1, FX_BLUR, &u, blur_in, 12, 1, 0);
                 blur_in[0] = g_fx.ao1.srv;
                 fx_pass(&g_fx.ao0, FX_BLUR, &u, blur_in, 12, 0, 1);
@@ -17494,7 +17326,9 @@ int gfx_shutdown(void)
     g_nd_clear = 1, g_nd_valid = 0, g_mo.clear_serial = g_mo.m_clear = 0;
     g_zn_depth = NULL;
     g_mout = g_maskout = 0, g_mo_slot = -1, g_mo_va = 0;
-    g_mob[0].n = g_mob[1].n = 0, g_mob_n = 0, g_mob_id++; /* (the redraws kept: the old device's) */
+    for (int k = 0; k < MOB_N; ++k)
+        g_mob[k].n = 0;
+    g_mob_n = 0, g_mob_id++; /* (the redraws kept: the old device's) */
     SunMap* maps[] = { &g_fx.smap, &g_fx.smapn, &g_fx.smaps, &g_fx.smapns, &g_fx.smapsb, &g_fx.smapnsb,
         &g_fx.smapv, &g_fx.smapm, &g_fx.smapms, &g_fx.smapmsb, &g_fx.lampm };
     for (size_t i = 0; i < sizeof maps / sizeof maps[0]; ++i)
@@ -17525,7 +17359,7 @@ int gfx_shutdown(void)
     g_fg.value = g_fg.last = 0, g_fg.starting = 0, g_fg.hudless_serial = g_fg.prev_serial = g_fg.on_serial = 0, g_fg.noted_fps = 0;
     /* the scene effects' pipelines and shaders (deferred, released below; built again at the next scene), the utility
      * pipelines, the game's pipelines and the samplers: made again as they're asked for */
-    InterlockedExchange(&g_fx_rebuild, 1);
+    InterlockedCompareExchange(&g_fx_rebuild, 1, 0); /* (a Recompile shaders asked for stays one) */
     fx_rebuild_take();
     ID3D12PipelineState** psos[] = { &g_present_pso, &g_present_cas_pso, &g_overlay_pso, &g_present_layer_pso, &g_bd.pso, &g_bd.comp };
     for (size_t i = 0; i < sizeof psos / sizeof psos[0]; ++i)

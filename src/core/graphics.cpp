@@ -25,6 +25,7 @@
 #include <vanacore/boot_info.hpp>
 
 #include "../gfx/vanacore_gfx.h"
+#include "addons.hpp"
 #include "bumpmap.hpp"
 #include "camera.hpp"
 #include "chat.hpp"
@@ -87,7 +88,7 @@ constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "g
                                        "fog_sunlight", "fog_glow",
                                        "bloom",   "threshold",   "rays",       "rays_decay",  "rays_length", "debug",
                                        "light",   "sun",   "sun_distance", "sun_near", "sun_mid", "sun_handoff",
-                                       "sun_soft", "sun_soft_chars", "sun_soft_zone", "sun_curved", "sun_face", "sun_min",    "sun_direct", "sun_dusk", "sun_moon", "sun_moon_strength", "sun_moon_casters", "sun_free", "sun_free_az", "sun_free_el", "sun_tilt", "sun_game_shading", "sun_centre", "sun_gate", "sun_seek", "sun_zone_mesh", "sun_cache", "sun_late", "sun_sharp", "sun_cull", "sun_casters", "moghouse", "temporal",
+                                       "sun_soft", "sun_soft_movers", "sun_soft_chars", "sun_soft_zone", "sun_curved", "sun_face", "sun_min",    "sun_direct", "sun_dusk", "sun_moon", "sun_moon_strength", "sun_moon_casters", "sun_free", "sun_free_az", "sun_free_el", "sun_tilt", "sun_game_shading", "sun_centre", "sun_gate", "sun_seek", "sun_zone_mesh", "sun_cache", "sun_late", "sun_sharp", "sun_cull", "sun_casters", "moghouse", "temporal",
                                        "dlss_preset", "dlss5_preset", "dlss5_style", "dlss5_intensity", "dlss5_tone", "dlss5_structure", "dlss5_skin", "dlss5_mask",
                                        "dlss5_fx_out", "dlss5_fx_light", "dlss5_fx_gain", "dlss5_fx_actor", "dlss5_fx_cap", "dlss5_fx_norm", "dlss5_elight_post", "dlss_motion_all", "fg_fx_motion", "dlss_motion_plants", "dlss_motion_chars", "dlss_motion_batch", "dlss_reactive", "dlss_reactive_moving",
                                        "dlss5_passes", "dlss5_taper", "dlss5_mix", "dlss5_colour", "dlss5_brighten", "dlss5_rebuild", "dlss5_scale",
@@ -100,7 +101,7 @@ constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "g
                                        "clarity", "elight", "elight_radius", "elight_warp", "elight_lantern", "elight_dim", "elight_actor",
                                        "elight_spell", "elight_spell_radius", "elight_spell_block", "elight_lamp", "elight_lamp_radius", "elight_lamp_shadow", "elight_lamp_soft",
                                        "ao_quality", "ao_chars", "ao_soft_chars", "sun_rings", "sun_ring_spacing", "sun_detail", "sun_far_hold", "sun_near_hold", "sun_roll", "sun_plants", "sun_plants_still", "sun_fade", "normalmap", "normalmap_strength", "normalmap_view", "normalmap_refl", "normalmap_fx", "pom", "pom_depth", "pom_shadow", "pom_refl",
-                                       "moon_size", "moon_brightness", "night", "night_moon", "night_bright", "night_bright_ambient", "day_bright", "indoor_light", "ambient_force", "day_night_warmth", "player_light", "player_light_radius", "player_light_warm", "player_light_day", "textbatch", "batch"};
+                                       "moon_size", "moon_brightness", "sun_disc", "sun_disc_size", "sun_disc_fade", "sun_glow", "sun_haze", "sun_haze_size", "sun_haze_line", "sun_haze_speed", "sun_shimmer", "night", "night_moon", "night_bright", "night_bright_ambient", "day_bright", "indoor_light", "ambient_force", "day_night_warmth", "player_light", "player_light_radius", "player_light_warm", "player_light_day", "textbatch", "batch"};
 
 std::wstring g_ini;
 std::wstring g_dir;          // VanaCore.exe's folder: relative paths start here
@@ -369,10 +370,10 @@ void read_damage_colours(damagetext::Settings& damage)
     damage.outline_colour = or_default(colour(L"damage.outline.color"), defaults.outline_colour);
 }
 
-// [graphics.effects] <key>.enabled: 0 turns that effect off, keeping <key>'s value.
+// [graphics.effects] <key>.enabled: 0 turns that effect off, keeping <key>'s value; not /vana debug's picks, no switch of theirs (ini::session_only)
 bool effect_enabled(const wchar_t* key)
 {
-    return read_int(L"graphics.effects", (std::wstring(key) + L".enabled").c_str(), 1) != 0;
+    return ini::session_only(L"graphics.effects", key) || read_int(L"graphics.effects", (std::wstring(key) + L".enabled").c_str(), 1) != 0;
 }
 
 // [graphics.effects] indoor_lighting (0): the switch over the indoor light and the lamps ("Adjust Indoor & Dungeon Lighting"); off,
@@ -705,6 +706,7 @@ void apply_glow(When when)
 // The settings that take effect while the game runs: the effects, the shapes, vsync, antialias.
 #include "graphics_water.h"
 #include "graphics_rain.h"
+#include "graphics_names.h"
 
 void apply_live(When when)
 {
@@ -718,6 +720,10 @@ void apply_live(When when)
                                                      : aspect == 0 ? L"follows the window (aspect=auto)"
                                                                    : L"fixed (aspect=<w:h>)");
     g_aspect = aspect;
+    // Ashita's aspect addon writes the same field at each present, before on_frame's fix_aspect puts this one back
+    aspect >= 0 ? addons::notice("aspect", "VanaCore fits the 3D scene to the window itself (/vana > Graphics > Display > Aspect "
+                                           "ratio), so aspect has no effect. You can unload aspect.")
+                : addons::clear_notice("aspect");
     g_keep_game_shadows = _wcsicmp(read(L"graphics", L"gameshadows", L"auto").c_str(), L"keep") == 0;
     // widgets.log=1 (/vana > Client > Developer > World widgets): a frame that draws the widgets in the world unlike the
     // frame before goes to the log (widgets.cpp's watch)
@@ -755,6 +761,10 @@ void apply_live(When when)
     const bool distance_on = flag(L"drawdistance.enabled", true);
     g_distance.scenery = distance_on ? number(L"drawdistance", 5.0f, 0.0f, 100.0f) : 1.0f;
     g_distance.mobs = distance_on ? number(L"drawdistance.mobs", 5.0f, 0.0f, 100.0f) : 1.0f;
+    g_distance.objects = distance_on ? number(L"drawdistance.objects", 0.0f, 0.0f, 100.0f) : 0.0f; // 0: the game's
+    // Ashita's drawdistance addon writes the same multipliers, which distance::apply puts back every frame
+    addons::notice("drawdistance", "VanaCore sets the draw distance itself (/vana > Graphics > Draw distance), so "
+                                   "/drawdistance has no effect. You can unload drawdistance.");
     // drawdistance.ship: the zone's on a ferry (g_ship_zone; the panel's Boat rides), 1 (the game's) when not set: the whole
     // zone moves past the boat with no view lists, so the game draws all of it in view out to the distance. Read again as
     // the player boards or leaves one (apply_live from the zone's watch)
@@ -792,108 +802,7 @@ void apply_live(When when)
     g_distance.fog_end = number(L"fog.end", 400.0f, 0.0f, 5000.0f);
     if (g_distance.fog_end < g_distance.fog_start + 1.0f) // as the game keeps it: whole at least a unit farther
         g_distance.fog_end = g_distance.fog_start + 1.0f;
-    // nameplates=stretched (game, off) | fix (fixed) | spaced; nameplates.gap: spaced's gap between
-    // letters, in the font's pixels
-    const std::wstring nameplates = read(L"graphics", L"nameplates", L"spaced");
-    const wchar_t* const mode = nameplates.c_str();
-    const bool stretched = _wcsicmp(mode, L"stretched") == 0 || _wcsicmp(mode, L"game") == 0 || _wcsicmp(mode, L"off") == 0;
-    const bool fixed = _wcsicmp(mode, L"fix") == 0 || _wcsicmp(mode, L"fixed") == 0;
-    if (!stretched && !fixed && _wcsicmp(mode, L"spaced") != 0)
-        log::write(L"Graphics: nameplates=%ls isn't stretched, fix or spaced; spaced", mode);
-    g_nameplates_fix = !stretched;
-    const std::wstring gap_text = read(L"graphics", L"nameplates.gap", L"3");
-    wchar_t* gap_end = nullptr;
-    float gap = std::wcstof(gap_text.c_str(), &gap_end);
-    if (gap_end == gap_text.c_str() || *gap_end != L'\0' || !(gap >= -8 && gap <= 16)) {
-        log::write(L"Graphics: nameplates.gap=%ls isn't a number from -8 to 16; 3", gap_text.c_str());
-        gap = 3.0f;
-    }
-    g_nameplates_spaced = !stretched && !fixed;
-    g_nameplate_gap = gap;
-    g_names.hide_own = flag(L"nameplates.hideown", false);
-    g_names.hide_players = flag(L"nameplates.hideplayers", false);
-    g_names.hide_npcs = flag(L"nameplates.hidenpcs", false);
-    g_names.hide_monsters = flag(L"nameplates.hidemonsters", false);
-    g_names.hide_trusts = flag(L"nameplates.hidetrusts", false);
-    g_names.hide_pets = flag(L"nameplates.hidepets", false);
-    g_names.hide_party = flag(L"nameplates.hideparty", false);
-    g_names.hide_alliance = flag(L"nameplates.hidealliance", false);
-    g_names.bazaar = flag(L"nameplates.bazaar", true);
-    g_names.linkshell = flag(L"nameplates.linkshell", true);
-    g_names.mastery = flag(L"nameplates.mastery", true);
-    g_names.gm = flag(L"nameplates.gm", true); // staff's GM icons as CatsEyeXI's pictures (assets\gm), 0 the game's
-    gmicons::enable(g_names.gm);               // ... and the Target window's mark of a GM
-    g_names.gm_size = number(L"nameplates.gm.size", 1.25f, 0.5f, 3.0f);
-    g_names.gm_x = number(L"nameplates.gm.x", 0.0f, -100.0f, 100.0f);
-    g_names.gm_y = number(L"nameplates.gm.y", -2.0f, -100.0f, 100.0f);
-    // nameplates.stars.style=game | one | small: the job master's three stars as the game draws them, only the big middle one, or three small ones
-    const std::wstring star_style = read(L"graphics", L"nameplates.stars.style", L"game");
-    g_names.star_style = nameplates::StarStyle::game;
-    if (_wcsicmp(star_style.c_str(), L"one") == 0)
-        g_names.star_style = nameplates::StarStyle::one;
-    else if (_wcsicmp(star_style.c_str(), L"small") == 0)
-        g_names.star_style = nameplates::StarStyle::tiny;
-    else if (_wcsicmp(star_style.c_str(), L"game") != 0)
-        log::write(L"Graphics: nameplates.stars.style=%ls isn't game, one or small; game", star_style.c_str());
-    g_names.size = number(L"nameplates.size", 1.0f, 0.25f, 4.0f);
-    g_names.smooth = flag(L"nameplates.smooth", true);
-    g_names.distance = number(L"nameplates.distance", 100.0f, 0.0f, 100.0f) / 100.0f;
-    g_names.order = flag(L"nameplates.order", true);
-    g_names.blink = flag(L"nameplates.blink", true); // 0: the target's name doesn't pulse
-    g_names.pearl_x = number(L"nameplates.pearl.x", 38.0f, -100.0f, 100.0f);
-    g_names.pearl_y = number(L"nameplates.pearl.y", -1.0f, -100.0f, 100.0f);
-    g_names.pearl_size = number(L"nameplates.pearl.size", 0.45f, 0.1f, 2.0f);
-    // the bazaar bag from where and how big the pearl's settings make it
-    g_names.bazaar_x = number(L"nameplates.bazaar.x", 4.0f, -100.0f, 100.0f);
-    g_names.bazaar_y = number(L"nameplates.bazaar.y", -7.0f, -100.0f, 100.0f);
-    g_names.bazaar_size = number(L"nameplates.bazaar.size", 1.0f, 0.25f, 4.0f);
-    // nameplates.pearl.shape=16:9 | 4:3 | game | <w:h>: the pearl's and the bag's width over their height on the screen, the same in any window (game: as the game draws them, stretching with the window)
-    const std::wstring pearl_shape = read(L"graphics", L"nameplates.pearl.shape", L"16:9");
-    g_names.pearl_shape = 16.0f / 9.0f;
-    if (_wcsicmp(pearl_shape.c_str(), L"game") == 0)
-        g_names.pearl_shape = 0.0f;
-    else if (const float shape = parse_shape(pearl_shape); shape > 0.0f)
-        g_names.pearl_shape = shape;
-    else
-        log::write(L"Graphics: nameplates.pearl.shape=%ls isn't game or a shape (16:9); 16:9", pearl_shape.c_str());
-    g_names.centre = flag(L"nameplates.center", true);
-    g_names.characters_only = flag(L"nameplates.characteronly", true);
-    g_names.plate_x = number(L"nameplates.plate.x", 0.0f, -100.0f, 100.0f);
-    g_names.plate_y = number(L"nameplates.plate.y", 0.0f, -100.0f, 100.0f);
-    g_names.name_x = number(L"nameplates.name.x", 0.0f, -100.0f, 100.0f);
-    g_names.name_y = number(L"nameplates.name.y", 0.0f, -100.0f, 100.0f);
-    g_names.stars_x = number(L"nameplates.stars.x", 1.0f, -100.0f, 100.0f);
-    g_names.stars_y = number(L"nameplates.stars.y", 20.0f, -100.0f, 100.0f);
-    g_names.stars_spacing = number(L"nameplates.stars.spacing", 40.0f, 0.0f, 200.0f) / 100.0f; // percent of the game's
-    g_names.stars_size = number(L"nameplates.stars.size", 0.65f, 0.25f, 3.0f);
-    g_names.players = colour(L"nameplates.color.players");
-    g_names.npcs = colour(L"nameplates.color.npcs");
-    g_names.monsters = colour(L"nameplates.color.monsters");
-    g_names.claimed = colour(L"nameplates.color.claimed");
-    g_names.mine = colour(L"nameplates.color.mine");
-    g_names.trusts = colour(L"nameplates.color.trusts");
-    g_names.pets = colour(L"nameplates.color.pets");
-    // nameplates.font=game | sharp: the letters as VanaCore's own text (nameplates.family, .bold, .italic, .uppercase, .fontsize,
-    // .textspacing), at the screen's pixels; with Direct3D 12 the names are drawn over the scene at the size it's shown (names_native)
-    // (not [client] truefont.disable's: that's the interface's areas alone; the names and damage numbers keep their own
-    // switches, 2026-11-09)
-    const std::wstring font = read(L"graphics", L"nameplates.font", L"game");
-    g_names.sharp = _wcsicmp(font.c_str(), L"sharp") == 0;
-    if (_wcsicmp(font.c_str(), L"sharp") != 0 && _wcsicmp(font.c_str(), L"game") != 0)
-        log::write(L"Graphics: nameplates.font=%ls isn't game or sharp; game", font.c_str());
-    // its font, as every True Font area's: its own, else the default font ([client] truefont.family)
-    const std::wstring family = read(L"graphics", L"nameplates.family"), standard = read(L"client", L"truefont.family");
-    g_names.family = !family.empty() ? family : !standard.empty() ? standard : L"Segoe UI";
-    g_names.bold = flag(L"nameplates.bold", true);
-    g_names.italic = flag(L"nameplates.italic", false);
-    g_names.upper = flag(L"nameplates.uppercase", false);
-    // nameplates.fontsize: the interface's pixels, as every True Font area's; unset, nameplates.textsize's (the old Text size,
-    // times the game's letters) times 18 px, about the same
-    g_names.font_size = number(L"nameplates.fontsize", std::round(18.0f * number(L"nameplates.textsize", 1.0f, 0.5f, 2.0f)), 4.0f, 64.0f);
-    g_names.text_spacing = number(L"nameplates.textspacing", 0.0f, -8.0f, 16.0f);
-    g_names.trace = number(L"nameplates.trace", 0.0f, 0.0f, 60.0f);
-    // nameplates.framegen=0: frame generation's frames have the names where the game's next frame has them, as before
-    g_names.framegen = flag(L"nameplates.framegen", true);
+    read_names(when); // [graphics] nameplates*: the names over characters' heads (graphics_names.h)
     // damage.font=game | sharp: the numbers and "Miss!" over characters as they're hit, as VanaCore's own text
     // (damage.family, .bold, .italic, .textsize, .outline, kept between damage.min and damage.max pixels);
     // damage.crit: critical hits in damage.crit.color, damage.crit.size times bigger; damage.preview: samples on the screen
@@ -2096,6 +2005,17 @@ void set_mover(int slot, float ax, float ay, float scale)
 bool mover_box(int slot, float box[4])
 {
     return g_active && vanacore_gfx_mover_box(slot, box) != 0;
+}
+
+void set_mover_parts(int slot, int count, const float* parts)
+{
+    if (g_active)
+        vanacore_gfx_set_mover_parts(slot, count, parts);
+}
+
+bool mover_part_box(int slot, int part, float box[4])
+{
+    return g_active && vanacore_gfx_mover_part_box(slot, part, box) != 0;
 }
 
 bool ui_size(unsigned& width, unsigned& height)

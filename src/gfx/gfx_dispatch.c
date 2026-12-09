@@ -398,6 +398,38 @@ int gfx_sky(const GfxSky* s)
     return g_backend->sky(s);
 }
 GfxTex* gfx_sky_copy(int want) { return g_backend->sky_copy(want); }
+int gfx_work_part(int work, int was) { return g_backend->work_part(work, was); }
+
+/* gfx.h: VanaCore's world timed for the frame profile: the work going on (-1 none), when it started, and the part the GPU was in
+ * before the first of a run of them */
+static int g_work = -1, g_work_was;
+static uint64_t g_work_at, g_work_ns[GFX_WORK_N];
+
+void gfx_work(int work)
+{
+    if (g_work < 0 && (work < 0 || work >= GFX_WORK_N || !gfx_profiling))
+        return;
+    quads_flush(); /* (the draws kept so far are the work before's) */
+    const uint64_t now = gfx_now_ns();
+    if (g_work >= 0)
+        g_work_ns[g_work] += now - g_work_at;
+    if (work >= 0 && work < GFX_WORK_N && gfx_profiling)
+    {
+        const int was = gfx_work_part(work, 0);
+        if (g_work < 0)
+            g_work_was = was;
+        g_work = work, g_work_at = now;
+        return;
+    }
+    gfx_work_part(-1, g_work_was);
+    g_work = -1;
+}
+
+void gfx_work_take(uint64_t ns[GFX_WORK_N])
+{
+    memcpy(ns, g_work_ns, sizeof g_work_ns);
+    memset(g_work_ns, 0, sizeof g_work_ns);
+}
 void gfx_dlss_set(int quality, const wchar_t* helper, const wchar_t* log)
 {
     quads_flush();
@@ -415,6 +447,8 @@ unsigned gfx_waiting(void) { return g_backend->waiting(); }
 int gfx_wait_progress(unsigned bit, unsigned* done, unsigned* total) { return g_backend->wait_progress(bit, done, total); }
 int gfx_wait_step(unsigned bit, char* words, int size) { return g_backend->wait_step(bit, words, size); }
 float g_gfx_moon_size = 1.0f, g_gfx_moon_bright = 1.0f;
+float g_gfx_sun_disc = 0.0f, g_gfx_sun_disc_size = 1.0f, g_gfx_sun_disc_fade = 0.1f, g_gfx_sun_glow = 1.0f;
+float g_gfx_sun_haze = 0.6f, g_gfx_sun_haze_size = 5.0f, g_gfx_sun_haze_line = 0.6f, g_gfx_sun_haze_speed = 1.0f, g_gfx_sun_shimmer = 0.6f;
 float g_gfx_night = 0.0f, g_gfx_night_bright = 0.0f;
 float g_gfx_indoor_bright = 0.0f, g_gfx_indoor_dark = 0.0f, g_gfx_ambient_force = 0.0f, g_gfx_night_bright_ambient = 0.0f;
 float g_gfx_day_bright = 0.0f;
@@ -496,6 +530,24 @@ void gfx_fx_set(const char* key, float v)
         g_gfx_moon_size = v == v ? v : 1.0f;
     else if (!strcmp(key, "moon_brightness"))
         g_gfx_moon_bright = v == v ? v : 1.0f;
+    else if (!strcmp(key, "sun_disc")) /* the sun's disc (d3d8_sundisc.h): its brightness, 0 off */
+        g_gfx_sun_disc = v == v ? fminf(fmaxf(v, 0.0f), 2.0f) : 0.0f;
+    else if (!strcmp(key, "sun_disc_size"))
+        g_gfx_sun_disc_size = v == v ? fminf(fmaxf(v, 0.1f), 8.0f) : 1.0f;
+    else if (!strcmp(key, "sun_disc_fade"))
+        g_gfx_sun_disc_fade = v == v ? fminf(fmaxf(v, 0.0f), 1.0f) : 0.1f;
+    else if (!strcmp(key, "sun_glow")) /* ... and the game's glow under it */
+        g_gfx_sun_glow = v == v ? fminf(fmaxf(v, 0.0f), 1.0f) : 1.0f;
+    else if (!strcmp(key, "sun_haze")) /* ... and its haze, its line along the horizon, how fast they move */
+        g_gfx_sun_haze = v == v ? fminf(fmaxf(v, 0.0f), 2.0f) : 0.6f;
+    else if (!strcmp(key, "sun_haze_size"))
+        g_gfx_sun_haze_size = v == v ? fminf(fmaxf(v, 1.5f), 12.0f) : 5.0f;
+    else if (!strcmp(key, "sun_haze_line"))
+        g_gfx_sun_haze_line = v == v ? fminf(fmaxf(v, 0.0f), 2.0f) : 0.6f;
+    else if (!strcmp(key, "sun_haze_speed"))
+        g_gfx_sun_haze_speed = v == v ? fminf(fmaxf(v, 0.0f), 3.0f) : 1.0f;
+    else if (!strcmp(key, "sun_shimmer")) /* ... and the heat shimmer through the disc */
+        g_gfx_sun_shimmer = v == v ? fminf(fmaxf(v, 0.0f), 1.0f) : 0.6f;
     else if (!strcmp(key, "night"))
         g_gfx_night = v == v ? fminf(fmaxf(v, 0.0f), 2.0f) : 0.0f;
     else if (!strcmp(key, "night_bright"))

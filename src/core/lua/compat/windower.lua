@@ -11,6 +11,11 @@ local vana = vana
 local game = vana.game
 local getinfo = debug.getinfo -- kept: an addon may replace `debug` (SimpleLog sets it to false)
 
+-- Windower's Lua is stock 5.1, built with its compat aliases that LuaJIT leaves out: string.gfind (Balloon's split)
+-- and math.mod.
+string.gfind = string.gfind or string.gmatch
+math.mod = math.mod or math.fmod
+
 -- A plain coroutine.yield() carries on at once on Windower (LuaCore puts it straight back in the addon's own thread's
 -- queue), not at the next frame: FindAll's search yields ~200 times. Up to a millisecond of each frame.
 vana.tasks.native_yield_soon(0.001)
@@ -1158,9 +1163,13 @@ end
 
 -- get_mjob_data() / get_sjob_data(): what the game keeps for the job's own system. Blue magic's set spells (spells: their
 -- ids) come from the server's job packet, 0x044 (one for the main job, one for the sub: byte 0x05; BLU's 20 spells from
--- 0x08, each its id less 512), kept from the first ask on (the last one the game had seeds it). GearSwap casts a blue
--- spell only when it's in there (check_spell): without them every blue spell went to the game without precast. The
--- automaton and the monster's species aren't read yet: no name (GearSwap leaves the pet alone) and the species nil.
+-- 0x08, each its id less 512), kept from the first ask on (the last of each the game had seeds it: the pair comes main
+-- job first, so the last 0x044 alone is the sub job's, and the main job's spells were empty until a spell changed,
+-- reported 2026-12-06). GearSwap casts a blue spell only when it's in there (check_spell): without them every blue
+-- spell went to the game without precast. As Windower, spells has all 20 slots by slot, an empty one 512 (its 0 plus
+-- 512): addons take the key as the slot for remove_blue_magic_spell, and read it with ipairs and # (hasteinfo,
+-- Skillchains), so it can't be packed or have holes. The automaton and the monster's species aren't read yet: no name
+-- (GearSwap leaves the pet alone) and the species nil.
 local job_packets -- [true] the sub job's 0x044, [false] the main job's
 local function keep_job_packet(data)
     if data ~= nil and #data >= 0x1C then
@@ -1173,7 +1182,8 @@ end
 local function job_packet(sub)
     if job_packets == nil then
         job_packets = {}
-        keep_job_packet(vana.packets.last(true, 0x044))
+        keep_job_packet(vana.packets.last(true, 0x044, false))
+        keep_job_packet(vana.packets.last(true, 0x044, true))
         vana.events.on('packet_in', function (e)
             if e.id == 0x044 and not e.blocked then
                 keep_job_packet(e.data_modified or e.data)
@@ -1190,11 +1200,8 @@ local function job_data(sub)
     local job = player and (sub and player.sub_job_id or player.main_job_id)
     local data = job_packet(sub)
     if data ~= nil and job == 16 and data:byte(5) == 16 then
-        for at = 0x08, 0x1B do
-            local id = data:byte(at + 1)
-            if id ~= 0 then
-                result.spells[#result.spells + 1] = id + 512
-            end
+        for slot = 1, 20 do
+            result.spells[slot] = data:byte(0x08 + slot) + 512
         end
     elseif data ~= nil and job == 18 and data:byte(5) == 18 and #data >= 0x9C then
         -- The automaton, as Windower gives it: the head and frame (+0x08, +0x09) and the 12 attachments (from +0x0A,
@@ -1252,6 +1259,186 @@ local function job_data(sub)
 end
 windower.ffxi.get_mjob_data = function () return job_data(false) end
 windower.ffxi.get_sjob_data = function () return job_data(true) end
+
+-------------------------------------------------------------------------------
+-- The map grid reference and augments: the game's own functions
+-------------------------------------------------------------------------------
+
+-- get_map_data and get_position ask the game what it asks itself for <pos> (FFXiMain.dll, the function that writes
+-- "(%c-%d)"): the zone's map for a place (its floor, 0 in a zone of one map), from the map system (a global,
+-- __thiscall (x, height, y)), then where the place is on that map's 512-pixel picture (__cdecl (zone, map, &x, &y, x,
+-- y), false where the zone has no map). The pattern is that function's call sequence; the globals and the two calls are
+-- read out of it. Its grid square is (x - 16) / 32 and (y - 16) / 32 truncated, as a letter from A and a number from 1.
+local map_place
+do
+    local ffi = require('ffi')
+    local memory = vana.memory
+    local map_of, pixel_of, map_system_at, zone_data_at, zone_offset
+    local tried_at = -math.huge
+    local px, py = ffi.new('int16_t[1]'), ffi.new('int16_t[1]')
+
+    local function relative(at)
+        local offset = memory.read_uint32(at)
+        if offset >= 0x80000000 then
+            offset = offset - 0x100000000
+        end
+        return at + 4 + offset
+    end
+
+    -- looked for again at most once a second until it's found (FFXiMain.dll may not be decrypted yet)
+    local function found()
+        if pixel_of ~= nil then
+            return true
+        end
+        local now = vana.time.clock()
+        if now - tried_at < 1 then
+            return false
+        end
+        tried_at = now
+        local at = memory.find('FFXiMain.dll', 0, '8B 0D ?? ?? ?? ?? 56 50 57 E8 ?? ?? ?? ?? 56 8D 4C 24 0C 57 8D 54'
+            .. ' 24 12 51 52 50 A1 ?? ?? ?? ?? 8B 88 ?? ?? ?? ?? 51 E8')
+        if at == nil or at == 0 then
+            return false
+        end
+        map_system_at = memory.read_uint32(at + 2)
+        zone_data_at = memory.read_uint32(at + 28)
+        zone_offset = memory.read_uint32(at + 34)
+        map_of = ffi.cast('int (__thiscall *)(uint32_t, float, float, float)', relative(at + 10))
+        pixel_of = ffi.cast('bool (__cdecl *)(int, int, int16_t *, int16_t *, float, float)', relative(at + 40))
+        return true
+    end
+
+    -- A place from get_map_data's and get_position's arguments, as Windower takes them: (x, y, z), a mob's index, or
+    -- nothing for the player
+    local function place(...)
+        if select('#', ...) >= 3 then
+            local x, y, z = ...
+            return tonumber(x), tonumber(y), tonumber(z)
+        end
+        local index = ...
+        if index == nil then
+            local _, me = party_and_me()
+            index = me
+        end
+        local entity = index ~= nil and game.entity(tonumber(index) or -1) or nil
+        if entity == nil then
+            return nil
+        end
+        return entity.x, entity.y, entity.z
+    end
+
+    -- Whether the place is on a map, the map's id and the pixel on it
+    map_place = function (...)
+        local x, y, z = place(...)
+        if x == nil or y == nil or z == nil or not found() then
+            return false, 0, 0, 0
+        end
+        local map_system, zone_data = memory.read_uint32(map_system_at), memory.read_uint32(zone_data_at)
+        if map_system == 0 or zone_data == 0 then
+            return false, 0, 0, 0
+        end
+        local map = map_of(map_system, x, z, y)
+        px[0], py[0] = 0, 0
+        if not pixel_of(memory.read_uint32(zone_data + zone_offset), map, px, py, x, y) then
+            return false, map, 0, 0
+        end
+        return true, map, px[0], py[0]
+    end
+end
+
+-- The map's id (0 in a zone of one map) and the pixel on it; 0, 0 where there's no map (Informer hides its bars then)
+function windower.ffxi.get_map_data(...)
+    local _, map, x, y = map_place(...)
+    return map, x, y
+end
+
+-- The grid square, as <pos> writes it: "(F-8)", or "(?-?)" off the map
+function windower.ffxi.get_position(...)
+    local on_map, _, x, y = map_place(...)
+    if not on_map then
+        return '(?-?)'
+    end
+    local function truncated(n)
+        local q = n / 32
+        return q < 0 and math.ceil(q) or math.floor(q)
+    end
+    -- the letter's byte as C's %c takes it (far off the picture it's what the game's own <pos> writes there)
+    return ('(%c-%d)'):format(bit.band(65 + truncated(x - 16), 0xFF), truncated(y - 16) + 1)
+end
+
+-- get_item_augments(id, extdata), as LuaCore.dll has it: for extdata whose second byte is 0x83 (equipment with a path
+-- and a rank), the first 12 bytes and the item's id go to the game's own decoder (FFXiMain.dll, found by LuaCore's
+-- pattern; __cdecl (out, in), out 0x158 bytes), and what it fills in comes back as a table: rank, path (A to D),
+-- max_rank, to_next_rank, main_hand_flag, augments ({id, potency} each, up to the first id 0) and line_counts. Any other
+-- extdata is nil.
+do
+    local ffi = require('ffi')
+    local decoder
+    local tried_at = -math.huge
+    local paths = { [0] = 'A', 'B', 'C', 'D' }
+
+    local function found()
+        if decoder ~= nil then
+            return true
+        end
+        local now = vana.time.clock()
+        if now - tried_at < 1 then
+            return false
+        end
+        tried_at = now
+        local at = vana.memory.find('FFXiMain.dll', 0, '53 55 56 57 33 C9 E8 ?? ?? ?? ?? 8B 74 24 18')
+        if at == nil or at == 0 then
+            return false
+        end
+        decoder = ffi.cast('void (__cdecl *)(int32_t *, const uint8_t *)', at)
+        return true
+    end
+
+    function windower.ffxi.get_item_augments(...)
+        if select('#', ...) < 2 then
+            error('Invalid number of method arguments. expected 2', 2)
+        end
+        local id, extdata = ...
+        id = tonumber(id) or 0
+        id = bit.band(id >= 0 and math.floor(id + 0.5) or math.ceil(id - 0.5), 0xFFFF)
+        extdata = tostring(extdata)
+        if extdata:byte(2) ~= 0x83 or not found() then
+            return nil
+        end
+        local input = ffi.new('uint8_t[20]')
+        ffi.copy(input, extdata, math.min(#extdata, 12))
+        input[12], input[13] = bit.band(id, 0xFF), bit.rshift(id, 8)
+        local out = ffi.new('int32_t[86]')
+        decoder(out, input)
+
+        local augments = {}
+        for at = 0, 0x54, 2 do
+            if out[at] == 0 then
+                break
+            end
+            augments[at / 2 + 1] = { id = out[at], potency = out[at + 1] }
+        end
+        -- four running totals from +0x144, each line's own count the step from the one before
+        local line_counts, before = {}, 0
+        for line = 0, 3 do
+            local total = out[0x144 / 4 + line]
+            if total - before < 0 then
+                break
+            end
+            line_counts[line + 1] = total - before
+            before = total
+        end
+        return {
+            rank = out[0x138 / 4],
+            path = paths[out[0x134 / 4]],
+            max_rank = out[0x140 / 4],
+            to_next_rank = out[0x13C / 4],
+            main_hand_flag = bit.band(out[0x154 / 4], 1) ~= 0 and 1 or 0,
+            augments = augments,
+            line_counts = line_counts,
+        }
+    end
+end
 
 -------------------------------------------------------------------------------
 -- Moving, equipping and renaming: the game's own memory and packets
@@ -1750,6 +1937,27 @@ end
 
 -- 'keyboard' (dik, pressed, flags, blocked): each key's press and release, its DirectInput code; a handler returning
 -- true keeps it from the game. From VanaCore's 'key' event (the window message), listened for once an addon listens.
+-- The keyboard event's flags, the modifiers held as the key came: 1 Shift, 2 Alt, 4 Ctrl (Trust's Keyboard.Flags: Shift,
+-- Command, Control), 8 Win, 16 Apps, and 32 while the chat line is open: Trust's command list, shown as a Trust command
+-- is typed, asks "Ctrl + Up" and takes it as flags 36. (Win and Apps sit between, the two other modifiers Windower's
+-- binds have, @ and #.)
+local key_flags
+do
+    local ffi = require('ffi')
+    pcall(ffi.cdef, 'short __stdcall GetKeyState(int key);')
+    local held = function (vk)
+        return bit.band(ffi.C.GetKeyState(vk), 0x8000) ~= 0
+    end
+    key_flags = function ()
+        local ok, flags = pcall(function ()
+            return (held(0x10) and 1 or 0) + (held(0x12) and 2 or 0) + (held(0x11) and 4 or 0) +
+                ((held(0x5B) or held(0x5C)) and 8 or 0) + (held(0x5D) and 16 or 0) +
+                (game.world().chat_open and 32 or 0)
+        end)
+        return ok and flags or 0
+    end
+end
+
 local function hear_keyboard()
     vana.events.on('key', function (wparam, lparam, blocked)
         local list = handlers['keyboard']
@@ -1758,9 +1966,10 @@ local function hear_keyboard()
         end
         local dik = bit.band(bit.rshift(lparam, 16), 0x7F) + (bit.band(lparam, 0x1000000) ~= 0 and 0x80 or 0)
         local pressed = bit.band(lparam, 0x80000000) == 0
+        local flags = key_flags()
         local taken = false
         for _, handler in ipairs({ unpack(list) }) do
-            local finished, result = vana.tasks.spawn(handler.fn, dik, pressed, 0, blocked or taken)
+            local finished, result = vana.tasks.spawn(handler.fn, dik, pressed, flags, blocked or taken)
             if finished and result == true then
                 taken = true
             end
@@ -2004,14 +2213,60 @@ vana.events.on('unload', function ()
     raise('unload') -- VanaCore removes the addon's text objects after this
 end)
 
+-- Windower addons work in the game's own pixels, its frame's (back buffer's), as on Windower: get_windower_settings'
+-- x_res and y_res, where their text and shapes are placed and sized and where the mouse comes. VanaCore's interface,
+-- which draws them, is the frame's drawn size, other than the game's when the window or the renderer's output is (the
+-- game at 2560x1600 in a 2560x1575 window): what they place is scaled to it, and the mouse back. An addon that draws on
+-- the game's frame itself (Chronicle, through its DLL) then finds the mouse where it drew; in the interface's pixels
+-- it was 1.6% too high.
+local frame = { ui_w = 0, ui_h = 0, w = 0, h = 0, sx = 1, sy = 1 }
+local rescale_objects -- below, with the text and primitives: each placed again for a new scale
+
+-- The sizes read again; true when the scale changed
+local function read_frame()
+    local ui_w, ui_h, w, h = vana.ui.screen()
+    ui_w, ui_h, w, h = ui_w or 0, ui_h or 0, w or 0, h or 0
+    if ui_w == frame.ui_w and ui_h == frame.ui_h and w == frame.w and h == frame.h then
+        return false
+    end
+    frame.ui_w, frame.ui_h, frame.w, frame.h = ui_w, ui_h, w, h
+    local sx, sy = 1, 1
+    if ui_w > 0 and ui_h > 0 and w > 0 and h > 0 then
+        sx, sy = ui_w / w, ui_h / h
+    end
+    local changed = sx ~= frame.sx or sy ~= frame.sy
+    frame.sx, frame.sy = sx, sy
+    return changed
+end
+-- The sizes read again, and what's placed in them scaled anew when the scale changed
+local function refresh_frame()
+    if read_frame() and rescale_objects ~= nil then
+        rescale_objects()
+    end
+end
+read_frame()
+
+-- A place or size across and down in the game's pixels to the interface's (unrounded: at the same size what was drawn
+-- is drawn to the pixel as before), and the mouse's place back
+local function ux(x)
+    return x * frame.sx
+end
+local function uy(y)
+    return y * frame.sy
+end
+local function to_game(x, y)
+    return math.floor(x / frame.sx + 0.5), math.floor(y / frame.sy + 0.5)
+end
+
 -- The mouse over the game window: (type, x, y, delta, blocked), type the window message - 0x200
--- (0 move, 1 left down, 2 left up, 10 wheel, ...). A handler returning true keeps it from the game
--- (texts and images drag this way). A left press (or double click) reaches Windower addons only with
+-- (0 move, 1 left down, 2 left up, 10 wheel, ...), x and y in the game's pixels. A handler returning true keeps it from
+-- the game (texts and images drag this way). A left press (or double click) reaches Windower addons only with
 -- Shift held, as it reaches Windower plugins: their boxes move with Shift + left drag, and a plain
 -- click stays the game's. The wheel in notches, as Windower hands it them.
 -- Listened for once an addon registers 'mouse' (VanaCore calls into an addon for the mouse only while it listens).
 hear_mouse = function ()
     vana.events.on('mouse', function (type, x, y, delta, blocked, modifiers)
+        x, y = to_game(x, y)
         -- a plain left press (no Shift) goes to the addon's own handlers (its buttons and windows: TrustSupport), not
         -- to the texts and images libraries' dragging, so a click on a text box stays the game's
         if (type == 1 or type == 3) and bit.band(modifiers or 0, 1) == 0 then
@@ -2316,6 +2571,7 @@ local function poll_linkshell()
 end
 
 vana.events.on('present', function ()
+    refresh_frame()
     poll()
     poll_world()
     poll_focus()
@@ -2425,6 +2681,9 @@ end
 -- command. Several can be separated by semicolons. The text after "input" goes to the game as it was given, its trailing
 -- spaces too: Shortcuts sends '/mo "Ixion" ' (a mount has no target) and lets through only that exact line when it comes
 -- back as outgoing text, so a trimmed one was blocked and sent again, and no mount or menu pick ever reached the game.
+-- An input line is the addon's, handed to the game (vana.chat.run's from_addon): an alias whose command runs its own
+-- trigger doesn't run again for it (Send's input /dismount for alias dismount all /dismount, as in Windower, where an
+-- alias is a console command and /dismount the game's).
 function windower.send_command(command)
     local delay = 0
     for whole in (tostring(command) .. ';'):gmatch('(.-);') do
@@ -2453,10 +2712,11 @@ function windower.send_command(command)
                     line = '//' .. part
                 end
             end
+            local from_addon = input ~= nil
             if delay > 0 then
-                vana.tasks.once(delay, vana.chat.run, line)
+                vana.tasks.once(delay, function () vana.chat.run(line, 1, from_addon) end)
             else
-                vana.chat.run(line)
+                vana.chat.run(line, 1, from_addon)
             end
         end
     end
@@ -2466,7 +2726,7 @@ end
 -- and its autocomplete reads what's typed). paste: the clipboard's text after what's in it.
 windower.chat = partial('windower.chat', {
     input = function (text)
-        vana.chat.run(tostring(text))
+        vana.chat.run(tostring(text), 1, true)
     end,
     is_open = function () return game.world().chat_open end,
     get_input = function () return (vana.chat.input()) end,
@@ -2656,8 +2916,13 @@ local function launch_value(key)
     return value ~= nil and value ~= '' and value or nil
 end
 
+-- The sizes in the game's pixels (its frame's), the interface's too: Windower addons' text is placed in them (above)
 function windower.get_windower_settings()
-    local width, height = vana.ui.screen()
+    refresh_frame()
+    local width, height = frame.w, frame.h
+    if width == 0 or height == 0 then
+        width, height = frame.ui_w, frame.ui_h
+    end
     if width == 0 then
         width = tonumber(vana.config.game('0001')) or 1920
         height = tonumber(vana.config.game('0002')) or 1080
@@ -2810,17 +3075,25 @@ function windower.get_mouse_position()
     return 0, 0
 end
 
--- coroutine.schedule(fn, seconds): runs fn later; coroutine.close(handle) cancels it.
+-- coroutine.schedule(fn, seconds), as LuaCore's: runs fn (a function, or a coroutine to resume) `seconds` from now and
+-- returns the coroutine itself, which addons hand to coroutine.status ('suspended' while it waits: Skillchains, Balloon)
+-- and coroutine.close. close takes it off the schedule and leaves it be (its status stays what it was); anything but a
+-- coroutine it ignores.
+local scheduled = setmetatable({}, { __mode = 'kv' }) -- coroutine -> its task, while the task is queued or running
 function coroutine.schedule(fn, delay)
-    return vana.tasks.once(tonumber(delay) or 0, fn)
+    local task = vana.tasks.once(tonumber(delay) or 0, fn)
+    if type(fn) == 'thread' then
+        task.co = fn -- not yet started: resume the addon's own coroutine in place of one calling it
+    end
+    scheduled[task.co] = task
+    return task.co
 end
 
-local close = coroutine.close
-function coroutine.close(handle)
-    if type(handle) == 'table' then
-        vana.tasks.cancel(handle)
-    elseif close ~= nil then
-        return close(handle)
+function coroutine.close(co)
+    local task = scheduled[co]
+    if task ~= nil then
+        scheduled[co] = nil
+        vana.tasks.cancel(task)
     end
 end
 
@@ -2855,9 +3128,155 @@ local function put(found, key, value)
     end
 end
 
+-- A text Windower draws in a font under VanaCore's smallest (6 pixels) or with a negative background border (its
+-- background smaller than its text), made only of spaces, line breaks and full blocks (U+2588): Bars' bars (500 spaces
+-- of a 1 point Consolas, 7 empty lines above them, the border -5) and its HP and TP marks (full blocks in 2 points).
+-- VanaCore's text can't be that small or have that border, so it's drawn as Windower draws it: the background a
+-- rectangle the size of the text in that font less the border, each run of full blocks a rectangle of the text's colour.
+-- Drawn as text at 6 pixels, a bar was more than four times too wide and tall (a green band across the screen).
+local full_block = '\226\150\136'
+
+local function drawn_as_shapes(want)
+    if want.points * 4 / 3 >= 6 and want.padding >= 0 then
+        return false
+    end
+    return want.text:gsub(full_block, ''):find('^[ \r\n]*$') ~= nil
+end
+
+-- A space's width and a line's height in `font`, each per pixel of its size: measured once, at 64 pixels.
+local cells = {}
+local function cell_size(font)
+    local found = cells[font]
+    if found == nil then
+        local probe = vana.ui.text({ text = '||', font = font, size = 64, padding = 0, visible = false })
+        local narrow = probe.width
+        probe.text = '|' .. (' '):rep(64) .. '|'
+        local advance = (probe.width - narrow) / 64
+        probe.text = ('x\n'):rep(7) .. 'x'
+        local line = probe.height / 8
+        probe:destroy()
+        found = { advance / 64, line / 64 }
+        cells[font] = found
+    end
+    return found[1], found[2]
+end
+
+-- Properties written to a VanaCore box only when they differ from what it has.
+local function apply(target, applied, properties)
+    for key, value in pairs(properties) do
+        if applied[key] ~= value then
+            applied[key] = value
+            target[key] = value
+        end
+    end
+end
+
+local function hide_shapes(found)
+    apply(found.rect, found.rect_applied, { visible = false })
+    for _, block in ipairs(found.blocks) do
+        apply(block.box, block.applied, { visible = false })
+    end
+    found.extents = nil
+end
+
+local function draw_shapes(found)
+    local want = found.want
+    local advance, line = cell_size(want.font)
+    local pixels = want.points * 4 / 3
+    -- lines a whole number of pixels high, as Windower's are: Bars' 8 lines of 1 point less a border of 5 then fill its
+    -- background (1 line of 10 points less 4) with a pixel to spare round it
+    advance, line = advance * pixels, math.max(1, math.ceil(line * pixels - 0.001))
+    local rows, columns = {}, 0
+    for row in (want.text .. '\n'):gmatch('([^\n]*)\n') do
+        row = row:gsub('\r', ''):gsub(full_block, '#')
+        rows[#rows + 1] = row
+        columns = math.max(columns, #row)
+    end
+    local pad = want.padding
+    local width = math.max(0, math.floor(columns * advance + 2 * pad + 0.5))
+    local height = math.max(0, math.floor(#rows * line + 2 * pad + 0.5))
+    found.extents = { width, height }
+    -- (worked out in the game's pixels, drawn in the interface's)
+    local left, top = math.floor(ux(want.x) + 0.5), math.floor(uy(want.y) + 0.5)
+    local right, bottom = math.floor(ux(want.x + width) + 0.5), math.floor(uy(want.y + height) + 0.5)
+    apply(found.rect, found.rect_applied, {
+        x = left, y = top, width = right - left, height = bottom - top, color = want.background,
+        visible = want.visible and want.background >= 0x1000000,
+    })
+    -- the blocks, from where the text starts (the border in from the background's corner)
+    local used = 0
+    for index, row in ipairs(rows) do
+        local top = math.floor(want.y + pad + (index - 1) * line + 0.5)
+        local bottom = math.floor(want.y + pad + index * line + 0.5)
+        local at = 1
+        while true do
+            local from, to = row:find('#+', at)
+            if from == nil then
+                break
+            end
+            at = to + 1
+            used = used + 1
+            local block = found.blocks[used]
+            if block == nil then
+                block = { box = vana.ui.rect({ visible = false, layer = 1 }), applied = {} }
+                found.blocks[used] = block
+            end
+            local left = math.floor(ux(want.x + pad + (from - 1) * advance) + 0.5)
+            local right = math.floor(ux(want.x + pad + to * advance) + 0.5)
+            local block_top, block_bottom = math.floor(uy(top) + 0.5), math.floor(uy(bottom) + 0.5)
+            apply(block.box, block.applied, {
+                x = left, y = block_top, width = math.max(1, right - left), height = math.max(1, block_bottom - block_top),
+                color = want.color, visible = want.visible,
+            })
+        end
+    end
+    for index = used + 1, #found.blocks do
+        local block = found.blocks[index]
+        apply(block.box, block.applied, { visible = false })
+    end
+end
+
+-- The text object drawn as it now is: as a VanaCore text box, or as shapes (above).
+local function show(found)
+    local want = found.want
+    if drawn_as_shapes(want) then
+        put(found, 'visible', false)
+        draw_shapes(found)
+        return
+    end
+    if found.extents ~= nil then
+        hide_shapes(found)
+    end
+    local x, y = math.floor(ux(want.x) + 0.5), math.floor(uy(want.y) + 0.5)
+    put(found, 'text', want.text)
+    put(found, 'x', x)
+    put(found, 'y', y)
+    put(found, 'font', want.font)
+    put(found, 'size', math.max(6, math.floor(points(want.points) * frame.sy + 0.5)))
+    put(found, 'padding', math.max(0, math.floor(want.padding * frame.sy + 0.5)))
+    put(found, 'color', want.color)
+    put(found, 'background', want.background)
+    put(found, 'visible', want.visible)
+end
+
+local function change(found, key, value)
+    if found.want[key] ~= value then
+        found.want[key] = value
+        show(found)
+    end
+end
+
+local function destroy_text(found)
+    found.box:destroy()
+    found.rect:destroy()
+    for _, block in ipairs(found.blocks) do
+        block.box:destroy()
+    end
+end
+
 function windower.text.create(name)
     if boxes[name] ~= nil then
-        boxes[name].box:destroy()
+        destroy_text(boxes[name])
     end
     local initial = {
         text = '', x = 0, y = 0, font = 'Arial', size = points(12), color = 0xFFFFFFFF, background = argb(255, 0, 0, 0),
@@ -2870,9 +3289,17 @@ function windower.text.create(name)
             text = '', x = 0, y = 0, font = 'Arial', size = points(12), color = 0xFFFFFFFF, background = 0,
             padding = 0, color_codes = true, visible = false, layer = 1,
         }),
+        -- its background when drawn as shapes: made with it, so drawn in its place among the others
+        rect = vana.ui.rect({ visible = false, layer = 1 }),
+        rect_applied = {},
+        blocks = {},
         background = argb(255, 0, 0, 0),
         background_visible = true,
         shadow = initial,
+        want = {
+            text = '', x = 0, y = 0, font = 'Arial', points = 12, padding = 0, color = 0xFFFFFFFF,
+            background = argb(255, 0, 0, 0), visible = false,
+        },
     }
     created.box.background = created.background
     boxes[name] = created
@@ -2881,49 +3308,56 @@ end
 function windower.text.delete(name)
     local found = boxes[name]
     if found ~= nil then
-        found.box:destroy()
+        destroy_text(found)
         boxes[name] = nil
     end
 end
 
 function windower.text.set_text(name, text)
-    put(box(name), 'text', tostring(text or ''))
+    change(box(name), 'text', tostring(text or ''))
 end
 
 function windower.text.set_location(name, x, y)
     local found = box(name)
-    put(found, 'x', math.floor(tonumber(x) or 0))
-    put(found, 'y', math.floor(tonumber(y) or 0))
+    x, y = math.floor(tonumber(x) or 0), math.floor(tonumber(y) or 0)
+    if found.want.x ~= x or found.want.y ~= y then
+        found.want.x, found.want.y = x, y
+        show(found)
+    end
 end
 
 function windower.text.get_location(name)
-    local b = box(name).box
-    return b.x, b.y
+    local want = box(name).want
+    return want.x, want.y
 end
 
 function windower.text.get_extents(name)
-    local b = box(name).box
-    return b.width, b.height
+    local found = box(name)
+    if found.extents ~= nil then
+        return found.extents[1], found.extents[2]
+    end
+    local b = found.box
+    return math.floor(b.width / frame.sx + 0.5), math.floor(b.height / frame.sy + 0.5)
 end
 
 function windower.text.set_visibility(name, visible)
-    put(box(name), 'visible', visible and true or false)
+    change(box(name), 'visible', visible and true or false)
 end
 
 function windower.text.set_font(name, font)
-    put(box(name), 'font', tostring(font))
+    change(box(name), 'font', tostring(font))
 end
 
 function windower.text.set_font_size(name, size)
-    put(box(name), 'size', points(size))
+    change(box(name), 'points', tonumber(size) or 12)
 end
 
 function windower.text.set_color(name, alpha, red, green, blue)
-    put(box(name), 'color', argb(alpha, red, green, blue))
+    change(box(name), 'color', argb(alpha, red, green, blue))
 end
 
 local function update_background(found)
-    put(found, 'background', found.background_visible and found.background or 0)
+    change(found, 'background', found.background_visible and found.background or 0)
 end
 
 function windower.text.set_bg_color(name, alpha, red, green, blue)
@@ -2938,8 +3372,9 @@ function windower.text.set_bg_visibility(name, visible)
     update_background(found)
 end
 
+-- Below 0 the background is that much smaller than the text on each side (drawn as shapes, above: Bars' bars).
 function windower.text.set_bg_border_size(name, size)
-    put(box(name), 'padding', math.max(0, math.floor(tonumber(size) or 0)))
+    change(box(name), 'padding', tonumber(size) or 0)
 end
 
 function windower.text.set_bold(name, bold)
@@ -2979,6 +3414,24 @@ local function prim(name)
     return found
 end
 
+-- An image file's own size (nil until it's read), for one fit to its texture where the game's pixels aren't the
+-- interface's: read from its box drawn at that size, once a file
+local own_sizes = {}
+local function natural_size(p)
+    local found = own_sizes[p.texture]
+    if found == nil then
+        p.box:set({ file = p.texture, width = 0, height = 0 })
+        p.applied.file, p.applied.width, p.applied.height = p.texture, 0, 0
+        local width, height = p.box.width, p.box.height
+        if (width or 0) <= 0 or (height or 0) <= 0 then
+            return nil
+        end
+        found = { width, height }
+        own_sizes[p.texture] = found
+    end
+    return found[1], found[2]
+end
+
 -- Its box made (again, when it changes between a rectangle and a picture) and set as it is
 local function show_prim(p)
     local image = p.texture ~= nil
@@ -2991,9 +3444,18 @@ local function show_prim(p)
         p.applied = {}
     end
     local fit = image and p.fit
+    local width, height = 0, 0 -- fit: the texture's own size
+    if not fit then
+        width, height = math.max(0, math.floor(ux(p.width))), math.max(0, math.floor(uy(p.height)))
+    elseif frame.sx ~= 1 or frame.sy ~= 1 then
+        -- its own size is in the game's pixels too
+        local own_width, own_height = natural_size(p)
+        if own_width ~= nil then
+            width, height = math.max(1, math.floor(ux(own_width) + 0.5)), math.max(1, math.floor(uy(own_height) + 0.5))
+        end
+    end
     local properties = {
-        x = math.floor(p.x), y = math.floor(p.y),
-        width = fit and 0 or math.max(0, math.floor(p.width)), height = fit and 0 or math.max(0, math.floor(p.height)),
+        x = math.floor(ux(p.x)), y = math.floor(uy(p.y)), width = width, height = height,
         color = p.color, visible = p.visible,
         -- an addon whose windows take clicks (a mouse handler of its own): a press over its primitives is taken before the
         -- game sees it (VanaCore's mouse hook), so dragging its window doesn't drag in the game too
@@ -3021,6 +3483,13 @@ refresh_prims = function ()
     for _, p in pairs(prims) do
         show_prim(p)
     end
+end
+
+rescale_objects = function ()
+    for _, found in pairs(boxes) do
+        show(found)
+    end
+    refresh_prims()
 end
 
 function windower.prim.create(name)
@@ -3469,7 +3938,10 @@ end
 -- addon defines or replaces itself isn't one; nor is a name behind another (user_windower.x, a.windower.x).
 do
     local KNOWN_NAMESPACES = { ffxi = true, text = true, prim = true, packets = true, chat = true, console = true, regex = true }
-    local lacking, listens = {}, {}
+    -- what the files call, and what they define, across all of them: Trust sets windower.trust in Trust.lua and calls it
+    -- from its libraries
+    local called, defined, listens = {}, {}, {}
+    local files = 0
 
     local function exists(path)
         local node = windower
@@ -3488,10 +3960,14 @@ do
         return true
     end
 
+    local function define(name)
+        defined[name] = true
+        defined[name:match('^([%a_][%w_]*)') or name] = true -- windower.trust.x = ...: windower.trust is the addon's
+    end
+
     local function scan(text)
-        local defined = {}
-        for name in text:gmatch('function%s+windower%.([%w_%.]+)') do defined[name] = true end
-        for name in text:gmatch('windower%.([%w_%.]+)%s*=[^=]') do defined[name] = true end
+        for name in text:gmatch('function%s+windower%.([%w_%.]+)') do define(name) end
+        for name in text:gmatch('windower%.([%w_%.]+)%s*=[^=]') do define(name) end
         local at = 1
         while true do
             local from, to, name = text:find('windower%.([%a_][%w_]*%.?[%a_]?[%w_]*)', at)
@@ -3500,7 +3976,11 @@ do
             end
             at = to + 1
             local before = from > 1 and text:sub(from - 1, from - 1) or ''
-            if not before:match('[%w_.]') then
+            -- not a name only tested (`windower.chronicle_data_dir or dir`: Chronicle's own, for its tests; `if
+            -- windower.ffxi.get_position then`), which an addon reads as nil on a Windower without it too
+            local after = text:match('^%s*([%a=~]*)', to + 1)
+            local tested = after == 'or' or after == 'and' or after == 'then' or after == '==' or after == '~='
+            if not tested and not before:match('[%w_.]') then
                 -- one level or two: windower.add_to_chat, windower.ffxi.get_player
                 local first, second = name:match('^([%a_][%w_]*)%.([%a_][%w_]*)$')
                 local path = name
@@ -3509,18 +3989,39 @@ do
                 else
                     path = name:match('^([%a_][%w_]*)')
                 end
-                if path ~= nil and not defined[path] and not exists(path) then
-                    lacking[path] = true
+                if path ~= nil then
+                    called[path] = true
                 end
             end
         end
-        for event in text:gmatch('register_event%s*%(%s*[\'"]([^\'"]+)[\'"]') do
-            listens[event:lower()] = true
+        -- windower.register_event's events, or a bare register_event's (an alias of it); not another object's own, as
+        -- findAll's texts object's tracker:register_event('reload', ...)
+        at = 1
+        while true do
+            local from, to, event = text:find('register_event%s*%(%s*[\'"]([^\'"]+)[\'"]', at)
+            if from == nil then
+                break
+            end
+            at = to + 1
+            local before = text:sub(math.max(1, from - 9), from - 1)
+            if before == 'windower.' or not before:match('[%w_.:]$') then
+                listens[event:lower()] = true
+            end
         end
     end
 
+    -- The reading is bounded by time, as it holds up the game: a file's first open after it's written (an addon just
+    -- unpacked) can take milliseconds, and Chronicle has 3,136 files, ten seconds of no frames. Cut short, the files
+    -- read may not define what the others call, so nothing is said in the chat (Trust's 726 take ~0.1 s once opened).
+    local started, cut = vana.time.clock(), false
+
     local function walk(folder, depth)
         for _, file in ipairs(vana.fs.list(folder, '.+\\.lua', 'files') or {}) do
+            files = files + 1
+            if files > 3000 or vana.time.clock() - started > 0.25 then
+                cut = true
+                return
+            end
             local handle = io.open(folder .. '\\' .. file, 'rb')
             if handle ~= nil then
                 local text = handle:read('*a') or ''
@@ -3530,19 +4031,26 @@ do
                 end
             end
         end
-        if depth < 3 then
+        if depth < 8 then -- Trust's libraries are six folders deep
             for _, sub_folder in ipairs(vana.fs.list(folder, '', 'folders') or {}) do
+                if cut then
+                    return
+                end
                 walk(folder .. '\\' .. sub_folder, depth + 1)
             end
         end
     end
 
     local ok = pcall(walk, (windower.addon_path:gsub('[\\/]+$', '')), 1)
-    if ok then
+    if ok and cut then
+        vana.log(('Windower addon check: not done, %d files read in %.2f s'):format(files - 1, vana.time.clock() - started))
+    elseif ok then
         local calls = {}
-        for path in pairs(lacking) do
-            -- the names it only mentions in passing (a field it sets on windower: _addon, addon_path) aren't calls
-            if not path:match('^_') and path ~= 'addon_path' and path ~= 'windower_path' then
+        for path in pairs(called) do
+            -- the names it only mentions in passing (a field it sets on windower: _addon, addon_path) aren't calls, nor
+            -- one VanaCore has or the addon defines in any of its files
+            if not path:match('^_') and path ~= 'addon_path' and path ~= 'windower_path' and not defined[path] and
+                not exists(path) then
                 calls[#calls + 1] = 'windower.' .. path
             end
         end

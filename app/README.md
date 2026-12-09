@@ -29,6 +29,18 @@ exe is left for the player to download. Anything that fails (no network, GitHub 
 leaves the DLL as it was, says so on the splash in amber, and the app starts. `--no-update` skips the check;
 `VANACOREAPP_RELEASES` points it at another releases list (a fork's, for testing).
 
+## VanaCore's version
+
+Where VanaCoreInstaller.exe put VanaCore (its `unins000.dat` beside the App), the App keeps it up to date as it opens: the
+newest release's installer, checked (signed, by whoever signed the App) and run silently over the folder (`dll/home_update.cpp`).
+Settings > About's **VanaCore version** picks which: Auto (the newest), or any published release with an installer (0.9.10 on,
+read with the Updates tab's list of GitHub's releases). A version picked is written as `[app] vanacore.version=0.9.38` in the
+App's `vanacore.ini`, and its release's installer is run, straight away and at every start, whenever the installed VanaCore
+isn't that version, older or newer; the head then says VERSION PICKED in place of UP TO DATE. Auto takes it back to the
+newest. The installer only adds and overwrites, so going back leaves a newer version's new files where they are. The App
+keeps its own two files when they're newer than the ones the installer carries. A zip's VanaCore isn't updated: the
+drop-down says so.
+
 ## Bundled addons
 
 Addons VanaCore comes with that aren't in its repository or releases (`list()` in `dll/bundled.cpp`; VanaStore is the
@@ -68,7 +80,11 @@ and Graphics, and START. Retail is always first (PlayOnline as installed, with i
 PlayOnline does Retail's login, so in place of accounts it has profiles, picked beside START the same way: a name and a
 settings file each (`vanacore.ini`, always there, then `vanacore.profile-<n>.ini`, each made as a copy of the one in use),
 listed in `[app.profiles]` as `<n>=<name>|<file>`, `[app] profile` the one picked; START passes `--ini <file>`, and each can
-have a desktop shortcut. The gear at the rail's foot is VanaCore's own Settings (written to every server's and profile's
+have a desktop shortcut. A profile's Auto Start switch puts its file in `[app.autostart]` (`<n>=<file>`), and AUTO START
+(orange, after START on Retail) starts every one of those as START would, each its own PlayOnline logging in to its PlayOnline
+slot: one after another, the next 2 seconds after the one before has its `pol.exe` running (or its VanaCore.exe has
+ended), so each one's administrator prompt comes up on its own and the PlayOnlines boot apart; each logs in by itself
+meanwhile. The App shuts after the last, or shows on its Errors tab which didn't start. The gear at the rail's foot is VanaCore's own Settings (written to every server's and profile's
 settings file) and Logs.
 
 A private server lives in `servers\<id>\`:
@@ -118,9 +134,15 @@ Nothing VanaCore's folder has already is replaced, so running it again adds only
 - Windower: `addons\<name>` to `addons\windower` (an addon's `data\` with it), `plugins\*.dll` to `plugins\windower`, the other
   scripts to `scripts\`. `scripts\init.txt` and the launcher's autoloaded plugins (`settings.xml`) go into `boot.txt`: `lua load
   <a>` as `/addon load <a> windower`, `load <p>` as `/plugin load <p> windower`, `bind`, `alias`, `wait`, `exec` and `input` as
-  VanaCore's, an addon's command with one slash, Windower's own settings (`console_*`, `game_*`) as comments.
+  VanaCore's, an addon's command with one slash, Windower's own settings (`console_*`, `game_*`) as comments. A `//` line is a
+  comment in Windower's scripts and stays one. Before 0.1.13 it was run as a command (`/Addons not loaded through the launcher`
+  opened `/addons` at every start, a `// lua load` taken out was loaded): at its start the App makes those lines, in the
+  `# From Windower (...)` part of each boot script, the comments they were again, from that `init.txt` (Windower's own
+  `init.txt`'s comments when it's gone), keeping the script first as `<name>.txt.before-comments`.
 
-Both leave out `addons\libs` (VanaCore carries the libraries). `boot.txt` gets the lines at its end under a `# From ...`
+Ashita's `addons\libs` is left out (VanaCore carries the libraries). Windower's is too, but for what VanaCore doesn't carry,
+copied to `addons\windower\libs`: a library from elsewhere (HealBot's `lor\`). LuaSec (`ssl`) stays behind, its `ssl.dll`
+can't load into VanaCore's LuaJIT. `boot.txt` gets the lines at its end under a `# From ...`
 comment, without the addons and plugins it loads already, and is first kept as `boot.txt.before-migrate` (once).
 
 ## Layout

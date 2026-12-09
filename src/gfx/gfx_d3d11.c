@@ -1203,6 +1203,40 @@ static ID3DBlob* compile(const char* src, const char* entry, const char* target)
     return code;
 }
 
+/* A pair the compiler made that Direct3D 11 wouldn't take (a translating driver's own limit: DXMT on a Mac, issue 35, where the
+ * 3D scene stayed black and nothing said why): its draws are left out for good, so the first few are logged, from the pool's
+ * threads as compile's are. What the pair is for, as the drawlog says it (rhw, lit, stages), and the shader's size */
+static volatile LONG g_refused;
+static void refused_say(const char* which, HRESULT hr, const LibKey* k, ID3DBlob* code)
+{
+    const LONG n = InterlockedIncrement(&g_refused);
+    if (n > 8)
+        return;
+    fprintf(stderr,
+        "[recomp] gfx: Direct3D 11 refused a %s shader (%08lx, %u bytes; rhw %d lit %d stages %d, %s): what it draws is left out%s\n",
+        which, (unsigned long)hr, (unsigned)ID3D10Blob_GetBufferSize(code), (int)k->vs.rhw, (int)k->vs.lighting, (int)k->fs.nstages,
+        k->vs.prog || k->fs.prog ? "the game's shader" : "fixed function", n == 8 ? " (the next ones aren't logged)" : "");
+}
+
+/* ... and the draws left out for a pair that couldn't be made (compiled or taken), counted from the first present that has
+ * any and said 10 seconds on, then a minute apart, 10 times a session: how much of the frames it costs */
+static uint32_t g_refused_draws;
+static void refused_draws_say(void)
+{
+    static ULONGLONG since;
+    static int said;
+    if (!g_refused_draws || said >= 10)
+        return;
+    const ULONGLONG now = GetTickCount64();
+    if (!since)
+        since = now;
+    if (now - since < (said ? 60000u : 10000u))
+        return;
+    fprintf(stderr, "[recomp] gfx: %u draws left out in %llu s: their shaders couldn't be made (the lines before say which)\n",
+        g_refused_draws, (now - since) / 1000);
+    g_refused_draws = 0, since = 0, said++;
+}
+
 static Shaders* build_shaders(const LibKey* k, const uint32_t* vs, const uint32_t* ps)
 {
     char* src = gfx_hlsl_generate(&k->vs, &k->fs, vs, ps);
@@ -1218,10 +1252,14 @@ static Shaders* build_shaders(const LibKey* k, const uint32_t* vs, const uint32_
     if (v && f)
     {
         s = (Shaders*)calloc(1, sizeof *s);
-        if (FAILED(ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(v), ID3D10Blob_GetBufferSize(v), NULL, &s->vs)) ||
-            FAILED(ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(f), ID3D10Blob_GetBufferSize(f), NULL, &s->ps)))
+        const HRESULT hv = ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(v), ID3D10Blob_GetBufferSize(v), NULL, &s->vs);
+        const HRESULT hp = SUCCEEDED(hv) ? ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(f), ID3D10Blob_GetBufferSize(f),
+                                               NULL, &s->ps)
+                                         : S_OK;
+        if (FAILED(hv) || FAILED(hp))
         {
             InterlockedIncrement(&g_failures);
+            refused_say(FAILED(hv) ? "vertex" : "pixel", FAILED(hv) ? hv : hp, k, FAILED(hv) ? v : f);
             if (s->vs)
                 ID3D11VertexShader_Release(s->vs);
             free(s);
@@ -1925,6 +1963,7 @@ static void draw_main(const GfxDraw* d)
     if (!sh)
     {
         gfx_prof_skip(GFX_SKIP_PIPELINE); /* still compiling (or failed) */
+        g_refused_draws += !g_pair_waiting;
         return;
     }
     /* the fixed state */
@@ -2455,6 +2494,7 @@ void gfx_present(GfxTex* bb)
     fx_reload();
     casters_clear();
     gfx_watch_skips();
+    refused_draws_say();
     if (presented)
     {
         HRESULT hr = IDXGISwapChain1_Present(g_swap, g_vsync ? 1 : 0, !g_vsync && g_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
@@ -2507,7 +2547,9 @@ typedef struct FxU
         rtx[4], rbf[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's ray-traced reflections' blur and relief fade: 0 here
         slc[4], slight[GFX_SPELL_LIGHTS][4], // cppcheck-suppress unusedStructMember ; Direct3D 12's spell lights (elight_spell): 0 here
         llc[4], llc2[4], llight[GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS][4], lchar[GFX_LAMP_CHARS][4], llc3[4], lcol[GFX_ZONE_LIGHTS][4], lsm[10][4], // cppcheck-suppress unusedStructMember ; Direct3D 12's lamp lights (elight_lamp): 0 here
-        snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4]; // cppcheck-suppress unusedStructMember ; Direct3D 12's settling snow (gfx_d3d12_snow_hlsl.h): 0 here
+        snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's settling snow (gfx_d3d12_snow_hlsl.h): 0 here
+        smap3[4], smapn3[4], smapm3[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's maps' squares in their still layers (sun_square): 0 here, the maps drawn whole
+        smapc[4], smapl[4]; // cppcheck-suppress unusedStructMember ; Direct3D 12's characters' shadows' own softness (sun_soft_movers): 0 here, no layers to tell them by
 } FxU;
 
 /* the sun's shadow map: 32-bit depth, read through its view */
@@ -2869,6 +2911,7 @@ static char* fx_source(void)
         "#define SNOW_MAP(c) float4(1.0, 1.0, 1.0, 1.0)\n" /* (the settling snow's shelter map: Direct3D 12's, u.snow 0) */
         "#define SNOWP_AT(c) float4(0.5, 0.0, 0.0, 0.0)\n" /* (... and the map of the prints in it) */
         "#define SNOWQ_AT(c) float4(0.0, 0.0, 0.0, 0.0)\n" /* (... and of the paths worn in it) */
+        "#define LAYER_AT(h, px) 0.0\n" /* (the sun maps' still layers, sun_look's: Direct3D 12's, u.smapl 0: no caster told a character's) */
         "SamplerState fsmp : register(s0);\n"
         "SamplerComparisonState fcmp : register(s1);\n";
     /* k is a literal wherever these are used: each folds to the one texture */
@@ -3749,7 +3792,9 @@ typedef struct SunCascade
     float ox, oy;   /* the world's texel at the map's pixel (x, y) is (x + ox, oy - y): a fading caster's pattern (sun_f) */
 } SunCascade;
 
-static void sun_fit(const GfxScene* s, const float* invV, const float* L, float t0, float t1, uint32_t size, SunCascade* k)
+/* kf: the far map's cascade, fitting the sharp one (NULL: fitting the far one) */
+static void sun_fit(const GfxScene* s, const float* invV, const float* L, float t0, float t1, uint32_t size, const SunCascade* kf,
+    SunCascade* k)
 {
     float hand = s->proj[11] < 0.0f ? -1.0f : 1.0f, p[8][3], c[3] = { 0, 0, 0 };
     for (int i = 0; i < 8; ++i)
@@ -3778,8 +3823,12 @@ static void sun_fit(const GfxScene* s, const float* invV, const float* L, float 
     float cx = nx * tx, cy = ny * tx;
     k->ox = nx - 0.5f * (float)size, k->oy = ny + 0.5f * (float)size;
     float cz = c[0] * f[0] + c[1] * f[1] + c[2] * f[2];
-    /* casters stand up to 200 units sunward of the sphere (a cliff over the camera) */
-    float back = 200.0f, range = 2.0f * R + back, z0 = cz - R - back;
+    /* casters stand up to 200 units sunward of the sphere (a cliff over the camera); the sharp map's as far sunward as the far
+     * map's, so it never lacks one the far map has (Delkfutt's Tower on Qufim Island, 2026-12-07: gfx_d3d12.c's sun_fit) */
+    float back = 200.0f, z0 = cz - R - back;
+    if (kf)
+        z0 = fminf(z0, -kf->S[14] * kf->range), back = cz - R - z0;
+    float range = 2.0f * R + back;
     float S[16] = {
         r[0] / R, u[0] / R, f[0] / range, 0,
         r[1] / R, u[1] / R, f[1] / range, 0,
@@ -5384,7 +5433,7 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
     }
     float dnear = fminf(reach, dfar);
     SunCascade cfar, cnear;
-    sun_fit(s, invV, L, 0.5f, dfar, SUN_MAP, &cfar);
+    sun_fit(s, invV, L, 0.5f, dfar, SUN_MAP, NULL, &cfar);
     if (!sun_target(&g_fx.smap, SUN_MAP))
         return 0;
     uint32_t drawn = sun_draw(&g_fx.smap, s, invP, invV, &cfar, 1, 0);
@@ -5396,7 +5445,7 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
     const uint32_t nsize = sun_size(g_fxs.sun_detail);
     if (dnear >= 2.0f && sun_target(&g_fx.smapn, nsize))
     {
-        sun_fit(s, invV, L, 0.5f, dnear, nsize, &cnear);
+        sun_fit(s, invV, L, 0.5f, dnear, nsize, &cfar, &cnear);
         sun_draw(&g_fx.smapn, s, invP, invV, &cnear, 1, 0);
         memcpy(u->lmatn, cnear.lmat, 64);
         u->smapn[0] = cnear.texel, u->smapn[1] = cnear.bias, u->smapn[2] = cnear.soft, u->smapn[3] = cnear.slope;
@@ -5542,6 +5591,8 @@ int gfx_sky(const GfxSky* s)
     return 0;
 }
 GfxTex* gfx_sky_copy(int want) { return (void)want, NULL; } /* (the water's sky: none here) */
+/* gfx.h: VanaCore's world timed apart on the GPU: Direct3D 11 has no frame profile */
+int gfx_work_part(int work, int was) { return (void)work, (void)was, 0; }
 
 /* gfx.h: the zone's floors' layer is for Direct3D 12's reflections, which don't run here: none wanted, none kept */
 void gfx_scene_floors(GfxTex* id, GfxTex* depth, int state)

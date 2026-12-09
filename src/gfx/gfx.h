@@ -287,13 +287,22 @@ typedef struct GfxDraw
                        * before the world's scene ended: the light from the effects takes it too (gfx_d3d12.c el_emit) */
     uint8_t rain_fx; /* rain: VanaCore's drops and splashes (d3d8_rain.h particles_draw), the game's own rain (its texture,
                       * rain_game_tex): left out of the reflections' effects while [graphics.effects] refl_no_rain (gfx_d3d12_rtfx.h) */
+    uint8_t fg_late; /* VanaCore's weathers' particles (d3d8_weather.h weather_draw) drawn after the scene's effects while frame
+                      * generation makes frames: held with the interface and drawn over DLSS's or FSR's output (gfx_d3d12.c
+                      * dlss_on_draw), out of frame generation's hudless, so it lays them on its frames as the real frame has
+                      * them, not moved with the ground behind them (snow smeared and doubled) */
     uint8_t fx_wide; /* how wide a blended draw is, for the reflections' effects (d3d8.c fx_wide; gfx_d3d12_rtfx.h): 0 a thing a ray
                       * meets whole, 1 too wide to lay its cover in them, 2 too wide for its light too (the sky's domes, a haze dish) */
     uint8_t is_char; /* a character's draw (players, NPCs, monsters and what they wear: d3d8.c is_character): the back end marks its
                       * pixels in the stencil while ao_chars needs them told from the world (gfx_d3d12.c cmask_usable) */
+    uint8_t game_water; /* a draw of the game's own water models (a pond's or a river's layers, a waterfall: d3d8.c water_model): the
+                         * back end marks its pixels in the stencil while the settling snow lies, and the snow lies on none of
+                         * them, nor on the bed seen through them (gfx_d3d12.c WATER_STENCIL, cmask_pass; gfx_d3d12_snow_hlsl.h) */
     uint8_t sought; /* a piece of the zone round the player, drawn by the game for the sun's maps alone whatever the camera sees
                      * (d3d8.c seek_note, VanaCore's caster pass): kept as a caster (gfx_d3d12.c caster_only), never drawn into
                      * the scene; 2 in world space (u.wvp its world matrix alone: a fixed-function draw), 1 through the camera */
+    uint8_t mover;  /* ... of a door or a lift (d3d8_set_seek's moves): drawn into the maps each frame with the moving casters,
+                     * never kept, so its shadow goes with it as it opens or rides (gfx_d3d12.c live_left_out) */
     uint16_t piece_draw; /* ... its place among its piece's draws, and the piece (the game's own: its address; vanacore_gfx_seek),
                           * 0 not the pass's: the sun's cache keeps each by these, once (gfx_sun_cache.h piece_see) */
     uint32_t piece;
@@ -611,7 +620,7 @@ int gfx_scene_rain_mask_wanted(void);
 /* the settling snow this frame (d3d8_snowfall.h): how far it has built on the world and on the characters (each 0 none to 1),
  * and the rain's shelter map (NULL none) with at its corner's x, its reference height, its corner's z and its width in world
  * units, then what the world's lit draws keep of the game's ambient and of its sun's or moon's light (Night: night_light)
- * and weather.snow.relief (at[7] in all);
+ * and weather.snow.relief, weather.snow.relief.scale and weather.snow.brightness (at[9] in all);
  * ents the GFX_SNOW_ENTS characters nearest the camera, 4 floats each (NULL none): its x and z in the world, its own snow
  * (what it shed while it moved is off it), its body's radius. A character that is none of them has the common `chars`. Direct3D
  * 12's composite lays the coat (gfx_d3d12_snow_hlsl.h); called each scene, 0 and 0 with none */
@@ -752,6 +761,17 @@ int gfx_shutdown(void);
 /* the moon's size and brightness, a multiple each ([graphics.effects] moon_size, moon_brightness; 1 as the game draws it):
  * taken by d3d8.c's draw preparation, so with any renderer (gfx_fx_set, gfx_dispatch.c) */
 extern float g_gfx_moon_size, g_gfx_moon_bright;
+/* the sun's disc, drawn after the game's sun glow ([graphics.effects] sun_disc, its brightness, 0 off to 2; sun_disc_size, a
+ * multiple of the glow's radius; sun_disc_fade, how much of its radius the rim fades over, 0 to 1): d3d8_sundisc.h, any renderer */
+extern float g_gfx_sun_disc, g_gfx_sun_disc_size, g_gfx_sun_disc_fade;
+/* ... and how much of the game's own sun glow is left under it ([graphics.effects] sun_glow, 1 all of it to 0 none) */
+extern float g_gfx_sun_glow;
+/* ... and the haze round it and the line of it along the horizon at sunset ([graphics.effects] sun_haze, 0 to 2;
+ * sun_haze_size, times the disc's radius; sun_haze_line, 0 to 2; sun_haze_speed, how fast they move, 0 still) */
+extern float g_gfx_sun_haze, g_gfx_sun_haze_size, g_gfx_sun_haze_line, g_gfx_sun_haze_speed;
+/* ... and the heat shimmer: stripes through the disc's lower half and its edge swaying near the horizon ([graphics.effects]
+ * sun_shimmer, 0 none to 1) */
+extern float g_gfx_sun_shimmer;
 /* [graphics.effects] night, 0 to 1 (0 off): how dark the Vana'diel night makes the world's light (d3d8.c night_light), any
  * renderer (gfx_fx_set, gfx_dispatch.c); night_bright, 0 to 3 (0 off), how much brighter instead (the moon's light raised) */
 extern float g_gfx_night, g_gfx_night_bright;
@@ -803,6 +823,31 @@ extern int gfx_watching;
 extern uint32_t gfx_profile_epoch;
 uint64_t gfx_now_ns(void);
 void gfx_prof_front(uint64_t ns);
+/* VanaCore's own world, for the frame profile (/vana stats): what the CPU and the GPU do from gfx_work(w) on is w's, apart from
+ * the game's draws, till the next gfx_work (another one's from there) or gfx_work(-1). Nothing while the profile is off;
+ * no GPU time on Direct3D 11 (it has no profile). Named by vanacore_gfx_work_name; the GPU's parts (gfx_d3d12.c's GP_TRUESKY
+ * on) in this order */
+enum
+{
+    GFX_WORK_SKY,      /* True Sky (sky.c sky_flush; gfx_sky times its GPU part itself) */
+    GFX_WORK_GRASS,    /* Mass Grass (grass_scene) */
+    GFX_WORK_WATER,    /* VanaCore's water over the world (water_pass) */
+    GFX_WORK_RAIN,     /* the rain (rain_pass) */
+    GFX_WORK_WEATHER,  /* the weathers' particles (weather_pass, weather_draw) */
+    GFX_WORK_SETTLE,   /* the settling snow (snowfall_pass) */
+    GFX_WORK_TRAILS,   /* Snow Trails (snow_scene) */
+    GFX_WORK_BIRDS,    /* Mass Birds (birds_scene) */
+    GFX_WORK_FLOORS,  /* the zone's floors for the reflections (floors_scene) */
+    GFX_WORK_ZONEMESH, /* the zone's own meshes for the sun's maps (zonemesh_scene) */
+    GFX_WORK_SAND,     /* Living Sand (sand_pass, sand_late_pass) */
+    GFX_WORK_N
+};
+void gfx_work(int work);
+/* ... the back end's half: from here the GPU's time is work's (a part of the scope it's in), and the part it was in is returned;
+ * work < 0: back to part `was` */
+int gfx_work_part(int work, int was);
+/* ... and each one's CPU time since the last take, in ns (the frame profile's, once a frame) */
+void gfx_work_take(uint64_t ns[GFX_WORK_N]);
 /* A draw dropped, and why (the profile line counts each reason). */
 enum
 {

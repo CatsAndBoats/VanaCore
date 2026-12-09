@@ -246,7 +246,7 @@ constexpr std::ptrdiff_t kFreeX = 0x24, kFreeZ = 0x2C; // the camera's view: _31
 constexpr std::uint8_t kCameraGetter[] = {0xA1, 0, 0, 0, 0, 0x8B, 0x40, 0x50, 0xC3}; // mov eax,[scene]; mov eax,[eax+50h]; ret
 
 constexpr float kGameDistance = 6.0f;
-constexpr float kStartMin = 5.0f; // the zoom's start (half of distance.max) is never nearer than this
+constexpr float kStart = 8.0f;    // where the zoom starts each game (within distance.min and distance.max)
 constexpr float kGameFov = 57.5f; // degrees, up and down: the game's default focal length, 350
 // How far the settings go (the /vana window's sliders stop short; a value typed in goes on to these): fov in degrees (170 is
 // a focal length of 17, the game's zoom 242 to 900), distance.max in units, turn and turn.vertical, battle.distance (times)
@@ -285,7 +285,7 @@ struct Game {
 
 struct Settings {
     bool distance = false;  // zoom=distance
-    float start = 15.0f;    // where the zoom starts: half of distance.max, at least kStartMin
+    float start = kStart;   // where the zoom starts: kStart, within distance.min and distance.max
     float nearest = 1.5f;   // distance.min
     float farthest = 30.0f; // distance.max
     float fov = kGameFov;   // fov: degrees, up and down, with zoom=distance; 0 where the game's zoom put it
@@ -293,6 +293,7 @@ struct Settings {
     float turn = 1.0f;          // turn: the camera's turning speed, times the game's
     float turn_vertical = 1.0f; // turn.vertical: up and down, times the game's (which also follows the distance)
     float stick_ramp = 0.0f;    // stick.ramp: seconds the controller's camera stick takes to turn at its full speed (0: at once)
+    float stick_stop = 0.0f;    // stick.stop: seconds the camera takes to stop once the stick's let go (0: at once)
     float battle_distance = 1.0f; // battle.distance: the locked-on camera's distance, times the zoom's
     float battle_range = 4.0f;  // battle.range: how far the target can get round before the locked-on camera turns
     bool home_reset = false;    // home.reset: Home turns the camera behind the character, as the game has it
@@ -309,6 +310,7 @@ struct Settings {
     bool free_look = false;     // freelook: the camera turns without turning the character as it walks (/freelook)
     bool fly_float = false;     // freecam.float: the free camera glides and turns with some lag
     float fly_lag = 0.35f;      // freecam.lag: seconds
+    bool view_fresh = true;     // view.fresh: each frame drawn with its own camera, not the frame before's (camera_view.h)
 };
 
 // Only touched on the game's thread.
@@ -474,6 +476,8 @@ void scale_rules(float scale)
         g_probe = probe;
 }
 
+#include "camera_wheelmode.h" // wheel_mode, wheel_zooms, patch_wheel_mode: the wheel zooms in every mouse option
+
 // The wheel and the zoom keys, as the game reads them for its zoom: the distance they ask for
 void read_zoom(float ticks)
 {
@@ -482,7 +486,7 @@ void read_zoom(float ticks)
         g_target = kGameDistance; // both: the game's own, as both keys put its zoom back
     } else if (in || out) {
         g_target *= std::exp((in ? -kKeyRate : kKeyRate) * g_settings.zoom_speed * ticks / 60.0f);
-    } else if (g_game.mouse() && !hideui::mouse_over_window()) { // (over a menu, the wheel scrolls it and doesn't zoom)
+    } else if (wheel_zooms() && !hideui::mouse_over_window()) { // (over a menu, the wheel scrolls it and doesn't zoom)
         const int wheel = g_game.wheel();
         if (wheel != 0) {
             const int notches = (std::abs(wheel) + 1) / 2;
@@ -509,22 +513,31 @@ bool follow(float ticks)
     return true;
 }
 
-// The camera along its line to the point it looks at: `ratio` times as far, or (ratio < 0) at g_now
-void move_camera(std::uint8_t* camera, float ratio)
+float wall_room(const float* at, const float* eye, float distance, float want, float* hit_distance); // camera_walls.h
+
+// The camera along its line to the point it looks at, with the zoom gone from `before` to g_now (before < 0: put at g_now, after a
+// pause): as many times as far as the zoom went, its distance a share of the zoom's as the game's follow left it. Held in nearer
+// than the zoom by a wall, it isn't moved in till the zoom's nearer than it, nor out past the wall (wall_room): it was, and each
+// frame the game's ray took it back in or lock's ease back out to the wall, the camera shaking in and out while the zoom moved
+// (zooming in, logged in by a wall at the zoom's start, 2026-12-08)
+void move_camera(std::uint8_t* camera, float before)
 {
     if (camera == nullptr)
         return;
     auto* eye = reinterpret_cast<float*>(camera + kEye);
     const auto* at = reinterpret_cast<const float*>(camera + kAt);
-    if (ratio < 0) {
-        const float x = eye[0] - at[0], y = eye[1] - at[1], z = eye[2] - at[2];
-        const float length = std::sqrt(x * x + y * y + z * z);
-        if (!(length > 0.01f))
-            return;
-        ratio = g_now / length;
-    }
+    const float x = eye[0] - at[0], y = eye[1] - at[1], z = eye[2] - at[2];
+    const float length = std::sqrt(x * x + y * y + z * z);
+    if (!(length > 0.01f))
+        return;
+    const float scaled = before > 0 ? length * (g_now / before) : g_now;
+    float hit = -1.0f;
+    const float want = scaled < length ? std::max(scaled, std::min(length, g_now))
+                                       : std::max(length, wall_room(at, eye, length, scaled, &hit));
+    if (want == length)
+        return;
     for (int i = 0; i < 3; ++i)
-        eye[i] = at[i] + (eye[i] - at[i]) * ratio;
+        eye[i] = at[i] + (eye[i] - at[i]) * (want / length);
     *g_game.controlled = 10;
 }
 
@@ -573,7 +586,7 @@ void __cdecl zoom_free(std::uint8_t* camera)
         g_now = g_target;
         move_camera(camera, -1.0f);
     } else if (follow(ticks)) {
-        move_camera(camera, g_now / before);
+        move_camera(camera, before);
     }
     keep_fov(ticks);
     scale_rules(g_now / kGameDistance);
@@ -591,12 +604,31 @@ float __cdecl locked_scrz()
     return g_game.scrz() * (g_now / kGameDistance) * g_settings.battle_distance;
 }
 
+// The game's own footprints in sand, snow and shallow water (its fmrk effect) come from an actor's feet, which FFXiMain reads only for
+// an actor within 30 yalms of the camera (FUN_100d4910, each actor walking or running: call camera; mov edx,[esi]; add eax,44h, its
+// eye; push eax; ...; the distance squared against 900). The game's own zoom keeps the eye a few yalms from the character; ours goes
+// out to distance.max, and past 30 the character's own prints stopped (Eastern Altepa, 2026-12-07). The distance is taken from the
+// point the camera looks at (kAt, the character's head) instead: the actors the game's camera makes prints for, at any distance.
+constexpr char kPrintReach[] = "E8 ?? ?? ?? ?? 8B 16 83 C0 44 50 8B CE FF 92 BC 01 00 00 50 8D 44 24 78 50 E8";
+constexpr std::ptrdiff_t kPrintEye = 9; // the 44h
+
+void reach_prints(HMODULE module)
+{
+    const std::uintptr_t site = scan::find(module, kPrintReach);
+    const auto* getter = site != 0 ? reinterpret_cast<const std::uint8_t*>(call_target(site)) : nullptr;
+    const auto at = static_cast<std::uint8_t>(kAt);
+    if (getter == nullptr || getter[0] != kCameraGetter[0] ||
+        std::memcmp(getter + 5, kCameraGetter + 5, sizeof kCameraGetter - 5) != 0 || !write_code(site + kPrintEye, &at, 1))
+        log::write(L"Camera: the game's footprints' reach wasn't found; zoomed out past 30 yalms, your own footprints stop");
+}
+
 bool find()
 {
     const HMODULE module = GetModuleHandleW(L"FFXiMain.dll");
     if (module == nullptr)
         return false;
     g_searched = true;
+    reach_prints(module); // (whatever the zoom: with the game's, the eye and the point it looks at are a few yalms apart)
     const std::uintptr_t zoom = scan::find(module, kZoom);
     const auto* code = reinterpret_cast<const std::uint8_t*>(zoom);
     bool ok = zoom != 0;
@@ -710,11 +742,12 @@ void patch_wheel()
         branch(jump, 0xE8, site[1], reinterpret_cast<std::uintptr_t>(&wheel_menu_open));
         ok = write_code(site[0], kXor, sizeof kXor) && write_code(site[1], jump, sizeof jump);
     }
-    if (ok)
+    if (ok) {
         log::write(L"Camera: the mouse wheel zooms with a menu up too, and scrolls the menu under the pointer (the game's menu "
                    L"check at FFXiMain.dll+0x%X)",
                    static_cast<unsigned>(menu_open - reinterpret_cast<std::uintptr_t>(module)));
-    else
+        patch_wheel_mode(module, site[1] - 8); // the message reader's start: sub esp,8 before its mov ecx,[menus]
+    } else
         log::write(L"Camera: the game's wheel code wasn't found; the wheel still doesn't zoom while engaged");
 }
 
@@ -910,10 +943,10 @@ void trace_add(TraceRow& row, const float* at, const float* eye, float distance,
 
 // /freecam: the camera detached from the character. The view the game builds each frame (shift_view() below) is replaced with one from a
 // pose of ours, taken from the game's own view in the frame the free camera comes on and moved from there: W A S D along where it looks and
-// across, E or Space up, Q or C down, Shift four times as fast, the wheel's notches the speed, the mouse (the right button held) or the
+// across, E or Space up, Q or C down, Shift four times as fast, the wheel's notches the speed, the mouse (either button held) or the
 // arrow keys turning it. The game's camera code goes on beneath, following the character as ever, so turning the free camera off is the
-// game's camera where it was. The keys it takes (takes_key(), asked by the game's DirectInput keyboard read) and the right button, the
-// mouse's movement while it's held and the wheel (fly_mouse(), asked by the game window's procedure: the game makes no DirectInput mouse)
+// game's camera where it was. The keys it takes (takes_key(), asked by the game's DirectInput keyboard read) and the buttons, the
+// mouse's movement while one's held and the wheel (fly_mouse(), asked by the game window's procedure: the game makes no DirectInput mouse)
 // are kept from the game: the character stands still, and the game's camera neither turns nor zooms. The view's axes are its columns: the
 // game builds it with D3DXMatrixLookAt (z = the way it looks, or back from it for the right-handed one, x = up cross z, y = z cross x; _41
 // to _43 the eye against them). The pose is the way it looks, the world's up (the vertical axis, signed by the game's own y, which always
@@ -946,7 +979,9 @@ constexpr int kFlyTries = 90;             // views that weren't the shape before
 
 std::atomic<bool> g_fc_on{false};         // /freecam
 std::atomic<long> g_fc_dx{0}, g_fc_dy{0}, g_fc_dz{0}; // the mouse's movement and wheel taken since the last frame
-std::atomic<bool> g_fc_drag{false};       // the right button's held, its press kept from the game
+std::atomic<bool> g_fc_drag{false};       // a button's held for the turn, its press kept from the game
+std::atomic<unsigned> g_fc_buttons{0};    // ... which: 1 the left, 2 the right (the game turns its camera with either, as its
+                                          // mouse mode says: the left alone did nothing here, reported 2026-12-07)
 POINT g_fc_cursor{};                      // where the cursor was when it went down
 bool g_fc_cursor_ok = false;              // ... and was read: put back when the button's let go
 POINT g_fc_center{};                      // where the cursor is held while it drags: where it went down (fly_drag)
@@ -1103,70 +1138,7 @@ void fly_turn(float yaw, float tilt)
     }
 }
 
-// The mouse's movement while the right button is held (counts from where the cursor is held, turned into yaw and tilt by fly_step())
-void fly_look(long dx, long dy)
-{
-    g_fc_dx += dx;
-    g_fc_dy += dy;
-}
-
-// The wheel's turn (120 a notch), the camera's speed
-void fly_wheel(long dz)
-{
-    g_fc_dz += dz;
-}
-
-// Where the cursor is held for a drag that began at `at`: there, kept kFlyHoldEdge pixels in from its monitor's edges (so the
-// mouse still turns the camera that way). Not the window's middle: a mouse movement already on its way when the cursor was
-// taken there (Windows had worked out where it ends, from where the button went down, while VanaCore's mouse hook held it)
-// landed back by `at`, and the camera turned by all of the way between: the jump on the first click (2026-11-12, seen with a
-// breakpoint on SetCursorPos: the free camera's were the only calls)
-constexpr LONG kFlyHoldEdge = 32;
-POINT fly_hold_point(POINT at)
-{
-    MONITORINFO monitor{};
-    monitor.cbSize = sizeof monitor;
-    if (!GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &monitor))
-        return at;
-    const RECT& r = monitor.rcMonitor;
-    if (r.right - r.left > kFlyHoldEdge * 2)
-        at.x = std::min(std::max(at.x, r.left + kFlyHoldEdge), r.right - 1 - kFlyHoldEdge);
-    if (r.bottom - r.top > kFlyHoldEdge * 2)
-        at.y = std::min(std::max(at.y, r.top + kFlyHoldEdge), r.bottom - 1 - kFlyHoldEdge);
-    return at;
-}
-
-// The right button down or up. Down, the cursor is hidden at once and held where it went down (fly_hold_point: it's put back
-// there after each movement, so the mouse turns the camera as far as it goes), and the window captures the mouse; up, it shows
-// again there (the move makes Windows ask the window for its cursor), unless the game's gone to the background meanwhile
-// (Alt+Tab): it's another program's cursor by then, and putting it back pulled it into the game's window
-void fly_drag(bool down)
-{
-    if (g_fc_drag.exchange(down) == down)
-        return;
-    const HWND window = window::handle();
-    if (down) {
-        g_fc_cursor_ok = GetCursorPos(&g_fc_cursor) != FALSE;
-        SetCursor(nullptr);
-        g_fc_centered = false;
-        if (window != nullptr && g_fc_cursor_ok) {
-            const POINT hold = fly_hold_point(g_fc_cursor);
-            g_fc_center = hold;
-            g_fc_centered = true;
-            SetCapture(window);
-            if (hold.x != g_fc_cursor.x || hold.y != g_fc_cursor.y)
-                SetCursorPos(hold.x, hold.y);
-            if (!GetCursorPos(&g_fc_rest))
-                g_fc_rest = hold;
-        }
-    } else {
-        if (window != nullptr && GetCapture() == window)
-            ReleaseCapture();
-        if (g_fc_cursor_ok && !window::in_background())
-            SetCursorPos(g_fc_cursor.x, g_fc_cursor.y);
-        g_fc_cursor_ok = false;
-    }
-}
+#include "camera_flymouse.h" // fly_look, fly_wheel, fly_hold_point, fly_drag, fly_held: the free camera's mouse
 
 // The keys' answer to a press of the game's: typing in the chat line or an ImGui box, or the game in the background, leaves them
 // the game's
@@ -1184,7 +1156,7 @@ void fly_step(float seconds)
 {
     // a drag whose release never came (the window lost the mouse), or the game gone to the background with the button held
     // (Alt+Tab): it ends here
-    if (g_fc_drag.load() && ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) == 0 || window::in_background()))
+    if (g_fc_drag.load() && (!fly_held() || window::in_background()))
         fly_drag(false);
     const long dx = g_fc_dx.exchange(0), dy = g_fc_dy.exchange(0), dz = g_fc_dz.exchange(0);
     if (g_fc_hold.load()) { // what the mouse and keys asked meanwhile is dropped, so none of it is left to glide on after
@@ -1284,8 +1256,9 @@ void fly_frame(bool world)
         g_game.clear_wheel();
 }
 
-#include "camera_walls.h" // wall_ray, keep_out, drawn_eye, find_walls, patch_walls: walls, and the game's checks on its camera with an offset
-#include "camera_stick.h" // stick_turn, find_stick, stick_frame: [camera] stick.ramp
+#include "camera_walls.h" // wall_ray, keep_out, drawn_eye, wall_room, find_walls, patch_walls: walls, and the game's checks on its camera with an offset
+#include "camera_stick.h" // stick_turn, find_stick, stick_frame: [camera] stick.ramp, stick.stop
+#include "camera_view.h"  // view_follow, view_first, find_view, view_frame: [camera] view.fresh
 
 // The camera's view as the game built it, before its copy into the camera (`field`, the camera's +4): the camera moved along its
 // own right and up by the offset, eased toward it, then kept out of walls; the free camera's pose instead, if it's on
@@ -1509,28 +1482,11 @@ void __cdecl lock_follow(float* at)
         return;
     if (!(distance > 0.01f) || !(distance < want * 0.99f))
         return;
-    float next = distance + (want - distance) * (1.0f - std::exp(-kLockEase * seconds));
     float hit_distance = -1.0f;
-    if (g_wall_ray != nullptr) {
-        // the game's own ray, out to where the camera's going and a little past: a wall there stops it short. Along the camera as
-        // drawn (with an offset, as the game's checks have it: camera_ray()), the hit as far along the game's line
-        float to[3], hit[8] = {}, drawn[3];
-        drawn_eye(at, eye, drawn);
-        const float dx = drawn[0] - at[0], dy = drawn[1] - at[1], dz = drawn[2] - at[2];
-        const float stretch = std::sqrt(dx * dx + dy * dy + dz * dz) / distance; // the drawn line's length against the game's
-        const float reach = (next + kLockWallGap) / distance;
-        for (int i = 0; i < 3; ++i)
-            to[i] = at[i] + (drawn[i] - at[i]) * reach;
-        if (wall_ray(at, to, hit) && stretch > 0) {
-            const float hx = hit[0] - at[0], hy = hit[1] - at[1], hz = hit[2] - at[2];
-            hit_distance = std::sqrt(hx * hx + hy * hy + hz * hz) / stretch;
-            const float clear = hit_distance - kLockWallGap;
-            if (clear < next)
-                next = clear;
-        }
-        if (!(next > distance))
-            return;
-    }
+    const float next =
+        wall_room(at, eye, distance, distance + (want - distance) * (1.0f - std::exp(-kLockEase * seconds)), &hit_distance);
+    if (!(next > distance))
+        return;
     {
         TraceRow row{};
         row.kind = L'E';
@@ -1883,11 +1839,12 @@ void read_settings(bool first)
     next.farthest = number(L"distance.max", 30.0f, 0.5f, kFarthest);
     if (next.farthest < next.nearest)
         next.farthest = next.nearest;
-    // the zoom starts half way out, never nearer than kStartMin (nor past the ends)
-    next.start = std::min(next.farthest, std::max({next.nearest, kStartMin, next.farthest * 0.5f}));
+    // the zoom starts 8 out (nor past the ends)
+    next.start = std::clamp(kStart, next.nearest, next.farthest);
     next.turn = number(L"turn", 1.0f, kTurn[0], kTurn[1]);
     next.turn_vertical = number(L"turn.vertical", 1.0f, kTurn[0], kTurn[1]);
     next.stick_ramp = number(L"stick.ramp", 0.0f, kStickRamp[0], kStickRamp[1]);
+    next.stick_stop = number(L"stick.stop", 0.0f, kStickStop[0], kStickStop[1]);
     next.battle_distance = number(L"battle.distance", 1.0f, kBattleDistance[0], kBattleDistance[1]);
     next.battle_range = number(L"battle.range", 4.0f, 0.0f, 100.0f);
     const std::wstring home = read(L"home.reset", L"0");
@@ -1933,6 +1890,7 @@ void read_settings(bool first)
     if (next.walls != g_settings.walls || (first && !next.walls))
         log::write(next.walls ? L"Camera: the camera is kept out of walls, floors and ceilings ([camera] walls=1)"
                               : L"Camera: the camera goes through walls as the game has it ([camera] walls=0)");
+    next.view_fresh = view_fresh_setting(first);
     next.offset[0] = number(L"offset.x", 0.0f, -kOffset, kOffset) / 100.0f;
     next.offset[1] = number(L"offset.y", 0.0f, -kOffset, kOffset) / 100.0f;
     if ((next.offset[0] != g_settings.offset[0] || next.offset[1] != g_settings.offset[1]) &&
@@ -1943,7 +1901,7 @@ void read_settings(bool first)
     // fov: the game's default (57.5) unless set; game leaves it where the game's zoom put it
     const std::wstring fov = read(L"fov", L"");
     next.fov = _wcsicmp(fov.c_str(), L"game") == 0 ? 0.0f : number(L"fov", kGameFov, kFov[0], kFov[1]);
-    // every game's zoom starts at half of distance.max (the zoom isn't saved); a change while the game runs leaves the zoom
+    // every game's zoom starts at kStart (the zoom isn't saved); a change while the game runs leaves the zoom
     // where it is, only pulled in if it's past the new farthest
     if (first)
         g_target = g_now = next.start;
@@ -1955,7 +1913,17 @@ void read_settings(bool first)
                                      "again when True Zoom is off");
         else if (!first)
             g_release = true; // once the game's code is back (on_frame), or it would find ours
+        // Ashita's cam addon writes the turning speeds where the game's code reads them, ours while the zoom is
+        // (scale_rules puts them back every camera frame); its jitter fix is code of the game's we leave alone, so it stays
+        if (next.distance)
+            addons::notice("cam", "True Zoom sets the camera's turn speed itself (/vana > Options > Camera > Turning), so "
+                                  "cam's pan speeds have no effect while it's on. cam's jitter fix still works.");
+        else
+            addons::clear_notice("cam");
     }
+    if (first)
+        addons::notice("flycam", "VanaCore has a free camera built in (/freecam). Don't have both on at once. You can "
+                                 "unload flycam.");
     if (first || next.distance != g_settings.distance || next.nearest != g_settings.nearest ||
         next.farthest != g_settings.farthest)
         log::write(next.distance ? L"Camera: the zoom moves the camera, %g to %g units away, now %g ([camera] zoom=distance)"
@@ -2151,15 +2119,22 @@ bool fly_mouse(UINT message, WPARAM wparam)
     case WM_MOUSEWHEEL:
         fly_wheel(GET_WHEEL_DELTA_WPARAM(wparam));
         return true;
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
     case WM_RBUTTONDOWN:
-    case WM_RBUTTONDBLCLK:
+    case WM_RBUTTONDBLCLK: // either button turns it, as the game's own camera turns with the left too in its mouse modes
+        g_fc_buttons |= message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK ? 2u : 1u;
         fly_drag(true);
         return true;
-    case WM_RBUTTONUP:
-        if (!g_fc_drag.load())
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP: {
+        const unsigned bit = message == WM_RBUTTONUP ? 2u : 1u;
+        if ((g_fc_buttons.fetch_and(~bit) & bit) == 0)
             return false; // the release of a press the game had, from before the free camera came on
-        fly_drag(false);
+        if (g_fc_buttons.load() == 0) // (the other still held: the turn goes on with it)
+            fly_drag(false);
         return true;
+    }
     case WM_MOUSEMOVE: {
         if (!g_fc_drag.load())
             return false;
@@ -2305,6 +2280,7 @@ void on_frame()
         }
     }
     stick_frame(world);
+    view_frame();
     const bool view_reset = world && g_settings.view_reset;
     if (g_behind_site != 0 && view_reset != g_behind_patched) {
         const std::uintptr_t game = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(L"FFXiMain.dll"));

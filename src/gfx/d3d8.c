@@ -125,7 +125,8 @@ static uint32_t g_water_shape_tiles; /* of them, tiles found by their shape: the
 static uint32_t g_water_kept_n; /* of them, kept for the water pass (d3d8_water.h water_keep), drawn at the scene's end (water_pass) */
 static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
 static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
-static void weather_pass(GfxTex* color, GfxTex* depth, const GfxScene* s); /* d3d8_weather.h: snow, dust, leaves, embers... */
+static int weather_pass(const GfxScene* s); /* d3d8_weather.h: snow, dust, leaves, embers... moved on */
+static void weather_draw(GfxTex* color, GfxTex* depth, const GfxScene* s, int late); /* ... and drawn */
 static void snowfall_pass(const GfxScene* s); /* d3d8_snowfall.h: the snow that settles */
 static void sand_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);      /* d3d8_sand.h: Living Sand (sand.c) */
 static void sand_late_pass(GfxTex* color, GfxTex* depth, const GfxScene* s); /* ... and its heat shimmer */
@@ -388,6 +389,22 @@ static uint32_t obj_mem(Obj* o)
     if (!o->mem)
         o->mem = gheap_alloc(o->size ? o->size : 16, 1);
     return o->mem;
+}
+
+/* Its memory, or 0 with a line in the log when it can't be had (the 32-bit process out of room): what needs it then
+ * fails rather than hand back no memory as a success, or write through it (YunaUI's minimap, made through D3DX on a
+ * zone change late in a long session; a screenshot's copy of a 2560x1600 frame, 16 MB in one piece). */
+static uint32_t obj_mem_or_log(Obj* o, const char* what)
+{
+    uint32_t mem = obj_mem(o);
+    if (!mem)
+    {
+        static int said;
+        if (said++ < 8)
+            rt_log("[recomp] d3d8: %s: no memory for %u bytes (%ux%u, format %u): E_OUTOFMEMORY\n", what,
+                   o->size ? o->size : 16, o->width, o->height, o->format);
+    }
+    return mem;
 }
 
 static uint32_t new_surface(uint32_t fmt, uint32_t w, uint32_t h, uint32_t usage, uint32_t pool, uint32_t container)
@@ -1807,8 +1824,10 @@ static void IDirect3DDevice8_CopyRects(Guest* g)
     uint8_t *sm = NULL, *dm = NULL;
     if (!(s_gpu && d_gpu))
     {
-        sm = GUEST_PTR(obj_mem(s));
-        dm = GUEST_PTR(obj_mem(d));
+        sm = GUEST_PTR(obj_mem_or_log(s, "CopyRects"));
+        dm = GUEST_PTR(obj_mem_or_log(d, "CopyRects"));
+        if (!sm || !dm)
+            RET(E_OUTOFMEMORY, 6);
         if (s_gpu && !(s->usage & USAGE_DEPTHSTENCIL))
         {
             if (sgrown)
@@ -2908,6 +2927,8 @@ static int pack_streams(GfxDraw* d, uint32_t first, uint32_t count)
  * round till then, and these settings were the sun's). Taken here by that distance: not an effect (camera_effect's 500). Its
  * models are centred on their world matrix's translation, so scaling the matrix's axes grows them where they stand; the
  * brightness goes into the texture factor the sky's blending reads. */
+static void sundisc_glow(GfxDraw* d, const State* s); /* d3d8_sundisc.h: [graphics.effects] sun_glow */
+
 static void moon_adjust(GfxDraw* d, const State* s)
 {
     if (g_gfx_moon_size == 1.0f && g_gfx_moon_bright == 1.0f)
@@ -3272,6 +3293,7 @@ static int build_draw(GfxDraw* d)
         d->zbias += fwd->fwd;
     /* (the zone's decals are also drawn nearer the camera: decal_pull, once the draw's vertices are known) */
     moon_adjust(d, s);
+    sundisc_glow(d, s);
     return 1;
 }
 
@@ -3412,6 +3434,51 @@ int d3d8_mover_box(int slot, float* box)
     return 1;
 }
 
+/* A plugin's drawing in parts (d3d8_set_mover_parts: XIUI+'s elements, each where its layout puts it): a draw goes with the
+ * part whose place holds half or more of it; else with the part whose last frame's box it's in or within 24 px of (a list
+ * grown past its saved size takes a row a frame), unless its middle is in an editor's place (kind 1: XIUI+'s own config
+ * window); else with the place that holds the most of it. Held half or more by two places (a hidden element's place over a
+ * shown one's): the one whose place it covers half of (an element's own background, its first draw), else the one holding
+ * the most of it (XIUI+'s Experience bar, wholly in its own place, not its Player's over it), and held as much: the part
+ * the draw before went with (a plugin draws an element whole, then the next), else the place it fits best (the most of
+ * the two boxes shared). Never with a part it's more than a quarter again as
+ * big as (the editor's grid over the whole screen). Its box is noted for that part and it's moved by the part's move; a
+ * draw in none is the plugin's own, as before. */
+#define MOVER_PARTS 64
+#define PART_REACH 24.0f
+static struct
+{
+    int count;
+    float place[MOVER_PARTS][4]; /* x0, y0, x1, y1, unmoved */
+    float move[MOVER_PARTS][3];  /* ax, ay, scale */
+    int kind[MOVER_PARTS];       /* 0 a part, 1 an editor's place */
+    int current;                 /* the part the draw before went with this frame, or -1 */
+    float now[MOVER_PARTS][4], last[MOVER_PARTS][4];
+    unsigned char drawn_now[MOVER_PARTS], drawn_last[MOVER_PARTS];
+} g_parts[MOVERS];
+
+void d3d8_set_mover_parts(int slot, int count, const float* parts)
+{
+    if (slot < 0 || slot >= MOVERS)
+        return;
+    count = count < 0 ? 0 : count > MOVER_PARTS ? MOVER_PARTS : count;
+    for (int i = 0; i < count; ++i, parts += 8)
+    {
+        memcpy(g_parts[slot].place[i], parts, sizeof g_parts[slot].place[i]);
+        memcpy(g_parts[slot].move[i], parts + 4, sizeof g_parts[slot].move[i]);
+        g_parts[slot].kind[i] = (int)parts[7];
+    }
+    g_parts[slot].count = count;
+}
+
+int d3d8_mover_part_box(int slot, int part, float* box)
+{
+    if (slot < 0 || slot >= MOVERS || part < 0 || part >= g_parts[slot].count || !g_parts[slot].drawn_last[part])
+        return 0;
+    memcpy(box, g_parts[slot].last[part], sizeof g_parts[slot].last[part]);
+    return 1;
+}
+
 static void movers_present(void)
 {
     for (int i = 0; i < MOVERS; ++i)
@@ -3419,7 +3486,95 @@ static void movers_present(void)
         memcpy(g_movers[i].last, g_movers[i].now, sizeof g_movers[i].now);
         g_movers[i].drawn_last = g_movers[i].drawn_now;
         g_movers[i].drawn_now = 0;
+        memcpy(g_parts[i].last, g_parts[i].now, sizeof g_parts[i].now);
+        memcpy(g_parts[i].drawn_last, g_parts[i].drawn_now, sizeof g_parts[i].drawn_now);
+        memset(g_parts[i].drawn_now, 0, sizeof g_parts[i].drawn_now);
+        g_parts[i].current = -1;
     }
+}
+
+/* How far (x, y) is outside box b: 0 inside */
+static float box_gap(const float* b, float x, float y)
+{
+    const float dx = x < b[0] ? b[0] - x : x > b[2] ? x - b[2] : 0.0f;
+    const float dy = y < b[1] ? b[1] - y : y > b[3] ? y - b[3] : 0.0f;
+    return dx > dy ? dx : dy;
+}
+
+/* The area of box a inside box b */
+static float box_overlap(const float* a, const float* b)
+{
+    const float w = (a[2] < b[2] ? a[2] : b[2]) - (a[0] > b[0] ? a[0] : b[0]);
+    const float h = (a[3] < b[3] ? a[3] : b[3]) - (a[1] > b[1] ? a[1] : b[1]);
+    return w > 0.0f && h > 0.0f ? w * h : 0.0f;
+}
+
+/* Of the parts holding half or more of a draw (with `top` under a half, those holding the most): the one whose place it
+ * covers the most of, half or more; else of those holding the most of it (within a thousandth of `top`), the part the
+ * draw before went with, else the best fit (the shared area over the two boxes' whole, its intersection over union), the
+ * smaller place on a tie (a line or a point, which fits none) */
+static int part_of_tied(int slot, const float drawn[4], const float* share, float top)
+{
+    const float floor = top >= 0.5f ? 0.5f : top - 0.001f;
+    const float da = (drawn[2] - drawn[0]) * (drawn[3] - drawn[1]);
+    int covered = -1, pick = -1, current = 0;
+    float cover = 0.5f, fit = 0.0f, area = 0.0f;
+    for (int i = 0; i < g_parts[slot].count; ++i)
+    {
+        if (share[i] <= 0.0f || share[i] < floor)
+            continue;
+        const float* p = g_parts[slot].place[i];
+        const float pa = (p[2] - p[0]) * (p[3] - p[1]);
+        const float o = box_overlap(drawn, p);
+        const float c = pa > 0.0f ? o / pa : 0.0f, f = da + pa - o > 0.0f ? o / (da + pa - o) : 0.0f;
+        if (c >= cover)
+            covered = i, cover = c;
+        if (share[i] < top - 0.001f)
+            continue;
+        current |= i == g_parts[slot].current;
+        if (pick < 0 || f > fit + 0.0001f || (f >= fit - 0.0001f && pa < area))
+            pick = i, fit = f, area = pa;
+    }
+    return covered >= 0 ? covered : current ? g_parts[slot].current : pick;
+}
+
+/* The part of slot's drawing a draw (its box) is in, or -1 */
+static int mover_part(int slot, const float drawn[4])
+{
+    const float x = (drawn[0] + drawn[2]) * 0.5f, y = (drawn[1] + drawn[3]) * 0.5f;
+    const float w = drawn[2] - drawn[0], h = drawn[3] - drawn[1];
+    float share[MOVER_PARTS];
+    int near = -1, editor = 0;
+    float top = 0.0f, near_gap = PART_REACH;
+    for (int i = 0; i < g_parts[slot].count; ++i)
+    {
+        const float* p = g_parts[slot].place[i];
+        share[i] = 0.0f;
+        if (g_parts[slot].kind[i] != 0)
+        {
+            editor |= box_gap(p, x, y) == 0.0f;
+            continue;
+        }
+        const float* l = g_parts[slot].last[i];
+        const int seen = g_parts[slot].drawn_last[i];
+        const float pw = p[2] - p[0], ph = p[3] - p[1];
+        const float lw = seen ? l[2] - l[0] : 0.0f, lh = seen ? l[3] - l[1] : 0.0f;
+        if (w > (pw > lw ? pw : lw) * 1.25f + 48.0f || h > (ph > lh ? ph : lh) * 1.25f + 48.0f)
+            continue;
+        /* (a line or a point: in or out by its middle) */
+        share[i] = w * h > 0.0f ? box_overlap(drawn, p) / (w * h) : box_gap(p, x, y) == 0.0f ? 1.0f : 0.0f;
+        top = share[i] > top ? share[i] : top;
+        const float gap = seen ? box_gap(l, x, y) : box_gap(p, x, y);
+        if (gap <= near_gap && (near < 0 || gap < near_gap))
+            near = i, near_gap = gap;
+    }
+    int part = -1;
+    if (top >= 0.5f || ((near < 0 || editor) && top > 0.0f))
+        part = part_of_tied(slot, drawn, share, top);
+    else if (near >= 0 && !editor)
+        part = near;
+    g_parts[slot].current = part;
+    return part;
 }
 
 static float g_focus[4]; /* where the player stands (d3d8_set_focus), into each scene */
@@ -3873,21 +4028,29 @@ static void plugin_draw(GfxDraw* d, uint32_t first, uint32_t nverts, uint32_t up
  * owner's move asks. 1 when it was moved. */
 static int mover_draw(GfxDraw* d, const float drawn[4])
 {
-    float* box = g_movers[g_mover].now;
-    if (!g_movers[g_mover].drawn_now)
+    const int part = mover_part(g_mover, drawn);
+    float* box = part >= 0 ? g_parts[g_mover].now[part] : g_movers[g_mover].now;
+    unsigned char* noted = part >= 0 ? &g_parts[g_mover].drawn_now[part] : NULL;
+    const float ax = part >= 0 ? g_parts[g_mover].move[part][0] : g_mover_ax;
+    const float ay = part >= 0 ? g_parts[g_mover].move[part][1] : g_mover_ay;
+    const float scale = part >= 0 ? g_parts[g_mover].move[part][2] : g_mover_scale;
+    if (part >= 0 ? !*noted : !g_movers[g_mover].drawn_now)
     {
-        memcpy(box, drawn, sizeof g_movers[g_mover].now);
-        g_movers[g_mover].drawn_now = 1;
+        memcpy(box, drawn, 4 * sizeof(float));
+        if (noted != NULL)
+            *noted = 1;
+        else
+            g_movers[g_mover].drawn_now = 1;
     }
     else
     {
         box[0] = drawn[0] < box[0] ? drawn[0] : box[0], box[1] = drawn[1] < box[1] ? drawn[1] : box[1];
         box[2] = drawn[2] > box[2] ? drawn[2] : box[2], box[3] = drawn[3] > box[3] ? drawn[3] : box[3];
     }
-    if (g_mover_scale == 1.0f && g_mover_ax == 0.0f && g_mover_ay == 0.0f)
+    if (scale == 1.0f && ax == 0.0f && ay == 0.0f)
         return 0;
-    ui_map_axis(d, 0, g_mover_ax, g_mover_scale);
-    ui_map_axis(d, 1, g_mover_ay, g_mover_scale);
+    ui_map_axis(d, 0, ax, scale);
+    ui_map_axis(d, 1, ay, scale);
     return 1;
 }
 
@@ -4322,19 +4485,43 @@ static void scene_finish(const char* why)
         g_scene.s.nground_marks = g_nground_marks;
         drawn_size(&g_scene.s.present_w, &g_scene.s.present_h);
         g_scene_shown[0] = g_scene.s.present_w, g_scene_shown[1] = g_scene.s.present_h;
+        /* (each timed apart from the game's draws for /vana stats while it's open: gfx_work) */
         /* the zone's floors as a layer for the reflections (floors.c), into targets of its own, the scene's set back after */
+        gfx_work(GFX_WORK_FLOORS);
         floors_scene(g_scene.rt, g_grass_depth, &g_scene.s);
+        gfx_work(GFX_WORK_ZONEMESH);
         zonemesh_scene(&g_scene.s); /* the zone's own meshes to the sun's maps (zonemesh.c) */
+        gfx_work(GFX_WORK_TRAILS);
         snow_scene(g_scene.rt, g_grass_depth, &g_scene.s); /* footprints on the snow (snow.c) */
+        gfx_work(GFX_WORK_SAND);
         sand_pass(g_scene.rt, g_grass_depth, &g_scene.s);  /* Living Sand: ripples, prints, glints, grains (sand.c) */
+        gfx_work(GFX_WORK_GRASS);
         grass_scene(g_scene.rt, g_grass_depth, &g_scene.s);
+        gfx_work(GFX_WORK_WATER);
         water_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* VanaCore's water over the world, the grass under it (d3d8_water.h) */
+        gfx_work(GFX_WORK_BIRDS);
         birds_scene(g_scene.rt, g_grass_depth, &g_scene.s); /* MassBirds over the water, under the rain (birds.c) */
+        gfx_work(GFX_WORK_RAIN);
         rain_pass(g_scene.rt, g_grass_depth, &g_scene.s);  /* VanaCore's rain over it all (d3d8_rain.h) */
-        weather_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* ... and its other weathers (d3d8_weather.h) */
-        sand_late_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* ... the heat shimmering over the far sand (sand.c) */
+        /* ... and its other weathers (d3d8_weather.h): drawn after the scene's effects while frame generation makes frames, for
+         * the back end to draw them over DLSS's or FSR's output, out of what frame generation moves (GfxDraw.fg_late): with the
+         * scene, a flake was moved with the ground behind it, and the snow smeared and doubled in the frames it made */
+        gfx_work(GFX_WORK_WEATHER);
+        const int wx = weather_pass(&g_scene.s), wx_late = wx && gfx_dlss_framegen_state(NULL, 0) == 2;
+        if (wx && !wx_late)
+            weather_draw(g_scene.rt, g_grass_depth, &g_scene.s, 0);
+        gfx_work(GFX_WORK_SAND);
+        sand_late_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* ... the heat shimmering over the far sand, the storms' wall and twisters (sand.c) */
+        gfx_work(GFX_WORK_SETTLE);
         snowfall_pass(&g_scene.s); /* ... the snow settled on the world and the characters, for the effects to lay (d3d8_snowfall.h) */
+        gfx_work(-1);
         gfx_scene_done(g_scene.rt, &g_scene.s);
+        if (wx_late)
+        {
+            gfx_work(GFX_WORK_WEATHER); /* (its GPU time is in the interface held for DLSS: it's drawn there) */
+            weather_draw(g_scene.rt, g_grass_depth, &g_scene.s, 1);
+            gfx_work(-1);
+        }
         g_scene.world_done = 1;
         g_scene.tr_why = why[0] == 's' && why[1] == 'w' ? 'w' : why[0], g_scene.tr_draws = g_scene.draws;
     }
@@ -5701,9 +5888,10 @@ static int world_character(const GfxDraw* d, uint32_t up_data)
     return d->vs.lighting && !d->water && !d->fs.water && is_character(d, up_data);
 }
 
+static int kerb_drawing(void); /* (VanaCore's kerbs: the zone's ground, under the identity too - d3d8_kerb.h) */
 static int is_character(const GfxDraw* d, uint32_t up_data)
 {
-    if (d->vs.rhw || d->vs.prog)
+    if (d->vs.rhw || d->vs.prog || kerb_drawing())
         return 0;
     const float* W = g_dev.cur.xf[24];
     if (W[12] != 0.0f || W[13] != 0.0f || W[14] != 0.0f)
@@ -5877,7 +6065,7 @@ void d3d8_set_relief(int on) { g_relief = on != 0; }
 
 static uint32_t g_seek;   /* the piece the caster pass is drawing (d3d8_set_seek), 0 none */
 static uint16_t g_seek_n; /* ... the draws of it so far */
-void d3d8_set_seek(uint32_t piece)
+void d3d8_set_seek(uint32_t piece, int moves)
 {
     if (piece != g_seek)
     {
@@ -5885,7 +6073,7 @@ void d3d8_set_seek(uint32_t piece)
             seek_piece_done(g_seek, g_seek_n); /* (the flicker watch: d3d8_casters.h) */
         g_seek_n = 0, g_seek_took = 0, g_seek_why = 0;
     }
-    g_seek = piece;
+    g_seek = piece, g_seek_moves = (uint8_t)(piece && moves);
 }
 
 static int game_shadow_hidden(const GfxDraw* d)
@@ -5945,6 +6133,7 @@ static void window_look(GfxDraw* d, int window_scaled, int window_tinted)
 
 #include "d3d8_chatfont.h" /* chatfont_keep, _cover, _laid: [client] chat.font's glyphs, at the screen's own pixels */
 #include "d3d8_kerb.h"     /* kerb_after: VanaCore's kerbs where the paving changes, drawn after the frame's first relief paving */
+#include "d3d8_sundisc.h"  /* sundisc_after: [graphics.effects] sun_disc, a disc drawn after the game's sun glow */
 
 /* d3d8_drop_draws: how deep in windows drawn into nothing (gamewin.cpp) the game is */
 static int g_drop_draws;
@@ -6065,6 +6254,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     const int water_kept = water_draw(d, prim, count, nverts, up_data, d->water, water_lo, water_hi);
     if (water_kept == 1)
         return;
+    d->game_water = d->water != 0; /* no settling snow under it (gfx.h) */
     uncentre_half_pixels(d);
 #ifdef VANACORE
     const uint32_t scene_was = g_scene.draws;
@@ -6155,6 +6345,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     chatfont_laid(d);
     tips_gradient(d, prim, n, up_data, up_stride); /* [client] tips.rarity.gradient: over an item's details' background */
     kerb_after(d); /* last: it draws again, through g_draw */
+    sundisc_after(d); /* ... as this does, after the game's sun: by then d is whatever was drawn last (d3d8_sundisc.h) */
 }
 
 /* --- resources: IDirect3DResource8, textures, buffers, surfaces ------------------------------------------ */
@@ -6250,22 +6441,6 @@ static void Texture_GetSurfaceLevel(Guest* g)
 }
 
 #define LOCK_READONLY 0x10u
-
-/* Its memory, or 0 with a line in the log when it can't be had (the 32-bit process out of room): what locks it then
- * fails rather than hand back no memory as a success, which its caller writes through (YunaUI's minimap, made
- * through D3DX on a zone change late in a long session). */
-static uint32_t obj_mem_or_log(Obj* o, const char* what)
-{
-    uint32_t mem = obj_mem(o);
-    if (!mem)
-    {
-        static int said;
-        if (said++ < 8)
-            rt_log("[recomp] d3d8: %s: no memory for %u bytes (%ux%u, format %u): E_OUTOFMEMORY\n", what,
-                   o->size ? o->size : 16, o->width, o->height, o->format);
-    }
-    return mem;
-}
 
 /* D3DLOCKED_RECT for a surface and an optional RECT. A surface the GPU owns is read back first
  * and written again at unlock; one the game owns is uploaded before its next draw. 0 if the surface has no memory
@@ -6613,7 +6788,12 @@ static void IDirect3DDevice8_GetFrontBuffer(Guest* g)
     int32_t ox = 0, oy = 0;
     if (g_dev.pp[7] && (d->width != w || d->height != h))
         user32_client_origin(g_dev.hwnd, &ox, &oy);
-    uint8_t* dm = GUEST_PTR(obj_mem(d));
+    uint8_t* dm = GUEST_PTR(obj_mem_or_log(d, "GetFrontBuffer"));
+    if (!dm)
+    {
+        free(frame);
+        RET(E_OUTOFMEMORY, 2);
+    }
     uint32_t dp = fmt_pitch(d->format, d->width);
     for (uint32_t y = 0; y < h; ++y)
     {
@@ -6662,7 +6842,9 @@ static void IDirect3DDevice8_UpdateTexture(Guest* g)
             Obj* ds = sub(dst, f, l);
             if (!ss || !ds || !ss->mem || ss->width != ds->width || ss->height != ds->height)
                 continue;
-            memcpy(GUEST_PTR(obj_mem(ds)), GUEST_PTR(ss->mem), ds->size < ss->size ? ds->size : ss->size);
+            if (!obj_mem_or_log(ds, "UpdateTexture"))
+                RET(E_OUTOFMEMORY, 3);
+            memcpy(GUEST_PTR(ds->mem), GUEST_PTR(ss->mem), ds->size < ss->size ? ds->size : ss->size);
             if (gpu_owned(ds))
             {
                 uint32_t face, level;

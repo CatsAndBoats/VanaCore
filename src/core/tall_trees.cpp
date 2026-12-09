@@ -56,13 +56,16 @@ bool g_faulted = false;
 std::uintptr_t g_chunks = 0; // the slot whose trees are listed
 int g_count = 0;
 struct Tree {
-    std::uintptr_t place, trunk, twigs; // where it stands (its trunk or its branches'), the trunk mesh drawn, its branches (0: none)
-    const Rule* rule;
-    float start, wide; // its first piece's bottom (the mesh's own y) and width
-    int pieces;        // its trunk's own height, in pieces
-    float turn;        // its branches' first copy's turn (radians), each next one turned on
+    std::uintptr_t place = 0, trunk = 0, twigs = 0; // where it stands (its trunk or its branches'), the trunk mesh drawn, its branches (0: none)
+    const Rule* rule = nullptr;
+    float start = 0.0f, wide = 0.0f; // its first piece's bottom (the mesh's own y) and width
+    int pieces = 0;                  // its trunk's own height, in pieces
+    float turn = 0.0f;               // its branches' first copy's turn (radians), each next one turned on
+    bool boxed = false; // lo/hi hold the box round all it draws (its first full draw)
+    float lo[3] = {}, hi[3] = {};
 };
 std::vector<Tree> g_trees;
+bool g_view_logged = false; // the log has said, for this zone, whether the camera's view leaves trees out
 // the copies drawn, one piece of ours for each (the renderer may keep a piece's address while it draws)
 alignas(16) std::uint8_t g_copy[kMaxCopies][kChunkSize];
 
@@ -144,6 +147,7 @@ void list(std::uintptr_t chunks, int count)
 {
     g_chunks = chunks, g_count = count;
     g_trees.clear();
+    g_view_logged = false;
     vanacore_gfx_tall_forget();
     unsigned lone = 0;
     for (const Rule& r : kRules)
@@ -193,16 +197,18 @@ bool make_copy(std::uint8_t* copy, std::uintptr_t chunk, std::uintptr_t place, c
     const float c = std::cos(p.turn), s = std::sin(p.turn);
     const float flip = (det3(M) < 0.0f) != (det3(F) < 0.0f) ? -1.0f : 1.0f;
     const float A[3][3] = {{flip * p.wide * c, 0.0f, -flip * p.wide * s}, {0.0f, p.tall, 0.0f}, {p.wide * s, 0.0f, p.wide * c}};
-    auto* N = reinterpret_cast<float*>(copy + kChunkMatrix);
+    // (the copy's fields read and written through memcpy: it's bytes)
+    float N[16], at[3], now[24];
+    std::memcpy(N, copy + kChunkMatrix, sizeof N);
     for (int i = 0; i < 3; ++i)
         for (int k = 0; k < 3; ++k)
             N[i * 4 + k] = A[i][0] * F[0 + k] + A[i][1] * F[4 + k] + A[i][2] * F[8 + k];
-    auto* at = reinterpret_cast<float*>(copy + kChunkAt);
     for (int k = 0; k < 3; ++k)
         N[12 + k] = F[12 + k] + p.dy * F[4 + k], at[k] = F[12 + k];
+    std::memcpy(copy + kChunkMatrix, N, sizeof N);
+    std::memcpy(copy + kChunkAt, at, sizeof at);
     // the corners: each back into the mesh's space, its y kept to the band, then out through the copy's matrix
     const auto* was = reinterpret_cast<const float*>(chunk + kChunkCorners);
-    auto* now = reinterpret_cast<float*>(copy + kChunkCorners);
     for (int n = 0; n < 8; ++n) {
         const float w[3] = {was[n * 3] - M[12], was[n * 3 + 1] - M[13], was[n * 3 + 2] - M[14]};
         float q[3];
@@ -213,8 +219,69 @@ bool make_copy(std::uint8_t* copy, std::uintptr_t chunk, std::uintptr_t place, c
         for (int k = 0; k < 3; ++k)
             now[n * 3 + k] = q[0] * N[k] + q[1] * N[4 + k] + q[2] * N[8 + k] + N[12 + k];
     }
+    std::memcpy(copy + kChunkCorners, now, sizeof now);
     copy[kChunkLast] = 0; // drawn now, not held back
     return true;
+}
+
+// The camera the giant trees are drawn through, to leave out what it can't see (Zi'Tah, 2026-12-06: its 223 trees, each up to
+// 55 pieces, were all drawn whatever the camera looked at; trees.extend cost 15 ms a frame there at 10x). Its view and projection as the scene tracked them
+// (vanacore_gfx_camera), taken only when their eye is the renderer's (the pass that draws through the camera), with a margin
+// round the screen for a frame's turn of the camera. Off: everything drawn
+struct View {
+    bool on = false;
+    float vp[16] = {};
+};
+constexpr float kSlack = 1.25f;    // the screen's edges pushed out by this, in its own half-widths
+constexpr float kSameEye = 2.0f;   // yalms: the tracked camera's eye and the renderer's the same one
+constexpr std::uintptr_t kCameraEye = 0x390F0;
+
+View view_of(std::uintptr_t renderer)
+{
+    View v;
+    float V[16], P[16];
+    std::uint32_t viewport[6];
+    if (!vanacore_gfx_camera(V, P, viewport))
+        return v;
+    // the eye of a row-vector view (p * R + t = 0): -t R^T
+    const auto* eye = reinterpret_cast<const float*>(renderer + kCameraEye);
+    float d2 = 0.0f;
+    for (int k = 0; k < 3; ++k) {
+        const float e = -(V[12] * V[k * 4] + V[13] * V[k * 4 + 1] + V[14] * V[k * 4 + 2]);
+        d2 += (e - eye[k]) * (e - eye[k]);
+    }
+    if (d2 > kSameEye * kSameEye)
+        return v;
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            v.vp[i * 4 + j] = V[i * 4] * P[j] + V[i * 4 + 1] * P[4 + j] + V[i * 4 + 2] * P[8 + j] + V[i * 4 + 3] * P[12 + j];
+    v.on = true;
+    return v;
+}
+
+// a box's 8 corners all past one side of the view (left, right, below, above, behind): the clip space's planes, linear in it
+bool outside(const View& v, const float* corners)
+{
+    if (!v.on)
+        return false;
+    int out[5] = {};
+    for (int c = 0; c < 8; ++c) {
+        float q[4];
+        for (int k = 0; k < 4; ++k)
+            q[k] = corners[c * 3] * v.vp[k] + corners[c * 3 + 1] * v.vp[4 + k] + corners[c * 3 + 2] * v.vp[8 + k] + v.vp[12 + k];
+        out[0] += q[0] < -kSlack * q[3], out[1] += q[0] > kSlack * q[3];
+        out[2] += q[1] < -kSlack * q[3], out[3] += q[1] > kSlack * q[3];
+        out[4] += q[2] < 0.0f;
+    }
+    return std::find(out, out + 5, 8) != out + 5;
+}
+
+// the box lo..hi's 8 corners
+void corners_of(const float* lo, const float* hi, float out[24])
+{
+    for (int c = 0; c < 8; ++c)
+        for (int k = 0; k < 3; ++k)
+            out[c * 3 + k] = (c >> k) & 1 ? hi[k] : lo[k];
 }
 
 bool render_copy(RenderChunk render, std::uintptr_t renderer, std::uintptr_t lights, std::uint8_t* copy)
@@ -228,16 +295,27 @@ bool render_copy(RenderChunk render, std::uintptr_t renderer, std::uintptr_t lig
 }
 
 struct Drawer {
-    std::uintptr_t renderer, lights;
-    RenderChunk render;
-    int used;
+    std::uintptr_t renderer = 0, lights = 0;
+    RenderChunk render = nullptr;
+    const View* view = nullptr;
+    int used = 0;
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f}; // round every copy made
     void draw(std::uintptr_t chunk, std::uintptr_t place, const Place& p)
     {
         if (g_faulted || used >= kMaxCopies)
             return;
-        std::uint8_t* copy = g_copy[used++];
-        if (make_copy(copy, chunk, place, p))
-            g_faulted = !render_copy(render, renderer, lights, copy);
+        std::uint8_t* copy = g_copy[used];
+        if (!make_copy(copy, chunk, place, p))
+            return;
+        float corners[24];
+        std::memcpy(corners, copy + kChunkCorners, sizeof corners);
+        for (int c = 0; c < 8; ++c)
+            for (int k = 0; k < 3; ++k)
+                lo[k] = std::min(lo[k], corners[c * 3 + k]), hi[k] = std::max(hi[k], corners[c * 3 + k]);
+        if (outside(*view, corners))
+            return; // (its copy free for the next)
+        ++used;
+        g_faulted = !render_copy(render, renderer, lights, copy);
     }
 };
 
@@ -297,13 +375,33 @@ void slot_drawn(std::uintptr_t renderer, std::uintptr_t lights, std::uintptr_t c
         list(chunks, count);
     if (g_trees.empty())
         return;
-    for (const Tree& t : g_trees) {
+    const View view = view_of(renderer);
+    int drawn = 0, copies = 0;
+    for (Tree& t : g_trees) {
         if (g_faulted)
             break;
-        Drawer d{renderer, lights, render, 0};
+        if (t.boxed) {
+            float corners[24];
+            corners_of(t.lo, t.hi, corners);
+            if (outside(view, corners))
+                continue; // the whole tree out of view
+        }
+        Drawer d{renderer, lights, render, &view};
         draw_tree(t, d);
+        ++drawn, copies += d.used;
+        if (!t.boxed && !g_faulted) {
+            std::copy(d.lo, d.lo + 3, t.lo), std::copy(d.hi, d.hi + 3, t.hi);
+            t.boxed = true;
+        }
     }
     vanacore_gfx_tall(0, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0.0f);
+    if (!g_view_logged && std::all_of(g_trees.begin(), g_trees.end(), [](const Tree& t) { return t.boxed; })) {
+        g_view_logged = true; // (once every tree has been drawn once and its box is known)
+        log::write(view.on ? L"Graphics: giant trees: %d of %u in the camera's view, %d pieces drawn (trees.extend)"
+                           : L"Graphics: giant trees: all %d of %u drawn, %d pieces; no camera view to leave out those it can't "
+                             L"see (trees.extend)",
+                   drawn, static_cast<unsigned>(g_trees.size()), copies);
+    }
     if (g_faulted)
         log::write(L"Graphics: the game's renderer faulted drawing a giant tree taller; that's off until VanaCore starts again "
                    L"(trees.extend)");
