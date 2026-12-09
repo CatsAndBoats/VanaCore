@@ -133,11 +133,16 @@ std::wstring module_name(HMODULE module)
 // code swaps the caller's return address for timed_leave and runs the method; timed_leave takes the
 // time and goes back to the real return address. It works for any method without knowing its
 // arguments (they're __stdcall: the method pops them). Only the game's calls on the render thread
-// are timed (not VanaCore's own, inside its Present hook).
+// are timed (not VanaCore's own, inside its Present hook). The stubs are in the slots only while
+// timing is on: when it goes off each slot that still holds its stub gets its method back, so a
+// hook another DLL put there before can be taken out again (issue #43). A slot someone has hooked
+// on top of the stub keeps it (taking it out would take their hook out too); it only passes through.
 
 struct Timed {
     const char* name = nullptr;
     void* original = nullptr;
+    void** where = nullptr; // the vtable slot
+    bool placed = false;    // the slot was given the stub and it hasn't been taken out
     unsigned calls = 0;
     double ms = 0.0;
 };
@@ -214,6 +219,16 @@ extern "C" __declspec(naked) void __stdcall timed_leave()
     }
 }
 
+bool write_slot(void** where, void* value)
+{
+    DWORD protect = 0;
+    if (!VirtualProtect(where, sizeof(void*), PAGE_EXECUTE_READWRITE, &protect))
+        return false;
+    *where = value;
+    VirtualProtect(where, sizeof(void*), protect, &protect);
+    return true;
+}
+
 // Times `vtable[slot]` as `name`. Skipped if it's timed already (a class shared by objects).
 void time_slot(void** vtable, int slot, const char* name)
 {
@@ -226,16 +241,13 @@ void time_slot(void** vtable, int slot, const char* name)
     const int index = g_timed_count++;
     g_timed[index].name = name;
     g_timed[index].original = current;
+    g_timed[index].where = &vtable[slot];
     BYTE* stub = g_stubs + index * 16;
     stub[0] = 0x68; // push index
     *reinterpret_cast<INT32*>(stub + 1) = index;
     stub[5] = 0xE9; // jmp timed_common
     *reinterpret_cast<INT32*>(stub + 6) = static_cast<INT32>(reinterpret_cast<BYTE*>(&timed_common) - (stub + 10));
-    DWORD protect = 0;
-    if (VirtualProtect(&vtable[slot], sizeof(void*), PAGE_EXECUTE_READWRITE, &protect)) {
-        vtable[slot] = stub;
-        VirtualProtect(&vtable[slot], sizeof(void*), protect, &protect);
-    }
+    g_timed[index].placed = write_slot(&vtable[slot], stub);
 }
 
 constexpr const char* kDeviceMethods[] = {
@@ -348,6 +360,28 @@ static bool watching()
     return false;
 }
 
+// Puts each slot's method back where the slot still holds its stub.
+static void untime_slots()
+{
+    for (int i = 0; i < g_timed_count; ++i) {
+        Timed& timed = g_timed[i];
+        if (timed.placed && *timed.where == g_stubs + i * 16 && write_slot(timed.where, timed.original))
+            timed.placed = false;
+    }
+}
+
+// Gives the slots untime_slots took the stubs out of their stubs again, over what each holds now.
+static void retime_slots()
+{
+    for (int i = 0; i < g_timed_count; ++i) {
+        Timed& timed = g_timed[i];
+        if (timed.placed)
+            continue;
+        timed.original = *timed.where;
+        timed.placed = write_slot(timed.where, g_stubs + i * 16);
+    }
+}
+
 // Timing on while anything wants the parts of the frames (a recording, the graph) or [logging] frametimes does
 static void update_timing()
 {
@@ -358,9 +392,13 @@ static void update_timing()
         }
         if (g_timed_count == 0 && g_device != nullptr)
             time_device(g_device);
+        else
+            retime_slots();
         g_on = true;
     } else {
         g_on = g_logging;
+        if (!g_on)
+            untime_slots();
     }
 }
 
