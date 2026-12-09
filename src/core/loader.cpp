@@ -293,7 +293,9 @@ void on_world_list(const char* data, int size)
     std::string name;
     for (int i = 0; i < 16 && data[36 + i] != '\0'; ++i) {
         const unsigned char c = static_cast<unsigned char>(data[36 + i]);
-        name += c >= 0x20 && c < 0x7F ? static_cast<char>(c) : '?';
+        if (c < 0x20 || c >= 0x7F)
+            return; // not text (a reply whose body is scrambled, not a world list): no name, rather than a garbled one
+        name += static_cast<char>(c);
     }
     while (!name.empty() && name.back() == ' ')
         name.pop_back();
