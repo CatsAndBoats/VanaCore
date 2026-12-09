@@ -88,7 +88,7 @@ const unsigned char* vanacore_gfx_occl_result(unsigned* gen, unsigned* seq, unsi
 unsigned vanacore_gfx_occl_gen(void);
 /* The entities near the player, each frame: count of them (up to 256), 4 floats each - where it stands in the world as
  * the game draws it (x, height, y), then a character's (a player, NPC or monster) hitbox size, or -1 for a fixture (a home
- * point, a waypoint, a streetlamp). The glow effects lighting takes an effect drawn on a character (a spell, an ability)
+ * point, a waypoint, a streetlamp; -2 a type 2 NPC, which may have a body: the lamps' shadows check). The glow effects lighting takes an effect drawn on a character (a spell, an ability)
  * at [graphics.effects] elight_actor's share (GfxDraw.el_lantern 3); one on a fixture, nearer it than any character, as
  * any other. */
 void vanacore_gfx_set_characters(const float* xyzr, unsigned count);

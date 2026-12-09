@@ -6546,11 +6546,12 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * what Dark interiors had taken off the scene instead, and a cave whose shading is baked, which that takes little off,
      * grew brighter the darker it was set (Crawlers' Nest, 2026-12-01: 75 to 124 of 255) */
     /* ... and with the surfaces' own colour (input 10, alb_replay): the light times that colour, as a light lights a surface, where
-     * a surface was drawn into it; elsewhere (the sky, what's blended, the grass) as above */
+     * a surface was drawn into it, a quarter of it so Lamp Lights' 2 lights a room as 0.5 did with this (lit against the real colour, 2
+     * blew a Mog House out to flat orange: Josh, 2026-12-09); elsewhere (the sky, what's blended, the grass) as above */
     "  if (u.llc2.w > 0.0) {\n"
     "    float3 lw = light_layer(rp, dist);\n"
     "    float4 al = u.llc2.x > 0.0 ? texel(10, int2(rp)) : float4(0.0, 0.0, 0.0, 0.0);\n"
-    "    float3 la = al.a > 0.5 ? lw * al.rgb : lw * (s * pow(0.12 / clamp(b, 0.03, 1.0), 0.2) + u.llc2.y);\n"
+    "    float3 la = al.a > 0.5 ? lw * al.rgb * 0.25 : lw * (s * pow(0.12 / clamp(b, 0.03, 1.0), 0.2) + u.llc2.y);\n"
     "    add += light_ease(la, c.rgb + add);\n"
     "  }\n"
     "  if (dbg) return float4(saturate(e + add), c.a);\n"
@@ -11310,7 +11311,9 @@ static void lamp_chars(FxU* u, const GfxTex* depth)
         float ch[4], C[3], sum = 0.0f, d;
         for (int j = 0; j < 3; ++j)
             ch[j] = who[i][0] * V[j] + who[i][1] * V[4 + j] + who[i][2] * V[8 + j] + V[12 + j];
-        ch[3] = who[i][3];
+        ch[3] = fabsf(who[i][3]);
+        if (who[i][3] < 0.0f && !lamp_has_body(u, ch))
+            continue; /* (a type 2 NPC with no character's draw at it: a home point, a streetlamp) */
         lamp_char_middle(u, ch, C);
         for (uint32_t k = 0; k < GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS; ++k)
             if (!lamp_light_at(u, k, ch))

@@ -218,6 +218,30 @@ static float lamp_caster_off(const Caster* cs, const LampTile* t)
     return gfx_finite(d2) ? d2 : 1e30f;
 }
 
+/* this frame's scene draws (g_casters', el_note's gen), or the set before; NULL none. *n how many */
+static Caster* lamp_cast_set(uint32_t* n)
+{
+    Caster* set = !g_el.casters_gen ? NULL : g_set.gen == g_el.casters_gen ? g_casters : g_was.gen == g_el.casters_gen ? g_was.c : NULL;
+    *n = !set ? 0 : set == g_casters ? g_ncasters : g_was.n;
+    return set;
+}
+
+/* a character's draw (its body, made each frame) stands at ch (view space, w its body's radius), as lamp_maps would draw into its
+ * square: a type 2 NPC (a Mog House's Moogle) has one, a home point or a streetlamp none */
+static int lamp_has_body(const FxU* u, const float ch[4])
+{
+    uint32_t ncast;
+    Caster* set = lamp_cast_set(&ncast);
+    LampTile t;
+    memset(&t, 0, sizeof t);
+    lamp_char_middle(u, ch, t.C);
+    t.R = ch[3] * LAMP_ROUND;
+    for (uint32_t c = 0; c < ncast; ++c)
+        if (set[c].chr == 2 && !set[c].dead && lamp_caster_off(&set[c], &t) < 1.7f * t.R * t.R)
+            return 1;
+    return 0;
+}
+
 /* The squares drawn for this frame's lights and characters (u->llight, u->slight, u->lchar), and which each is of for fx_lamp: u->lsm,
  * a square's light * 16 + its character + 1, 0 none, and in its fraction how strong its shadow is (0.25 none to 0.75 whole).
  * u->llc3.w 1: the map stands for every pair (none is a capsule). The scene's draws are g_casters' (el_note's gen), or by now the
@@ -226,8 +250,8 @@ static void lamp_maps(FxU* u)
 {
     memset(u->lsm, 0, sizeof u->lsm);
     u->llc3[3] = 0.0f;
-    Caster* set = !g_el.casters_gen ? NULL : g_set.gen == g_el.casters_gen ? g_casters : g_was.gen == g_el.casters_gen ? g_was.c : NULL;
-    const uint32_t ncast = !set ? 0 : set == g_casters ? g_ncasters : g_was.n;
+    uint32_t ncast;
+    Caster* set = lamp_cast_set(&ncast);
     if (!ncast || !(u->llc2[2] > 0.0f))
         return;
     LampTile t[LAMP_TILES];

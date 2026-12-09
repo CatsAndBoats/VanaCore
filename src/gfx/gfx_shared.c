@@ -363,7 +363,7 @@ void gfx_lamp_chars_set(const float* xyzr, unsigned count)
 {
     unsigned n = 0;
     for (unsigned i = 0; i < count && n < 256; ++i)
-        if (xyzr[i * 4 + 3] >= 0.0f) /* (under 0: a fixture) */
+        if (xyzr[i * 4 + 3] >= 0.0f || xyzr[i * 4 + 3] == -2.0f) /* (under 0: a fixture; -2 one that may have a body) */
             memcpy(g_lamp_chars[n++], &xyzr[i * 4], 4 * sizeof(float));
     g_lamp_nchars = n;
 }
@@ -393,6 +393,8 @@ unsigned gfx_lamp_chars(const float cam[3], float out[GFX_LAMP_CANDIDATES][4])
         memcpy(out[at], c, 3 * sizeof(float));
         /* a body's radius: a player's about a third of a unit; a bigger hitbox, a wider body */
         out[at][3] = fminf(fmaxf(0.3f + 0.15f * c[3], 0.3f), 2.5f);
+        if (c[3] < 0.0f) /* (a type 2 NPC: kept only if a character's draw stands there, gfx_d3d12.c lamp_chars) */
+            out[at][3] = -out[at][3];
     }
     return n;
 }
