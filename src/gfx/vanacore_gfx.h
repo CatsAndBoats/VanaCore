@@ -106,6 +106,14 @@ void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const flo
  * across the ground (2: a flame's tint and intensity, 3: the place's own lamps' scale), and a copy's own lamp's dim
  * (gfx_shared.h GFX_PLACED_*). Copied; kept until changed. */
 void vanacore_gfx_set_placed_lights(const float* lights, unsigned count);
+/* The zone's flames the lamp lights have found (drawn a second in all; gfx_shared.h gfx_lamp_flames): each where its light stands
+ * in the world as the game draws it (3 floats), into `out`, up to `most`; the count. And flames found before, for this zone (after
+ * vanacore_gfx_set_zone_lights): those at one of its effects' places are lit from now, in a flame's warm colour till drawn. */
+unsigned vanacore_gfx_lamp_flames(float* out, unsigned most);
+void vanacore_gfx_seed_lamp_flames(const float* xyz, unsigned count);
+/* Whether the zone's street lamps are lit now (its DAT's lights with hours: any of them on, or none with hours): flames not drawn
+ * since this changed give light only while they are. */
+void vanacore_gfx_lamp_hours(int lit);
 
 /* The zone's lines, drawn by the effects (Direct3D 12 and 11) as glowing curtains: count boxes (up to 64), each
  * 8 floats - its centre in the world as the game draws it (x, height, y), its turn about the up axis (radians),

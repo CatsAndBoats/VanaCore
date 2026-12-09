@@ -622,7 +622,7 @@ typedef struct FxSettings
     /* ... and the lamp lights (the same passes; only with indoor_lighting, graphics.cpp): each of the zone's own light sources - a torch, a lantern, a brazier,
      * a crystal (d3d8_lamps.h lamp_note) - as a light where it stands in the world. Strength (0 off), how far one reaches
      * in world units, and how much what stands between takes off it (its shadows; 0 none) */
-    float elight_lamp, elight_lamp_radius, elight_lamp_shadow;
+    float elight_lamp, elight_lamp_radius, elight_lamp_shadow, elight_lamp_count;
     float elight_lamp_soft; /* ... and how soft those shadows' edges are: the light's own radius in world units */
     float elight_fire; /* ... and how bright a flame the zone's DAT has no light for is (a Mog House's fireplace, a brazier), times the
                         * rest: its colour is read off the flame's picture, and a small flame there made next to no light (2026-12-09) */
@@ -4976,9 +4976,9 @@ static const char FX_HLSL_1[] =
     "  float4 toon4;  // the lines on VanaCore's grass (toon3.z): share of toon.x (0 none), width, threshold, fade\n"
     "  float4 rtx;    // the ray-traced reflections: x the blur's radius in texels of their layer (0 none), y 1 with them traced; in fx_zlate the effects' level's plane\n"
     "  float4 rbf;    // the floor's relief by distance (refl_bump_near): the player's feet in view space, w how far from them it is whole (0: everywhere)\n"
-    "  float4 lpos[36];  // the point lights (gfx_d3d12_lamp_hlsl.h): where each is in view space, w how far it reaches (0: off)\n"
-    "  float4 lcolr[36]; // ... its colour times its intensity; w 1: times the colour fx_els reads for it (pixel k, k < 12)\n"
-    "  float4 lsha[36];  // ... x its disc's radius, y its shadows' strength, z how far its characters' shadows reach, w how much it casts the world's (0..1)\n"
+    "  float4 lpos[76];  // the point lights (gfx_d3d12_lamp_hlsl.h): where each is in view space, w how far it reaches (0: off)\n"
+    "  float4 lcolr[76]; // ... its colour times its intensity; w 1: times the colour fx_els reads for it (pixel k, k < 52)\n"
+    "  float4 lsha[76];  // ... x its disc's radius, y its shadows' strength, z how far its characters' shadows reach, w how much it casts the world's (0..1)\n"
     "  float4 llc2;   // ... x the surfaces' colour (input 10), y how much of the light itself shows, z the characters' mask, w the layer (fx_elc's input 8)\n"
     "  float4 lchar[16]; // ... who stands in their light: where each character stands in view space, w its body's radius (0 none)\n"
     "  float4 llc3;   // ... x the widest disc, yz the layer's size, w 1 with the characters' map standing for all of them (no capsules)\n"
@@ -6495,7 +6495,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     /* debug view 36's orbs over the picture `o` at pixel rp (z: its view z, 0 the sky), each point light's (fx_elc) */
     "float4 lamp_places(float3 o, float2 rp, float z, float alpha) {\n"
     "  float ds = z != 0.0 ? z * u.hand.x : 1e5;\n"
-    "  [loop] for (uint k = 0; k < 36; ++k) {\n"
+    "  [loop] for (uint k = 0; k < 76; ++k) {\n"
     "    float4 Lk = u.lpos[k];\n"
     "    if (!(Lk.w > 0.0)) continue;\n"
     "    float3 a = sl_px(Lk.xyz);\n"
@@ -8384,6 +8384,7 @@ static const struct
     { "elight_spell_block", offsetof(FxSettings, elight_spell_block), 1.0f },
     { "elight_lamp", offsetof(FxSettings, elight_lamp), 2.0f },
     { "elight_lamp_radius", offsetof(FxSettings, elight_lamp_radius), 20.0f },
+    { "elight_lamp_count", offsetof(FxSettings, elight_lamp_count), 16.0f },
     { "elight_lamp_shadow", offsetof(FxSettings, elight_lamp_shadow), 0.5f },
     { "elight_lamp_soft", offsetof(FxSettings, elight_lamp_soft), 0.0f },
     { "elight_fire", offsetof(FxSettings, elight_fire), 3.6f },

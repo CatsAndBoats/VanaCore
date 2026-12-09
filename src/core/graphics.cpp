@@ -100,7 +100,7 @@ constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "g
                                        "refl",    "refl_wet",    "refl_rough", "refl_dist", "refl_quality", "refl_sun", "refl_floors", "refl_walkable", "refl_bump", "refl_bump_near", "refl_lift", "refl_rt", "refl_rt_res", "refl_rt_blur", "refl_rt_fx", "refl_rt_fx_level", "refl_no_rain", "gi", "gi_radius", "gi_quality", "gi_night",
                                        "midtones", "whites", "rolloff", "light_tint", "hue",
                                        "clarity", "elight", "elight_radius", "elight_warp", "elight_lantern", "elight_dim", "elight_actor",
-                                       "elight_spell", "elight_spell_radius", "elight_spell_block", "elight_lamp", "elight_lamp_radius", "elight_lamp_shadow", "elight_lamp_soft", "elight_fire",
+                                       "elight_spell", "elight_spell_radius", "elight_spell_block", "elight_lamp", "elight_lamp_radius", "elight_lamp_count", "elight_lamp_shadow", "elight_lamp_soft", "elight_fire",
                                        "ao_quality", "ao_chars", "ao_soft_chars", "sun_rings", "sun_ring_spacing", "sun_detail", "sun_far_hold", "sun_near_hold", "sun_roll", "sun_plants", "sun_plants_still", "sun_fade", "normalmap", "normalmap_strength", "normalmap_view", "normalmap_refl", "normalmap_fx", "pom", "pom_depth", "pom_shadow", "pom_refl",
                                        "moon_size", "moon_brightness", "sun_disc", "sun_disc_size", "sun_disc_fade", "sun_glow", "sun_haze", "sun_haze_size", "sun_haze_line", "sun_haze_speed", "sun_shimmer", "night", "night_moon", "night_bright", "night_bright_ambient", "day_bright", "indoor_light", "ambient_force", "day_night_warmth", "player_light", "player_light_radius", "player_light_warm", "player_light_day", "textbatch", "batch"};
 
@@ -772,6 +772,7 @@ void apply_live(When when)
     g_distance.scenery = distance_on ? number(L"drawdistance", 5.0f, 0.0f, 100.0f) : 1.0f;
     g_distance.mobs = distance_on ? number(L"drawdistance.mobs", 5.0f, 0.0f, 100.0f) : 1.0f;
     g_distance.objects = distance_on ? number(L"drawdistance.objects", 0.0f, 0.0f, 100.0f) : 0.0f; // 0: the game's
+    g_distance.effects = distance_on ? number(L"drawdistance.effects", 0.0f, 0.0f, 100.0f) : 0.0f; // 0 (1): the game's
     // Ashita's drawdistance addon writes the same multipliers, which distance::apply puts back every frame
     addons::notice("drawdistance", "VanaCore sets the draw distance itself (/vana > Graphics > Draw distance), so "
                                    "/drawdistance has no effect. You can unload drawdistance.");
@@ -2184,7 +2185,7 @@ bool track_fixed_light(unsigned zone)
         std::vector<std::uint8_t> dat;
         const std::uint32_t file = zone >= zone_casters::kRoom ? 100u + zone - zone_casters::kRoom : zone < 0x100 ? 100u + zone : 0x147B3u + (zone - 0x100u);
         const int light = zone != 0 && dats::read(file, dat) ? zonefloor::fixed_light(dat) : -1;
-        zonelights::set(dat, zone); // the lamp lights'
+        zonelights::set(dat, zone, g_dir); // the lamp lights'
         if ((light == 1) != (fixed != 0))
             log::write(light == 1 ? L"Graphics: zone %u is lit by a fixed light alone (its DAT, file %u): the sun's shadows scaled by moghouse there"
                                   : L"Graphics: zone %u isn't lit by a fixed light alone (its DAT, file %u): the sun's shadows as its light has them",

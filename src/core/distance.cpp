@@ -123,6 +123,19 @@ constexpr char kObjectReach[] = "E8 ?? ?? ?? ?? D9 9D 28 94 03 00 A1 ?? ?? ?? ??
 constexpr std::uintptr_t kObjectReachStore = 5; // the fstp (6 bytes): ours jumps to the stub
 constexpr std::size_t kObjectReachSize = 6;
 
+// How far the zone's effects play (drawdistance.effects). An effect's generator runs a script each frame whose step 0x0A
+// (FUN_10049500, case 10; XIClient's CYyGenerator) checks its distance from the camera against its own, from its file (40
+// for Lower Jeuno's lamps' flames; 0 takes the zone's draw distance, which drawdistance scales already): past it nothing
+// new is made (a lamp's flame isn't lit), so a lamp past 40 has no flame and gives VanaCore's lamp light nothing to light
+// by. About 100 of Lower Jeuno's 115 effects a frame are past theirs (2026-12-09). Ours divides the distance by
+// drawdistance.effects for that test alone (the nearest distance an effect has, the next test, stays as it was):
+//   fsqrt; fstp [esp+28h]; fld [ebx+4]; fcomp [zero]; ...; fld [esp+28h]; fcomp [ebx+4]; fnstsw ax; and eax,4100h; jne
+constexpr char kEffectReach[] = "D9 FA D9 5C 24 28 D9 43 04 D8 1D ?? ?? ?? ?? DF E0 F6 C4 44 7A ?? 8B 0D ?? ?? ?? ?? 6A 00 E8 "
+                                "?? ?? ?? ?? D8 5C 24 28 DF E0 F6 C4 05 7B ?? C6 44 24 13 00 D9 44 24 28 D8 5B 08 DF E0 F6 C4 "
+                                "05 7A ?? B8 01 00 00 00 EB ?? D9 44 24 28 D8 5B 04 DF E0 25 00 41 00 00 75";
+constexpr std::uintptr_t kEffectReachTest = 0x48; // fld [esp+28h]; fcomp [ebx+4] (7 bytes): ours jumps to the stub
+constexpr std::size_t kEffectReachSize = 7;
+
 // The zones held at the game's own scenery distance (drawdistance.large_off). With no view lists the game draws a zone
 // whole from its quadtree, every piece in view out to the draw distance, and at 5x Al'Taieu's is nearly all of it (7,385
 // pieces, most made to be seen 400 to 800 out): about 2,000 pieces within reach went to 5,300, 8,300 draws a frame against
@@ -195,6 +208,8 @@ ULONGLONG g_whole_at = 0;      // when apply() last found it had
 bool g_whole_held = false;     // the zone at the game's own distance for it
 bool g_reach_searched = false;
 volatile float g_object_reach = 0.0f;         // ours in its place, read by the stub; 0 the game's
+bool g_effects_searched = false;
+volatile float g_effect_reach = 1.0f;         // drawdistance.effects, read by the stub (1 the game's)
 // The game's thiscall, called as a fastcall (this in ecx; edx unused; the callee pops kind)
 using CharDistanceFunction = float(__fastcall*)(std::uintptr_t config, void* edx, int kind);
 using TargetableFunction = std::uint32_t(__cdecl*)(std::uintptr_t actor, std::uintptr_t player, std::uint32_t types,
@@ -967,6 +982,47 @@ void object_reach(const Settings& settings)
                static_cast<unsigned>(site - reinterpret_cast<std::uintptr_t>(game)));
 }
 
+// How far the zone's effects play this frame (kEffectReach). Its stub goes in the first time it's wanted and stays: at 1 it
+// divides by 1.
+void effect_reach(const Settings& settings)
+{
+    const float wanted = settings.effects >= 1.0f ? settings.effects : 1.0f;
+    if (wanted != g_effect_reach && (g_effects_searched || wanted != 1.0f))
+        log::write(L"Graphics: the zone's effects play out to %gx their own distance ([graphics] drawdistance.effects)", wanted);
+    g_effect_reach = wanted;
+    if (g_effects_searched || wanted == 1.0f)
+        return;
+    g_effects_searched = true;
+    const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
+    const std::uintptr_t site = game != nullptr ? scan::find(game, kEffectReach) : 0;
+    auto* stub = site != 0 ? static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE,
+                                                                       PAGE_EXECUTE_READWRITE))
+                           : nullptr;
+    if (stub == nullptr) {
+        log::write(L"Graphics: couldn't find how far the game plays its effects; they keep the game's distance ([graphics] "
+                   L"drawdistance.effects)");
+        return;
+    }
+    const std::uintptr_t at = site + kEffectReachTest;
+    // fld [esp+28h]; fdiv [g_effect_reach]; fcomp [ebx+4]; jmp back (to the game's fnstsw)
+    std::uint8_t code[] = {0xD9, 0x44, 0x24, 0x28, 0xD8, 0x35, 0, 0, 0, 0, 0xD8, 0x5B, 0x04, 0xE9, 0, 0, 0, 0};
+    const auto reach = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_effect_reach));
+    const auto back = static_cast<std::int32_t>(at + kEffectReachSize - (reinterpret_cast<std::uintptr_t>(stub) + sizeof code));
+    std::memcpy(code + 6, &reach, 4);
+    std::memcpy(code + 14, &back, 4);
+    std::memcpy(stub, code, sizeof code);
+    FlushInstructionCache(GetCurrentProcess(), stub, 32);
+    std::uint8_t ours[kEffectReachSize] = {0xE9, 0, 0, 0, 0, 0x90, 0x90};
+    const auto to_stub = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(stub) - (at + 5));
+    std::memcpy(ours + 1, &to_stub, 4);
+    if (!write_code(at, ours, kEffectReachSize)) {
+        log::write(L"Graphics: couldn't change how far the game plays its effects ([graphics] drawdistance.effects)");
+        return;
+    }
+    log::write(L"Graphics: how far the game plays its effects is set at FFXiMain.dll+0x%X ([graphics] drawdistance.effects)",
+               static_cast<unsigned>(site - reinterpret_cast<std::uintptr_t>(game)));
+}
+
 } // namespace
 
 void apply(const Settings& settings)
@@ -977,6 +1033,7 @@ void apply(const Settings& settings)
     if (!g_target_searched)
         hook_targets();
     occlusion::apply(settings.occl);
+    effect_reach(settings);
     const bool wanted = settings.scenery > 0 || settings.mobs > 0 || settings.fog != Fog::Distance;
     // VanaView is the Ashita plugin that did this; held off while VanaCore sets the draw distance and fog, so the two
     // don't fight. It loads again if you set draw distance and fog back to the game's.

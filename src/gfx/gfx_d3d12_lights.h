@@ -25,7 +25,7 @@ typedef struct PointLight
     float at[3];      /* where it is, the world's */
     float reach;      /* how far it reaches; 0: off */
     float color[3];   /* its colour times its intensity; times the colour fx_els reads for it with `picture` */
-    int picture;      /* its colour is its effect's own, read from the effects' picture (slots under 12: a spell's, a flame's) */
+    int picture;      /* its colour is its effect's own, read from the effects' picture (slots under 20: a spell's, a flame's) */
     float disc;       /* its disc's radius: how soft its shadows are */
     float shadow;     /* how strong its shadows are, 0..1 */
     float char_reach; /* how far the characters' shadows in it reach (0: as far as it does) */
@@ -33,6 +33,8 @@ typedef struct PointLight
     uint32_t id;      /* the same light from frame to frame (the casters') */
 } PointLight;
 
+/* (the HLSL's point-light counts, written out: gfx_d3d12.c u.lpos[76], fx_lamp's loop, fx_els's 52 pictured) */
+_Static_assert(GFX_POINT_LIGHTS == 76 && GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS == 52, "point-light counts in the HLSL");
 static PointLight g_pl[GFX_POINT_LIGHTS];
 static struct
 {
@@ -122,7 +124,7 @@ static unsigned pl_gather(int sl_on, float sl_strength, float ll, const float ca
         float lamps[2]; /* (lights.json's "lamps" for the place: its flames as its own lights, gfx_zone_lights_pick) */
         gfx_placed_lamps(lamps);
         /* (a place just taken comes out once at 0: off, so fx_els lets go of the colour its slot's last flame had) */
-        gfx_lamp_lights(at, cam, ahead);
+        gfx_lamp_lights(at, cam, ahead, (unsigned)fminf(fmaxf(g_fxs.elight_lamp_count, 1.0f), (float)GFX_LAMP_LIGHTS));
         for (uint32_t i = 0; i < GFX_LAMP_LIGHTS; ++i)
             if (at[i][3] > 0.0f)
             {

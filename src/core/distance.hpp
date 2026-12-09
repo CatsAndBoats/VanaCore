@@ -18,6 +18,8 @@ struct Settings {
     float mobs = 0.0f;    // drawdistance.mobs: the characters' (players, NPCs, monsters); 0 the game's own
     float objects = 0.0f; // drawdistance.objects: how far the pieces with their own distance (trees, rocks, props) are
                           // drawn, times that distance, up to scenery; 0 the game's own (the square root of scenery)
+    float effects = 0.0f; // drawdistance.effects: how far the zone's effects (lamps' flames, fountains, smoke) play, times
+                          // each one's own distance; 0 (or 1) the game's own
     bool target_drawn = false; // drawdistance.target=drawn: characters targeted as far as they're drawn, not the game's own
     bool full = false;    // drawdistance.full: with scenery above 1, the zone drawn past the game's view lists too
     bool fill = false;    // drawdistance.fill: with scenery above 1, the lists and the big pieces they leave out

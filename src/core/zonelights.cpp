@@ -3,8 +3,11 @@
 #include "../gfx/vanacore_gfx.h"
 #include "log.hpp"
 
+#include <windows.h>
+
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <unordered_map>
 
@@ -82,6 +85,51 @@ std::vector<float> read_pairs(const std::uint8_t* p, std::size_t length)
 Zone g_zone;
 float g_sent = -1.0f; // the minute the lights were last given for; under 0: not yet
 
+// The flames found here (set): cache\flames\<zone>.txt, a flame a line (x height y as the world is drawn); seeded once the zone's
+// places are given (update), and written again when more are found (checked every kFlamesEvery ms)
+constexpr unsigned kFlamesMost = 256;
+constexpr ULONGLONG kFlamesEvery = 5000;
+std::wstring g_flames;          // the file; empty: none (no zone)
+bool g_flames_seed = false;     // to be given once the zone's places are
+unsigned g_flames_saved = 0;    // how many it holds
+ULONGLONG g_flames_at = 0;
+
+void seed_flames(unsigned zone)
+{
+    g_flames_seed = false;
+    std::vector<float> xyz;
+    std::ifstream in(g_flames);
+    float x, h, y;
+    while (xyz.size() < kFlamesMost * 3 && in >> x >> h >> y)
+        xyz.insert(xyz.end(), {x, h, y});
+    g_flames_saved = static_cast<unsigned>(xyz.size() / 3);
+    if (xyz.empty())
+        return;
+    vanacore_gfx_seed_lamp_flames(xyz.data(), g_flames_saved);
+    log::write(L"Graphics: zone %u's lamps: %u flames found before (cache\\flames), lit from the start", zone, g_flames_saved);
+}
+
+void save_flames()
+{
+    const ULONGLONG now = GetTickCount64();
+    if (g_flames.empty() || g_flames_seed || now - g_flames_at < kFlamesEvery)
+        return;
+    g_flames_at = now;
+    float xyz[kFlamesMost * 3];
+    const unsigned n = vanacore_gfx_lamp_flames(xyz, kFlamesMost);
+    if (n <= g_flames_saved)
+        return;
+    CreateDirectoryW(g_flames.substr(0, g_flames.find_last_of(L'\\')).c_str(), nullptr);
+    std::ofstream out(g_flames, std::ios::trunc);
+    out.setf(std::ios::fixed), out.precision(3);
+    for (unsigned i = 0; i < n; ++i)
+        out << xyz[i * 3] << ' ' << xyz[i * 3 + 1] << ' ' << xyz[i * 3 + 2] << '\n';
+    if (out)
+        g_flames_saved = n;
+}
+
+unsigned g_zone_id = 0;
+
 } // namespace
 
 void parse(const std::vector<std::uint8_t>& dat, Zone& out)
@@ -143,31 +191,41 @@ float power(const std::vector<float>& pairs, float time)
     return pairs.back();
 }
 
-void set(const std::vector<std::uint8_t>& dat, unsigned zone)
+void set(const std::vector<std::uint8_t>& dat, unsigned zone, const std::wstring& dir)
 {
     parse(dat, g_zone);
     g_sent = -1.0f;
+    g_zone_id = zone;
+    g_flames = dat.empty() || zone == 0 ? std::wstring() : dir + L"\\cache\\flames\\" + std::to_wstring(zone) + L".txt";
+    g_flames_seed = !g_flames.empty(), g_flames_saved = 0;
     log::write(L"Graphics: zone %u has %u lights and %u other effects of its own (its DAT)", zone,
                static_cast<unsigned>(g_zone.lights.size()), static_cast<unsigned>(g_zone.places.size() / 3));
 }
 
 void update(float minute)
 {
+    save_flames();
     if (g_sent >= 0.0f && std::fabs(minute - g_sent) < 0.5f)
         return;
     g_sent = minute > 0.0f ? minute : 0.0f;
     std::vector<float> lights;
     lights.reserve(g_zone.lights.size() * 8);
+    bool hours = false, on = false; // (the zone has lights with hours, street lamps; any of them lit now)
     for (const Light& l : g_zone.lights) {
         // (a curve's power is the game's own units: a street lamp's 2 to 4 when lit, where a light with none has 1 - so as on or off)
         float most = 0.0f;
         for (std::size_t i = 1; i < l.power.size(); i += 2)
             most = std::fmax(most, l.power[i]);
         const float k = l.power.empty() ? 1.0f : most > 0.0f ? power(l.power, g_sent / 1440.0f) / most : 0.0f;
+        if (!l.power.empty() && most > 0.0f)
+            hours = true, on = on || k > 0.0f;
         lights.insert(lights.end(), {l.at[0], l.at[1], l.at[2], l.range, l.color[0], l.color[1], l.color[2], std::fmax(k, 0.0f)});
     }
     vanacore_gfx_set_zone_lights(lights.data(), static_cast<unsigned>(g_zone.lights.size()), g_zone.places.data(),
                                  static_cast<unsigned>(g_zone.places.size() / 3));
+    vanacore_gfx_lamp_hours(!hours || on); // flames not drawn since lit only in the street lamps' hours
+    if (g_flames_seed)
+        seed_flames(g_zone_id);
 }
 
 } // namespace vanacore::zonelights

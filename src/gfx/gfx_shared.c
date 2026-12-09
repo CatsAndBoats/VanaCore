@@ -183,12 +183,25 @@ static void placed_resolve(void)
     }
 }
 
+static void lamp_flames_forget(void); /* (below, with the lamp lights) */
+
 void gfx_zone_lights_set(const float* lights, unsigned count, const float* places, unsigned nplaces)
 {
     g_zone_nlights = lights ? (count < ZONE_LIGHTS_MOST ? count : ZONE_LIGHTS_MOST) : 0;
     g_zone_nplaces = places ? (nplaces < ZONE_PLACES_MOST ? nplaces : ZONE_PLACES_MOST) : 0;
     if (g_zone_nlights)
         memcpy(g_zone_lights, lights, g_zone_nlights * sizeof g_zone_lights[0]);
+    /* (the zone's effects' places changed - another zone, not the lights' power by the hour: its flames are forgotten) */
+    uint32_t sum = 2166136261u;
+    for (unsigned i = 0; places && i < g_zone_nplaces * 3; ++i)
+    {
+        uint32_t b;
+        memcpy(&b, &places[i], 4);
+        sum = (sum ^ b) * 16777619u;
+    }
+    static uint32_t g_places_sum;
+    if (sum != g_places_sum)
+        g_places_sum = sum, lamp_flames_forget();
     if (g_zone_nplaces)
         memcpy(g_zone_places, places, g_zone_nplaces * sizeof g_zone_places[0]);
     placed_resolve();
@@ -323,24 +336,50 @@ static const float* zone_flame(const float p[3])
     return best;
 }
 
-/* The lamp lights of the second kind (gfx_shared.h): as the spell lights above, for the zone's own flames, and kept once found.
- * `far2` how far from the camera (squared), `born` the place was taken since the last gfx_lamp_lights, `drawn` the seconds it
- * has been drawn in all (a second: kept), `missed` the seconds a kept one has gone undrawn where the game would draw it. */
+/* The lamp lights of the second kind (gfx_shared.h): the zone's flames, every one found remembered for the zone, the nearest lit.
+ * A flame: `at` where its light stands (the zone's place across, its draws' height), `sum`/`seen` this frame's draws' height, `drawn`
+ * the seconds it has been drawn in all (a second: confirmed), `missed` the seconds it has gone undrawn where the game would draw
+ * it, `out` put out by that (a street lamp by day), `slot` its light's place (-1 none). */
 static struct
 {
-    float at[3], sum[3], in, far2, drawn, missed, place[2];
+    float at[3], sum, drawn, missed;
     unsigned seen;
-    int live, born;
+    int out, slot, now; /* now: drawn since the lamps' hours last changed */
+} g_flame[LAMP_FLAMES_MOST];
+static unsigned g_nflames;
+/* the lit ones' places: their flame (-1 none), how lit (eased in and out), `born` taken since the last gfx_lamp_lights */
+static struct
+{
+    int flame, born;
+    float in;
 } g_lamp[GFX_LAMP_LIGHTS];
 static uint64_t g_lamp_ns;
 static int g_lamp_want;
-static float g_lamp_cam[3];
-static int g_lamp_cam_known;
+static int g_lamp_night = 1; /* the zone's street lamps' hours (gfx_lamp_flames_hours): a flame not drawn since is lit only in them */
+
+/* a flame that gives no light: put out (undrawn where the game would draw it), or not drawn since the hours changed outside
+ * the lamps' hours (a street lamp's flame from the cache by day: lit, Josh 2026-12-09) */
+#define LAMP_DARK(f) (g_flame[f].out || (!g_flame[f].now && !g_lamp_night))
+
+static void lamp_slots_clear(void)
+{
+    for (int i = 0; i < GFX_LAMP_LIGHTS; ++i)
+        g_lamp[i].flame = -1, g_lamp[i].born = 0, g_lamp[i].in = 0.0f;
+    for (unsigned f = 0; f < g_nflames; ++f)
+        g_flame[f].slot = -1;
+}
 
 void gfx_lamp_lights_forget(void)
 {
-    memset(g_lamp, 0, sizeof g_lamp);
-    g_lamp_ns = 0, g_lamp_cam_known = 0;
+    lamp_slots_clear();
+    g_lamp_ns = 0;
+}
+
+/* the zone's flames forgotten (its effects' places changed: another zone) */
+static void lamp_flames_forget(void)
+{
+    g_nflames = 0;
+    gfx_lamp_lights_forget();
 }
 
 void gfx_lamp_lights_want(int on)
@@ -355,115 +394,202 @@ int gfx_zone_lights_lit(void)
     return g_lamp_want && g_zone_nlights;
 }
 
+/* the flame within LAMP_FLAME_ONE across of `p`, the nearest; -1 none */
+#define LAMP_FLAME_ONE 1.5f
+static int lamp_flame_near(const float p[3])
+{
+    int at = -1;
+    float best = LAMP_FLAME_ONE * LAMP_FLAME_ONE;
+    for (unsigned f = 0; f < g_nflames; ++f)
+    {
+        const float dx = p[0] - g_flame[f].at[0], dz = p[2] - g_flame[f].at[2];
+        if (dx * dx + dz * dz < best)
+            best = dx * dx + dz * dz, at = (int)f;
+    }
+    return at;
+}
+
+static int lamp_flame_new(const float place[3], float height)
+{
+    if (g_nflames == LAMP_FLAMES_MOST)
+        return -1;
+    const int f = (int)g_nflames++;
+    memset(&g_flame[f], 0, sizeof g_flame[f]);
+    g_flame[f].at[0] = place[0], g_flame[f].at[1] = height, g_flame[f].at[2] = place[2];
+    g_flame[f].slot = -1;
+    return f;
+}
+
 void gfx_lamp_light_add(const float p[3], float far2)
 {
+    (void)far2;
     if (!g_lamp_want)
         return;
     int at = -1;
     float best = LAMP_LIGHT_MERGE * LAMP_LIGHT_MERGE;
-    for (int i = 0; i < GFX_LAMP_LIGHTS; ++i)
+    for (unsigned f = 0; f < g_nflames; ++f)
     {
-        if (!g_lamp[i].live)
-            continue;
-        const float dx = p[0] - g_lamp[i].at[0], dy = p[1] - g_lamp[i].at[1], dz = p[2] - g_lamp[i].at[2];
+        const float dx = p[0] - g_flame[f].at[0], dy = p[1] - g_flame[f].at[1], dz = p[2] - g_flame[f].at[2];
         const float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 < best)
-            best = d2, at = i;
+            best = d2, at = (int)f;
     }
     if (at < 0)
     {
-        /* a place of its own: a free one; else the farthest from the camera of those no draw has reached this frame, if this
-         * one is well nearer (half as far, squared: two lamps as far as each other don't take turns) */
-        float farthest = 0.0f;
-        int far_at = -1;
-        for (int i = 0; i < GFX_LAMP_LIGHTS && at < 0; ++i)
-        {
-            if (!g_lamp[i].live)
-                at = i;
-            else if (!g_lamp[i].seen && g_lamp[i].far2 > farthest)
-                farthest = g_lamp[i].far2, far_at = i;
-        }
-        if (at < 0 && far_at >= 0 && far2 < 0.5f * farthest)
-            at = far_at;
-        const float* zp = at < 0 ? NULL : zone_flame(p);
-        if (at < 0 || !zp)
-            return;
-        memset(&g_lamp[at], 0, sizeof g_lamp[at]);
-        g_lamp[at].live = 1, g_lamp[at].born = 1;
-        memcpy(g_lamp[at].at, p, 3 * sizeof(float));
         /* (where the zone itself puts the flame: the light stands over it, not at its sprites' middle, which swings with the camera) */
-        g_lamp[at].place[0] = zp[0], g_lamp[at].place[1] = zp[2];
-        g_lamp[at].at[0] = zp[0], g_lamp[at].at[2] = zp[2];
+        const float* zp = zone_flame(p);
+        if (!zp)
+            return;
+        /* (one lamp, one light: a lamp's effects at places close together across, its glow over its flame, made a second light
+         * there, Lower Jeuno 2026-12-09) */
+        at = lamp_flame_near(zp);
+        if (at < 0 && (at = lamp_flame_new(zp, p[1])) < 0)
+            return;
     }
-    for (int j = 0; j < 3; ++j)
-        g_lamp[at].sum[j] += p[j];
-    g_lamp[at].far2 = far2;
-    ++g_lamp[at].seen;
+    g_flame[at].sum += p[1];
+    ++g_flame[at].seen;
 }
 
-unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], const float ahead[3])
+unsigned gfx_lamp_flames(float* out, unsigned most)
 {
-    /* in over a quarter of a second, out over half of one; its place follows its draws' middle at 6 a second, so a flame's
-     * sprites coming and going don't shake the light and the shadows it casts */
+    unsigned n = 0;
+    for (unsigned f = 0; f < g_nflames && n < most; ++f)
+        if (g_flame[f].drawn >= 1.0f)
+            memcpy(out + 3 * n++, g_flame[f].at, 3 * sizeof(float));
+    return n;
+}
+
+void gfx_lamp_flames_hours(int lit)
+{
+    /* (the hours changed: every flame starts again from them, lit or not till drawn or undrawn in view) */
+    if ((lit != 0) != g_lamp_night)
+        for (unsigned f = 0; f < g_nflames; ++f)
+            g_flame[f].out = 0, g_flame[f].now = 0, g_flame[f].missed = 0.0f;
+    g_lamp_night = lit != 0;
+}
+
+void gfx_lamp_flames_seed(const float* xyz, unsigned count)
+{
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const float* p = xyz + 3 * i;
+        const float* zp = zone_flame(p);
+        if (!zp || lamp_flame_near(zp) >= 0)
+            continue;
+        const int f = lamp_flame_new(zp, p[1]);
+        if (f >= 0)
+            g_flame[f].drawn = 1.0f; /* (confirmed: its height as found then) */
+    }
+}
+
+/* each flame as it is this frame: its height eased toward its draws' for its first second, then held (the sprites' middle rises and
+ * falls with the camera's tilt), and put out when undrawn where the game would draw it - within 35 units and 37 degrees of straight
+ * ahead - for 3 seconds; lit again when drawn */
+static void lamp_flames_step(float dt, const float cam[3], const float ahead[3])
+{
+    for (unsigned f = 0; f < g_nflames; ++f)
+    {
+        if (g_flame[f].seen)
+        {
+            const float k = fminf(dt * 6.0f, 1.0f);
+            if (g_flame[f].drawn < 1.0f)
+                g_flame[f].at[1] += (g_flame[f].sum / (float)g_flame[f].seen - g_flame[f].at[1]) * k;
+            g_flame[f].drawn += dt, g_flame[f].missed = 0.0f, g_flame[f].out = 0, g_flame[f].now = 1;
+        }
+        else
+        {
+            const float dx = g_flame[f].at[0] - cam[0], dy = g_flame[f].at[1] - cam[1], dz = g_flame[f].at[2] - cam[2];
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < 35.0f * 35.0f && dx * ahead[0] + dy * ahead[1] + dz * ahead[2] > 0.8f * sqrtf(d2))
+            {
+                g_flame[f].missed += dt;
+                if (g_flame[f].missed >= 3.0f)
+                    g_flame[f].out = 1;
+            }
+        }
+        g_flame[f].sum = 0.0f, g_flame[f].seen = 0;
+    }
+}
+
+/* which flames are lit: those lit stay while lit; a free place takes the nearest unlit; then the farthest lit gives its place to
+ * the nearest unlit if that is well nearer (half as far, squared: two as far as each other don't take turns) */
+static void lamp_slots_pick(const float cam[3], int most)
+{
+    float d2[LAMP_FLAMES_MOST];
+    for (unsigned f = 0; f < g_nflames; ++f)
+    {
+        const float dx = g_flame[f].at[0] - cam[0], dy = g_flame[f].at[1] - cam[1], dz = g_flame[f].at[2] - cam[2];
+        d2[f] = dx * dx + dy * dy + dz * dz;
+    }
+    for (int pass = 0; pass < most; ++pass)
+    {
+        int near_f = -1, free_s = -1, far_s = -1;
+        for (unsigned f = 0; f < g_nflames; ++f)
+            if (g_flame[f].slot < 0 && !LAMP_DARK(f) && g_flame[f].drawn > 0.0f && (near_f < 0 || d2[f] < d2[near_f]))
+                near_f = (int)f;
+        if (near_f < 0)
+            return;
+        for (int i = 0; i < most; ++i)
+        {
+            if (g_lamp[i].flame < 0)
+            {
+                if (free_s < 0)
+                    free_s = i;
+            }
+            else if (far_s < 0 || d2[g_lamp[i].flame] > d2[g_lamp[far_s].flame])
+                far_s = i;
+        }
+        int s = free_s;
+        if (s < 0 && far_s >= 0 && d2[near_f] < 0.5f * d2[g_lamp[far_s].flame])
+            s = far_s;
+        if (s < 0)
+            return;
+        if (g_lamp[s].flame >= 0)
+            g_flame[g_lamp[s].flame].slot = -1;
+        g_lamp[s].flame = near_f, g_lamp[s].born = 1, g_lamp[s].in = 0.0f;
+        g_flame[near_f].slot = s;
+    }
+}
+
+unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], const float ahead[3], unsigned most)
+{
+    static int ready; /* (the places start with no flame: -1, not the 0 they're made with) */
+    if (!ready)
+        ready = 1, lamp_slots_clear();
+    /* in over a quarter of a second, out over half of one */
     const uint64_t now = gfx_now_ns();
     const float dt = g_lamp_ns && now > g_lamp_ns ? fminf((float)((double)(now - g_lamp_ns) * 1e-9), 0.1f) : 0.0f;
     g_lamp_ns = now;
-    /* the camera somewhere else all at once (60 units in a frame: another zone, a teleport): none of them is here */
-    if (g_lamp_cam_known)
-    {
-        const float dx = cam[0] - g_lamp_cam[0], dy = cam[1] - g_lamp_cam[1], dz = cam[2] - g_lamp_cam[2];
-        if (dx * dx + dy * dy + dz * dz > 60.0f * 60.0f)
-            memset(g_lamp, 0, sizeof g_lamp);
-    }
-    memcpy(g_lamp_cam, cam, sizeof g_lamp_cam), g_lamp_cam_known = 1;
+    lamp_flames_step(dt, cam, ahead);
+    /* (the places past `most` let go at once: Lamp Count lowered) */
+    most = most < 1 ? 1 : most > GFX_LAMP_LIGHTS ? GFX_LAMP_LIGHTS : most;
+    for (unsigned i = most; i < GFX_LAMP_LIGHTS; ++i)
+        if (g_lamp[i].flame >= 0)
+            g_flame[g_lamp[i].flame].slot = -1, g_lamp[i].flame = -1;
+    /* (a lit one put out fades, and gives its place up once dark) */
+    for (int i = 0; i < GFX_LAMP_LIGHTS; ++i)
+        if (g_lamp[i].flame >= 0 && LAMP_DARK(g_lamp[i].flame) && !g_lamp[i].born && !(g_lamp[i].in > 0.0f))
+            g_flame[g_lamp[i].flame].slot = -1, g_lamp[i].flame = -1;
+    lamp_slots_pick(cam, (int)most);
     unsigned n = 0;
     memset(out, 0, GFX_LAMP_LIGHTS * 4 * sizeof(float));
     for (int i = 0; i < GFX_LAMP_LIGHTS; ++i)
     {
-        if (!g_lamp[i].live)
+        if (g_lamp[i].flame < 0)
             continue;
-        const float dx = g_lamp[i].at[0] - cam[0], dy = g_lamp[i].at[1] - cam[1], dz = g_lamp[i].at[2] - cam[2];
-        const float d2 = dx * dx + dy * dy + dz * dz;
-        if (g_lamp[i].seen)
-        {
-            const float k = fminf(dt * 6.0f, 1.0f);
-            /* (the sprites are drawn facing the camera, so their middle moves sideways as the camera does: only the height follows them,
-             * the place across is the zone's own - the light and its shadows moved with the camera, Josh 2026-12-09) */
-            /* ... and its height only for its first second, then held: the sprites' middle rises and falls with the camera's tilt too */
-            if (g_lamp[i].drawn < 1.0f)
-                g_lamp[i].at[1] += (g_lamp[i].sum[1] / (float)g_lamp[i].seen - g_lamp[i].at[1]) * k;
-            g_lamp[i].drawn += dt, g_lamp[i].missed = 0.0f;
-            g_lamp[i].in = fminf(g_lamp[i].in + dt * 4.0f, 1.0f);
-        }
-        else
-        {
-            g_lamp[i].far2 = d2;
-            /* kept (drawn a second in all): lit on, unless it is where the game would draw it - within 20 units
-             * and within 25 degrees of straight ahead - and has not been for 10 seconds: put out */
-            int keep = g_lamp[i].drawn >= 1.0f;
-            if (keep && d2 < 20.0f * 20.0f && dx * ahead[0] + dy * ahead[1] + dz * ahead[2] > 0.9f * sqrtf(d2))
-            {
-                g_lamp[i].missed += dt;
-                keep = g_lamp[i].missed < 10.0f;
-                if (!keep)
-                    g_lamp[i].drawn = 0.0f;
-            }
-            if (!keep)
-                g_lamp[i].in -= dt * 2.0f;
-        }
-        g_lamp[i].sum[0] = g_lamp[i].sum[1] = g_lamp[i].sum[2] = 0.0f;
-        g_lamp[i].seen = 0;
         if (g_lamp[i].born)
         {
             g_lamp[i].born = 0, g_lamp[i].in = 0.0f; /* out once at 0: the slot's last lamp's colour is let go (fx_els) */
             continue;
         }
+        const int f = g_lamp[i].flame;
+        g_lamp[i].in = LAMP_DARK(f) ? g_lamp[i].in - dt * 2.0f : fminf(g_lamp[i].in + dt * 4.0f, 1.0f);
         if (!(g_lamp[i].in > 0.0f))
         {
-            g_lamp[i].live = 0, g_lamp[i].in = 0.0f;
+            g_lamp[i].in = 0.0f;
             continue;
         }
-        memcpy(out[i], g_lamp[i].at, 3 * sizeof(float));
+        memcpy(out[i], g_flame[f].at, 3 * sizeof(float));
         /* (lit from the flame's top, not its draws' middle, which is low in a fireplace: from there only a character's legs stood in
          * its way, and their shadows ran long over the floor and changed as the player walked to and from it (2026-12-09). Up is -y) */
         out[i][1] -= LAMP_LIGHT_LIFT;

@@ -676,6 +676,9 @@ void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const flo
     gfx_zone_lights_set(lights, count, places, nplaces);
 }
 void vanacore_gfx_set_placed_lights(const float* lights, unsigned count) { gfx_placed_lights_set(lights, count); }
+unsigned vanacore_gfx_lamp_flames(float* out, unsigned most) { return gfx_lamp_flames(out, most); }
+void vanacore_gfx_seed_lamp_flames(const float* xyz, unsigned count) { gfx_lamp_flames_seed(xyz, count); }
+void vanacore_gfx_lamp_hours(int lit) { gfx_lamp_flames_hours(lit); }
 void vanacore_gfx_set_zonelines(const float* boxes, unsigned count, const float color[4], unsigned style, int glow,
                                 float height, float size, float fade)
 {

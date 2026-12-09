@@ -133,7 +133,7 @@
       * as its front, the room's walls as flat: Josh, 2026-12-09) */ \
     "  float face = N.w > 0.0 ? lerp(0.04, 1.0, smoothstep(-0.2, 0.6, nl)) : 1.0;\n" \
     "  float4 lc = u.lcolr[k];\n" \
-    "  c = lc.w > 0.0 ? lc.rgb * texel(8, int2(min(k, 11u), 0)).rgb : lc.rgb;\n" \
+    "  c = lc.w > 0.0 ? lc.rgb * texel(8, int2(min(k, 51u), 0)).rgb : lc.rgb;\n" \
     "  c *= face * win * win / (1.0 + 16.0 * t2);\n" \
     /* (too faint to see: nothing) */ \
     "  float m = max(c.r, max(c.g, c.b));\n" \
@@ -194,7 +194,7 @@
     "  float3 c, L;\n" \
     "  float term, dd;\n" \
     /* every light the same way: its light, less its own shadows' share of it */ \
-    "  [loop] for (uint k = 0; k < 36; ++k) {\n" \
+    "  [loop] for (uint k = 0; k < 76; ++k) {\n" \
     "    if (!(pl_lit(k, P, N, Nl, eased, c, L, term, dd) > 0.0)) continue;\n" \
     "    float4 sk = u.lsha[k];\n" \
     "    float sh = saturate(sk.y), vis = sh > 0.0 ? term : 1.0;\n" \

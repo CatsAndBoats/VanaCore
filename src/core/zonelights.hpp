@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // The zone's own lights and effects, out of its model DAT, for VanaCore's lamp lights ([graphics.effects] elight_lamp; gfx_shared.h
@@ -28,8 +29,10 @@ void parse(const std::vector<std::uint8_t>& dat, Zone& out);
 // A light's power at `time` (0 to 1 of the day)
 float power(const std::vector<float>& pairs, float time);
 
-// The zone the player has come to: its DAT's bytes (empty: none known). Then each frame, the Vana'diel minute of the day.
-void set(const std::vector<std::uint8_t>& dat, unsigned zone);
+// The zone the player has come to: its DAT's bytes (empty: none known), and VanaCore's folder. Then each frame, the Vana'diel minute
+// of the day. The flames the lamp lights find in a zone (gfx_lamp_flames) are kept in cache\flames\<zone>.txt and given back when the
+// zone is next come to, so its lamps are lit from the start, not only once each has been on the screen.
+void set(const std::vector<std::uint8_t>& dat, unsigned zone, const std::wstring& dir);
 void update(float minute);
 
 } // namespace vanacore::zonelights
