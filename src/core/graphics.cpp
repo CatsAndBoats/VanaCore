@@ -666,6 +666,7 @@ int read_fsr_framegen(bool report)
 // to 1-3 FPS (a stats recording, 2026-10-29: 98% of the frame in sun_cache_update). The zone's shadows (sun_casters 0 and 2)
 // are left out there; characters keep theirs.
 bool g_ship_zone = false;
+bool g_throne_room = false;
 
 bool ship_zone(unsigned zone)
 {
@@ -796,6 +797,8 @@ void apply_live(When when)
     // the player boards or leaves one (apply_live from the zone's watch)
     if (g_ship_zone && distance_on)
         g_distance.scenery = number(L"drawdistance.ship", 1.0f, 0.0f, 100.0f);
+    if (g_throne_room)
+        g_distance.scenery = 1.0f;
     // drawdistance.target=game|drawn: characters drawn past the game's own distance can't be targeted (distance.cpp
     // targetable), or can be as far as they're drawn
     const std::wstring target = read(L"graphics", L"drawdistance.target", L"game");
@@ -2273,12 +2276,17 @@ void track_focus()
                 zone = 0;
         }
     }
-    if (ship_zone(zone) != g_ship_zone) {
-        g_ship_zone = !g_ship_zone;
+    const bool ship = ship_zone(zone), throne = zone == 165;
+    if (ship != g_ship_zone) {
+        g_ship_zone = ship;
         log::write(g_ship_zone ? L"Graphics: zone %u is a ferry, the whole zone moves: the zone's shadows are left out there (sun_casters)"
                                : L"Graphics: zone %u isn't a ferry: sun_casters as the settings have it",
                    zone);
-        apply_live(When::Quiet); // sun_casters and the game's own character shadows, as this zone has them
+        g_throne_room = throne;
+        apply_live(When::Quiet);
+    } else if (throne != g_throne_room) {
+        g_throne_room = throne;
+        apply_live(When::Quiet);
     }
     track_refl_zone(zone);
     // a Mog House's own model DAT, not the city's whose zone id it has; none if the packet didn't say which room
