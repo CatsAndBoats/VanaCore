@@ -1064,7 +1064,14 @@ void apply_live(When when)
         snow.sink = number(L"snow.sink", 0.0f, 0.0f, 1.0f);
         snow.soft = number(L"snow.soft", 0.6f, 0.0f, 1.0f);
         // snow.sand=1 (off by default): sand ground (the collision's terrain 3) takes footprints too, from the next zone
-        snow.sand = flag(L"snow.sand", false) && !flag(L"sand", false) ? 1 : 0; // (not while Living Sand has the sand: graphics_sand.h)
+        const bool trails_sand = flag(L"snow.sand", false), living_sand = flag(L"sand", false);
+        snow.sand = trails_sand && !living_sand ? 1 : 0; // (not while Living Sand has the sand: graphics_sand.h)
+        // Living Sand switched on or off while the trails are set to take the sand: the snow finds its sand ground as the zone's
+        // floors are handed over, so they're read and handed over again (else two sets of prints, or none, till the next zone)
+        static int s_living_sand = -1;
+        if (snow.enabled != 0 && trails_sand && s_living_sand >= 0 && s_living_sand != (living_sand ? 1 : 0))
+            grass_floors::forget();
+        s_living_sand = living_sand ? 1 : 0;
         g_snow_floors = snow.enabled != 0;
         if (snow.enabled != (g_snow_floors_said ? 1 : 0) && when != When::Quiet)
             log::write(snow.enabled ? L"Graphics: snow trails on (snow)" : L"Graphics: snow trails off (snow)");
@@ -2242,6 +2249,7 @@ void track_focus()
     // the Mog House's floor, which the water then took for a pond)
     const int floors_zone = packets::in_mog_house() ? 0 : static_cast<int>(zone);
     grass_floors::update(floors_zone, g_grass_floors || g_snow_floors || g_sand_floors || g_water_floors || g_rain_shelter || (vanacore_gfx_floors_wanted() & 1) != 0); // (the rain's drops land on the floors)
+    grass_floors::update_sand(floors_zone, vanacore_gfx_sand_floors_wanted() != 0); // (Living Sand switched on mid-zone: its floors again)
     static bool s_rt_wanted = false;
     const bool rt_wanted = (vanacore_gfx_floors_wanted() & 2) != 0; // the ray-traced reflections' tree is built as the collision is read
     if (rt_wanted != s_rt_wanted) {

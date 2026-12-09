@@ -32,6 +32,8 @@
 
 #define SD_BUCKET 16.0f     /* yalms a side of the squares they're sorted into */
 #define SD_MOST 1200000u    /* a zone with more sand triangles than this has none of it done */
+#define SD_TIME_WRAP 2560.0f  /* the animation's time wraps here (seconds): 256 cells of noise at a tenth of a cell a second */
+#define SD_STREAK_WRAP 1280.0f /* ... and the streaks' way down the wind here: 256 cells at a fifth */
 #define SD_REACH 160.0f     /* yalms round the camera the sand's surface is drawn (and no further than the fog's end) */
 #define SD_WELD 50.0f       /* corners within a fiftieth of a yalm are one */
 #define SD_WET_REACH 4.5f   /* yalms from the water's edge the shore's wet band reaches */
@@ -78,6 +80,7 @@ static struct
     float chars[256][4];
     unsigned nchars;
     double clock; /* seconds, the pass's own */
+    float time, streak, storm_t; /* the animation's phases (surface_pass says each) */
     uint64_t last_ns;
     float dt;
     float cam[3]; /* the camera in the world (y down) */
@@ -85,6 +88,8 @@ static struct
     int weather;          /* ... and the weather (0x057's id, -1 not known) */
     float indoors;
     float creep, morph;   /* how far the ripples have crept downwind (the tile's widths, wrapped) and their warp moved on */
+    int unlaid;           /* 1: the zone's floors came while the sand was off, or it was let go as the sand went off: none of it is
+                           * laid out, and the floors are wanted again once it's on (sand_floors_wanted) */
 } g;
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -134,7 +139,7 @@ static void tl_add(TriList* l, const float* t)
         float* p = (float*)realloc(l->t, cap * SD_TF * sizeof(float));
         if (!p)
         {
-            l->over = 1;
+            l->over = 2; /* (no memory, not too many: floors_lay says which) */
             return;
         }
         l->t = p, l->cap = cap;
@@ -218,8 +223,11 @@ static int mesh_collect(const GrassFloors* f, Mesh* m)
     }
     if (!n)
         return 0;
-    if (n > SD_MOST)
-        n = SD_MOST;
+    if (n > SD_MOST) /* (left out whole: the first so many, in the meshes' order, would end the sand along a mesh's edge) */
+    {
+        m->over = 1;
+        return 0;
+    }
     m->capt = n, m->capp = 3 * n;
     for (m->hsize = 1024; m->hsize < 2 * m->capp; m->hsize <<= 1)
         ;
@@ -553,8 +561,7 @@ static int pack(const TriList* l)
     g.pad = 0.0f;
     SKey* keys = (SKey*)malloc(l->n * sizeof(SKey));
     g.v = (SandVert*)malloc(l->n * 3 * sizeof(SandVert));
-    g.bk = (SandBucket*)malloc(l->n * sizeof(SandBucket));
-    if (!keys || !g.v || !g.bk)
+    if (!keys || !g.v)
     {
         free(keys);
         return 0;
@@ -567,6 +574,15 @@ static int pack(const TriList* l)
         keys[i].i = (uint32_t)i;
     }
     qsort(keys, l->n, sizeof(SKey), key_cmp);
+    uint32_t nbk = 0; /* (the buckets counted: a few hundred, of as many triangles as a million) */
+    for (size_t i = 0; i < l->n; ++i)
+        nbk += !i || keys[i].bx != keys[i - 1].bx || keys[i].bz != keys[i - 1].bz;
+    g.bk = (SandBucket*)malloc(nbk * sizeof(SandBucket));
+    if (!g.bk)
+    {
+        free(keys);
+        return 0;
+    }
     g.nbk = 0;
     for (size_t i = 0; i < l->n; ++i)
     {
@@ -771,7 +787,7 @@ static void sand_uniforms(GfxDraw* d, const GfxScene* s, const float* rinv, cons
     a[0] = L[0] / fmaxf(ll, 1e-6f), a[1] = -L[1] / fmaxf(ll, 1e-6f), a[2] = L[2] / fmaxf(ll, 1e-6f); /* (y up from here) */
     a[3] = s->sun_dir[3] != 0.0f ? lum(s->sun_color) : 0.0f;
     a[4] = s->sun_color[0], a[5] = s->sun_color[1], a[6] = s->sun_color[2], a[7] = lum(s->ambient);
-    a[8] = g.cam[0], a[9] = -g.cam[1], a[10] = g.cam[2], a[11] = (float)fmod(g.clock, 3600.0);
+    a[8] = g.cam[0], a[9] = -g.cam[1], a[10] = g.cam[2], a[11] = g.time;
     a[12] = cosf(g.wind_dir), a[13] = sinf(g.wind_dir), a[14] = g.wind, a[15] = s->night;
     b[0] = g.set.ripples * 1.35f, b[1] = g.set.depth, b[2] = g.set.glints, b[3] = g.set.wet; /* (1 is the ripples as tuned) */
     b[4] = g.set.drift, b[5] = (float)g.set.quality, b[6] = (float)g.set.view, b[7] = env->wet;
@@ -784,6 +800,7 @@ static void sand_uniforms(GfxDraw* d, const GfxScene* s, const float* rinv, cons
     c[12] = s->ambient[0], c[13] = s->ambient[1], c[14] = s->ambient[2], c[15] = s->inside;
     d->u.texm[3][0] = g.creep, d->u.texm[3][1] = g.morph, d->u.texm[3][2] = g.set.glow;
     d->u.texm[3][3] = grain_tex() ? g.set.grain : 0.0f;
+    d->u.texm[3][4] = g.streak;
 }
 
 /* the draw's state: fixed-function vertices (the world's place, the normal and wetness in t0, the world and crest in t1), the
@@ -887,15 +904,25 @@ void sand_configure(const SandSettings* in)
     n.grain = clampf(n.grain, 0.0f, 2.0f);
     n.quality = n.quality < 1 ? 0 : 1;
     n.view = n.view < 0 ? 0 : n.view > 4 ? 4 : n.view;
+    if (g.set.enabled && !n.enabled && g.zone) /* switched off: the zone's sand is let go (tens of MB in a desert), its prints with it */
+    {
+        const int z = g.zone, had = g.ntris || g.unlaid;
+        zone_free();
+        g.zone = z, g.unlaid = had;
+    }
     g.set = n;
 }
+
+/* 1: Living Sand is on in a zone whose floors it was handed while it was off (or let go as it went off): they're to be read and
+ * handed over again, to it alone (vanacore_gfx_set_sand_floors) */
+int sand_floors_wanted(void) { return g.set.enabled && g.unlaid; }
 
 void sand_set_zone(int zone)
 {
     if (zone == g.zone)
         return;
     zone_free();
-    g.zone = zone;
+    g.zone = zone, g.unlaid = 0;
 }
 
 void sand_device_lost(void)
@@ -922,8 +949,10 @@ static void floors_lay(const GrassFloors* f)
         wet = mesh_wet(f, &m);
         mesh_split(&m, n, wet, crest, &l);
     }
-    if (l.over)
+    if (m.over || l.over == 1)
         rt_log("[recomp] sand: zone %d's sand left out: more than %u triangles\n", f->zone, SD_MOST);
+    else if (l.over)
+        rt_log("[recomp] sand: zone %d's sand left out: no memory to lay it out\n", f->zone);
     else if (l.n && pack(&l))
     {
         g.bytes = g.ntris * 3u * (uint32_t)sizeof(SandVert);
@@ -944,8 +973,14 @@ void sand_set_floors(const GrassFloors* f)
     zone_free();
     g.zone = f ? f->zone : 0;
     g.prevail = zone_prevail(g.zone);
+    g.unlaid = 0;
     if (!f || !f->zone || !floors_ok(f))
         return;
+    if (!g.set.enabled) /* off: nothing of the zone is laid out (over 100 MB at the peak for a desert, tens kept, and the time) */
+    {
+        g.unlaid = 1;
+        return;
+    }
     floors_lay(f);
 }
 
@@ -978,6 +1013,18 @@ static void surface_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
     g.wind_dir = gfx_finite(env->wind_dir) ? env->wind_dir : g.prevail + 0.35f * sinf((float)g.clock * 0.011f);
     g.wind = env->indoors > 0.5f ? 0.0f : clampf(env->wind, 0.0f, 1.5f);
     g.weather = env->weather, g.indoors = env->indoors;
+    /* the animation's phases, each moved on by the frame and wrapped where what reads it repeats, so none jumps: the time the
+     * grains, the motes and the shimmer scroll their noise by (gfx_hlsl_sand.h sd_noisew repeats every 256 cells, and each rate
+     * there is a multiple of a tenth: a whole number of repeats in the wrap); how far the streaks have run down the wind, faster
+     * with it (a change of wind changes their speed, not their place; their rates multiples of a fifth) ... */
+    g.time = fmodf(g.time + g.dt, SD_TIME_WRAP);
+    g.streak = fmodf(g.streak + g.dt * (1.0f + 3.0f * g.wind), SD_STREAK_WRAP);
+    /* ... and the storm's own time, for its wall's billows and the twisters' churn, which repeat at no time: it runs while one
+     * of them shows and is set anew while none does, so it's wrapped in no storm shorter than 4 hours */
+    if (g_air.storm > 0.01f || g_tw.ndrawn || twister_held())
+        g.storm_t = fmodf(g.storm_t + g.dt, 14400.0f);
+    else
+        g.storm_t = (float)fmod(g.clock, 900.0);
     ripple_make();
     grain_make();
     /* the ripples creep with the wind along the zone's way (their crests across it), by the share of the wind that blows that
@@ -991,21 +1038,13 @@ static void surface_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
             g.morph -= 1000.0f;
     }
     prints_step(s, env); /* the prints pressed in this frame, the old ones settling */
-    if (!g.ripple || !gfx_scene_snapshot(color, &g_surf.cc, &g_surf.dc, &g_surf.w, &g_surf.h) || !g_surf.cc || !g_surf.dc)
+    if (!g.ripple || !gfx_scene_snapshot2(color, &g_surf.cc, &g_surf.dc, &g_surf.w, &g_surf.h) || !g_surf.cc || !g_surf.dc)
         return;
     g_surf.have = 1;
     gfx_set_targets(color, 0, 0, depth);
     GfxDraw* d = &g_surf.d;
     draw_state(d, s, g_surf.cc, g_surf.dc);
     sand_uniforms(d, s, g_surf.rinv, env, g_surf.w, g_surf.h);
-    static uint64_t said_ns;
-    if (now - said_ns > 20000000000ull) /* (what the light is, now and then: the relight weighs the sun against the ambient) */
-    {
-        said_ns = now;
-        rt_log("[recomp] sand: sun %.3f (%.2f %.2f %.2f, dir %d, toward %.2f %.2f %.2f), ambient %.3f, wind %.2f at %.0f deg, rain wet %.2f, %u prints tiles\n",
-            d->u.texm[0][3], s->sun_color[0], s->sun_color[1], s->sun_color[2], s->sun_dir[3] != 0.0f, d->u.texm[0][0], d->u.texm[0][1],
-            d->u.texm[0][2], d->u.texm[0][7], g.wind, g.wind_dir * 57.29578f, env->wet, prints_used());
-    }
     const float reach = s->fog[2] != 0.0f && s->fog[1] > 1.0f ? fminf(SD_REACH, s->fog[1] * 1.05f) : SD_REACH;
     surface_draw(d, reach);
 }

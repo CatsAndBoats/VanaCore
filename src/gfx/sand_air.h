@@ -17,6 +17,7 @@
 #pragma once
 
 #define AIR_MOST 2600
+#define AIR_NEAR 4096 /* the crests near the camera kept for the wisps, at the most */
 #define AIR_GRAIN 0
 #define AIR_DUST 1
 #define AIR_DRIFT 2
@@ -46,6 +47,10 @@ static struct
     unsigned n;
     uint32_t seed;
     float drift_owed;
+    uint32_t crests[AIR_NEAR]; /* the zone's crests near the camera (g.crest's indices), for the wisps off them (air_drift_spawn) */
+    uint32_t ncrests;
+    float crests_at[2];        /* ... where the camera was (x, z) when they were looked for */
+    int crests_have;
     float storm;      /* how much of the storm's wall stands (storm_amount) */
     float storm_size; /* ... and how high: 1 a sand storm's, less a dust storm's */
     AirVert* vb;
@@ -61,7 +66,7 @@ static float air_rand(void)
     return (float)(g_air.seed & 0xFFFFFFu) / 16777216.0f;
 }
 
-static void air_clear(void) { g_air.n = 0, g_air.drift_owed = 0.0f; }
+static void air_clear(void) { g_air.n = 0, g_air.drift_owed = 0.0f, g_air.ncrests = 0, g_air.crests_have = 0; }
 
 static void air_device_lost(void) { air_clear(); }
 
@@ -119,24 +124,23 @@ static void air_drift_spawn(float dt)
 {
     if (!(g.set.drift > 0.0f) || !g.ncrest)
         return;
-    /* the crests near the camera, looked for again as it moves on (picking among all the zone's, most were too far to take) */
-    static uint32_t near[4096];
-    static uint32_t nnear;
-    static float at_x = 1e9f, at_z = 1e9f;
-    if (sq(g.cam[0] - at_x) + sq(g.cam[2] - at_z) > 25.0f)
+    /* the crests near the camera, looked for again as it moves on (picking among all the zone's, most were too far to take);
+     * the list is the zone's, let go with it (air_clear) */
+    if (!g_air.crests_have || sq(g.cam[0] - g_air.crests_at[0]) + sq(g.cam[2] - g_air.crests_at[1]) > 25.0f)
     {
-        at_x = g.cam[0], at_z = g.cam[2], nnear = 0;
-        for (uint32_t i = 0; i < g.ncrest && nnear < 4096; ++i)
-            if (sq(g.crest[i].a[0] - at_x) + sq(g.crest[i].a[2] - at_z) < 60.0f * 60.0f)
-                near[nnear++] = i;
+        g_air.crests_at[0] = g.cam[0], g_air.crests_at[1] = g.cam[2], g_air.ncrests = 0, g_air.crests_have = 1;
+        for (uint32_t i = 0; i < g.ncrest && g_air.ncrests < AIR_NEAR; ++i)
+            if (sq(g.crest[i].a[0] - g_air.crests_at[0]) + sq(g.crest[i].a[2] - g_air.crests_at[1]) < 60.0f * 60.0f)
+                g_air.crests[g_air.ncrests++] = i;
     }
+    const uint32_t nnear = g_air.ncrests;
     if (!nnear)
         return;
     g_air.drift_owed += dt * 40.0f * g.set.drift * (0.3f + g.wind);
     const float wx = cosf(g.wind_dir), wz = sinf(g.wind_dir);
     for (int tries = 0; g_air.drift_owed >= 1.0f && tries < 200; ++tries)
     {
-        const SandCrest* c = &g.crest[near[(uint32_t)(air_rand() * (float)nnear) % nnear]];
+        const SandCrest* c = &g.crest[g_air.crests[(uint32_t)(air_rand() * (float)nnear) % nnear]];
         const float u = air_rand();
         const float at[3] = { c->a[0] + (c->b[0] - c->a[0]) * u, c->a[1] + (c->b[1] - c->a[1]) * u, c->a[2] + (c->b[2] - c->a[2]) * u };
         const float d2 = sq(at[0] - g.cam[0]) + sq(at[2] - g.cam[2]);
@@ -537,10 +541,15 @@ static void heat_rects(const GfxScene* s, float* m3)
         if (!air_screen(vpm, s->view, s, feet, f) || !air_screen(vpm, s->view, s, head, h) || f[1] - h[1] < 4.0f)
             continue;
         int at = n < 4 ? n++ : -1;
-        for (int k = 0; at < 0 && k < 4; ++k)
-            at = best[k][4] > d2 ? k : -1;
-        if (at < 0)
-            continue;
+        if (at < 0) /* (four kept: this one in place of the farthest of them, if it's nearer) */
+        {
+            int far = 0;
+            for (int k = 1; k < 4; ++k)
+                far = best[k][4] > best[far][4] ? k : far;
+            if (!(d2 < best[far][4]))
+                continue;
+            at = far;
+        }
         best[at][0] = h[0], best[at][1] = h[1], best[at][2] = 0.3f * (f[1] - h[1]), best[at][3] = f[1] - h[1], best[at][4] = d2;
     }
     for (int k = 0; k < 4; ++k)
@@ -566,7 +575,7 @@ static void shimmer_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
     GfxTex *cc = NULL, *dc = NULL;
     uint32_t w = 0, h = 0;
     float rinv[9], cam[3];
-    if (!view_invert(s->view, cam, rinv) || !gfx_scene_snapshot(color, &cc, &dc, &w, &h) || !cc || !dc)
+    if (!view_invert(s->view, cam, rinv) || !gfx_scene_snapshot2(color, &cc, &dc, &w, &h) || !cc || !dc)
         return;
     gfx_set_targets(color, 0, 0, depth);
     static GfxDraw d;
@@ -595,9 +604,9 @@ static void shimmer_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
     float* a = d.u.texm[0];
     for (int i = 0; i < 9; ++i)
         a[i] = rinv[i];
-    a[9] = (float)fmod(g.clock, 3600.0), a[10] = heat < 0.02f ? 0.0f : heat, a[11] = (float)s->vp[3];
+    a[9] = g.time, a[10] = heat < 0.02f ? 0.0f : heat, a[11] = (float)s->vp[3];
     a[12] = storm < 0.01f ? 0.0f : storm, a[13] = g.wind_dir + 3.1415927f; /* the storm's wall: how much, and the way upwind */
-    a[15] = g_air.storm_size;
+    a[14] = g.storm_t, a[15] = g_air.storm_size; /* (the storm's own time: its billows', the twisters' churn) */
     if (heat >= 0.02f)
         heat_rects(s, d.u.texm[3]);
     /* the height fog the composite lays after this pass, as it last had it (none: all 0): the wall and the twisters are drawn

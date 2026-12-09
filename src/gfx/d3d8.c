@@ -4297,20 +4297,7 @@ static int lantern_texture(Obj* t)
     return 0;
 }
 
-/* The characters and fixtures near the player (d3d8_set_characters): where each stands (x, height, y), then a character's
- * hitbox size or -1 for a fixture (a home point, a waypoint, a streetlamp) */
-static float g_chars[256][4];
-static unsigned g_nchars;
-
-void d3d8_set_characters(const float* xyzr, unsigned count)
-{
-    g_nchars = count < 256 ? count : 256;
-    if (g_nchars)
-        memcpy(g_chars, xyzr, sizeof(float) * 4 * g_nchars);
-    snow_set_characters(xyzr, g_nchars); /* (the snow's footprints follow them) */
-    sand_set_characters(xyzr, g_nchars); /* (and the sand's) */
-    gfx_lamp_chars_set(xyzr, g_nchars); /* (and the lamp lights' shadows are cast from them: gfx_shared.h) */
-}
+#include "d3d8_chars.h" /* g_chars, d3d8_set_characters, character_draw_hooks: the characters near the player, handed on */
 #endif
 
 #include "d3d8_cap.h" /* cap_draw: the draw log's line for a draw */
@@ -6190,17 +6177,6 @@ static void uncentre_half_pixels(GfxDraw* d)
 }
 
 #include "d3d8_grab.h" /* the game's screen-grab particles drawn from one copy of the scene (grab_draw) */
-
-#ifdef VANACORE
-/* a character's draw, before it goes out (draw_packet, once scene_char has said it is one) */
-static void character_draw_hooks(GfxDraw* d)
-{
-    if (!d->is_char)
-        return;
-    snow_character_draw(d); /* its feet, and lowered into the snow it stands in (snow.c) */
-    sand_character_draw(d); /* its feet, for the sand's prints (sand.c) */
-}
-#endif
 
 static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size,
     uint32_t up_data, uint32_t up_stride, uint32_t n)

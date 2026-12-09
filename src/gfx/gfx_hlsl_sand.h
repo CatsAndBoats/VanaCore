@@ -5,13 +5,13 @@
 * The surface's corners: t0 the smooth normal (0.5 + n / 2, y down) and the shore's wetness, t1 the world (y down), t2.x the
  * crest's sharpness.
  *   texm[0] (surface, particles): the sun toward it (world, y up) and its brightness; its colour and the ambient's brightness;
- *           the camera (y up) and the time; the wind's way (x, z), its strength, the night
+ *           the camera (y up) and the time (wrapped: sand.c SD_TIME_WRAP); the wind's way (x, z), its strength, the night
  *   texm[1]: ripples, depth, glints, wet; drift, quality, debug view, the rain's wetness; the prints' window's middle (x, z),
  *           1 over its span, its reach; the fog's start and end, the ripples' way (cos, sin)
  *   texm[2]: the depth copy's values (projection 10, 14, its sign, min z; the range, the copies' width and height, indoors);
  *           the fog's colour, day to night; the ambient's colour, inside
  *   (the shimmer: texm[0] the view's rotation undone (9 floats), the time, the heat, the viewport's height; the storm's wall
- *   (how much of it stands, the way upwind as an angle, a spare float, its height: 1 a sand storm's); texm[1] the sun toward it and its brightness,
+ *   (how much of it stands, the way upwind as an angle, the storm's own time for it and the twisters, its height: 1 a sand storm's); texm[1] the sun toward it and its brightness,
  *   the haze's colour and strength, the sun's colour, the ambient's and the night; texm[2] as above)
  * gfx_hlsl.c includes this before emit_ff_fs; it is no file of its own. */
 #pragma once
@@ -22,6 +22,11 @@ static const char k_sand_common[] =
     "float sd_hash(float2 p) { float3 q = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); }\n"
     "float sd_noise(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);\n"
     "  return lerp(lerp(sd_hash(i), sd_hash(i + float2(1, 0)), f.x), lerp(sd_hash(i + float2(0, 1)), sd_hash(i + float2(1, 1)), f.x), f.y); }\n"
+    /* ... and one that repeats every 256 cells each way, for what scrolls with a wrapped time: where the time's wrap moves the
+     * read by a whole number of repeats (its rate times the wrap a multiple of 256: sand.c SD_TIME_WRAP), nothing jumps */
+    "float sd_noisew(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);\n"
+    "  i -= 256.0 * floor(i / 256.0); float2 j = i + 1.0; j -= 256.0 * step(256.0, j);\n"
+    "  return lerp(lerp(sd_hash(i), sd_hash(float2(j.x, i.y)), f.x), lerp(sd_hash(float2(i.x, j.y)), sd_hash(j), f.x), f.y); }\n"
     "float sd_viewz(float d, float4x4 C) {\n"
     "  d = (d - C[0].w) / max(C[1].x, 1e-6);\n"
     "  float z = C[0].y / (d * C[0].z - C[0].x);\n"
@@ -75,8 +80,8 @@ static const char k_sand_surface_fns[] =
     "float sd_salt(float2 xz) {\n"
     "  float2 q = float2(dot(xz, sd_fw), dot(xz, float2(-sd_fw.y, sd_fw.x)));\n"
     /* (broad and few: fine and close-set, a comb of them across the ripples cut every crest into rows of short pieces) */
-    "  float a = sd_noise(float2(q.x * 1.6 - sd_ft * 2.0, q.y * 4.5));\n"
-    "  float b = sd_noise(float2(q.x * 0.7 - sd_ft * 0.8, q.y * 1.6) + 5.0);\n"
+    "  float a = sd_noisew(float2(q.x * 1.6 - sd_ft * 2.0, q.y * 4.5));\n"
+    "  float b = sd_noisew(float2(q.x * 0.7 - sd_ft * 0.8, q.y * 1.6) + 5.0);\n"
     "  return (a * b - 0.25) * 0.45;\n"
     "}\n"
     "float sd_height(float2 xz) {\n"
@@ -136,7 +141,7 @@ static const char k_sand_surface_a[] =
     "  float fogk = 1.0 - saturate((dist - SB[3].x) / max(SB[3].y - SB[3].x, 1.0));\n"
     "  float3 L = SA[0].xyz; float sunb = SA[0].w, ambb = SA[1].w;\n"
     "  float indoor = saturate(SC[1].w + SC[3].w);\n"
-    "  float wetv = saturate(vin.t0.w * SB[0].w + SB[1].w * 0.75 * (1.0 - indoor));\n"
+    "  float wetv = saturate((vin.t0.w + SB[1].w * 0.75 * (1.0 - indoor)) * SB[0].w);\n"
     "  float crest = vin.t2.x;\n"
     "  float steep = smoothstep(0.80, 0.93, N.y);\n"
     "  sd_ra = 0.017 * SB[0].x * SB[0].y * steep * (1.0 - 0.7 * wetv) * (1.0 - 0.5 * crest) * (1.0 - 0.6 * indoor) * (1.0 - 0.6 * smoothstep(10.0, 45.0, dist));\n"
@@ -156,7 +161,7 @@ static const char k_sand_surface_a[] =
     "  sd_ra *= 1.0 - veg;\n"
     /* gentler at the feet: as deep there as they read well from a way off, they were harsh ridges with black between them */
     "  sd_ra *= lerp(0.5, 1.0, smoothstep(3.0, 14.0, dist));\n"
-    "  sd_fw = SA[3].xy; sd_ft = SA[2].w * (1.0 + 3.0 * SA[3].z);\n"
+    "  sd_fw = SA[3].xy; sd_ft = SD[1].x;\n"
     "  sd_fa = 1.0 * SB[1].x * saturate(0.3 + SA[3].z) * (1.0 - indoor) * (1.0 - smoothstep(15.0, 35.0, dist));\n"
     "  sd_pc = SB[2].xy; sd_pinv = SB[2].z; sd_prad = SB[2].w; sd_pon = SB[2].w > 0.0 ? 1.0 : 0.0;\n"
     "  float3 c0 = SD_COPY(px / wsz).rgb;\n"
@@ -348,8 +353,8 @@ static const char k_sand_shimmer[] =
     "      float shp = (1.0 - smoothstep(0.55, 1.15, ax)) * smoothstep(-0.6, -0.1, ay) * (1.0 - smoothstep(0.08, 0.45, ay));\n"
     "      if (shp > 0.0) {\n"
     "        float t2 = SA[2].y;\n"
-    "        float a1 = sd_noise(float2(ax * 3.0 + ci * 7.0, ay * 9.0 + t2 * 4.0)) - 0.5;\n"
-    "        float a2 = sd_noise(float2(ax * 6.0 + 3.0, ay * 15.0 + t2 * 6.5)) - 0.5;\n"
+    "        float a1 = sd_noisew(float2(ax * 3.0 + ci * 7.0, ay * 9.0 + t2 * 4.0)) - 0.5;\n"
+    "        float a2 = sd_noisew(float2(ax * 6.0 + 3.0, ay * 15.0 + t2 * 6.5)) - 0.5;\n"
     "        offc += float2(a2 * 0.6, a1 + 0.4 * a2) * shp * r.w * 0.012 * SA[2].z;\n"
     "      }\n"
     "    }\n"
@@ -357,8 +362,8 @@ static const char k_sand_shimmer[] =
     "  float4 col = float4(SD_COPY(px / wsz).rgb, 1.0);\n"
     "  if (w > 0.002 || any(offc != 0.0)) {\n"
     "    float t = SA[2].y, az = atan2(dw.x, dw.z);\n"
-    "    float n1 = sd_noise(float2(az * 160.0, el * 420.0 - t * 7.0)) - 0.5;\n"
-    "    float n2 = sd_noise(float2(az * 70.0 + 9.0, el * 260.0 - t * 4.6)) - 0.5;\n"
+    "    float n1 = sd_noisew(float2(az * 160.0, el * 420.0 - t * 7.0)) - 0.5;\n"
+    "    float n2 = sd_noisew(float2(az * 70.0 + 9.0, el * 260.0 - t * 4.6)) - 0.5;\n"
     "    float2 off = float2(n2 * 0.5, n1 + 0.5 * n2) * w * 2.2 * (SA[2].w / 1440.0) + offc;\n"
     "    col.rgb = SD_COPY((px + off) / wsz).rgb;\n"
     "  }\n"
@@ -386,7 +391,7 @@ static const char k_sand_twister[] =
     "  pfog.a = min(pfog.a, 0.85);\n"
     "  { [unroll] for (int ti = 0; ti < 3; ++ti) { float4x4 TW = transpose(u.texm[5 + ti]);\n"
     "   if (TW[2].y > 0.002) {\n"
-    "    float3 ro = SC[2].xyz, A = TW[0].xyz, B = TW[1].xyz; float r0 = TW[0].w, r1 = TW[1].w, tt = SA[2].y + TW[2].z;\n"
+    "    float3 ro = SC[2].xyz, A = TW[0].xyz, B = TW[1].xyz; float r0 = TW[0].w, r1 = TW[1].w, tt = SA[3].z + TW[2].z;\n"
     "    float3 ab = B - A; float len = max(length(ab), 1e-3); float3 ax = ab / len;\n"
     "    A -= ax * 3.0; len += 3.0;\n" /* (its foot a little under the ground: no end of it in sight) */
     "    float3 sunc = SB[2].rgb * SB[0].w;\n"
@@ -423,7 +428,7 @@ static const char k_sand_twister[] =
      * the wall itself is thin and a stub of the funnel showed) */
     "      if (SA[3].x > 0.0 && ent > 100.0) {\n"
     "        float waz = atan2(dw.z, dw.x) - SA[3].y; waz -= 6.2831853 * floor((waz + 3.1415927) / 6.2831853);\n"
-    "        cover *= 1.0 - saturate(SA[3].x) * sd_wall(waz, dw.y / max(length(dw.xz), 1e-4), SA[2].y, SA[3].w).x\n"
+    "        cover *= 1.0 - saturate(SA[3].x) * sd_wall(waz, dw.y / max(length(dw.xz), 1e-4), SA[3].z, SA[3].w).x\n"
     "               * smoothstep(0.0, 0.6, 1.0 - smoothstep(0.75, 1.4, abs(waz)));\n"
     "      }\n"
     "      col.rgb = lerp(col.rgb, max((tcol - pfog.rgb * pfog.a) / (1.0 - pfog.a), 0.0), cover);\n"
@@ -469,7 +474,7 @@ static const char k_sand_wall[] =
     "  float storm = SA[3].x;\n"
     "  if (storm > 0.0) {\n"
     "    float az = atan2(dw.z, dw.x) - SA[3].y; az -= 6.2831853 * floor((az + 3.1415927) / 6.2831853);\n"
-    "    float elw = dw.y / max(length(dw.xz), 1e-4), tt = SA[2].y;\n"
+    "    float elw = dw.y / max(length(dw.xz), 1e-4), tt = SA[3].z;\n"
     "    float3 wl = sd_wall(az, elw, tt, SA[3].w);\n"
     /* It stands on the ground some 100 yalms off: the land beyond is behind it, the ground before it lost in its dust from 60
      * yalms on, and along the ground it thins out toward its ends (whole to its end it stopped there along an upright edge).
@@ -517,14 +522,15 @@ static const char k_sand_air[] =
     "                * (0.35 + 0.9 * smoothstep(0.3, 0.75, sd_noise(float2(cq.x * 3.5 + seed * 17.0, cq.y * 1.5 + seed * 5.0))));\n"
     /* a mote: a soft disc, twinkling as it turns */
     /* (a slow shimmer as it turns in the light: quick and deep, it blinked as a firefly does) */
-    "  else if (kind < 3.5) { float tw = 0.5 + 0.5 * sin(t * (1.4 + seed * 2.2) + seed * 40.0);\n"
+    /* (its rate a whole number of turns in the time's wrap, 2560 s: no blink as the time wraps) */
+    "  else if (kind < 3.5) { float tw = 0.5 + 0.5 * sin(t * 0.0024543693 * floor((1.4 + seed * 2.2) * 407.437 + 0.5) + seed * 40.0);\n"
     "    float rr = sqrt(r2);\n"
     /* (a bright middle in a wider soft glow) */
     "    shape = (exp(-r2 * 7.0) + 0.45 * exp(-r2 * 1.8)) * (1.0 - smoothstep(0.75, 1.0, rr)) * (0.5 + 0.5 * tw) * (0.45 + 0.55 * fw); }\n"
     "  else if (kind < 4.5) shape = saturate(1.2 - r2 * 1.2) * (0.55 + 0.45 * sd_noise(cq * 3.0 + seed * 9.0));\n"
     /* a sheet: fine streaks running down the wind through a veil soft at its edges and ends */
-    "  else { float st = sd_noise(float2(cq.x * 2.2 - t * 1.4 + seed * 17.0, cq.y * 6.0 + seed * 5.0))\n"
-    "                  * sd_noise(float2(cq.x * 5.0 - t * 2.6 + seed * 3.0, cq.y * 17.0 + seed * 11.0));\n"
+    "  else { float st = sd_noisew(float2(cq.x * 2.2 - t * 1.4 + seed * 17.0, cq.y * 6.0 + seed * 5.0))\n"
+    "                  * sd_noisew(float2(cq.x * 5.0 - t * 2.6 + seed * 3.0, cq.y * 17.0 + seed * 11.0));\n"
     "    float ey = saturate(1.0 - cq.y * cq.y);\n"
     "    shape = ey * ey * (1.0 - smoothstep(0.25, 1.0, abs(cq.x))) * smoothstep(0.06, 0.5, st) * 1.3 * (0.5 + 1.0 * fw); }\n"
     "  float zs = sd_viewz(SD_DEPTH(px / wsz).r, SC), zp = abs(vin.ez);\n"

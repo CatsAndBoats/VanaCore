@@ -352,6 +352,11 @@ int gfx_scene_snapshot(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy,
     quads_flush();
     return g_backend->scene_snapshot(color, colour_copy, depth_copy, w, h);
 }
+int gfx_scene_snapshot2(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy, uint32_t* w, uint32_t* h)
+{
+    quads_flush();
+    return g_backend->scene_snapshot2(color, colour_copy, depth_copy, w, h);
+}
 void gfx_scene_shot_want(int on) { g_backend->scene_shot_want(on); }
 int gfx_scene_shot(uint32_t* w, uint32_t* h, uint32_t* d3dfmt, void* pixels, uint32_t pitch)
 {

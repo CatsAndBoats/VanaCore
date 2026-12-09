@@ -5656,7 +5656,8 @@ void gfx_scene_world_depth(GfxTex* depth)
  * drawn against; the colour copy is a plain sampled texture of the target's format (gfx_copy wants the formats the same) */
 static GfxTex *g_snap_color, *g_snap_depth;
 static uint32_t g_snap_serial; /* the frame (g_serial) the copies were last taken in: fx_ao's water mask (GfxScene.water_noshadow) */
-int gfx_scene_snapshot(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy, uint32_t* w, uint32_t* h)
+static GfxTex *g_snap2_color, *g_snap2_depth; /* gfx_scene_snapshot2's pair */
+static int snap_take(GfxTex* color, GfxTex** keep_color, GfxTex** keep_depth, GfxTex** colour_copy, GfxTex** depth_copy, uint32_t* w, uint32_t* h)
 {
     *colour_copy = *depth_copy = NULL, *w = *h = 0;
     if (!g_dev || !color || color->type != GFX_TEX_2D || color->use != GFX_USE_RT)
@@ -5664,23 +5665,35 @@ int gfx_scene_snapshot(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy,
     GfxTex* depth = color->depth_seen;
     if (!depth || depth->use != GFX_USE_DEPTH || depth->type != GFX_TEX_2D || depth->w != color->w || depth->h != color->h || !depth->srv)
         return 0;
-    if (!g_snap_color || g_snap_color->w != color->w || g_snap_color->h != color->h || g_snap_color->dxfmt != color->dxfmt)
+    if (!*keep_color || (*keep_color)->w != color->w || (*keep_color)->h != color->h || (*keep_color)->dxfmt != color->dxfmt)
     {
-        gfx_tex_destroy(g_snap_color);
-        g_snap_color = gfx_tex_create(GFX_TEX_2D, color->fmt, color->w, color->h, 1, GFX_USE_SAMPLE);
+        gfx_tex_destroy(*keep_color);
+        *keep_color = gfx_tex_create(GFX_TEX_2D, color->fmt, color->w, color->h, 1, GFX_USE_SAMPLE);
     }
-    if (!g_snap_depth || g_snap_depth->w != depth->w || g_snap_depth->h != depth->h || g_snap_depth->dxfmt != depth->dxfmt)
+    if (!*keep_depth || (*keep_depth)->w != depth->w || (*keep_depth)->h != depth->h || (*keep_depth)->dxfmt != depth->dxfmt)
     {
-        gfx_tex_destroy(g_snap_depth);
-        g_snap_depth = gfx_tex_create(GFX_TEX_2D, depth->fmt, depth->w, depth->h, 1, GFX_USE_DEPTH);
+        gfx_tex_destroy(*keep_depth);
+        *keep_depth = gfx_tex_create(GFX_TEX_2D, depth->fmt, depth->w, depth->h, 1, GFX_USE_DEPTH);
     }
-    if (!g_snap_color || !g_snap_depth || !g_snap_color->srv || !g_snap_depth->srv)
+    if (!*keep_color || !*keep_depth || !(*keep_color)->srv || !(*keep_depth)->srv)
         return 0;
-    gfx_copy(color, 0, 0, 0, 0, color->w, color->h, g_snap_color, 0, 0, 0, 0);
-    gfx_copy(depth, 0, 0, 0, 0, depth->w, depth->h, g_snap_depth, 0, 0, 0, 0);
-    *colour_copy = g_snap_color, *depth_copy = g_snap_depth, *w = color->w, *h = color->h;
+    gfx_copy(color, 0, 0, 0, 0, color->w, color->h, *keep_color, 0, 0, 0, 0);
+    gfx_copy(depth, 0, 0, 0, 0, depth->w, depth->h, *keep_depth, 0, 0, 0, 0);
+    *colour_copy = *keep_color, *depth_copy = *keep_depth, *w = color->w, *h = color->h;
+    return 1;
+}
+int gfx_scene_snapshot(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy, uint32_t* w, uint32_t* h)
+{
+    if (!snap_take(color, &g_snap_color, &g_snap_depth, colour_copy, depth_copy, w, h))
+        return 0;
     g_snap_serial = (uint32_t)g_serial;
     return 1;
+}
+/* gfx.h: a second pair of copies, for a pass that isn't the water's (Living Sand's): the first pair, and the frame it is of
+ * (g_snap_serial), stay as the water pass left them */
+int gfx_scene_snapshot2(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy, uint32_t* w, uint32_t* h)
+{
+    return snap_take(color, &g_snap2_color, &g_snap2_depth, colour_copy, depth_copy, w, h);
 }
 
 /* Depth of field's focus distance for the scene s (as gfx_d3d12.c's): dof_focus when it's set; else, with dof_player (the

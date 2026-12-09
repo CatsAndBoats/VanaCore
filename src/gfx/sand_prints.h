@@ -79,14 +79,6 @@ static void air_kick(const float* at, float fx, float fz, float speed, float sca
 
 static GfxTex* prints_tex(void) { return g_pr.tex; }
 
-static unsigned prints_used(void)
-{
-    unsigned n = 0;
-    for (int i = 0; i < PR_TILES * PR_TILES; ++i)
-        n += g_pr.tile[i / PR_TILES][i % PR_TILES].used;
-    return n;
-}
-
 static void prints_free(void)
 {
     gfx_tex_destroy(g_pr.tex);

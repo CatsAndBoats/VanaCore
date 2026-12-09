@@ -48,8 +48,12 @@ void sand_configure(const SandSettings* settings);
 /* The zone the player is in, each frame (0 while there's none): a zone's sand is let go as it changes. */
 void sand_set_zone(int zone);
 /* The zone's floors (the grass's hand-over, grass_set_floors): the sand ground among them is laid out once and kept on the GPU,
- * with each corner's smooth normal, how near the water it lies and whether it's on a dune's crest. zone 0, or none: let go. */
+ * with each corner's smooth normal, how near the water it lies and whether it's on a dune's crest. zone 0, or none: let go.
+ * While the sand is off nothing is laid out (the floors come for the grass, the water, the snow, the rain all the same). */
 void sand_set_floors(const GrassFloors* floors);
+/* 1: the sand is on in a zone whose floors came while it was off, so none of it is laid out: the floors are to be handed over
+ * again, to the sand alone (the core reads them again: grass_floors::update_sand) */
+int sand_floors_wanted(void);
 /* The characters and fixtures near the player, each frame: 4 floats each, (x, height, y) and a hitbox size or -1 for a fixture */
 void sand_set_characters(const float* xyzr, unsigned count);
 /* A character's draw (d3d8.c's is_char), before it's drawn: its model's lowest vertices are kept as its feet, for the prints */

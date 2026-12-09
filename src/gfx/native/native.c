@@ -764,6 +764,12 @@ void vanacore_gfx_set_grass_floors(const VanaFloors* in)
     sand_set_floors(&f); /* ... and the sand ground (sand.c) */
     d3d8_set_water_floors(&f); /* ... and the deep water's surface for VanaCore's water (d3d8_water.h) */
 }
+void vanacore_gfx_set_sand_floors(const VanaFloors* in)
+{
+    const GrassFloors f = floors_of(in);
+    sand_set_floors(&f);
+}
+int vanacore_gfx_sand_floors_wanted(void) { return sand_floors_wanted(); }
 void vanacore_gfx_show_collision(int on) { floors_show_collision(on); }
 void vanacore_gfx_set_collision(const VanaFloors* in)
 {

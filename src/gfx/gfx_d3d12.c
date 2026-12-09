@@ -17294,6 +17294,7 @@ int gfx_shutdown(void)
     g_el.color = g_el.depth = NULL;
     gfx_tex_destroy(g_fx.wdepth), g_fx.wdepth = NULL, g_fx.wdepth_of = g_fx.wdepth_glow = NULL, g_fx.wdepth_serial = 0;
     gfx_tex_destroy(g_snap_color), gfx_tex_destroy(g_snap_depth), g_snap_color = g_snap_depth = NULL;
+    gfx_tex_destroy(g_snap2_color), gfx_tex_destroy(g_snap2_depth), g_snap2_color = g_snap2_depth = NULL;
     shot_release();
     mirror_release();
     gfx_tex_destroy(g_skyc.tex), g_skyc.tex = NULL, g_skyc.serial = 0; /* (the water's sky: gfx_d3d12_sky.h) */

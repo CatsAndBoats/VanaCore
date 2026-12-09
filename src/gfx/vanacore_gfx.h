@@ -334,6 +334,11 @@ typedef struct VanaSand
 void vanacore_gfx_set_sand(const VanaSand* settings);
 /* 1 while the sand is on and the zone has sand ground (/vana's Living Sand panel says so) */
 int vanacore_gfx_sand_here(void);
+/* The zone's sand is laid out only while Living Sand is on. Switched on in a zone whose floors were already handed over
+ * (vanacore_gfx_set_grass_floors, for the grass, the water, the snow, the rain), it wants them again (1 here till it has them):
+ * the core reads them again and hands them to the sand alone (grass_floors::update_sand). */
+int vanacore_gfx_sand_floors_wanted(void);
+void vanacore_gfx_set_sand_floors(const VanaFloors* floors);
 /* MassBirds (VanaCore.ini [graphics] birds*): flocks of the game's own bird crossing the sky round the player from time to time,
  * now and then a swarm, birds of prey circling (birds.c; birds.h BirdsSettings says each). */
 typedef struct VanaBirds
@@ -1110,7 +1115,7 @@ const char* vanacore_gfx_work_name(int work);
 #define VANA_GPU_SCOPE_COMPOSITE 6
 /* Each scope by part (vanacore_gfx_part_name(scope, part)): its passes, the GPU idle between command lists, and part 0
  * the rest of it (what isn't one of its passes) */
-#define VANA_GPU_PARTS 54
+#define VANA_GPU_PARTS 55
 #define VANA_GPU_PART_WORLD 44 /* the parts from this one on are VanaCore's world, its own draws (True Sky, Mass Grass, the weather...),
                                 * in the order of vanacore_gfx_work_name's */
 #define VANA_GPU_PART_WAIT_DLSS 34 /* DLSS's: waiting on the helper's DLSS (the helper's own timing is in that) */
