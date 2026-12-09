@@ -141,7 +141,11 @@ static const char k_sand_surface_a[] =
     "  float fogk = 1.0 - saturate((dist - SB[3].x) / max(SB[3].y - SB[3].x, 1.0));\n"
     "  float3 L = SA[0].xyz; float sunb = SA[0].w, ambb = SA[1].w;\n"
     "  float indoor = saturate(SC[1].w + SC[3].w);\n"
-    "  float wetv = saturate((vin.t0.w + SB[1].w * 0.75 * (1.0 - indoor)) * SB[0].w);\n"
+    /* (the rain's share stays off the sand's last ring of triangles and comes in over the next, level at both ends: the ground
+     * past the border isn't the sand's to darken - a strip of sand the collision calls rock along a cliff's foot, say - and
+     * wet to the border, or fading straight across the corners' values, the wet sand ended along the triangles' edges in a
+     * line, through the rain and till it had dried) */
+    "  float wetv = saturate((vin.t0.w + SB[1].w * 0.75 * (1.0 - indoor) * smoothstep(0.5, 1.0, vin.t2.y)) * SB[0].w);\n"
     "  float crest = vin.t2.x;\n"
     "  float steep = smoothstep(0.80, 0.93, N.y);\n"
     "  sd_ra = 0.017 * SB[0].x * SB[0].y * steep * (1.0 - 0.7 * wetv) * (1.0 - 0.5 * crest) * (1.0 - 0.6 * indoor) * (1.0 - 0.6 * smoothstep(10.0, 45.0, dist));\n"
