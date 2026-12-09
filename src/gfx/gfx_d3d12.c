@@ -3961,9 +3961,14 @@ static Caster* caster_new(const GfxDraw* d)
  * swaying tree's, counts as the zone's here, though the sun's maps take it as not fixed). With none kept, the shadows off
  * left that map undrawn, and characters took the world's width (outline_width) whatever theirs was set to. */
 static int lamp_maps_wanted(void);
+/* The surfaces' own colour for the lamp lights (alb_replay): every opaque draw kept as a caster, with its textures, while they're on */
+static int alb_wanted(void)
+{
+    return g_fxs.fx != 0.0f && g_fxs.elight_lamp > 0.0f;
+}
 static int caster_wanted(const GfxDraw* d)
 {
-    if (g_fxs.sun > 0.0f || mirror_wanted())
+    if (g_fxs.sun > 0.0f || mirror_wanted() || alb_wanted())
         return 1;
 #ifdef VANACORE
     if (d->is_char && lamp_maps_wanted())
@@ -4319,8 +4324,9 @@ static void draw_encode(const GfxDraw* d)
         rec->dead = 1; /* until it is drawn */
         rec->ub = u.gpu, rec->need = (uint32_t)need, rec->topo = (uint8_t)topology(d->prim);
         rec->n = vertex_count(d->prim, d->count), rec->vstart = d->vertex_start;
-        if (alpha_tested(&d->fs) || mirror_wanted() || rec->mfx) /* (the mirror's: kept with the effects off too; an effect's for the
-                                                                   * reflections' layer: drawn later, its textures as it had them) */
+        if (alpha_tested(&d->fs) || mirror_wanted() || rec->mfx || alb_wanted()) /* (the mirror's: kept with the effects off too; an effect's for the
+                                                                   * reflections' layer: drawn later, its textures as it had them;
+                                                                   * the lamps' surface colour, alb_replay) */
         {
             rec->textured = (uint8_t)mirror_wanted();
             memcpy(rec->bind, bind, sizeof bind);
@@ -6539,7 +6545,14 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * brightness (1 at 0.12; the 0.4th till 2026-12-09 lifted every dark thing to one flat haze), so a lamp still shows on dark ground; what it gives always falls as the surface does. It was multiplied by
      * what Dark interiors had taken off the scene instead, and a cave whose shading is baked, which that takes little off,
      * grew brighter the darker it was set (Crawlers' Nest, 2026-12-01: 75 to 124 of 255) */
-    "  if (u.llc2.w > 0.0) add += light_ease(light_layer(rp, dist) * (s * pow(0.12 / clamp(b, 0.03, 1.0), 0.2) + u.llc2.y), c.rgb + add);\n"
+    /* ... and with the surfaces' own colour (input 10, alb_replay): the light times that colour, as a light lights a surface, where
+     * a surface was drawn into it; elsewhere (the sky, what's blended, the grass) as above */
+    "  if (u.llc2.w > 0.0) {\n"
+    "    float3 lw = light_layer(rp, dist);\n"
+    "    float4 al = u.llc2.x > 0.0 ? texel(10, int2(rp)) : float4(0.0, 0.0, 0.0, 0.0);\n"
+    "    float3 la = al.a > 0.5 ? lw * al.rgb : lw * (s * pow(0.12 / clamp(b, 0.03, 1.0), 0.2) + u.llc2.y);\n"
+    "    add += light_ease(la, c.rgb + add);\n"
+    "  }\n"
     "  if (dbg) return float4(saturate(e + add), c.a);\n"
     "  return float4(c.rgb + add, c.a);\n"
     "}\n"
@@ -9063,6 +9076,110 @@ static int vn_replay(GfxTex* color, GfxTex* depth, const GfxScene* s)
     return drawn != 0;
 }
 
+/* --- the surfaces' own colour for the lamp lights (alb_replay, [graphics.effects] elight_lamp) ----------------------------------
+ * The lamp lights (fx_lamp) work out each pixel's light in the world - its falloff, its facing, its shadows - but the scene they
+ * light is the game's finished picture, its own light already in it: added as a gain over that picture's colour, a lamp was a
+ * brightness pushed up, and a dark room (Dark interiors) had next to no colour left for it to light (Josh, 2026-12-09: "it feels
+ * like it's just whacking up a brightness slider"). Once the scene is done its casters (every opaque draw while the lamps are on:
+ * caster_wanted, with their textures) are drawn again against its finished depth - only what shows - each with its stages' colour
+ * and no light on it (GfxFsKey.nmap 7, gfx_hlsl.c: a lit draw's material or vertex colour, an unlit one's baked colour as the game
+ * gave it), into a target of their own, alpha 1 where drawn. fx_elc lights that: the light times the surface's colour, as a
+ * light does; where nothing was drawn (the sky, what's blended, VanaCore's grass) as it was. 1 when it drew any */
+static FxTex g_alb;
+static uint64_t g_alb_serial;
+
+static int alb_replay(GfxTex* color, GfxTex* depth, const GfxScene* s)
+{
+    if (!alb_wanted() || !g_ncasters || !depth || depth->use != GFX_USE_DEPTH)
+        return 0;
+    if (!fx_tex(&g_alb, DXGI_FORMAT_R8G8B8A8_UNORM, color->w, color->h))
+        return 0;
+    ID3D12GraphicsCommandList* l = list();
+    fx_state(&g_alb, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const float zero[4] = { 0, 0, 0, 0 };
+    ID3D12GraphicsCommandList_ClearRenderTargetView(l, heap_cpu(&g_rtv, g_alb.rtv), zero, 0, NULL);
+    tex_state(depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = heap_cpu(&g_rtv, g_alb.rtv), dsv = target_view(depth, 0, 0);
+    ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, &dsv);
+    D3D12_RECT sc = { 0, 0, (LONG)color->w, (LONG)color->h };
+    ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
+    set_viewport(s->vp);
+    g_targets_bound = 0;
+    drawn_forget();
+    D3D12_GPU_VIRTUAL_ADDRESS bound_vb[GFX_NSTREAMS];
+    memset(bound_vb, 0, sizeof bound_vb);
+    D3D12_INDEX_BUFFER_VIEW bound_ib;
+    memset(&bound_ib, 0, sizeof bound_ib);
+    LibKey last;
+    memset(&last, 0, sizeof last);
+    uint8_t last_topo = 0;
+    ID3D12PipelineState* last_ps = NULL;
+    uint32_t drawn = 0;
+    for (uint32_t i = 0; i < g_ncasters; ++i)
+    {
+        Caster* cs = &g_casters[i];
+        const GfxVsKey* ck = &cs->lib.vs;
+        /* (not the caster pass's, out of the camera's view; nor VanaCore's water, whose colour is its own) */
+        if (cs->dead || cs->sought || ck->rhw || cs->lib.fs.water || cs->lib.fs.rain || cs->lib.fs.text_shadow)
+            continue;
+        ID3D12PipelineState* ps = last_ps && last_topo == cs->topo && !memcmp(&last, &cs->lib, sizeof last) ? last_ps : NULL;
+        if (!ps)
+        {
+            PipeKey pk;
+            memset(&pk, 0, sizeof pk);
+            pk.lib = cs->lib;
+            GfxVsKey* vk = &pk.lib.vs;
+            GfxFsKey* fk = &pk.lib.fs;
+            vk->shadow = 0, vk->motion = 0, vk->inst = 0, vk->cpos = 0;
+            vk->pixel = vk->prog ? 0 : 1; /* (a lit fixed-function draw hands its material colour to the pixel function) */
+            vk->fog_vertex = 0;
+            fk->nmap = 7, fk->fog = 0, fk->pom = 0, fk->pom_shadow = 0, fk->wet = 0, fk->pool = 0, fk->hfog = 0;
+            pk.color = (uint32_t)DXGI_FORMAT_R8G8B8A8_UNORM, pk.dsv = (uint32_t)depth->dxfmt;
+            pk.pipe.write_mask = 15;
+            pk.depth.zenable = 1, pk.depth.zfunc = 4; /* D3DCMP_LESSEQUAL, no write: the scene's own depth decides */
+            pk.cull = 1, pk.fill = 3;
+            pk.topo = (uint8_t)(cs->topo == D3D_PRIMITIVE_TOPOLOGY_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
+                : cs->topo == D3D_PRIMITIVE_TOPOLOGY_LINELIST || cs->topo == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP
+                ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE
+                : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+            ps = pipeline_for(&pk, cs->vs, cs->ps);
+            if (!ps)
+                continue; /* building: next frame */
+        }
+        last = cs->lib, last_topo = cs->topo, last_ps = ps;
+        for (int t = 0; t < 8; ++t)
+            if (cs->tex[t])
+                tex_state(cs->tex[t], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_BIND, 16, cs->bind, 0);
+        set_pso(ps);
+        set_topology((D3D12_PRIMITIVE_TOPOLOGY)cs->topo);
+        ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, ROOT_U, cs->ub);
+        for (int j = 0; j <= GFX_NSTREAMS; ++j)
+            if (cs->buf[j])
+                buf_state(cs->buf[j], BUF_READ);
+        for (int st = 0; st < GFX_NSTREAMS; ++st)
+            if (cs->vb[st] != bound_vb[st])
+                ID3D12GraphicsCommandList_SetGraphicsRootShaderResourceView(l, ROOT_STREAM0 + st, cs->vb[st]), bound_vb[st] = cs->vb[st];
+        DrawNote* dn = dred_draw(l, "a surface's own colour (the scene's caster again)", cs->n);
+        if (dn)
+            dn->start = cs->ibv.BufferLocation ? 0 : cs->vstart, dn->flags = cs->ibv.BufferLocation ? DN_INDEXED : 0;
+        if (cs->ibv.BufferLocation)
+        {
+            if (memcmp(&cs->ibv, &bound_ib, sizeof bound_ib))
+                ID3D12GraphicsCommandList_IASetIndexBuffer(l, &cs->ibv), bound_ib = cs->ibv;
+            ID3D12GraphicsCommandList_DrawIndexedInstanced(l, cs->n, 1, 0, 0, 0);
+        }
+        else
+            ID3D12GraphicsCommandList_DrawInstanced(l, cs->n, 1, cs->vstart, 0);
+        drawn++;
+    }
+    g_targets_bound = 0; /* the game's next draw binds its own again */
+    drawn_forget();
+    if (drawn)
+        g_alb_serial = g_serial;
+    return drawn != 0;
+}
+
 /* --- the zone's own curved surfaces (zn_draw, [graphics.effects] sun_curved) -------------------------------------------------
  * The shadow maps go by the polygons, and a polygon turned from the sun is in its own shadow all of it at once: round a curved
  * low-polygon shape (the Crag of Dem's dome, a hillside) the shadow's own edge was a staircase of whole polygons, and under a
@@ -11466,14 +11583,21 @@ static void el_run(GfxTex* onto, const float ovp[4])
     if (zup)
         tex_state(zup, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     /* ... and the light the lamps and the spells give (input 8, lamp_layer) */
-    int32_t c_in[10] = { zup ? zup->srv : depth->srv, -1, -1, -1, -1, -1, emit->srv, copy->srv, -1, depth->srv };
+    /* ... and the surfaces' own colour the lamps light (input 10, alb_replay; u.llc2.x 1 with it): this scene's, not onto DLSS's output */
+    int32_t c_in[11] = { zup ? zup->srv : depth->srv, -1, -1, -1, -1, -1, emit->srv, copy->srv, -1, depth->srv, -1 };
     for (int k = first; k < n && k < first + 5; ++k)
         c_in[1 + k - first] = g_el.lv[k].srv;
     if (u->llc2[3] > 0.0f)
         c_in[8] = g_el.ll[0].srv;
+    u->llc2[0] = 0.0f;
+    if (u->llc2[3] > 0.0f && !onto && g_alb_serial == g_serial && g_alb.res && g_alb.srv >= 0 && g_alb.w == lit->w && g_alb.h == lit->h)
+    {
+        fx_state(&g_alb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        c_in[10] = g_alb.srv, u->llc2[0] = 1.0f;
+    }
     tex_state(lit, D3D12_RESOURCE_STATE_RENDER_TARGET);
     const float vp[4] = { u->vp[0], u->vp[1], u->vp[2], u->vp[3] };
-    fx_draw(target_view(lit, 0, 0), lit->w, lit->h, g_fx.by_fmt[g_el.fmt].elight, onto ? ovp : vp, u, c_in, 10, 0, 0);
+    fx_draw(target_view(lit, 0, 0), lit->w, lit->h, g_fx.by_fmt[g_el.fmt].elight, onto ? ovp : vp, u, c_in, 11, 0, 0);
     u->elight3[2] = 0.0f;
     if (!onto)
         color->scene = 0; /* its chain is behind (scene_mips) */
@@ -15951,6 +16075,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
          * under it has one too (fx_ao's grass takes the ground's) */
         const int pre_grass = g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial && g_fx.wdepth->srv >= 0;
         const int vn = vn_replay(color, pre_grass ? g_fx.wdepth : depth, s);
+        gfx_watch_value("lamp lights: surfaces' own colour drawn this scene", (float)alb_replay(color, depth, s));
         g_zn_depth = vn ? (pre_grass ? g_fx.wdepth : depth) : NULL; /* (zn_draw's, once the sun's maps are drawn) */
         gfx_watch_value("smooth normals: drawn this scene", (float)vn);
         gfx_watch_value("smooth normals: detail target valid", (float)(g_nd_valid != 0));
