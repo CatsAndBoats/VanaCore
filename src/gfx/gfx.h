@@ -185,11 +185,14 @@ typedef struct GfxFsKey
                      * the draw leaves unused - vin.t<n> the world's coordinates in repeats of the rectangle (xy) and its corner
                      * (zw), vin.t<n+1>.xy its size. Where the game's coordinates (vin.t0) fall inside it, stage 0 reads the
                      * world's instead, wrapped back into it at each sample (gfx_hlsl.c uvr_w); 0 none */
-    uint8_t sand; /* VanaCore's Living Sand (sand.c, gfx_hlsl_sand.h), in the byte the struct had spare (its size is the same: the
-                   * Direct3D 12 back end's LibKey, this and GfxVsKey, is read in pairs of words, gfx_sun_cache.h lib_hash): 1 the
+    uint8_t gear_view; /* shiny gear (Direct3D 12, gfx_gear.h). Debug view 37: 1 the draw in grey, 2 grey and yellow by the alpha going
+                        * into stage 1. 3: the game's reflection picture (stage 1) left out, VanaCore's shine laid in its place (gfx_d3d12_gear.h) */
+    uint8_t sand; /* VanaCore's Living Sand (sand.c, gfx_hlsl_sand.h), 1 the
                    * sand's surface, the zone's sand ground drawn again over a copy of the scene's colour (stage 6) with its ripples,
                    * prints (stage 5), grains and tones; 2 the heat shimmer, a screen-space draw over the copy; 3 the grains and
                    * dust in the air, soft particles lit by the scene */
+    uint8_t pad[7]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
+                     * lib_hash): 124 bytes, which sand and gear_view took it to with one byte each */
 } GfxFsKey;
 
 /* The render pipeline beyond the functions: blending and the color write mask. */
@@ -609,6 +612,12 @@ int gfx_scene_shot(uint32_t* w, uint32_t* h, uint32_t* d3dfmt, void* pixels, uin
  * when there is none to give (no device, no casters kept yet: the first call asks for them from the next frame on, and each call
  * keeps them kept for a few frames more). */
 GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, float scale, float reach);
+/* Whether what is drawn between gfx_seen_begin and gfx_seen_end shows at all (a pixel of it passed the depth test), asked of the
+ * GPU and answered a frame or two later (Direct3D 12: gfx_d3d12_seen.h). gfx_seen_end gives how many answers in a row have come
+ * back with nothing seen: 0 when the last one saw some, while none has come back, and always on Direct3D 11, which doesn't ask.
+ * One pair a frame, both in the same targets. */
+void gfx_seen_begin(void);
+uint32_t gfx_seen_end(void);
 /* The zone's floors drawn this frame as a layer of their own (floors.c), with the scene's camera, the viewport's size: id's red is
  * the kind of ground (the game's footsteps': object, path, grass, sand, snow, stone, metal, wood, shallow water, deep water, as
  * 1 to 10 times 16; 0 no floor) and depth the floors' depth. The reflections keep to the kinds asked for ([graphics.effects]

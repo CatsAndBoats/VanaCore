@@ -754,6 +754,7 @@ static void water_pass_draw(GfxDraw* d, GfxTex* colour_copy, GfxTex* depth_copy,
 static void water_mirror_bind(GfxDraw* d); /* d3d8_water_mirror.h: the world mirrored in the water, on one of the pass's draws */
 static void rain_water_bind(GfxDraw* d);   /* d3d8_rain.h: the rain's drops landing on it, after water_mirror_bind */
 static int g_wmirror_lost; /* ... the device was lost since its mirror was made: the back end's texture went with it */
+static uint32_t g_water_late_at; /* the scene's frame a water draw last came after the pass (water_keep): water_mirror */
 
 /* A draw kept for the pass reads the game's textures and buffers as they were when it was kept; the game may release them
  * before the scene ends (at a zone change, a settings reload: the kept draw's vertex buffer or shimmer texture gone), and
@@ -833,6 +834,7 @@ static int water_keep(GfxDraw* d, uint32_t prim, uint32_t count, int kind)
                 ++said, rt_log("[recomp] water: a late water draw drawn with the pass's look over %s (the pass's frame %u, this frame %u)\n",
                     stashed ? "the pass's copies" : cc ? "a copy taken now" : "nothing: in its place", g_water_late.frame, g_scene.frame);
         }
+        g_water_late_at = g_scene.frame;
         if (cc)
         {
             water_pass_draw(d, cc, dc, w, h, &g_scene.s);
@@ -1396,6 +1398,7 @@ static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
         water_mirror(color, s, horizon, sea_y); /* the world mirrored in the nearest water's level, for the draws below (water_pass_draw) */
     }
     gfx_set_targets(color, 0, 0, depth);
+    gfx_seen_begin(); /* does any of the pass's water show: the mirror is left out while none does (water_mirror) */
     for (uint32_t i = 0; i < g_water_kept_n; ++i)
     {
         WaterKept* k = &g_water_kept[i];
@@ -1423,5 +1426,6 @@ static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
         k->d.caster = 0, k->d.sought = 0, k->d.piece = 0, k->d.piece_draw = 0;
         gfx_draw(&k->d);
     }
+    g_wmirror.unseen = gfx_seen_end();
     g_water_kept_n = 0;
 }

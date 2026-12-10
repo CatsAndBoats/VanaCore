@@ -105,11 +105,21 @@ static struct
 
 static void fx_tex_drop(FxTex* t); /* (gfx_d3d12.c, with the device's other targets) */
 
-/* the shaders and pipelines (fx_build, on its thread, before the effects are ready) */
+/* its shaders, for fx_build to compile with the effects' (gfx_fx_compile_all). How many put in list. */
+static int occl_shaders(GfxFxShader* list)
+{
+    fx_shader(&list[0], OCCL_HLSL, "occl_zmax", &g_occl.zmax_ps);
+    fx_shader(&list[1], OCCL_HLSL, "occl_test", &g_occl.test_ps);
+    return 2;
+}
+
+/* the shaders (occl_shaders') and pipelines (fx_build, on its thread, before the effects are ready) */
 static void occl_build(void)
 {
-    g_occl.zmax_ps = compile(OCCL_HLSL, "occl_zmax", "ps_5_1");
-    g_occl.test_ps = compile(OCCL_HLSL, "occl_test", "ps_5_1");
+    if (!g_occl.zmax_ps)
+        g_occl.zmax_ps = compile(OCCL_HLSL, "occl_zmax", "ps_5_1");
+    if (!g_occl.test_ps)
+        g_occl.test_ps = compile(OCCL_HLSL, "occl_test", "ps_5_1");
     if (g_occl.zmax_ps && g_occl.test_ps)
     {
         g_occl.zmax = fx_make_pso(g_occl.zmax_ps, DXGI_FORMAT_R32_FLOAT);

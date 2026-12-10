@@ -892,7 +892,7 @@ void draw_chat_under_hud(void* device, unsigned width, unsigned height, bool in_
     // Row::~Row has already flushed every chat row. Leave the menu runs and window list for draw().
     if (!width || !height || GetTickCount() - g_when > kStale || !chat_pending())
         return;
-    DWORD state = 0;
+    d3d8::Saved state;
     if (!(in_scene ? text::prepare(device, width, height, state) : text::begin(device, width, height, state)))
         return;
     Frame frame;

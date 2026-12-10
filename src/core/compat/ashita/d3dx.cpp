@@ -509,7 +509,7 @@ struct Sprite {
     const void* const* vtable;
     LONG references = 1;
     void* device = nullptr;
-    DWORD state = 0;
+    d3d8::Saved state;
     bool begun = false;
 };
 
@@ -520,7 +520,7 @@ HRESULT sprite_begin(Sprite* s)
     if (s->begun)
         return kInvalidCall;
     void* device = s->device;
-    if (FAILED(call(device, d3d8::slot::CreateStateBlock, d3d8::kStateBlockAll, &s->state)))
+    if (!d3d8::save_state(device, s->state))
         return kInvalidCall;
     const auto rs = [&](DWORD type, DWORD value) { call(device, d3d8::slot::SetRenderState, type, value); };
     rs(d3d8::rs::ZEnable, FALSE);
@@ -568,9 +568,7 @@ HRESULT sprite_end(Sprite* s)
 {
     if (!s->begun)
         return kInvalidCall;
-    call(s->device, d3d8::slot::ApplyStateBlock, s->state);
-    call(s->device, d3d8::slot::DeleteStateBlock, s->state);
-    s->state = 0;
+    d3d8::restore_state(s->device, s->state);
     s->begun = false;
     return S_OK;
 }

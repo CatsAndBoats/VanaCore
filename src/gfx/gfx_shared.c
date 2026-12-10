@@ -1148,6 +1148,7 @@ void gfx_fx_build_end(int ok)
 {
     const double took = g_fxb_start_ns ? (double)(gfx_now_ns() - g_fxb_start_ns) * 1e-9 : 0.0;
     fprintf(stderr, ok ? "[recomp] gfx: scene effects ready (built in %.1f s)\n" : "[recomp] gfx: scene effects failed to build after %.1f s; off\n", took);
+    g_fxb_start_ns = 0; /* the next build's tick waits for its own begin, not this one's start ("after 41 s" at a let go) */
 }
 
 /* --- the start-up rebuild's thread pool (gfx_shared.h), made once, kept for the process ---------------------------- */
@@ -1181,3 +1182,58 @@ void* gfx_warm_env(void)
 }
 
 unsigned gfx_warm_threads(void) { return gfx_warm_env() ? (unsigned)g_warm_n : 0; }
+
+/* --- an effects build's shaders compiled side by side (gfx_shared.h) ------------------------------------------------- */
+typedef struct FxCompileRun
+{
+    GfxFxShader* list;
+    LONG n;
+    GfxFxCompile compile;
+    void* ctx;
+    volatile LONG next; /* the next of list to take */
+    volatile LONG* step;
+    void* volatile* at;
+} FxCompileRun;
+
+static void fx_compile_take(FxCompileRun* r)
+{
+    for (LONG i; (i = InterlockedIncrement(&r->next) - 1) < r->n;)
+    {
+        GfxFxShader* s = &r->list[i];
+        if (r->at)
+            InterlockedExchangePointer(r->at, (PVOID)s->words);
+        *s->out = r->compile(s->src, s->entry, s->target, r->ctx);
+        if (r->step)
+            InterlockedIncrement(r->step);
+    }
+}
+
+static DWORD WINAPI fx_compile_thread(LPVOID p)
+{
+    fx_compile_take((FxCompileRun*)p);
+    return 0;
+}
+
+void gfx_fx_compile_all(GfxFxShader* list, int n, GfxFxCompile compile, void* ctx, volatile long* step, void* volatile* at)
+{
+    FxCompileRun r = { list, n, compile, ctx, 0, step, at };
+    unsigned want = gfx_warm_threads();
+    if (gfx_hlsl_compiler_is_wine() && want > 2)
+        want = 2;
+    HANDLE threads[4];
+    DWORD made = 0;
+    for (unsigned i = 1; i < want && (int)i < n && made < 4; ++i)
+    {
+        HANDLE h = CreateThread(NULL, 0, fx_compile_thread, &r, CREATE_SUSPENDED, NULL);
+        if (!h)
+            break;
+        SetThreadPriority(h, THREAD_PRIORITY_BELOW_NORMAL);
+        ResumeThread(h);
+        threads[made++] = h;
+    }
+    fx_compile_take(&r);
+    if (made)
+        WaitForMultipleObjects(made, threads, TRUE, INFINITE);
+    for (DWORD i = 0; i < made; ++i)
+        CloseHandle(threads[i]);
+}

@@ -57,6 +57,7 @@
 #include "gfx_d3d12_lamp_hlsl.h" /* the light they and the lamps give (FX_LAMP_HLSL) */
 #include "gfx_sun_movers_hlsl.h" /* SUN_MOVERS_HLSL: fx_blur's zone smoothing leaves the moving casters' shadows sharp */
 #include "gfx_d3d12_snow_hlsl.h" /* the settling snow in the composite (FX_HLSL: SNOW_U_HLSL, SNOW_PROTO_HLSL, SNOW_COAT_HLSL, SNOW_REFL_HLSL, and SNOW_FUNCS_HLSL in its last part) */
+#include "gfx_d3d12_gear_hlsl.h" /* shiny gear's gloss and reflection (FX_HLSL: GEAR_HLSL, fx_gear, fx_gearr, fx_gearb) */
 #include "gfx_d3d12_wet_hlsl.h" /* the rain's wet gloss (FX_HLSL: WET_FACTORS_HLSL, FLOOR_NORMAL_HLSL, WET_LAYER_HLSL, WET_GLOSS_HLSL) */
 #ifdef VANACORE
 #include "../dlss/dlss_ipc.h"
@@ -583,6 +584,7 @@ typedef struct FxSettings
     /* ... and ray-traced reflections where the screen has none (Direct3D 12): 0 off, 1 on. The ray goes on through a tree of the
      * zone's collision the shader walks (gfx_d3d12_rt.h, rtbvh.c) */
     float refl_rt, refl_rt_res, refl_rt_blur, refl_rt_fx, refl_rt_fx_level, refl_no_rain;
+    float gear, gear_reflect, gear_depth; /* shiny gear (gfx_d3d12_gear.h): its strength, the world's reflection's share, the surface depth */
     /* the colour grade's zones: midtones and whites (-1..1), soft highlights (0..1: a shoulder in place of the hard clip) and a
      * tint on the lights (-1 cool .. 1 warm); and clarity (local contrast, 0 off). The grade is laid last (grade_last), after
      * every effect; clarity, sharpen and smooth go off with it (grade 0) */
@@ -2057,11 +2059,13 @@ static ID3D12GraphicsCommandList* list(void)
     return g_list;
 }
 
+static void seen_split(void); /* gfx_d3d12_seen.h: the query open on this list ended with it */
 /* executes what is recorded; the frame stays open (its ring is still in use) */
 static void submit(int wait)
 {
     if (!g_list_open)
         return;
+    seen_split();
     gpu_stamp(g_list, g_gs_scope, g_gap_part); /* from its end till the next list starts: the GPU between them */
     g_gap_part = GP_GAP;
     ID3D12GraphicsCommandList_Close(g_list);
@@ -3112,7 +3116,8 @@ static uint32_t* copy_tok(const uint32_t* t, uint32_t* n)
 
 #include "gfx_d3d12_shadercache.h" /* shader_cache_init, _read, _write: compiled shaders kept on disk, for compile() */
 
-static ID3DBlob* compile(const char* src, const char* entry, const char* target)
+/* `fresh`: compiled by D3DCompile, not read back from the cache (Recompile shaders) */
+static ID3DBlob* compile_ex(const char* src, const char* entry, const char* target, int fresh)
 {
     char cached[1024] = "";
     if (g_shader_dir[0])
@@ -3122,7 +3127,7 @@ static ID3DBlob* compile(const char* src, const char* entry, const char* target)
         h ^= fnv(entry, strlen(entry)) * 0x9E3779B97F4A7C15ull;
         h ^= (fnv(target, strlen(target)) + flags) * 0xC2B2AE3D27D4EB4Full;
         snprintf(cached, sizeof cached, "%s\\%016llx.dxbc", g_shader_dir, (unsigned long long)h);
-        ID3DBlob* b = g_compile_fresh_tid == GetCurrentThreadId() ? NULL : shader_cache_read(cached);
+        ID3DBlob* b = fresh ? NULL : shader_cache_read(cached);
         if (b)
             return b;
     }
@@ -3141,6 +3146,11 @@ static ID3DBlob* compile(const char* src, const char* entry, const char* target)
     if (code && cached[0])
         shader_cache_write(cached, code);
     return code;
+}
+
+static ID3DBlob* compile(const char* src, const char* entry, const char* target)
+{
+    return compile_ex(src, entry, target, g_compile_fresh_tid == GetCurrentThreadId());
 }
 
 static Shaders* shaders(const LibKey* k, const uint32_t* vs, const uint32_t* ps)
@@ -3529,6 +3539,12 @@ static int cmask_usable(const GfxTex* ds);
 static int wmask_usable(const GfxTex* ds);
 #endif
 
+#ifdef VANACORE
+#include "gfx_gear.h"
+#define GEAR_CUT_NOTE(rec) gear_cut_note(rec)
+#else
+#define GEAR_CUT_NOTE(rec) ((void)0)
+#endif
 static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
 {
     PipeKey k;
@@ -3616,7 +3632,12 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
         }
     }
 #endif
+#ifdef VANACORE
+    k.lib.fs.gear_view = gear_view_key(d, g_nout || g_mout || k.lib.vs.shadow || k.lib.vs.motion || k.lib.fs.nmap >= 4);
+    ID3D12PipelineState* p = gear_pipeline(&k, d); /* (gfx_gear.h: pipeline_for, and whether shiny gear's draw left the game's picture out) */
+#else
     ID3D12PipelineState* p = pipeline_for(&k, d->vs_tokens, d->ps_tokens);
+#endif
     if (!p && g_nout) /* the detail pass, still building: without its parallax meanwhile, or not drawn (its colour isn't a normal) */
         return k.lib.fs.pom ? (k.lib.fs.pom = 0, pipeline_for(&k, d->vs_tokens, d->ps_tokens)) : NULL;
     if (!p && k.lib.vs.pixel)
@@ -3815,6 +3836,8 @@ typedef struct Caster
     ID3D12PipelineState* sun_ps; /* the pipeline it's drawn into the sun's maps with, once found (sun_draw) */
     ID3D12PipelineState* sun_fps; /* ... and fading out of them (GfxVsKey.shadow 2, cache_let_go) */
     ID3D12PipelineState* vn_ps;   /* ... and its smooth normal into the detail target (vn_replay) */
+    ID3D12PipelineState* gear_ps; /* ... and shiny gear's normal and strength into its layer (gear_replay) */
+    uint8_t gear_cut;             /* its draw left the game's reflection picture out (gear_view 3): VanaCore's shine is laid on it */
     uint32_t entry;             /* the cache's entry it was drawn as this scene, index + 1 (sun_cache_update); 0 none */
 } Caster;
 
@@ -3965,6 +3988,7 @@ static Caster* caster_new(const GfxDraw* d)
  * swaying tree's, counts as the zone's here, though the sun's maps take it as not fixed). With none kept, the shadows off
  * left that map undrawn, and characters took the world's width (outline_width) whatever theirs was set to. */
 static int lamp_maps_wanted(void);
+static void gear_cut_note(Caster* rec); /* gfx_d3d12_gear.h */
 /* The surfaces' own colour for the lamp lights (alb_replay): every opaque draw kept as a caster, with its textures, while they're on */
 static int alb_wanted(void)
 {
@@ -3975,7 +3999,7 @@ static int caster_wanted(const GfxDraw* d)
     if (g_fxs.sun > 0.0f || mirror_wanted() || alb_wanted())
         return 1;
 #ifdef VANACORE
-    if (d->is_char && lamp_maps_wanted())
+    if (d->is_char && (lamp_maps_wanted() || gear_wanted()))
         return 1;
     /* (the occlusion's share on characters and Render visual 19 need the characters' depth only where the stencil can't tell them) */
     if ((g_fxs.outline > 0.0f && g_fxs.outline_width_chars > 0.0f) ||
@@ -4313,6 +4337,7 @@ static void draw_encode(const GfxDraw* d)
     if (d->caster && !g_rt_face && !g_rt_level && ds)
         g_rt->depth_world = ds;
     Caster* rec = d->caster && !g_nout && !g_mout && (g_fxs.fx != 0.0f || mirror_wanted()) && caster_wanted(d) ? caster_new(d) : mfx_rec_new(d);
+    GEAR_CUT_NOTE(rec); /* (gfx_d3d12_gear.h: shiny gear's draw, its caster) */
     if (g_mout) /* the motion pass's transform the frame before (gfx_hlsl.c: its VS reads it as the sun's maps read theirs), and
                  * the least alpha of its pixels that count (sun_f.x) */
     {
@@ -7306,10 +7331,13 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "}\n";
     /* the characters' mask (cmask_pass): white where the stencil test passes, the characters' bit set by their draws */
 static const char FX_HLSL_3[] = "float4 fx_cmask(FO i) : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }\n"
+    GEAR_HLSL /* (gfx_d3d12_gear_hlsl.h: fx_gear) */
     "float4 fx_comp(FO i) : SV_Target {\n"
     "  int2 px = int2(i.pos.xy);\n"
     "  float4 c = texel(6, px);\n"
     "  int dbg = int(u.grade.w);\n"
+    /* Render visual 37, Shiny gear: the scene as its draws left it, grey and yellow (gfx_gear.h), no effect over it */
+    "  if (dbg == 37) return c;\n"
     "  float z = view_z(texel(2, px).r);\n"
     SNOW_COAT_HLSL /* (the settling snow, under the occlusion, the shadows and the fog: gfx_d3d12_snow_hlsl.h) */
     "  float3 os = float3(1.0, 1.0, 1.0);\n"
@@ -7934,6 +7962,9 @@ static const char* fx_words(const char* entry)
         { "fx_gitemp", "Bounce light temporal filter" },
         { "fx_giblur", "Bounce light blur" },
         { "fx_rtblur", "Reflections blur" },
+        { "fx_gear", "Shiny gear" },
+        { "fx_gearr", "Shiny gear reflection" },
+        { "fx_gearb", "Shiny gear reflection blur" },
         { "fx_elx", "Glow effects lighting" },
         { "fx_elc", "Glow effects lighting composite" },
         { "fx_lamp", "Lamp lights" },
@@ -8054,13 +8085,16 @@ enum
     FX_CMASK,
     FX_GLOWG,
     FX_RTBLUR,
+    FX_GEAR,
+    FX_GEARR,
+    FX_GEARB,
     FX_NPS,
 };
 
 static const char* const FX_ENTRY[FX_NPS] = { "fx_ao", "fx_blur", "fx_bright", "fx_down", "fx_gauss", "fx_raymask", "fx_rays",
     "fx_comp", "fx_mip", "fx_smooth", "fx_focus", "fx_dofprep", "fx_dofblur", "fx_dofcomp", "fx_fxaa", "fx_temporal", "fx_linz",
     "fx_zmip", "fx_glowb", "fx_glowc", "fx_dlssz", "fx_dlssmv", "fx_dlssc", "fx_post", "fx_refl", "fx_lowpass", "fx_clarity", "fx_ssr", "fx_gi", "fx_gitemp", "fx_giblur",
-    "fx_elx", "fx_elc", "fx_els", "fx_lamp", "fx_lampb", "fx_zlate", "fx_dlssd", "fx_dlssg", "fx_dlssm", "fx_dlssr", "fx_cmask", "fx_glowg", "fx_rtblur" };
+    "fx_elx", "fx_elc", "fx_els", "fx_lamp", "fx_lampb", "fx_zlate", "fx_dlssd", "fx_dlssg", "fx_dlssm", "fx_dlssr", "fx_cmask", "fx_glowg", "fx_rtblur", "fx_gear", "fx_gearr", "fx_gearb" };
 
 #define FX_FORMATS 8
 
@@ -8096,6 +8130,7 @@ static struct
         ID3D12PipelineState* clarity; /* local contrast over the composite */
         ID3D12PipelineState* elight;  /* the light from the effects over it (el_run) */
         ID3D12PipelineState* zlate;   /* the zone lines over it, after the game's late draws (zl_run), blended ONE, 1 - alpha */
+        ID3D12PipelineState* gear;    /* shiny gear's gloss and reflection over it (gear_lay), blended ONE, 1 - alpha */
         ID3D12PipelineState* easu;    /* FSR 1's upscale (fsr1_run), onto its output or between its passes */
         ID3D12PipelineState* rcas;    /* ... and its sharpening */
         ID3D12PipelineState* sky;     /* VanaCore's sky in place of the game's dome (gfx_sky) */
@@ -8379,6 +8414,7 @@ static const struct
     { "refl_rt_res", offsetof(FxSettings, refl_rt_res), 0.75f },
     { "refl_rt_blur", offsetof(FxSettings, refl_rt_blur), 0.0f },
     { "refl_rt_fx", offsetof(FxSettings, refl_rt_fx), 1.0f }, { "refl_rt_fx_level", offsetof(FxSettings, refl_rt_fx_level), 0.0f }, { "refl_no_rain", offsetof(FxSettings, refl_no_rain), 1.0f },
+    { "gear", offsetof(FxSettings, gear), 1.0f }, { "gear_reflect", offsetof(FxSettings, gear_reflect), 0.6f }, { "gear_depth", offsetof(FxSettings, gear_depth), 1.0f },
     { "gi", offsetof(FxSettings, gi), 0.0f },
     { "gi_radius", offsetof(FxSettings, gi_radius), 5.0f },
     { "gi_quality", offsetof(FxSettings, gi_quality), 1.09f }, { "gi_night", offsetof(FxSettings, gi_night), 1.0f },
@@ -8656,6 +8692,7 @@ static int fx_by_fmt(DXGI_FORMAT fmt)
     g_fx.by_fmt[i].clarity = fx_make_pso(g_fx.ps[FX_CLARITY], fmt);
     g_fx.by_fmt[i].elight = fx_make_pso(g_fx.ps[FX_ELC], fmt);
     g_fx.by_fmt[i].zlate = fx_make_pso_ex(g_fx.ps[FX_ZLATE], fmt, 2);
+    g_fx.by_fmt[i].gear = fx_make_pso_ex(g_fx.ps[FX_GEAR], fmt, 2);
     g_fx.by_fmt[i].easu = fx_make_pso(g_fx.easu, fmt);
     g_fx.by_fmt[i].rcas = fx_make_pso(g_fx.rcas, fmt);
     g_fx.by_fmt[i].sky = fx_make_pso(g_fx.truesky, fmt);
@@ -8676,7 +8713,22 @@ static ID3D12PipelineState* fx_mip_pso(DXGI_FORMAT fmt)
 static const char* sky_hlsl(void); /* VanaCore's sky's own source (gfx_d3d12_sky.h) */
 static void sky_build(void);        /* ... and its clouds' passes */
 static void occl_build(void);      /* the occlusion test's shaders and pipelines (gfx_d3d12_occl.h) */
+static int sky_shaders(GfxFxShader* list), occl_shaders(GfxFxShader* list); /* ... their shaders, for fx_build's list */
 static volatile LONG g_fx_fresh;   /* 1: the next fx_build compiles every shader, none from the cache (Recompile shaders) */
+
+/* one shader of fx_build's list (gfx_fx_compile_all) */
+static void fx_shader(GfxFxShader* s, const char* src, const char* entry, ID3DBlob** out)
+{
+    s->src = src, s->entry = entry, s->target = strcmp(entry, "fx_vs") ? "ps_5_1" : "vs_5_1";
+    s->words = fx_words(entry), s->out = (void**)out;
+}
+
+/* ... compiled on gfx_fx_compile_all's threads: ctx not NULL for a fresh build (Recompile shaders), which compile tells by its
+ * thread */
+static void* fx_compile_one(const char* src, const char* entry, const char* target, void* ctx)
+{
+    return compile_ex(src, entry, target, ctx != NULL);
+}
 
 /* the shaders and pipelines: on the thread pool the first time a scene asks (the game never waits
  * for the compiler), or in place for the tests */
@@ -8686,21 +8738,33 @@ static void fx_build(void)
     if (fresh)
         g_compile_fresh_tid = GetCurrentThreadId();
     gfx_fx_build_begin("d3d12");
-    /* the vertex shader, each pixel shader, the pipelines made from them (one step), FSR 1's two, VanaCore's sky, the scene
-     * target's pipelines, the depth's, the names' for frame generation and the sky's colour */
-    InterlockedExchange(&g_fx.step, 0);
-    InterlockedExchange(&g_fx.steps, FX_NPS + 10);
-#define FX_AT(words) InterlockedExchangePointer(&g_fx.at, (PVOID)(words))
+    /* every shader first, side by side (each D3DCompile most of a second: one after another, near a minute when the cache
+     * missed): the vertex shader, each pixel shader, FSR 1's two, VanaCore's sky's, the occlusion test's, the depth's, the
+     * names' for frame generation and the sky's colour. Then one step each: the pipelines made from them, the sky's, the
+     * occlusion test's and the scene target's. */
     const char* src = fx_hlsl();
-    FX_AT(fx_words("fx_vs"));
-    int ok = (g_fx.vs = compile(src, "fx_vs", "vs_5_1")) != NULL;
-    InterlockedIncrement(&g_fx.step);
+    GfxFxShader list[FX_NPS + 16];
+    int n = 0;
+    fx_shader(&list[n++], src, "fx_vs", &g_fx.vs);
+    for (int i = 0; i < FX_NPS; ++i)
+        fx_shader(&list[n++], src, FX_ENTRY[i], &g_fx.ps[i]);
+    fx_shader(&list[n++], src, "fx_easu", &g_fx.easu);
+    fx_shader(&list[n++], src, "fx_rcas", &g_fx.rcas);
+    fx_shader(&list[n++], src, "fx_depthup", &g_fx.depthup);
+    fx_shader(&list[n++], src, "fx_namez", &g_fx.namez);
+    fx_shader(&list[n++], src, "fx_fgui", &g_fx.fgui);
+    fx_shader(&list[n++], src, "fx_skycol", &g_fx.skycol);
+    n += sky_shaders(&list[n]);
+    n += occl_shaders(&list[n]);
+    InterlockedExchange(&g_fx.step, 0);
+    InterlockedExchange(&g_fx.steps, n + 4);
+#define FX_AT(words) InterlockedExchangePointer(&g_fx.at, (PVOID)(words))
+    gfx_fx_compile_all(list, n, fx_compile_one, fresh ? (void*)&g_fx_fresh : NULL, &g_fx.step, &g_fx.at);
+    int ok = g_fx.vs != NULL;
     for (int i = 0; ok && i < FX_NPS; ++i)
-    {
-        FX_AT(fx_words(FX_ENTRY[i]));
-        ok = (g_fx.ps[i] = compile(src, FX_ENTRY[i], "ps_5_1")) != NULL;
-        InterlockedIncrement(&g_fx.step);
-    }
+        ok = g_fx.ps[i] != NULL;
+    if (g_fx.skyobj && (!ok || !g_fx.truesky)) /* the sun and moon over VanaCore's sky only with it */
+        ID3D10Blob_Release(g_fx.skyobj), g_fx.skyobj = NULL;
     FX_AT("Effect pipelines");
     for (int i = 0; ok && i <= FX_RAYS; ++i)
         ok = (g_fx.pso[i] = fx_make_pso(g_fx.ps[i], DXGI_FORMAT_R16G16B16A16_FLOAT)) != NULL;
@@ -8732,6 +8796,9 @@ static void fx_build(void)
         g_fx.pso[FX_ELS] = fx_make_pso(g_fx.ps[FX_ELS], DXGI_FORMAT_R16G16B16A16_FLOAT);
         g_fx.pso[FX_LAMP] = fx_make_pso(g_fx.ps[FX_LAMP], DXGI_FORMAT_R16G16B16A16_FLOAT);
         g_fx.pso[FX_LAMPB] = fx_make_pso(g_fx.ps[FX_LAMPB], DXGI_FORMAT_R16G16B16A16_FLOAT);
+        /* shiny gear's reflection at half the size, and its blur (gear_lay); left NULL, the gear has its gloss alone */
+        g_fx.pso[FX_GEARR] = fx_make_pso(g_fx.ps[FX_GEARR], DXGI_FORMAT_R16G16B16A16_FLOAT);
+        g_fx.pso[FX_GEARB] = fx_make_pso(g_fx.ps[FX_GEARB], DXGI_FORMAT_R16G16B16A16_FLOAT);
         /* fx_zlate into a target of its own, alpha written: the effects' trace for the reflections (mfx_late_in); left NULL, none */
         g_fx.pso[FX_ZLATE] = fx_make_pso(g_fx.ps[FX_ZLATE], DXGI_FORMAT_R16G16B16A16_FLOAT);
     }
@@ -8745,24 +8812,20 @@ static void fx_build(void)
         g_fx.cmask_water = fx_make_pso_cmask(g_fx.ps[FX_CMASK], WATER_STENCIL, D3D12_COLOR_WRITE_ENABLE_GREEN);
 #endif
     InterlockedIncrement(&g_fx.step);
-    if (ok)
-    {
-        FX_AT(fx_words("fx_easu"));
-        g_fx.easu = compile(src, "fx_easu", "ps_5_1");
-        InterlockedIncrement(&g_fx.step);
-        FX_AT(fx_words("fx_rcas"));
-        g_fx.rcas = compile(src, "fx_rcas", "ps_5_1");
-        InterlockedIncrement(&g_fx.step);
-        if (!g_fx.easu || !g_fx.rcas)
-            fprintf(stderr, "[recomp] gfx: FSR 1's passes didn't compile; FSR 1 is off\n");
-    }
-    else
-        InterlockedExchangeAdd(&g_fx.step, 2);
+    if (ok && (!g_fx.easu || !g_fx.rcas))
+        fprintf(stderr, "[recomp] gfx: FSR 1's passes didn't compile; FSR 1 is off\n");
+    if (ok && !g_fx.depthup)
+        fprintf(stderr, "[recomp] gfx: the depth for the interface over DLSS didn't compile; it is drawn without a depth test\n");
+    if (ok && (!g_fx.namez || !g_fx.fgui))
+        fprintf(stderr, "[recomp] gfx: the names' passes for frame generation didn't compile; its frames have the names where "
+                        "the next frame has them\n");
+    if (ok && g_fx.skycol)
+        g_fx.skycol_pso = fx_make_pso(g_fx.skycol, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    else if (ok)
+        fprintf(stderr, "[recomp] gfx: the sky's colour for the fog didn't compile; the fog keeps the zone's colour\n");
     FX_AT(fx_words("sky_ps")); /* before the scene target's pipelines, which take its own */
-    if (ok && !(g_fx.truesky = compile(sky_hlsl(), "sky_ps", "ps_5_1")))
+    if (ok && !g_fx.truesky)
         fprintf(stderr, "[recomp] gfx: VanaCore's sky didn't compile; the game's sky stays\n");
-    if (ok && g_fx.truesky)
-        g_fx.skyobj = compile(sky_hlsl(), "skyobj_ps", "ps_5_1");
     if (ok)
         sky_build();
     InterlockedIncrement(&g_fx.step);
@@ -8773,21 +8836,6 @@ static void fx_build(void)
     FX_AT("Scene target pipelines");
     if (ok) /* the usual scene target's, ready before it is needed */
         fx_by_fmt(DXGI_FORMAT_B8G8R8A8_UNORM);
-    InterlockedIncrement(&g_fx.step);
-    FX_AT(fx_words("fx_depthup"));
-    if (ok && !(g_fx.depthup = compile(src, "fx_depthup", "ps_5_1")))
-        fprintf(stderr, "[recomp] gfx: the depth for the interface over DLSS didn't compile; it is drawn without a depth test\n");
-    InterlockedIncrement(&g_fx.step);
-    FX_AT(fx_words("fx_namez"));
-    if (ok && (!(g_fx.namez = compile(src, "fx_namez", "ps_5_1")) || !(g_fx.fgui = compile(src, "fx_fgui", "ps_5_1"))))
-        fprintf(stderr, "[recomp] gfx: the names' passes for frame generation didn't compile; its frames have the names where "
-                        "the next frame has them\n");
-    InterlockedIncrement(&g_fx.step);
-    FX_AT(fx_words("fx_skycol"));
-    if (ok && (g_fx.skycol = compile(src, "fx_skycol", "ps_5_1")) != NULL)
-        g_fx.skycol_pso = fx_make_pso(g_fx.skycol, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    else if (ok)
-        fprintf(stderr, "[recomp] gfx: the sky's colour for the fog didn't compile; the fog keeps the zone's colour\n");
     InterlockedIncrement(&g_fx.step);
     FX_AT(NULL);
 #undef FX_AT
@@ -9581,6 +9629,8 @@ static const char* fx_name(ID3D12PipelineState* p)
             return "fx_clarity (onto the scene)";
         if (p == g_fx.by_fmt[i].zlate)
             return "fx_zlate (the zone lines onto the scene)";
+        if (p == g_fx.by_fmt[i].gear)
+            return "fx_gear (shiny gear onto the scene)";
         if (p == g_fx.by_fmt[i].easu)
             return "fx_easu (FSR 1's upscale)";
         if (p == g_fx.by_fmt[i].rcas)
@@ -12014,6 +12064,7 @@ static void fx_rebuild_take(void)
         LET_GO_PSO(g_fx.by_fmt[i].clarity);
         LET_GO_PSO(g_fx.by_fmt[i].elight);
         LET_GO_PSO(g_fx.by_fmt[i].zlate);
+        LET_GO_PSO(g_fx.by_fmt[i].gear);
         LET_GO_PSO(g_fx.by_fmt[i].easu);
         LET_GO_PSO(g_fx.by_fmt[i].rcas);
         LET_GO_PSO(g_fx.by_fmt[i].sky);
@@ -15874,10 +15925,12 @@ int gfx_wait_step(unsigned bit, char* words, int size)
 #endif
 
 #include "gfx_d3d12_copies.h" /* gfx_scene_world_depth, gfx_scene_snapshot: the scene copied for the grass, lines and water */
+#include "gfx_d3d12_seen.h" /* gfx_seen_begin, gfx_seen_end: whether what was drawn between them shows (the water's mirror) */
 
 #include "gfx_d3d12_mirror.h" /* gfx_scene_mirror: the world mirrored in the water ([graphics] water.mirror) */
 #include "gfx_d3d12_rt.h"
 #include "gfx_d3d12_rtfx.h"   /* the game's effects in the ray-traced reflections, mirrored (refl_rt_fx) */     /* the ray-traced reflections: an acceleration structure of the zone's collision (gfx_scene_rt_geometry) */
+#include "gfx_d3d12_gear.h" /* shiny gear: its layer drawn (gear_replay) and laid over the scene (gear_lay) */
 #include "gfx_d3d12_floors.h" /* the glow over the grass, the floors and the rain's mask for the reflections (gfx_scene_floors) */
 
 void gfx_scene_done(GfxTex* color, const GfxScene* s)
@@ -16057,6 +16110,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         const int pre_grass = g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial && g_fx.wdepth->srv >= 0;
         const int vn = vn_replay(color, pre_grass ? g_fx.wdepth : depth, s);
         gfx_watch_value("lamp lights: surfaces' own colour drawn this scene", (float)alb_replay(color, depth, s));
+        const int gear_drawn = gear_replay(color, depth, s); /* shiny gear's layer (gfx_d3d12_gear.h) */
         g_zn_depth = vn ? (pre_grass ? g_fx.wdepth : depth) : NULL; /* (zn_draw's, once the sun's maps are drawn) */
         gfx_watch_value("smooth normals: drawn this scene", (float)vn);
         gfx_watch_value("smooth normals: detail target valid", (float)(g_nd_valid != 0));
@@ -16685,6 +16739,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
 #endif
                 gpu_scope(GS_COMPOSITE);
             }
+            gear_lay(color, depth, ao_out, fmt, &u, vp, s, gear_drawn); /* shiny gear, over the composite and the reflections */
             /* depth of field, last, on the finished scene; where an upscaler runs, on its output instead (dof_after: the blur
              * made before it shimmered along its edges as the jitter moved them) */
             dof_late = u.dof[0] >= 1.0f && depth->use == GFX_USE_DEPTH && g_fx.depthup && g_fx.vs && dlss_will_run();
@@ -17430,6 +17485,7 @@ int gfx_shutdown(void)
     for (int i = 0; i < FRAMES; ++i)
         fx_tex_drop(&g_show.tex[i]);
     occl_drop();
+    seen_drop();
     sky_drop();
     memset(g_show.copied, 0, sizeof g_show.copied), memset(g_show.alloc_done, 0, sizeof g_show.alloc_done), g_show.next = 0;
     g_fx.hist_at = g_fx.gih_at = g_fx.foc_i = g_fx.sky_i = g_fx.nrm_i = 0;

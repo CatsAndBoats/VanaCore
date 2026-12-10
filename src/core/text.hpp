@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include "d3d8.hpp"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -156,7 +158,7 @@ private:
 
 // Starts drawing sprites on `device`'s `width` x `height` back buffer: saves the game's render
 // state and sets VanaCore's. Returns false (and draws nothing) if it can't; otherwise call end().
-bool begin(void* device, UINT width, UINT height, DWORD& saved_state);
+bool begin(void* device, UINT width, UINT height, d3d8::Saved& saved_state);
 // Fills a `width` x `height` rectangle at (x, y) with `argb` (0xAARRGGBB, blended). Between begin()
 // and end().
 void fill(void* device, int x, int y, int width, int height, std::uint32_t argb);
@@ -167,7 +169,7 @@ void draw_texture(void* device, void* texture, float x, float y, float width, fl
                   float v1, std::uint32_t argb);
 
 // Finishes drawing and puts the game's render state back.
-void end(void* device, DWORD saved_state);
+void end(void* device, d3d8::Saved& saved_state);
 
 // The pictures drawn while recording is on (not a wave) noted, to be drawn again by replay(): VanaCore's text over the game's
 // windows (the macro bar's names, the item lists', the Config windows'...) where raise.cpp then lays a window back over
@@ -180,7 +182,7 @@ void replay(void* device, const Crop* boxes, int count);
 
 // As begin() and end(), inside a scene someone else began (an Ashita addon's font drawn by hand, in its
 // present event): the state alone, saved and set, then put back.
-bool prepare(void* device, UINT width, UINT height, DWORD& saved_state);
-void restore(void* device, DWORD saved_state);
+bool prepare(void* device, UINT width, UINT height, d3d8::Saved& saved_state);
+void restore(void* device, d3d8::Saved& saved_state);
 
 } // namespace vanacore::text

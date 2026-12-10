@@ -182,17 +182,15 @@ float box_alpha(const ui::Box& box)
 struct Kept {
     explicit Kept(void* device) : device(device)
     {
-        ok = SUCCEEDED(call(device, slot::CreateStateBlock, d3d8::kStateBlockAll, &block));
+        ok = d3d8::save_state(device, saved);
     }
     ~Kept()
     {
-        if (ok) {
-            call(device, slot::ApplyStateBlock, block);
-            call(device, slot::DeleteStateBlock, block);
-        }
+        if (ok)
+            d3d8::restore_state(device, saved);
     }
     void* device;
-    DWORD block = 0;
+    d3d8::Saved saved;
     bool ok = false;
 };
 

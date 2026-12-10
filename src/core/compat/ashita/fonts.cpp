@@ -398,7 +398,7 @@ void by_hand(Draw draw)
         return;
     unsigned width = 0, height = 0;
     ui::game_screen(width, height);
-    DWORD state = 0;
+    d3d8::Saved state;
     if (!text::prepare(d, width, height, state))
         return;
     plugin_move::pause(); // (moved as its owner's objects are, by its own place: not by the plugin's drawing's move as well)

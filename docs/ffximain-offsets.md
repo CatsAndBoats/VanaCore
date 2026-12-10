@@ -287,6 +287,7 @@ under each.
 |---|---|
 | [Frame rate cap (`src/core/framerate.cpp`)](#frame-rate-cap-srccoreframeratecpp) | 2 |
 | [Frame pacing (`src/core/framepacing.cpp`)](#frame-pacing-srccoreframepacingcpp) | 10 |
+| [SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)](#sse-skinning-on-amd-cpus-srccoreskinssecpp) | 1 |
 | [Frame timing log and recording (`src/core/frametime.cpp`)](#frame-timing-log-and-recording-srccoreframetimecpp) | none |
 | [World and interface sound volume (`src/core/soundmix.cpp`)](#world-and-interface-sound-volume-srccoresoundmixcpp) | 5 |
 | [Sound slots (`src/core/soundslots.cpp`)](#sound-slots-srccoresoundslotscpp) | 6 |
@@ -841,6 +842,18 @@ under each.
 
 **CatsEyeXI address:** the setter and wait addresses are only logged at run time (`FPS: took over ... FFXiMain.dll+0x%X`); not recorded in source.
 **Retail:** both patterns are fully literal except the three global/field slots, so any compiler change in these two functions breaks them. Not found: the setter case logs `FPS: couldn't find the game's frame rate setting` and the game keeps its own 30 FPS cap; the wait case logs `couldn't find the game's frame rate wait` and the game keeps its own wait. Fragile: `kLastAt`/`kConfigAt`/`kFieldAt` and the `kWaitJump`/`kWaitSecond` offsets are hard-coded distances into the match; the divisor field offset is read from the code (`kFieldAt`), not assumed. The game's normal divisor 2 (30 FPS) and `kGameRate` 60 are assumed.
+
+#### SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)
+
+**Setting:** `[client] cpu.sse` (default 1); looked for in the first frame it's on, applied and put back live.
+**What it does:** Sets byte 9 (SSE) of the game's CPU feature table when CPUID leaf 1 reports SSE and the game left it 0 (its start-up check reads the SSE bit only for vendors 1 GenuineIntel and 3, so on AMD it stays 0). Both readers of byte 9, the skinning dispatcher and one other vertex routine, then take the game's own SSE paths, as on Intel. No code is patched; turned off, the byte VanaCore set is put back to 0.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kGetter` (`skinsse.cpp:26`) | the byte-9 getter: `mov eax,[table pointer]; mov al,[eax+9]; ret` | `A1 ?? ?? ?? ?? 8A 40 09 C3` | `operand` at +1 = the global holding the table pointer; the `call rel32` landing on the getter are counted across FFXiMain's code and must be exactly 2, or the feature is off |
+
+**CatsEyeXI address:** the getter at `+0xD560` (VA `0x1000D560`), table pointer `+0x454578`; callers `+0x2EFE3` (skinning dispatcher at `+0x2EFE0`, x87 path `+0x2F010`) and `+0x30FC8`. The CPU check that fills the table ends at `+0xD4D7`.
+**Retail:** reported by VanaCore issue #38 against the 2026-10-05 retail client with the same getter and two callers. Hard-coded: byte 9 of the table. Missing: "the game's CPU feature getter wasn't found"; another caller count: "has N callers, not 2"; either way nothing is written.
 
 #### Frame pacing (`src/core/framepacing.cpp`)
 

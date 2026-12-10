@@ -14,6 +14,7 @@
 #define MIRROR_SAME 0.3f  /* yalms: water within this of the mirror's level is at it */
 #define MIRROR_STAY 0.75f /* another level takes the mirror over when it's nearer than this share of the held one's distance, */
 #define MIRROR_STEP 3.0f  /* ... and by this many yalms: two ponds as near as each other don't trade it frame by frame */
+#define MIRROR_UNSEEN 8u  /* no mirror once this many of the GPU's answers in a row say none of the pass's water shows */
 
 static struct
 {
@@ -22,6 +23,7 @@ static struct
     float level;    /* the level it mirrors about (the world's y) */
     int held;       /* a level is held (the frame before's: water_mirror_level) */
     GfxTex* sky;    /* the sky alone, before the world was drawn over it (gfx_sky_copy), NULL none */
+    uint32_t unseen; /* the GPU's answers in a row with none of the pass's water showing (water_pass: gfx_seen_end) */
 } g_wmirror;
 
 /* the camera's distance across the ground from x0..x1, z0..z1 (0 over it) */
@@ -157,6 +159,12 @@ static void water_mirror(const GfxTex* color, const GfxScene* s, int has_sea, fl
     float inv[16], level;
     g_wmirror.tex = g_wmirror.sky = NULL, g_wmirror_lost = 0;
     if (!(g_water_set.mirror > 0.0f) || !g_water_set.pass || g_water_set.view || !water_affine_inv(inv, s->view))
+        return;
+    /* none of the water shows, and hasn't for some frames (a town's sea, in the frame and behind its buildings: Lower Jeuno's
+     * crowd was drawn again for it every frame, 1.4 ms of the GPU's 33): no world drawn again, no sky kept. Back within a few
+     * frames of a pixel of it showing, the water with the sky's colour alone till then. Not while a water draw comes after the
+     * pass (water_keep's late ones, g_water_late_at: the GPU isn't asked about those) */
+    if (g_wmirror.unseen >= MIRROR_UNSEEN && g_water_late_at + MIRROR_UNSEEN < g_scene.frame)
         return;
     g_wmirror.sky = gfx_sky_copy(1); /* (asked for again each frame there's a mirror: taken as the next frames' skies are drawn) */
     if (!water_mirror_level(s, &inv[12], has_sea, sea_y, &level))
