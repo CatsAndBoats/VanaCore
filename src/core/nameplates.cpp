@@ -17,6 +17,7 @@
 #include "dats.hpp"
 #include "game.hpp"
 #include "gameui.hpp"
+#include "hideui.hpp"
 #include "gmicons.hpp"
 #include "log.hpp"
 #include "nameplates_debug.hpp"
@@ -221,7 +222,7 @@ NameFn g_draw_name = nullptr;     // the game's
 LineFn g_draw_line = nullptr;     // the game's
 PlayerFn g_player = nullptr;      // the game's
 const void* g_hidden = nullptr;   // the actor whose name was just left out: the line under it too
-bool g_hide_all = false;          // an addon has vana.gameui.hide('nameplates'): no name is drawn
+bool g_hide_all = false;          // the player hid the interface or an addon hid nameplates
 bool g_swallow = false;           // a hidden name that widgets sit at is being laid out: its quads draw nothing
 void* const* g_renderer_slot = nullptr; // where the game keeps its renderer (kRenderer's operand), for Pass
 // nameplates.smooth (kDepthCut)
@@ -1589,7 +1590,7 @@ void log_state(const Names& names)
     swprintf_s(state, L"%ls; yours %ls, your party's %ls, the alliance's %ls, other players' %ls, NPCs' %ls, monsters' %ls, "
                       L"trusts' %ls, pets' %ls; bazaar bags %ls, linkshell pearls %ls, mastery stars %ls; %.2fx the size, "
                       L"%.0f%% of the game's shrinking with distance",
-               g_hide_all ? L"all hidden by an addon" : L"as set", word(names.hide_own), word(names.hide_party),
+               g_hide_all ? L"all hidden" : L"as set", word(names.hide_own), word(names.hide_party),
                word(names.hide_alliance), word(names.hide_players), word(names.hide_npcs), word(names.hide_monsters),
                word(names.hide_trusts), word(names.hide_pets),
                word(!names.bazaar), word(!names.linkshell), word(!names.mastery && g_draw_line != nullptr), names.size,
@@ -1726,7 +1727,7 @@ void hold_plugin(bool fix, bool spaced, const Names& names)
 
 void apply(bool fix_wanted, bool spaced, float gap, float shape, const Names& names)
 {
-    g_hide_all = gameui::hidden("nameplates");
+    g_hide_all = hideui::hidden_by_player() || gameui::hidden("nameplates");
     // sharp letters are VanaCore's text: the game's letters' spacing doesn't come into it. Its shape does, for what the
     // game still draws: the pearl and the bag keep the one shape in any window (and with the game's letters), and the
     // space after them the one width

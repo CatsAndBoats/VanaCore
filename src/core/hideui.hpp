@@ -4,7 +4,7 @@
 
 // [ui] hide.key (F11 unless vanacore.ini says otherwise): hides the game's interface and shows it again, as the game's
 // own hide mode does (CTkMenuMng's, in the PS2 client's names): its windows, the chat log and the bars go, the world
-// and the names over heads stay. VanaCore's own drawing goes with it (the label, the FPS counter, addons' text and
+// stays visible. VanaCore hides overhead names along with its own drawing (the label, the FPS counter, addons' text and
 // windows, Ashita's fonts). As in the game, it works in the world only, and Escape, a cutscene or leaving the world
 // bring the interface back.
 namespace vanacore::hideui {
