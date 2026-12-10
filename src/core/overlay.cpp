@@ -712,6 +712,11 @@ void set_icon(HWND window)
     const HICON small_icon = load(GetSystemMetrics(SM_CXSMICON));
     g_big_icon = big_icon;
     g_small_icon = small_icon;
+    // Give taskbar consumers that query the window class the same fallback as WM_GETICON.
+    if (big_icon != nullptr && !GetClassLongPtrW(window, GCLP_HICON))
+        SetClassLongPtrW(window, GCLP_HICON, reinterpret_cast<LONG_PTR>(big_icon));
+    if (small_icon != nullptr && !GetClassLongPtrW(window, GCLP_HICONSM))
+        SetClassLongPtrW(window, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(small_icon));
     if (big_icon != nullptr)
         SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big_icon));
     if (small_icon != nullptr)
