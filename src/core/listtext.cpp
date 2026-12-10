@@ -872,6 +872,54 @@ void set_stats(bool on)
     g_stats_on = on;
 }
 
+static void window_boxes(Frame& frame, int windows, unsigned width, unsigned height)
+{
+    frame.windows = windows;
+    for (int w = 0; w < windows; ++w) {
+        const short* r = g_windows[w].rect;
+        frame.known[w] = to_box(g_windows[w].rect, width, height, frame.boxes[w]);
+        frame.covers[w] = r[2] - r[0] >= kMinCover && r[3] - r[1] >= kMinCover;
+    }
+}
+
+bool chat_pending()
+{
+    return std::any_of(g_runs, g_runs + g_run_count, [](const KeptRun& k) { return k.run.area == VANA_FONT_CHAT && k.run.index >= 0; });
+}
+
+void draw_chat_under_hud(void* device, unsigned width, unsigned height, bool in_scene)
+{
+    // Row::~Row has already flushed every chat row. Leave the menu runs and window list for draw().
+    if (!width || !height || GetTickCount() - g_when > kStale || !chat_pending())
+        return;
+    DWORD state = 0;
+    if (!(in_scene ? text::prepare(device, width, height, state) : text::begin(device, width, height, state)))
+        return;
+    Frame frame;
+    window_boxes(frame, g_window_count, width, height);
+    Looks looks;
+    looks.ratio = layer_ratio(width, height);
+    if (const Look* look = looks.of(VANA_FONT_CHAT)) {
+        g_chat_sprites.begin(device), g_run_shades.begin(device);
+        for (int pass = look->shade ? 0 : 1; pass < 2; ++pass)
+            for (int i = 0; i < g_run_count; ++i)
+                if (g_runs[i].run.area == VANA_FONT_CHAT && g_runs[i].run.index >= 0) {
+                    draw_run(device, width, height, *look, g_runs[i], frame, pass == 0);
+                    if (pass == 1)
+                        g_runs[i].run.index = -1; // consumed: do not draw again above the HUD
+                }
+        static bool said[2] = {};
+        if (!said[in_scene]) {
+            said[in_scene] = true;
+            log::write(L"True Font: native chat runs submitted before XIUIplus at %ls (%ux%u)", in_scene ? L"EndScene" : L"Present", width, height);
+        }
+    }
+    if (in_scene)
+        text::restore(device, state);
+    else
+        text::end(device, state);
+}
+
 void draw(void* device, unsigned width, unsigned height)
 {
     chattext::flush(); // (the letters printed last that no row or window ended)
@@ -881,12 +929,7 @@ void draw(void* device, unsigned width, unsigned height)
     const bool equip = g_square_count > 0 && look_of(VANA_FONT_EQUIP, slots);
     if ((count > 0 || equip || runs > 0) && GetTickCount() - g_when <= kStale) {
         Frame frame;
-        frame.windows = windows;
-        for (int w = 0; w < windows; ++w) {
-            const short* r = g_windows[w].rect;
-            frame.known[w] = to_box(g_windows[w].rect, width, height, frame.boxes[w]);
-            frame.covers[w] = r[2] - r[0] >= kMinCover && r[3] - r[1] >= kMinCover;
-        }
+        window_boxes(frame, windows, width, height);
         g_sprites.begin(device), g_text_shades.begin(device);
         Looks looks;
         looks.ratio = layer_ratio(width, height);
@@ -896,9 +939,12 @@ void draw(void* device, unsigned width, unsigned height)
         // letters of the row above it, as the letters laid one by one draw every outline before any letter, d3d8_chatfont.h cf_draw)
         for (int pass = 0; pass < 2; ++pass) {
             const bool shade = pass == 0;
-            for (int i = 0; i < runs; ++i)
+            for (int i = 0; i < runs; ++i) {
+                if (g_runs[i].run.index < 0)
+                    continue;
                 if (const Look* look = looks.of(g_runs[i].run.area); look != nullptr && (look->shade || !shade))
                     draw_run(device, width, height, *look, g_runs[i], frame, shade);
+            }
             for (int i = 0; i < count; ++i)
                 if (const Look* look = looks.of(g_texts[i].area); look != nullptr && (look->shade || !shade))
                     draw_text(device, width, height, *look, g_texts[i], frame, shade);

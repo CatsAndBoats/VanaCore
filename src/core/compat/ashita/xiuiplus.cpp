@@ -48,6 +48,7 @@ struct Read {
     float width = 0, height = 0; // [layout.viewport]
     std::vector<Rect> chats; // its chat windows switched on, where it draws them, in the viewport's pixels (chat_rects)
     bool above = true;       // [game_hud] menus_above_chat
+    bool custom_chat = false; // hide native chat only with positive evidence of an enabled replacement
 };
 
 std::mutex g_lock;
@@ -202,6 +203,7 @@ Read read_file(const std::string& path)
     flush();
     std::erase_if(out.parts, [&](const Part& p) { return p.kind == 0 && switched_off(enabled, groups, p.key); });
     chat_rects(out, chat_at, chat_have, global, chat_scale, enabled);
+    out.custom_chat = enabled["chat"] || enabled["chat2"];
     return out;
 }
 
@@ -214,8 +216,12 @@ void look()
     g_looked = now;
     const std::string path = ashita::install_path() + "config\\XIUIplus\\settings.ini";
     WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &data))
+    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &data)) {
+        g_stamp = {};
+        const std::lock_guard lock(g_lock);
+        g_read.custom_chat = false;
         return;
+    }
     if (CompareFileTime(&data.ftLastWriteTime, &g_stamp) == 0)
         return;
     g_stamp = data.ftLastWriteTime;
@@ -301,6 +307,20 @@ void unmask_holds(char* names[2])
 }
 
 } // namespace
+
+bool custom_chat_active()
+{
+    if (!running())
+        return false;
+    look();
+    const std::lock_guard lock(g_lock);
+    return g_read.custom_chat;
+}
+
+bool loaded()
+{
+    return running();
+}
 
 HoldMask::HoldMask(const void* drawing)
 {

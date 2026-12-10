@@ -834,6 +834,18 @@ local function draw_text(lines, open, w)
         open.grid = open.grid or details_grid(open.details)
         draw_grid(open.grid, w - S(12))
         imgui.Dummy({ 1, S(10) })
+        if open.row.what == 'plugin' and open.row.source == 'ashita' and open.row.name:lower() == 'xiuiplus' then
+            local x, y = imgui.GetCursorScreenPos()
+            local dl = imgui.GetWindowDrawList()
+            M.text(dl, x, y, 'VanaCore settings', P.accent, fonts.semi, BODY)
+            local cy = y + S(34)
+            M.text_mid(dl, x, cy, 'Hide game chat when XIUIplus chat is enabled', P.text, fonts.text, BODY)
+            local on = tonumber(vana.config.get('client', 'xiuiplus.hidechat') or '1') ~= 0
+            local value, changed = M.switch('##xiui.hidechat', x + w - S(12 + M.SW_W), cy, on, true)
+            if changed then vana.config.set('client', 'xiuiplus.hidechat', value and '1' or '0') end
+            imgui.SetCursorScreenPos({ x, cy + S(14) })
+            imgui.TextWrapped('Turn this off to leave the game chat windows under native UI control.')
+        end
     end
     imgui.PushTextWrapPos(w - S(12))
     for _, line in ipairs(lines) do

@@ -153,5 +153,8 @@ bool keep_run(const Run& run, const std::wstring& text);
 
 // In VanaCore's interface pass (`width` x `height` the drawn pixels): the names the game printed this frame, and the runs.
 void draw(void* device, unsigned width, unsigned height);
+// Draw only the native chat rows into the game's frame before a plugin HUD covers them.
+bool chat_pending();
+void draw_chat_under_hud(void* device, unsigned width, unsigned height, bool in_scene);
 
 } // namespace vanacore::listtext

@@ -14,6 +14,10 @@
 // one box.
 namespace vanacore::xiuiplus {
 
+// A running plugin with [chat] or [chat2] enabled in its saved settings. Game thread.
+bool custom_chat_active();
+bool loaded(); // cached running state, independent of which chat windows are enabled
+
 struct Part {
     std::string key;  // its id in XIUI+'s layout ("party", "chat2", "world.time")
     std::string name; // as XIUI+'s editor names it ("Party", "Chat 2", "World Info: Time")

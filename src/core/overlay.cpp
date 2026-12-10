@@ -32,6 +32,7 @@
 #include "macrobar.hpp"
 #include "labeltext.hpp"
 #include "listtext.hpp"
+#include "compat/ashita/xiuiplus.hpp"
 #include "macrotext.hpp"
 #include "menuhover.hpp"
 #include "binds.hpp"
@@ -223,6 +224,12 @@ HRESULT __stdcall end_scene(void* device)
         if (raise::pending() && on_back_buffer(device))
             raise::take(device);
         vanacore_gfx_addon_scene(1);
+        if (!hideui::hidden() && xiuiplus::loaded() && listtext::chat_pending() && on_back_buffer(device)) {
+            const auto desc = back_buffer_size(device);
+            graphics::own_drawing(true);
+            listtext::draw_chat_under_hud(device, desc.width, desc.height, true);
+            graphics::own_drawing(false);
+        }
         plugins::on_scene(device, false);
         if (addons::wants_scenes()) {
             const bool back = on_back_buffer(device);
@@ -1066,6 +1073,10 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     // sprites, a font it draws by hand), as Ashita has it: in a scene of its own, in the game's pixels, the
     // game's render state put back after (a screenshot without overlays is taken first). Plugins' Present
     // after it, outside a scene as before (one may begin its own).
+    // XIUIplus draws directly onto the game frame. Chat text in the later window-sized layer would
+    // always cover its bars, even if submitted earlier. Draw it with the native log instead.
+    if (!hideui::hidden() && xiuiplus::loaded())
+        listtext::draw_chat_under_hud(device, desc.width, desc.height, false);
     screenshot::before_overlay(device);
     DWORD state = 0;
     const bool scene = text::begin(device, desc.width, desc.height, state);
