@@ -40,3 +40,17 @@ void apply_sand(When when)
     g_sand_said = sand.enabled != 0;
     vanacore_gfx_set_sand(&sand);
 }
+
+// Snow Trails' [graphics] snow.sand=1 (off by default): sand ground (the collision's terrain 3) takes the trails' footprints too,
+// from the next zone; not while Living Sand has the sand (no prints twice). Living Sand switched on or off while the trails are set
+// to take the sand: the snow finds its sand ground as the zone's floors are handed over, so they're read and handed over again
+// (else two sets of prints, or none, till the next zone). snow_on: Snow Trails is on. Returns VanaSnow.sand
+int snow_sand(bool snow_on)
+{
+    const bool trails_sand = flag(L"snow.sand", false), living_sand = flag(L"sand", false);
+    static int s_living_sand = -1;
+    if (snow_on && trails_sand && s_living_sand >= 0 && s_living_sand != (living_sand ? 1 : 0))
+        grass_floors::forget();
+    s_living_sand = living_sand ? 1 : 0;
+    return trails_sand && !living_sand ? 1 : 0;
+}

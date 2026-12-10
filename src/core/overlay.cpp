@@ -227,6 +227,7 @@ HRESULT __stdcall end_scene(void* device)
         if (raise::pending() && on_back_buffer(device))
             raise::take(device);
         vanacore_gfx_addon_scene(1);
+        // cppcheck-suppress knownConditionTrueFalse ; on_back_buffer's d3d8::call fills its pointers, which cppcheck takes as always null
         if (!hideui::hidden() && xiuiplus::loaded() && listtext::chat_pending() && on_back_buffer(device)) {
             const auto desc = back_buffer_size(device);
             graphics::own_drawing(true);

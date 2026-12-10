@@ -1096,15 +1096,7 @@ void apply_live(When when)
         // snow.soft (0 to 1, default 0.6): how soft the prints' edges are. A print keeps the look it was pressed in with
         snow.sink = number(L"snow.sink", 0.0f, 0.0f, 1.0f);
         snow.soft = number(L"snow.soft", 0.6f, 0.0f, 1.0f);
-        // snow.sand=1 (off by default): sand ground (the collision's terrain 3) takes footprints too, from the next zone
-        const bool trails_sand = flag(L"snow.sand", false), living_sand = flag(L"sand", false);
-        snow.sand = trails_sand && !living_sand ? 1 : 0; // (not while Living Sand has the sand: graphics_sand.h)
-        // Living Sand switched on or off while the trails are set to take the sand: the snow finds its sand ground as the zone's
-        // floors are handed over, so they're read and handed over again (else two sets of prints, or none, till the next zone)
-        static int s_living_sand = -1;
-        if (snow.enabled != 0 && trails_sand && s_living_sand >= 0 && s_living_sand != (living_sand ? 1 : 0))
-            grass_floors::forget();
-        s_living_sand = living_sand ? 1 : 0;
+        snow.sand = snow_sand(snow.enabled != 0); // snow.sand=1: sand ground takes footprints too, not while Living Sand has it (graphics_sand.h)
         g_snow_floors = snow.enabled != 0;
         if (snow.enabled != (g_snow_floors_said ? 1 : 0) && when != When::Quiet)
             log::write(snow.enabled ? L"Graphics: snow trails on (snow)" : L"Graphics: snow trails off (snow)");
