@@ -40,6 +40,7 @@ void vanacore_gfx_set_vsync(int on);
 /* The game's frame rate cap ([client] fps.max as applied: 0 when it's unlocked), for frame generation's log (the frames
  * shown a second against the display's refresh rate). */
 void vanacore_gfx_set_fps_max(int fps);
+void vanacore_gfx_framegen_zone_hold(int hold); /* render thread, before Present */
 
 /* A scene-effect setting by its key (fx, ao, radius, grade, sat, contrast, brightness, shadows, highlights, sharpen, filter, aniso,
  * fog, fog_falloff, fog_height, fog_max, bloom, threshold, rays, rays_decay, rays_length, light, shadow,

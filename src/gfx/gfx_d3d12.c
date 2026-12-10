@@ -14150,6 +14150,7 @@ static struct
     int noted_fps;          /* the cap the display was logged for (fg_note_display): 0 to log it again */
 } g_fg;
 static volatile LONG g_fps_max = 60; /* the game's frame rate cap ([client] fps.max: vanacore_gfx_set_fps_max) */
+static int g_fg_zone_hold;
 
 /* whether frame generation is asked for and hasn't failed (mo_draw: the effects' motion is left out for it) */
 static int fg_wanted(void)
@@ -15515,9 +15516,9 @@ static void fgn_copy_shared(ID3D12Resource* dst, ID3D12Resource* src)
 static int fg_present(GfxTex* bb)
 {
     VanaDlssShared* sh = g_dlss.sh;
-    if (!g_fg.count || g_fg.failed || !g_swap || !bb || bb->srv < 0 || bb->type != GFX_TEX_2D || !g_present_pso ||
+    if (g_fg_zone_hold || !g_fg.count || g_fg.failed || !g_swap || !bb || bb->srv < 0 || bb->type != GFX_TEX_2D || !g_present_pso ||
         g_dlss.failed || fsr1_wanted() || !sh || sh->state != VANA_DLSS_READY || g_dlss.ran_serial != g_serial || !g_dlss.in_w ||
-        g_dlss.started != g_dlss.upscaler) /* (the other upscaler's helper, till it's let go: not this one's to ask, fg_watch) */
+        g_dlss.started != g_dlss.upscaler || sh->reset) /* show the real frame across a scene cut; prev_serial stays behind so FG resets on resume */
         return 0;
     {
         const char* why = NULL;
@@ -15590,7 +15591,7 @@ static int fg_present(GfxTex* bb)
         fg_copy(g_fg.real, bb);
     if (g_fg.hudless_serial != g_serial)
         fg_copy(g_fg.hudless, bb);
-    const int reset = g_fg.prev_serial + 1 != g_serial || sh->reset;
+    const int reset = g_fg.prev_serial + 1 != g_serial;
     memcpy(sh->view_to_clip, s->proj, 64);
     memcpy(sh->clip_to_view, pinv, 64);
     if (reset)
@@ -15713,6 +15714,8 @@ void vanacore_gfx_set_fps_max(int fps)
 {
     g_fps_max = fps > 0 ? fps : 60;
 }
+
+void vanacore_gfx_framegen_zone_hold(int hold) { g_fg_zone_hold = hold; }
 
 int gfx_dlss_framegen_state(char* message, int size)
 {

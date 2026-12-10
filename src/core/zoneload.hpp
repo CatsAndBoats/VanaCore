@@ -23,7 +23,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir);
 void on_packet(bool incoming, const std::uint8_t* packet, std::size_t length);
 
 // The Present hook, on the render thread, before the device's Present.
-void on_present();
+bool on_present(); // true while waiting for the server or loading the zone, before the world is ready
 
 // vana.game.loading, into the table on the top of the stack (lua_api.cpp's open_game).
 void add_lua(lua_State* L);

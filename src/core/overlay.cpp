@@ -1122,7 +1122,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     frametime::limit_end();
     if (g_show_fps)
         count_frame(); // after the limit: its frames timed by their place in its cadence
-    zoneload::on_present();
+    vanacore_gfx_framegen_zone_hold(zoneload::on_present());
     frametime::present_start();
     const HRESULT result = g_present(device, source, dest, window, dirty);
     frametime::present_end();

@@ -284,6 +284,8 @@ xicamera isn't loaded while `zoom=distance` (a `/addon load xicamera`, boot.txt'
 How: the game (FFXiMain.dll's camera, YmCameraManager::Follow in the PS2 client) keeps the camera between 3 and 6 units from the point it looks at, pulling it in past 6 and pushing it out inside 3, at rates that are a share of its distance. With `zoom=distance` the code that read the zoom (FFXiMain.dll+0x1F57E, logged) jumps to VanaCore's, which changes a distance and moves the camera along its line, and the camera's rules (its 3 and 6, the 100 past which it's pulled in fast, the wall probe behind it, the rates, the vertical turning, the locked-on turning and the focal length the locked-on distance is worked out from) are scaled by distance / 6 through floats of VanaCore's where the game's code read its own constants. Those constants are shared with other code (the 6 is also the zoom's speed, the 3 the aspect ratio's and the walking animations'), so they're left as they are. xicamera changes them in place, taking VanaCore's distance for the game's 6 when it loads after it, which put a large negative number in the 3 and stopped the characters' walking animations; with `zoom=distance` VanaCore keeps the two at the game's values (the log says so the first time), and xicamera isn't needed. `zoom=game` puts the game's code back.
 
 ### Frame rate
+
+DLSS and FSR frame generation pause while VanaCore waits for the zone server and loads the new zone. The loading screen still shows real frames. Once the zone is ready to draw, frame generation resumes at the selected multiplier.
 In `[client]`:
 
 | Key | Default | Effect |
