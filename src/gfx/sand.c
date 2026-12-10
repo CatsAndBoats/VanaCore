@@ -476,13 +476,14 @@ static void water_grid(WaterPts* w)
         return;
     }
     for (uint32_t i = 0; i < w->n; ++i)
-        key[i] = (int64_t)wcell(w->p[i * 3], w->p[i * 3 + 2]) << 32 | i;
+        key[i] = (int64_t)wcell(w->p[i * 3], w->p[i * 3 + 2]) * INT64_C(4294967296) + i;
     qsort(key, w->n, 8, water_order_cmp);
     w->ncell = 0;
     for (uint32_t i = 0; i < w->n; ++i)
     {
-        const int32_t c = (int32_t)(key[i] >> 32);
-        memcpy(&p[i * 3], &w->p[(uint32_t)(key[i] & 0xFFFFFFFF) * 3], 12);
+        const float* point = &w->p[(uint32_t)key[i] * 3];
+        const int32_t c = wcell(point[0], point[2]);
+        memcpy(&p[i * 3], point, 12);
         if (!w->ncell || w->cell_key[w->ncell - 1] != c)
             w->cell_key[w->ncell] = c, w->cell_first[w->ncell++] = i;
     }
@@ -630,6 +631,9 @@ static void zone_free(void)
     g.v = NULL, g.bk = NULL, g.crest = NULL, g.ntris = g.nbk = g.ncrest = 0;
     prints_free();
     air_clear();
+    g_air.storm = g_air.storm_size = 0.0f;
+    memset(&g_tw, 0, sizeof g_tw);
+    g_tw.frame = 3; /* Wait for a successful late pass before taking the game's funnels. */
 }
 
 /* ---- the ripples' tile, made once ---- */

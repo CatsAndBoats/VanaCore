@@ -9027,7 +9027,7 @@ static int vn_replay(GfxTex* color, GfxTex* depth, const GfxScene* s)
         cs->vn_ps = ps, last = cs->lib, last_topo = cs->topo, last_ps = ps;
         const float cut = at && cs->cull == 1 ? 1.0f : 0.0f;
         if (cut != vn_cut)
-            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(l, ROOT_SUN, *(const UINT*)&cut, 19), vn_cut = cut;
+            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_SUN, 1, &cut, 19), vn_cut = cut;
         if (at)
         {
             for (int t = 0; t < 8; ++t)

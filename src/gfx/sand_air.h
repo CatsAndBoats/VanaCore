@@ -318,7 +318,7 @@ static void air_grit_spawn(float dt)
  * sand storm comes, sinking as it goes; a dust storm's is some 6 tenths the height of a sand storm's */
 static float storm_amount(float dt)
 {
-    static float now;
+    float now = g_air.storm;
     const int on = g.indoors <= 0.5f && g.set.drift > 0.0f && (g.weather == 8 || g.weather == 9);
     const float k = fminf(dt / 4.0f, 1.0f);
     now += ((on ? 1.0f : 0.0f) - now) * k;

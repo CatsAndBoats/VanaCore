@@ -49,7 +49,7 @@ static SandEnv sand_env(void)
 #define SAND_TWISTER_TEX 0x6cc23f0ecd1eeed7ull
 static int sand_twister_take(const GfxDraw* d, uint32_t up_data)
 {
-    if (d->vs.rhw || d->vs.prog || !d->pipe.blend || up_data)
+    if (d->vs.rhw || d->vs.prog || !d->pipe.blend || up_data || !sand_twisters_active())
         return 0;
     Obj* t0 = obj(g_dev.cur.tex[0]);
     if (!t0 || texture_hash(t0) != SAND_TWISTER_TEX)

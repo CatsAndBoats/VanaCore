@@ -36,7 +36,7 @@ static struct
 } g_tw;
 
 /* 1 while Living Sand draws the funnels (the game's are left out only then): the sand on with twisters, its passes running */
-static int twister_on(void) { return g.set.enabled && g.set.twisters && g.ntris && g_tw.frame - g_tw.late_frame <= 2; }
+int sand_twisters_active(void) { return g.set.enabled && g.set.twisters && g.ntris && g_tw.frame - g_tw.late_frame <= 2; }
 
 /* One of the game's funnels, from its draw: 1 if it's taken (and the game's is to be left out). The game makes a twister of
  * funnel pieces that come and go, each fading in and out, two of them overlapping for a while along the one line: a piece by
@@ -44,8 +44,6 @@ static int twister_on(void) { return g.set.enabled && g.set.twisters && g.ntris 
  * one stood stacked on the first for those frames, bent another way). */
 static int twister_take(const float* foot, const float* top, float r_top, float alpha)
 {
-    if (!twister_on())
-        return 0;
     for (unsigned k = 0; k < g_tw.nnow; ++k)
     {
         Twister* o = &g_tw.now[k];

@@ -70,6 +70,7 @@ void sand_scene(GfxTex* color, GfxTex* depth, const GfxScene* s, const SandEnv* 
 void sand_late(GfxTex* color, GfxTex* depth, const GfxScene* s, const SandEnv* env);
 /* One of the game's own twisters, from its funnel's draw (d3d8_sand.h tells it): its foot and its top in the view's space, its
  * width at the top, how much of it the game shows (its draw's fade, 0 to 1). 1: Living Sand draws the funnel itself this frame and the game's draw is to be left out; 0: draw the game's. */
+int sand_twisters_active(void);
 int sand_twister(const float* foot, const float* top, float r_top, float alpha);
 /* 1 while the sand is on and has a zone's sand ground: what the settings panel says ("Sand ground here") */
 int sand_here(void);
