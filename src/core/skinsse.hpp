@@ -6,7 +6,8 @@
 // 3DNow!, which today's AMD CPUs don't have, so every one of them skins with the x87 code, a large part of the game
 // thread's time where many characters are in view. With this on, VanaCore sets the table's SSE entry when the CPU has SSE,
 // once the game has filled it: the game then takes the same code as on an Intel CPU. No code is changed. Off puts back
-// what the game found. Nothing changes on an Intel CPU (the entry is already set). VanaCore issue #38.
+// what the game found. Nothing changes on an Intel CPU (the entry is already set). A fix of xiperf's
+// (github.com/xirefined/xiperf), found and written up by petreman in VanaCore issue #38.
 namespace vanacore::skinsse {
 
 // [client] cpu.sse read again whenever vanacore.ini changes

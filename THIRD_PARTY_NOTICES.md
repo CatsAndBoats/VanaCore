@@ -92,6 +92,10 @@ SOFTWARE.
 
 Additional credit: XIris by KraturLabs (https://github.com/KraturLabs/XIris), a Direct3D 12 renderer for FINAL FANTASY XI. XIris is licensed under the GNU General Public License, version 3 or later, with the additional permissions its own `THIRD_PARTY_NOTICES.md` describes.
 
+## xiperf
+
+Additional credit: xiperf by xirefined (https://github.com/xirefined/xiperf), performance fixes for FINAL FANTASY XI on Ashita v4 and Windower 4, licensed under the MIT License. `[client] cpu.sse` (`src/core/skinsse.cpp`), the game's own SSE skinning on AMD CPUs, is its fix, found and written up by petreman in VanaCore issue #38; no xiperf code is included.
+
 ## Material Symbols Outlined
 
 Source: Google's Material Symbols (https://fonts.google.com/icons, https://github.com/google/material-design-icons), the Outlined font as Google Fonts serves it, `fonts/material-symbols-outlined.woff2`, unmodified. Copyright Google LLC, licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The full license text is beside it (`fonts/LICENSE-MaterialSymbols.txt`).
