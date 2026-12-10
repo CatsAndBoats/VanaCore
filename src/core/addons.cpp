@@ -1,3 +1,4 @@
+#include "xihdui.hpp"
 #include "addons.hpp"
 
 #include <windows.h>
@@ -899,6 +900,7 @@ bool load(const std::string& name, const Source* only = nullptr)
         return false;
     }
     addon.state = 1;
+    xihdui::note(addon.source != Flavour::VanaCore, name, true);
     const std::string version = addon_field(addon, "version");
     const std::string author = addon_field(addon, "author");
     addon.version = version;
@@ -975,6 +977,7 @@ void unload(Addon& addon, bool quiet = false, std::string reason = {})
 
 void remove(Addon& addon)
 {
+    xihdui::note(addon.source != Flavour::VanaCore, addon.context.name, false);
     if (addon.draws) {
         addon.draws = false;
         --g_draw_listeners;

@@ -1,3 +1,4 @@
+#include "xihdui.hpp"
 #include "graphics.hpp"
 
 #include <windows.h>
@@ -177,6 +178,7 @@ zonelines::Settings g_zonelines; // zonelines, zonelines.color, zonelines.streng
 sparkles::Settings g_sparkles;   // sparkles, sparkles.strength, .size, .density, .places
 nameplates::Names g_names;      // nameplates.hideown, .hideparty, .hidealliance, .hideplayers, .hidenpcs, .hidemonsters, .hidetrusts, .hidepets, .bazaar, .linkshell, .mastery, .size, .color.*
 damagetext::Settings g_damage;  // damage.*: the numbers over characters as they're hit
+bool g_want_sharp_names = false, g_want_sharp_damage = false;
 bool g_grass_auto = false;      // grass.brightness.auto: the grass dims through the Vana'diel night (track_daylight)
 float g_grass_night = 0.5f;     // ... grass.brightness.night: its share of grass.brightness at night
 bool g_grass_floors = false;    // grass, and grass.walkable or grass.nowater: the zone's floors are read for it (track_focus, grass_floors; the
@@ -836,7 +838,8 @@ void apply_live(When when)
     // (damage.family, .bold, .italic, .textsize, .outline, kept between damage.min and damage.max pixels);
     // damage.crit: critical hits in damage.crit.color, damage.crit.size times bigger; damage.preview: samples on the screen
     const std::wstring damage_font = read(L"graphics", L"damage.font", L"game");
-    g_damage.sharp = _wcsicmp(damage_font.c_str(), L"sharp") == 0;
+    g_want_sharp_damage = _wcsicmp(damage_font.c_str(), L"sharp") == 0;
+    g_damage.sharp = g_want_sharp_damage && !xihdui::yielding;
     if (_wcsicmp(damage_font.c_str(), L"sharp") != 0 && _wcsicmp(damage_font.c_str(), L"game") != 0)
         log::write(L"Graphics: damage.font=%ls isn't game or sharp; game", damage_font.c_str());
     const std::wstring damage_family = read(L"graphics", L"damage.family", L"Segoe UI");
@@ -2352,6 +2355,13 @@ void on_frame()
     distance::apply(g_distance);
     crowd::apply(g_crowd);
     bumpmap::apply(g_bump);
+    const bool sharp_names = g_want_sharp_names && !xihdui::yielding;
+    const bool sharp_damage = g_want_sharp_damage && !xihdui::yielding;
+    if (sharp_names != g_names.sharp || sharp_damage != g_damage.sharp) {
+        g_names.sharp = sharp_names;
+        g_damage.sharp = sharp_damage;
+        vanacore_gfx_fx_set("names_native", g_d3d12 && (sharp_names || sharp_damage) ? 1.0f : 0.0f);
+    }
     nameplates::apply(g_nameplates_fix, g_nameplates_spaced, g_nameplate_gap, window_shape(), g_names);
     damagetext::apply(g_damage);
     // the window's shape for [ui] aspect: the size it was made at, what Windows took of it for the title bar and borders

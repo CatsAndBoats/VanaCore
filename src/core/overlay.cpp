@@ -1,3 +1,4 @@
+#include "xihdui.hpp"
 #include "overlay.hpp"
 
 #include <windows.h>
@@ -1184,6 +1185,7 @@ void read_colour(const wchar_t* ini, const wchar_t* key, float (&colour)[4])
 // [client] font.*, fps.display and fps.position; a key taken out goes back to its default.
 void read_settings(const wchar_t* ini)
 {
+    xihdui::disable_font = GetPrivateProfileIntW(L"client", L"xihdui.disabletruefont", 1, ini) != 0;
     titlesnow::reload(ini); // [client] title.snow
     g_style = text::Style{};
     g_style.family = kDefaultFamily;
@@ -1235,6 +1237,10 @@ void check_settings()
 {
     if (g_ini.empty())
         return;
+    if (xihdui::update()) {
+        chatfont::reload(g_ini.c_str());
+        itemcount::reload(g_ini.c_str());
+    }
     const ULONGLONG now = GetTickCount64();
     if (now < g_next_check)
         return;
