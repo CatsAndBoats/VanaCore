@@ -224,11 +224,13 @@ bool version_newer(const std::wstring& a, const std::wstring& b)
 }
 
 // This folder's VanaCore in use (its VanaCore.exe running, or VanaCore.Core.dll in a game): the files the update replaces.
-// Another install's game (a developer's build) doesn't count.
+// Another install's game (a developer's build) doesn't count. Opened for writing (nothing's written): a program or DLL
+// that's only loaded has no handle open on it, so reading it alone is never refused, and the installer's delete is
+// (LuaCore.dll, error 5, in a PlayOnline left running).
 bool vanacore_in_use(const std::wstring& dir)
 {
-    for (const wchar_t* f : {L"\\VanaCore.exe", L"\\VanaCore.Core.dll"}) {
-        const HANDLE h = CreateFileW((dir + f).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    for (const wchar_t* f : {L"\\VanaCore.exe", L"\\VanaCore.Core.dll", L"\\LuaCore.dll"}) {
+        const HANDLE h = CreateFileW((dir + f).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h != INVALID_HANDLE_VALUE)
             CloseHandle(h);
         else if (GetLastError() == ERROR_SHARING_VIOLATION)
