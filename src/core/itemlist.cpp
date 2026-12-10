@@ -123,7 +123,6 @@ constexpr char kShopItem[] = "8D 54 24 10 53 52 E8 ?? ?? ?? ?? 83 C4 08 84 C0 74
 constexpr std::ptrdiff_t kShopListCall = 6, kItemDataAt = 0x2F, kItemDataCall = 0x33;
 constexpr std::ptrdiff_t kEntryIdAt = 0xC;
 // (retail's build has the item's data fields 0x800 further on: sigs::item_data_shift)
-constexpr std::ptrdiff_t kItemNameAt = 0xCC8; // an item's data: its name as the lists show it (the shop's own column)
 // The windows' list, from the menu manager's drawing of them, as statuswindow.cpp finds it (node +0 next, +10h window)
 constexpr char kWindows[] = "32 DB B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 89 44 24 0C 74 3A 8D 44 24 0C B9 ?? ?? ?? ?? 50 E8";
 constexpr std::ptrdiff_t kWindowsAt = 3;
@@ -878,7 +877,7 @@ bool shop_item(char* name, std::size_t size, std::uint32_t& price)
         price = *reinterpret_cast<const std::uint32_t*>(entry);
         const auto id = *reinterpret_cast<const std::uint16_t*>(entry + kEntryIdAt);
         char* item = *g_item_data_store != nullptr ? g_item_data(*g_item_data_store, nullptr, id) : nullptr;
-        const char* shown = item != nullptr ? field<const char*>(item, kItemNameAt + sigs::item_data_shift()) : nullptr;
+        const char* shown = item != nullptr ? field<const char*>(item, sigs::item_name_offset()) : nullptr;
         if (shown != nullptr)
             strncpy_s(name, size, shown, _TRUNCATE);
         else

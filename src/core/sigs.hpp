@@ -34,5 +34,6 @@ unsigned missed();
 // CatsEyeXI's build has them (+0xCB8 the item's id, +0xCC8 its name, +0xCE8 its icon's bitmap, +0xD0C its icon...), read
 // from the icon drawing's own code: 0 for CatsEyeXI's, 0x800 for retail's. 0, with a log line, if the code isn't found.
 std::ptrdiff_t item_data_shift();
+std::ptrdiff_t item_name_offset();
 
 } // namespace vanacore::sigs
