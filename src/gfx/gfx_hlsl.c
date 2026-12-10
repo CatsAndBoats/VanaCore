@@ -742,7 +742,7 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
             emit_normal_map(b, k->nmap, pom, shade ? sun : NULL);
         if (k->wet) /* the rain's wet look (gfx_hlsl_rain.h emit_wet) starts from the lit normal and the position */
             sb_printf(b, "  wet_N = N; wet_pe = pe;\n");
-        if (k->nmap >= 4 && k->nmap <= 6) /* the detail pass: the bent normal goes out (emit_fs_tail); the smooth-normal pass, the normal itself */
+        if ((k->nmap >= 4 && k->nmap <= 6) || k->nmap == 8) /* (8: shiny gear's layer, as 6) the detail pass: the bent normal goes out (emit_fs_tail); the smooth-normal pass, the normal itself */
             sb_printf(b, "  nm_N = normalize(N)%s;\n", POM_DIP(pom, k->nmap));
         emit_lighting(b, vk, 1, point_per_vertex(vk) ? 1 : 0);
         if (shade) /* a nearer stone between it and the sun */
@@ -813,6 +813,19 @@ static void emit_hfog(Sb* b, const char* col, int mode)
     sb_printf(b, "  }\n");
 }
 
+/* shiny gear's layer's return (nmap 8, emit_fs_tail; vn: the smooth normal is had) */
+static void emit_gear_layer(Sb* b, int vn)
+{
+    if (vn)
+        sb_printf(b, "  if (dot(vn_n, vn_n) < 1e-20 || dot(vn_g, vn_g) < 1e-30) discard;\n"
+                     "  vn_n = normalize(vn_n);\n"
+                     "  if (dot(vn_g, vn_p) > 0.0) vn_g = -vn_g;\n"
+                     "  if (dot(vn_n, vn_g) < 0.0) vn_n = -vn_n;\n"
+                     "  return float4(vn_n, gear_shine);\n}\n");
+    else
+        sb_printf(b, "  discard;\n  return float4(0.0, 0.0, 0.0, 0.0);\n}\n");
+}
+
 /* wfog: the fog's colour is the water's wfog (emit_water_fs declares it), not the zone's */
 static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const char* col, int wfog)
 {
@@ -821,7 +834,7 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
      * a lit fixed-function draw's the one it's lit by (nm_N, emit_fs_signature) - turned to the side of the face the camera sees
      * (the face's own normal from where its pixels are: before the alpha test, whose discard would leave the derivatives without
      * neighbours) */
-    const int vn = k->nmap == 6 && !depth_only(vk) ? (vk->cpos >= 2 ? 2 : pixel_lit(vk) ? 1 : 0) : 0;
+    const int vn = (k->nmap == 6 || k->nmap == 8) && !depth_only(vk) ? (vk->cpos >= 2 ? 2 : pixel_lit(vk) ? 1 : 0) : 0;
     if (vn == 2)
         sb_printf(b, "  float3 vn_p = vin.cp.xyw * sun_f.xyz;\n"
                      "  float3 vn_g = cross(ddx(vn_p), ddy(vn_p));\n"
@@ -899,6 +912,13 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
         sb_printf(b, "  return float4(saturate(%s.rgb), 1.0);\n}\n", col);
         return;
     }
+    /* shiny gear's layer (nmap 8, gfx_d3d12_gear.h gear_replay): the model's smooth normal, as above but a normal's length, and
+     * the strength the game's reflection stage adds its picture by (gear_shine, emit_ff_fs) */
+    if (k->nmap == 8)
+    {
+        emit_gear_layer(b, vn);
+        return;
+    }
     if (k->nmap == 6)
     {
         if (vn)
@@ -944,6 +964,14 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
             "      float3 wn = cross(ddx(vin.wp), ddy(vin.wp));\n"
             "      float wl = dot(wn, wn) > 1e-20 ? abs(normalize(wn).y) : 1.0;\n"
             "      return float4(wc * (0.4 + 0.6 * wl), 1.0); } }\n");
+    /* debug view 37, Shiny gear (gfx_gear.h): the draw in grey, yellow where the game's reflection is on it, by its strength
+     * (any at all shows). The alpha test, coverage and the blend still use the game's final alpha. Views 1 and 2 alone: 3 is
+     * shiny gear's own draw, in its own colours (in grey too, a plate's gold trim was silver with Shiny Gear on) */
+    if ((k->gear_view == 1 || k->gear_view == 2) && !strcmp(col, "cur"))
+        sb_printf(b, "  { float gear_l = dot(cur.rgb, float3(0.299, 0.587, 0.114));\n"
+                     "    cur.rgb = %s; }\n",
+            k->gear_view == 2 ? "gear_shine > 0.004 ? lerp(gear_l.xxx, float3(1.0, 0.85, 0.1), 0.35 + 0.65 * gear_shine) : gear_l.xxx"
+                              : "gear_l.xxx");
     sb_printf(b, "  return %s;\n}\n", col);
 }
 
@@ -973,6 +1001,8 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
     {
         const GfxStage* s = &k->st[i];
         char coord[64];
+        if (i == 1 && (k->gear_view == 2 || k->nmap == 8)) /* the alpha the reflection stage adds its picture by (gfx_gear.h) */
+            sb_printf(b, "  float gear_shine = saturate(cur.a);\n");
         if (s->tex == 1)
         {
             if (s->projected)
@@ -1002,6 +1032,8 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
         arg_expr(a2, sizeof a2, s->ca2);
         arg_expr(a0, sizeof a0, s->ca0);
         op_expr(ce, sizeof ce, s->cop, a1, a2, a0);
+        if (i == 1 && k->gear_view == 3) /* shiny gear: the game's reflection picture left out, its alpha as the stage has it (gfx_gear.h) */
+            snprintf(ce, sizeof ce, "cur");
         const char* dst = s->result == 5 ? "tmp" : "cur";
         if (s->cop == 24) /* DOTPRODUCT3 goes to every channel, alpha too */
         {
@@ -1019,6 +1051,8 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
         else /* alpha disabled: the alpha carries on unchanged */
             sb_printf(b, "  { float3 c = saturate(%s.rgb); %s = float4(c, %s.a); }\n", ce, dst, i ? "cur" : "vin.d");
     }
+    if (k->nmap == 8 && k->nstages < 2) /* (no such stage: gear_replay draws none like it) */
+        sb_printf(b, "  float gear_shine = 0.0;\n");
     if (k->specular_add)
         sb_printf(b, "  cur.rgb = saturate(cur.rgb + vin.s.rgb);\n");
     if (k->rain == 2 && !depth_only(vk)) /* the rain's splashes, where the scene is (gfx_hlsl_rain.h) */

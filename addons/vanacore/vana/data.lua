@@ -2330,6 +2330,9 @@ TIPS.rows = {
     ['graphics.effects.refl_rt_res'] = 'How sharp the ray traced reflections are: the share of the screen\'s size they are worked out at, 25, 50, 75 or 100%. Higher is sharper and costs more. Only with Ray Tracing.',
     ['graphics.effects.refl_rt_blur'] = 'Softens the ray traced reflections with a Gaussian blur, 0 to 24. It stops at edges, so a building keeps its outline. Only with Ray Tracing.',
     ['graphics.effects.refl_rt_fx'] = 'Shows spells, glows and lamps\' flares in the ray traced reflections, on every floor whatever its height. Only with Ray Tracing.',
+    ['graphics.effects.gear'] = 'How strong the shine on metal gear is: a gloss from the sky and the sun, and the world reflected in it. 0 leaves the game\'s own.',
+    ['graphics.effects.gear_reflect'] = 'How much of the world around shows in shiny gear. 0 leaves the gloss alone.',
+    ['graphics.effects.gear_depth'] = 'How much rivets, edges and engraving break up the shine on gear.',
     ['graphics.effects.refl_sun'] = 'The bright sparkle of the sun on the ground: Off, Low or High.',
     ['graphics.effects.pom_refl'] = 'How far down into the stones the ground reflects: 1 is down to the bottom of the grooves, lower leaves the grooves dry, 0 is only the very tops.',
     ['graphics.effects.refl_bump'] = 'How much the stone\'s own texture bends the reflections: grooves and tile edges give them depth.',
@@ -3321,6 +3324,7 @@ TIPS.panels = {
     ['Shadows'] = 'Shadows cast by the sun. Turns the game\'s own shadows off.',
     ['Ambient Occlusion'] = 'Darkens corners and creases to add depth.',
     ['Reflections'] = 'Reflections on floors and flat ground.',
+    ['Shiny Gear'] = 'A gloss and the world\'s reflection on metal gear, in place of the game\'s own shine. DirectX 12.',
     ['True Font'] = 'Fonts from your PC, drawn sharp at the screen\'s own size. Chat, Damage Numbers, Item Tooltips, Windows, Inventory and Nameplates have their own.',
     ['Inventory'] = 'The item lists\' letters and rows, the bag count, the item squares and the rarity box.',
     ['Equipment'] = 'The Equipment window\'s item squares, its list of what fits a slot and the stats under it.',
@@ -4958,6 +4962,13 @@ local TABS = {
                     end
                     return row
                 end)(),
+                -- shiny gear (gfx_d3d12_gear.h): on the gear the game gives its own reflection picture to (plate, helmets), a gloss
+                -- and the world's reflection in place of that picture. A sub-panel of Reflections above its Advanced Settings (asked
+                -- for, 2026-12-10), greyed by its own switch alone (own_panel 'rows'): it works with the floors' reflections off
+                (function (row) row.own_panel = 'rows' return row end)(needs_dx12(effect_sub('Shiny Gear', 'gear', 1, 1))),
+                needs_dx12(slider('Strength', FX, 'gear', 1, 0, 2, 0.05)),
+                needs_dx12(slider('World Reflection', FX, 'gear_reflect', 0.6, 0, 2, 0.05)),
+                needs_dx12(slider('Surface Depth', FX, 'gear_depth', 1, 0, 2, 0.05)),
                 advanced_group('Fine-tuning for the reflections: how far they reach, how far low rays are tilted up, and which ground '
                                .. 'reflects. Most players never need these.'),
                 advanced_warning(),
@@ -8798,7 +8809,7 @@ M.DEBUG_VIEW = needs_dx(choice('Debug view', FX, 'debug', '0', {
     { '22', 'Shadow maps alone' }, { '5', 'Shadows' }, { '23', 'Sharp & middle map share' }, { '24', 'Smooth normals' },
     { '28', 'Underside by smooth normal' },
     { header = 'World' },
-    { '19', 'Character mask' }, { '26', 'Grass' } }))
+    { '19', 'Character mask' }, { '26', 'Grass' }, { '37', 'Shiny gear' } }))
 -- ... how a draw's normal maps are shown (the Effects page's Normals row till 2026-11-30: left there on
 -- "Normals as colour" it drew Stone Relief's paving in its normals with Normals itself off, SmartASCII). Never
 -- saved either (ini.cpp session_only)

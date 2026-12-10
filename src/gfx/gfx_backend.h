@@ -51,6 +51,8 @@
         (w, h, d3dfmt, pixels, pitch))                                                                                 \
     X(GfxTex*, scene_mirror, (const GfxTex* color, const GfxScene* s, float level, float scale, float reach),          \
         (color, s, level, scale, reach))                                                                               \
+    X(void, seen_begin, (void), ())                                                                                    \
+    X(uint32_t, seen_end, (void), ())                                                                                  \
     X(void, scene_floors, (GfxTex * id, GfxTex * depth, int state), (id, depth, state))                                \
     X(int, scene_floors_wanted, (void), ())                                                                            \
     X(void, scene_rt_geometry, (const void* data, uint32_t bytes, uint32_t node_bytes, int scene, uint32_t attr_at, GfxTex* const* tex, uint32_t ntex), (data, bytes, node_bytes, scene, attr_at, tex, ntex))      \

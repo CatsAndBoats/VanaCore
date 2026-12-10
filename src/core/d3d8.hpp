@@ -51,6 +51,8 @@ inline constexpr int DrawPrimitiveUP = 72;
 inline constexpr int DrawIndexedPrimitiveUP = 73;
 inline constexpr int SetVertexShader = 76;
 inline constexpr int GetVertexShader = 77;
+inline constexpr int GetStreamSource = 84; // AddRefs what it returns
+inline constexpr int GetIndices = 86; // AddRefs what it returns
 inline constexpr int SetPixelShader = 88;
 inline constexpr int GetPixelShader = 89;
 // IDirect3DSurface8
@@ -180,5 +182,62 @@ inline constexpr DWORD kAddressClamp = 3;
 inline constexpr DWORD kFilterNone = 0;
 inline constexpr DWORD kFilterPoint = 1;
 inline constexpr DWORD kFilterLinear = 2;
+
+// The device's whole state (a D3DSBT_ALL state block) saved by save_state() and put back by restore_state(), with the
+// index buffer, stream sources and textures it saved held until then. A Direct3D 8 state block need not keep what it saves alive
+// (DXVK's d3d8 keeps plain pointers): the draws in between (DrawPrimitiveUP and DrawIndexedPrimitiveUP unbind stream 0
+// and the indices, SetTexture replaces a stage's texture) drop the device's own reference, so a buffer the game had
+// already released (a scene change frees the last scene's) was freed there, and the apply bound freed memory
+// (CatsAndBoats/VanaCore#52).
+struct Saved {
+    static constexpr UINT kStreams = 16; // D3D8's most
+    static constexpr DWORD kStages = 8;
+    DWORD block = 0;
+    void* indices = nullptr;
+    void* streams[kStreams] = {};
+    void* textures[kStages] = {};
+};
+
+// Saves `device`'s state into `saved`. False if it couldn't (nothing is held then).
+inline bool save_state(void* device, Saved& saved)
+{
+    saved = {};
+    if (FAILED(call(device, slot::CreateStateBlock, kStateBlockAll, &saved.block))) {
+        saved.block = 0;
+        return false;
+    }
+    UINT base_vertex = 0;
+    if (FAILED(call(device, slot::GetIndices, &saved.indices, &base_vertex)))
+        saved.indices = nullptr;
+    for (UINT i = 0; i < Saved::kStreams; ++i) {
+        UINT stride = 0;
+        if (FAILED(call(device, slot::GetStreamSource, i, &saved.streams[i], &stride)))
+            saved.streams[i] = nullptr;
+    }
+    for (DWORD i = 0; i < Saved::kStages; ++i)
+        if (FAILED(call(device, slot::GetTexture, i, &saved.textures[i])))
+            saved.textures[i] = nullptr;
+    return true;
+}
+
+// Puts back the state save_state() saved, then lets go of what it held (the device holds what it bound again by then).
+inline void restore_state(void* device, Saved& saved)
+{
+    if (saved.block != 0) {
+        call(device, slot::ApplyStateBlock, saved.block);
+        call(device, slot::DeleteStateBlock, saved.block);
+    }
+    const auto release = [](void*& object) {
+        if (object != nullptr)
+            call<ULONG>(object, slot::Release);
+        object = nullptr;
+    };
+    release(saved.indices);
+    for (void*& stream : saved.streams)
+        release(stream);
+    for (void*& texture : saved.textures)
+        release(texture);
+    saved.block = 0;
+}
 
 } // namespace vanacore::d3d8

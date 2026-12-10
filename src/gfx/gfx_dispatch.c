@@ -362,6 +362,16 @@ GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, fl
     quads_flush();
     return g_backend->scene_mirror(color, s, level, scale, reach);
 }
+void gfx_seen_begin(void)
+{
+    quads_flush();
+    g_backend->seen_begin();
+}
+uint32_t gfx_seen_end(void)
+{
+    quads_flush();
+    return g_backend->seen_end();
+}
 void gfx_scene_floors(GfxTex* id, GfxTex* depth, int state)
 {
     quads_flush();

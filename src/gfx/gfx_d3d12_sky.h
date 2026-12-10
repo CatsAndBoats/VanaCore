@@ -386,13 +386,26 @@ static struct
     uint64_t obj_serial; /* the frame it holds (0 none) */
 } g_sk;
 
-/* fx_build, after the sky's own shader: the clouds' (without them, the sky has none) */
+/* its shaders, for fx_build to compile with the effects' (gfx_fx_compile_all): VanaCore's sky, the sun and moon over it,
+ * the clouds. How many put in list. */
+static int sky_shaders(GfxFxShader* list)
+{
+    fx_shader(&list[0], sky_hlsl(), "sky_ps", &g_fx.truesky);
+    fx_shader(&list[1], sky_hlsl(), "skyobj_ps", &g_fx.skyobj);
+    fx_shader(&list[2], sky_hlsl(), "cloud_ps", &g_sk.cloud_ps);
+    fx_shader(&list[3], sky_hlsl(), "noise_ps", &g_sk.noise_ps);
+    return 4;
+}
+
+/* fx_build, after the sky's own shader: the clouds' pipelines (without them, the sky has none) */
 static void sky_build(void)
 {
     if (!g_fx.truesky)
         return;
-    g_sk.cloud_ps = compile(sky_hlsl(), "cloud_ps", "ps_5_1");
-    g_sk.noise_ps = compile(sky_hlsl(), "noise_ps", "ps_5_1");
+    if (!g_sk.cloud_ps) /* sky_shaders' */
+        g_sk.cloud_ps = compile(sky_hlsl(), "cloud_ps", "ps_5_1");
+    if (!g_sk.noise_ps)
+        g_sk.noise_ps = compile(sky_hlsl(), "noise_ps", "ps_5_1");
     g_sk.cloud = g_sk.cloud_ps ? fx_make_pso(g_sk.cloud_ps, DXGI_FORMAT_R16G16B16A16_FLOAT) : NULL;
     g_sk.noise = g_sk.noise_ps ? fx_make_pso(g_sk.noise_ps, DXGI_FORMAT_R8G8B8A8_UNORM) : NULL;
     if (!g_sk.cloud || !g_sk.noise)

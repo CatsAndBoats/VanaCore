@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -23,6 +24,7 @@
 #include "plugins.hpp"
 #include "graphics.hpp"
 #include "log.hpp"
+#include "window.hpp"
 
 #include "../gfx/vanacore_gfx.h"
 
@@ -341,14 +343,74 @@ bool capture_frame(void* device, bool with_ui, Frame& frame, std::string& error)
     }
 }
 
+// The window's inside, width over height, or 0 while it has no size.
+float window_shape()
+{
+    RECT client{};
+    const HWND window = window::handle();
+    if (window == nullptr || !GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0)
+        return 0.0f;
+    return static_cast<float>(client.right) / static_cast<float>(client.bottom);
+}
+
+// `frame` given the shape it's shown at, `shape` (width over height), by its height: the back buffer is the game's
+// resolution, the one it started with, and the window may since have another shape (a window maximized over the taskbar:
+// a 2560x1600 frame shown at 2560x1498), with the 3D projected for the window's (graphics.cpp fix_aspect). Kept as it is
+// within half a percent. Each row is a tent filter of the rows it spans, so it shrinks and grows smoothly.
+void fit_shape(Frame& frame, float shape)
+{
+    if (!(shape > 0) || frame.width == 0 || frame.height == 0)
+        return;
+    const UINT height = std::max(1u, static_cast<UINT>(static_cast<float>(frame.width) / shape + 0.5f));
+    if (std::abs(static_cast<int>(height) - static_cast<int>(frame.height)) <= static_cast<int>(frame.height / 200))
+        return;
+    std::vector<BYTE> out(static_cast<size_t>(frame.stride) * height);
+    const float scale = static_cast<float>(frame.height) / static_cast<float>(height);
+    const float radius = std::max(1.0f, scale); // the filter's half-width in the frame's rows
+    const UINT row_bytes = frame.width * 3;
+    std::vector<float> sum(row_bytes);
+    for (UINT y = 0; y < height; ++y) {
+        const float centre = (static_cast<float>(y) + 0.5f) * scale - 0.5f;
+        const int first = std::max(0, static_cast<int>(std::ceil(centre - radius)));
+        const int last = std::min(static_cast<int>(frame.height) - 1, static_cast<int>(std::floor(centre + radius)));
+        std::fill(sum.begin(), sum.end(), 0.0f);
+        float total = 0.0f;
+        for (int sy = first; sy <= last; ++sy) {
+            const float weight = 1.0f - std::abs(static_cast<float>(sy) - centre) / radius;
+            if (weight <= 0.0f)
+                continue;
+            total += weight;
+            const BYTE* row = frame.pixels.data() + static_cast<size_t>(sy) * frame.stride;
+            for (UINT i = 0; i < row_bytes; ++i)
+                sum[i] += row[i] * weight;
+        }
+        BYTE* row = out.data() + static_cast<size_t>(y) * frame.stride;
+        if (total <= 0.0f) {
+            const int nearest = std::clamp(static_cast<int>(centre + 0.5f), 0, static_cast<int>(frame.height) - 1);
+            std::memcpy(row, frame.pixels.data() + static_cast<size_t>(nearest) * frame.stride, row_bytes);
+            continue;
+        }
+        for (UINT i = 0; i < row_bytes; ++i)
+            row[i] = static_cast<BYTE>(std::min(255.0f, sum[i] / total + 0.5f));
+    }
+    frame.height = height;
+    frame.pixels = std::move(out);
+}
+
 // `frame` written as a PNG under screenshots\ (and put on the clipboard), off the game's thread; the chat log says where
 void save(Frame frame)
 {
     std::wstring relative;
     const std::wstring path = shot_path(relative);
+    const float shape = window_shape(); // (read here, on the game's thread)
     // Encoding a PNG takes a while: off the game's thread.
     const bool clipboard = g_copy_to_clipboard;
-    std::thread([frame = std::move(frame), path, relative, clipboard] {
+    std::thread([frame = std::move(frame), path, relative, clipboard, shape]() mutable {
+        try {
+            fit_shape(frame, shape);
+        } catch (const std::bad_alloc&) {
+            log::write(L"Screenshot: no memory to give the picture the window's shape: saved at the game's resolution");
+        }
         std::string problem;
         if (encode(frame, path, problem)) {
             log::write(L"Screenshot: %ls (%ux%u)", path.c_str(), frame.width, frame.height);

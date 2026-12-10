@@ -260,3 +260,19 @@ void gfx_fx_build_end(int ok);
  * TrySubmitThreadpoolCallback, NULL (the default pool) when it couldn't be made; gfx_warm_threads its maximum (0 then). */
 void* gfx_warm_env(void);
 unsigned gfx_warm_threads(void);
+
+/* An effects build's shaders compiled side by side (gfx_fx_compile_all): each D3DCompile takes most of a second, and the
+ * build made its fifty one after another (near a minute whenever the cache missed: a new build, Recompile shaders). */
+typedef struct GfxFxShader
+{
+    const char* src;
+    const char* entry;
+    const char* target;
+    const char* words; /* what it is, for the notice (the back end's g_fx.at) */
+    void** out;        /* where its blob goes (an ID3DBlob*), NULL when it didn't compile */
+} GfxFxShader;
+typedef void* (*GfxFxCompile)(const char* src, const char* entry, const char* target, void* ctx);
+/* Compiles list[0..n) with `compile` on gfx_warm_threads' count of threads (this one among them; 2 at most on Wine's
+ * compiler, for the 32-bit address space), below normal priority beside this one so the game's frames keep theirs. Each
+ * started sets *at to its words, each done adds one to *step; returns once all are done. */
+void gfx_fx_compile_all(GfxFxShader* list, int n, GfxFxCompile compile, void* ctx, volatile long* step, void* volatile* at);

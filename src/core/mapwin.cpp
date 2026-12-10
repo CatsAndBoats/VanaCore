@@ -1028,7 +1028,7 @@ void draw_border(Map& m)
     }
     if (!m.border_sprite.upload(device) || m.border_sprite.texture() == nullptr)
         return;
-    DWORD state = 0;
+    d3d8::Saved state;
     if (!text::prepare(device, vp.x + vp.width, vp.y + vp.height, state))
         return;
     const auto alpha = static_cast<std::uint32_t>(std::lround(255.0f * std::min(visible, 1.0f)));

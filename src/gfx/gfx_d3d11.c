@@ -2985,7 +2985,23 @@ static char* fx_source(void)
     return out;
 }
 
-static void up_build(const char* src);
+#define UP_SHADERS 7
+static int up_shaders(GfxFxShader* list, const char* src, ID3DBlob** blobs); /* up_build's, for fx_build's list */
+static void up_build(ID3DBlob* const* blobs);
+
+/* one shader of fx_build's list (gfx_fx_compile_all) */
+static void fx_shader(GfxFxShader* s, const char* src, const char* entry, ID3DBlob** out)
+{
+    s->src = src, s->entry = entry, s->target = strcmp(entry, "fx_vs") ? "ps_5_0" : "vs_5_0";
+    s->words = gfx_fx_words(entry), s->out = (void**)out;
+}
+
+/* ... compiled on gfx_fx_compile_all's threads */
+static void* fx_compile_one(const char* src, const char* entry, const char* target, void* ctx)
+{
+    (void)ctx;
+    return compile(src, entry, target);
+}
 
 /* the functions: on the thread pool the first time a scene asks (the game never waits for the
  * compiler), or in place for the tests */
@@ -2995,29 +3011,37 @@ static void fx_build(void)
     char* src = fx_source();
     if (!src)
         fprintf(stderr, "[recomp] gfx: the scene effects' HLSL isn't in the form Direct3D 11's registers were fitted to\n");
-    /* the vertex shader, each pixel shader but FX_MIP's, then up_build's seven */
-    InterlockedExchange(&g_fx.step, 0);
-    InterlockedExchange(&g_fx.steps, FX_NPS + 7);
-    InterlockedExchangePointer(&g_fx.at, (PVOID)gfx_fx_words("fx_vs"));
-    ID3DBlob* b = src ? compile(src, "fx_vs", "vs_5_0") : NULL;
-    int ok = b && SUCCEEDED(ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &g_fx.vs));
-    if (b)
-        ID3D10Blob_Release(b);
-    InterlockedIncrement(&g_fx.step);
-    for (int i = 0; ok && i < FX_NPS; ++i)
+    /* every shader first, side by side (each D3DCompile most of a second, and this back end keeps none on disk): the vertex
+     * shader, each pixel shader but FX_MIP's, then up_build's seven; then each made into Direct3D 11's */
+    ID3DBlob *vs = NULL, *ps[FX_NPS] = { 0 }, *up[UP_SHADERS] = { 0 };
+    GfxFxShader list[FX_NPS + UP_SHADERS + 1];
+    int n = 0;
+    if (src)
     {
-        if (i == FX_MIP)
-            continue;
-        InterlockedExchangePointer(&g_fx.at, (PVOID)gfx_fx_words(FX_ENTRY[i]));
-        b = compile(src, FX_ENTRY[i], "ps_5_0");
-        ok = b && SUCCEEDED(ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL,
-                      &g_fx.ps[i]));
-        if (b)
-            ID3D10Blob_Release(b);
-        InterlockedIncrement(&g_fx.step);
+        fx_shader(&list[n++], src, "fx_vs", &vs);
+        for (int i = 0; i < FX_NPS; ++i)
+            if (i != FX_MIP)
+                fx_shader(&list[n++], src, FX_ENTRY[i], &ps[i]);
+        n += up_shaders(&list[n], src, up);
     }
+    InterlockedExchange(&g_fx.step, 0);
+    InterlockedExchange(&g_fx.steps, FX_NPS + UP_SHADERS);
+    gfx_fx_compile_all(list, n, fx_compile_one, NULL, &g_fx.step, &g_fx.at);
+    int ok = vs && SUCCEEDED(ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(vs), ID3D10Blob_GetBufferSize(vs), NULL, &g_fx.vs));
+    for (int i = 0; ok && i < FX_NPS; ++i)
+        if (i != FX_MIP)
+            ok = ps[i] && SUCCEEDED(ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(ps[i]), ID3D10Blob_GetBufferSize(ps[i]),
+                              NULL, &g_fx.ps[i]));
     if (ok)
-        up_build(src); /* FSR's passes, from the same HLSL */
+        up_build(up); /* FSR's passes, from the same HLSL */
+    if (vs)
+        ID3D10Blob_Release(vs);
+    for (int i = 0; i < FX_NPS; ++i)
+        if (ps[i])
+            ID3D10Blob_Release(ps[i]);
+    for (int i = 0; i < UP_SHADERS; ++i)
+        if (up[i])
+            ID3D10Blob_Release(up[i]);
     InterlockedExchangePointer(&g_fx.at, NULL);
     free(src);
     gfx_fx_build_end(ok);
@@ -4379,41 +4403,32 @@ static void up_say(int state, const char* why)
     }
 }
 
-/* fx_build's, with the effects' own: the passes FSR needs from the same HLSL (on the thread pool) */
-static void up_build(const char* src)
+/* fx_build's, with the effects' own: the passes FSR needs from the same HLSL, then FSR 1's (up_fsr1_run: without them FSR
+ * 1 is off, nothing else) */
+static const char* const UP_ENTRY[UP_SHADERS] = { "fx_dlssz", "fx_dlssmv", "fx_dlssc", "fx_mip", "fx_depthup", "fx_easu", "fx_rcas" };
+
+/* ... their shaders, for fx_build to compile with the effects' (gfx_fx_compile_all) into blobs. How many put in list. */
+static int up_shaders(GfxFxShader* list, const char* src, ID3DBlob** blobs)
 {
-    static const char* const entry[5] = { "fx_dlssz", "fx_dlssmv", "fx_dlssc", "fx_mip", "fx_depthup" };
-    ID3D11PixelShader** ps[5] = { &g_up.ps_z, &g_up.ps_mv, &g_up.ps_color, &g_up.ps_copy, &g_up.ps_zup };
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < UP_SHADERS; ++i)
+        fx_shader(&list[i], src, UP_ENTRY[i], &blobs[i]);
+    return UP_SHADERS;
+}
+
+/* ... made into Direct3D 11's (on the thread pool) */
+static void up_build(ID3DBlob* const* blobs)
+{
+    ID3D11PixelShader** ps[UP_SHADERS] = { &g_up.ps_z, &g_up.ps_mv, &g_up.ps_color, &g_up.ps_copy, &g_up.ps_zup, &g_up.ps_easu,
+                                           &g_up.ps_rcas };
+    for (int i = 0; i < UP_SHADERS; ++i)
     {
-        InterlockedExchangePointer(&g_fx.at, (PVOID)gfx_fx_words(entry[i]));
-        ID3DBlob* b = src ? compile(src, entry[i], "ps_5_0") : NULL;
+        ID3DBlob* b = blobs[i];
         if (!b || FAILED(ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL,
                       ps[i])))
         {
             *ps[i] = NULL;
-            fprintf(stderr, "[recomp] gfx: FSR (Direct3D 11): %s didn't compile\n", entry[i]);
+            fprintf(stderr, "[recomp] gfx: FSR%s (Direct3D 11): %s didn't compile\n", i >= 5 ? " 1" : "", UP_ENTRY[i]);
         }
-        if (b)
-            ID3D10Blob_Release(b);
-        InterlockedIncrement(&g_fx.step);
-    }
-    /* FSR 1's (up_fsr1_run): without them FSR 1 is off, nothing else */
-    static const char* const fsr1[2] = { "fx_easu", "fx_rcas" };
-    ID3D11PixelShader** ps1[2] = { &g_up.ps_easu, &g_up.ps_rcas };
-    for (int i = 0; i < 2; ++i)
-    {
-        InterlockedExchangePointer(&g_fx.at, (PVOID)gfx_fx_words(fsr1[i]));
-        ID3DBlob* b = src ? compile(src, fsr1[i], "ps_5_0") : NULL;
-        if (!b || FAILED(ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL,
-                      ps1[i])))
-        {
-            *ps1[i] = NULL;
-            fprintf(stderr, "[recomp] gfx: FSR 1 (Direct3D 11): %s didn't compile\n", fsr1[i]);
-        }
-        if (b)
-            ID3D10Blob_Release(b);
-        InterlockedIncrement(&g_fx.step);
     }
 }
 
@@ -5591,6 +5606,8 @@ int gfx_sky(const GfxSky* s)
     return 0;
 }
 GfxTex* gfx_sky_copy(int want) { return (void)want, NULL; } /* (the water's sky: none here) */
+void gfx_seen_begin(void) {} /* (not asked here: gfx_d3d12_seen.h; everything is taken as seen) */
+uint32_t gfx_seen_end(void) { return 0; }
 /* gfx.h: VanaCore's world timed apart on the GPU: Direct3D 11 has no frame profile */
 int gfx_work_part(int work, int was) { return (void)work, (void)was, 0; }
 

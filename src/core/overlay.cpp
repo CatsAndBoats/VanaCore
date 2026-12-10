@@ -26,6 +26,7 @@
 #include "mousewalk.hpp"
 #include "windowfx.hpp"
 #include "noblink.hpp"
+#include "skinsse.hpp"
 #include "fishing.hpp"
 #include "autologin.hpp"
 #include "titlesnow.hpp"
@@ -235,7 +236,7 @@ HRESULT __stdcall end_scene(void* device)
         plugins::on_scene(device, false);
         if (addons::wants_scenes()) {
             const bool back = on_back_buffer(device);
-            DWORD state = 0;
+            d3d8::Saved state;
             const d3d8::SurfaceDesc desc = back_buffer_size(device);
             const bool prepared = back && text::prepare(device, desc.width, desc.height, state);
             if (prepared)
@@ -328,13 +329,15 @@ double g_label_shown = 1.0;    // how far in the label is: 1 at rest, 0 gone (an
 // what it's at now ("Ambient occlusion": the shader compiling), the count on the right (12 of 43) and a progress bar along
 // the bottom, which sweeps while there's no count. Sized to the screen's height, so it's read at 4K. It comes once a wait
 // has lasted kNoticeDelay (a quick one isn't worth it), stays at least kNoticeMin (DLSS 5's start is under half a second),
-// slides in and out over kNoticeFade, and gives up after kNoticeMost (DLSS gives up at 30).
+// slides in and out over kNoticeFade, and gives up once it has gone kNoticeMost without moving on (DLSS gives up at 30): a
+// wait still counting stays to its end (the effects' shaders, compiled afresh, take near a minute).
 constexpr double kNoticeDelay = 0.15;
 constexpr double kNoticeMin = 1.2;
 constexpr double kNoticeFade = 0.3;
 constexpr double kNoticeMost = 30.0;
 graphics::Waiting g_notice_want;  // what's waited on now (title "" nothing) ...
 LARGE_INTEGER g_notice_since{};   // ... since when (a wait that follows another straight away goes on from the first's)
+LARGE_INTEGER g_notice_moved{};   // ... and when it last moved on (its title, count or words changed): kNoticeMost from it
 graphics::Waiting g_notice_words; // the toast's words: the last waited on, kept while it slides out
 LARGE_INTEGER g_notice_on{};     // when the toast showing came on (0: none is)
 LARGE_INTEGER g_notice_last{};   // the last frame's time
@@ -553,9 +556,12 @@ float toast_shown(unsigned height)
         if (want.title.empty() || g_notice_want.title.empty())
             g_notice_since = now, g_notice_said = false;
     }
+    if (want.title != g_notice_want.title || want.done != g_notice_want.done || want.detail != g_notice_want.detail)
+        g_notice_moved = now;
     g_notice_want = std::move(want);
     const double held = static_cast<double>(now.QuadPart - g_notice_since.QuadPart) / frequency;
-    const bool waiting = !g_notice_want.title.empty() && held >= kNoticeDelay && held < kNoticeMost;
+    const double stuck = static_cast<double>(now.QuadPart - g_notice_moved.QuadPart) / frequency;
+    const bool waiting = !g_notice_want.title.empty() && held >= kNoticeDelay && stuck < kNoticeMost;
     if (waiting) {
         g_notice_said = true;
         if (g_notice_on.QuadPart == 0)
@@ -838,7 +844,7 @@ void draw(void* device, const d3d8::SurfaceDesc& desc, unsigned width, unsigned 
 
     // plugins' objects in the game's pixels, as they place them; then VanaCore's own interface over
     // them, in the drawn pixels (width x height), so it keeps its shape in a window of another shape
-    DWORD state = 0;
+    d3d8::Saved state;
     if (!text::begin(device, desc.width, desc.height, state))
         return;
     plugins::draw(device);
@@ -931,7 +937,7 @@ void redraw_raised(void* device, unsigned width, unsigned height)
         boxes[n++] = {static_cast<int>(std::floor(x0)), static_cast<int>(std::floor(y0)), static_cast<int>(std::ceil(x1)),
                       static_cast<int>(std::ceil(y1))};
     }
-    DWORD state = 0;
+    d3d8::Saved state;
     if (n == 0) {
         text::replay(device, nullptr, 0); // (forgotten)
         return;
@@ -1051,6 +1057,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         mousewalk::on_frame(); // [input] mouse.noleftwalk: the game's left-button walk patched
         windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
         noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
+        skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
         fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
         autologin::on_frame(); // [client] autologin: the title screen's windows answered
         chatpages::on_frame(); // the chat log pages named after this process (two games, one install)
@@ -1085,7 +1092,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     if (!hideui::hidden() && xiuiplus::loaded())
         listtext::draw_chat_under_hud(device, desc.width, desc.height, false);
     screenshot::before_overlay(device);
-    DWORD state = 0;
+    d3d8::Saved state;
     const bool scene = text::begin(device, desc.width, desc.height, state);
     if (scene && !hideui::hidden()) { // with the game's interface ([ui] hide.key)
         const stats::Scope timing(stats::kPlugins);
@@ -1292,6 +1299,7 @@ void check_settings()
     mousewalk::reload(g_ini.c_str());
     windowfx::reload(g_ini.c_str());
     noblink::reload(g_ini.c_str());
+    skinsse::reload(g_ini.c_str());
     bighead::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
     autologin::reload(g_ini.c_str());

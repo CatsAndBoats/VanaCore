@@ -2913,7 +2913,11 @@ local function draw_row(page, sec, row, x, y, w, ctx)
     -- it: on True Font, an area switched off greyed the next area's switch (reported 2026-11-06)
     if row.kind == 'subheader' and row.nested ~= true then
         ctx.off = ctx.panel_off == true
-        if row.own_panel and row.switch ~= nil then
+        if row.own_panel == 'rows' and row.switch ~= nil then
+            -- a sub-panel that works with its panel switched off (Reflections' Shiny Gear): its heading is never greyed and its
+            -- rows are greyed by its own switch alone (below); the sub-panels after it by the panel's, as before
+            ctx.off = false
+        elseif row.own_panel and row.switch ~= nil then
             -- a headline that's a panel of its own (FSR, beside DLSS): its rows are greyed by its switch, not the section's
             local ok, on = pcall(row.switch.get)
             ctx.off = not (ok and on)

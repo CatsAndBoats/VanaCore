@@ -1427,7 +1427,7 @@ void draw_texture(void* device, void* texture, float x, float y, float width, fl
     call(device, slot::SetVertexShader, d3d8::kFvfXyzRhwTex1);
 }
 
-bool begin(void* device, UINT width, UINT height, DWORD& saved_state)
+bool begin(void* device, UINT width, UINT height, d3d8::Saved& saved_state)
 {
     if (!prepare(device, width, height, saved_state))
         return false;
@@ -1438,11 +1438,10 @@ bool begin(void* device, UINT width, UINT height, DWORD& saved_state)
     return true;
 }
 
-bool prepare(void* device, UINT width, UINT height, DWORD& saved_state)
+bool prepare(void* device, UINT width, UINT height, d3d8::Saved& saved_state)
 {
     // Everything drawing changes is put back afterwards, so the game's next frame is unaffected.
-    saved_state = 0;
-    if (FAILED(call(device, slot::CreateStateBlock, d3d8::kStateBlockAll, &saved_state)))
+    if (!d3d8::save_state(device, saved_state))
         return false;
     const d3d8::Viewport viewport{0, 0, width, height, 0.0f, 1.0f};
     call(device, slot::SetViewport, &viewport);
@@ -1485,16 +1484,15 @@ bool prepare(void* device, UINT width, UINT height, DWORD& saved_state)
     return true;
 }
 
-void end(void* device, DWORD saved_state)
+void end(void* device, d3d8::Saved& saved_state)
 {
     call(device, slot::EndScene);
     restore(device, saved_state);
 }
 
-void restore(void* device, DWORD saved_state)
+void restore(void* device, d3d8::Saved& saved_state)
 {
-    call(device, slot::ApplyStateBlock, saved_state);
-    call(device, slot::DeleteStateBlock, saved_state);
+    d3d8::restore_state(device, saved_state);
 }
 
 } // namespace vanacore::text

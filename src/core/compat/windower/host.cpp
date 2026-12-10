@@ -907,8 +907,8 @@ void draw(void* device)
     const std::vector<Plugin*> plugins = snapshot();
     if (!plugins.empty()) {
         // What they change on the device is undone before VanaCore draws on.
-        DWORD overlay = 0;
-        const bool saved = SUCCEEDED(d3d8::call(device, d3d8::slot::CreateStateBlock, d3d8::kStateBlockAll, &overlay));
+        d3d8::Saved overlay;
+        const bool saved = d3d8::save_state(device, overlay);
         for (Plugin* plugin : plugins) {
             plugin_move::drawing_as(plugin->display); // (what it draws moved as Addons > Layout has it)
             if (plugin->legacy != nullptr)
@@ -917,10 +917,8 @@ void draw(void* device)
                 call_plugin(*plugin, "PreRender", [&] { plugin->object->PreRender(); });
         }
         plugin_move::drawing_as({});
-        if (saved) {
-            d3d8::call(device, d3d8::slot::ApplyStateBlock, overlay);
-            d3d8::call(device, d3d8::slot::DeleteStateBlock, overlay);
-        }
+        if (saved)
+            d3d8::restore_state(device, overlay);
     }
     draw_objects(device);
     for (Plugin* plugin : snapshot())
