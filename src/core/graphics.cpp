@@ -1425,7 +1425,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     // [graphics] debug.gpu: the debug layer's GPU-based validation too (Direct3D 12; many times slower)
     set_env("FFXI_D3D12_GBV", flag(L"debug.gpu", false) ? "1" : "0");
     // [logging] gpu: GPU crash data (Windows' DRED) - where the graphics card was if it stops (Direct3D 12)
-    g_gpu_data = GetPrivateProfileIntW(L"logging", L"gpu", 0, g_ini.c_str()) != 0;
+    g_gpu_data = GetPrivateProfileIntW(L"logging", L"gpu", 1, g_ini.c_str()) != 0;
     set_env("FFXI_D3D12_DRED", g_gpu_data ? "1" : "0");
     // [graphics] slabs=0: Direct3D 12's static buffers each their own resource again, as before the slab allocator
     set_env("FFXI_D3D12_SLABS", flag(L"slabs", true) ? "1" : "0");

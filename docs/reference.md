@@ -119,7 +119,7 @@ Logging is **on by default**. With `enabled=0` (the /vana window's **Client > De
 enabled=1     ; 1: logs\vanacore.log and the rest below (default); 0: nothing is logged
 crashdumps=1  ; 0 one line, 1 full report and a .dmp (default), 2 as 1 with all of the game's memory
 frametimes=0  ; 1: a line every 10 seconds on where frames go (default 0)
-gpu=0         ; 1: with renderer=d3d12, which pass and operation the graphics card stopped at (default 0)
+gpu=1         ; DirectX 12: write available GPU crash details to logs\vanacore.log (default 1; restart after changing)
 mouse=0       ; 1: the game's cursor and window calls and its mouse messages, up to 3000 lines (default 0)
 zoneload=0    ; 1: each zone change's timeline in logs\zoneload-<time>-pid<id>.log (default 0)
 packets.addons=0 ; 1: every packet an addon or plugin sends or adds, in logs\packets-<time>.log (default 0)

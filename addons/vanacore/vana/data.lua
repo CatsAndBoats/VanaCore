@@ -4344,9 +4344,9 @@ local TABS = {
                 logged(toggle('Frame times', 'logging', 'frametimes', false, true)),
                 note("A line every 10 seconds on where the game's frames go: its work, its sleeps, VanaCore and Present. "
                      .. 'Adds a little overhead.'),
-                logged(toggle('GPU crash data', 'logging', 'gpu', false, true), true, true),
+                logged(toggle('GPU crash data', 'logging', 'gpu', true, true), true, true),
                 note('DirectX 12. If the graphics card stops (AMD\'s "driver timeout"), the log says which pass and operation it '
-                     .. 'was on. A little slower: on to catch a crash, then off again.'),
+                     .. 'was on. On by default; turn it off to avoid the small performance cost. Takes effect after restart.'),
                 logged(needs_dx(toggle('Mass Grass', 'graphics', 'grass.log', false))),
                 logged(toggle('World widgets', 'graphics', 'widgets.log', false)),
                 logged(toggle('Mouse trace', 'logging', 'mouse', false, true), true),
