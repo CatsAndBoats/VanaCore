@@ -2326,8 +2326,10 @@ void track_focus()
     // lights its surroundings at [graphics.effects] elight_actor's share; one on a fixture as any other
     static float places[256 * 4];
     static unsigned char players[256]; // ... and which are players: only they wear paths in the settled snow
-    const unsigned nplaces = index != 0 ? game::entity_places(places, 256, 60.0f, players) : 0;
+    static unsigned ids[256]; // keep a moving actor's own coat, including when two pass one another
+    const unsigned nplaces = index != 0 ? game::entity_places(places, 256, 60.0f, players, ids) : 0;
     vanacore_gfx_set_characters(places, nplaces);
+    vanacore_gfx_set_character_ids(ids, nplaces);
     vanacore_gfx_set_character_players(players, nplaces);
 }
 

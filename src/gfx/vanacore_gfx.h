@@ -95,6 +95,7 @@ void vanacore_gfx_set_characters(const float* xyzr, unsigned count);
 /* ... and which of them are player characters, one byte each (1: a player; 0 an NPC, a monster, a pet, a trust, a fixture),
  * after each vanacore_gfx_set_characters: only players wear paths in the settled snow (weather.snow.paths). */
 void vanacore_gfx_set_character_players(const unsigned char* players, unsigned count);
+void vanacore_gfx_set_character_ids(const unsigned* ids, unsigned count);
 /* The zone's own lights and effects (core/zonelights.cpp, its DAT), for the lamp lights ([graphics.effects] elight_lamp): `count`
  * lights of 8 floats - where it is in the world as the game draws it, how far the game has it reach, its colour, its power now
  * (0 out) - and where each of `nplaces` other effects of the zone's is (3 floats). Copied. */
@@ -468,6 +469,7 @@ typedef struct VanaWeather
     float bright;                     /* the settled snow's colour, times (weather.snow.brightness, 0.5 to 1.5) */
     unsigned settle_in;              /* the weathers the snow lies in, bit n 0x057's weather n (weather.snow.in.*: snow and blizzards, and clouds, as made; clear, sunshine, fog, wind, light, dark) */
     int settle_zones;                 /* 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
+    float canopy_start, canopy_end;    /* tree clearing fade distances in yalms */
 } VanaWeather;
 void vanacore_gfx_set_weather_fx(const VanaWeather* settings);
 /* a weather's look borrowed from another zone's files (core/weatherlook.cpp), each frame, for a weather the zone has none of:

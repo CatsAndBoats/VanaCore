@@ -307,7 +307,7 @@ int entity_index_by_name(const char* name)
     return -1;
 }
 
-unsigned entity_places(float* out, unsigned most, float within, unsigned char* players)
+unsigned entity_places(float* out, unsigned most, float within, unsigned char* players, unsigned* ids)
 {
     resolve();
     if (g_entities == 0 || g_entity_count == 0 || most == 0)
@@ -335,6 +335,8 @@ unsigned entity_places(float* out, unsigned most, float within, unsigned char* p
             continue;
         if (players)
             players[n] = index >= 0x400 && index < 0x700; // the player characters' slots (their pets and trusts are above)
+        if (ids)
+            ids[n] = get<std::uint32_t>(raw, kServerId);
         float* at = out + n++ * 4;
         at[0] = get<float>(raw, kX), at[1] = get<float>(raw, kZ), at[2] = get<float>(raw, kY);
         // a fixed model or a door: a home point, a waypoint, a streetlamp (-1). Type 2 is -2: a home point, but a Mog House's

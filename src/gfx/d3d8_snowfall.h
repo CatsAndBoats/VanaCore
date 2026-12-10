@@ -42,12 +42,19 @@ typedef struct
     float x, z, r; /* where it stood last frame, and its body's radius */
     float amt;     /* its own snow, 0 none to the characters' common one (g_sf_chars) */
     float still;   /* seconds since it last moved */
+    unsigned id;
 } SfChar;
+static unsigned g_sf_ids[256], g_sf_nids;
+void d3d8_set_character_ids(const unsigned* ids, unsigned count)
+{
+    g_sf_nids = ids ? (count < 256 ? count : 256) : 0;
+    if (g_sf_nids)
+        memcpy(g_sf_ids, ids, g_sf_nids * sizeof(*ids));
+}
 static SfChar g_sf_char[256];
 static int g_sf_nchar;
 
-/* each character near the player moved on by dt: found again by where it stood (the nearest of last frame's within a yalm and
- * a half; one new in the list has the common snow, as if it had stood there); `rate` the common one's, a second */
+/* Follow the same id across frames; only anonymous actors need the old nearest-position fallback. */
 static void sf_chars_tick(float dt, float rate)
 {
     static SfChar now[256];
@@ -57,12 +64,15 @@ static void sf_chars_tick(float dt, float rate)
         const float* c = g_chars[i];
         if (c[3] < 0.0f) /* a fixture */
             continue;
-        SfChar e = { c[0], c[2], fmaxf(c[3], 0.3f), g_sf_chars, SF_REST };
+        SfChar e = { c[0], c[2], fmaxf(c[3], 0.3f), g_sf_chars, SF_REST, i < g_sf_nids ? g_sf_ids[i] : 0 };
         int from = -1;
         float best = 1.5f * 1.5f;
         for (int j = 0; j < g_sf_nchar; ++j)
         {
+            if (e.id != g_sf_char[j].id)
+                continue;
             const float dx = g_sf_char[j].x - e.x, dz = g_sf_char[j].z - e.z, d = dx * dx + dz * dz;
+            if (e.id) { best = d; from = j; break; }
             if (d < best)
                 best = d, from = j;
         }
@@ -242,10 +252,12 @@ static void snowfall_pass(const GfxScene* s)
      * in Lower Jeuno, white under every lamp) */
     float kd, ka, nd, na;
     d3d8_brighten(&kd, &ka), night_dim(&nd, &na);
-    const float at[9] = { g_cover.ox, g_cover.oy, g_cover.oz, COVER_N * COVER_CELL, ka * na, kd * nd, saturate_f(g_wx_set.relief),
-                          fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), fminf(fmaxf(g_wx_set.bright, 0.5f), 1.5f) };
+    const float at[11] = { g_cover.ox, g_cover.oy, g_cover.oz, COVER_N * COVER_CELL, ka * na, kd * nd, saturate_f(g_wx_set.relief),
+                           fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), fminf(fmaxf(g_wx_set.bright, 0.5f), 1.5f), g_wx_set.canopy_start, g_wx_set.canopy_end };
     float ents[GFX_SNOW_ENTS][4];
     sf_chars_near(inv[12], inv[14], saturate_f(g_wx_set.chars), ents);
+    if (g_sf_title) /* title models have no zone entity; snow_on uses the title's common amount */
+        ents[0][3] = -1.0f;
     gfx_scene_snow(world, chars, g_cover.tex && g_cover.ready && g_rain_set.shelter ? g_cover.tex : NULL, at, &ents[0][0]);
     /* the prints characters leave in the world's (d3d8_snowprints.h): shown round a point SP_AHEAD yalms along the way the
      * camera looks, where what it sees is. Round the camera itself, one drawn back or set high saw none of them */
