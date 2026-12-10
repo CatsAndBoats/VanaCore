@@ -2017,7 +2017,7 @@ TIPS.rows = {
         .. 'It follows the window as it changes. 75% and 50% make the menus 1.33x and 2x bigger.\n'
         .. '% of the screen: a share of your monitor, whatever the window.',
     ['ui.aspect'] = 'The shape the menus and text keep when the window is another shape. Changes at once.\n'
-        .. 'Game\'s: the game resolution\'s shape, centred.\n'
+        .. 'Game resolution: the game resolution\'s shape, centred.\n'
         .. 'Fill the window: stretched to the window\'s shape.\n'
         .. '5:4 to 48:9: always that shape, centred.\n'
         .. 'Works with UI resolution on Fit the game window (or a size of that shape).',
@@ -2045,7 +2045,7 @@ TIPS.rows = {
     ['client.fps.background'] = 'The frame rate while another window is in front.\n'
         .. 'Reduced FPS: 30 frames a second, so the game takes less of your PC while you do something else.',
     ['client.priority'] = 'Above normal: Windows runs the game ahead of your other programs, even in the background, so a busy PC slows it less.\n'
-        .. 'Game\'s: normal while the game is in front, lowest while it\'s in the background.',
+        .. 'Normal: Windows\' normal while the game is in front, lowest while it\'s in the background.',
     ['client.framepacing'] = 'At 60 FPS, keeps characters\' motion and weapon skills, spells and effects at real speed when the frame rate drops, instead of slowing down.',
     ['client.framepacing.smooth'] = 'Above 60 FPS (Max FPS 120, 144 and so on, or Unlocked), keeps the game at its normal speed: animations, effects, the camera and the interface. TrueFPS\'s timing, by SQLCommit.\n'
         .. 'Off: above 60 is 60, and Unlocked runs the game fast.',
@@ -3707,7 +3707,7 @@ function M.display_rows()
                    -- the picture's shape and smoothing (under Picture till asked for here, 2026-11-10)
                    as_dropdown(choice('Aspect ratio', 'graphics', 'aspect', 'auto', aspects({ { 'auto', 'Fit the window' }, { 'original', 'Original FFXI' }, { 'off', 'Off' } }))),
                    dropdown('UI resolution', 'ffxi', 'resolution.ui', '', resolutions('resolution.ui', 'Same as Resolution')),
-                   needs_dx(as_dropdown(choice('UI aspect ratio', 'ui', 'aspect', 'game', aspects({ { 'game', "Game's" }, { 'off', 'Fill the window' } })))),
+                   needs_dx(as_dropdown(choice('UI aspect ratio', 'ui', 'aspect', 'game', aspects({ { 'game', 'Game resolution' }, { 'off', 'Fill the window' } })))),
                    needs_dx(choice('Anti-aliasing', 'graphics', 'antialias', 'off', { { 'off', 'Off' }, { 'fxaa', 'FXAA' } })),
                    -- drag the edges / maximize, in a window (on by default, 2026-11-29; the Resolution sub-panel's last, under Anti-aliasing, 2026-12-06)
                    (function (row) row.show_if = function () return not full end return row end)(
@@ -3717,7 +3717,7 @@ function M.display_rows()
                    hinted(as_dropdown(choice('Max FPS', 'client', 'fps.max', '60', { { '30', '30 FPS' }, { '45', '45 FPS' }, { '60', '60 FPS' }, { '120', '120 FPS' }, { '144', '144 FPS' }, { '165', '165 FPS' }, { '240', '240 FPS' }, { '0', 'Unlocked' } })), 'before frame gen'),
                    choice('Cutscene FPS', 'client', 'fps.cutscene', '', { { '', 'Same' }, { '30', '30 FPS' }, { '60', '60 FPS' }, { '0', 'Unlocked', tip = 'Cutscenes play faster. Use at your own risk - Game was designed for 30/60 FPS' } }),
                    dropdown('Background FPS', 'client', 'fps.background', '30', { { '0', 'Same as Max FPS' }, { '30', 'Reduced FPS' } }),
-                   dropdown('CPU priority', 'client', 'priority', '0', { { '0', "Game's" }, { '1', 'Above normal' } }),
+                   dropdown('CPU priority', 'client', 'priority', '0', { { '0', 'Normal' }, { '1', 'Above normal' } }),
                    toggle('V-Sync', 'graphics', 'vsync', false),
                    needs_dx(choice('Cutscene V-Sync', 'graphics', 'vsync.cutscene', '', { { '', 'Same' }, { '0', 'Off' } })),
                    subheader(full and 'Monitor' or 'Window') }
