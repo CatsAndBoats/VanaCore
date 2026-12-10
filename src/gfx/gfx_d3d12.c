@@ -584,6 +584,7 @@ typedef struct FxSettings
      * zone's collision the shader walks (gfx_d3d12_rt.h, rtbvh.c) */
     float refl_rt, refl_rt_res, refl_rt_blur, refl_rt_fx, refl_rt_fx_level, refl_no_rain;
     float gear, gear_reflect, gear_depth; /* shiny gear (gfx_d3d12_gear.h): its strength, the world's reflection's share, the surface depth */
+    float gear_res, gear_blur;            /* ... its reflection's layer: its size, a share of the scene's each way, and its blur in its texels */
     /* the colour grade's zones: midtones and whites (-1..1), soft highlights (0..1: a shoulder in place of the hard clip) and a
      * tint on the lights (-1 cool .. 1 warm); and clarity (local contrast, 0 off). The grade is laid last (grade_last), after
      * every effect; clarity, sharpen and smooth go off with it (grade 0) */
@@ -8414,6 +8415,7 @@ static const struct
     { "refl_rt_blur", offsetof(FxSettings, refl_rt_blur), 0.0f },
     { "refl_rt_fx", offsetof(FxSettings, refl_rt_fx), 1.0f }, { "refl_rt_fx_level", offsetof(FxSettings, refl_rt_fx_level), 0.0f }, { "refl_no_rain", offsetof(FxSettings, refl_no_rain), 1.0f },
     { "gear", offsetof(FxSettings, gear), 1.0f }, { "gear_reflect", offsetof(FxSettings, gear_reflect), 0.6f }, { "gear_depth", offsetof(FxSettings, gear_depth), 1.0f },
+    { "gear_res", offsetof(FxSettings, gear_res), 0.5f }, { "gear_blur", offsetof(FxSettings, gear_blur), 3.0f },
     { "gi", offsetof(FxSettings, gi), 0.0f },
     { "gi_radius", offsetof(FxSettings, gi_radius), 5.0f },
     { "gi_quality", offsetof(FxSettings, gi_quality), 1.09f }, { "gi_night", offsetof(FxSettings, gi_night), 1.0f },

@@ -2334,6 +2334,8 @@ TIPS.rows = {
     ['graphics.effects.gear'] = 'How strong the shine on metal gear is: a gloss from the sky and the sun, and the world reflected in it. 0 leaves the game\'s own.',
     ['graphics.effects.gear_reflect'] = 'How much of the world around shows in shiny gear. 0 leaves the gloss alone.',
     ['graphics.effects.gear_depth'] = 'How much rivets, edges and engraving break up the shine on gear.',
+    ['graphics.effects.gear_res'] = 'How sharp the world reflected in shiny gear is: the share of the screen\'s size it is worked out at, 25, 50, 75 or 100%. Higher is sharper and costs more.',
+    ['graphics.effects.gear_blur'] = 'Softens the world reflected in shiny gear, 0 to 12. 0 is no blur.',
     ['graphics.effects.refl_sun'] = 'The bright sparkle of the sun on the ground: Off, Low or High.',
     ['graphics.effects.pom_refl'] = 'How far down into the stones the ground reflects: 1 is down to the bottom of the grooves, lower leaves the grooves dry, 0 is only the very tops.',
     ['graphics.effects.refl_bump'] = 'How much the stone\'s own texture bends the reflections: grooves and tile edges give them depth.',
@@ -4985,6 +4987,20 @@ local TABS = {
                 toggle('Only Walkable Floors', FX, 'refl_walkable', true),
                 -- the rain's drops kept out of the reflections (gfx_d3d12_rtfx.h mfx_takes): rising up through the floor, they looked odd
                 toggle('Hide Rain in Reflections', FX, 'refl_no_rain', true),
+                -- shiny gear's reflection of the world (gfx_d3d12_gear.h gear_lay): its layer's size, a share of the scene's each way
+                -- (gear_res 0.25 to 1), and the Gaussian over it, its radius in the layer's texels (gear_blur 0 to 12)
+                (function ()
+                    local row = needs_dx12(choice('Shiny Gear: Resolution', FX, 'gear_res', '0.5', { { '0.25', 'Low' }, { '0.5', 'Medium' }, { '0.75', 'High' }, { '1', 'Max' } }))
+                    row.get = function ()
+                        local value = tonumber(vana.config.get(FX, 'gear_res') or '')
+                        if value == nil then
+                            return row.default
+                        end
+                        return value < 0.375 and '0.25' or value < 0.625 and '0.5' or value < 0.875 and '0.75' or '1'
+                    end
+                    return row
+                end)(),
+                needs_dx12(slider('Shiny Gear: Blur', FX, 'gear_blur', 3, 0, 12, 1, '%d')),
                 effect('Bounce Lighting', 'gi', 0, 0.5),
                 note('Light picked up from lit surfaces nearby: colour on what is beside them, fill in the corners. DirectX 12.'),
                 slider('Strength', FX, 'gi', 0.5, 0, 2, 0.05),
