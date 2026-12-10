@@ -276,9 +276,8 @@ void title_bar(const char* glyph, const char* title, const char* command, bool& 
     }
     dl->AddLine(ImVec2(pos.x, pos.y + S(kTitleH)), ImVec2(pos.x + w, pos.y + S(kTitleH)), u32(P::line));
     ImGui::SetCursorScreenPos(ImVec2(pos.x + pad, pos.y + S(kTitleH) + S(12)));
-    // the body runs out into the right margin, so its scrollbar sits S(6) from the window's edge rather than kPad in (seen
-    // 2026-12-09: a gap the width of the margin beside it); its contents stay where they were, the margin's width short of it
-    const float spill = std::max(0.0f, pad - S(6));
+    // Extend the scroll viewport to the inside border, but keep the content's right margin.
+    const float spill = std::max(0.0f, pad - ImGui::GetCurrentWindow()->WindowBorderSize);
     ImGui::BeginChild("##body", ImVec2(ImGui::GetContentRegionAvail().x + spill, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoNavInputs);
     ImGuiWindow* body = ImGui::GetCurrentWindow();
     body->WorkRect.Max.x -= spill;

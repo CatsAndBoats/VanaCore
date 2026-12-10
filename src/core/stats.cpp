@@ -2076,13 +2076,13 @@ void draw()
     if (breakdown)
         ImGui::GetWindowDrawList()->AddLine(ImVec2(top.x + left_w + gap * 0.5f, top.y), ImVec2(top.x + left_w + gap * 0.5f, bottom), u32(P::line));
     const hwmon::Reading hw = hwmon::latest();
-    ImGui::BeginChild("##stats_left", ImVec2(left_w, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoNavInputs);
+    if (breakdown)
+        ImGui::BeginChild("##stats_left", ImVec2(left_w, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoNavInputs);
     controls();
     ImGui::Spacing();
     ImGui::Spacing();
     header();
     hardware_rows(hw);
-    ImGui::EndChild();
     if (!breakdown) {
         end_window(true);
         pop_theme();
@@ -2090,6 +2090,7 @@ void draw()
             set_open(false);
         return;
     }
+    ImGui::EndChild();
     ImGui::SameLine(0.0f, gap);
     ImGui::BeginChild("##stats_right", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoNavInputs);
 
