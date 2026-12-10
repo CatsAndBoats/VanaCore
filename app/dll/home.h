@@ -132,6 +132,7 @@ private:
     struct Install {
         std::wstring ffxi, pol, region, pad, config; // (pad: FFXiPadConfig.exe, config: FINAL FANTASY XI Config.exe; "" when there's none)
         bool registry = false;
+        bool partial = false; // Retail's, with no FFXiMain.dll in `ffxi`: PlayOnline's there to put it back, so START stays
     };
     // A Pivot overlay: its name as [pivot.order] has it (a folder under the root, or a path), on when it's in the order
     struct Overlay {
