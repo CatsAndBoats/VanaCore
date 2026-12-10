@@ -53,6 +53,8 @@ static void read_weather(When when)
     wx.bright = number(L"weather.snow.brightness", 1.0f, 0.5f, 1.5f);
     wx.canopy_start = number(L"weather.snow.canopy.min", 50.0f, 0.0f, 100.0f);
     wx.canopy_end = std::max(wx.canopy_start, number(L"weather.snow.canopy.max", 100.0f, 0.0f, 100.0f));
+    wx.relief_start = number(L"weather.snow.relief.fade.min", 25.0f, 0.0f, 200.0f);
+    wx.relief_end = std::max(wx.relief_start, number(L"weather.snow.relief.fade.max", 60.0f, 0.0f, 200.0f));
     // weather.snow.in.<weather>=0|1: the weathers the snow lies in. snow (snow and blizzards) and clouds, on as made, and off
     // as made: clear, sun, fog, wind (wind and gales), light (auroras, stellar glare), dark (gloom, darkness). In one that is
     // not snow, snow falls too and settles as in a snowfall (d3d8_weather.h wx_snow_too). weather.snow.zones=1 (off as

@@ -179,6 +179,7 @@ typedef struct WeatherSettings
     uint32_t settle_in;       /* ... the weathers it lies in, bit n 0x057's weather n (weather.snow.in.*): snow, blizzards and clouds as made */
     int settle_zones;          /* ... 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
     float canopy_start, canopy_end;
+    float relief_start, relief_end;
 } WeatherSettings;
 void d3d8_set_weather_fx(const WeatherSettings* settings);
 /* A weather's look borrowed from another zone's files (d3d8_weather_look.h; vanacore_gfx.h VanaWeatherLook, field for field),

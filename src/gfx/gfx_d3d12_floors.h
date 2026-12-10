@@ -49,7 +49,7 @@ int gfx_scene_rain_mask_wanted(void)
 static struct
 {
     GfxTex* shelter;
-    float world, chars, at[11]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade in yalms */
+    float world, chars, at[13]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade; 11,12 relief fade */
     float ents[GFX_SNOW_ENTS][4];
     uint64_t serial;
 } g_snow_in;
@@ -102,6 +102,7 @@ static void snow_coat_u(FxU* u, const GfxScene* s)
     u->snowm[2] = g_snow_in.at[5], u->snowm[3] = g_snow_in.at[6];
     u->snowb[0] = g_snow_in.at[8], u->snowb[1] = g_snow_in.at[7];
     u->snowb[2] = g_snow_in.at[9], u->snowb[3] = g_snow_in.at[10];
+    u->snowfade[0] = g_snow_in.at[11], u->snowfade[1] = g_snow_in.at[12];
     GfxTex* m = g_snow_in.shelter;
     if (m && m->srv >= 0 && g_snow_in.at[3] > 0.0f)
     {

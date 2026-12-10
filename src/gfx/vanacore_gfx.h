@@ -471,6 +471,7 @@ typedef struct VanaWeather
     int settle_zones;                 /* 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
     float canopy_start, canopy_end;    /* tree clearing fade distances in yalms */
 } VanaWeather;
+    float relief_start, relief_end;    /* snow on paving: fade distances in yalms */
 void vanacore_gfx_set_weather_fx(const VanaWeather* settings);
 /* a weather's look borrowed from another zone's files (core/weatherlook.cpp), each frame, for a weather the zone has none of:
  * the fog's colour (0 to 1) and its distance's ratio, the ambient and sun or moon light's ratios for the terrain (_t) and the

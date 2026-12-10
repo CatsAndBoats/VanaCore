@@ -53,7 +53,8 @@ static float g_snow_relief;
     "  float4 snowm;  // ... the shelter map's corner in the world (x, z); z what the night leaves of the sun's or moon's light, w weather.snow.relief\n" \
     "  float4 snowe[16]; // ... the characters nearest the camera, each its own snow: x, z, how far it has built, its body's radius\n" \
     SNOWP_U_HLSL \
-    "  float4 snowb;  // ... x weather.snow.brightness, y weather.snow.relief.scale\n"
+    "  float4 snowb;  // ... x weather.snow.brightness, y weather.snow.relief.scale\n" \
+    "  float4 snowfade; // xy: snow relief fade start and end in yalms\n"
 
 /* the shelter map's texel (d3d8_rain.h g_cover: the roof's height in red and green), by its heap slot + 1 in u.snow.w. Among
  * the helpers Direct3D 11 swaps for its own (gfx_d3d11.c fx_source's BIND: open sky). Behind a real branch (SLOT_READS_HLSL) */
@@ -181,15 +182,17 @@ static float g_snow_relief;
      * as the reflections read it (the detail target's bent normal, shortened 1 to a half: gfx_hlsl.c POM_DIP, gfx_pom.h \
      * pom_refl). How far down it reaches goes by a noise in the world, some ten yalms and three across - drifted full in one \
      * stretch, the joints bare in the next - and further as the snow builds; the noise drawn u.snowb.y times larger \
-     * (weather.snow.relief.scale). Not where a pixel covers more ground than a joint is wide (foot): far off it would be a \
-     * shimmer */ \
-    "float snow_relief(float2 fpx, float3 W, float amt, float foot) {\n" \
+     * (weather.snow.relief.scale). Fade the joints over the chosen distance from the camera. */ \
+    "float snow_relief(float2 fpx, float3 W, float amt) {\n" \
+    "  float dist = length(W.xz - float2(u.snowx.w, u.snowz.w));\n" \
+    "  if (dist >= u.snowfade.y) return 1.0;\n" \
+    "  float fade = smoothstep(0.0, max(0.001, u.snowfade.y - u.snowfade.x), dist - u.snowfade.x);\n" \
     "  float4 nd = detail_at(fpx);\n" \
     "  float dep = saturate(2.0 * (1.0 - sqrt(dot(nd.xyz, nd.xyz))));\n" \
     "  float2 q = float2(W.x * 0.8 - W.z * 0.6, W.x * 0.6 + W.z * 0.8) / max(u.snowb.y, 0.25);\n" \
     "  float n = 0.65 * snow_noise(q * 0.11 + 5.0) + 0.35 * snow_noise(q * 0.37 + 31.0);\n" \
     "  float reach = lerp(0.32, 1.2, smoothstep(0.36, 0.64, n)) + 0.3 * (amt - 0.7);\n" \
-    "  return 1.0 - smoothstep(reach, reach + 0.3, dep) * u.snowm.w * (1.0 - smoothstep(0.03, 0.09, foot));\n" \
+    "  return 1.0 - smoothstep(reach, reach + 0.3, dep) * u.snowm.w * (1.0 - fade);\n" \
     "}\n" \
     /* (snow_lies2: the cover before the relief, what the relief leaves of it apart in rel, and fg how level the triangle is - \
      * the lip is looked for by those, snow_coat) */ \
@@ -217,7 +220,7 @@ static float g_snow_relief;
     "  float2 pat = snow_pat(W.xz + W.y * float2(0.37, -0.29), foot);\n" \
     "  lump = pat.y;\n" \
     "  float th = lerp(1.32, 0.64, amt);\n" \
-    "  if (paved && u.snowm.w > 0.0) rel = snow_relief(fpx, W, amt, foot);\n" \
+    "  if (paved && u.snowm.w > 0.0) rel = snow_relief(fpx, W, amt);\n" \
     "  return smoothstep(th - 0.14, th + 0.14, fu + (pat.x - 0.5) * 0.36);\n" \
     "}\n" \
     "float snow_lies(uint dk, float2 fpx, float3 P, out float3 N, out float lump) {\n" \
