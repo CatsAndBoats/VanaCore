@@ -187,7 +187,7 @@ The resolutions take `auto` (the display's resolution as Windows has it: the mai
 | `mipmap` | `0000` | `6` | `0` off, `1` lowest quality … `6` best |
 | `env_anim_mode` | `0011` | `2` | Environment animations: `0` off, `1` normal, `2` smooth |
 | `bump_mapping` | `0017` | `0` | `0` off, `1` on |
-| `texture_compression` | `0018` | `2` | `0` high, `1` low, `2` uncompressed |
+| `texture_compression` | `0018` | `2` | `0` high, `1` low, `2` uncompressed: the textures the game's files hold uncompressed. Those the files hold as DXT blocks (most of them) stay DXT at any setting, as drawn; their smaller mipmap levels are made by VanaCore, quickly and from the full-size texels, in place of D3DX's slow encoder as zones, gear and NPCs load |
 | `map_compression` | `0019` | `2` | The on-screen maps: `0` compressed, `1` uncompressed (the launcher's Ultra is `2`) |
 | `font_compression` | `0036` | `0` | `0` compressed, `1` uncompressed, `2` high quality |
 | `graphics_stabilization` | `0040` | `1` | `0` off, `1` on |
