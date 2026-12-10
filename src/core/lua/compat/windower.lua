@@ -3413,8 +3413,10 @@ function windower.text.set_stroke_color(name, alpha, red, green, blue)
 end
 
 -- windower.prim: primitives (what Windower's images library draws), as VanaCore boxes drawn with the text ones: a
--- rectangle of its colour, or with a texture (an image file) that picture tinted by its colour, at its size or the
--- texture's own (fit to texture), repeated across it as set. Made hidden, as Windower makes them.
+-- rectangle of its colour, or with a texture (an image file) that picture tinted by its colour, at its size, repeated
+-- across it as set. Fit to texture, as on Windower, sizes it to the texture as the texture is set (or fit is turned on
+-- with one set); a size set after that is the size it's drawn at (Trust's windows: fit on, then the window's size set
+-- every frame, and 0 by 0 for one it hides). Made hidden, as Windower makes them.
 windower.prim = partial('windower.prim')
 local prims = {}
 
@@ -3455,8 +3457,8 @@ local function show_prim(p)
         p.image = image
         p.applied = {}
     end
-    local fit = image and p.fit
-    local width, height = 0, 0 -- fit: the texture's own size
+    local fit = image and p.fitted
+    local width, height = 0, 0 -- fitted: the texture's own size
     if not fit then
         width, height = math.max(0, math.floor(ux(p.width))), math.max(0, math.floor(uy(p.height)))
     elseif frame.sx ~= 1 or frame.sy ~= 1 then
@@ -3466,9 +3468,11 @@ local function show_prim(p)
             width, height = math.max(1, math.floor(ux(own_width) + 0.5)), math.max(1, math.floor(uy(own_height) + 0.5))
         end
     end
+    -- a picture sized 0 across or down draws nothing, as on Windower (0 by 0 is its own size to VanaCore's box)
+    local empty = image and not fit and (width == 0 or height == 0)
     local properties = {
         x = math.floor(ux(p.x)), y = math.floor(uy(p.y)), width = width, height = height,
-        color = p.color, visible = p.visible,
+        color = p.color, visible = p.visible and not empty,
         -- an addon whose windows take clicks (a mouse handler of its own): a press over its primitives is taken before the
         -- game sees it (VanaCore's mouse hook), so dragging its window doesn't drag in the game too
         block_mouse = own_mouse(),
@@ -3508,8 +3512,9 @@ function windower.prim.create(name)
     if prims[name] ~= nil and prims[name].box ~= nil then
         prims[name].box:destroy()
     end
+    -- fitted: drawn at the texture's own size (fit on as its texture was set, no size set since)
     prims[name] = { x = 0, y = 0, width = 0, height = 0, color = argb(255, 255, 255, 255), visible = false, fit = true,
-                    repeat_x = 1, repeat_y = 1 }
+                    fitted = false, repeat_x = 1, repeat_y = 1 }
     show_prim(prims[name])
 end
 
@@ -3543,6 +3548,7 @@ end
 function windower.prim.set_size(name, width, height)
     local p = prim(name)
     p.width, p.height = tonumber(width) or 0, tonumber(height) or 0
+    p.fitted = false
     show_prim(p)
 end
 
@@ -3556,12 +3562,23 @@ end
 function windower.prim.set_texture(name, path)
     local p = prim(name)
     p.texture = path ~= nil and tostring(path) ~= '' and remap(tostring(path)) or nil
+    if p.fit and p.texture ~= nil then
+        p.fitted = true
+    end
     show_prim(p)
 end
 
 function windower.prim.set_fit_to_texture(name, fit)
     local p = prim(name)
     p.fit = fit and true or false
+    if not p.fit and p.fitted and p.box ~= nil and p.image then
+        -- fit off keeps the size it was fitted to
+        local own_width, own_height = natural_size(p)
+        if own_width ~= nil then
+            p.width, p.height = own_width, own_height
+        end
+    end
+    p.fitted = p.fit and p.texture ~= nil
     show_prim(p)
 end
 
