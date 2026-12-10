@@ -215,7 +215,7 @@ void Home::page_settings(const D2D1_RECT_F& r)
             const std::pair<std::wstring, std::wstring> facts[kFacts] = {
                 {L"VanaCore", vanacore_.empty() ? L"not found" : L"v" + vanacore_},
                 {L"VanaCore App", L"v" + std::wstring(app_version, app_version + std::strlen(app_version))},
-                {L"FINAL FANTASY XI", install_.ffxi.empty() ? L"not found" : ffxi_date_.empty() ? L"installed" : L"updated " + ffxi_date_},
+                {L"FINAL FANTASY XI", install_.ffxi.empty() ? L"not found" : install_.partial ? L"no FFXiMain.dll" : ffxi_date_.empty() ? L"installed" : L"updated " + ffxi_date_},
                 {L"Region", install_.ffxi.empty() ? L"-" : install_.region == L"jp" ? L"Japan" : install_.region == L"eu" ? L"Europe" : L"North America"},
             };
             // two columns, each its names, then its values lined up after the longest name

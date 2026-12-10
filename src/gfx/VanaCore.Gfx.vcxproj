@@ -165,7 +165,9 @@
     <ClInclude Include="gfx_d3d12_occl.h" />
     <ClInclude Include="gfx_d3d12_shadercache.h" />
     <ClInclude Include="gfx_d3d12_lamp_hlsl.h" />
+    <ClInclude Include="gfx_d3d12_lights.h" />
     <ClInclude Include="gfx_d3d12_lamp_maps.h" />
+    <ClInclude Include="gfx_d3d12_lamp_layer.h" />
     <ClInclude Include="gfx_d3d12_slight_hlsl.h" />
     <ClInclude Include="gfx_sun_bounds.h" />
     <ClInclude Include="gfx_sun_cache.h" />

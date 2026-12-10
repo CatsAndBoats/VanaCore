@@ -51,6 +51,9 @@ static uint32_t cover_q(float y)
 static uint32_t cover_texel(int i)
 {
     const uint32_t v = cover_q(g_cover.map[i]);
-    const uint32_t c = cover_q(canopy_at(g_cover.ox + ((float)(i % COVER_N) + 0.5f) * COVER_CELL, g_cover.oz + ((float)(i / COVER_N) + 0.5f) * COVER_CELL));
+    /* BA covers 128 yalms each way: room for the 100-yalm fade and the map's recenter. Match snow_open's snapped center. */
+    const float cell = 2.0f, halfRoof = COVER_N * COVER_CELL * 0.5f;
+    const float x = floorf((g_cover.ox + halfRoof) / cell) - COVER_N * 0.5f, z = floorf((g_cover.oz + halfRoof) / cell) - COVER_N * 0.5f;
+    const uint32_t c = cover_q(canopy_at((x + (i % COVER_N) + 0.5f) * cell, (z + (i / COVER_N) + 0.5f) * cell));
     return ((c & 255u) << 24) | ((v >> 8) << 16) | ((v & 255u) << 8) | (c >> 8);
 }

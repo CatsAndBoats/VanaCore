@@ -40,6 +40,7 @@ void vanacore_gfx_set_vsync(int on);
 /* The game's frame rate cap ([client] fps.max as applied: 0 when it's unlocked), for frame generation's log (the frames
  * shown a second against the display's refresh rate). */
 void vanacore_gfx_set_fps_max(int fps);
+void vanacore_gfx_framegen_zone_hold(int hold); /* render thread, before Present */
 
 /* A scene-effect setting by its key (fx, ao, radius, grade, sat, contrast, brightness, shadows, highlights, sharpen, filter, aniso,
  * fog, fog_falloff, fog_height, fog_max, bloom, threshold, rays, rays_decay, rays_length, light, shadow,
@@ -88,17 +89,33 @@ const unsigned char* vanacore_gfx_occl_result(unsigned* gen, unsigned* seq, unsi
 unsigned vanacore_gfx_occl_gen(void);
 /* The entities near the player, each frame: count of them (up to 256), 4 floats each - where it stands in the world as
  * the game draws it (x, height, y), then a character's (a player, NPC or monster) hitbox size, or -1 for a fixture (a home
- * point, a waypoint, a streetlamp). The glow effects lighting takes an effect drawn on a character (a spell, an ability)
+ * point, a waypoint, a streetlamp; -2 a type 2 NPC, which may have a body: the lamps' shadows check). The glow effects lighting takes an effect drawn on a character (a spell, an ability)
  * at [graphics.effects] elight_actor's share (GfxDraw.el_lantern 3); one on a fixture, nearer it than any character, as
  * any other. */
 void vanacore_gfx_set_characters(const float* xyzr, unsigned count);
 /* ... and which of them are player characters, one byte each (1: a player; 0 an NPC, a monster, a pet, a trust, a fixture),
  * after each vanacore_gfx_set_characters: only players wear paths in the settled snow (weather.snow.paths). */
 void vanacore_gfx_set_character_players(const unsigned char* players, unsigned count);
+void vanacore_gfx_set_character_ids(const unsigned* ids, unsigned count);
 /* The zone's own lights and effects (core/zonelights.cpp, its DAT), for the lamp lights ([graphics.effects] elight_lamp): `count`
  * lights of 8 floats - where it is in the world as the game draws it, how far the game has it reach, its colour, its power now
  * (0 out) - and where each of `nplaces` other effects of the zone's is (3 floats). Copied. */
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces);
+/* Placed point lights (core/lights.cpp: data\lights.json and addons' vana.world.lights), lit as the zone's own are: `count` (up to
+ * 64) of GFX_PLACED_FLOATS (13) floats - where it is in the world as the game draws it (x, height, y; the height NaN: a copy's light's), how far it
+ * reaches (NaN: a copy's light's), its colour (r NaN: a copy's light's), its intensity, its shadows' strength 0 to 1, its disc's
+ * radius and its characters' shadows' reach (each < 0: as every light has it), and 1 for a copy of the zone's own light nearest it
+ * across the ground (2: a flame's tint and intensity, 3: the place's own lamps' scale), and a copy's own lamp's dim
+ * (gfx_shared.h GFX_PLACED_*). Copied; kept until changed. */
+void vanacore_gfx_set_placed_lights(const float* lights, unsigned count);
+/* The zone's flames the lamp lights have found (drawn a second in all; gfx_shared.h gfx_lamp_flames): each where its light stands
+ * in the world as the game draws it and its size (4 floats: x, height, y, the radius of its widest draw, 0 not known), into `out`, up to `most`; the count. And flames found before, for this zone (after
+ * vanacore_gfx_set_zone_lights): those at one of its effects' places are lit from now, in a flame's warm colour till drawn. */
+unsigned vanacore_gfx_lamp_flames(float* out, unsigned most);
+void vanacore_gfx_seed_lamp_flames(const float* xyz, unsigned count);
+/* Whether the zone's street lamps are lit now (its DAT's lights with hours: any of them on, or none with hours): flames not drawn
+ * since this changed give light only while they are. */
+void vanacore_gfx_lamp_hours(int lit);
 
 /* The zone's lines, drawn by the effects (Direct3D 12 and 11) as glowing curtains: count boxes (up to 64), each
  * 8 floats - its centre in the world as the game draws it (x, height, y), its turn about the up axis (radians),
@@ -475,6 +492,8 @@ typedef struct VanaWeather
     float bright;                     /* the settled snow's colour, times (weather.snow.brightness, 0.5 to 1.5) */
     unsigned settle_in;              /* the weathers the snow lies in, bit n 0x057's weather n (weather.snow.in.*: snow and blizzards, and clouds, as made; clear, sunshine, fog, wind, light, dark) */
     int settle_zones;                 /* 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
+    float canopy_start, canopy_end;    /* tree clearing fade distances in yalms */
+    float relief_start, relief_end;    /* snow on paving: fade distances in yalms */
 } VanaWeather;
 void vanacore_gfx_set_weather_fx(const VanaWeather* settings);
 /* a weather's look borrowed from another zone's files (core/weatherlook.cpp), each frame, for a weather the zone has none of:

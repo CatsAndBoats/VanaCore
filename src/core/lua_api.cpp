@@ -3353,6 +3353,27 @@ int addons_loaded(lua_State* L)
     return 1;
 }
 
+// vana.addons.run(name, code[, depth]) -> ok, output, error: runs `code` in the loaded addon `name`'s own Lua state (an
+// expression first, else statements), as the MCP server's lua tool does: what it printed and returned comes back as text
+// (tables to `depth` levels, default 2), or the error. For trying a Windower or Ashita call, which only exist in such an
+// addon's state. Not the caller's own state (there is no state to run in that isn't already running this).
+int addons_run(lua_State* L)
+{
+    const std::string name = luaL_checkstring(L, 1);
+    const std::string code = luaL_checkstring(L, 2);
+    const int depth = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 2), 0, 8));
+    std::string output, error;
+    bool ok = false;
+    if (_stricmp(name.c_str(), context(L).name.c_str()) == 0)
+        error = "that is this addon's own state: run the code here";
+    else
+        ok = addons::eval(name, code, depth, output, error);
+    lua_pushboolean(L, ok);
+    lua_pushlstring(L, output.data(), output.size());
+    lua_pushlstring(L, error.data(), error.size());
+    return 3;
+}
+
 // vana.ipc.send(text): text for the addon of this one's name in every other VanaCore instance on the PC (ipc.hpp), where
 // it comes as the 'ipc' event (e.message). False if it wasn't sent (over ipc::kMaxMessage bytes, or no shared memory).
 int ipc_send(lua_State* L)
@@ -3818,6 +3839,7 @@ void open(lua_State* L, Context& context)
     lua_setfield(L, -2, "plugins");
     lua_newtable(L);
     set_function(L, "loaded", &addons_loaded);
+    set_function(L, "run", &addons_run);
     set_function(L, "send", &addonmsg::send); // to another addon: 'addon_message' (addonmsg.hpp)
     addonpkg::open_lua(L); // package_waiting, package_info, package_install, ...: /vana's install prompt
     lua_setfield(L, -2, "addons");

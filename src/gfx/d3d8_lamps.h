@@ -91,5 +91,5 @@ static void lamp_note(const GfxDraw* d, uint32_t nverts)
     }
     if (far2 > LAMP_MAX_FAR * LAMP_MAX_FAR)
         return;
-    gfx_lamp_light_add(p, far2);
+    gfx_lamp_light_add(p, far2, r);
 }

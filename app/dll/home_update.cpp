@@ -23,12 +23,15 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cwctype>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "net.h"
 #include "version.h"
 #include "../../src/core/folders_make.h" // (a fresh install's addon and plugin folders, as home.cpp makes them)
+#include "../../src/shared/vanacore/log_file.hpp" // (logs\vanacore.log, as VanaCore.exe and the game write it)
 
 namespace vcapp {
 
@@ -101,10 +104,98 @@ bool exists(const std::wstring& path)
     return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
-// `setup` run silently over `dir` and waited for: its exit code (0: installed), -1 when it couldn't be run
+// The installer's log, kept beside it (VanaCoreInstaller-<version>.log in %TEMP%\VanaCore, the installer deleted after)
+std::wstring setup_log(const std::wstring& setup)
+{
+    return setup.substr(0, setup.size() - 4) + L".log"; // (".exe" to ".log")
+}
+
+// A line in <dir>\logs\vanacore.log, the one VanaCore.exe and the game write (appended to, as they do)
+void log_line(const std::wstring& dir, const std::wstring& message)
+{
+    vanacore::LogFile file;
+    file.open(dir);
+    file.write(L"VanaCore App: " + message);
+    file.close();
+}
+
+// What the installer's exit code means (Inno Setup's codes; -1 is run_setup's own)
+const wchar_t* setup_code(long code)
+{
+    switch (code) {
+    case -1: return L"it couldn't be started, or took over 5 minutes";
+    case 1: return L"it couldn't start up";
+    case 2: return L"cancelled before installing";
+    case 3: return L"a fatal error getting ready to install";
+    case 4: return L"a fatal error while installing";
+    case 5: return L"stopped partway: a file it couldn't write (in use, or no permission)";
+    case 6: return L"it was ended by another program";
+    case 7: case 8: return L"it found it couldn't install here";
+    default: return L"unknown";
+    }
+}
+
+// The lines of a failed install's log that say why: the file it was on when it went wrong, then the error, exception,
+// failed and abort lines (Inno's own time in front of each cut: vanacore.log's is enough). None when there's no log.
+std::vector<std::wstring> setup_failure(const std::wstring& log)
+{
+    constexpr std::size_t kMostLines = 12;
+    std::vector<std::wstring> out;
+    const HANDLE h = CreateFileW(log.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return out;
+    std::string data;
+    LARGE_INTEGER size{};
+    if (GetFileSizeEx(h, &size) && size.QuadPart > 0 && size.QuadPart < (4 << 20)) {
+        data.resize(static_cast<std::size_t>(size.QuadPart));
+        DWORD got = 0;
+        if (!ReadFile(h, data.data(), static_cast<DWORD>(data.size()), &got, nullptr))
+            got = 0;
+        data.resize(got);
+    }
+    CloseHandle(h);
+    if (data.compare(0, 3, "\xEF\xBB\xBF") == 0)
+        data.erase(0, 3);
+    std::wstring file; // (the last "Dest filename:" seen)
+    bool named = false;
+    for (std::size_t at = 0; at < data.size() && out.size() < kMostLines;) {
+        std::size_t end = data.find('\n', at);
+        if (end == std::string::npos)
+            end = data.size();
+        std::wstring line = net::wide(data.substr(at, end - at));
+        at = end + 1;
+        while (!line.empty() && (line.back() == L'\r' || line.back() == L' '))
+            line.pop_back();
+        if (line.size() > 26 && line[4] == L'-' && line[13] == L':') { // ("2026-12-09 10:00:00.123   ")
+            const std::size_t text = line.find_first_not_of(L' ', 23);
+            line = text == std::wstring::npos ? std::wstring() : line.substr(text);
+        }
+        if (line.compare(0, 14, L"Dest filename:") == 0) {
+            const std::size_t name = line.find_first_not_of(L' ', 14);
+            file = name == std::wstring::npos ? std::wstring() : line.substr(name);
+            continue;
+        }
+        std::wstring lower = line;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::towlower);
+        if (lower.find(L"error") == std::wstring::npos && lower.find(L"exception") == std::wstring::npos &&
+            lower.find(L"failed") == std::wstring::npos && lower.find(L"abort") == std::wstring::npos)
+            continue;
+        if (!named && !file.empty())
+            out.push_back(L"on the file " + file);
+        named = true;
+        out.push_back(line);
+    }
+    return out;
+}
+
+// `setup` run silently over `dir` and waited for: its exit code (0: installed), -1 when it couldn't be run. It writes
+// setup_log(setup): a failed install's file and Windows error are in it
 long run_setup(const std::wstring& setup, const std::wstring& dir)
 {
-    const std::wstring args = L"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS \"/DIR=" + dir + L"\"";
+    const std::wstring log = setup_log(setup);
+    const std::wstring args =
+        L"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS \"/DIR=" + dir + L"\" \"/LOG=" + log + L"\"";
     SHELLEXECUTEINFOW info{sizeof info};
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
     info.lpFile = setup.c_str();
@@ -133,11 +224,13 @@ bool version_newer(const std::wstring& a, const std::wstring& b)
 }
 
 // This folder's VanaCore in use (its VanaCore.exe running, or VanaCore.Core.dll in a game): the files the update replaces.
-// Another install's game (a developer's build) doesn't count.
+// Another install's game (a developer's build) doesn't count. Opened for writing (nothing's written): a program or DLL
+// that's only loaded has no handle open on it, so reading it alone is never refused, and the installer's delete is
+// (LuaCore.dll, error 5, in a PlayOnline left running).
 bool vanacore_in_use(const std::wstring& dir)
 {
-    for (const wchar_t* f : {L"\\VanaCore.exe", L"\\VanaCore.Core.dll"}) {
-        const HANDLE h = CreateFileW((dir + f).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    for (const wchar_t* f : {L"\\VanaCore.exe", L"\\VanaCore.Core.dll", L"\\LuaCore.dll"}) {
+        const HANDLE h = CreateFileW((dir + f).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h != INVALID_HANDLE_VALUE)
             CloseHandle(h);
         else if (GetLastError() == ERROR_SHARING_VIOLATION)
@@ -241,6 +334,8 @@ void Home::update_vanacore(const std::shared_ptr<Update>& state, bool fresh, con
             if (!version.empty())
                 state->version = version;
         }
+        if (stage == Update::kFailed) // (the player's line, in vanacore.log too)
+            log_line(dir, note);
         PostMessageW(window, ui::kRedraw, 0, 0);
     };
     net::Http http(agent());
@@ -309,8 +404,14 @@ void Home::update_vanacore(const std::shared_ptr<Update>& state, bool fresh, con
         if (keep_own || !exists(dir + f))
             MoveFileExW((dir + f + L".old").c_str(), (dir + f).c_str(), MOVEFILE_REPLACE_EXISTING);
     DeleteFileW(setup.c_str());
-    if (code != 0)
-        return set(Update::kFailed, L"Couldn't install VanaCore " + version + L" (" + std::to_wstring(code) + L")");
+    if (code != 0) {
+        set(Update::kFailed, L"Couldn't install VanaCore " + version + L" (" + std::to_wstring(code) + L")");
+        log_line(dir, L"the installer stopped with code " + std::to_wstring(code) + L": " + setup_code(code) + L". Its log: " +
+                          setup_log(setup));
+        for (const std::wstring& line : setup_failure(setup_log(setup)))
+            log_line(dir, L"  installer: " + line);
+        return;
+    }
     set(Update::kDone);
 }
 

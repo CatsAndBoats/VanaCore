@@ -30,6 +30,7 @@
 #include "../../pivot.hpp"
 #include "../../plugins.hpp"
 #include "../../scan.hpp"
+#include "../../sigs.hpp"
 #include "../../window.hpp"
 #include "backend.hpp"
 #include "host.hpp"
@@ -818,7 +819,6 @@ constexpr KnownOffset kKnownOffsets[] = {
     {"inventory.selecteditem", "name.offset1", 0x0000},
     {"inventory.selecteditem", "name.offset2", 0x000C},
     {"inventory.selecteditem", "name.offset3", 0x001C},
-    {"inventory.selecteditem", "name.offset4", 0x0CC8},
     {"inventory.selecteditem", "id.offset1", 0x0000},
     {"inventory.selecteditem", "id.offset2", 0x000C},
     {"inventory.selecteditem", "id.offset3", 0x001C},
@@ -850,6 +850,7 @@ void seed_offsets()
     const std::lock_guard lock(g_offsets_lock);
     for (const KnownOffset& known : kKnownOffsets)
         g_offsets.try_emplace({known.section, known.key}, known.offset);
+    g_offsets.try_emplace({"inventory.selecteditem", "name.offset4"}, sigs::item_name_offset());
 }
 
 struct OffsetImpl {

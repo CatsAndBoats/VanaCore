@@ -114,6 +114,7 @@ exit /b 0</Command>
     <ClCompile Include="camera.cpp" />
     <ClCompile Include="framepacing.cpp" />
     <ClCompile Include="gearload.cpp" />
+    <ClCompile Include="bighead.cpp" />
     <ClCompile Include="fightwatch.cpp" />
     <ClCompile Include="freezewatch.cpp" />
     <ClCompile Include="hideui.cpp" />
@@ -193,6 +194,7 @@ exit /b 0</Command>
     </ClCompile>
     <ClCompile Include="dats.cpp" />
     <ClCompile Include="dat_textures.cpp" />
+    <ClCompile Include="bumpgen.cpp" />
     <ClCompile Include="bumpmap.cpp" />
     <ClCompile Include="casters.cpp" />
     <ClCompile Include="tall_trees.cpp" />
@@ -218,7 +220,10 @@ exit /b 0</Command>
     <ClCompile Include="client.cpp" />
     <ClCompile Include="pollogin.cpp" />
     <ClCompile Include="polviewer.cpp" />
+    <ClCompile Include="polsound.cpp" />
     <ClCompile Include="pollocks.cpp" />
+    <ClCompile Include="polnet.cpp" />
+    <ClCompile Include="priority.cpp" />
     <ClCompile Include="clients.cpp" />
     <ClCompile Include="ini.cpp" />
     <ClCompile Include="inicache.cpp" />
@@ -284,6 +289,7 @@ exit /b 0</Command>
     <ClCompile Include="shutdown.cpp" />
     <ClCompile Include="gamesave.cpp" />
     <ClCompile Include="text.cpp" />
+    <ClCompile Include="texmips.cpp" />
     <ClCompile Include="decorations.cpp" />
     <ClCompile Include="trusts.cpp" />
     <ClCompile Include="ui.cpp" />
@@ -302,6 +308,7 @@ exit /b 0</Command>
     <ClCompile Include="zonelines.cpp" />
     <ClCompile Include="sparkles.cpp" />
     <ClCompile Include="groundmarks.cpp" />
+    <ClCompile Include="lights.cpp" />
   </ItemGroup>
   <!-- LuaSocket's C half (third_party\luasocket, its Windows sources), as it is: socket.core and mime.core for addons,
        linked in (VanaCore's LuaJIT is static, so a module DLL couldn't link to it) and not exported -->
@@ -363,6 +370,7 @@ exit /b 0</Command>
   <ItemGroup>
     <ClInclude Include="..\shared\vanacore\boot_info.hpp" />
     <ClInclude Include="..\shared\vanacore\tls.hpp" />
+    <ClInclude Include="..\shared\vanacore\tls_bundled.hpp" />
     <ClInclude Include="..\shared\vanacore\version.hpp" />
     <ClInclude Include="addons.hpp" />
     <ClInclude Include="addons_hold.h" />
@@ -385,6 +393,7 @@ exit /b 0</Command>
     <ClInclude Include="sampler.hpp" />
     <ClInclude Include="stats.hpp" />
     <ClInclude Include="stats_report.hpp" />
+    <ClInclude Include="stats_plots.hpp" />
     <ClInclude Include="vanaui.hpp" />
     <ClInclude Include="mousediag.hpp" />
     <ClInclude Include="addon_errlog.h" />
@@ -512,6 +521,7 @@ exit /b 0</Command>
     <ClInclude Include="dat_buf.hpp" />
     <ClInclude Include="dats.hpp" />
     <ClInclude Include="dat_textures.hpp" />
+    <ClInclude Include="bumpgen.hpp" />
     <ClInclude Include="bumpmap.hpp" />
     <ClInclude Include="casters.hpp" />
     <ClInclude Include="tall_trees.hpp" />
@@ -591,10 +601,14 @@ exit /b 0</Command>
     <ClInclude Include="client.hpp" />
     <ClInclude Include="pollogin.hpp" />
     <ClInclude Include="polviewer.hpp" />
+    <ClInclude Include="polsound.hpp" />
     <ClInclude Include="pollocks.hpp" />
+    <ClInclude Include="polnet.hpp" />
+    <ClInclude Include="priority.hpp" />
     <ClInclude Include="clients.hpp" />
     <ClInclude Include="settings.hpp" />
     <ClInclude Include="text.hpp" />
+    <ClInclude Include="texmips.hpp" />
     <ClInclude Include="textcache.hpp" />
     <ClInclude Include="textshade.hpp" />
     <ClInclude Include="decorations.hpp" />
@@ -611,11 +625,29 @@ exit /b 0</Command>
     <ClInclude Include="zonelines.hpp" />
     <ClInclude Include="sparkles.hpp" />
     <ClInclude Include="groundmarks.hpp" />
+    <ClInclude Include="lights.hpp" />
     <ClInclude Include="smoothfps.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="VanaCore.Core.rc" />
   </ItemGroup>
+  <ItemDefinitionGroup>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir)luares;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <LuaResource Include="lua\vana.lua;lua\compat\ashita.lua;lua\compat\windower.lua;lua\settings.lua;lua\net.lua" />
+  </ItemGroup>
+  <!-- The Lua scripts go into the DLL (VanaCore.Core.rc) from copies with a zero byte after them: addons that read
+       compat\ashita.lua out of VanaCore.Core.dll (YunaUI, VenGo) read it up to the first zero byte. The resource
+       compiler pads a resource to 4 bytes with zeros, so a script whose size was a multiple of 4 had none after it
+       and they read on into the next script (0.9.46: "main function has more than 200 local variables").
+       addons.cpp load_script drops the zero. -->
+  <Target Name="LuaResources" BeforeTargets="ResourceCompile" Inputs="@(LuaResource)" Outputs="@(LuaResource->'$(IntDir)luares\res_%(Filename).lua')">
+    <MakeDir Directories="$(IntDir)luares" />
+    <Exec Command="powershell -NoProfile -NonInteractive -Command &quot;[IO.File]::WriteAllBytes('$(IntDir)luares\res_%(LuaResource.Filename).lua', [byte[]]([IO.File]::ReadAllBytes('%(LuaResource.FullPath)') + [byte]0))&quot;" />
+  </Target>
   <ItemGroup>
     <None Include="VanaCore.Core.def" />
     <None Include="lua\compat\ashita.lua" />
@@ -628,6 +660,10 @@ exit /b 0</Command>
     <!-- src\gfx: Direct3D 8 on Direct3D 12 (graphics.cpp) -->
     <ProjectReference Include="..\gfx\VanaCore.Gfx.vcxproj">
       <Project>{6C1E2B4A-3F7D-4E59-9A2B-8D0C5E7F1A36}</Project>
+    </ProjectReference>
+    <!-- src\tls: TLS 1.3 where Windows has none (the lobby's and PlayOnline's relays, shared\vanacore\tls.hpp) -->
+    <ProjectReference Include="..\tls\VanaCore.Tls.vcxproj">
+      <Project>{E1C0AC59-2EA2-4632-90BF-CA1261141991}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

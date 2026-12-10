@@ -1,3 +1,4 @@
+#include "xihdui.hpp"
 #include "overlay.hpp"
 
 #include <windows.h>
@@ -15,6 +16,7 @@
 #include "addons.hpp"
 #include "alliancelist.hpp"
 #include "castbar.hpp"
+#include "priority.hpp"
 #include "hudwin.hpp"
 #include "tpbar.hpp"
 #include "partylist.hpp"
@@ -31,6 +33,7 @@
 #include "macrobar.hpp"
 #include "labeltext.hpp"
 #include "listtext.hpp"
+#include "compat/ashita/xiuiplus.hpp"
 #include "macrotext.hpp"
 #include "menuhover.hpp"
 #include "binds.hpp"
@@ -62,7 +65,9 @@
 #include "game_config.hpp"
 #include "gamewin.hpp"
 #include "graphics.hpp"
+#include "texmips.hpp"
 #include "gearload.hpp"
+#include "bighead.hpp"
 #include "fightwatch.hpp"
 #include "freezewatch.hpp"
 #include "backdrop.hpp"
@@ -221,6 +226,12 @@ HRESULT __stdcall end_scene(void* device)
         if (raise::pending() && on_back_buffer(device))
             raise::take(device);
         vanacore_gfx_addon_scene(1);
+        if (!hideui::hidden() && xiuiplus::loaded() && listtext::chat_pending() && on_back_buffer(device)) {
+            const auto desc = back_buffer_size(device);
+            graphics::own_drawing(true);
+            listtext::draw_chat_under_hud(device, desc.width, desc.height, true);
+            graphics::own_drawing(false);
+        }
         plugins::on_scene(device, false);
         if (addons::wants_scenes()) {
             const bool back = on_back_buffer(device);
@@ -701,6 +712,11 @@ void set_icon(HWND window)
     const HICON small_icon = load(GetSystemMetrics(SM_CXSMICON));
     g_big_icon = big_icon;
     g_small_icon = small_icon;
+    // Give taskbar consumers that query the window class the same fallback as WM_GETICON.
+    if (big_icon != nullptr && !GetClassLongPtrW(window, GCLP_HICON))
+        SetClassLongPtrW(window, GCLP_HICON, reinterpret_cast<LONG_PTR>(big_icon));
+    if (small_icon != nullptr && !GetClassLongPtrW(window, GCLP_HICONSM))
+        SetClassLongPtrW(window, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(small_icon));
     if (big_icon != nullptr)
         SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big_icon));
     if (small_icon != nullptr)
@@ -1016,6 +1032,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         packetwatch::on_frame(); // [client] packets.watch: the setting read, the line of counts
         itemcount::on_frame();
         gearload::on_frame(); // gear parts that don't load, logged
+        bighead::on_frame(g_ini.c_str());
         fightwatch::on_frame(); // near Absolute Virtue: the frame's lighting and the scene's colour, logged (the white-out reports)
         itemlist::on_frame();
         hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
@@ -1063,6 +1080,10 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     // sprites, a font it draws by hand), as Ashita has it: in a scene of its own, in the game's pixels, the
     // game's render state put back after (a screenshot without overlays is taken first). Plugins' Present
     // after it, outside a scene as before (one may begin its own).
+    // XIUIplus draws directly onto the game frame. Chat text in the later window-sized layer would
+    // always cover its bars, even if submitted earlier. Draw it with the native log instead.
+    if (!hideui::hidden() && xiuiplus::loaded())
+        listtext::draw_chat_under_hud(device, desc.width, desc.height, false);
     screenshot::before_overlay(device);
     DWORD state = 0;
     const bool scene = text::begin(device, desc.width, desc.height, state);
@@ -1101,7 +1122,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     frametime::limit_end();
     if (g_show_fps)
         count_frame(); // after the limit: its frames timed by their place in its cadence
-    zoneload::on_present();
+    vanacore_gfx_framegen_zone_hold(zoneload::on_present());
     frametime::present_start();
     const HRESULT result = g_present(device, source, dest, window, dirty);
     frametime::present_end();
@@ -1151,6 +1172,7 @@ HRESULT __stdcall create_device(void* d3d, UINT adapter, DWORD type, HWND focus,
 void* WINAPI direct3d_create(UINT sdk_version)
 {
     // [graphics] renderer=d3d12: VanaCore's own Direct3D 8, on Direct3D 12 (hooked below like the real one)
+    texmips::install(GetModuleHandleW(L"FFXiMain.dll")); // the game's DXT mipmaps made by VanaCore, before any texture
     void* d3d = graphics::direct3d_create();
     if (d3d == nullptr)
         d3d = g_direct3d_create(sdk_version);
@@ -1170,6 +1192,7 @@ void read_colour(const wchar_t* ini, const wchar_t* key, float (&colour)[4])
 // [client] font.*, fps.display and fps.position; a key taken out goes back to its default.
 void read_settings(const wchar_t* ini)
 {
+    xihdui::disable_font = GetPrivateProfileIntW(L"client", L"xihdui.disabletruefont", 1, ini) != 0;
     titlesnow::reload(ini); // [client] title.snow
     g_style = text::Style{};
     g_style.family = kDefaultFamily;
@@ -1221,6 +1244,10 @@ void check_settings()
 {
     if (g_ini.empty())
         return;
+    if (xihdui::update()) {
+        chatfont::reload(g_ini.c_str());
+        itemcount::reload(g_ini.c_str());
+    }
     const ULONGLONG now = GetTickCount64();
     if (now < g_next_check)
         return;
@@ -1265,6 +1292,7 @@ void check_settings()
     mousewalk::reload(g_ini.c_str());
     windowfx::reload(g_ini.c_str());
     noblink::reload(g_ini.c_str());
+    bighead::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
     autologin::reload(g_ini.c_str());
     helpbar::reload(g_ini.c_str());
@@ -1272,6 +1300,7 @@ void check_settings()
     chattabs::reload(g_ini.c_str());
     mapwin::reload(g_ini.c_str());
     castbar::reload(g_ini.c_str());
+    priority::reload(g_ini.c_str());
     buffwin::reload(g_ini.c_str());
     hudwin::reload(g_ini.c_str());
     macrobar::reload(g_ini.c_str());

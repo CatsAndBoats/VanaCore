@@ -12,7 +12,12 @@
 #include <mutex>
 #include <thread>
 
+#include <cstdint>
+#include <cstring>
+
+#include "../../log.hpp"
 #include "../../plugins.hpp"
+#include "../../scan.hpp"
 #include "backend.hpp"
 
 namespace vanacore::xiuiplus {
@@ -43,6 +48,7 @@ struct Read {
     float width = 0, height = 0; // [layout.viewport]
     std::vector<Rect> chats; // its chat windows switched on, where it draws them, in the viewport's pixels (chat_rects)
     bool above = true;       // [game_hud] menus_above_chat
+    bool custom_chat = false; // hide native chat only with positive evidence of an enabled replacement
 };
 
 std::mutex g_lock;
@@ -197,6 +203,7 @@ Read read_file(const std::string& path)
     flush();
     std::erase_if(out.parts, [&](const Part& p) { return p.kind == 0 && switched_off(enabled, groups, p.key); });
     chat_rects(out, chat_at, chat_have, global, chat_scale, enabled);
+    out.custom_chat = enabled["chat"] || enabled["chat2"];
     return out;
 }
 
@@ -209,8 +216,12 @@ void look()
     g_looked = now;
     const std::string path = ashita::install_path() + "config\\XIUIplus\\settings.ini";
     WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &data))
+    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &data)) {
+        g_stamp = {};
+        const std::lock_guard lock(g_lock);
+        g_read.custom_chat = false;
         return;
+    }
     if (CompareFileTime(&data.ftLastWriteTime, &g_stamp) == 0)
         return;
     g_stamp = data.ftLastWriteTime;
@@ -239,7 +250,90 @@ bool running()
     return on;
 }
 
+// The game's window manager: the address of its list's first node (`xor bl,bl; mov ecx,manager; call`, the pattern
+// XIUI+ finds it by). Each node: +0 the next, +0x10 the window (its +4 its layout, the layout's +0x46 its 16-byte name),
+// +0x14 removed
+char** g_window_list = nullptr;
+bool g_window_list_looked = false;
+
+char** window_list()
+{
+    if (!g_window_list_looked) {
+        g_window_list_looked = true;
+        if (HMODULE game = GetModuleHandleW(L"FFXiMain.dll"))
+            if (const std::uintptr_t site = scan::find(game, "32 DB B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 89 44 24 0C 74 ?? 8D 44 24 0C B9 ?? ?? ?? ?? "
+                                                             "50 E8 ?? ?? ?? ?? 8B F0"))
+                g_window_list = reinterpret_cast<char**>(scan::operand(site, 3));
+        if (g_window_list == nullptr)
+            log::write(L"XIUI+: FFXI's window list wasn't found in FFXiMain.dll: a channel on Hold in Chat Filters keeps "
+                       L"numpad + from XIUI+'s chat");
+    }
+    return g_window_list;
+}
+
+// The hold windows' layout names in the list (not `drawing`'s), their "m" made "M", into `out`; how many
+int mask_holds(char** list, const void* drawing, char* out[2])
+{
+    int count = 0;
+    __try {
+        const char* node = *list;
+        for (int i = 0; node != nullptr && i < 256 && count < 2; ++i) {
+            const char* window = *reinterpret_cast<char* const*>(node + 0x10);
+            if (window != nullptr && window != drawing && *reinterpret_cast<const std::uint8_t*>(node + 0x14) == 0) {
+                char* layout = *reinterpret_cast<char* const*>(window + 4);
+                char* name = layout != nullptr ? layout + 0x46 : nullptr;
+                if (name != nullptr && (std::memcmp(name, "menu    spoolmsg", 16) == 0 ||
+                                        std::memcmp(name, "menu    splmsg2 ", 16) == 0)) {
+                    name[0] = 'M';
+                    out[count++] = name;
+                }
+            }
+            node = *reinterpret_cast<char* const*>(node);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return count;
+}
+
+void unmask_holds(char* names[2])
+{
+    for (int i = 0; i < 2; ++i)
+        if (names[i] != nullptr) {
+            __try {
+                names[i][0] = 'm';
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+}
+
 } // namespace
+
+bool custom_chat_active()
+{
+    if (!running())
+        return false;
+    look();
+    const std::lock_guard lock(g_lock);
+    return g_read.custom_chat;
+}
+
+bool loaded()
+{
+    return running();
+}
+
+HoldMask::HoldMask(const void* drawing)
+{
+    if (!running())
+        return;
+    if (char** list = window_list())
+        mask_holds(list, drawing, names_);
+}
+
+HoldMask::~HoldMask()
+{
+    unmask_holds(names_);
+}
 
 const std::vector<Part>& parts(const std::string& owner, unsigned width, unsigned height)
 {

@@ -2044,6 +2044,8 @@ TIPS.rows = {
         .. 'Unlocked: no limit, so cutscenes play faster. Also applies while you talk to an NPC. /vana fps cutscene sets any rate.',
     ['client.fps.background'] = 'The frame rate while another window is in front.\n'
         .. 'Reduced FPS: 30 frames a second, so the game takes less of your PC while you do something else.',
+    ['client.priority'] = 'Above normal: Windows runs the game ahead of your other programs, even in the background, so a busy PC slows it less.\n'
+        .. 'Game\'s: normal while the game is in front, lowest while it\'s in the background.',
     ['client.framepacing'] = 'At 60 FPS, keeps characters\' motion and weapon skills, spells and effects at real speed when the frame rate drops, instead of slowing down.',
     ['client.framepacing.smooth'] = 'Above 60 FPS (Max FPS 120, 144 and so on, or Unlocked), keeps the game at its normal speed: animations, effects, the camera and the interface. TrueFPS\'s timing, by SQLCommit.\n'
         .. 'Off: above 60 is 60, and Unlocked runs the game fast.',
@@ -2216,6 +2218,9 @@ TIPS.rows = {
     ['graphics.drawdistance.objects'] = 'How far away trees, rocks and other objects are drawn, as many times their own distance. '
         .. 'Never farther than Scenery.\n'
         .. 'Game: the game\'s own, about 3x at 10x Scenery. Higher costs frames.',
+    ['graphics.drawdistance.effects'] = 'How far away the zone\'s effects play (lamps\' flames and their light, fountains, smoke), '
+        .. 'as many times their own distance.\n'
+        .. 'Game: the game\'s own, most of them 40 yalms. Higher costs a few frames in busy towns.',
     ['graphics.drawdistance.mobs'] = 'How far away players, NPCs and monsters are drawn. 1x is the game\'s.',
     ['graphics.crowd'] = 'The most characters shown at once. The game shows the nearest and leaves the rest of a crowd out. 50 is the game\'s.',
     ['graphics.crowd.fps'] = 'Shows fewer characters, the farthest first, while the game runs under this frame rate.',
@@ -2385,8 +2390,8 @@ TIPS.rows = {
     ['graphics.effects.elight_lamp'] = 'Torches, lanterns, braziers and crystals light the world round them, from where they stand, street lamps at night too. 0 is off. '
         .. 'With Indoor Light below 0 they are what lights a dungeon.',
     ['graphics.effects.elight_lamp_radius'] = 'How far the light of a lamp reaches, in yalms.',
-    ['graphics.effects.elight_lamp_soft'] = 'How soft the edges of shadows in the light of a lamp or a spell are. 0 is sharp.',
-    ['graphics.effects.elight_lamp_shadow'] = 'How dark the shadows are that characters and walls cast in the light of a lamp. 0 is none.',
+    ['graphics.effects.elight_lamp_count'] = 'How many lamps light the world at once, the nearest the camera: Low 8, Medium 16, High 30, Max 48. More costs more on the graphics card.',
+    ['graphics.effects.elight_fire'] = 'How brightly fireplaces, braziers and other flames light the room round them. 0 is none.',
     ['graphics.effects.player_light'] ='How bright the light round you is: at night, and indoors (DirectX 12), where it casts shadows.',
     ['graphics.effects.player_light_radius'] = 'How wide the pool of light round you is.',
     ['graphics.effects.player_light_warm'] = 'The light\'s colour: 0 is white, 1 a torch\'s orange.',
@@ -2494,6 +2499,8 @@ TIPS.rows = {
     ['graphics.weather.snow.build'] = 'How many seconds of snowfall cover the world. Blizzards are quicker, and characters three times as quick.',
     ['graphics.weather.snow.melt'] = 'How many seconds the snow on the world takes to thaw once it stops.',
     ['graphics.weather.snow.brightness'] = 'How bright the settled snow is. 1 is as made.',
+    ['graphics.weather.snow.canopy'] = 'Distance from the camera in yalms. Tree clearings keep their full strength to the first pin and fade into open snow by the second.',
+    ['graphics.weather.snow.relief.fade'] = 'Distance from the camera in yalms. Snow shows the paving grooves at full strength to the first pin, then fades to an even coat by the second.',
     ['graphics.weather.snow.relief'] = 'On Stone Relief paving the snow lies on the stones and thins out in the joints between them, deeper in some stretches than others. 0 is an even blanket.',
     ['graphics.weather.snow.relief.scale'] = 'How big the stretches of Stone Relief depth are: higher makes larger patches of bare joints and drifts, lower makes smaller ones. 1 is as made.',
     ['graphics.weather.snow.prints'] = 'Players, NPCs and monsters leave footprints in the settled snow as they walk. How deep they look. 0 is none.',
@@ -3449,6 +3456,7 @@ local COMMANDS = {
     { sub = 'The /vana window' },
     { 'hud', 'Open the HUD Manager', "/hud [element] opens or closes the HUD Manager, at that window's settings.\n"
                                      .. "/vana hud manager stays, and the game's Config > HUD runs it." },
+    { 'debug', 'The Debug window', 'Opens or closes the Debug window: debug views, DLSS crash tests, frame recording. /vana debug does the same.' },
     { 'gamepad', 'Client > Gamepads', 'Opens this window at Gamepads. /gamepad test opens the Gamepad Test window.' },
     { 'gamepads', 'Client > Gamepads', 'As /gamepad.' },
     { 'addons', 'The Addons page', 'Opens this window at the Addons page.' },
@@ -3719,6 +3727,7 @@ function M.display_rows()
                    hinted(as_dropdown(choice('Max FPS', 'client', 'fps.max', '60', { { '30', '30 FPS' }, { '45', '45 FPS' }, { '60', '60 FPS' }, { '120', '120 FPS' }, { '144', '144 FPS' }, { '165', '165 FPS' }, { '240', '240 FPS' }, { '0', 'Unlocked' } })), 'before frame gen'),
                    choice('Cutscene FPS', 'client', 'fps.cutscene', '', { { '', 'Same' }, { '30', '30 FPS' }, { '60', '60 FPS' }, { '0', 'Unlocked', tip = 'Cutscenes play faster. Use at your own risk - Game was designed for 30/60 FPS' } }),
                    dropdown('Background FPS', 'client', 'fps.background', '30', { { '0', 'Same as Max FPS' }, { '30', 'Reduced FPS' } }),
+                   dropdown('CPU priority', 'client', 'priority', '0', { { '0', "Game's" }, { '1', 'Above normal' } }),
                    toggle('V-Sync', 'graphics', 'vsync', false),
                    needs_dx(choice('Cutscene V-Sync', 'graphics', 'vsync.cutscene', '', { { '', 'Same' }, { '0', 'Off' } })),
                    subheader(full and 'Monitor' or 'Window') }
@@ -4350,9 +4359,9 @@ local TABS = {
                 logged(toggle('Frame times', 'logging', 'frametimes', false, true)),
                 note("A line every 10 seconds on where the game's frames go: its work, its sleeps, VanaCore and Present. "
                      .. 'Adds a little overhead.'),
-                logged(toggle('GPU crash data', 'logging', 'gpu', false, true), true, true),
+                logged(toggle('GPU crash data', 'logging', 'gpu', true, true), true, true),
                 note('DirectX 12. If the graphics card stops (AMD\'s "driver timeout"), the log says which pass and operation it '
-                     .. 'was on. A little slower: on to catch a crash, then off again.'),
+                     .. 'was on. On by default; turn it off to avoid the small performance cost. Takes effect after restart.'),
                 logged(needs_dx(toggle('Mass Grass', 'graphics', 'grass.log', false))),
                 logged(toggle('World widgets', 'graphics', 'widgets.log', false)),
                 logged(toggle('Mouse trace', 'logging', 'mouse', false, true), true),
@@ -4677,6 +4686,12 @@ local TABS = {
                     row.format = function (v) return v < 1 and 'Game' or string.format('%.0fx', v) end
                     return row
                 end)(free(slider('Objects', 'graphics', 'drawdistance.objects', 0, 0, 10, 1, '%.0fx'), 0, 100)),
+                -- the zone's effects (lamps' flames, fountains): times each one's own distance ([graphics] drawdistance.effects;
+                -- 0 or 1 the game's: distance.cpp kEffectReach)
+                (function (row)
+                    row.format = function (v) return v <= 1 and 'Game' or string.format('%.0fx', v) end
+                    return row
+                end)(free(slider('Effects', 'graphics', 'drawdistance.effects', 0, 0, 10, 1, '%.0fx'), 0, 100)),
                 free(slider('Characters', 'graphics', 'drawdistance.mobs', 5, 1, 10, 1, '%.0fx'), 0.1, 100),
                 free(slider('Boat rides', 'graphics', 'drawdistance.ship', 1, 1, 10, 1, '%.0fx'), 0.1, 100),
                 scenery_detail,
@@ -4826,9 +4841,11 @@ local TABS = {
                 -- stands, with shadows from what stands in its way. With Indoor Light below 0 they are what lights a dungeon
                 -- (free: past the slider's end by the number's box)
                 M.indoor(needs_dx12(free(slider('Lamp Lights', FX, 'elight_lamp', 2, 0, 10, 0.1, '%.1f'), 0, 30))),
+                M.indoor(needs_dx12(free(slider('Fire Light', FX, 'elight_fire', 3.6, 0, 10, 0.1, '%.1f'), 0, 10))),
                 M.indoor(needs_dx12(free(slider('Lamp Light Reach', FX, 'elight_lamp_radius', 20, 3, 40, 0.5, '%.1f'), 1, 100))),
-                M.indoor(needs_dx12(slider('Lamp Shadows', FX, 'elight_lamp_shadow', 1, 0, 1, 0.05))),
-                M.indoor(needs_dx12(slider('Lamp Shadow Softness', FX, 'elight_lamp_soft', 0, 0, 3, 0.05))),
+                -- how many of the zone's flames are lit at once, the nearest the camera (gfx_shared.c gfx_lamp_lights)
+                M.indoor(needs_dx12(choice('Lamp Count', FX, 'elight_lamp_count', '16',
+                    { { '8', 'Low' }, { '16', 'Medium' }, { '30', 'High' }, { '48', 'Max' } }))),
                 -- Night: Off, Dark or Bright on its heading, their sliders side by side under it (see `night` above)
                 night.dark,
                 night.bright,
@@ -5059,8 +5076,14 @@ local TABS = {
                 end)(),
                 -- the world's mips chosen up to 2 levels finer (tex_sharp 0 to 10, gfx.h gfx_world_filter; 2026-11-27)
                 slider('Texture Sharpness', FX, 'tex_sharp', 0, 0, 10, 1, '%d'),
-                -- the game's own Bump Mapping option, live (src/core/bumpmap.cpp): unset, [ffxi] bump_mapping decides
-                toggle('Bump mapping', 'graphics', 'bump', (vana.config.get('ffxi', 'bump_mapping') or '0') == '1'),
+                -- the game's own Bump Mapping option, live (src/core/bumpmap.cpp): unset, [ffxi] bump_mapping decides. Off and
+                -- locked while Stone Relief is on (graphics.cpp: its paving is laid by the world only on the ground the bump
+                -- shaders don't draw)
+                (function (row)
+                    row.off_if = function () return tonumber(vana.config.get('graphics', 'relief') or '') == 1 end
+                    row.lock_if = row.off_if
+                    return row
+                end)(toggle('Bump mapping', 'graphics', 'bump', (vana.config.get('ffxi', 'bump_mapping') or '0') == '1')),
                 needs_dx(toggle('Untextured', 'graphics', 'untextured', false)),
                 -- VanaCore's water (src/gfx/gfx_hlsl_water.h, d3d8_water.h): the zone's flat water tiles and level water models shaded
                 -- with waves and ripples, the bed through them by its depth, the sky in them and the sun's glint, in place of the
@@ -5174,7 +5197,9 @@ local TABS = {
                 needs_dx12(slider('Build time', 'graphics', 'weather.snow.build', 90, 5, 600, 5, '%d s')),
                 needs_dx12(slider('Thaw time', 'graphics', 'weather.snow.melt', 120, 5, 600, 5, '%d s')),
                 needs_dx12(slider('Brightness', 'graphics', 'weather.snow.brightness', 1, 0.5, 1.5, 0.05)),
+                needs_dx12(M.pinned('Tree clearing fade', 'graphics', 'weather.snow.canopy', 50, 100, 0, 100, 1, '%d y')),
                 needs_dx12(slider('Stone Relief depth', 'graphics', 'weather.snow.relief', 0.7, 0, 1, 0.05)),
+                needs_dx12(M.pinned('Stone Relief depth fade', 'graphics', 'weather.snow.relief.fade', 25, 60, 0, 200, 1, '%d y')),
                 needs_dx12(slider('Stone Relief pattern size', 'graphics', 'weather.snow.relief.scale', 1, 0.25, 4, 0.05)),
                 needs_dx12(slider('Footprints', 'graphics', 'weather.snow.prints', 1, 0, 1, 0.05)),
                 needs_dx12(slider('Footprint fill time', 'graphics', 'weather.snow.prints.fill', 180, 5, 1800, 5, '%d s')),
@@ -5802,8 +5827,10 @@ local TABS = {
                 end)(M.loadscreen_image_row(slider('Fade out', 'loadscreen', 'image.fadeout', 0.8, 0, 3, 0.05, '%.2f s'))),
                 M.loadscreen_row({ kind = 'action', label = 'Preview', text = 'Preview', icon = 'play', action = 'loadscreen_preview' }),
                 -- sparkles rising from portals ([graphics] sparkles.places; by default the one place, sparkles.cpp's)
+                header('???'),
+                toggle('Big Head', 'client', 'bighead', false),
                 header('Sparkles'),
-                warning('Affects the Nyzul Isle portal in the Alzadaal Undersea Ruins.', 'grey'),
+                warning("By default: the Nyzul Isle portal, the four classic Burning Circles, the Shimmering Circle, the Moon Spiral and Qe'Iov Gate.", 'grey'),
                 needs_dx(toggle('Show sparkles', 'graphics', 'sparkles', true)),
                 needs_dx(slider('Strength', 'graphics', 'sparkles.strength', 1, 0, 2, 0.05, '%.2fx')),
                 needs_dx(free(slider('Size', 'graphics', 'sparkles.size', 1, 0.25, 3, 0.05, '%.2fx'), 0.25, 4)),
@@ -7503,6 +7530,9 @@ local function read(row)
     if row.hides ~= nil and hidden_by(row.hides) ~= nil then -- an addon has the window hidden: its Hide shows on (locked)
         return true
     end
+    if row.off_if ~= nil and row.off_if() then -- kept off by another setting (Bump mapping under Stone Relief): shown off
+        return false
+    end
     if row.get ~= nil then -- a setting kept elsewhere than vanacore.ini
         return row.get()
     end
@@ -7942,7 +7972,9 @@ local layers = {
         { 'Zone name', 'client', 'zonename' },
         { 'Loading screen', 'loadscreen', 'enabled' },
         { 'Less shimmer', FX, 'filter' },
-        { 'Bump mapping', 'graphics', 'bump' },
+        { 'Bump mapping', 'graphics', 'bump', why = function ()
+            return tonumber(vana.config.get('graphics', 'relief') or '') == 1 and 'Off while Stone Relief is on.' or nil
+        end },
         { 'Ink lines', FX, 'outline' },
         { 'Brightness Bands', FX, 'bands' },
         { 'Depth of Field', FX, 'dof' },
@@ -8804,7 +8836,7 @@ M.DEBUG_VIEW = needs_dx(choice('Debug view', FX, 'debug', '0', {
     { header = 'Rings' },
     { '32', 'Rain rings' }, { '15', 'Shadow rings' },
     { header = 'Shadows' },
-    { '21', 'Edge-on fade' }, { '25', 'Facing the sun' }, { '27', 'Far shadow map' }, { '29', 'Round shadows on rock' },
+    { '21', 'Edge-on fade' }, { '25', 'Facing the sun' }, { '27', 'Far shadow map' }, { '35', 'Lamp light' }, { '36', 'Lamp places' }, { '29', 'Round shadows on rock' },
     { '22', 'Shadow maps alone' }, { '5', 'Shadows' }, { '23', 'Sharp & middle map share' }, { '24', 'Smooth normals' },
     { '28', 'Underside by smooth normal' },
     { header = 'World' },

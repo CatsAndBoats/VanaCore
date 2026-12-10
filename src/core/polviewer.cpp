@@ -11,6 +11,7 @@
 #include "log.hpp"
 #include "mcp.hpp"
 #include "pollogin.hpp"
+#include "polsound.hpp"
 #include "scan.hpp"
 #include "shutdown.hpp"
 
@@ -95,6 +96,7 @@ void on_polcore(HMODULE module)
 }
 
 bool g_background = true; // [client] retail.background
+bool g_mute = true;       // [client] retail.mute
 
 // FINAL FANTASY XI in this PlayOnline: FFXiMain.dll has loaded (g_game), and when it was last looked for since
 std::atomic<bool> g_game{false};
@@ -171,6 +173,8 @@ void on_app(HMODULE module)
     patch_frame(module);
     if (g_background)
         patch_background(module);
+    if (g_mute)
+        polsound::on_app(module);
 }
 
 // PolHook.dll's SetWindowsHookExA: its MakeHook (called by pol.exe with its window, the result not looked at) asks for a
@@ -194,14 +198,19 @@ HHOOK WINAPI set_hook_filtered(int id, HOOKPROC proc, HINSTANCE module, DWORD th
     return g_set_hook(id, proc, module, thread);
 }
 
-// PolHook.dll (pol.exe's own import, so in the process already)
+// PolHook.dll (pol.exe's own import, so in the process already). user32's SetWindowsHookExA itself is detoured, not
+// PolHook's import of it: input.cpp patches every module's import of it too (the game's keyboard hooks), and whichever
+// patch came second kept the other out. Up to 0.9.47 input's won, PolHook's call went straight to user32 and the hook was
+// set as before (no "left out" line in the log; a retail player's mouse still hitched in other programs, 2026-12-09).
 void on_polhook(HMODULE module)
 {
     if (g_set_hook != nullptr)
         return;
     g_polhook = module;
-    if (!imports::hook(module, "USER32.dll", "SetWindowsHookExA", &set_hook_filtered, g_set_hook))
-        log::write(L"PlayOnline: PolHook.dll's SetWindowsHookExA couldn't be patched; its desktop-wide mouse hook stays");
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    const auto function = user32 != nullptr ? reinterpret_cast<SetHook>(GetProcAddress(user32, "SetWindowsHookExA")) : nullptr;
+    if (function == nullptr || !imports::detour_auto(function, &set_hook_filtered, g_set_hook))
+        log::write(L"PlayOnline: user32's SetWindowsHookExA couldn't be patched; PolHook.dll's desktop-wide mouse hook stays");
 }
 
 bool from_top_server(SOCKET socket)
@@ -250,6 +259,7 @@ void install(const wchar_t* ini)
         imports::when_loaded(L"polcoreEU.dll", &on_polcore);
     }
     g_background = !has_ini || GetPrivateProfileIntW(L"client", L"retail.background", 1, ini) != 0;
+    g_mute = !has_ini || GetPrivateProfileIntW(L"client", L"retail.mute", 1, ini) != 0;
     pollogin::install(ini); // [client] retail.slot: its frames come from the frame wait
     imports::when_loaded(L"app.dll", &on_app);
     imports::when_loaded(L"appEU.dll", &on_app);

@@ -1,3 +1,4 @@
+#include "xihdui.hpp"
 #include "graphics.hpp"
 
 #include <windows.h>
@@ -66,6 +67,7 @@
 #include "zoneweather.hpp"
 #include "zonefloor.hpp"
 #include "zonelights.hpp"
+#include "lights.hpp"
 #include "zonelines.hpp"
 #include "sparkles.hpp"
 
@@ -74,12 +76,26 @@
 namespace vanacore::graphics {
 namespace {
 
-// FFXiMain.dll's camera object keeps the 3D projection's shape at +0x2F0, as h / (w * 0.75) (1 for
-// 4:3); the game sets it from the configured resolution, so any other window shape stretches the
-// scene. The code that sets it names the global the object hangs from (Ashita's aspect addon finds
-// it the same way): mov eax,[global]; test eax,eax; je; fld [esp+4]; fmul [0.25]; fmul [3.0]
+// FFXiMain.dll's camera object builds its projection (D3DX's PerspectiveFovRH, kept at +0x154 and sent
+// to the device) with the aspect 1 / (+0x2E8 * +0x2F0). The game sets +0x2F0 from the configured
+// resolution, as h / (w * 0.75), and +0x2E8 to 0.791 when it makes the camera, so even at the
+// resolution's own shape the world is projected for 1.264 * that shape: 1.686 on 16:9, about 5% too
+// wide. Every reader of the two fields takes their product. The code that sets +0x2F0 names the
+// global the object hangs from (Ashita's aspect addon finds it the same way):
+// mov eax,[global]; test eax,eax; je; fld [esp+4]; fmul [0.25]; fmul [3.0]
 constexpr char kAspectSetter[] = "A1 ?? ?? ?? ?? 85 C0 74 ?? D9 44 24 04 D8 0D ?? ?? ?? ?? D8 0D";
 constexpr std::uintptr_t kAspectField = 0x2F0;
+constexpr std::uintptr_t kAspectScale = 0x2E8;
+
+// The character creator draws its scene with a 3D object of its own (not the camera), projected for
+// 4:3 whatever the screen. Its aspect setter names its global: mov eax,[global];
+// fld [eax+2DCh]; fmul [eax+74Ch]; fstp [eax+74Ch]. +0x74C is h / w of the projection (m11 / m22) and
+// its projection matrix is at +0x2EC (m11) and +0x300 (m22), with the edges of its view (what it
+// culls by) at +0x2C0 = +0x2C4 / +0x74C and +0x2C8 = sqrt(+0x2C0^2 + 1), as its field-of-view setter
+// works them out. Only a projection made for exactly 4:3 (+0x74C = 0.75) is changed.
+constexpr char kSceneAspect[] = "A1 ?? ?? ?? ?? D9 80 DC 02 00 00 D8 88 4C 07 00 00 D9 98 4C 07 00 00";
+constexpr std::uintptr_t kSceneShape = 0x74C, kSceneM11 = 0x2EC, kSceneM22 = 0x300, kSceneTan = 0x2C4,
+                         kSceneEdge = 0x2C0, kSceneDiag = 0x2C8;
 
 // [graphics.effects]: upstream's scene-effect settings, by the same keys (xi-on-mac fx.txt: the effects,
 // then the lighting and the sun's shadows), then the cel look's and depth of field's (VanaCore's own)
@@ -99,7 +115,7 @@ constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "g
                                        "refl",    "refl_wet",    "refl_rough", "refl_dist", "refl_quality", "refl_sun", "refl_floors", "refl_walkable", "refl_bump", "refl_bump_near", "refl_lift", "refl_rt", "refl_rt_res", "refl_rt_blur", "refl_rt_fx", "refl_rt_fx_level", "refl_no_rain", "gi", "gi_radius", "gi_quality", "gi_night",
                                        "midtones", "whites", "rolloff", "light_tint", "hue",
                                        "clarity", "elight", "elight_radius", "elight_warp", "elight_lantern", "elight_dim", "elight_actor",
-                                       "elight_spell", "elight_spell_radius", "elight_spell_block", "elight_lamp", "elight_lamp_radius", "elight_lamp_shadow", "elight_lamp_soft",
+                                       "elight_spell", "elight_spell_radius", "elight_spell_block", "elight_lamp", "elight_lamp_radius", "elight_lamp_count", "elight_lamp_shadow", "elight_lamp_soft", "elight_lamp_sharp", "elight_fire",
                                        "ao_quality", "ao_chars", "ao_soft_chars", "sun_rings", "sun_ring_spacing", "sun_detail", "sun_far_hold", "sun_near_hold", "sun_roll", "sun_plants", "sun_plants_still", "sun_fade", "normalmap", "normalmap_strength", "normalmap_view", "normalmap_refl", "normalmap_fx", "pom", "pom_depth", "pom_shadow", "pom_refl",
                                        "moon_size", "moon_brightness", "sun_disc", "sun_disc_size", "sun_disc_fade", "sun_glow", "sun_haze", "sun_haze_size", "sun_haze_line", "sun_haze_speed", "sun_shimmer", "night", "night_moon", "night_bright", "night_bright_ambient", "day_bright", "indoor_light", "ambient_force", "day_night_warmth", "player_light", "player_light_radius", "player_light_warm", "player_light_day", "textbatch", "batch"};
 
@@ -149,6 +165,7 @@ ULONGLONG g_next_check = 0;
 
 // Only touched on the game's thread.
 std::uintptr_t g_aspect_global = 0;
+std::uintptr_t g_scene_global = 0; // the character creator's 3D object (kSceneAspect)
 bool g_aspect_searched = false;
 bool g_mouse_held = false;
 distance::Settings g_distance;                     // [graphics] drawdistance, drawdistance.mobs, fog
@@ -161,6 +178,7 @@ zonelines::Settings g_zonelines; // zonelines, zonelines.color, zonelines.streng
 sparkles::Settings g_sparkles;   // sparkles, sparkles.strength, .size, .density, .places
 nameplates::Names g_names;      // nameplates.hideown, .hideparty, .hidealliance, .hideplayers, .hidenpcs, .hidemonsters, .hidetrusts, .hidepets, .bazaar, .linkshell, .mastery, .size, .color.*
 damagetext::Settings g_damage;  // damage.*: the numbers over characters as they're hit
+bool g_want_sharp_names = false, g_want_sharp_damage = false;
 bool g_grass_auto = false;      // grass.brightness.auto: the grass dims through the Vana'diel night (track_daylight)
 float g_grass_night = 0.5f;     // ... grass.brightness.night: its share of grass.brightness at night
 bool g_grass_floors = false;    // grass, and grass.walkable or grass.nowater: the zone's floors are read for it (track_focus, grass_floors; the
@@ -650,6 +668,7 @@ int read_fsr_framegen(bool report)
 // to 1-3 FPS (a stats recording, 2026-10-29: 98% of the frame in sun_cache_update). The zone's shadows (sun_casters 0 and 2)
 // are left out there; characters keep theirs.
 bool g_ship_zone = false;
+bool g_throne_room = false;
 
 bool ship_zone(unsigned zone)
 {
@@ -754,6 +773,16 @@ void apply_live(When when)
         log::write(L"Graphics: bump=%ls isn't game, 1 or 0; game", bump.c_str());
         g_bump = bumpmap::Mode::Game;
     }
+    // ... and off with Stone Relief ([graphics] relief): the bump shaders draw the zone's ground, and Stone Relief lays its
+    // paving by the world only on the fixed-function ground (d3d8_kerb.h uvw_begin), so under them its stones followed the
+    // game's own coordinates, turned and shifted piece by piece (Lower Jeuno, 2026-12-09)
+    if (g_bump != bumpmap::Mode::Off && flag(L"relief", false)) {
+        static bool said = false;
+        if (!said && when != When::Quiet)
+            log::write(L"Graphics: bump mapping off while stone relief is on (relief)");
+        said = true;
+        g_bump = bumpmap::Mode::Off;
+    }
     // crowd, crowd.fps: how many characters the game gives a model at once (crowd::apply, the next frame)
     g_crowd.limit = static_cast<int>(number(L"crowd", 50.0f, 10.0f, 130.0f));
     g_crowd.fps = static_cast<int>(number(L"crowd.fps", 0.0f, 0.0f, 1000.0f));
@@ -762,6 +791,7 @@ void apply_live(When when)
     g_distance.scenery = distance_on ? number(L"drawdistance", 5.0f, 0.0f, 100.0f) : 1.0f;
     g_distance.mobs = distance_on ? number(L"drawdistance.mobs", 5.0f, 0.0f, 100.0f) : 1.0f;
     g_distance.objects = distance_on ? number(L"drawdistance.objects", 0.0f, 0.0f, 100.0f) : 0.0f; // 0: the game's
+    g_distance.effects = distance_on ? number(L"drawdistance.effects", 0.0f, 0.0f, 100.0f) : 0.0f; // 0 (1): the game's
     // Ashita's drawdistance addon writes the same multipliers, which distance::apply puts back every frame
     addons::notice("drawdistance", "VanaCore sets the draw distance itself (/vana > Graphics > Draw distance), so "
                                    "/drawdistance has no effect. You can unload drawdistance.");
@@ -770,6 +800,8 @@ void apply_live(When when)
     // the player boards or leaves one (apply_live from the zone's watch)
     if (g_ship_zone && distance_on)
         g_distance.scenery = number(L"drawdistance.ship", 1.0f, 0.0f, 100.0f);
+    if (g_throne_room)
+        g_distance.scenery = 1.0f;
     // drawdistance.target=game|drawn: characters drawn past the game's own distance can't be targeted (distance.cpp
     // targetable), or can be as far as they're drawn
     const std::wstring target = read(L"graphics", L"drawdistance.target", L"game");
@@ -807,7 +839,8 @@ void apply_live(When when)
     // (damage.family, .bold, .italic, .textsize, .outline, kept between damage.min and damage.max pixels);
     // damage.crit: critical hits in damage.crit.color, damage.crit.size times bigger; damage.preview: samples on the screen
     const std::wstring damage_font = read(L"graphics", L"damage.font", L"game");
-    g_damage.sharp = _wcsicmp(damage_font.c_str(), L"sharp") == 0;
+    g_want_sharp_damage = _wcsicmp(damage_font.c_str(), L"sharp") == 0;
+    g_damage.sharp = g_want_sharp_damage && !xihdui::yielding;
     if (_wcsicmp(damage_font.c_str(), L"sharp") != 0 && _wcsicmp(damage_font.c_str(), L"game") != 0)
         log::write(L"Graphics: damage.font=%ls isn't game or sharp; game", damage_font.c_str());
     const std::wstring damage_family = read(L"graphics", L"damage.family", L"Segoe UI");
@@ -1247,6 +1280,28 @@ float window_shape()
     return static_cast<float>(client.right) / static_cast<float>(client.bottom);
 }
 
+// The character creator's scene, projected for 4:3, projected for `ratio` instead: its shape and what's worked out
+// from it, as its own field-of-view setter does. A shape the game sets again is taken up at the next frame.
+void fix_scene_aspect(float ratio)
+{
+    static float written = 0.0f; // the shape last set here, followed when the window's shape changes
+    if (g_scene_global == 0)
+        return;
+    auto* scene = *reinterpret_cast<std::uint8_t* const*>(g_scene_global);
+    if (scene == nullptr)
+        return;
+    auto field = [scene](std::uintptr_t offset) { return static_cast<float*>(static_cast<void*>(scene + offset)); };
+    const float shape = *field(kSceneShape), want = 1.0f / ratio;
+    if (!(std::fabs(shape - 0.75f) < 0.00075f || (written > 0 && shape == written)) || shape == want)
+        return;
+    written = want;
+    *field(kSceneShape) = want;
+    *field(kSceneM11) = *field(kSceneM22) * want;
+    const float edge = *field(kSceneTan) / want;
+    *field(kSceneEdge) = edge;
+    *field(kSceneDiag) = std::sqrt(edge * edge + 1.0f);
+}
+
 // The 3D scene projected for the shape it's shown at (aspect=auto) or the one asked for.
 void fix_aspect()
 {
@@ -1261,16 +1316,26 @@ void fix_aspect()
         log::write(setter != 0 ? L"Graphics: aspect ratio: the camera hangs from FFXiMain.dll+0x%X"
                                : L"Graphics: aspect ratio: couldn't find the game's camera; the scene keeps its shape",
                    static_cast<unsigned>(g_aspect_global - reinterpret_cast<std::uintptr_t>(game)));
+        const std::uintptr_t scene = game != nullptr ? scan::find(game, kSceneAspect) : 0;
+        if (scene != 0)
+            g_scene_global = *reinterpret_cast<const std::uintptr_t*>(scene + 1);
+        else
+            log::write(L"Graphics: aspect ratio: couldn't find the character creator's scene; it keeps its shape");
     }
+    const float ratio = g_aspect > 0 ? g_aspect : window_shape();
+    if (!(ratio > 0))
+        return;
+    fix_scene_aspect(ratio);
     if (g_aspect_global == 0)
         return;
     auto* camera = *reinterpret_cast<std::uint8_t* const*>(g_aspect_global);
     if (camera == nullptr)
         return;
-    const float ratio = g_aspect > 0 ? g_aspect : window_shape();
-    if (!(ratio > 0))
+    // the projection's aspect is 1 / (+0x2E8 * +0x2F0): +0x2E8 read each time, so it comes out the shape asked for
+    const float scale = *static_cast<const float*>(static_cast<const void*>(camera + kAspectScale));
+    if (!(scale > 0.01f && scale < 100.0f))
         return;
-    const float value = 4.0f / 3.0f / ratio;
+    const float value = 1.0f / (scale * ratio);
     auto* field = reinterpret_cast<float*>(camera + kAspectField);
     if (*field != value)
         *field = value;
@@ -1369,7 +1434,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     // [graphics] debug.gpu: the debug layer's GPU-based validation too (Direct3D 12; many times slower)
     set_env("FFXI_D3D12_GBV", flag(L"debug.gpu", false) ? "1" : "0");
     // [logging] gpu: GPU crash data (Windows' DRED) - where the graphics card was if it stops (Direct3D 12)
-    g_gpu_data = GetPrivateProfileIntW(L"logging", L"gpu", 0, g_ini.c_str()) != 0;
+    g_gpu_data = GetPrivateProfileIntW(L"logging", L"gpu", 1, g_ini.c_str()) != 0;
     set_env("FFXI_D3D12_DRED", g_gpu_data ? "1" : "0");
     // [graphics] slabs=0: Direct3D 12's static buffers each their own resource again, as before the slab allocator
     set_env("FFXI_D3D12_SLABS", flag(L"slabs", true) ? "1" : "0");
@@ -2182,7 +2247,7 @@ bool track_fixed_light(unsigned zone)
         std::vector<std::uint8_t> dat;
         const std::uint32_t file = zone >= zone_casters::kRoom ? 100u + zone - zone_casters::kRoom : zone < 0x100 ? 100u + zone : 0x147B3u + (zone - 0x100u);
         const int light = zone != 0 && dats::read(file, dat) ? zonefloor::fixed_light(dat) : -1;
-        zonelights::set(dat, zone); // the lamp lights'
+        zonelights::set(dat, zone, g_dir); // the lamp lights'
         if ((light == 1) != (fixed != 0))
             log::write(light == 1 ? L"Graphics: zone %u is lit by a fixed light alone (its DAT, file %u): the sun's shadows scaled by moghouse there"
                                   : L"Graphics: zone %u isn't lit by a fixed light alone (its DAT, file %u): the sun's shadows as its light has them",
@@ -2223,18 +2288,24 @@ void track_focus()
                 zone = 0;
         }
     }
-    if (ship_zone(zone) != g_ship_zone) {
-        g_ship_zone = !g_ship_zone;
+    const bool ship = ship_zone(zone), throne = zone == 165;
+    if (ship != g_ship_zone) {
+        g_ship_zone = ship;
         log::write(g_ship_zone ? L"Graphics: zone %u is a ferry, the whole zone moves: the zone's shadows are left out there (sun_casters)"
                                : L"Graphics: zone %u isn't a ferry: sun_casters as the settings have it",
                    zone);
-        apply_live(When::Quiet); // sun_casters and the game's own character shadows, as this zone has them
+        g_throne_room = throne;
+        apply_live(When::Quiet);
+    } else if (throne != g_throne_room) {
+        g_throne_room = throne;
+        apply_live(When::Quiet);
     }
     track_refl_zone(zone);
     // a Mog House's own model DAT, not the city's whose zone id it has; none if the packet didn't say which room
     const unsigned room = packets::mog_house_room();
     const unsigned model = !packets::in_mog_house() ? zone : zone != 0 && room != 0 ? zone_casters::kRoom + room : 0;
     const bool fixed = track_fixed_light(model);
+    lights::place(model, g_dir); // the placed lights for here (data\lights.json)
     track_rain_weathers(zone); // rain in thunder weather only where the zone has rain (graphics_rain.h)
     // dry grass outdoors only: not in a Mog House (the party list names the city there) or a zone with no sky (its DAT's fixed light)
     const bool outdoors = !fixed && !packets::in_mog_house();
@@ -2268,8 +2339,10 @@ void track_focus()
     // lights its surroundings at [graphics.effects] elight_actor's share; one on a fixture as any other
     static float places[256 * 4];
     static unsigned char players[256]; // ... and which are players: only they wear paths in the settled snow
-    const unsigned nplaces = index != 0 ? game::entity_places(places, 256, 60.0f, players) : 0;
+    static unsigned ids[256]; // keep a moving actor's own coat, including when two pass one another
+    const unsigned nplaces = index != 0 ? game::entity_places(places, 256, 60.0f, players, ids) : 0;
     vanacore_gfx_set_characters(places, nplaces);
+    vanacore_gfx_set_character_ids(ids, nplaces);
     vanacore_gfx_set_character_players(players, nplaces);
 }
 
@@ -2292,6 +2365,13 @@ void on_frame()
     distance::apply(g_distance);
     crowd::apply(g_crowd);
     bumpmap::apply(g_bump);
+    const bool sharp_names = g_want_sharp_names && !xihdui::yielding;
+    const bool sharp_damage = g_want_sharp_damage && !xihdui::yielding;
+    if (sharp_names != g_names.sharp || sharp_damage != g_damage.sharp) {
+        g_names.sharp = sharp_names;
+        g_damage.sharp = sharp_damage;
+        vanacore_gfx_fx_set("names_native", g_d3d12 && (sharp_names || sharp_damage) ? 1.0f : 0.0f);
+    }
     nameplates::apply(g_nameplates_fix, g_nameplates_spaced, g_nameplate_gap, window_shape(), g_names);
     damagetext::apply(g_damage);
     // the window's shape for [ui] aspect: the size it was made at, what Windows took of it for the title bar and borders

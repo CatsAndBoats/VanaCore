@@ -1,3 +1,4 @@
+#include "xihdui.hpp"
 #include "addons.hpp"
 
 #include <windows.h>
@@ -34,6 +35,7 @@
 #include "gamesave.hpp"
 #include "gameui.hpp"
 #include "groundmarks.hpp"
+#include "lights.hpp"
 #include "graphics.hpp"
 #include "gui.hpp"
 #include "ipc.hpp"
@@ -553,7 +555,11 @@ bool load_script(lua_State* L, int id, const char* name, std::string& error)
         error = std::string(name) + " is missing from VanaCore.Core.dll";
         return false;
     }
-    if (luaL_loadbuffer(L, bytes, SizeofResource(module, found), name) != 0) {
+    // each is stored with a zero byte (or the resource compiler's padding) after it (VanaCore.Core.vcxproj, LuaResources)
+    size_t size = SizeofResource(module, found);
+    while (size > 0 && bytes[size - 1] == '\0')
+        --size;
+    if (luaL_loadbuffer(L, bytes, size, name) != 0) {
         error = lua_tostring(L, -1);
         lua_pop(L, 1);
         return false;
@@ -894,6 +900,7 @@ bool load(const std::string& name, const Source* only = nullptr)
         return false;
     }
     addon.state = 1;
+    xihdui::note(addon.source != Flavour::VanaCore, name, true);
     const std::string version = addon_field(addon, "version");
     const std::string author = addon_field(addon, "author");
     addon.version = version;
@@ -970,6 +977,7 @@ void unload(Addon& addon, bool quiet = false, std::string reason = {})
 
 void remove(Addon& addon)
 {
+    xihdui::note(addon.source != Flavour::VanaCore, addon.context.name, false);
     if (addon.draws) {
         addon.draws = false;
         --g_draw_listeners;
@@ -981,6 +989,7 @@ void remove(Addon& addon)
     ui::destroy_owned(addon.context.name);
     gameui::release(gameui::key(addon.context.source, addon.context.name)); // the game's interface as it was before it
     groundmarks::release(addon.context.name); // vana.world.marks
+    lights::release(addon.context.name);      // vana.world.lights
     raise::game_on_top(gameui::key(addon.context.source, addon.context.name), false); // vana.ui.game_on_top
     if (addon.context.flavour == Flavour::Ashita)
         ashita::release_addon(addon.context.name);

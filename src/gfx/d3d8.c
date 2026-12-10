@@ -6147,14 +6147,14 @@ static int drop_draw(void)
  * no translation). 1: one of the dome's strips, skipped; 2: the sky to be drawn before it (sky_flush); 0 nothing */
 static int sky_hook(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t was, const GfxTex* rt_was)
 {
-    const float* V = g_dev.cur.xf[2];
-    const float* W = g_dev.cur.xf[24];
+    const float *V = g_dev.cur.xf[2], *W = g_dev.cur.xf[24];
     if (sky_hides(d, nverts, V, W)) /* the game's clouds, over the sky's pictures */
         return 1;
     if (g_scene.done || !(g_scene.draws == was + 1 || (g_scene.draws == 1 && g_scene.rt != rt_was)))
         return 0;
     const int round = V[12] == 0.0f && V[13] == 0.0f && V[14] == 0.0f && W[12] == 0.0f && W[13] == 0.0f && W[14] == 0.0f;
-    return sky_scene_draw(d, prim, nverts, g_scene.draws, round);
+    const SkyCamera cam = { W, V, g_dev.cur.xf[3] };
+    return sky_scene_draw(d, prim, nverts, g_scene.draws, round, &cam);
 }
 #endif
 
@@ -6308,7 +6308,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     apply_targets();
 #ifdef VANACORE
     if (sky == 2)
-        sky_flush(); /* into the target just bound: the world's, before its first draw */
+        sky_flush(g_dev.cur.xf[2]); /* into the target just bound: the world's, before its first draw, with that draw's camera */
 #endif
     chatfont_cover(d);
     glow_watch(d);

@@ -864,7 +864,7 @@ end
 local function draw_list_contents()
     local dl = imgui.GetWindowDrawList()
     local x, y = imgui.GetCursorScreenPos()
-    local w = (imgui.GetContentRegionAvail()) - S(4)
+    local w = (imgui.GetContentRegionAvail()) - (S(PAD) - 1) - S(4)
     local view = state.view
     if #state.entries == 0 or view.shown == 0 then
         local cy = y + S(60)
@@ -1368,7 +1368,8 @@ local function draw_window()
         ly = ly + eh + S(12)
     end
     local fy = y + wh - S(FOOT_H)
-    draw_list(lx, ly, w, fy - ly - S(4))
+    -- Extend the viewport to the inside border; draw_list_contents keeps the rows padded.
+    draw_list(lx, ly, w + S(PAD) - 1, fy - ly - S(4))
     kit.hline(dl, x, x + ww, fy, P.line)
     draw_footer(dl, lx, fy, w - S(8))
     kit.outline(dl, x, y, ww, wh, P.border, r)

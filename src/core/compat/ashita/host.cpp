@@ -27,6 +27,7 @@
 #include "../../window.hpp"
 #include "../plugin_move.hpp"
 #include "backend.hpp"
+#include "xiuiplus.hpp"
 
 namespace vanacore::ashita {
 namespace {
@@ -525,6 +526,7 @@ void on_present(const RECT* source, const RECT* dest, HWND window, const RGNDATA
 {
     if (g_built)
         gui_frame();
+    const xiuiplus::HoldMask holds; // XIUI+ asks whether a game menu is open here: the hold windows aren't one
     for (Plugin* plugin : snapshot())
         if (uses(*plugin, PluginFlags::UseDirect3D)) {
             plugin_move::drawing_as(plugin->display); // (what it draws moved as Addons > Layout has it)

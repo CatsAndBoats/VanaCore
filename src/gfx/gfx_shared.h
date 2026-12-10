@@ -167,21 +167,60 @@ void gfx_spell_lights_forget(void);
  * - a flame the zone has no light for (a lantern, a brazier): an additive draw no wider than a lamp (d3d8_lamps.h lamp_note) at
  *   one of the zone's own effects' places and not by one of its lights. A character's effect is at none of them, wherever it is
  *   drawn: told by what stood near it, a Lich's Ice Spikes lit the room as a lamp (2026-12-01). Gathered as the spell
- *   lights are, into at most GFX_LAMP_LIGHTS places, the draws within LAMP_LIGHT_MERGE of one another one lamp; its place is
- *   eased toward where its draws are. Once drawn for a second it is KEPT, lit on as the camera turns from it (the game draws a
- *   flame only in view), until it has gone 10 seconds undrawn near and ahead of the camera, or the zone changes.
+ *   lights are, the draws within LAMP_LIGHT_MERGE of one another one flame. Every flame found is REMEMBERED for the zone (up to
+ *   LAMP_FLAMES_MOST; the game draws a flame only in view) and the GFX_LAMP_LIGHTS nearest the camera are lit, a new one taking
+ *   the place of the farthest only when well nearer than it (8 lit, the first found, till 2026-12-09: most of Lower Jeuno's
+ *   lamps never lit). A flame is put out once it has gone 3 seconds undrawn near and ahead of the camera (a street lamp by day),
+ *   and lit again when drawn. Its place across is the zone's effect's; its height its draws' over their first second.
  * add: a draw's place in the world. lights: as gfx_spell_lights, given where the camera is and which way it looks; a place taken
  * this frame comes out once at w = 0, so the GPU lets the colour it kept for the slot's last lamp go. */
-#define GFX_LAMP_LIGHTS 8
+#define GFX_LAMP_LIGHTS 48 /* the most: [graphics.effects] elight_lamp_count picks how many (8, 16, 30 or 48) */
+#define LAMP_FLAMES_MOST 256
 #define GFX_ZONE_LIGHTS 24
 #define LAMP_LIGHT_MERGE 2.5f
+#define LAMP_LIGHT_LIFT 0.35f /* a flame's light this far over its draws' middle, in world units */
+/* every light the back end lights by, one point light each whatever made it (gfx_d3d12.c PointLight): the spells', the flames',
+ * then the zone's own (and the player's) in that order, the first 20 with their colour read from the effects' picture (44 in all:
+ * the effects' HLSL has the number) */
+#define GFX_POINT_LIGHTS (GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS)
 void gfx_zone_lights_set(const float* lights, unsigned count, const float* places, unsigned nplaces);
-unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], const float cam[3], float reach);
+/* Placed lights (vanacore_gfx_set_placed_lights: core/lights.cpp, data\lights.json and addons' vana.world.lights): point lights as the
+ * zone's own are, GFX_PLACED_FLOATS floats each - where (the world as the game draws it; [1] NaN: a copy's light's height), how far it
+ * reaches (NaN: a copy's light's), its colour ([4] NaN: a copy's light's), its intensity, its shadows' strength, its disc's radius and
+ * its characters' shadows' reach (each < 0: as every light has it), and 1 for a copy: it takes after the zone's own light nearest it
+ * across the ground, within GFX_PLACED_COPY (none: no light), and lights only while that one does (a street lamp's by its hours).
+ * pick takes them with the zone's own, the nearest the camera; a placed one's id is GFX_PLACED_ID + its index, and gfx_placed_light
+ * gives its floats (NULL for one of the zone's) */
+#define GFX_PLACED_LIGHTS 64
+#define GFX_PLACED_FLOATS 13 /* [12]: a copy's zone light's own brightness from now on, times this (1: as it is) */
+#define GFX_PLACED_ID 0x8000u
+#define GFX_PLACED_COPY 12.0f
+void gfx_placed_lights_set(const float* lights, unsigned count);
+const float* gfx_placed_light(unsigned id);
+/* A placed flame entry ([11] 2: lights.json's "flame") within GFX_PLACED_FLAME of the flame light at `at` (the world's) across the
+ * ground, the nearest: its tint (rgb, 1 1 1 when it has no colour) and its intensity times the flame's (w). 0: none */
+#define GFX_PLACED_FLAME 3.0f
+int gfx_placed_flame(const float at[3], float out[4]);
+/* A placed "lamps" entry's ([11] 3) scales for every one of the place's own lights and flames: brightness, reach (1 1: none) */
+void gfx_placed_lamps(float out[3]); /* intensity, reach, shadow strength (-1: inherit) */
+/* ... pick's `ids` (may be NULL): each picked light's index among the zone's, the same light from frame to frame */
+unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], unsigned ids[GFX_ZONE_LIGHTS], const float cam[3],
+    float reach);
 /* ... lit (1): the back end lights by them and this zone has some, so they stand in for the game's own point lights, which are the same */
 int gfx_zone_lights_lit(void);
 void gfx_lamp_lights_want(int on);
-void gfx_lamp_light_add(const float p[3], float far2);
-unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], const float ahead[3]);
+/* (radius: how far across the draw's middle it is, world units: a flame's light is as bright as its biggest draw is wide, a small
+ * lantern's a fifth of a hearth's, LAMP_SIZE_FULL) */
+void gfx_lamp_light_add(const float p[3], float far2, float radius);
+unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], const float ahead[3], unsigned most);
+/* The flames found in this zone (drawn a second in all), each where its light stands (x, height, y as the world is drawn), into
+ * `out` (4 floats each: and its size, the radius of its widest draw; up to `most`): the count. And flames found before (core/zonelights.cpp's cache), each kept if it is at
+ * one of the zone's effects' places, lit from now as if drawn (in a flame's warm colour till it is) */
+unsigned gfx_lamp_flames(float* out, unsigned most);
+void gfx_lamp_flames_seed(const float* xyz, unsigned count);
+/* Whether the zone's street lamps are lit now (its DAT's lights' hours; core/zonelights.cpp): a flame not drawn since this last
+ * changed gives light only while they are, so one from the cache isn't lit by day (the game draws a street lamp's only at night) */
+void gfx_lamp_flames_hours(int lit);
 void gfx_lamp_lights_forget(void);
 /* ... and who stands in a lamp's light: the characters near the player as the game has them (d3d8_set_characters: where each
  * stands and its hitbox's size; fixtures and characters the game doesn't draw left out), kept here for the back end. chars:

@@ -36,6 +36,7 @@
 #define SKY_WIND_WRAP 4096.0 /* ... wrapped at this (km), as floats lose detail far out: a jump some 57 hours of wind apart */
 #define SKY_EASE 8.0f      /* seconds the clouds take to follow a change of weather (most of the way) */
 #define SKY_WISP_TURN 3600.0f /* seconds the high wisps take to change through all their shapes: each streak comes and goes twice in it */
+#define SKY_TURN_MOST 0.5f /* the cosine of the most the camera turns between the dome's draws and the world's first (view_now): 60 degrees */
 
 /* Each weather's clouds (0x057's id: none, sunshine, clouds, fog, hot spell, heat wave, rain, squall, dust storm, sand storm, wind,
  * gales, snow, blizzards, thunder, thunderstorms, auroras, stellar glare, gloom, darkness): how much of the sky they cover (0 none
@@ -80,6 +81,7 @@ static struct
     int clouds_drawn;          /* this frame's sky was drawn with its clouds: the game's left out */
     int before;                /* something was drawn before the sky (sky_addon_draw) */
     int zone;                  /* the zone the player is in (sky_zone), 0 none */
+    float dome_w[16], dome_v[16], dome_p[16]; /* the dome's first strip's world, view and projection (first_strip) */
 } g = { .weather = -1 };
 
 void sky_weather(int weather) { g.weather = weather >= 0 && weather < 20 ? weather : -1; }
@@ -285,10 +287,13 @@ static int invert4(const float* m, float* out)
 }
 
 /* the first strip: the dome's camera (its world-view-projection, inverted), viewport and DLSS's step */
-static int first_strip(const GfxDraw* d)
+static int first_strip(const GfxDraw* d, const SkyCamera* cam)
 {
     if (!invert4(d->u.wvp, g.sky.inv))
         return 0;
+    memcpy(g.dome_w, cam->world, sizeof g.dome_w);
+    memcpy(g.dome_v, cam->view, sizeof g.dome_v);
+    memcpy(g.dome_p, cam->proj, sizeof g.dome_p);
     memcpy(g.sky.vp, d->vp, sizeof g.sky.vp);
     float jit[2] = { 0.0f, 0.0f };
     if (!gfx_dlss_jitter(jit))
@@ -296,6 +301,55 @@ static int first_strip(const GfxDraw* d)
     g.sky.jitter[0] = jit[0], g.sky.jitter[1] = jit[1];
     g.nring = 0;
     return 1;
+}
+
+/* a view matrix's turn alone is a camera's: no projection in it, its three axes a unit long */
+static int is_turn(const float* v)
+{
+    if (v[3] != 0.0f || v[7] != 0.0f || v[11] != 0.0f || v[15] != 1.0f)
+        return 0;
+    for (int r = 0; r < 3; ++r)
+    {
+        const float len = v[r * 4] * v[r * 4] + v[r * 4 + 1] * v[r * 4 + 1] + v[r * 4 + 2] * v[r * 4 + 2];
+        if (!(fabsf(len - 1.0f) < 0.002f))
+            return 0;
+    }
+    return 1;
+}
+
+/* r = a b (4x4, by rows) */
+static void mul4(float* r, const float* a, const float* b)
+{
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            r[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j];
+}
+
+/* sky_flush: the camera's turn as the world's first draw has it (`view`), in place of the dome's. The game builds its view
+ * once a frame, after the frame is shown, and draws the dome with that; with [camera] view.fresh (camera_view.h) the view is
+ * built again once the camera's update has moved it, which comes after the dome's draws and before the world's. So the world
+ * had this frame's camera and the sky the frame before's: the clouds trailed the world as the camera turned, by that frame's
+ * turn on every frame of it (Josh, 2026-12-10, Lower Jeuno in the rain at 30 FPS: up to 2.2 degrees a frame, measured in the
+ * running game; turned by writing the camera's eye, which the frame's end builds the view from, the two agreed). The dome's
+ * view is the camera's with no translation and its world matrix moves nothing (measured: the two multiplied are the world's
+ * view's turn exactly), so the turn of the view that draw has takes its place. Not one that is no camera's, nor one more than
+ * SKY_TURN_MOST from the dome's (an effect drawn with a view of its own): the dome's stays */
+static void view_now(const float* view)
+{
+    if (!view || !is_turn(view) || !is_turn(g.dome_v))
+        return;
+    float turn[16], wv[16], wvp[16], inv[16];
+    memcpy(turn, view, sizeof turn);
+    turn[12] = turn[13] = turn[14] = 0.0f;
+    if (!memcmp(turn, g.dome_v, sizeof turn))
+        return;
+    for (int c = 1; c < 3; ++c) /* its up and its forward, each against the dome's */
+        if (turn[c] * g.dome_v[c] + turn[4 + c] * g.dome_v[4 + c] + turn[8 + c] * g.dome_v[8 + c] < SKY_TURN_MOST)
+            return;
+    mul4(wv, g.dome_w, turn);
+    mul4(wvp, wv, g.dome_p);
+    if (invert4(wvp, inv))
+        memcpy(g.sky.inv, inv, sizeof g.sky.inv);
 }
 
 /* a ring's colour at each of the sky's bearings: between the two vertices either side of it, round the circle */
@@ -373,7 +427,7 @@ static void say(int what)
         rt_log("[recomp] sky: the dome's strips were taken but VanaCore's sky wasn't drawn (%u rings)\n", g.nring);
 }
 
-int sky_scene_draw(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t number, int round_camera)
+int sky_scene_draw(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t number, int round_camera, const SkyCamera* cam)
 {
     if (number == 1)
         g.taken = 0, g.over = !g.set.enabled && !(g.look_k > 0.0f), g.clouds_drawn = 0;
@@ -384,7 +438,7 @@ int sky_scene_draw(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t nu
         g.over = 1;
         return g.taken ? 2 : 0;
     }
-    if (!g.taken && (!gfx_sky(NULL) || !first_strip(d)))
+    if (!g.taken && (!gfx_sky(NULL) || !first_strip(d, cam)))
     {
         g.over = 1;
         say(2);
@@ -397,11 +451,12 @@ int sky_scene_draw(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t nu
 
 void sky_addon_draw(void) { g.before = 1; }
 
-void sky_flush(void)
+void sky_flush(const float* view)
 {
     if (!g.taken)
         return;
     int drawn = 0;
+    view_now(view);
     g.sky.behind = g.before, g.before = 0;
     if (g.nring >= 2)
     {

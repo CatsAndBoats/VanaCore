@@ -299,7 +299,29 @@ end
 
 -- an element with a box in the game starts with its Toggle Move Widget row (draw_row's 'widget')
 local function view_of(sec)
-    local view, rows, i = {}, sec.rows, 1
+    local view, rows, i = {}, {}, 1
+    -- a window's Position row (X, Y) and the Scale row after it as one: X, Y and Scale on a line, as an addon window's
+    -- (draw_subs' trio). A copy of the Position row holds the three; the page's own rows stay as they are.
+    do
+        local src, k = sec.rows, 1
+        while k <= #src do
+            local row, scale = src[k], src[k + 1]
+            local s = row.sliders
+            if row.kind == 'layout' and row.place and s ~= nil and #s == 2 and s[1].label == 'X' and s[2].label == 'Y'
+               and scale ~= nil and scale.kind == 'slider' and scale.label == 'Scale' then
+                local merged = {}
+                for key, value in pairs(row) do
+                    merged[key] = value
+                end
+                merged.sliders = { s[1], s[2], scale }
+                rows[#rows + 1] = merged
+                k = k + 2
+            else
+                rows[#rows + 1] = row
+                k = k + 1
+            end
+        end
+    end
     local ids = boxes_of(sec)
     if #ids > 0 then
         view[1] = { kind = 'widget', label = 'Toggle Move Widget', boxes = ids }

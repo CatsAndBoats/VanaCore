@@ -49,7 +49,7 @@ int gfx_scene_rain_mask_wanted(void)
 static struct
 {
     GfxTex* shelter;
-    float world, chars, at[9]; /* (at 4, 5: what the world's lit draws keep of the ambient, of the sun's light; 6: weather.snow.relief, 7 its .scale; 8 weather.snow.brightness) */
+    float world, chars, at[13]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade; 11,12 relief fade */
     float ents[GFX_SNOW_ENTS][4];
     uint64_t serial;
 } g_snow_in;
@@ -101,6 +101,8 @@ static void snow_coat_u(FxU* u, const GfxScene* s)
         u->snowc[c] = s->ambient[c] * g_snow_in.at[4];
     u->snowm[2] = g_snow_in.at[5], u->snowm[3] = g_snow_in.at[6];
     u->snowb[0] = g_snow_in.at[8], u->snowb[1] = g_snow_in.at[7];
+    u->snowb[2] = g_snow_in.at[9], u->snowb[3] = g_snow_in.at[10];
+    u->snowfade[0] = g_snow_in.at[11], u->snowfade[1] = g_snow_in.at[12];
     GfxTex* m = g_snow_in.shelter;
     if (m && m->srv >= 0 && g_snow_in.at[3] > 0.0f)
     {
@@ -147,9 +149,9 @@ int gfx_scene_floors_wanted(void)
     if (!g_dev || g_fxs.fx == 0.0f)
         return 0;
     /* the lamp lights' and the spell lights' shadows are traced through the trees (gfx_d3d12_lamp_hlsl.h), reflections or not */
-    const int lamps = ((g_fxs.elight_lamp > 0.0f && g_fxs.elight_lamp_shadow > 0.0f) ||
-                                                 (g_fxs.player_light > 0.0f && g_fxs.elight_lamp_shadow > 0.0f) ||
-                                                 (g_fxs.elight_spell > 0.0f && g_fxs.elight_spell_block > 0.0f)) ? 6 : 0;
+    /* (the lamps' and the player's shadows as strong as the sun's, Graphics > Shadows' Strength: gfx_d3d12_lights.h) */
+    const int lamps = (((g_fxs.elight_lamp > 0.0f || g_fxs.player_light > 0.0f) && !(g_fxs.sun <= 0.0f)) ||
+                       (g_fxs.elight_spell > 0.0f && g_fxs.elight_spell_block > 0.0f)) ? 6 : 0;
     if (!(g_fxs.refl > 0.0f))
         return lamps;
     /* bit 1: the floors' layer (refl_floors); bit 2: the zone's collision for the ray-traced reflections (refl_rt); bit 4: the zone's meshes for them (refl_rt 2: zonemesh.c);

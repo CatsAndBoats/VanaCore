@@ -155,7 +155,8 @@ typedef struct GfxFsKey
     uint8_t nmap; /* VanaCore's normal maps: stage 7's texture is the normal map of stage 0's (BC5, X and Y), the lit
                    * pixel function bends the surface normal by it: 1 as is, 2 shown as the colour, 3 with its Y turned over;
                    * the back end's: 4 and 5 its detail pass, 6 the smooth-normal pass (gfx_d3d12.c vn_replay): the draw's
-                   * interpolated normal out, no map */
+                   * interpolated normal out, no map; 7 the surface-colour pass (gfx_d3d12.c alb_replay): its stages' colour
+                   * with no light on it, for the lamp lights */
     uint8_t water; /* a zone's water tile drawn as VanaCore's water (gfx_hlsl_water.h) instead of the stage cascade: the tile's
                     * world position and the time ride in texture matrix 7, the settings after them and in matrix 6 (d3d8_water.h
                     * water_shade). 1 in its place in the world, opaque; 2 the water pass (water_pass): drawn after the world with
@@ -624,7 +625,7 @@ int gfx_scene_rain_mask_wanted(void);
 /* the settling snow this frame (d3d8_snowfall.h): how far it has built on the world and on the characters (each 0 none to 1),
  * and the rain's shelter map (NULL none) with at its corner's x, its reference height, its corner's z and its width in world
  * units, then what the world's lit draws keep of the game's ambient and of its sun's or moon's light (Night: night_light)
- * and weather.snow.relief, weather.snow.relief.scale and weather.snow.brightness (at[9] in all);
+ * and weather.snow.relief, weather.snow.relief.scale, weather.snow.brightness and the canopy and relief fade distances (at[13] in all);
  * ents the GFX_SNOW_ENTS characters nearest the camera, 4 floats each (NULL none): its x and z in the world, its own snow
  * (what it shed while it moved is off it), its body's radius. A character that is none of them has the common `chars`. Direct3D
  * 12's composite lays the coat (gfx_d3d12_snow_hlsl.h); called each scene, 0 and 0 with none */
@@ -779,13 +780,14 @@ extern float g_gfx_sun_shimmer;
 /* [graphics.effects] night, 0 to 1 (0 off): how dark the Vana'diel night makes the world's light (d3d8.c night_light), any
  * renderer (gfx_fx_set, gfx_dispatch.c); night_bright, 0 to 3 (0 off), how much brighter instead (the moon's light raised) */
 extern float g_gfx_night, g_gfx_night_bright;
-/* [graphics.effects] indoor_light, -1 to 1 (0 as the game has it): the world's light indoors. Over 0 brighter (g_gfx_indoor_bright, 5 x it:
- * the ambient and the zone's fixed light raised, d3d8_night.h night_light), under 0 darker (g_gfx_indoor_dark: the same two
+/* [graphics.effects] indoor_light, -1 to 1 (0 as the game has it): the world's light indoors, 1 lower in a Mog House (d3d8_sun.c
+ * indoor_level). Over 0 brighter (d3d8_indoor_bright, 5 x it:
+ * the ambient and the zone's fixed light raised, d3d8_night.h night_light), under 0 darker (d3d8_indoor_dark: the same two
  * lowered, so a cave or dungeon is lit by its lamps rather than by the zone's own glow). It was two settings, indoor_bright and
  * indoor_dark, till 2026-12-01 (registry.cpp); their names are still the two ways' here and in the comments. ambient_force, 0 to
  * 1 (0 off): the least ambient light every lit draw of the world has, day and night, indoors and out (Windower's
  * game_forceambientlight, Ashita's /ambient) */
-extern float g_gfx_indoor_bright, g_gfx_indoor_dark, g_gfx_ambient_force;
+extern float g_gfx_indoor_light, g_gfx_ambient_force;
 /* [graphics.effects] night_bright_ambient, 0 to 3 (0 off): Bright night's General lighting, the night's ambient raised (night_bright
  * itself raises the moon's light: d3d8_sun.c d3d8_brighten); with night_bright's switch (graphics.cpp) */
 extern float g_gfx_night_bright_ambient;

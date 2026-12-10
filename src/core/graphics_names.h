@@ -89,7 +89,8 @@ static void read_names(When when)
     // (not [client] truefont.disable's: that's the interface's areas alone; the names and damage numbers keep their own
     // switches, 2026-11-09)
     const std::wstring font = read(L"graphics", L"nameplates.font", L"game");
-    g_names.sharp = _wcsicmp(font.c_str(), L"sharp") == 0;
+    g_want_sharp_names = _wcsicmp(font.c_str(), L"sharp") == 0;
+    g_names.sharp = g_want_sharp_names && !xihdui::yielding;
     if (_wcsicmp(font.c_str(), L"sharp") != 0 && _wcsicmp(font.c_str(), L"game") != 0)
         log::write(L"Graphics: nameplates.font=%ls isn't game or sharp; game", font.c_str());
     // its font, as every True Font area's: its own, else the default font ([client] truefont.family)

@@ -527,6 +527,12 @@ bool running()
     return g_running;
 }
 
+float frame_ticks(float game)
+{
+    const auto& g = tf::g;
+    return g.smoothStep && g.frameSmooth ? static_cast<float>(g.frame.s) : game;
+}
+
 bool usable()
 {
     return !g_failed && !g_move_stuck && !g_smooth.sessionOver;

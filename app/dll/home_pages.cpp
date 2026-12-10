@@ -128,24 +128,32 @@ void Home::detect()
     };
     static const Region kRegions[] = {{L"us", L"PlayOnlineUS", L"ToolsUS"}, {L"eu", L"PlayOnlineEU", L"ToolsEU"}, {L"jp", L"PlayOnline", L"Tools"}};
     const std::wstring wanted = ini_get(L"client", L"retail.region");
-    for (int pass = 0; pass < 2 && install_.ffxi.empty() && !server.own; ++pass)
+    // Retail's two more passes: an install whose FFXiMain.dll is gone (taken out to mend an update) while its folder and
+    // PlayOnline are there, as VanaCore.exe --retail finds it, so START can open the PlayOnline that puts the file back
+    const int passes = server.retail() ? 4 : 2;
+    for (int pass = 0; pass < passes && install_.ffxi.empty() && !server.own; ++pass)
         for (const Region& region : kRegions) {
-            if (pass == 0 && !same(wanted, region.name))
+            if (pass % 2 == 0 && !same(wanted, region.name))
                 continue;
-            const std::wstring ffxi = install_value(region.key, L"0001");
-            if (ffxi.empty() || !exists(ffxi + L"\\FFXiMain.dll"))
+            const std::wstring ffxi = install_value(region.key, L"0001"), pol = install_value(region.key, L"1000");
+            if (ffxi.empty() || (pass < 2 ? !exists(ffxi + L"\\FFXiMain.dll") : !exists(ffxi) || pol.empty() || !exists(pol + L"\\pol.exe")))
                 continue;
             install_.ffxi = ffxi;
-            install_.pol = install_value(region.key, L"1000");
+            install_.pol = pol;
             install_.region = region.name;
             install_.registry = true;
+            install_.partial = pass >= 2;
             break;
         }
     const std::wstring pol = trimmed(ini_get(L"client", L"retail.pol")), ffxi = trimmed(ini_get(L"app", L"ffxi"));
     if (!server.own && !pol.empty() && exists(pol + L"\\pol.exe"))
         install_.pol = pol; // (VanaCore.exe --retail starts this one: as retail.pol says)
-    if (!server.own && install_.ffxi.empty() && !ffxi.empty() && exists(ffxi + L"\\FFXiMain.dll"))
-        install_.ffxi = ffxi;
+    if (!server.own && install_.ffxi.empty() && !ffxi.empty()) {
+        if (exists(ffxi + L"\\FFXiMain.dll"))
+            install_.ffxi = ffxi;
+        else if (server.retail() && exists(ffxi) && !install_.pol.empty()) // (the folder Locate found, its FFXiMain.dll gone)
+            install_.ffxi = ffxi, install_.partial = true;
+    }
     if (install_.ffxi.empty())
         install_.pol.clear(); // (no game to play)
     if (install_.region.empty())
@@ -365,6 +373,9 @@ void Home::page_overview(const D2D1_RECT_F& r)
         title = L"FINAL FANTASY XI not found", ready = false,
         next = s.own ? s.name + L"'s client isn't where it was: choose its folder again on the Config tab."
                      : L"Show VanaCore where FINAL FANTASY XI is with Locate.";
+    else if (install_.partial)
+        title = L"FINAL FANTASY XI is missing a file", ready = false,
+        next = L"FFXiMain.dll isn't in its folder. START opens PlayOnline: Check Files there puts it back.";
     else if (game_.empty())
         title = updating() ? L"Installing VanaCore" : L"VanaCore not found", ready = false,
         next = updating() ? L"VanaCore is being installed in the App's folder: START works once it's done."
@@ -376,8 +387,9 @@ void Home::page_overview(const D2D1_RECT_F& r)
     const float bw = canvas_.button_width(L"Locate\x2026", ui::icon::folder);
     const bool locate_here = !found && !s.own;
     if (s.retail())
-        fact(r.left, cy, found, found ? L"FINAL FANTASY XI" : L"FINAL FANTASY XI not found",
-             found ? install_.ffxi : L"Not in the registry: show VanaCore where it is", locate_here ? w - bw - 12 : w);
+        fact(r.left, cy, found && !install_.partial, found ? L"FINAL FANTASY XI" : L"FINAL FANTASY XI not found",
+             !found ? L"Not in the registry: show VanaCore where it is" : install_.partial ? install_.ffxi + L" (no FFXiMain.dll)" : install_.ffxi,
+             locate_here ? w - bw - 12 : w);
     else
         fact(r.left, cy, found, s.own ? L"Game files: its own client" : L"Game files: the retail install",
              found ? install_.ffxi : s.own ? s.folder + L" isn't there" : L"Not in the registry: show VanaCore where it is",

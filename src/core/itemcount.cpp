@@ -1,3 +1,4 @@
+#include "xihdui.hpp"
 #include "itemcount.hpp"
 
 #include <windows.h>
@@ -345,7 +346,7 @@ float bounded(float value, float low, float high)
 // title's own (menu) only while [client] truefont.disable=1 has True Font off everywhere (chatfont.cpp)
 Face read_face(const wchar_t* ini)
 {
-    return GetPrivateProfileIntW(L"client", L"truefont.disable", 0, ini) == 0 ? Face::Sharp : Face::Menu;
+    return !xihdui::yielding && GetPrivateProfileIntW(L"client", L"truefont.disable", 0, ini) == 0 ? Face::Sharp : Face::Menu;
 }
 
 // items.count.font.family, .size, .bold, .italic, .outline, .outline.opacity: True Font's, as every area's (chatfont.cpp

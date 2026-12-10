@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cwchar>
 
+#include "bumpgen.hpp"
 #include "log.hpp"
 #include "scan.hpp"
 
@@ -106,6 +107,7 @@ bool search()
     if (game == nullptr)
         return false;
     g_searched = true;
+    bumpgen::install(game); // the normal maps made faster, whatever the option
     const std::uintptr_t setup = scan::find(game, kSetup);
     const std::uintptr_t option = scan::find(game, kOption);
     const std::uintptr_t renderer = scan::find(game, kRenderer);

@@ -88,6 +88,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## XIris
+
+Additional credit: XIris by KraturLabs (https://github.com/KraturLabs/XIris), a Direct3D 12 renderer for FINAL FANTASY XI. XIris is licensed under the GNU General Public License, version 3 or later, with the additional permissions its own `THIRD_PARTY_NOTICES.md` describes.
+
 ## Material Symbols Outlined
 
 Source: Google's Material Symbols (https://fonts.google.com/icons, https://github.com/google/material-design-icons), the Outlined font as Google Fonts serves it, `fonts/material-symbols-outlined.woff2`, unmodified. Copyright Google LLC, licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The full license text is beside it (`fonts/LICENSE-MaterialSymbols.txt`).
@@ -228,6 +232,15 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## Mbed TLS
+
+Source: https://github.com/Mbed-TLS/mbedtls (Mbed TLS 4.2.0, with TF-PSA-Crypto), its library and headers vendored unmodified in `third_party/mbedtls`, with its default settings. Built into `src/tls` (VanaCore.Tls) and linked into VanaCore.exe and VanaCore.Core.dll: TLS 1.3 for a server that takes nothing older, on a Windows whose own TLS has no 1.3. Mbed TLS is dual-licensed Apache-2.0 or GPL-2.0-or-later; VanaCore takes it under Apache-2.0, whose full text is in `third_party/mbedtls/LICENSE`.
+
+```
+Copyright The Mbed TLS Contributors
+SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
 ```
 
 ## stb_image

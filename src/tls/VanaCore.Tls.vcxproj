@@ -1,0 +1,184 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- The TLS library (static): Mbed TLS 4.2.0 as it comes (third_party\mbedtls, its default settings) and VanaCore's use
+     of it (bundled.cpp): TLS 1.3 for a Windows whose own TLS has none (src\shared\vanacore\tls_bundled.hpp). Linked into
+     VanaCore.exe and VanaCore.Core. -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{E1C0AC59-2EA2-4632-90BF-CA1261141991}</ProjectGuid>
+    <RootNamespace>VanaCoreTls</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\VanaCore.props" />
+  </ImportGroup>
+  <PropertyGroup>
+    <TargetName>VanaCore.Tls</TargetName>
+    <MbedTlsDir>$(MSBuildThisFileDirectory)..\..\third_party\mbedtls\</MbedTlsDir>
+    <!-- a library only VanaCore.exe and VanaCore.Core link: not beside the game's files -->
+    <OutDir>$(MSBuildThisFileDirectory)..\..\build\obj\$(ProjectName)\$(Configuration)\</OutDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MbedTlsDir)include;$(MbedTlsDir)tf-psa-crypto\include;$(MbedTlsDir)tf-psa-crypto\drivers\builtin\include;$(MbedTlsDir)library;$(MbedTlsDir)tf-psa-crypto\core;$(MbedTlsDir)tf-psa-crypto\dispatch;$(MbedTlsDir)tf-psa-crypto\extras;$(MbedTlsDir)tf-psa-crypto\platform;$(MbedTlsDir)tf-psa-crypto\utilities;$(MbedTlsDir)tf-psa-crypto\drivers\builtin\src;$(MbedTlsDir)tf-psa-crypto\drivers\pqcp\src;$(MbedTlsDir)tf-psa-crypto\drivers\p256-m;$(MbedTlsDir)tf-psa-crypto\drivers\p256-m\p256-m;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <!-- Mbed TLS as it comes, at the warning level it's written for -->
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="bundled.cpp">
+      <WarningLevel>Level4</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup Label="MbedTls">
+    <ClCompile Include="..\..\third_party\mbedtls\library\debug.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\error.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\mbedtls_config.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\mps_reader.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\mps_trace.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\net_sockets.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\pkcs7.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_cache.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_ciphersuites.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_client.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_cookie.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_debug_helpers_generated.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_msg.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_ticket.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_tls.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_tls12_client.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_tls12_server.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_tls13_client.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_tls13_generic.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_tls13_keys.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\ssl_tls13_server.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\timing.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\version.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\version_features.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509_create.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509_crl.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509_crt.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509_csr.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509_oid.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509write.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509write_crt.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\library\x509write_csr.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\psa_crypto.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\psa_crypto_client.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\psa_crypto_driver_wrappers_no_static.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\psa_crypto_random.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\psa_crypto_slot_management.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\psa_crypto_storage.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\psa_its_file.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\psa_util.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\tf_psa_crypto_config.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\core\tf_psa_crypto_version.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\aes.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\aesce.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\aesni.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\aria.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\bignum.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\bignum_core.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\bignum_mod.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\bignum_mod_raw.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\block_cipher.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\camellia.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\ccm.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\chacha20.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\chacha20_neon.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\chachapoly.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\cipher.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\cipher_wrap.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\cmac.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\ctr_drbg.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\ecdsa.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\ecjpake.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\ecp.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\ecp_curves.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\entropy.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\entropy_poll.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\gcm.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\hmac_drbg.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\md5.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\poly1305.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_aead.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_cipher.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_ecp.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_ffdh.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_hash.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_mac.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_pake.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_rsa.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_crypto_xof.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\psa_util_internal.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\ripemd160.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\rsa.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\rsa_alt_helpers.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\sha1.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\sha256.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\sha3.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\builtin\src\sha512.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\everest\library\Hacl_Curve25519_joined.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\everest\library\x25519.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\p256-m\p256-m\p256-m.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\p256-m\p256-m_driver_entrypoints.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\pqcp\src\psa_crypto_mldsa.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\drivers\pqcp\src\wrap_mldsa_native.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\lmots.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\lms.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\md.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\nist_kw.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\pk.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\pk_ecc.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\pk_rsa.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\pk_wrap.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\pkparse.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\extras\pkwrite.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\platform\memory_buffer_alloc.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\platform\platform.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\platform\platform_util.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\platform\threading.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\utilities\asn1parse.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\utilities\asn1write.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\utilities\base64.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\utilities\constant_time.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\utilities\oid.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\utilities\pem.c" />
+    <ClCompile Include="..\..\third_party\mbedtls\tf-psa-crypto\utilities\pkcs5.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\shared\vanacore\tls_bundled.hpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

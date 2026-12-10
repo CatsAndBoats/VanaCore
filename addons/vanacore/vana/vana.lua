@@ -207,7 +207,7 @@ local MOVED_PANELS = { ['Snow Trails'] = { 'mods', 2 }, ['Mass Grass'] = { 'mods
                        ['Mass Birds'] = { 'mods', 7 }, -- (2026-12-04)
                        ['Living Sand'] = { 'mods', 8 } } -- (2026-12-05)
 -- the Game Options tab's sections shown on the Mods page instead, by their heading (after the Graphics tab's)
-local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true }
+local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true, ['???'] = true }
 -- the pages showing them, which a Graphics preset reads too (preset_keys)
 local PANEL_HOSTS = {}
 for _, to in pairs(MOVED_PANELS) do
@@ -259,6 +259,7 @@ local function page_rows(page)
         end
         table.sort(sections, function (a, b)
             if a.name ~= b.name then
+                if a.name == '???' or b.name == '???' then return b.name == '???' end
                 return a.name < b.name
             end
             return a.at < b.at
@@ -4562,6 +4563,18 @@ function M.hy.nav(x, top, w, bottom, searching)
                     end
                 end
             end
+            -- Keybinds under Pivot: the keybinds addon's window, not a page of this one
+            local khov, kclicked = M.hit('##hy.keybinds', x, ny, w, ih)
+            if khov then
+                M.fill(cdl, x, ny, w, ih, P.hover, 0, 0, 0.7)
+                M.tooltip('Make and change key binds (/keybinds)')
+            end
+            M.icon_centred(cdl, x + pad + S(6), ny + ih / 2, 'keyboard', khov and P.accent or P.faint, 10.5)
+            M.text_mid(cdl, x + pad + S(19), ny + ih / 2, 'Keybinds', P.white, fonts.text, BODY + 0.5)
+            if kclicked then
+                vana.chat.run('/keybinds')
+            end
+            ny = ny + ih
             -- the tools: Stats, Graphs, Debug and Console (/vana stats, /vana graph, /vana debug, /console)
             line()
             local tools = {
@@ -6449,7 +6462,7 @@ end
 -- The window's own commands besides /vana, each switched off in Client > Commands ([commands] <name>=0, data.lua's
 -- COMMANDS) for a player whose own addon or plugin has one of that name: left to it then
 local OWN_COMMANDS = { hud = true, gamepad = true, gamepads = true, addons = true, plugins = true, pivot = true,
-                       api = true, apiexplorer = true }
+                       api = true, apiexplorer = true, debug = true }
 
 vana.events.on('command', function (e)
     local words = {}
@@ -6508,6 +6521,11 @@ vana.events.on('command', function (e)
         else
             hud.open_manager()
         end
+        return true
+    end
+    -- /debug: the Debug window (debug.lua) opened or closed, as /vana debug does
+    if command == '//debug' or command == '/debug' then
+        M.debug_toggle()
         return true
     end
     -- /gamepad: the window at the Client page's Gamepads; /gamepad test the Gamepad Test window

@@ -272,11 +272,30 @@ local function auto_follow()
     return address ~= 0 and address or nil
 end
 
+-- The party for mob tables, read once a frame, with its members' ids (1 the party, 2 the alliance): game.party() is
+-- ~9 us, and Bars' focus target check asks get_mob_by_id and get_mob_by_name for every entity 20 times a second (320
+-- in East Adoulin: 11.5 ms a check, 3.3 with this)
+local mob_party, mob_members, mob_party_frame = nil, nil, -1
+local function party_this_frame()
+    local now = vana.tasks.frame()
+    if now ~= mob_party_frame then
+        mob_party, mob_members, mob_party_frame = game.party(), {}, now
+        if mob_party ~= nil then
+            for slot, member in ipairs(mob_party.members) do
+                if member.active and member.id ~= nil and mob_members[member.id] ~= 1 then
+                    mob_members[member.id] = slot <= 6 and 1 or 2
+                end
+            end
+        end
+    end
+    return mob_party, mob_members
+end
+
 -- Windower's mob table for an entity, field by field as LuaCore.dll fills it (docs\windower-api.md, the parity audit):
 -- facing and heading are the entity's own yaw (+0x18), not the Heading the game keeps beside it; spawn_type is the low
 -- byte of the spawn flags (13 the player, 16 a monster); is_npc is the top byte of the id; target_index is always a
 -- number; valid_target is within 50 yalms and not hidden (render flags bit 14); charmed is render flags 3's bit 13.
-local function mob(entity, party)
+local function mob(entity)
     if entity == nil then
         return nil
     end
@@ -289,15 +308,9 @@ local function mob(entity, party)
         monstrosity = vana.memory.read_string(pointer + 0x214, 32)
         monstrosity_short = vana.memory.read_string(pointer + 0x235, 24)
     end
-    local in_party, in_alliance = false, false
-    if party ~= nil then
-        for slot, member in ipairs(party.members) do
-            if member.active and member.id == entity.id then
-                in_alliance = true
-                in_party = in_party or slot <= 6
-            end
-        end
-    end
+    local _, members = party_this_frame()
+    local membership = members[entity.id]
+    local in_party, in_alliance = membership == 1, membership ~= nil
     return {
         id = entity.id,
         index = entity.index,
@@ -336,8 +349,7 @@ end
 windower.ffxi = partial('windower.ffxi')
 
 function windower.ffxi.get_mob_by_index(index)
-    local party = game.party()
-    return mob(game.entity(tonumber(index) or -1), party)
+    return mob(game.entity(tonumber(index) or -1))
 end
 
 function windower.ffxi.get_mob_by_id(id)
@@ -352,21 +364,20 @@ function windower.ffxi.get_mob_by_id(id)
     if entity == nil or entity.id ~= id then
         entity = game.entity_by_id(id)
     end
-    return entity ~= nil and mob(entity, game.party()) or nil
+    return entity ~= nil and mob(entity) or nil
 end
 
 function windower.ffxi.get_mob_by_name(name)
     local entity = game.entity_by_name(tostring(name))
-    return entity ~= nil and mob(entity, game.party()) or nil
+    return entity ~= nil and mob(entity) or nil
 end
 
 function windower.ffxi.get_mob_array()
-    local party = game.party()
     local mobs = {}
     for index = 0, game.entity_count() - 1 do
         local entity = game.entity(index)
         if entity ~= nil then
-            mobs[index] = mob(entity, party)
+            mobs[index] = mob(entity)
         end
     end
     return mobs
@@ -861,7 +872,7 @@ end
 --
 -- As Windower splits them: weapon_skills is the first 256 bits; job_abilities is all 1024 of the next (the pet
 -- commands, ids 512 up, are in it: its resources keep them with the job abilities); job_traits the last 256. mounts
--- is the mounts the player has (their ids), from the server's mount list (0x0AE: 96 bits from +4). pet_commands is
+-- is the mounts the player has (their ids), from the server's mount list (0x0AE: up to 96 bits from +4; 64 on CatsEyeXI). pet_commands is
 -- VanaCore's own, the pet commands alone.
 function windower.ffxi.get_abilities()
     local result = { job_abilities = {}, weapon_skills = {}, job_traits = {}, pet_commands = {}, mounts = {} }
@@ -884,9 +895,10 @@ function windower.ffxi.get_abilities()
         end
     end
     local mounts = vana.packets.last(true, 0x0AE)
-    if mounts ~= nil and #mounts >= 0x10 then
+    -- CatsEyeXI sends it as 12 bytes (64 bits), retail as 16 (96): read the bits that are there.
+    if mounts ~= nil and #mounts > 4 then
         local owned = mounts:sub(0x05, 0x10)
-        for id = 0, 95 do
+        for id = 0, math.min(95, #owned * 8 - 1) do
             if has_bit(owned, id) then
                 result.mounts[#result.mounts + 1] = id
             end

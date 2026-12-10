@@ -276,21 +276,46 @@ void title_bar(const char* glyph, const char* title, const char* command, bool& 
     }
     dl->AddLine(ImVec2(pos.x, pos.y + S(kTitleH)), ImVec2(pos.x + w, pos.y + S(kTitleH)), u32(P::line));
     ImGui::SetCursorScreenPos(ImVec2(pos.x + pad, pos.y + S(kTitleH) + S(12)));
-    ImGui::BeginChild("##body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoNavInputs);
+    // Extend the scroll viewport to the inside border, but keep the content's right margin.
+    const float spill = std::max(0.0f, pad - ImGui::GetCurrentWindow()->WindowBorderSize);
+    ImGui::BeginChild("##body", ImVec2(ImGui::GetContentRegionAvail().x + spill, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoNavInputs);
+    ImGuiWindow* body = ImGui::GetCurrentWindow();
+    body->WorkRect.Max.x -= spill;
+    body->ContentRegionRect.Max.x -= spill;
 }
 
 // The resize corner, bottom right, as API Explorer's and the /vana window's: three short lines across it, lit while ImGui's
 // own grip there (unseen: push_theme's colours) is under the mouse or held. In the window's margin, clear of its body.
+// ImGui's grip takes the mouse from 4 px outside the corner to 0.75 of its font-sized grip inside (~13 px), short of the
+// lines drawn here (out to S(17) from the corner's S(5) inset): seen 2026-12-09, the lines dead and the corner taken only
+// on and past the window's edge. So the square the lines are drawn in takes it too: pressed there, ImGui's grip is made
+// active as its own press would (the click offset that keeps the corner where it is), and ImGui resizes from the next frame.
 static void resize_corner()
 {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if ((window->Flags & ImGuiWindowFlags_NoResize) != 0)
         return;
-    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiContext& g = *ImGui::GetCurrentContext();
     const ImGuiID id = ImGui::GetWindowResizeCornerID(window, 0);
-    const bool held = g.ActiveId == id, lit = held || g.HoveredId == id;
-    ImDrawList* dl = window->DrawList;
     const ImVec2 pos = window->Pos, end(pos.x + window->Size.x, pos.y + window->Size.y);
+    const float reach = S(22);
+    const ImVec2 mouse = g.IO.MousePos;
+    const bool in_square = g.HoveredWindow != nullptr && g.HoveredWindow->RootWindow == window &&
+                           mouse.x >= end.x - reach && mouse.y >= end.y - reach && mouse.x < end.x && mouse.y < end.y;
+    if (in_square && g.ActiveId == 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        // as ButtonBehavior's press on ImGui's grip rectangle (Min = corner - its inner size): the offset from there makes
+        // UpdateWindowManualResize's corner target the mouse plus the press's distance from the corner
+        // (its sizes from the font at Begin, before push_font: FontRefSize)
+        const float fs = window->FontRefSize;
+        const float inner = IM_TRUNC(IM_TRUNC(ImMax(fs * 1.35f, window->WindowRounding + 1.0f + fs * 0.2f)) * 0.75f);
+        ImGui::SetActiveID(id, window);
+        g.ActiveIdMouseButton = ImGuiMouseButton_Left;
+        g.ActiveIdClickOffset = ImVec2(mouse.x - (end.x - inner), mouse.y - (end.y - inner));
+    }
+    const bool held = g.ActiveId == id, lit = held || g.HoveredId == id || (in_square && g.ActiveId == 0);
+    if (lit)
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+    ImDrawList* dl = window->DrawList;
     const float right = end.x - S(5), bottom = end.y - S(5);
     dl->PushClipRect(pos, end, false);
     for (const float k : {4.0f, 8.0f, 12.0f})

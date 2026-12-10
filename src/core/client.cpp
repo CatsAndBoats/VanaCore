@@ -12,6 +12,8 @@
 
 #include "log.hpp"
 #include "pollocks.hpp"
+#include "polnet.hpp"
+#include "priority.hpp"
 #include "polviewer.hpp"
 
 namespace vanacore::client {
@@ -88,6 +90,8 @@ DWORD WINAPI watch_titles(LPVOID)
 void install(const wchar_t* ini, bool forced)
 {
     pollocks::install(); // retail or not, before polcore loads: its own mutexes aren't shared between games
+    polnet::install();   // ... and the Network window's byte counts are read off the game's thread
+    priority::install(ini); // [client] priority=1: above normal
     const bool has_ini = ini != nullptr && ini[0] != L'\0';
     const bool retail = forced || (has_ini && GetPrivateProfileIntW(L"client", L"retail", 0, ini) != 0);
     g_retail = retail;

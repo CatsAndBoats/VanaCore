@@ -307,7 +307,7 @@ int entity_index_by_name(const char* name)
     return -1;
 }
 
-unsigned entity_places(float* out, unsigned most, float within, unsigned char* players)
+unsigned entity_places(float* out, unsigned most, float within, unsigned char* players, unsigned* ids)
 {
     resolve();
     if (g_entities == 0 || g_entity_count == 0 || most == 0)
@@ -335,10 +335,15 @@ unsigned entity_places(float* out, unsigned most, float within, unsigned char* p
             continue;
         if (players)
             players[n] = index >= 0x400 && index < 0x700; // the player characters' slots (their pets and trusts are above)
+        if (ids)
+            ids[n] = get<std::uint32_t>(raw, kServerId);
         float* at = out + n++ * 4;
         at[0] = get<float>(raw, kX), at[1] = get<float>(raw, kZ), at[2] = get<float>(raw, kY);
-        if (raw[kType] > 1) { // a fixed model or a door: a home point, a waypoint, a streetlamp
-            at[3] = -1.0f;
+        // a fixed model or a door: a home point, a waypoint, a streetlamp (-1). Type 2 is -2: a home point, but a Mog House's
+        // Moogle and many town NPCs are type 2 too, with bodies; the lamps' shadows take one only where a character's draw
+        // stands (gfx_d3d12.c lamp_chars), and the rest treat it as a fixture (under 0)
+        if (raw[kType] > 1) {
+            at[3] = raw[kType] == 2 ? -2.0f : -1.0f;
             continue;
         }
         copy(&hitbox, pointers[index] + kHitboxSize, sizeof(hitbox));

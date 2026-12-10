@@ -1,3 +1,4 @@
+#include "xihdui.hpp"
 #include "chatfont.hpp"
 
 #include <windows.h>
@@ -1226,7 +1227,7 @@ void reload(const wchar_t* ini)
     // [client] truefont.disable=1: every area's True Font off at once (their size 0's letters left out with it), each area's
     // settings kept for when it's taken out. Turning Menus & Lists off kept on those following it, the buttons' and the
     // Equipment window's among them, whose switches are on Interface (reported in game 2026-11-08)
-    if (GetPrivateProfileIntW(L"client", L"truefont.disable", 0, ini) != 0)
+    if (xihdui::yielding || GetPrivateProfileIntW(L"client", L"truefont.disable", 0, ini) != 0)
         for (Want& want : g_want)
             want.on = false, want.none = false;
     // [client] truefont.gdi=1: every True Font text drawn with GDI, none with DirectWrite (text.cpp)

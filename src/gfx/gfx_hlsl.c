@@ -738,11 +738,11 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
             if (vk->light_type[i] == 3)
                 snprintf(sun, sizeof sun, "u.light[%d].dir.xyz", i);
         const int pom = k->nmap && k->nmap < 6 ? k->pom : 0, shade = pom && k->pom_shadow && sun[0];
-        if (k->nmap && k->nmap != 6) /* (6: no map, the smooth-normal pass) */
+        if (k->nmap && k->nmap < 6) /* (6: no map, the smooth-normal pass; 7 the surface-colour pass) */
             emit_normal_map(b, k->nmap, pom, shade ? sun : NULL);
         if (k->wet) /* the rain's wet look (gfx_hlsl_rain.h emit_wet) starts from the lit normal and the position */
             sb_printf(b, "  wet_N = N; wet_pe = pe;\n");
-        if (k->nmap >= 4) /* the detail pass: the bent normal goes out (emit_fs_tail); the smooth-normal pass, the normal itself */
+        if (k->nmap >= 4 && k->nmap <= 6) /* the detail pass: the bent normal goes out (emit_fs_tail); the smooth-normal pass, the normal itself */
             sb_printf(b, "  nm_N = normalize(N)%s;\n", POM_DIP(pom, k->nmap));
         emit_lighting(b, vk, 1, point_per_vertex(vk) ? 1 : 0);
         if (shade) /* a nearer stone between it and the sun */
@@ -750,6 +750,8 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
         sb_printf(b, "  vin.d = lit_d; vin.s = lit_s;\n");
         if (k->nmap == 2) /* the bent normal as a colour: the lighting is its own, this shows the map is read */
             sb_printf(b, "  vin.d = float4(normalize(N) * 0.5 + 0.5, 1.0); vin.s = float4(0, 0, 0, 0);\n");
+        if (k->nmap == 7) /* the surface-colour pass (gfx_d3d12.c alb_replay): the material's own colour, no light on it */
+            sb_printf(b, "  vin.d = saturate(cd); vin.s = float4(0, 0, 0, 0);\n");
         sb_printf(b, "  }\n");
     }
 }
@@ -890,6 +892,13 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
     /* ... stored longer than a normal map's, so the effects tell them apart (fx normal_det, smooth_at): twice its length where the
      * game lights the surface by it (a fixed-function draw), three times where it doesn't (a zone shader's: its baked colour);
      * two longer again where the caster is cut out and two-sided (sun_f.w, gfx_d3d12.c vn_replay: leaves, for the snow) */
+    /* VanaCore's surface-colour pass (nmap 7, gfx_d3d12.c alb_replay): the colour the stages make of the surface with no light on it
+     * (emit_fs_signature, emit_ff_fs), unfogged, alpha 1 where it is drawn: what the lamp lights light (fx_elc) */
+    if (k->nmap == 7)
+    {
+        sb_printf(b, "  return float4(saturate(%s.rgb), 1.0);\n}\n", col);
+        return;
+    }
     if (k->nmap == 6)
     {
         if (vn)
@@ -963,6 +972,9 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
         emit_fs_tail(b, k, vk, "col", 1);
         return;
     }
+    /* the surface-colour pass (nmap 7): an unlit draw's baked colour as the game gave it, not as Indoor Light scaled it (gfx_hlsl_baked) */
+    if (k->nmap == 7 && !vk->lighting && !vk->prog && !vk->rhw)
+        sb_printf(b, "  if (u.mat_e.w < 0.0 && u.mat_e.x > 1e-3) vin.d.rgb = saturate(vin.d.rgb / u.mat_e.x);\n");
     sb_printf(b, "  float4 cur = vin.d, tmp = float4(0, 0, 0, 0), tex = float4(1, 1, 1, 1);\n");
     for (int i = 0; i < k->nstages; ++i)
     {
@@ -1026,7 +1038,7 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
      * 1 - k in the ambient's spare alpha (0 for every other draw). After every clamp above, so it is the game's picture dimmed:
      * the light dimmed before them let the clamps stop hiding what the game's light does from frame to frame (white sleeves
      * flickering on a running character) */
-    if (vk->lighting)
+    if (vk->lighting && k->nmap != 7)
         sb_printf(b, "  cur.rgb *= 1.0 - u.ambient.w;\n");
     if (k->text_shadow) /* the glyph's ink, whether the sheet keeps it in its alpha or its colour (FFXI adds its text's colour) */
         sb_printf(b, "  cur = float4(0.0, 0.0, 0.0, saturate(min(tex.a, max(tex.r, max(tex.g, tex.b)))) * u.tfactor.a);\n");

@@ -341,7 +341,7 @@ def back_span(ref, a, other, b):
 HANDLED = {
     'core/itemrarity.cpp': "the item data's fields: every one has sigs::item_data_shift added",
     'core/itemlist.cpp': "the item data's name: sigs::item_data_shift added",
-    'core/sigs.cpp': "the icon field item_data_shift reads the shift from",
+    'core/sigs.cpp': "the icon field used to derive the shift, and the name field adjusted by it",
     'core/compat/windower/abi.hpp': "Windower's own structure (Info), not the game's",
 }
 MOVED_SHARE = 0.5   # a constant counts as moved when this share of the game's uses of it moved
@@ -562,7 +562,8 @@ def main():
 
     def build(path):
         img = load(path, out, args.xi_tools)
-        known = {0x694E5965: 'CatsEyeXI 2025-12', 0x6A995428: 'retail 2026-09', 0x6AE818B4: 'retail 2026-11'}
+        known = {0x694E5965: 'CatsEyeXI 2025-12', 0x6A995428: 'retail 2026-09', 0x6AE818B4: 'retail 2026-11',
+                 0x6B113B4B: 'retail 2026-12'}
         return Build(img, known.get(img.stamp, f'build {img.stamp:08X}'))
 
     ref = build(args.ref)

@@ -579,7 +579,7 @@ void __cdecl zoom_free(std::uint8_t* camera)
     const ULONGLONG now = GetTickCount64();
     const bool back = now - g_last_camera > kPause;
     g_last_camera = now;
-    const float ticks = g_game.ticks();
+    const float ticks = smoothfps::frame_ticks(g_game.ticks());
     read_zoom(ticks);
     const float before = g_now;
     if (back) {
@@ -596,7 +596,7 @@ void __cdecl zoom_free(std::uint8_t* camera)
 float __cdecl locked_scrz()
 {
     g_last_camera = GetTickCount64();
-    const float ticks = g_game.ticks();
+    const float ticks = smoothfps::frame_ticks(g_game.ticks());
     read_zoom(ticks);
     follow(ticks);
     keep_fov(ticks);
