@@ -2064,8 +2064,9 @@ TIPS.rows = {
     ['window.mouse.scale'] = 'Keeps the mouse lined up when the window is a different size from the game.',
     ['window.dpiaware'] = 'Draws at your screen\'s real pixels so a scaled display (125%) is not blurry. Windows are smaller. Needs a restart.',
     ['graphics.aspect'] = 'The shape of the 3D world.\n'
-        .. 'Game\'s: as the game draws it, so it can look stretched.\n'
-        .. 'Fit the window: matches the window\'s shape, with no stretching.\n'
+        .. 'Fit the window: the true shape for the window.\n'
+        .. 'Original FFXI: fits the window, about 5% wider, as FFXI has always drawn it.\n'
+        .. 'Off: left to the game, so it can look stretched.\n'
         .. '5:4 to 48:9: always that shape, whatever the window.',
     -- Client: Game > Frame rate, the FPS counter
     ['client.fps.display'] = 'Shows the frames per second on screen.',
@@ -3704,7 +3705,7 @@ function M.display_rows()
                        dropdown('Background resolution', 'graphics', 'background', '3072x3072', background_options()))),
                    (function (row) row.show_if = dlss_sized return row end)(note('Set by DLSS or FSR while on.', 'lock')),
                    -- the picture's shape and smoothing (under Picture till asked for here, 2026-11-10)
-                   as_dropdown(choice('Aspect ratio', 'graphics', 'aspect', 'auto', aspects({ { 'off', "Game's" }, { 'auto', 'Fit the window' } }))),
+                   as_dropdown(choice('Aspect ratio', 'graphics', 'aspect', 'auto', aspects({ { 'auto', 'Fit the window' }, { 'original', 'Original FFXI' }, { 'off', 'Off' } }))),
                    dropdown('UI resolution', 'ffxi', 'resolution.ui', '', resolutions('resolution.ui', 'Same as Resolution')),
                    needs_dx(as_dropdown(choice('UI aspect ratio', 'ui', 'aspect', 'game', aspects({ { 'game', "Game's" }, { 'off', 'Fill the window' } })))),
                    needs_dx(choice('Anti-aliasing', 'graphics', 'antialias', 'off', { { 'off', 'Off' }, { 'fxaa', 'FXAA' } })),
