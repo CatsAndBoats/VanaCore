@@ -19,6 +19,9 @@
 #define PL_CASTERS 4
 #define PL_CHAR_REACH 5.0f /* how far past its character a character's shadow reaches, world units: whole to 3/5 of it (Josh: 4 or 5 yalms) */
 #define PL_EASE 1.5f       /* a caster's ease in and out, a second */
+/* [graphics.effects] elight_fire at which a flame's light is as bright as one of the zone's own (its default). A flame's was 3.6
+ * times how bright its flame was on the screen, 0 to 1: a zone's lamp beside it a quarter as bright, and no two flames alike */
+#define PL_FIRE_UNIT 3.6f
 
 typedef struct PointLight
 {
@@ -131,7 +134,8 @@ static unsigned pl_gather(int sl_on, float sl_strength, float ll, const float ca
             {
                 float t[4] = { 1, 1, 1, 1 }; /* (a placed flame entry's tint and intensity, lights.json: else as it is) */
                 gfx_placed_flame(at[i], t);
-                const float k = at[i][3] * fire * ll * t[3] * lamps[0], c[3] = { k * t[0], k * t[1], k * t[2] };
+                /* (as bright as one of the zone's own lights at PL_FIRE_UNIT, its hue from its flame: fx_els) */
+                const float k = at[i][3] * (fire / PL_FIRE_UNIT) * ll * t[3] * lamps[0], c[3] = { k * t[0], k * t[1], k * t[2] };
                 pl_set(GFX_SPELL_LIGHTS + i, at[i], fminf(reach * lamps[1], 100.0f), c, lamp_shadow, 0, 0x20000u + i), ++n;
             }
         const unsigned nz = gfx_zone_lights_pick(zat, zcol, ids, cam, reach);

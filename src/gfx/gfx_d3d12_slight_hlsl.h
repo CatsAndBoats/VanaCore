@@ -23,8 +23,8 @@
  *
  * The lamp lights ([graphics.effects] elight_lamp) of the zone's flames (d3d8_lamps.h; u.lpos 4 to 19) are the same: fx_els's
  * pixels 4 to 19 (the zone's own point lights, u.lpos 20 on, have their own colours), their colours read from all the effects' picture (input 2) over 2.5 world units round
- * the lamp, eased over frames so a flame's flicker is a soft one, and brought nearer full brightness than a spell's (a small
- * flame is little of those nine taps). The light both give is worked out in a layer (gfx_d3d12_lamp_hlsl.h fx_lamp) and read
+ * the lamp, eased over frames, and only the hue of it (its brightest channel 1): how bright a flame's light is doesn't come from
+ * how its flame looks on the screen (gfx_d3d12_lights.h pl_gather). The light both give is worked out in a layer (gfx_d3d12_lamp_hlsl.h fx_lamp) and read
  * from it by fx_elc (light_layer). */
 #pragma once
 
@@ -42,7 +42,7 @@
     "  if (k >= 52u || L.w <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n" \
     /* (a flame not yet drawn on the screen - found off it, or from the zone's cache - has a flame's warm colour till it is: \
       * it had none and gave no light, so a lamp beside or behind the camera stayed dark till looked at, Josh 2026-12-09) */ \
-    "  if (lamp && !(was.a > 0.0)) was = float4(1.15, 0.72, 0.36, 0.5);\n" \
+    "  if (lamp && !(was.a > 0.0)) was = float4(1.0, 0.63, 0.31, 0.5);\n" \
     "  float3 at = sl_px(L.xyz);\n" \
     "  float rpx = clamp((lamp ? 2.5 : L.w) * u.proj.y * 0.5 * u.vp.w / max(at.z, 1e-4), 4.0, 96.0) * 0.5;\n" \
     "  if (!(at.z > 0.05) || any(at.xy < u.vp.xy - rpx) || any(at.xy >= u.vp.xy + u.vp.zw + rpx)) return was;\n" \
@@ -58,10 +58,15 @@
       * are elsewhere, as a dead monster's spot was by those round it, stayed as bright as the spell that killed it) */ \
     "  if (!(l > 1e-4)) return lamp ? was : was * 0.95;\n" \
     "  if (!lamp) return float4((c / l) * (l / (1.0 + l)), 1.0);\n" \
-    "  float4 now = float4((c / l) * (l / (0.15 + l)), 1.0);\n" \
+    /* (a lamp's: its flame's hue alone, its brightest channel 1. How bright the light is is the light's own (pl_gather), the same \
+     * from anywhere. It was also as bright as the flame was on the screen, l / (0.15 + l): Lower Jeuno's Auction House lanterns, \
+     * small and half under their canopy, lit next to nothing, a flame not drawn yet lit at the full, and each changed as the \
+     * camera moved, Josh 2026-12-10) */ \
+    "  float4 now = float4(c / max(max(c.r, max(c.g, c.b)), 1e-5), 1.0);\n" \
     /* (a lamp's colour eased over about a second, 0.02 a frame: at 0.2 it followed the flame's sprites as they played and as the camera \
-     * framed them, and a fireplace's light flickered over the room, Josh 2026-12-09) */ \
-    "  return was.a > 0.0 ? lerp(was, now, 0.02) : now;\n" \
+     * framed them, and a fireplace's light flickered over the room, Josh 2026-12-09. Slower the fainter the flame is there: a \
+     * glimpse of it, or of another effect by it, is little to tell its hue by) */ \
+    "  return lerp(was, now, 0.02 * saturate(l / 0.15));\n" \
     "}\n" \
     /* the light at a scene pixel from the layer (fx_lamp, input 8; half the size): the four texels round it, those at its own \
      * distance */ \

@@ -46,6 +46,33 @@
     "  }\n" \
     "  return vis;\n" \
     "}\n" \
+    /* sl_cand: the map's squares a pixel can be shadowed in, a bit each (x the first 32): those whose light reaches it, whose \
+     * character is between it and that light and within the light's characters' reach of it, and whose square can hold it - by how far \
+     * the pixel's way to the light passes the character's middle, at the least (the way to any point of the light's disc, lsha.x), \
+     * against the square's half-width at its corner. Found once a pixel; every light on the pixel went through all 40 squares for its \
+     * own, and with a crowd under Lower Jeuno's lamps that was a third of the layer's time (5 of 15 ms, Josh 2026-12-10) */ \
+    "uint2 sl_cand(float3 P) {\n" \
+    "  uint2 cand = uint2(0u, 0u);\n" \
+    "  [loop] for (uint s = 0; s < 40; ++s) {\n" \
+    "    float cv = u.lsm[s >> 2][s & 3];\n" \
+    "    if (!(cv > 0.5)) break;\n" \
+    "    uint code = uint(cv) - 1u, k = code >> 4;\n" \
+    "    float4 Lk = u.lpos[k];\n" \
+    "    float3 v = P - Lk.xyz;\n" \
+    "    float vv = dot(v, v);\n" \
+    "    if (!(vv < Lk.w * Lk.w)) continue;\n" \
+    "    float4 C = u.lchar[code & 15u];\n" \
+    "    float3 a = C.xyz + u.up.xyz * (C.w * 2.6) - Lk.xyz;\n" \
+    "    float d = length(a), R = C.w * 4.2, w = dot(v, a) / d;\n" \
+    "    float4 sk = u.lsha[k];\n" \
+    "    if (w <= max(d - R, 0.05) || (sk.z > 0.0 && w - d >= sk.z)) continue;\n" \
+    "    float kk = max(sqrt(max(d * d - R * R, 0.0)) / R, 0.35), sp = saturate((w - d) / w);\n" \
+    "    float off = sqrt(max(vv - w * w, 0.0)) * (1.0 - sp) - sk.x * sp;\n" \
+    "    if (off * kk >= 1.41 * (w * (1.0 - sp) + sk.x * sp)) continue;\n" \
+    "    if (s < 32u) cand.x |= 1u << s; else cand.y |= 1u << (s - 32u);\n" \
+    "  }\n" \
+    "  return cand;\n" \
+    "}\n" \
     /* sl_maps: how much of light k (at L) gets past the characters the map has a square for with it (input 11; done: which, a bit \
      * each): the pixel v from the light, j to one point of the light's disc. The way to that point is taken where it passes the body, \
      * so the shadow is sharp at the feet and softer away from them; the square's axes and planes as lamp_tile_matrix has them (no \
@@ -53,13 +80,17 @@
      * first LAMP_BIG 8 of 512, the next 32 of 256), its strength the code's fraction (0.25 none, 0.75 whole). cr: how far a shadow \
      * reaches past its character (0: all the way), whole to 3/5 of it. It was how far the ground was from the light, and a lamp \
      * hung 4.8 over a Mog House floor or a fireplace across the room put a character's shadow there only where it fell near \
-     * enough: it came and went as the player walked (Josh, 2026-12-09) */ \
-    "float sl_maps(uint k, float3 L, float3 v, float3 j, float cr, out uint done) {\n" \
+     * enough: it came and went as the player walked (Josh, 2026-12-09). cand: the squares the pixel can be in (sl_cand) */ \
+    "float sl_maps(uint k, float3 L, float3 v, float3 j, float cr, uint2 cand, out uint done) {\n" \
     "  float vis = 1.0;\n" \
     "  done = 0u;\n" \
-    "  [loop] for (uint s = 0; s < 40; ++s) {\n" \
+    "  [loop] for (uint it = 0; it < 40 && any(cand != 0u); ++it) {\n" \
+    "    bool hi = cand.x == 0u;\n" \
+    "    uint bits = hi ? cand.y : cand.x, s = firstbitlow(bits);\n" \
+    "    bits &= bits - 1u;\n" \
+    "    if (hi) cand.y = bits; else cand.x = bits;\n" \
+    "    if (hi) s += 32u;\n" \
     "    float cv = u.lsm[s >> 2][s & 3];\n" \
-    "    if (!(cv > 0.5)) break;\n" \
     "    uint code = uint(cv);\n" \
     "    if (((code - 1u) >> 4) != k) continue;\n" \
     "    uint c = (code - 1u) & 15u;\n" \
@@ -171,6 +202,32 @@
     "  float z = view_z(texel(9, int2(px)).r);\n" \
     "  if (z == 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n" \
     "  float dist = z * u.hand.x;\n" \
+    /* By how far the surface is ([graphics.effects] elight_lamp_sharp; lamp_layer's steps, each half the size of the next each  \
+     * way, the last the layer's own): from u.llc2.x on, this step's texel is laid between the four of the step before (input 0)  \
+     * round it, by where each was taken (ll_px), where they lie on its own surface (the distance they'd have it at is its own),  \
+     * and at the edge of a thing, where they don't, takes the one nearest its own distance; nearer, it is worked out here as it  \
+     * always was. A step before the last works out only what the next will read (not under -u.llc2.w - 1: nothing, as the sky). \
+     * So the light and its shadows are the screen's own size near the camera, half of it further off and a quarter beyond.   \
+     * Every texel was worked out, 4 million on a 2560x1600 screen each with its rays: 12 of a 37 ms frame in Lower Jeuno at     \
+     * night, 3 with all of it laid between half-size texels (Josh, 2026-12-10). Laying it between only where the four agree,   \
+     * on their light or on the share of it their shadows leave, was tried first, for the same picture at every distance: they  \
+     * agreed too seldom for it to pay (12.1 ms against 12.0, and 6.3 against 7.0) */                                            \
+    "  if (u.llc2.w < 0.0 && dist < -u.llc2.w - 1.0) return float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "  if (u.llc2.x > 0.0 && dist >= u.llc2.x) {\n" \
+    "    float2 cs = floor((u.llc3.yz + 1.0) * 0.5), r = u.vp.zw / cs, X = px - u.vp.xy, b = floor(X / r - 0.5);\n" \
+    "    if (all(b >= 0.0) && all(b + 1.0 < cs)) {\n" \
+    "      float2 s0 = floor((b + 0.5) * r) + 0.5, s1 = floor((b + 1.5) * r) + 0.5, f = saturate((X - s0) / max(s1 - s0, 1.0));\n" \
+    "      int2 q = int2(b);\n" \
+    "      float4 t0 = texel(0, q), t1 = texel(0, q + int2(1, 0)), t2 = texel(0, q + int2(0, 1)), t3 = texel(0, q + int2(1, 1));\n" \
+    /* (a texel's own distance is under 0 where it was laid between the step before's) */ \
+    "      float4 ca = abs(float4(t0.a, t1.a, t2.a, t3.a));\n" \
+    "      if (min(min(ca.x, ca.y), min(ca.z, ca.w)) > 0.0 && abs(lerp(lerp(ca.x, ca.y, f.x), lerp(ca.z, ca.w, f.x), f.y) - dist) < 0.015 + 0.003 * dist)\n" \
+    "        return float4(lerp(lerp(t0.rgb, t1.rgb, f.x), lerp(t2.rgb, t3.rgb, f.x), f.y), -dist);\n" /* (under 0: laid between, which fx_lampb passes by) */ \
+    "      float4 dz = abs(ca - dist) + step(ca, float4(0.0, 0.0, 0.0, 0.0)) * 1e9;\n" \
+    "      float best = min(min(dz.x, dz.y), min(dz.z, dz.w));\n" \
+    "      if (best < 0.05 + 0.02 * dist) return float4(best == dz.x ? t0.rgb : best == dz.y ? t1.rgb : best == dz.z ? t2.rgb : t3.rgb, dist);\n" \
+    "    }\n" \
+    "  }\n" \
     "  float3 P = view_pos(px, z), sum = float3(0.0, 0.0, 0.0);\n" \
     "  float4 N = lamp_normal(px, P);\n" \
     "  bool chr = u.llc2.z > 0.0 && texel(10, int2(px)).r > 0.5;\n" \
@@ -197,9 +254,12 @@
     "  bool people = u.llc2.z > 0.0 && !chr, eased = smoothed && !chr;\n" \
     "  float3 c, L;\n" \
     "  float term, dd;\n" \
+    "  uint2 cand = uint2(0u, 0u);\n" \
+    "  if (people) cand = sl_cand(P);\n" \
     /* every light the same way: its light, less its own shadows' share of it */ \
     "  [loop] for (uint k = 0; k < 76; ++k) {\n" \
-    "    if (!(pl_lit(k, P, N, Nl, eased, c, L, term, dd) > 0.0)) continue;\n" \
+    "    float lm = pl_lit(k, P, N, Nl, eased, c, L, term, dd);\n" \
+    "    if (!(lm > 0.0)) continue;\n" \
     "    float4 sk = u.lsha[k];\n" \
     "    float sh = saturate(sk.y), vis = sh > 0.0 ? term : 1.0;\n" \
     "    if (sh > 0.0 && vis > 0.0) {\n" \
@@ -209,12 +269,16 @@
     "      float th = by * 2.3999632 + float(k) * 0.7;\n" \
     "      float3 jd = (ax * cos(th) + cross(dir, ax) * sin(th)) * (sk.x * br);\n" \
     "      if (people) {\n" \
-    "        uint done;\n" \
-    "        float cv = sl_maps(k, L, -dv, jd, sk.z, done);\n" \
+    "        uint done = 0u;\n" \
+    "        float cv = any(cand != 0u) ? sl_maps(k, L, -dv, jd, sk.z, cand, done) : 1.0;\n" \
     "        if (u.llc3.w <= 0.0) cv *= lerp(1.0, sl_chars(P, dv, done, sk.x), sk.z > 0.0 ? saturate((sk.z - dd) / (0.4 * sk.z)) : 1.0);\n" \
     "        vis *= cv;\n" \
     "      }\n" \
-    "      if (sk.w > 0.0 && vis > 0.0) {\n" \
+    /* (the world's shadow of a light too faint on the pixel to show one: no ray, eased in from where the light gives 0.06 to 0.14 - \
+      * on the scene a quarter of that times the surface's colour, a shadow of 2 in 255 at the most. Each caster's ray ran over its \
+      * whole reach, the outer third of it for a shadow nobody could see: 6.5 of the layer's 15 ms in Lower Jeuno, Josh 2026-12-10) */ \
+    "      float rw = saturate(sk.w) * smoothstep(0.06, 0.14, lm);\n" \
+    "      if (rw > 0.0 && vis > 0.0) {\n" \
     "        float wv = 1.0;\n" \
     "        if (rti.x != 0u) {\n" \
     "          float3 Nn = N.w > 0.0 ? N.xyz : dir;\n" \
@@ -228,7 +292,7 @@
     "          if (ng > 0.0) T += Nn * max(0.1 - dot(T - O, Nn), 0.0);\n" \
     "          wv = sl_trace(O.x * m0 + O.y * m1 + O.z * m2 + m3, T.x * m0 + T.y * m1 + T.z * m2 + m3, 0.6, t0, rti);\n" \
     "        } else wv = sl_march(P, dv, u.lpos[k].w);\n" \
-    "        vis *= lerp(1.0, wv, saturate(sk.w));\n" \
+    "        vis *= lerp(1.0, wv, rw);\n" \
     "      }\n" \
     "    }\n" \
     "    sum += c * (1.0 - sh * (1.0 - vis));\n" \
@@ -238,18 +302,24 @@
     "float4 fx_lampb(FO i) : SV_Target {\n" \
     "  int2 p = int2(i.pos.xy);\n" \
     "  float4 c = texel(0, p);\n" \
-    "  if (!(c.a > 0.0)) return c;\n" \
+    "  if (c.a == 0.0) return c;\n" \
+    "  int2 lo = int2(-2, -2) + fdir().x;\n" \
+    /* (a texel laid between coarse ones, fx_lamp, whose block's corners are too: the block is one even slope of light, whose \
+     * average is the texel's own. 16 texels read and weighed for it, a millisecond over a 2560x1600 layer) */ \
+    "  if (c.a < 0.0 && texel(0, p + lo).a < 0.0 && texel(0, p + lo + int2(3, 0)).a < 0.0 && texel(0, p + lo + int2(0, 3)).a < 0.0 &&\n" \
+    "      texel(0, p + lo + int2(3, 3)).a < 0.0) return c;\n" \
+    "  c.a = abs(c.a);\n" \
     "  float wr = u.llc3.x <= 0.0 ? 0.1 : 1e5;\n" \
     "  float2 px = ll_px(i.pos.xy);\n" \
     "  float3 P = view_pos(px, c.a * u.hand.x);\n" \
     "  float4 N = normal_depth(9, px, P);\n" \
-    "  int2 lo = int2(-2, -2) + fdir().x;\n" \
     "  float tol = 0.04 + 0.006 * c.a, ws = 1e-4;\n" \
     "  float3 sum = c.rgb * ws;\n" \
     "  [loop] for (int n = 0; n < 16; ++n) {\n" \
     "    int2 q = p + lo + int2(n & 3, n >> 2);\n" \
     "    if (any(q < 0) || any(q >= int2(u.llc3.yz))) continue;\n" \
     "    float4 s = texel(0, q);\n" \
+    "    s.a = abs(s.a);\n" \
     "    if (!(s.a > 0.0)) continue;\n" \
     "    float3 D = view_pos(ll_px(float2(q) + 0.5), s.a * u.hand.x) - P;\n" \
     "    float w = saturate(2.0 - (N.w > 0.0 ? abs(dot(N.xyz, D)) : abs(D.z)) / tol) * saturate(2.0 - abs(D.z) / (0.5 + 0.1 * c.a)) * saturate(2.0 - length(D) / wr);\n" \

@@ -624,8 +624,9 @@ typedef struct FxSettings
      * in world units, and how much what stands between takes off it (its shadows; 0 none) */
     float elight_lamp, elight_lamp_radius, elight_lamp_shadow, elight_lamp_count;
     float elight_lamp_soft; /* ... and how soft those shadows' edges are: the light's own radius in world units */
+    float elight_lamp_sharp; /* the lamps' light as fine as the screen only this far from the camera, in world units: half, then a quarter beyond (lamp_layer); 0: everywhere */
     float elight_fire; /* ... and how bright a flame the zone's DAT has no light for is (a Mog House's fireplace, a brazier), times the
-                        * rest: its colour is read off the flame's picture, and a small flame there made next to no light (2026-12-09) */
+                        * rest: at 3.6 as bright as one of the zone's own (PL_FIRE_UNIT); its hue alone is read off the flame's picture */
 #endif
     /* VanaCore's glow round trusts and avatars (gfx_glow), whatever the effects: how strong (a multiple of the game's
      * tint's alpha, 1 as it was) and how wide (a multiple of the blur's step) */
@@ -8417,6 +8418,7 @@ static const struct
     { "elight_lamp_count", offsetof(FxSettings, elight_lamp_count), 16.0f },
     { "elight_lamp_shadow", offsetof(FxSettings, elight_lamp_shadow), 0.5f },
     { "elight_lamp_soft", offsetof(FxSettings, elight_lamp_soft), 0.0f },
+    { "elight_lamp_sharp", offsetof(FxSettings, elight_lamp_sharp), 10.0f },
     { "elight_fire", offsetof(FxSettings, elight_fire), 3.6f },
 #endif
 };
@@ -11028,7 +11030,7 @@ static struct
     FxTex sl[2];                   /* the spell lights' colours, one pixel each (fx_els): written and read in turn, so a
                                     * light keeps the colour it had while its spell draws nothing (its fade out) */
     int sl_turn;
-    FxTex ll[2];                   /* the light they and the lamps give, half the scene's size (lamp_layer), and its blur's */
+    FxTex ll[4];                   /* the light they and the lamps give (lamp_layer), its blur's, and its steps at half [2] and a quarter [3] */
 } g_el;
 
 /* After the effects (gfx_scene_done, the uniforms in g_el.u): the target the frame's additive draws go into again,
@@ -11320,42 +11322,7 @@ static int rt_bind_view(ID3D12GraphicsCommandList* l, const float view[16], cons
 #include "gfx_d3d12_lights.h"    /* the point lights: every light, one kind (pl_gather, pl_upload) */
 #include "gfx_d3d12_lamp_maps.h" /* lamp_maps: the characters' shadows in that light */
 
-/* The light the lamps and the spells give, with its shadows (gfx_d3d12_lamp_hlsl.h), into g_el.ll[0], half the scene's size,
- * and no more than half the screen's each way: the scene is 3072x3072 by default, and at half its size the layer had more
- * texels than a 1920x1080 screen, each with up to 36 lights and 4 rays (Port Windurst, a laptop's GPU at 99%, 2026-12-09).
- * fx_lampb blurs it in 4 x 4 blocks anyway; ll_px and fx_elc read it at any size. `cols` their colours (fx_els). 0: it can't
- * be (no pipeline, no target) */
-static int lamp_layer(FxU* u, GfxTex* depth, FxTex* cols, unsigned casts)
-{
-    static const float no_ambient[3] = { 0, 0, 0 };
-    /* with sharp shadows (Softness 0) the screen's own size: at half of it a fireplace's chimney and grate bars came out in
-     * coarse squares, a thick black band along every edge that shimmered as the camera came close (Josh, 2026-12-09) */
-    const uint32_t div = g_fxs.sun_soft <= 0.0f ? 1u : 2u;
-    uint32_t w = ((uint32_t)u->vp[2] + div - 1) / div, h = ((uint32_t)u->vp[3] + div - 1) / div;
-    const uint32_t sw = (g_el.present_w + div - 1) / div, sh = (g_el.present_h + div - 1) / div;
-    if (g_el.present_w && g_el.present_h)
-        w = sw < w ? sw : w, h = sh < h ? sh : h;
-    const DXGI_FORMAT RGBA = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    if (!g_fx.pso[FX_LAMP] || !g_fx.pso[FX_LAMPB] || w < 4 || h < 4 || !fx_tex(&g_el.ll[0], RGBA, w, h) || !fx_tex(&g_el.ll[1], RGBA, w, h) ||
-        !rt_bind_view(list(), g_el.view, no_ambient, 0, casts > 0, 1))
-        return 0;
-    /* (u->llc3.x, the widest light's disc, pl_upload's: each light's as soft as the sun's shadows, pl_set) */
-    u->llc3[1] = (float)w, u->llc3[2] = (float)h;
-    if (u->llc2[2] > 0.0f)
-        fx_state(&g_fx.cmask, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    if (g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial && g_fx.wdepth->srv >= 0) /* (before the grass) */
-        depth = g_fx.wdepth;
-    tex_state(depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    lamp_maps(u);
-    int32_t in[12] = { -1, -1, -1, -1, -1, -1, -1, -1, cols->srv, depth->srv, u->llc2[2] > 0.0f ? g_fx.cmask.srv : -1,
-        u->lsm[0][0] > 0.0f ? g_fx.lampm.srv : -1 };
-    fx_pass(&g_el.ll[0], FX_LAMP, u, in, 12, 0, 0);
-    in[0] = g_el.ll[0].srv;
-    fx_pass(&g_el.ll[1], FX_LAMPB, u, in, 10, 0, 0);
-    in[0] = g_el.ll[1].srv;
-    fx_pass(&g_el.ll[0], FX_LAMPB, u, in, 10, 1, 1);
-    return 1;
-}
+#include "gfx_d3d12_lamp_layer.h" /* lamp_layer: the layer their light is worked out into, and at what sizes */
 
 /* Who stands in the lamps' and the spells' light, into view space: of the characters nearest the camera (gfx_lamp_chars), the
  * GFX_LAMP_CHARS the lights fall on most, nearer the camera first among the same (as lamp_tiles weighs a pair); one no light
@@ -17433,7 +17400,7 @@ int gfx_shutdown(void)
     fx_tex_drop(&g_el.x);
     for (int i = 0; i < 7; ++i)
         fx_tex_drop(&g_el.lv[i]), fx_tex_drop(&g_el.tmp[i]);
-    fx_tex_drop(&g_el.ll[0]), fx_tex_drop(&g_el.ll[1]);
+    fx_tex_drop(&g_el.ll[0]), fx_tex_drop(&g_el.ll[1]), fx_tex_drop(&g_el.ll[2]), fx_tex_drop(&g_el.ll[3]);
     fx_tex_drop(&g_el.sl[0]), fx_tex_drop(&g_el.sl[1]); /* the spell lights' colours */
     g_el.color = g_el.depth = NULL;
     gfx_tex_destroy(g_fx.wdepth), g_fx.wdepth = NULL, g_fx.wdepth_of = g_fx.wdepth_glow = NULL, g_fx.wdepth_serial = 0;
