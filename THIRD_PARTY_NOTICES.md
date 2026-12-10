@@ -88,6 +88,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## XIris
+
+Additional credit: XIris by KraturLabs (https://github.com/KraturLabs/XIris), a Direct3D 12 renderer for FINAL FANTASY XI. XIris is licensed under the GNU General Public License, version 3 or later, with the additional permissions its own `THIRD_PARTY_NOTICES.md` describes.
+
 ## Material Symbols Outlined
 
 Source: Google's Material Symbols (https://fonts.google.com/icons, https://github.com/google/material-design-icons), the Outlined font as Google Fonts serves it, `fonts/material-symbols-outlined.woff2`, unmodified. Copyright Google LLC, licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The full license text is beside it (`fonts/LICENSE-MaterialSymbols.txt`).
