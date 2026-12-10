@@ -69,6 +69,11 @@ jobs:
           "tag=$($release.tag_name)" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           "package=$(Join-Path $package VanaCore)" >> $env:GITHUB_OUTPUT
+          $hashes = [ordered]@{}
+          foreach ($file in 'VanaCore.exe', 'VanaCore.Core.dll') {
+            $hashes[$file] = (Get-FileHash -LiteralPath (Join-Path $package "VanaCore/$file") -Algorithm SHA256).Hash
+          }
+          $hashes | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'VanaCore-core-sha256.json') -Encoding utf8NoBOM
           "## VanaCore $version's installer$(if ($release.draft) { ' (draft release)' })" >> $env:GITHUB_STEP_SUMMARY
 
       # Inno Setup 6.6 or newer (the dark style and background image): the runner's may be older, or none
@@ -113,7 +118,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload '${{ steps.release.outputs.tag }}' '${{ steps.build.outputs.setup }}' --clobber --repo '${{ github.repository }}'
+          gh release upload '${{ steps.release.outputs.tag }}' '${{ steps.build.outputs.setup }}' (Join-Path $env:RUNNER_TEMP 'VanaCore-core-sha256.json') --clobber --repo '${{ github.repository }}'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $size = [math]::Round((Get-Item '${{ steps.build.outputs.setup }}').Length / 1MB, 1)
           "VanaCoreInstaller.exe ($size MB, signed) is on ${{ steps.release.outputs.tag }}." >> $env:GITHUB_STEP_SUMMARY
