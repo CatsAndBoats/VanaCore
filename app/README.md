@@ -21,20 +21,26 @@ Both land in `app\build\Release\` (Debug in `app\build\Debug\`), each with its `
 
 ## Updating
 
-At the splash, VanaCoreApp.exe asks GitHub for the newest published App release (`app-v<version>`, not a draft) and
-compares it with VanaCoreApp.dll's own version. A newer one is downloaded (the release's `VanaCoreApp.dll`), checked
+At the splash, VanaCoreApp.exe reads the newest published App's `app.json` from the latest release
+(`releases/latest/download/app.json`: a file download, not GitHub's API, which allows an address 60 calls an hour) and
+compares its version with VanaCoreApp.dll's own. The latest release is always a VanaCore, so the workflows keep a copy of
+the newest App's `app.json` on it (`.github/scripts/bundle_app.ps1` on every new one, `app.yaml`'s prod on the one there);
+one without it reads as nothing newer. A newer App's DLL is downloaded (`releases/download/app-v<version>/VanaCoreApp.dll`), checked
 against `app.json`'s SHA-256, its signature and signer (the exe's), and its version, then swapped in; the old DLL stays
 beside it as `VanaCoreApp.dll.old` and comes back if the new one won't load. Only the DLL: a release whose API needs a newer
 exe is left for the player to download. Anything that fails (no network, GitHub down, a folder that can't be written)
 leaves the DLL as it was, says so on the splash in amber, and the app starts. `--no-update` skips the check;
-`VANACOREAPP_RELEASES` points it at another releases list (a fork's, for testing).
+`VANACOREAPP_RELEASES` points it at another releases page (a fork's `https://github.com/<fork>/releases`, for testing).
 
 ## VanaCore's version
 
 Where VanaCoreInstaller.exe put VanaCore (its `unins000.dat` beside the App), the App keeps it up to date as it opens: the
 newest release's installer, checked (signed, by whoever signed the App) and run silently over the folder (`dll/home_update.cpp`).
-Settings > About's **VanaCore version** picks which: Auto (the newest), or any published release with an installer (0.9.10 on,
-read with the Updates tab's list of GitHub's releases). A version picked is written as `[app] vanacore.version=0.9.38` in the
+None of it asks GitHub's API (`dll/releases.cpp`): the newest is where the releases page's `/latest` lands, its installer
+`releases/download/v<version>/VanaCoreInstaller.exe`, the Updates tab's notes the releases feed (`releases.atom`), the versions
+the repository's tags.
+Settings > About's **VanaCore version** picks which: Auto (the newest), or any release tagged that has an installer (0.9.10
+on). A version picked is written as `[app] vanacore.version=0.9.38` in the
 App's `vanacore.ini`, and its release's installer is run, straight away and at every start, whenever the installed VanaCore
 isn't that version, older or newer; the head then says VERSION PICKED in place of UP TO DATE. Auto takes it back to the
 newest. The installer only adds and overwrites, so going back leaves a newer version's new files where they are. The App
@@ -150,6 +156,6 @@ comment, without the addons and plugins it loads already, and is first kept as `
 | Folder | What's in it |
 |---|---|
 | `exe/` | VanaCoreApp.exe: `main.cpp` (start, update check, loading the DLL), `splash.cpp` |
-| `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the bundled addons) |
+| `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the bundled addons), `home_update.cpp` + `home_news.cpp` + `releases.cpp` (VanaCore's update, the Updates tab, GitHub's releases) |
 | `shared/` | `app_api.h` (exe and DLL), `ui.cpp` (the .vcaddon card's look, compiled into both), `version.h` |
 | `res/` | VanaCore's icon and logo |

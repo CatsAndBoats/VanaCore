@@ -23,8 +23,13 @@ using net::signer_of;
 using net::wide;
 using net::write_file;
 
-constexpr wchar_t kReleases[] = L"https://api.github.com/repos/" VCAPP_GITHUB_REPO L"/releases?per_page=50";
-constexpr std::size_t kMostJson = 8u << 20, kMostDll = 64u << 20;
+// The releases page, never GitHub's API (60 calls an hour for an address that isn't signed in, shared by everyone behind
+// it). The newest published App is the one the latest release's app.json names: /latest/download/app.json, a copy of the
+// App release's own, put on every latest VanaCore release by .github/scripts/bundle_app.ps1 and on the one there by
+// app.yaml's prod (the App's own releases are never marked latest, so /latest can't find them). Its DLL is the App
+// release's: /download/app-v<version>/VanaCoreApp.dll.
+constexpr wchar_t kReleases[] = L"https://github.com/" VCAPP_GITHUB_REPO L"/releases";
+constexpr std::size_t kMostInfo = 64 * 1024, kMostDll = 64u << 20;
 
 // ---- Versions
 
@@ -92,27 +97,11 @@ std::wstring self_path()
     return path;
 }
 
-// The newest published App release (not a draft or pre-release, tagged app-v<version>) and its version
-const json::Value* newest_app(const json::Value& releases, Version& newest)
+// "0.1.14": numbers with dots between, nothing else (it goes into the DLL's address)
+bool plain_version(const std::string& text)
 {
-    const json::Value* best = nullptr;
-    for (const json::Value& r : releases.items) {
-        const std::string& tag = r["tag_name"].str();
-        Version v;
-        if (r["draft"].is_true() || r["prerelease"].is_true() || tag.rfind("app-v", 0) != 0 || !parse_version(tag.substr(5), v))
-            continue;
-        if (best == nullptr || compare(v, newest) > 0)
-            best = &r, newest = v;
-    }
-    return best;
-}
-
-std::wstring asset_url(const json::Value& release, const char* name)
-{
-    for (const json::Value& a : release["assets"].items)
-        if (a["name"].str() == name)
-            return wide(a["browser_download_url"].str());
-    return {};
+    return !text.empty() && text.size() <= 24 && text.find_first_not_of("0123456789.") == std::string::npos && text.front() != '.' &&
+           text.back() != '.' && text.find("..") == std::string::npos;
 }
 
 // The new DLL put in place, the old one kept beside it as VanaCoreApp.dll.old: false (and nothing changed) when it can't be
@@ -139,28 +128,28 @@ std::wstring update_dll(const std::wstring& dir, const UpdateUi& ui)
     const bool have = file_version(dll, mine); // none (or no DLL at all): any release is newer, and puts one there
     Http http(L"VanaCoreApp/" L"" VCAPP_EXE_VERSION_STR);
     const auto going = [&](std::size_t, std::size_t) { return !ui.cancelled(); };
-    // (VANACOREAPP_RELEASES: another releases list, for testing against a fork; what it gives must still pass every check)
+    // (VANACOREAPP_RELEASES: another releases page, a fork's, for testing; what it gives must still pass every check)
     wchar_t other[1024] = {};
-    const std::wstring list = GetEnvironmentVariableW(L"VANACOREAPP_RELEASES", other, 1024) > 0 ? other : kReleases;
+    std::wstring page = GetEnvironmentVariableW(L"VANACOREAPP_RELEASES", other, 1024) > 0 ? other : kReleases;
+    while (!page.empty() && page.back() == L'/')
+        page.pop_back();
+    // app.json first: the newest App's version, the DLL's API (a newer one needs a newer exe: the player's download) and its
+    // hash. A latest release without one (the minute a new VanaCore is out before the App is put in it) says nothing newer.
     std::string body;
-    json::Value releases;
-    if (!http.get(list, L"application/vnd.github+json", kMostJson, body, going) || !json::parse(body, releases) ||
-        releases.type != json::Value::Type::Array)
-        return ui.cancelled() ? L"" : L"Couldn't check for updates";
+    json::Value info;
+    if (!http.get(page + L"/latest/download/app.json", L"application/octet-stream", kMostInfo, body, going))
+        return ui.cancelled() || http.status() == 404 ? L"" : L"Couldn't check for updates";
     Version newest;
-    const json::Value* release = newest_app(releases, newest);
-    if (release == nullptr || (have && compare(newest, mine) <= 0))
+    const std::string version = json::parse(body, info) ? info["version"].str() : std::string();
+    if (!plain_version(version) || !parse_version(version, newest))
+        return L"Couldn't check for updates";
+    if (have && compare(newest, mine) <= 0)
         return {}; // up to date
     const std::wstring was = have ? text_of(mine) : L"none";
     const std::wstring failed = L"Couldn't update to " + text_of(newest) + L": carrying on with " + was;
-    // app.json first: the DLL's API (a newer one needs a newer exe: the player's download) and its hash
-    const std::wstring info_url = asset_url(*release, "app.json"), dll_url = asset_url(*release, "VanaCoreApp.dll");
-    json::Value info;
-    if (info_url.empty() || dll_url.empty() || !http.get(info_url, L"application/octet-stream", 64 * 1024, body, going) ||
-        !json::parse(body, info))
-        return ui.cancelled() ? L"" : failed;
     if (static_cast<int>(info["api"].number) != VANACOREAPP_API)
         return L"VanaCore App " + text_of(newest) + L" is out: download it to update";
+    const std::wstring dll_url = page + L"/download/app-v" + wide(version) + L"/VanaCoreApp.dll";
     const std::string want = info["dll_sha256"].str();
     const std::wstring progress_text = L"Updating VanaCore App to " + text_of(newest) + L"\x2026";
     ui.status(progress_text, 0);

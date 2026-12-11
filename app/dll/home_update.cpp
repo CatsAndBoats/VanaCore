@@ -1,6 +1,7 @@
 // VanaCore kept up to date where VanaCoreInstaller.exe put it (its unins000.dat beside the app; a zip's VanaCore is left
 // alone), as the app opens, nothing to press: the glass bar says "Checking for updates" in place of the profile and START; a
-// newer published release than the installed VanaCore.Core.dll has its VanaCoreInstaller.exe downloaded (a bar), checked
+// newer latest release (releases.h: found without GitHub's API) than the installed VanaCore.Core.dll has its
+// VanaCoreInstaller.exe downloaded (a bar), checked
 // (signed, by whoever signed this app) and run silently over this folder (the player's settings, profiles and boot.txt kept,
 // as any install over an install), then the profile and START come back with the new version in the head.
 //
@@ -29,6 +30,7 @@
 #include <vector>
 
 #include "net.h"
+#include "releases.h"
 #include "version.h"
 #include "../../src/core/folders_make.h" // (a fresh install's addon and plugin folders, as home.cpp makes them)
 #include "../../src/shared/vanacore/log_file.hpp" // (logs\vanacore.log, as VanaCore.exe and the game write it)
@@ -37,10 +39,7 @@ namespace vcapp {
 
 namespace {
 
-constexpr wchar_t kLatest[] = L"https://api.github.com/repos/" VCAPP_GITHUB_REPO L"/releases/latest";
-constexpr wchar_t kTag[] = L"https://api.github.com/repos/" VCAPP_GITHUB_REPO L"/releases/tags/v"; // + the version picked
-constexpr char kSetup[] = "VanaCoreInstaller.exe";
-constexpr std::size_t kMostJson = 4u << 20, kMostSetup = 512u << 20;
+constexpr std::size_t kMostSetup = 512u << 20;
 constexpr std::uint32_t kUpdateColour = 0xF3DE9C; // the bar's line: the head's light yellow
 constexpr DWORD kMostInstall = 5 * 60 * 1000;     // ms the installer has
 
@@ -76,27 +75,6 @@ bool same_version(const std::wstring& a, const std::wstring& b)
 {
     unsigned x[3] = {}, y[3] = {};
     return parse(a, x) && parse(b, y) && x[0] == y[0] && x[1] == y[1] && x[2] == y[2];
-}
-
-// A JSON string's value after `"key":` from `from` on, "" when there's none; `end` where it stopped
-std::string json_string(const std::string& body, const char* key, std::size_t from, std::size_t* end = nullptr)
-{
-    const std::string quoted = std::string("\"") + key + "\"";
-    std::size_t at = body.find(quoted, from);
-    if (at == std::string::npos)
-        return {};
-    at = body.find_first_not_of(" \t\r\n:", at + quoted.size());
-    if (at == std::string::npos || body[at] != '"')
-        return {};
-    std::string value;
-    for (++at; at < body.size() && body[at] != '"'; ++at) {
-        if (body[at] == '\\' && at + 1 < body.size())
-            ++at;
-        value += body[at];
-    }
-    if (end != nullptr)
-        *end = at;
-    return value;
 }
 
 bool exists(const std::wstring& path)
@@ -272,7 +250,8 @@ std::vector<Home::Choice> Home::vanacore_choices() const
     }
     std::vector<Choice> out{{L"", versions.empty() ? L"Auto" : L"Auto (newest: v" + versions.front() + L")"}};
     if (versions.empty()) {
-        out.push_back({L"", stage == News::kFailed ? L"Couldn't get the versions from GitHub" : L"Getting the versions\x2026", false, true});
+        const bool asking = stage == News::kNotAsked || stage == News::kAsking;
+        out.push_back({L"", asking ? L"Getting the versions\x2026" : L"Couldn't get the versions from GitHub", false, true});
     } else {
         out.push_back({L"", L"", true});
         for (const std::wstring& v : versions)
@@ -339,27 +318,19 @@ void Home::update_vanacore(const std::shared_ptr<Update>& state, bool fresh, con
         PostMessageW(window, ui::kRedraw, 0, 0);
     };
     net::Http http(agent());
-    std::string body;
-    if (!http.get(picked.empty() ? std::wstring(kLatest) : kTag + picked, L"application/vnd.github+json", kMostJson, body, nullptr))
-        return set(Update::kNone); // (offline, GitHub down, a version picked that isn't there any more: nothing said)
-    const std::wstring tag = net::wide(json_string(body, "tag_name", 0));
+    // the version picked, or the release marked latest (from where the releases page's /latest lands, never GitHub's API)
+    std::wstring tag = L"v" + picked;
+    if (picked.empty() ? !releases::latest(http, tag) : !releases::is_version(picked))
+        return set(Update::kNone); // (offline, GitHub down, a latest release that isn't a VanaCore: nothing said)
     if (!parse_ok(tag))
         return set(Update::kNone);
     // (the newest only when it's newer; a version picked whenever it isn't the one there)
     if (!fresh && (picked.empty() ? !version_newer(tag, installed) : same_version(tag, installed)))
         return set(Update::kCurrent);
-    std::wstring url;
-    for (std::size_t at = 0;;) {
-        const std::string u = json_string(body, "browser_download_url", at, &at);
-        if (u.empty())
-            break;
-        if (u.size() > sizeof kSetup && u.compare(u.size() - (sizeof kSetup - 1), std::string::npos, kSetup) == 0 &&
-            u[u.size() - sizeof kSetup] == '/')
-            url = net::wide(u);
-    }
-    if (url.empty())
-        return set(Update::kNone); // (a release without its installer yet: next start)
-    const std::wstring version = tag.substr(tag[0] == L'v' ? 1 : 0);
+    const std::wstring url = releases::installer(tag.substr(1));
+    if (!http.head(url))
+        return set(Update::kNone); // (a release without its installer yet: next start; a version picked that isn't there any more)
+    const std::wstring version = tag.substr(1);
     if (vanacore_in_use(dir))
         return set(Update::kFailed, picked.empty() ? L"VanaCore " + version + L" is out: close the game and open this again to update"
                                                    : L"VanaCore " + version + L" is picked: close the game and open this again to change to it");

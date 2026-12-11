@@ -11,7 +11,10 @@
 #   -Folder   copy the two files into this folder
 #   -Build    push them into this R2 build (push_build.py --partial: nothing else on it touched)
 #   -Release  put them into this VanaCore release's VanaCore-<version>.zip (re-uploaded under the same name) and say
-#             "Includes VanaCore App <version>." at the end of its notes; "latest" for the release marked latest
+#             "Includes VanaCore App <version>." at the end of its notes; "latest" for the release marked latest.
+#             A published App's app.json goes on the release too: VanaCoreApp.exe's update check reads the newest App
+#             from the latest release's (releases/latest/download/app.json), so every latest release must have one. A
+#             draft App's is left to app.yaml's prod, once it has published it (its DLL can't be downloaded before)
 #   -DryRun   push_build.py lists what it would push; the release is left as it is
 #
 # GH_TOKEN for GitHub, and with -Build the R2 secrets push_build.py reads. Prints the App's version.
@@ -56,6 +59,8 @@ foreach ($f in $files) {
   if (-not (Test-Path $path)) { throw "$($appRelease.name)'s zip has no $f" }
   if ((Get-AuthenticodeSignature -LiteralPath $path).Status -ne 'Valid') { throw "$($appRelease.name)'s $f has no valid signature" }
 }
+$appJson = Join-Path $work 'app/app.json'
+if (-not (Test-Path $appJson)) { throw "$($appRelease.name)'s zip has no app.json" }
 $version = $appRelease.tag_name -replace '^app-v', ''
 "VanaCore App $version ($($appRelease.tag_name)$(if ($appRelease.draft) { ', draft' }))"
 
@@ -104,4 +109,9 @@ if ($Release -and -not $DryRun) {
   gh release edit $target.tag_name --notes-file (Join-Path $work notes.md) --repo $Repo
   if ($LASTEXITCODE) { throw "Editing $($target.name)'s notes failed" }
   "  into $($target.name)'s $($zipAsset.name)"
+  if (-not $appRelease.draft) {
+    gh release upload $target.tag_name $appJson --clobber --repo $Repo
+    if ($LASTEXITCODE) { throw "Uploading app.json to $($target.name) failed" }
+    "  app.json on $($target.name)"
+  }
 }

@@ -10,7 +10,9 @@ run-name: VanaCore App release (${{ inputs.deploy }})
 #   dev    the version (the patch number up when it's published already, committed), the build, signing, the two
 #          files pushed to the vcdev build on R2 for testers (nothing else there touched), and a draft App release
 #   prod   nothing built: the newest draft's files, checked to be the ones vcdev has (the ones tested), go into the
-#          vanacore build on R2 and the latest VanaCore release's zip, then the draft is published (not latest)
+#          vanacore build on R2 and the latest VanaCore release's zip, then the draft is published (not latest) and
+#          its app.json put on the latest VanaCore release, where VanaCoreApp.exe's update check reads the newest App
+#          (releases/latest/download/app.json: GitHub's API isn't asked, and /latest never lands on an App release)
 #
 # The exe is changed rarely on purpose: a new signed file starts its reputation (SmartScreen) over. While
 # VCAPP_EXE_VERSION (app/shared/version.h) is the last published App's, its exe is used again as it was released and only
@@ -162,8 +164,9 @@ jobs:
           if ($bad) { exit 1 }
 
       # app.json: the versions, the API and the DLL's SHA-256 (the next release's exe check reads it from the zip; the
-      # splash's update check from the release, beside VanaCoreApp.dll, before it downloads the DLL). The zip: the two
-      # files and app.json.
+      # splash's update check from the latest VanaCore release, where prod and bundle_app.ps1 put it, before it
+      # downloads this release's VanaCoreApp.dll; exe 0.1.0's, which asks GitHub's API, from this release). The zip:
+      # the two files and app.json.
       - name: Zip
         shell: pwsh
         env:
@@ -304,6 +307,15 @@ jobs:
         run: |
           gh release edit '${{ steps.draft.outputs.tag }}' --draft=false --latest=false --repo '${{ github.repository }}'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # its app.json onto the latest VanaCore release, now its DLL can be downloaded: VanaCoreApp.exe's update check
+          # reads the newest App there (releases/latest/download/app.json)
+          $dir = Join-Path $env:RUNNER_TEMP newest
+          gh release download '${{ steps.draft.outputs.tag }}' --pattern app.json --dir $dir --repo '${{ github.repository }}'
+          if ($LASTEXITCODE) { throw "${{ steps.draft.outputs.name }} is published, but its app.json couldn't be downloaded: upload it to the latest VanaCore release by hand" }
+          $latest = gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -or -not $latest) { throw "${{ steps.draft.outputs.name }} is published, but the latest VanaCore release wasn't found: upload its app.json there by hand" }
+          gh release upload $latest (Join-Path $dir app.json) --clobber --repo '${{ github.repository }}'
+          if ($LASTEXITCODE) { throw "${{ steps.draft.outputs.name }} is published, but its app.json didn't upload to ${latest}: upload it there by hand" }
           foreach ($id in '${{ steps.draft.outputs.older }}' -split ' ' | Where-Object { $_ }) {
             gh api -X DELETE "repos/${{ github.repository }}/releases/$id"
           }

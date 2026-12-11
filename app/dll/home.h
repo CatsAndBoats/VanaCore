@@ -21,6 +21,7 @@
 #include "app_api.h"
 #include "bundled.h"
 #include "migrate.h"
+#include "releases.h"
 #include "ui.h"
 
 namespace vcapp {
@@ -160,11 +161,9 @@ private:
         bool retail() const { return id.empty(); }
     };
     // A line of a release's notes: a section's heading, a bullet (its label, its text) or a line of text
-    struct NewsLine {
-        enum Kind { kHeading, kBullet, kText } kind = kText;
-        std::wstring label, text;
-    };
-    // A release of VanaCore or the App on GitHub: its version, the day it was published (this PC's time), its notes
+    using NewsLine = releases::Line;
+    // A release of VanaCore or the App on GitHub: its version, the day it was published or last changed (this PC's time:
+    // GitHub's feed has the one date), its notes
     struct Release {
         std::wstring product, version, date;
         SYSTEMTIME published{};
@@ -176,7 +175,7 @@ private:
         std::mutex mutex;
         Stage stage = kNotAsked;
         std::vector<Release> releases;
-        std::vector<std::wstring> versions; // every published VanaCore with its VanaCoreInstaller.exe, newest first ("0.9.40")
+        std::vector<std::wstring> versions; // every VanaCore tagged that has a VanaCoreInstaller.exe (0.9.10 on), newest first ("0.9.40")
     };
     // Something wrong, on the Errors tab: a line, more about it, and what fixes it (a hit, kNone: nothing to press)
     struct Error {

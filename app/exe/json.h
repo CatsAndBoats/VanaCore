@@ -1,5 +1,5 @@
 #pragma once
-// A small JSON reader, enough for GitHub's API and app.json: objects, arrays, strings (UTF-8, \u escapes), numbers,
+// A small JSON reader, enough for app.json: objects, arrays, strings (UTF-8, \u escapes), numbers,
 // true, false, null. A value that isn't there reads as null, so lookups chain without checks.
 
 #include <string>
