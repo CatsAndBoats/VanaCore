@@ -11,7 +11,7 @@ namespace vanacore::overlay {
 // corner fps.position names: 0 top-left (under the label), 1 top-right (the default), 2 bottom-right,
 // 3 bottom-left.
 // [client] font.family, font.size (pixels) and font.background (#RRGGBB or #RRGGBBAA) style both.
-// The window's icon becomes VanaCore's (VanaCore.Core.dll's own) in place of the game's.
+// The window's icon is VanaCore's (VanaCore.Core.dll's own) in place of the game's, from before it's first shown.
 void install(const wchar_t* ini, std::wstring title, std::wstring label, std::wstring logo);
 
 // vanacore.ini was just written (an addon's vana.config.set): its live settings are read again at the
