@@ -82,7 +82,10 @@ and Graphics, and START. Retail is always first (PlayOnline as installed, with i
 PlayOnline does Retail's login, so in place of accounts it has profiles, picked beside START the same way: a name and a
 settings file each (`vanacore.ini`, always there, then `vanacore.profile-<n>.ini`, each made as a copy of the one in use),
 listed in `[app.profiles]` as `<n>=<name>|<file>`, `[app] profile` the one picked; START passes `--ini <file>`, and each can
-have a desktop shortcut. A profile's Auto Start switch puts its file in `[app.autostart]` (`<n>=<file>`), and AUTO START
+have a desktop shortcut. A profile's PlayOnline slot (`[client] retail.slot` in its file) has VanaCore log in to that member of
+PlayOnline's list, with the slot's password and, for an account with two-step login, its One-Time Password key (what its
+authenticator app was set up with: VanaCore makes the six digits), both typed in the profile's form and kept in Windows
+Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot <n>/otp`), never in a file. A profile's Auto Start switch puts its file in `[app.autostart]` (`<n>=<file>`), and AUTO START
 (orange, after START on Retail) starts every one of those as START would, each its own PlayOnline logging in to its PlayOnline
 slot: one after another, the next 2 seconds (Settings' Auto Start delay: `[app] autostart.gap=<seconds>`, 1 to 120) after the one before has its
 `pol.exe` running (or its VanaCore.exe has ended), so each one's administrator prompt comes up on its own and the

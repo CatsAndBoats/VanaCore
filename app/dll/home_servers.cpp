@@ -23,6 +23,8 @@
 #include <deque>
 #include <iterator>
 
+#include "../../src/core/totp.h" // (VanaCore's own: a One-Time Password key as it takes one)
+
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "advapi32.lib")
 
@@ -30,7 +32,7 @@ namespace vcapp {
 
 namespace {
 
-constexpr std::size_t kNameMost = 40, kHostMost = 128, kLinkMost = 200, kUserMost = 64, kPasswordMost = 128; // the fields' most
+constexpr std::size_t kNameMost = 40, kHostMost = 128, kLinkMost = 200, kUserMost = 64, kPasswordMost = 128, kOtpMost = 400; // the fields' most (a One-Time Password key may be pasted as its otpauth:// link)
 
 // The directory: servers a player can add with their details filled in (icon: an RCDATA resource of VanaCoreApp.Dll.rc).
 // `own`: it needs its own client (its launcher installs it), else it plays on the retail install.
@@ -116,24 +118,27 @@ std::wstring read_ini(const std::wstring& ini, const wchar_t* section, const wch
 
 // A PlayOnline member slot's password, in Windows Credential Manager (a generic credential, this Windows user's, this PC's):
 // VanaCore reads it at PlayOnline's password prompt (src\core\pollogin.cpp, the same name). Slots, not profiles: two profiles
-// on one slot share it.
-std::wstring slot_target(const std::wstring& slot)
+// on one slot share it. Its One-Time Password key (what the account's authenticator app was set up with, for an account with
+// two-step login) is kept the same way beside it, `what` kOtp: VanaCore makes the six digits from it (src\core\totp.h).
+const wchar_t kOtp[] = L"/otp";
+
+std::wstring slot_target(const std::wstring& slot, const wchar_t* what = L"")
 {
-    return L"VanaCore/PlayOnline/slot " + slot;
+    return L"VanaCore/PlayOnline/slot " + slot + what;
 }
 
-bool has_slot_password(const std::wstring& slot)
+bool has_slot_password(const std::wstring& slot, const wchar_t* what = L"")
 {
     PCREDENTIALW found = nullptr;
-    if (slot.empty() || !CredReadW(slot_target(slot).c_str(), CRED_TYPE_GENERIC, 0, &found))
+    if (slot.empty() || !CredReadW(slot_target(slot, what).c_str(), CRED_TYPE_GENERIC, 0, &found))
         return false;
     CredFree(found);
     return true;
 }
 
-bool save_slot_password(const std::wstring& slot, const std::wstring& password)
+bool save_slot_password(const std::wstring& slot, const std::wstring& password, const wchar_t* what = L"")
 {
-    std::wstring target = slot_target(slot), user = L"PlayOnline slot " + slot;
+    std::wstring target = slot_target(slot, what), user = L"PlayOnline slot " + slot + (what[0] != 0 ? L" One-Time Password key" : L"");
     CREDENTIALW c{};
     c.Type = CRED_TYPE_GENERIC;
     c.TargetName = target.data();
@@ -760,6 +765,8 @@ std::wstring& Home::field_text(int field)
         return form_.link;
     case kFieldUser:
         return account_user_;
+    case kFieldOtp:
+        return account_otp_;
     default:
         return account_password_;
     }
@@ -778,7 +785,7 @@ bool Home::form_key(UINT message, WPARAM wparam)
     if (!server_form && !account_form)
         return false;
     const int first = server_form ? kFieldName : kFieldUser;
-    const int last = server_form ? kFieldLink : current().retail() && account_slot_.empty() ? kFieldUser : kFieldPassword; // (a profile's password: with a slot)
+    const int last = server_form ? kFieldLink : !current().retail() ? kFieldPassword : account_slot_.empty() ? kFieldUser : kFieldOtp; // (a profile's password and One-Time Password key: with a slot)
     if (message == WM_KEYDOWN) {
         if (wparam == VK_RETURN) {
             if (server_form) {
@@ -806,7 +813,7 @@ bool Home::form_key(UINT message, WPARAM wparam)
         return true;
     std::wstring& text = field_text(field_);
     const std::size_t most = field_ == kFieldName ? kNameMost : field_ == kFieldHost ? kHostMost : field_ == kFieldLink ? kLinkMost
-                           : field_ == kFieldUser ? kUserMost : kPasswordMost;
+                           : field_ == kFieldUser ? kUserMost : field_ == kFieldOtp ? kOtpMost : kPasswordMost;
     const auto add = [&](wchar_t c) { // (no bar in an account's name: server.ini's separator; no spaces in a host or link)
         if (c < 32 || c == 127 || text.size() >= most)
             return;
@@ -1033,7 +1040,7 @@ void Home::page_accounts(const D2D1_RECT_F& r)
                          ui::Font::Small, r.left + w + gap, fy + 27, ui::rgb(ui::pal::dim));
         }
         float by = fy + 64;
-        if (profiles) { // its PlayOnline member slot, and with one that slot's password (Windows Credential Manager)
+        if (profiles) { // its PlayOnline member slot, and with one that slot's password and One-Time Password key (Windows Credential Manager)
             const float sy = fy + 56;
             canvas_.text(L"PLAYONLINE SLOT", ui::Font::Label, r.left, sy, ui::rgb(ui::pal::dim));
             std::wstring shown = account_slot_;
@@ -1047,6 +1054,13 @@ void Home::page_accounts(const D2D1_RECT_F& r)
                                 L"Kept in Windows Credential Manager", true, has_slot_password(account_slot_));
             }
             by = sy + 64;
+            if (!account_slot_.empty()) { // (under the password: an account with two-step login)
+                const float oy = sy + 56;
+                canvas_.text(L"ONE-TIME PASSWORD KEY", ui::Font::Label, r.left + w + gap, oy, ui::rgb(ui::pal::dim));
+                draw_text_field(kFieldOtp, D2D1::RectF(r.left + w + gap, oy + 12, r.right, oy + 42), L"The authenticator's setup key, if the account has one", true,
+                                has_slot_password(account_slot_, kOtp));
+                by = oy + 64;
+            }
         }
         const float h = ui::kButtonH / 2;
         const std::wstring save = L"Save", cancel = L"Cancel";
@@ -1325,6 +1339,7 @@ bool Home::press_servers(int hit)
         account_form_ = -1;
         account_user_.clear();
         account_password_.clear();
+        account_otp_.clear();
         account_slot_.clear();
         field_ = kFieldUser;
         return true;
@@ -1358,8 +1373,18 @@ bool Home::press_servers(int hit)
         s.accounts[saved].slot = account_slot_;
         if (!account_slot_.empty() && !account_password_.empty() && !save_slot_password(account_slot_, account_password_))
             note_ = L"Windows didn't keep the password (Credential Manager): type it again";
+        if (!account_slot_.empty() && !trimmed(account_otp_).empty()) { // (as its letters alone; an otpauth:// link's secret)
+            std::wstring key = vanacore::totp::key_text(trimmed(account_otp_));
+            if (key.empty())
+                note_ = L"That isn't a One-Time Password key (letters and the digits 2 to 7): not saved";
+            else if (!save_slot_password(account_slot_, key, kOtp))
+                note_ = L"Windows didn't keep the One-Time Password key (Credential Manager): type it again";
+            SecureZeroMemory(key.data(), key.size() * sizeof(wchar_t));
+        }
         SecureZeroMemory(account_password_.data(), account_password_.size() * sizeof(wchar_t));
         account_password_.clear();
+        SecureZeroMemory(account_otp_.data(), account_otp_.size() * sizeof(wchar_t));
+        account_otp_.clear();
         account_slot_.clear();
         account_user_.clear();
         account_form_ = -2;
@@ -1392,6 +1417,8 @@ bool Home::press_servers(int hit)
             account_form_ = -2;
             SecureZeroMemory(account_password_.data(), account_password_.size() * sizeof(wchar_t));
             account_password_.clear();
+            SecureZeroMemory(account_otp_.data(), account_otp_.size() * sizeof(wchar_t));
+            account_otp_.clear();
             account_slot_.clear();
             field_ = -1;
         }
@@ -1461,6 +1488,7 @@ bool Home::press_servers(int hit)
             account_form_ = i;
             account_user_ = s.accounts[i].user;
             account_password_.clear();
+            account_otp_.clear();
             account_slot_ = s.retail() ? trimmed(read_ini(dir_ + L"\\" + s.accounts[i].file, L"client", L"retail.slot")) : L"";
             field_ = s.retail() ? kFieldUser : kFieldPassword;
         } else if (part == 3) {

@@ -120,7 +120,7 @@ private:
     enum AddTab { kDirectory, kInstall, kByHand };
     enum AppTab { kAppSettings, kAppLogs, kAppTabs };
     // The text fields: the server form's, then the account form's
-    enum Field { kFieldName, kFieldHost, kFieldLink, kFieldUser, kFieldPassword, kFields };
+    enum Field { kFieldName, kFieldHost, kFieldLink, kFieldUser, kFieldPassword, kFieldOtp, kFields };
     // A log file (logs\, chatlogs\: .txt and .csv): its path from the app's folder, when it was last written, its size
     struct Log {
         std::wstring path;
@@ -435,6 +435,7 @@ private:
     int account_form_ = -2;
     std::wstring account_user_, account_password_;
     std::wstring account_slot_; // a Retail profile's PlayOnline member slot ("" none, "1" to "20"): [client] retail.slot
+    std::wstring account_otp_;  // ... and that slot's One-Time Password key as typed (plain, till saved; "" keeps the one saved)
     int field_ = -1; // the field being typed in (Field), -1 none
     std::wstring note_; // the Profiles tab's line after something was done (a shortcut made), till the tab's left
     std::vector<Log> logs_; // newest first, read again each time the tab opens
