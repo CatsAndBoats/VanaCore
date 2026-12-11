@@ -20,8 +20,12 @@
  * of them stays a mix of the picture. The fan gives no light, motion or a reflection (GfxDraw.screen_fx): a haze is the
  * picture behind it, moved.
  *
- * Anything else done with the small target while a grab is held (a draw into it that is no grab, a read that is no such fan)
- * draws the held one first, as the game had it (grab_flush). */
+ * Anything else done with the small target while a grab is held (a draw into it that is no grab, a read that is no such fan, a
+ * copy or a lock of it) draws the held one first, as the game had it (grab_flush), and clearing all of it lets the held one go
+ * (grab_clear): the game wipes that target for more than its hazes. A spell's light on the ground is drawn into it, then laid
+ * over the ground it falls on, and with the clear not seen here the held grab was drawn after it, under that light: a piece of
+ * the scene laid on the ground with it, a hard-edged blaze of white round an avatar as it was summoned, whenever a haze was
+ * drawn before the light (a player's report, 2026-12-11: at certain angles). */
 #pragma once
 
 #define GRAB_VERTS 32  /* a fan's vertices at the most */
@@ -156,6 +160,27 @@ static void grab_flush(void)
     g_dev.rt = rt, g_dev.ds = ds;
     if (g_cap)
         fprintf(g_cap, "  grab: the held one drawn first, into its target\n");
+}
+
+/* The surface s is read or written by something other than a draw (CopyRects, LockRect): a grab held for it is drawn first */
+static void grab_touch(const Obj* s)
+{
+    if (g_grab.held && s && pixels_of(s) && pixels_of(s)->guest == g_grab.into)
+        grab_flush();
+}
+
+/* The game's Clear, before it is done: of all of the small target's colour, the held grab has nothing left to show and is let
+ * go (the next particle's clear costs no draw); of a part of it, the held one is drawn first */
+static void grab_clear(uint32_t nrects, uint32_t flags)
+{
+    const Obj* rt = obj(g_dev.rt);
+    const uint32_t* vp = g_dev.cur.vp;
+    if (!g_grab.held || !rt || !(flags & 1 /* D3DCLEAR_TARGET */))
+        return;
+    if (nrects || vp[0] || vp[1] || vp[2] < rt->width || vp[3] < rt->height)
+        grab_touch(rt);
+    else if (pixels_of(rt) && pixels_of(rt)->guest == g_grab.into)
+        g_grab.held = 0;
 }
 
 /* from's picture as it is now, in a texture of its own: copied once a frame, and again once something solid has been drawn

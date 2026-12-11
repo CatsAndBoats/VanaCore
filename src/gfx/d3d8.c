@@ -1794,6 +1794,7 @@ static void IDirect3DDevice8_CreateImageSurface(Guest* g)
     RET(D3D_OK, 5);
 }
 
+static void grab_touch(const Obj* s), grab_clear(uint32_t nrects, uint32_t flags); /* d3d8_grab.h: a held grab, before these */
 /* CopyRects(pSourceSurface, pSourceRectsArray, cRects, pDestinationSurface, pDestPointsArray).
  * Between two surfaces the GPU owns (the back buffer into a render-target texture, say) the copy is
  * a GPU blit. Otherwise it happens in guest memory - a GPU-owned source is read back first - and the
@@ -1804,6 +1805,7 @@ static void IDirect3DDevice8_CopyRects(Guest* g)
     Obj* d = obj(ARG(4));
     if (!s || !d || s->format != d->format)
         RET(D3DERR_INVALIDCALL, 6);
+    grab_touch(s), grab_touch(d);
     uint32_t sface, slevel, dface, dlevel;
     GfxTex* sg = surface_gpu(s, &sface, &slevel);
     GfxTex* dg = surface_gpu(d, &dface, &dlevel);
@@ -1915,8 +1917,8 @@ static void apply_targets(void);
 /* Clear(Count, pRects, Flags, Color, Z, Stencil): D3DRECTs are x1, y1, x2, y2 */
 static void IDirect3DDevice8_Clear(Guest* g)
 {
-    apply_targets();
     uint32_t n = ARG(2) ? ARG(1) : 0, vp[6];
+    grab_clear(n, ARG(3)), apply_targets();
     memcpy(vp, g_dev.cur.vp, sizeof vp);
     int32_t few[4 * 16], *rects = n <= 16 ? few : (int32_t*)malloc(16u * n);
     if (n)
@@ -6424,6 +6426,7 @@ static void Texture_GetSurfaceLevel(Guest* g)
 static int lock_rect(Obj* s, uint32_t locked, uint32_t rect, uint32_t flags)
 {
     uint32_t pitch = fmt_pitch(s->format, s->width), bits = obj_mem_or_log(s, "LockRect");
+    grab_touch(s);
     if (!bits)
     {
         wr32(locked, 0);
