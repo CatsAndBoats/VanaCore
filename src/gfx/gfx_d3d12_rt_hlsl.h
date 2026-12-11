@@ -86,6 +86,11 @@
     /* what the last walk met, for Render visual 33: 1 it ran out of steps, 2 two surfaces at one place, 4 its stack was full */ \
     "static uint g_rtf = 0u;\n" \
     "static float4 g_rts = float4(0.0, 0.0, 0.0, 0.0);\n" \
+    /* (g_rtl: the walk's reach for what it is to show, the reflections' refl_dist under the walk's own length. A hit past it is \
+     * only "something is there" - the first such ends the search beyond it, the ray held to the reach from then on - and comes \
+     * back as its distance when nothing nearer is found: not the sky, which a ray simply stopped at the reach would take a far \
+     * wall for) */ \
+    "static float g_rtl = 1e30;\n" \
     /* the meshes' tree's own words for a triangle (ab: where they start, zonemesh.c: 10 words each): the three corners' uv (6), the \
      * three vertex colours (3: 0xAARRGGBB), and the texture (bits 0 to 15: its index + 1 in the frame words' list from byte 96, 0 \
      * none; bit 16: cut out by its alpha; bit 17: a thing that moves). The colour of the surface a ray found: vc the vertex colour there */ \
@@ -121,7 +126,7 @@
     "  float3 inv = 1.0 / (d + float3(d.x == 0.0 ? 1e-8 : 0.0, d.y == 0.0 ? 1e-8 : 0.0, d.z == 0.0 ? 1e-8 : 0.0));\n" \
     "  uint stack[32];\n" \
     "  uint sp = 0u;\n" \
-    "  float best = -1.0, tm = tmax;\n" \
+    "  float best = -1.0, tm = tmax, far = -1.0;\n" \
     "  bool done = false;\n" \
     "  g_rtf = 0u;\n" \
     /* (n0, n1: the node the walk stands in, met: the ray goes through its box. A child gone down into was read and tested by its \
@@ -166,6 +171,7 @@
     "                float3 vcx;\n" \
     "                if (tri_tex(ab, a + k, float2(uu, vv), 0.0, vcx).a < 0.185) continue;\n" \
     "              }\n" \
+    "              if (t > g_rtl) { if (far < 0.0) { ht = a + k; hb = float2(uu, vv); } far = t; tm = g_rtl; continue; }\n" \
     "              best = t; tm = t + te;\n" \
     "              ht = a + k; hb = float2(uu, vv);\n" \
     "              if (first) return t;\n" \
@@ -193,7 +199,7 @@
     "    }\n" \
     "  }\n" \
     "  if (!done) g_rtf |= 1u;\n" \
-    "  return best;\n" \
+    "  return best > 0.0 ? best : far;\n" \
     "}\n" \
     "#endif\n" \
     ""
@@ -225,13 +231,15 @@
      * and the tilt, which changes with the view's angle, swam the reflection like jelly as the camera moved up and down) */ \
     "      float3 Rt = reflect(-V, normalize(Nf + (Nb - N)));\n" \
     "      float3 dw = Rt.x * m0.xyz + Rt.y * m1.xyz + Rt.z * m2.xyz;\n" \
+    /* (the walk goes 100 units at least, to tell a far wall from the sky; what it shows reaches refl_dist: g_rtl) */ \
     "      float rtmax = max(u.refl.w, 100.0);\n" \
+    "      g_rtl = u.refl.w < rtmax ? u.refl.w : 1e30;\n" \
     "      uint ht; float2 hb;\n" \
     /* (the meshes' tree starts the ray off the floor it leaves: ground laid over ground, a path or a drain's rim a hand above the \
      * pavement, is a surface the ray meets at once from beneath, a dark band that isn't there) */ \
     "      g_rts = float4(upn.x * m0.xyz + upn.y * m1.xyz + upn.z * m2.xyz, rti.x == 2u ? max(0.03 * dist + 0.05, 0.4) : 0.0);\n" \
     "      float th = bvh_trace(ow, dw, rti.x == 2u ? 0.02 : 0.03 * dist + 0.05, rtmax, rti.y, rti.x == 2u ? rti.z : 0u, false, ht, hb);\n" \
-    "      g_rts.w = 0.0;\n" \
+    "      g_rts.w = 0.0; g_rtl = 1e30;\n" \
     "      uint rtf = g_rtf;\n" \
     /* (the meshes' tree has the zone and no one in it: where the screen found a surface nearer than the tree's, a player, a \
      * monster, a thing that moves, the screen's is shown) */ \
@@ -269,12 +277,12 @@
     "        if (bvh_trace(ow, hdw, max(hl - ht_, 0.05), hl + ht_, rti.y, rti.z, true, ct, cb_) > 0.0 && (g_bvh.Load(rti.z + ct * 40u + 36u) & 0x20000u) == 0u) nearer = false;\n" \
     "      }\n" \
     "      if (th > 0.0 && !nearer) {\n" \
-    "        float lm = luma_at(px, true).x;\n" \
+    "        float lm = luma;\n" /* (fx_ssr's own: luma_at(px, true).x) */ \
     "        rthit = true;\n" \
-    "        rtw = 1.0 - smoothstep(0.5 * rtmax, rtmax, th);\n" \
+    "        rtw = 1.0 - smoothstep(0.5 * u.refl.w, u.refl.w, th);\n" \
     "        rtc = lerp(c.rgb, float3(lm, lm, lm), 0.5) * 0.8;\n" \
     /* the meshes' tree: the surface's own texture, by its vertices' colours (the zone's baked light) and the light the floor has here */ \
-    "        if (rti.x == 2u) {\n" \
+    "        if (rti.x == 2u && rtw > 0.0) {\n" \
     "          float3 vc;\n" \
     "          float3 tc = tri_tex(rti.z, ht, hb, min(1.5 + log2(1.0 + th * 0.05) * 1.5, 6.0), vc).rgb;\n" \
     /* the light on it as the game lights the zone's own draws: its vertex colour by the scene's ambient light (the frame's word 23, \

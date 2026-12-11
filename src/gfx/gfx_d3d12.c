@@ -570,7 +570,7 @@ typedef struct FxSettings
     /* reflections on floors and bounce light (screen space, a pass after the composite): strength (0 off), wetness, roughness,
      * how far in world units, quality (0-4: the ray's steps and the blur's taps, a table in gfx_scene_done), the sun's glint;
      * bounce light's strength (0 off), radius and quality (0-4: its samples); gi_night 1: none at night (gi_by_clock) */
-    float refl, refl_wet, refl_rough, refl_dist, refl_quality, refl_sun, gi, gi_radius, gi_quality, gi_night;
+    float refl, refl_wet, refl_rough, refl_dist, refl_range, refl_quality, refl_sun, gi, gi_radius, gi_quality, gi_night;
     /* ... and which kinds of ground reflect, by the zone's floors (gfx_scene_floors, floors.c: the collision's footstep kinds):
      * 0 any (the colour alone), 1 (the default) stone and metal, 2 wood too, 3 anything built (props as well) */
     float refl_floors;
@@ -4973,7 +4973,7 @@ static const char FX_HLSL_1[] =
     "  float4 elight; // VanaCore's light from the effects: strength, reach (world units), threshold, most gain\n"
     "  float4 elight2; // ... its first level's reach in scene pixels; y the reflections' fake bump (refl_bump); z how much of the lanterns' light is left out, w the dimmed effects' (el_run)\n"
     "  float4 elight3; // the characters' effects (spells, abilities): x their own strength (elight_actor), y 1 while any was drawn this frame; z 1 laid onto DLSS's output (fx_elc); w 1 while DLSS 5 has effects to leave out of its lights (fx_dlssg)\n"
-    "  float4 aor;    // z: the shadows' rings (sun_rings) 1 on, w how far apart they are (world units); x how much of Stone Relief's depth takes no reflection (pom_refl); y unused\n"
+    "  float4 aor;    // z: the shadows' rings (sun_rings) 1 on, w how far apart they are (world units); x how much of Stone Relief's depth takes no reflection (pom_refl); y how far from the camera a floor still reflects (refl_range, 0 any)\n"
     "  float4 aoc;    // the occlusion on characters (ao_chars): x its share of ao's strength; y 1 while the characters' depth is input 9;\n"
     "                 // z the zone's shadows blurred this far across its surfaces (sun_soft_zone, world units); w 1 while the characters'\n"
     "                 // stencil mask (fx_cmask) is fx_ao's and fx_blur's input 11 and fx_comp's 10: the share is applied in fx_ao, not in fx_comp\n"
@@ -6800,7 +6800,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * keeps the edge, and there's no haze round a character the ring would otherwise take out */
     /* (... nor anything off the floor's own plane: ring_tap. A narrow strip of floor, a wall's top, and a steep one, a stair's ramp,
      * take none by the layer itself: floors.c walk_narrow, walk_fade (its green, by the slope)) */
-    "  float mw = 1.0, slope = 1.0;\n"
+    "  float mw = 1.0, slope = 1.0, reach = u.aor.y > 0.0 ? 1.0 - smoothstep(0.8 * u.aor.y, u.aor.y, dist) : 1.0;\n  if (reach <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n  flat_ *= reach;\n" /* (refl_range: no floor reflects past it, fading over its last fifth) */
     "  if (!chr && (rw >> 2) != 0) {\n"
     /* (a pixel the layer hides, floor_ok's y 2, is what the floor at its own level round it is: a wider ring, its taps at that level alone) */
     "    float2 fc = floor_ok(int2(px), rw);\n"
@@ -7239,7 +7239,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     /* Render visual 17: the reflections as laid over, at twice their weight, in their own colour over the grey: where they land
      * and what they show */
     "    if (dv == 17 || dv == 33) return float4(grey * (1.0 - saturate(2.0 * L.a)) + saturate(2.0 * L.rgb), c.a);\n"
-    "    if (!wchr && !wzr) L *= refl_relief(px, c.rgb, dist) * pom_refl(i.pos.xy, Pz);\n"
+    "    [branch] if (!wchr && !wzr && any(L != 0.0)) L *= refl_relief(px, c.rgb, dist) * pom_refl(i.pos.xy, Pz);\n" /* (nothing to lay: not read) */
     WET_GLOSS_HLSL /* (gfx_d3d12_wet_hlsl.h: the gloss on characters, walls and wet floor, at the scene's size) */
     "    o = wet_floor(o, L.a) * (1.0 - saturate(L.a)) + L.rgb;\n"
     "  }\n"
@@ -8404,7 +8404,7 @@ static const struct
     { "refl", offsetof(FxSettings, refl), 0.0f },
     { "refl_wet", offsetof(FxSettings, refl_wet), 0.5f }, /* (read and not used: how wet is half of refl since 2026-11-27) */
     { "refl_rough", offsetof(FxSettings, refl_rough), 0.5f },
-    { "refl_dist", offsetof(FxSettings, refl_dist), 150.0f },
+    { "refl_dist", offsetof(FxSettings, refl_dist), 150.0f }, { "refl_range", offsetof(FxSettings, refl_range), 0.0f },
     { "refl_quality", offsetof(FxSettings, refl_quality), 2.0f },
     { "refl_sun", offsetof(FxSettings, refl_sun), 3.0f },
     { "refl_floors", offsetof(FxSettings, refl_floors), 1.0f },
@@ -16032,7 +16032,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             u.grade[3] += 0.5f, grass_rings_view(s->view, s->focus, u.plight, u.plight2); /* (GRASS_RINGS_HLSL) */
         /* reflections and bounce light: a pass of their own after the composite */
         u.refl[0] = g_fxs.refl, u.refl[1] = fminf(fmaxf(g_fxs.refl * 0.5f, 0.0f), 1.0f) /* (how wet: with the strength, refl_wet no more) */, u.refl[2] = fminf(fmaxf(g_fxs.refl_rough, 0.0f), 1.0f);
-        u.refl[3] = fmaxf(g_fxs.refl_dist, 1.0f);
+        u.refl[3] = fmaxf(g_fxs.refl_dist, 1.0f), u.aor[1] = fmaxf(g_fxs.refl_range, 0.0f); /* (aor.y: how far from the camera a floor reflects) */
         u.elight2[1] = fminf(fmaxf(g_fxs.refl_bump, 0.0f), 2.0f); /* (elight2.x is the light's, set where it runs) */
         /* quality: low, medium, high, ultra, max - the reflections' (refl_quality) by the level; the bounce light's (gi_quality,
          * 0 low to 4 max, anywhere between: its panel's slider has twelve places) read straight between these tables'
@@ -16341,7 +16341,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
              * out its 16 steps (a new grain each frame, a shimmer); 2 where they gather, the sun's shadows' held still too */
             u.aoq[3] = gathers ? 2.0f : g_fxs.temporal < 0.9f ? 1.0f : 0.0f;
             /* the sun's shadows' rings (sun_look): fewer of the maps' taps past each, sun_ring_spacing apart */
-            u.aor[1] = 0.0f;
+            u.aor[1] = fmaxf(g_fxs.refl_range, 0.0f); /* (the reflections' reach from the camera, refl_range: fx_ssr) */
             u.aor[2] = g_fxs.sun_rings > 0.0f ? 1.0f : 0.0f;
             u.aor[3] = fmaxf(g_fxs.sun_ring_spacing, 1.0f);
             zone_lines(s, have_v ? vinv + 12 : NULL, &u);

@@ -2359,7 +2359,8 @@ TIPS.rows = {
     -- Reflections
     ['graphics.effects.refl'] = 'How strong and how wet reflections look, 1 to 10. Low is a soft sheen seen at low angles. High is a dark, sharp mirror.',
     ['graphics.effects.refl_rough'] = 'How blurry the reflections are, 0 to 10.',
-    ['graphics.effects.refl_dist'] = 'How far away reflections are drawn, in world units.',
+    ['graphics.effects.refl_dist'] = 'How far from the ground a reflected thing can be, in world units. Farther things fade out of the reflection.',
+    ['graphics.effects.refl_range'] = 'How far from the camera the ground still reflects, in world units. Ground past it takes no reflection. 0 is no limit.',
     ['graphics.effects.refl_rt'] = 'How reflections are found.\n'
         .. 'Screen Space: from what is on screen, so they change as the camera moves and fade at its edges.\n'
         .. 'Ray Tracing: the zone\'s own buildings, sky and ground are traced, so the floor shows them wherever the camera looks. Players and monsters still come from the screen. Costs more.',
@@ -5026,6 +5027,8 @@ local TABS = {
                                .. 'reflects. Most players never need these.'),
                 advanced_warning(),
                 slider('Reflective Distance', FX, 'refl_dist', 150, 5, 150, 5, '%d'),
+                -- how far from the camera a floor still reflects (fx_ssr's reach); 0 any distance
+                (function (row) row.format = function (v) return v < 1 and 'No limit' or string.format('%d', v) end return row end)(slider('Reflection Range', FX, 'refl_range', 0, 0, 300, 10, '%d')),
                 -- low rays tilted up (fx_ssr): from a low camera a true mirror shows only the walls' dark feet; 1 is the mirror
                 trimmed(shown_as(slider('Lift', FX, 'refl_lift', 1, 1, 10, 1, '%d'), 18, 1)),
                 -- which ground reflects, by the zone's collision (the kind of ground the footsteps sound for, under each pixel: floors.c,
