@@ -3483,21 +3483,13 @@ static D3D12_PRIMITIVE_TOPOLOGY_TYPE topology_type(uint32_t prim)
 }
 
 static int g_pipe_waiting; /* pipeline_for's last NULL was a pipeline still building (not one that failed) */
+#include "gfx_d3d12_pipe_kept.h" /* the pipelines looked up last, asked before the map */
 
 /* the pipeline for a key, queued for building the first time (NULL until built) */
 static ID3D12PipelineState* pipeline_for(const PipeKey* k, const uint32_t* vs_tokens, const uint32_t* ps_tokens)
 {
     g_pipe_waiting = 0;
-    /* draws in a row mostly share a pipeline: the last one's key is compared before any hashing (the moving things' redraws,
-     * kept with each of the scene's - mo_keep - the last of their own) */
-    static PipeKey last_keys[2];
-    static PipeEntry* lasts[2];
-    static uint32_t last_gen;
-    if (last_gen != g_device_gen) /* the device torn down: the entries went with their map */
-        lasts[0] = lasts[1] = NULL, last_gen = g_device_gen;
-    PipeKey* const last_key = &last_keys[g_mout != 0];
-    PipeEntry** const last = &lasts[g_mout != 0];
-    PipeEntry* e = *last && !memcmp(k, last_key, sizeof *k) ? *last : NULL;
+    PipeEntry* e = pipe_kept_find(k); /* the last few looked up, before any hashing (gfx_d3d12_pipe_kept.h) */
     if (!e)
     {
         e = (PipeEntry*)map_get(&g_pipes, k, sizeof *k);
@@ -3513,7 +3505,7 @@ static ID3D12PipelineState* pipeline_for(const PipeKey* k, const uint32_t* vs_to
         }
         if (!e)
             return NULL;
-        *last_key = *k, *last = e;
+        pipe_kept_put(k, e);
     }
     void* st = InterlockedCompareExchangePointer(&e->state, NULL, NULL);
     if (!st && e->job && !e->hurried)
