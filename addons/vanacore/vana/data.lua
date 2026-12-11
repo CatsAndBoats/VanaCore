@@ -723,6 +723,41 @@ function M.daytime.hour()
     hour.lock_if = M.daytime.locked
     return hour
 end
+-- Play (the Time of Day bar's play button, vana.lua M.hy.time_bar): the held hour run on through the day, a whole day every
+-- PLAY_S seconds, round and round, the window open or not (vana.lua's present). M.daytime.play while it plays: the minute it
+-- started from, when, and the last one set. Pause leaves the hour held where it is. It ends by itself when the held hour is
+-- given up (the bar's reset, a zone change, a cutscene's end).
+M.daytime.PLAY_S = 60
+function M.daytime.play_set(on)
+    local lib = M.daytime.lib()
+    M.daytime.play = nil
+    if not on or lib == nil then
+        return
+    end
+    local minute = (lib.held() or lib.now() or lib.zone() or math.floor(M.daytime.at * 60)) % 1440
+    if lib.set(minute) then
+        M.daytime.play = { from = minute, since = vana.time.clock(), last = minute }
+    end
+end
+function M.daytime.tick()
+    local play = M.daytime.play
+    if play == nil then
+        return
+    end
+    local lib = M.daytime.lib()
+    if lib == nil or lib.held() == nil then
+        M.daytime.play = nil
+        return
+    end
+    local minute = math.floor(play.from + (vana.time.clock() - play.since) / M.daytime.PLAY_S * 1440) % 1440
+    if minute ~= play.last then
+        if lib.set(minute) then
+            play.last, M.daytime.at = minute, minute / 60
+        else
+            M.daytime.play = nil
+        end
+    end
+end
 
 -- A sub-panel inside a panel: its heading, a line across the panel with its title (and a tag after it) on it, and an
 -- on/off switch (switch = { get, set }) that greys the rows after it to the next sub-panel or the panel's end

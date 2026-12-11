@@ -127,6 +127,7 @@ M.FA = {
     font = 0xF031, -- the True Font page
     clock = 0xF017, -- the Time of Day bar's, in the window's header
     play = 0xF04B, -- a Preview button's (Zone Name's, Load Screen's)
+    pause = 0xF04C, -- the Time of Day bar's play button while it plays
     lock_open = 0xF3C1, pointer = 0xF245, -- an addon window's Lock and No Pointer Events (pointer_off: DRAWN)
 }
 
