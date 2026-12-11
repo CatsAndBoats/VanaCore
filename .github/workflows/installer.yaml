@@ -7,8 +7,9 @@ run-name: Build Installer (${{ inputs.tag || 'latest' }})
 #
 # The setup has the whole package in it, so it's made again for each VanaCore, never carried from one release to the
 # next (it would install the old one):
-#   release.yaml   on its draft release, once it's made
-#   promote.yaml   on the release it publishes (promote puts the newest App into the zip, so it's made again from that)
+#   release.yaml   on its pre-release, once it's made, and again once it's published (publish puts the newest App into
+#                  the zip, so it's made again from that)
+#   app.yaml       on the latest release, once a new App is in its zip
 #   by hand        any release by its tag (none: the latest published)
 #
 # Secrets: release.yaml's signing ones (AZURE_*). Without them it stops: an unsigned setup is never put on a release.
@@ -43,7 +44,7 @@ jobs:
             app/res/VanaCore.ico
           sparse-checkout-cone-mode: false
 
-      # The release (a draft too: release.yaml's), and its VanaCore-<version>.zip unzipped
+      # The release (a draft or pre-release too), and its VanaCore-<version>.zip unzipped
       - name: Get the release's zip
         id: release
         shell: pwsh
@@ -74,7 +75,7 @@ jobs:
             $hashes[$file] = (Get-FileHash -LiteralPath (Join-Path $package "VanaCore/$file") -Algorithm SHA256).Hash
           }
           $hashes | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'VanaCore-core-sha256.json') -Encoding utf8NoBOM
-          "## VanaCore $version's installer$(if ($release.draft) { ' (draft release)' })" >> $env:GITHUB_STEP_SUMMARY
+          "## VanaCore $version's installer$(if ($release.draft) { ' (draft release)' } elseif ($release.prerelease) { ' (pre-release)' })" >> $env:GITHUB_STEP_SUMMARY
 
       # Inno Setup 6.6 or newer (the dark style and background image): the runner's may be older, or none
       - name: Inno Setup

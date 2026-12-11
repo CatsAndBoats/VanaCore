@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CatsAndBoats/VanaCore/releases/latest"><img src="https://img.shields.io/github/v/release/CatsAndBoats/VanaCore?include_prereleases&label=version&color=2454eb" alt="Version"></a>
+  <a href="https://github.com/CatsAndBoats/VanaCore/releases/latest"><img src="https://img.shields.io/github/v/release/CatsAndBoats/VanaCore?label=version&color=2454eb" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-2454eb" alt="Licence: GPL-3.0-or-later"></a>
   <a href="https://github.com/CatsAndBoats/VanaCore/releases"><img src="https://img.shields.io/github/downloads/CatsAndBoats/VanaCore/total?color=2454eb" alt="Downloads"></a>
 </p>

@@ -154,10 +154,10 @@ void Home::fetch_news()
             const std::size_t from = starts[i], to = i + 1 < starts.size() ? starts[i + 1] : body.size();
             const std::wstring tag = net::wide(json_value(body, "tag_name", from, to));
             const std::string head = body.substr(from, std::min<std::size_t>(to - from, 1200)); // (tag_name, name, draft, prerelease)
-            if (is_true(head, "draft"))
+            if (is_true(head, "draft") || is_true(head, "prerelease")) // (a pre-release isn't the players' until it's approved)
                 continue;
             const bool core_tag = tag.size() > 1 && (tag[0] == L'v' || tag[0] == L'V') && std::iswdigit(tag[1]);
-            if (core_tag && !is_true(head, "prerelease") && has_installer(body, from, to))
+            if (core_tag && has_installer(body, from, to))
                 versions.push_back(tag.substr(1));
             Release r;
             if (_wcsnicmp(tag.c_str(), L"app-v", 5) == 0 && app < kApp)
