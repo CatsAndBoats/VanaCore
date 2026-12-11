@@ -9,9 +9,9 @@ the log. That shipped in 0.8.142 to 0.8.152 unseen: two shadow debug views read 
 had no rewrite for. A change to Direct3D 12's effects that does this again now fails here.
 
 The rewrite below mirrors fx_source; its markers, helpers and leftover tests are read from gfx_d3d11.c itself, the
-entry points from fx_build's and up_build's lists, and the HLSL's parts from gfx_d3d12.c's fx_hlsl. Change fx_source's
-steps and change this with it. Compiling is d3dcompiler_47.dll's D3DCompile (CPU only, no graphics card), as
-gfx_d3d11.c's compile() calls it.
+entry points from fx_build's lists (FX_ENTRY, and FSR's UP_ENTRY), and the HLSL's parts from gfx_d3d12.c's fx_hlsl.
+Change fx_source's steps and change this with it. Compiling is d3dcompiler_47.dll's D3DCompile (CPU only, no graphics
+card), as gfx_d3d11.c's compile() calls it.
 
   python tools/lint/d3d11_fx.py               the working tree
   python tools/lint/d3d11_fx.py --rev HEAD~3  a commit's sources
@@ -151,13 +151,20 @@ def fx_source(hlsl: str, d11: str) -> tuple[str | None, list[str]]:
 
 
 def entries(d11: str) -> list[tuple[str, str]]:
-    """(entry, target) for each function fx_build and up_build compile, as they list them."""
+    """(entry, target) for each function fx_build compiles: the effects' (FX_ENTRY) and FSR's (UP_ENTRY), as they list them."""
     m = re.search(r"FX_ENTRY\[FX_NPS\] = \{([^}]*)\}", d11)
     if not m:
         raise Unfit("FX_ENTRY not found")
     out = [("fx_vs", "vs_5_0")] + [(e, "ps_5_0") for e in re.findall(r'"(\w+)"', m.group(1)) if e != "fx_mip"]
-    up = function(d11, "static void up_build(const char* src)")
-    for lst in re.findall(r"static const char\* const \w+\[\d+\] = \{([^}]*)\}", up):
+    up = re.search(r"UP_ENTRY\[\w+\] = \{([^}]*)\}", d11)
+    if up:
+        lists = [up.group(1)]
+    else:  # before f5254c4 (FSR's shaders compiled with the effects'), up_build listed them itself
+        if "static void up_build(const char* src)" not in d11:
+            raise Unfit("UP_ENTRY not found")
+        lists = re.findall(r"static const char\* const \w+\[\d+\] = \{([^}]*)\}",
+                           function(d11, "static void up_build(const char* src)"))
+    for lst in lists:
         out += [(e, "ps_5_0") for e in re.findall(r'"(\w+)"', lst)]
     return out
 
