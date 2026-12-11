@@ -1,6 +1,20 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.49
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.50
+
+### Changed
+- VanaCore App 0.1.16
+- Lamp lights: outdoors they go out by day
+- Reflections: a range from the camera, and less work where nothing reflects
+- /vana: the Time of Day bar plays the day through
+- True Sky: small clouds in rows, thin sheets and sunset colours
+- VanaCore App: AUTO START watches each PlayOnline, and its delay is a setting
+- True Sky: the game's clouds drawn in parts are left out whole
+
+### Fixed
+- Equipment window: a slot's square no longer goes missing
+
+## 0.9.49
 
 ### Changed
 - VanaCore App 0.1.15
