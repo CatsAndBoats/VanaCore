@@ -7,12 +7,12 @@
  * normal in view space and, in alpha, the strength the game's stage would add its picture by (GfxFsKey.nmap 8,
  * gfx_hlsl.c emit_fs_tail): plate has it, the cloth beside it on the same piece has 0. As vn_replay draws the smooth normals.
  * gear_lay, over the composite: fx_gear (gfx_d3d12_gear_hlsl.h) adds the gloss and the reflection where the layer has any, the
- * reflection from a layer of half the size that fx_gearr traces and fx_gearb blurs.
+ * reflection from a layer of a share of the size (gear_res) that fx_gearr traces and fx_gearb blurs (gear_blur).
  * Nothing is drawn, copied or bound in a scene with no such gear in view. */
 #pragma once
 
 static FxTex g_gear_t; /* the layer: view normal, strength */
-static FxTex g_gear_r[2]; /* the world's reflection at half its size each way: traced and blurred ([1]: blurred across) */
+static FxTex g_gear_r[2]; /* the world's reflection at a share of its size each way (gear_res): traced and blurred ([1]: blurred across) */
 
 static int gear_caster(const Caster* c)
 {
@@ -152,17 +152,27 @@ static void gear_lay(GfxTex* color, const GfxTex* depth, FxTex* ao, int fmt, con
     gu.rtx[0] = fminf(fmaxf(g_fxs.gear, 0.0f), 2.0f);
     gu.rtx[1] = g_rtx.bvh[1] ? fminf(fmaxf(g_fxs.gear_reflect, 0.0f), 2.0f) : 0.0f; /* (no tree of the zone's meshes: the gloss alone) */
     gu.rtx[3] = fminf(fmaxf(g_fxs.gear_depth, 0.0f), 2.0f);
-    /* the world's reflection in a layer of half the size each way, then blurred across and down (fx_gearr, fx_gearb): a ray a
-     * pixel at the scene's size was crisper than polished metal is, and four times the rays. Without it, the gloss alone */
+    /* the world's reflection in a layer of a share of the size each way (gear_res, 25 to 100%; half by default), then blurred
+     * across and down (gear_blur: the radius in the layer's texels, 0 to 12; 0 none): a ray a pixel at the scene's size was
+     * crisper than polished metal is, and four times the rays of half. Without the layer, the gloss alone. The passes read
+     * their own number in u.rtx.x: fx_gearr the scene's pixels a texel, fx_gearb the radius; fx_gear the former in u.rtx.z */
     const DXGI_FORMAT rf = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    const uint32_t hw = (color->w + 1) / 2, hh = (color->h + 1) / 2;
+    const float res = fminf(fmaxf(g_fxs.gear_res, 0.25f), 1.0f), blur = floorf(fminf(fmaxf(g_fxs.gear_blur, 0.0f), 12.0f) + 0.5f);
+    const uint32_t hw = (uint32_t)ceilf((float)color->w * res), hh = (uint32_t)ceilf((float)color->h * res);
     int32_t gin[6] = { in[0], in[1], in[2], in[3], in[4], -1 };
-    if (gu.rtx[1] > 0.0f && g_fx.pso[FX_GEARR] && g_fx.pso[FX_GEARB] && fx_tex(&g_gear_r[0], rf, hw, hh) && fx_tex(&g_gear_r[1], rf, hw, hh) &&
-        rt_bind_view(l, s->view, s->ambient, sky_ok, 1, 1))
+    if (gu.rtx[1] > 0.0f && g_fx.pso[FX_GEARR] && g_fx.pso[FX_GEARB] && hw && hh && fx_tex(&g_gear_r[0], rf, hw, hh) &&
+        (blur < 1.0f || fx_tex(&g_gear_r[1], rf, hw, hh)) && rt_bind_view(l, s->view, s->ambient, sky_ok, 1, 1))
     {
+        const float strength = gu.rtx[0];
+        gu.rtx[0] = 1.0f / res;
         fx_pass(&g_gear_r[0], FX_GEARR, &gu, gin, 5, 0, 0);
-        fx_pass(&g_gear_r[1], FX_GEARB, &gu, &g_gear_r[0].srv, 1, 1, 0);
-        fx_pass(&g_gear_r[0], FX_GEARB, &gu, &g_gear_r[1].srv, 1, 0, 1);
+        if (blur >= 1.0f)
+        {
+            gu.rtx[0] = blur;
+            fx_pass(&g_gear_r[1], FX_GEARB, &gu, &g_gear_r[0].srv, 1, 1, 0);
+            fx_pass(&g_gear_r[0], FX_GEARB, &gu, &g_gear_r[1].srv, 1, 0, 1);
+        }
+        gu.rtx[0] = strength, gu.rtx[2] = 1.0f / res;
         gin[5] = g_gear_r[0].srv;
     }
     else

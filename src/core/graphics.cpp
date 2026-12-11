@@ -112,7 +112,7 @@ constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "g
                                        "outline_grass", "outline_width_grass", "outline_depth_grass", "outline_fade_grass",
                                        "bands",  "band_soft",   "smooth",
                                        "dof",     "dof_focus",   "dof_player", "dof_range",  "dof_far",  "dof_near", "dof_sky",
-                                       "refl",    "refl_wet",    "refl_rough", "refl_dist", "refl_quality", "refl_sun", "refl_floors", "refl_walkable", "refl_bump", "refl_bump_near", "refl_lift", "refl_rt", "refl_rt_res", "refl_rt_blur", "refl_rt_fx", "refl_rt_fx_level", "gear", "gear_reflect", "gear_depth", "refl_no_rain", "gi", "gi_radius", "gi_quality", "gi_night",
+                                       "refl",    "refl_wet",    "refl_rough", "refl_dist", "refl_quality", "refl_sun", "refl_floors", "refl_walkable", "refl_bump", "refl_bump_near", "refl_lift", "refl_rt", "refl_rt_res", "refl_rt_blur", "refl_rt_fx", "refl_rt_fx_level", "gear", "gear_reflect", "gear_depth", "gear_res", "gear_blur", "refl_no_rain", "gi", "gi_radius", "gi_quality", "gi_night",
                                        "midtones", "whites", "rolloff", "light_tint", "hue",
                                        "clarity", "elight", "elight_radius", "elight_warp", "elight_lantern", "elight_dim", "elight_actor",
                                        "elight_spell", "elight_spell_radius", "elight_spell_block", "elight_lamp", "elight_lamp_radius", "elight_lamp_count", "elight_lamp_shadow", "elight_lamp_soft", "elight_lamp_sharp", "elight_fire",
@@ -158,6 +158,7 @@ int g_render_visual = 0;     // ... [graphics.effects] debug as the renderer has
 bool g_keep_game_shadows = false; // [graphics] gameshadows=keep
 int g_fill_mode = 3;              // /fillmode: a D3DFILLMODE, 3 solid (the game's own) till set
 float g_aspect = -1.0f;      // aspect: < 0 off, 0 the window's shape, > 0 that shape
+bool g_aspect_original = false; // aspect=original: the window's shape at the game's own width (g_aspect 0)
 float g_ui_aspect = 0.0f;    // [ui] aspect: the interface's shape, 0 off
 bool g_ui_game = false;      // [ui] aspect=game: the shape of the game's resolution, as it is
 FILETIME g_ini_time{};
@@ -449,17 +450,18 @@ void track_refl_zone(unsigned zone)
     log::write(g_refl_off ? L"Graphics: zone %u: reflections left off there (Promyvion)" : L"Graphics: zone %u: reflections as the settings have them", zone);
 }
 
-// aspect=auto|off|<w:h>
-float read_aspect()
+// aspect=auto|original|off|<w:h>; `original` true for original (which returns 0, the window's shape)
+float read_aspect(bool& original)
 {
     const std::wstring text = read(L"graphics", L"aspect", L"auto");
+    original = _wcsicmp(text.c_str(), L"original") == 0;
     if (_wcsicmp(text.c_str(), L"off") == 0)
         return -1.0f;
-    if (_wcsicmp(text.c_str(), L"auto") == 0 || text.empty())
+    if (original || _wcsicmp(text.c_str(), L"auto") == 0 || text.empty())
         return 0.0f;
     const float shape = parse_shape(text);
     if (shape == 0.0f)
-        log::write(L"Graphics: aspect=%ls isn't auto, off or a shape (16:9); auto", text.c_str());
+        log::write(L"Graphics: aspect=%ls isn't auto, original, off or a shape (16:9); auto", text.c_str());
     return shape > 0.0f ? shape : 0.0f;
 }
 
@@ -731,14 +733,17 @@ void apply_live(When when)
 {
     const Snapshotted snapshot; // vanacore.ini read a section at a time while this runs
     const bool first = when != When::Reload;
-    const float aspect = read_aspect(), wanted_ui = read_ui_aspect();
+    bool original = false;
+    const float aspect = read_aspect(original), wanted_ui = read_ui_aspect();
     g_ui_game = wanted_ui < 0;
     const float ui_aspect = g_ui_game ? game_shape() : wanted_ui;
-    if (when == When::Startup || (when == When::Reload && aspect != g_aspect))
+    if (when == When::Startup || (when == When::Reload && (aspect != g_aspect || original != g_aspect_original)))
         log::write(L"Graphics: 3D aspect ratio %ls", aspect < 0 ? L"as the game sets it (aspect=off)"
+                                                     : original   ? L"follows the window at FFXI's own width (aspect=original)"
                                                      : aspect == 0 ? L"follows the window (aspect=auto)"
                                                                    : L"fixed (aspect=<w:h>)");
     g_aspect = aspect;
+    g_aspect_original = original;
     // Ashita's aspect addon writes the same field at each present, before on_frame's fix_aspect puts this one back
     aspect >= 0 ? addons::notice("aspect", "VanaCore fits the 3D scene to the window itself (/vana > Graphics > Display > Aspect "
                                            "ratio), so aspect has no effect. You can unload aspect.")
@@ -1317,17 +1322,19 @@ void fix_aspect()
     const float ratio = g_aspect > 0 ? g_aspect : window_shape();
     if (!(ratio > 0))
         return;
-    fix_scene_aspect(ratio);
-    if (g_aspect_global == 0)
-        return;
-    auto* camera = *reinterpret_cast<std::uint8_t* const*>(g_aspect_global);
-    if (camera == nullptr)
-        return;
+    auto* camera = g_aspect_global != 0 ? *reinterpret_cast<std::uint8_t* const*>(g_aspect_global) : nullptr;
     // the projection's aspect is 1 / (+0x2E8 * +0x2F0): +0x2E8 read each time, so it comes out the shape asked for
-    const float scale = *static_cast<const float*>(static_cast<const void*>(camera + kAspectScale));
-    if (!(scale > 0.01f && scale < 100.0f))
+    const float scale = camera != nullptr ? *static_cast<const float*>(static_cast<const void*>(camera + kAspectScale)) : 0.0f;
+    const bool scale_ok = scale > 0.01f && scale < 100.0f;
+    // aspect=original: FFXI's own width at the window's shape, 0.9.47 and before (Josh, 2026-12-10): +0x2F0 as the game
+    // works it out for a resolution of the window's shape, 4/3 / ratio, its +0x2E8 (0.791) left in, so the world is
+    // projected for ratio * 0.75 / 0.791 (1.686 on 16:9, about 5% wider than true). The character creator's scene is
+    // given the same width, not its 4:3.
+    const float game_scale = scale_ok ? scale : 0.791f;
+    fix_scene_aspect(g_aspect_original ? ratio * 0.75f / game_scale : ratio);
+    if (camera == nullptr || !scale_ok)
         return;
-    const float value = 1.0f / (scale * ratio);
+    const float value = g_aspect_original ? 4.0f / 3.0f / ratio : 1.0f / (scale * ratio);
     auto* field = reinterpret_cast<float*>(camera + kAspectField);
     if (*field != value)
         *field = value;

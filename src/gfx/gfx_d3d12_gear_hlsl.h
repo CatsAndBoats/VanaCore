@@ -5,18 +5,19 @@
  * space, and in alpha the strength the game gives its reflection there, 0 off the gear); 3 the occlusion and the sun's
  * shadows (ao_at); 4 the sky's colour or the sky map, as fx_ssr's input 11 (the frame's word 19 says whether).
  * u.rtx here: x the strength (gear), y the share of the world's own reflection (gear_reflect), z as fx_ssr's (the sky map),
- * w the surface depth (gear_depth).
+ * w the surface depth (gear_depth). Each pass has its own number where it needs one (gear_lay): fx_gearr the scene's pixels
+ * a texel of its layer in x (1 / gear_res), fx_gearb its radius in texels in x (gear_blur), fx_gear the pixels a texel in z.
  *
  * Two things, added over the gear's colour (the draw itself leaves the game's reflection picture out, gear_view 3):
  *   - a gloss as the rain's on wet clothes (gfx_d3d12_wet_hlsl.h WET_GLOSS_HLSL): the sky's from above, the sun's where it
  *     lights the gear, a rim at a grazing view; the normal bent by the picture's own brightness a pixel each way (the surface
  *     depth, gear_bent: rivets, plates' edges and engraving break the gloss up), only where all four neighbours are gear too,
  *     so a silhouette's step in brightness isn't taken for a slope. At the scene's size, sharp;
- *   - the world itself, soft: fx_gearr into a layer of half the scene's size each way (a quarter of the rays), a ray from the
+ *   - the world itself, soft: fx_gearr into a layer of a share of the scene's size each way (gear_res; half: a quarter of the rays), a ray from the
  *     gear along its mirror direction through the zone's meshes' tree (refl_rt's, bvh_trace), what it meets lit as the game
  *     lights the zone and shaded by a second ray toward the sun, the screen's own picture of that point where the screen shows
- *     it, the sky where it meets nothing; its alpha 1 where there is gear. fx_gearb blurs that across and then down, 3 texels
- *     each way, colour and alpha alike, so fx_gear (its input 5) divides the one by the other and gear's edge takes nothing
+ *     it, the sky where it meets nothing; its alpha 1 where there is gear. fx_gearb blurs that across and then down, a Gaussian
+ *     of gear_blur texels each way (sigma half of it), colour and alpha alike, so fx_gear (its input 5) divides the one by the other and gear's edge takes nothing
  *     from the empty texels beside it. Polished metal, not a mirror (Josh, 2026-12-10: at the scene's size it was a ray a
  *     pixel and crisper than it needs to be). Tinted by the metal's own colour. */
 #pragma once
@@ -37,7 +38,7 @@
     "  return normalize(N - t);\n" \
     "}\n" \
     "float3 gear_sky() { return max(u.fogc.rgb * 0.9 + 0.04, float3(0.16, 0.18, 0.22)); }\n" \
-    /* the world's reflection, a texel of the half-size layer: the mirror ray through the zone's meshes' tree (the frame's word \
+    /* the world's reflection, a texel of its layer (u.rtx.x scene pixels across): the mirror ray through the zone's meshes' tree (the frame's word \
      * 16 is 2 with it bound) from the one of its four scene pixels with the most gear, along the model's own smooth normal, \
      * the mean of those of the four that are gear. Not the normal the surface depth bends (gear_bent): that turns with each \
      * pixel's brightness, so each texel's ray went its own way and the reflection was a grain that crawled as the character \
@@ -47,7 +48,7 @@
     "  float3 ns = float3(0.0, 0.0, 0.0);\n" \
     "  float gm = 0.0;\n" \
     "  [unroll] for (int k = 0; k < 4; ++k) {\n" \
-    "    int2 q = min(int2(i.pos.xy) * 2 + int2(k & 1, k >> 1), hi);\n" \
+    "    int2 q = min(int2((floor(i.pos.xy) + 0.25 + 0.5 * float2(k & 1, k >> 1)) * u.rtx.x), hi);\n" \
     "    float4 gq = texel(2, q);\n" \
     "    if (gq.w < 0.004 || dot(gq.xyz, gq.xyz) < 0.25) continue;\n" \
     "    ns += normalize(gq.xyz);\n" \
@@ -126,13 +127,16 @@
     "  }\n" \
     "  return float4(rc, 1.0);\n" \
     "}\n" \
-    /* that layer blurred one way (fdir: across, then down), 3 texels each side; the alpha with the colour (fx_gear divides) */ \
+    /* that layer blurred one way (fdir: across, then down), u.rtx.x texels each side, 12 at most; the alpha with the colour \
+     * (fx_gear divides) */ \
     "float4 fx_gearb(FO i) : SV_Target {\n" \
     "  int2 p = int2(i.pos.xy), dir = fdir(), hi = int2(size_of(0)) - 1;\n" \
+    "  float rr = max(u.rtx.x, 1.0), inv = -2.0 / (rr * rr);\n" \
+    "  int nr = int(min(ceil(rr), 12.0));\n" \
     "  float4 s = float4(0.0, 0.0, 0.0, 0.0);\n" \
     "  float w = 0.0;\n" \
-    "  [unroll] for (int n = -3; n <= 3; ++n) {\n" \
-    "    float wn = exp(-float(n * n) / 4.5);\n" \
+    "  [loop] for (int n = -nr; n <= nr; ++n) {\n" \
+    "    float wn = exp(inv * float(n * n));\n" \
     "    s += texel(0, clamp(p + dir * n, int2(0, 0), hi)) * wn;\n" \
     "    w += wn;\n" \
     "  }\n" \
@@ -161,11 +165,11 @@
     "    o += u.suncol.rgb / max(max(u.suncol.r, u.suncol.g), max(u.suncol.b, 0.1)) * (ss * vs * u.sunsh.w * 1.5);\n" \
     "  }\n" \
     "  o = o / (1.0 + o);\n" \
-    /* the world: the half-size layer, blurred (input 5; u.rtx.y is 0 without it), its colour over its alpha */ \
+    /* the world: its layer, blurred (input 5, u.rtx.z scene pixels a texel; u.rtx.y is 0 without it), its colour over its alpha */ \
     "  float3 rc = float3(0.0, 0.0, 0.0);\n" \
     "  float rw = 0.0;\n" \
     "  if (u.rtx.y > 0.0) {\n" \
-    "    float4 wr = tap(5, i.pos.xy / (2.0 * size_of(5)));\n" \
+    "    float4 wr = tap(5, i.pos.xy / (max(u.rtx.z, 1.0) * size_of(5)));\n" \
     "    if (wr.a > 0.02) { rc = wr.rgb / wr.a; rw = u.rtx.y; }\n" \
     "  }\n" \
     /* laid on by the game's strength there, tinted by the metal's own colour, more at a grazing view */ \

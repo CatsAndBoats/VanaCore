@@ -1,6 +1,7 @@
 #pragma once
-// HTTPS downloads and file checks: VanaCoreApp.exe's update of the DLL (exe\update.cpp) and the DLL's update of VanaCore
-// (dll\home_update.cpp). WinHTTP and WinTrust: Windows' own, nothing to ship.
+// HTTPS downloads and file checks: VanaCoreApp.exe's update of the DLL (exe\update.cpp), the DLL's update of VanaCore
+// (dll\home_update.cpp) and its reading of GitHub's releases (dll\releases.cpp). WinHTTP and WinTrust: Windows' own,
+// nothing to ship.
 
 #include <windows.h>
 
@@ -49,33 +50,10 @@ public:
              const std::function<bool(std::size_t, std::size_t)>& going)
     {
         body.clear();
-        if (!session_)
+        Handle connect, request;
+        if (!ask(L"GET", url, accept, connect, request) || status_ != 200)
             return false;
-        wchar_t host[256] = {}, path[2048] = {}, extra[2048] = {};
-        URL_COMPONENTS uc{sizeof uc};
-        uc.lpszHostName = host, uc.dwHostNameLength = 256;
-        uc.lpszUrlPath = path, uc.dwUrlPathLength = 2048;
-        uc.lpszExtraInfo = extra, uc.dwExtraInfoLength = 2048;
-        if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS)
-            return false;
-        Handle connect(WinHttpConnect(session_.h, host, uc.nPort, 0));
-        const std::wstring target = std::wstring(path) + extra;
-        Handle request(connect ? WinHttpOpenRequest(connect.h, L"GET", target.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                                    WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
-                               : nullptr);
-        if (!request)
-            return false;
-        const std::wstring headers = std::wstring(L"Accept: ") + accept + L"\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
-        if (!WinHttpSendRequest(request.h, headers.c_str(), static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-            !WinHttpReceiveResponse(request.h, nullptr))
-            return false;
-        DWORD status = 0, size = sizeof status;
-        WinHttpQueryHeaders(request.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
-                            WINHTTP_NO_HEADER_INDEX);
-        if (status != 200)
-            return false;
-        DWORD total = 0;
-        size = sizeof total;
+        DWORD total = 0, size = sizeof total;
         if (!WinHttpQueryHeaders(request.h, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &total,
                                  &size, WINHTTP_NO_HEADER_INDEX))
             total = 0;
@@ -94,8 +72,59 @@ public:
         }
     }
 
+    // `url` asked for without its body (HEAD), following redirects: true when it's there (200), `landed` the address the
+    // answer came from (GitHub's releases/latest lands on the latest release's own page)
+    bool head(const std::wstring& url, std::wstring* landed = nullptr)
+    {
+        Handle connect, request;
+        if (!ask(L"HEAD", url, L"*/*", connect, request) || status_ != 200)
+            return false;
+        if (landed != nullptr) {
+            wchar_t at[4096] = {};
+            DWORD size = sizeof at;
+            if (!WinHttpQueryOption(request.h, WINHTTP_OPTION_URL, at, &size))
+                return false;
+            *landed = at;
+        }
+        return true;
+    }
+
+    // The last get's or head's answer (404: not there), 0 when there was none
+    DWORD status() const { return status_; }
+
 private:
+    // `verb` sent for `url` (https only) and its answer's headers taken: status_ its status, false when there was no answer
+    bool ask(const wchar_t* verb, const std::wstring& url, const wchar_t* accept, Handle& connect, Handle& request)
+    {
+        status_ = 0;
+        if (!session_)
+            return false;
+        wchar_t host[256] = {}, path[2048] = {}, extra[2048] = {};
+        URL_COMPONENTS uc{sizeof uc};
+        uc.lpszHostName = host, uc.dwHostNameLength = 256;
+        uc.lpszUrlPath = path, uc.dwUrlPathLength = 2048;
+        uc.lpszExtraInfo = extra, uc.dwExtraInfoLength = 2048;
+        if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS)
+            return false;
+        connect.h = WinHttpConnect(session_.h, host, uc.nPort, 0);
+        const std::wstring target = std::wstring(path) + extra;
+        request.h = connect ? WinHttpOpenRequest(connect.h, verb, target.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                 WINHTTP_FLAG_SECURE)
+                            : nullptr;
+        if (!request)
+            return false;
+        const std::wstring headers = std::wstring(L"Accept: ") + accept + L"\r\n";
+        if (!WinHttpSendRequest(request.h, headers.c_str(), static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpReceiveResponse(request.h, nullptr))
+            return false;
+        DWORD size = sizeof status_;
+        WinHttpQueryHeaders(request.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status_, &size,
+                            WINHTTP_NO_HEADER_INDEX);
+        return true;
+    }
+
     Handle session_;
+    DWORD status_ = 0;
 };
 
 // SHA-256 of `data` as lowercase hex ("" when Windows can't)

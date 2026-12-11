@@ -31,27 +31,23 @@ static int lamp_layer(FxU* u, GfxTex* depth, FxTex* cols, unsigned casts)
     int32_t in[12] = { -1, -1, -1, -1, -1, -1, -1, -1, cols->srv, depth->srv, u->llc2[2] > 0.0f ? g_fx.cmask.srv : -1,
         u->lsm[0][0] > 0.0f ? g_fx.lampm.srv : -1 };
     /* By how far from the camera the surface is ([graphics.effects] elight_lamp_sharp, in world units; 0: every texel worked
-     * out, as before): as fine as the screen up to that far, up to twice that laid between the texels of a step at half the
-     * size each way (g_el.ll[2]), and beyond between those of one at a quarter (g_el.ll[3]). From the camera and not the player:
-     * it is how large a thing is on the screen that says how fine its light need be. fx_lamp: u->llc2.x the distance from which
-     * a step lays its texels between the step before's (input 0), -u->llc2.w - 1 the one under which a step before the last
-     * works nothing out (a little short of where the next starts to read it, so the texels round that line are there). Not
-     * with a light that has a disc: each texel's ray goes to its own point of it, and it is fx_lampb's blocks that make the
-     * penumbra of them.
+     * out, as before): as fine as the screen up to that far, and beyond laid between the texels of a step at half the size
+     * each way (g_el.ll[2]). From the camera and not the player: it is how large a thing is on the screen that says how fine
+     * its light need be. fx_lamp: u->llc2.x the distance from which a step lays its texels between the step before's (input
+     * 0), -u->llc2.w - 1 the one under which a step before the last works nothing out (a little short of where the next
+     * starts to read it, so the texels round that line are there). Not with a light that has a disc: each texel's ray goes
+     * to its own point of it, and it is fx_lampb's blocks that make the penumbra of them.
      * A lamp's light 40 yalms off cost as much a pixel as the one overhead (Josh's ask, 2026-12-10: sharp near, coarser by
-     * distance). Lower Jeuno at night, 2560x1600, the two steps without the quarter: the layer's 9.0 ms were 8.6 from 20
-     * yalms, 7.6 from 15, 6.6 from 10, 5.8 from 5, and 4.9 with all of it at half. */
-    const float from = g_fxs.elight_lamp_sharp, beyond = 2.0f * from;
-    const uint32_t cw = (w + 1) / 2, ch = (h + 1) / 2, qw = (cw + 1) / 2, qh = (ch + 1) / 2;
+     * distance). Lower Jeuno at night, 2560x1600: the layer's 9.0 ms were 8.6 from 20 yalms, 7.6 from 15, 6.6 from 10, 5.8
+     * from 5, and 4.9 with all of it at half.
+     * A third step at a quarter, from twice as far, was taken out (2026-12-11): Lower Jeuno's lamp-lit shop fronts across
+     * the square came out in blobs 4 pixels wide that ran over the awning's and the pillars' edges and slid as the camera
+     * moved ("super fuzzy as I move", Josh). */
+    const float from = g_fxs.elight_lamp_sharp;
+    const uint32_t cw = (w + 1) / 2, ch = (h + 1) / 2;
     if (from > 0.0f && !(u->llc3[0] > 0.0f) && cw >= 4 && ch >= 4 && fx_tex(&g_el.ll[2], RGBA, cw, ch))
     {
-        if (qw >= 4 && qh >= 4 && fx_tex(&g_el.ll[3], RGBA, qw, qh))
-        {
-            u->llc3[1] = (float)qw, u->llc3[2] = (float)qh;
-            u->llc2[3] = -1.0f - fmaxf(0.9f * beyond - 0.5f, 0.0f);
-            fx_pass(&g_el.ll[3], FX_LAMP, u, in, 12, 0, 0);
-            in[0] = g_el.ll[3].srv, u->llc2[0] = beyond;
-        }
+        u->llc2[0] = 0.0f; /* (every texel of this step that is worked out is its own) */
         u->llc3[1] = (float)cw, u->llc3[2] = (float)ch;
         u->llc2[3] = -1.0f - fmaxf(0.9f * from - 0.5f, 0.0f);
         fx_pass(&g_el.ll[2], FX_LAMP, u, in, 12, 0, 0);

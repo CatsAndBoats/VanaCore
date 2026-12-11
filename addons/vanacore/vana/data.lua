@@ -2017,7 +2017,7 @@ TIPS.rows = {
         .. 'It follows the window as it changes. 75% and 50% make the menus 1.33x and 2x bigger.\n'
         .. '% of the screen: a share of your monitor, whatever the window.',
     ['ui.aspect'] = 'The shape the menus and text keep when the window is another shape. Changes at once.\n'
-        .. 'Game\'s: the game resolution\'s shape, centred.\n'
+        .. 'Game resolution: the game resolution\'s shape, centred.\n'
         .. 'Fill the window: stretched to the window\'s shape.\n'
         .. '5:4 to 48:9: always that shape, centred.\n'
         .. 'Works with UI resolution on Fit the game window (or a size of that shape).',
@@ -2045,7 +2045,7 @@ TIPS.rows = {
     ['client.fps.background'] = 'The frame rate while another window is in front.\n'
         .. 'Reduced FPS: 30 frames a second, so the game takes less of your PC while you do something else.',
     ['client.priority'] = 'Above normal: Windows runs the game ahead of your other programs, even in the background, so a busy PC slows it less.\n'
-        .. 'Game\'s: normal while the game is in front, lowest while it\'s in the background.',
+        .. 'Normal: Windows\' normal while the game is in front, lowest while it\'s in the background.',
     ['client.framepacing'] = 'At 60 FPS, keeps characters\' motion and weapon skills, spells and effects at real speed when the frame rate drops, instead of slowing down.',
     ['client.framepacing.smooth'] = 'Above 60 FPS (Max FPS 120, 144 and so on, or Unlocked), keeps the game at its normal speed: animations, effects, the camera and the interface. TrueFPS\'s timing, by SQLCommit.\n'
         .. 'Off: above 60 is 60, and Unlocked runs the game fast.',
@@ -2064,8 +2064,9 @@ TIPS.rows = {
     ['window.mouse.scale'] = 'Keeps the mouse lined up when the window is a different size from the game.',
     ['window.dpiaware'] = 'Draws at your screen\'s real pixels so a scaled display (125%) is not blurry. Windows are smaller. Needs a restart.',
     ['graphics.aspect'] = 'The shape of the 3D world.\n'
-        .. 'Game\'s: as the game draws it, so it can look stretched.\n'
-        .. 'Fit the window: matches the window\'s shape, with no stretching.\n'
+        .. 'Fit the window: the true shape for the window.\n'
+        .. 'Original FFXI: fits the window, about 5% wider, as FFXI has always drawn it.\n'
+        .. 'Off: left to the game, so it can look stretched.\n'
         .. '5:4 to 48:9: always that shape, whatever the window.',
     -- Client: Game > Frame rate, the FPS counter
     ['client.fps.display'] = 'Shows the frames per second on screen.',
@@ -2333,6 +2334,8 @@ TIPS.rows = {
     ['graphics.effects.gear'] = 'How strong the shine on metal gear is: a gloss from the sky and the sun, and the world reflected in it. 0 leaves the game\'s own.',
     ['graphics.effects.gear_reflect'] = 'How much of the world around shows in shiny gear. 0 leaves the gloss alone.',
     ['graphics.effects.gear_depth'] = 'How much rivets, edges and engraving break up the shine on gear.',
+    ['graphics.effects.gear_res'] = 'How sharp the world reflected in shiny gear is: the share of the screen\'s size it is worked out at, 25, 50, 75 or 100%. Higher is sharper and costs more.',
+    ['graphics.effects.gear_blur'] = 'Softens the world reflected in shiny gear, 0 to 12. 0 is no blur.',
     ['graphics.effects.refl_sun'] = 'The bright sparkle of the sun on the ground: Off, Low or High.',
     ['graphics.effects.pom_refl'] = 'How far down into the stones the ground reflects: 1 is down to the bottom of the grooves, lower leaves the grooves dry, 0 is only the very tops.',
     ['graphics.effects.refl_bump'] = 'How much the stone\'s own texture bends the reflections: grooves and tile edges give them depth.',
@@ -3719,9 +3722,9 @@ function M.display_rows()
                        dropdown('Background resolution', 'graphics', 'background', '3072x3072', background_options()))),
                    (function (row) row.show_if = dlss_sized return row end)(note('Set by DLSS or FSR while on.', 'lock')),
                    -- the picture's shape and smoothing (under Picture till asked for here, 2026-11-10)
-                   as_dropdown(choice('Aspect ratio', 'graphics', 'aspect', 'auto', aspects({ { 'off', "Game's" }, { 'auto', 'Fit the window' } }))),
+                   as_dropdown(choice('Aspect ratio', 'graphics', 'aspect', 'auto', aspects({ { 'auto', 'Fit the window' }, { 'original', 'Original FFXI' }, { 'off', 'Off' } }))),
                    dropdown('UI resolution', 'ffxi', 'resolution.ui', '', resolutions('resolution.ui', 'Same as Resolution')),
-                   needs_dx(as_dropdown(choice('UI aspect ratio', 'ui', 'aspect', 'game', aspects({ { 'game', "Game's" }, { 'off', 'Fill the window' } })))),
+                   needs_dx(as_dropdown(choice('UI aspect ratio', 'ui', 'aspect', 'game', aspects({ { 'game', 'Game resolution' }, { 'off', 'Fill the window' } })))),
                    needs_dx(choice('Anti-aliasing', 'graphics', 'antialias', 'off', { { 'off', 'Off' }, { 'fxaa', 'FXAA' } })),
                    -- drag the edges / maximize, in a window (on by default, 2026-11-29; the Resolution sub-panel's last, under Anti-aliasing, 2026-12-06)
                    (function (row) row.show_if = function () return not full end return row end)(
@@ -3731,7 +3734,7 @@ function M.display_rows()
                    hinted(as_dropdown(choice('Max FPS', 'client', 'fps.max', '60', { { '30', '30 FPS' }, { '45', '45 FPS' }, { '60', '60 FPS' }, { '120', '120 FPS' }, { '144', '144 FPS' }, { '165', '165 FPS' }, { '240', '240 FPS' }, { '0', 'Unlocked' } })), 'before frame gen'),
                    choice('Cutscene FPS', 'client', 'fps.cutscene', '', { { '', 'Same' }, { '30', '30 FPS' }, { '60', '60 FPS' }, { '0', 'Unlocked', tip = 'Cutscenes play faster. Use at your own risk - Game was designed for 30/60 FPS' } }),
                    dropdown('Background FPS', 'client', 'fps.background', '30', { { '0', 'Same as Max FPS' }, { '30', 'Reduced FPS' } }),
-                   dropdown('CPU priority', 'client', 'priority', '0', { { '0', "Game's" }, { '1', 'Above normal' } }),
+                   dropdown('CPU priority', 'client', 'priority', '0', { { '0', 'Normal' }, { '1', 'Above normal' } }),
                    toggle('V-Sync', 'graphics', 'vsync', false),
                    needs_dx(choice('Cutscene V-Sync', 'graphics', 'vsync.cutscene', '', { { '', 'Same' }, { '0', 'Off' } })),
                    subheader(full and 'Monitor' or 'Window') }
@@ -4999,6 +5002,20 @@ local TABS = {
                 toggle('Only Walkable Floors', FX, 'refl_walkable', true),
                 -- the rain's drops kept out of the reflections (gfx_d3d12_rtfx.h mfx_takes): rising up through the floor, they looked odd
                 toggle('Hide Rain in Reflections', FX, 'refl_no_rain', true),
+                -- shiny gear's reflection of the world (gfx_d3d12_gear.h gear_lay): its layer's size, a share of the scene's each way
+                -- (gear_res 0.25 to 1), and the Gaussian over it, its radius in the layer's texels (gear_blur 0 to 12)
+                (function ()
+                    local row = needs_dx12(choice('Shiny Gear: Resolution', FX, 'gear_res', '0.5', { { '0.25', 'Low' }, { '0.5', 'Medium' }, { '0.75', 'High' }, { '1', 'Max' } }))
+                    row.get = function ()
+                        local value = tonumber(vana.config.get(FX, 'gear_res') or '')
+                        if value == nil then
+                            return row.default
+                        end
+                        return value < 0.375 and '0.25' or value < 0.625 and '0.5' or value < 0.875 and '0.75' or '1'
+                    end
+                    return row
+                end)(),
+                needs_dx12(slider('Shiny Gear: Blur', FX, 'gear_blur', 3, 0, 12, 1, '%d')),
                 effect('Bounce Lighting', 'gi', 0, 0.5),
                 note('Light picked up from lit surfaces nearby: colour on what is beside them, fill in the corners. DirectX 12.'),
                 slider('Strength', FX, 'gi', 0.5, 0, 2, 0.05),

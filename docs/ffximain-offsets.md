@@ -288,6 +288,8 @@ under each.
 | [Frame rate cap (`src/core/framerate.cpp`)](#frame-rate-cap-srccoreframeratecpp) | 2 |
 | [Frame pacing (`src/core/framepacing.cpp`)](#frame-pacing-srccoreframepacingcpp) | 10 |
 | [SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)](#sse-skinning-on-amd-cpus-srccoreskinssecpp) | 1 |
+| [Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)](#waits-on-dxvks-direct3d-8-srccoredxvkcpp) | 4 |
+| [Palette textures made uncompressed (`src/core/texplain.cpp`)](#palette-textures-made-uncompressed-srccoretexplaincpp) | 2 |
 | [Frame timing log and recording (`src/core/frametime.cpp`)](#frame-timing-log-and-recording-srccoreframetimecpp) | none |
 | [World and interface sound volume (`src/core/soundmix.cpp`)](#world-and-interface-sound-volume-srccoresoundmixcpp) | 5 |
 | [Sound slots (`src/core/soundslots.cpp`)](#sound-slots-srccoresoundslotscpp) | 6 |
@@ -843,6 +845,21 @@ under each.
 **CatsEyeXI address:** the setter and wait addresses are only logged at run time (`FPS: took over ... FFXiMain.dll+0x%X`); not recorded in source.
 **Retail:** both patterns are fully literal except the three global/field slots, so any compiler change in these two functions breaks them. Not found: the setter case logs `FPS: couldn't find the game's frame rate setting` and the game keeps its own 30 FPS cap; the wait case logs `couldn't find the game's frame rate wait` and the game keeps its own wait. Fragile: `kLastAt`/`kConfigAt`/`kFieldAt` and the `kWaitJump`/`kWaitSecond` offsets are hard-coded distances into the match; the divisor field offset is read from the code (`kFieldAt`), not assumed. The game's normal divisor 2 (30 FPS) and `kGameRate` 60 are assumed.
 
+#### Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)
+
+**Setting:** `[graphics] dxvk.fixes` (default 1); only when the game's own Direct3D 8 device is DXVK's (its code in a `d3d8.dll`, with `d3d9.dll` and `vulkan-1.dll` loaded). Looked for in the first frame after the device is made; read at start, never put back.
+**What it does:** The 16x16 visibility read-back's CopyRects, LockRect and UnlockRect become direct calls to VanaCore (their pushes kept, the vtable load dropped), and the character's and door's calls to the same check go through a stub that notes the probe object first. The model vertex cache's Lock becomes a direct call that locks with DISCARD and fills from the game's own copy. The texture pool and state-block guard hook the device's vtable only (no game code).
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kProbe` (`dxvk.cpp:839`) | the read-back from its copy to its unlock | 160 bytes, `??` over the two rects' addresses | must be there exactly once; the copy at +0x14 (7 bytes), the lock at +0x33 (7), the unlock at +0x81 (6), each checked against its original bytes before it's written |
+| `kActorCalls[0]` (`dxvk.cpp:853`) | the character actor's OnDraw call of the check: `lea ecx,[esi+8F0h]; call; cmp eax,ebp; mov [esi+9F4h],eax` | `8D 8E F0 08 00 00 E8 ?? ?? ?? ?? 3B C5 89 86 F4 09 00 00` | the call's rel32 at +7 pointed at the stub; skipped unless found once |
+| `kActorCalls[1]` (`dxvk.cpp:853`) | the door actor's call of the check | `8D 8E 8C 08 00 00 E8 ?? ?? ?? ?? 85 C0 0F 84` | as above, and only when it calls the same check as the character's |
+| `kVertexLock` (`dxvk.cpp:1111`) | the vertex cache's whole-buffer Lock | `8B 46 4C 8D 4C 24 28 53 51 8B 4E 58 8B 10 C1 E1 03 51 53 50 FF 52 2C 85 C0 74 05 53 FF D7 EB` | must be there exactly once; 11 bytes at +12 rewritten |
+
+**CatsEyeXI address:** not checked against the CatsEyeXI build yet.
+**Retail:** from xiperf and VanaCore issue #53, against the 2026-10-05 retail client: the read-back at `+0x6C8B0` (copy `+0x6C8F9`, lock `+0x6C918`, unlock `+0x6C966`), the vertex cache at `+0x2CE20` (its lock `+0x2CE9D`); the character and door calls from the 2026-11-02 client at `+0xCC682` and `+0xAC88E`. Hard-coded: the game object's vertex count at `+0x58` and its system-memory copy at `+0x7A`, each vertex 8 bytes. Missing: `DXVK: the game's 16x16 read-back not found in this FFXiMain.dll` (or the vertex cache's lock); that one waits as before.
+
 #### SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)
 
 **Setting:** `[client] cpu.sse` (default 1); looked for in the first frame it's on, applied and put back live.
@@ -854,6 +871,19 @@ under each.
 
 **CatsEyeXI address:** the getter at `+0xD560` (VA `0x1000D560`), table pointer `+0x454578`; callers `+0x2EFE3` (skinning dispatcher at `+0x2EFE0`, x87 path `+0x2F010`) and `+0x30FC8`. The CPU check that fills the table ends at `+0xD4D7`.
 **Retail:** reported by VanaCore issue #38 against the 2026-10-05 retail client with the same getter and two callers. Hard-coded: byte 9 of the table. Missing: "the game's CPU feature getter wasn't found"; another caller count: "has N callers, not 2"; either way nothing is written.
+
+#### Palette textures made uncompressed (`src/core/texplain.cpp`)
+
+**Setting:** `[client] texture.uncompressed` (default 0); looked for in the first frame it's 1, then applied live. The code stays changed once it is: at 0 the changed code stores the game's own formats.
+**What it does:** The game's texture creation sends a palette texture that has a palette to its compressed path before any check of `texture_compression`. That path has two ends, each storing the format it asks D3DX for with `mov dword ptr [esp+..],imm32`: `'DXT3'` (24/32-bit) and `'DXT1'` (16-bit). Each store (8 bytes) becomes a call to a routine of VanaCore's and three nops. The routine stores the format: the game's, or the uncompressed path's (`D3DFMT_A8R8G8B8` 0x15, `D3DFMT_A1R5G5B5` 0x19) for a texture over 32 a side while the setting is 1 and at least a fifth of the address space is free (a quarter, once it has been under a fifth). It reads the two sizes from the stack slots the game stored them in just before; `edx` is free there, `eax` and `ecx` are kept.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kDxt3` (`texplain.cpp`) | the 24/32-bit end, from `xor eax,eax; mov al,[esi+2Ah]` to `push 1; push edx` | `33 C0 8A 46 2A 89 4C 24 14 8B 0D ?? ?? ?? ?? C7 44 24 1C 44 58 54 33 89 44 24 18 8D 54 24 1C 8B 41 0C 6A 01 52` | must be there once, with `89 44 24 20` (`mov [esp+20h],eax`, the first size) in the 4 bytes before; the store at +15 is replaced. Sizes at `[esp+20h]` and `[esp+14h]`, format at `[esp+1Ch]` |
+| `kDxt1` (`texplain.cpp`) | the 16-bit end, the same code with other stack slots | `33 C0 8A 46 2A 89 4C 24 18 8B 0D ?? ?? ?? ?? C7 44 24 20 44 58 54 31 89 44 24 1C 8D 54 24 20 8B 41 0C 6A 01 52` | must be there once, with `89 44 24 14` (`mov [esp+14h],eax`) in the 4 bytes before; the store at +15 is replaced. Sizes at `[esp+14h]` and `[esp+18h]`, format at `[esp+20h]` |
+
+**CatsEyeXI address:** the patterns at `+0x39A69` and `+0x39AFA` (one match each, 2026-12-11, in a running game), the stores at `+0x39A78` and `+0x39B09`.
+**Retail:** VanaCore issue #37 gives the same two patterns for the 2026-10-05 client (`+0x39C59`, `+0x39CEA`), each found once there. Checked offline on 2026-12-11 against the unpacked builds in `build\sigverify` (stamps `694e5965` CatsEyeXI, `6ae818b4` and `6b113b4b` retail): one match each, the 4 bytes before as expected. Hard-coded: the stack slots of the two sizes and the format, and that `edx` is dead after the store. Missing, found twice, or the bytes before not as expected: "the game's DXT3 (or DXT1) texture format wasn't found" or "isn't as expected"; either way nothing is written. `itemrarity.cpp` and `itemslot.cpp` read the 32x32 item icon and slot textures as DXT blocks, which is why 32x32 and smaller keep the game's formats.
 
 #### Frame pacing (`src/core/framepacing.cpp`)
 

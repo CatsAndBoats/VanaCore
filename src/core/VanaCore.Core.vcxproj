@@ -98,6 +98,7 @@ exit /b 0</Command>
     <ClCompile Include="windowfx.cpp" />
     <ClCompile Include="noblink.cpp" />
     <ClCompile Include="skinsse.cpp" />
+    <ClCompile Include="dxvk.cpp" />
     <ClCompile Include="fishing.cpp" />
     <ClCompile Include="autologin.cpp" />
     <ClCompile Include="titlesnow.cpp" />
@@ -291,6 +292,7 @@ exit /b 0</Command>
     <ClCompile Include="gamesave.cpp" />
     <ClCompile Include="text.cpp" />
     <ClCompile Include="texmips.cpp" />
+    <ClCompile Include="texplain.cpp" />
     <ClCompile Include="decorations.cpp" />
     <ClCompile Include="trusts.cpp" />
     <ClCompile Include="ui.cpp" />
@@ -419,6 +421,7 @@ exit /b 0</Command>
     <ClInclude Include="windowfx.hpp" />
     <ClInclude Include="noblink.hpp" />
     <ClInclude Include="skinsse.hpp" />
+    <ClInclude Include="dxvk.hpp" />
     <ClInclude Include="fishing.hpp" />
     <ClInclude Include="autologin.hpp" />
     <ClInclude Include="titlesnow.hpp" />
@@ -612,6 +615,7 @@ exit /b 0</Command>
     <ClInclude Include="settings.hpp" />
     <ClInclude Include="text.hpp" />
     <ClInclude Include="texmips.hpp" />
+    <ClInclude Include="texplain.hpp" />
     <ClInclude Include="textcache.hpp" />
     <ClInclude Include="textshade.hpp" />
     <ClInclude Include="decorations.hpp" />

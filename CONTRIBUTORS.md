@@ -6,7 +6,7 @@ helped with.
 
 | Contributor | Helped with |
 | --- | --- |
-| [petreman](https://github.com/petreman) | [#13](https://github.com/CatsAndBoats/VanaCore/issues/13) private-server start with the current retail (Steam) client: polcore 1.18.12's port pattern and the Interface version codes, [#14](https://github.com/CatsAndBoats/VanaCore/issues/14) TrueFPS above 60 FPS |
+| [petreman](https://github.com/petreman) | [#13](https://github.com/CatsAndBoats/VanaCore/issues/13) private-server start with the current retail (Steam) client: polcore 1.18.12's port pattern and the Interface version codes, [#14](https://github.com/CatsAndBoats/VanaCore/issues/14) TrueFPS above 60 FPS, [#38](https://github.com/CatsAndBoats/VanaCore/issues/38) SSE skinning on AMD CPUs and [#53](https://github.com/CatsAndBoats/VanaCore/issues/53) the waits on DXVK's Direct3D 8 (both from [xiperf](https://github.com/xirefined/xiperf)) |
 | [AeonFlux84](https://github.com/AeonFlux84) | [#17](https://github.com/CatsAndBoats/VanaCore/issues/17) scroll bars in the VanaCore App |
 | [Masikis](https://github.com/masikis) | in-depth testing on retail and with Windower |
 | Ender | retail: PlayOnline's desktop-wide mouse hook (PolHook.dll) that made Explorer and other programs' mouse lag, found and written up |
