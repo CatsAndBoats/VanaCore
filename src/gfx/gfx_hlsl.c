@@ -576,8 +576,8 @@ static void hgt_expr(char* out, size_t n, const char* coord)
  * hides what is behind it; the coordinates the draw then reads (vin.t0) are where the ray met the stone. With pom_shadow, a
  * few steps from there toward the sun (sun: u.tfactor for the game's own shaders, the directional light for the lit pixel
  * function) find whether a nearer stone shades it (nm_shadow).
- * T and B are the cotangent frame emit_normal_map builds (the coordinates' gradients times |det|); nm_dip how deep it ended (0
- * the stones' tops, 1 the joints' bottom) */
+ * Tg and Bg are the coordinates' gradients over the face's plane (emit_normal_map's dp1, dp2, du1, du2); nm_dip how deep it
+ * ended (0 the stones' tops, 1 the joints' bottom) */
 static void emit_pom(Sb* b, const char* sun)
 {
     char h0[160], h1[160], h2[160], h3[160];
@@ -585,10 +585,19 @@ static void emit_pom(Sb* b, const char* sun)
     hgt_expr(h1, sizeof h1, "pc");
     hgt_expr(h2, sizeof h2, "pp");
     hgt_expr(h3, sizeof h3, "ph + lO * (dh * f)");
+    /* ... by the face's own plane (Nf, from the position's gradients), not the game's normal: that is smoothed round a wall's
+     * corner, up to 45 degrees off either face near it, and the walk taken along it slid the bricks into a jumbled column down
+     * every corner (Ru'Lude, 2026-12-09). The normal map still bends the smooth one */
     sb_printf(b, "    {\n"
-                 "      float3 Tg = T / max(abs(det), 1e-24), Bg = B / max(abs(det), 1e-24);\n"
                  "      float3 V = normalize(-pe);\n"
-                 "      float vn = dot(V, Ng);\n"
+                 "      float3 Nf = cross(dp1, dp2);\n"
+                 "      Nf = dot(Nf, Nf) > 1e-36 ? normalize(Nf) : Ng;\n"
+                 "      if (dot(Nf, V) < 0.0) Nf = -Nf;\n"
+                 "      float3 q2 = cross(dp2, Nf), q1 = cross(Nf, dp1);\n"
+                 "      float qd = dot(dp1, q2);\n"
+                 "      qd = abs(qd) > 1e-24 ? qd : 1e-24;\n"
+                 "      float3 Tg = (q2 * du1.x + q1 * du2.x) / qd, Bg = (q2 * du1.y + q1 * du2.y) / qd;\n"
+                 "      float vn = dot(V, Nf);\n"
                  "      if (vn > 0.03) {\n"
                  "        float Dw = u.fogcolor.w / max(length(Tg), 1e-12);\n"
                  "        float2 dO = -float2(dot(Tg, V), dot(Bg, V)) / max(vn, 0.2) * Dw;\n"
@@ -606,7 +615,7 @@ static void emit_pom(Sb* b, const char* sun)
         h0, h1, h2);
     if (sun)
         sb_printf(b, "        float3 Ls = normalize(%s);\n"
-                     "        float ln = dot(Ls, Ng);\n"
+                     "        float ln = dot(Ls, Nf);\n"
                      "        if (ln > 0.02 && dh > 0.002) {\n"
                      "          float2 lO = float2(dot(Tg, Ls), dot(Bg, Ls)) / max(ln, 0.15) * Dw;\n"
                      "          float occ = 0.0;\n"
@@ -714,19 +723,46 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
          * them the texture ran straight down in streaks (Garlaige's walls, cut from the same corner of the atlas). A wall's is 0
          * exactly; a floor's falls as it's seen more edge-on, and at 0.35 pixels of the floor near the cut flipped between the
          * world's tiles and the game's as the camera turned - the floor at the player's feet moved */
+        /* ... but that was the angle between the two gradients alone, whatever their lengths: a wall a hair off plumb seen square
+         * on (one gradient along it, the other a sliver across) passed as a floor and was laid in streaks, a plumb one's rounding
+         * noise flickered over 0.03 (static), and a steep chamfer passed too. Now the surface's own normal, from the world's x,
+         * height (the next slot's z, d3d8_kerb.h uvw_begin) and z: a floor within about 47 degrees of level, Lower Jeuno's ramps
+         * (40) kept, Ru'Lude's frieze chamfers (55 and more) left to the game (2026-12-09) */
         sb_printf(b, "  g_uvr_r = float4(%s.t%d.zw, %s.t%d.xy);\n"
+                     "  float uvr_flat = 0.0; float3 uvr_fn = float3(0.0, 1.0, 0.0);\n"
                      "  { float2 a = ddx(%s.t%d.xy), c = ddy(%s.t%d.xy);\n"
-                     "    float flat = abs(a.x * c.y - a.y * c.x) / (length(a) * length(c) + 1e-12);\n"
+                     "    float3 fn = cross(float3(a.x, ddx(%s.t%d.z), a.y), float3(c.x, ddy(%s.t%d.z), c.y));\n"
+                     "    uvr_flat = abs(fn.y) / (length(fn) + 1e-20); uvr_fn = fn;\n"
                      "    float2 g = frac(%s.t0.xy) + 1e-4; float m = 4e-3;\n"
-                     "    g_uvr_in = flat > 0.03 && (%s(all(g >= g_uvr_r.xy - m) && all(g <= g_uvr_r.xy + g_uvr_r.zw + m))) ? 1.0 : 0.0; }\n"
-                     /* the gradients of both, before either is chosen: in a 2x2 block across the join of two pieces some pixels took
-                      * the world's coordinates and some the game's, and their difference made the gradient - a line of wrong mips and
-                      * a bent normal map down every join, crawling as the camera moved */
-                     "  { float2 gd1 = ddx(%s.t0.xy), gd2 = ddy(%s.t0.xy);\n"
+                     "    g_uvr_in = uvr_flat > 0.68 && (%s(all(g >= g_uvr_r.xy - m) && all(g <= g_uvr_r.xy + g_uvr_r.zw + m))) ? 1.0 : 0.0; }\n",
+            v, us, v, us + 1, v, us, v, us, v, us + 1, v, us + 1, v, force ? "true || " : "");
+        /* the gradients of both, before either is chosen: in a 2x2 block across the join of two pieces some pixels took the world's
+         * coordinates and some the game's, and their difference made the gradient - a line of wrong mips and a bent normal map down
+         * every join, crawling as the camera moved */
+        /* ... and a wall (within about 11 degrees of plumb) of a texture laid whole: laid by the world too, its rows by the
+         * height and its columns along the world's axis it runs nearest. The game lays each piece of a wall with its own offset,
+         * a scale a little off its neighbours' and some on a slant (Ru'Lude's bricks: 1/8 of the texture a yalm, and 0.121, 0.148
+         * beside it; 1/32 for the cliff's blocks), so the courses stepped at every join. The game's scales up the wall (kv: v's
+         * change over the height's) and along it (ka: u's over the axis') are kept, each snapped to a power of two, and their signs
+         * (the texture the game's way round); where the game runs the texture's u up the wall instead, it's left as it lays it. Height and the axes are in the map's units (the next slot's z) */
+        sb_printf(b, "  { float2 gd1 = ddx(%s.t0.xy), gd2 = ddy(%s.t0.xy);\n"
                      "    float2 wd1 = ddx(%s.t%d.xy) * g_uvr_r.zw, wd2 = ddy(%s.t%d.xy) * g_uvr_r.zw;\n"
-                     "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : gd1; g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : gd2; }\n"
+                     "    float hz = %s.t%d.z; float2 gh = float2(ddx(hz), ddy(hz));\n"
+                     "    float hh = dot(gh, gh);\n"
+                     "    float kv = dot(float2(gd1.y, gd2.y), gh) / max(hh, 1e-30), ku = dot(float2(gd1.x, gd2.x), gh) / max(hh, 1e-30);\n"
+                     "    float ks = (kv < 0.0 ? -1.0 : 1.0) * exp2(round(log2(max(abs(kv), 1e-30))));\n"
+                     "    bool alv = abs(uvr_fn.x) > abs(uvr_fn.z);\n"
+                     "    float along = alv ? %s.t%d.y : %s.t%d.x;\n"
+                     "    float2 ga = alv ? float2(wd1.y, wd2.y) : float2(wd1.x, wd2.x);\n"
+                     "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
+                     "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
+                     "    float wl = g_uvr_in < 0.5 && uvr_flat < 0.2 && hh > 1e-14 && abs(kv) > 1e-4 && abs(ku) <= abs(kv) &&\n"
+                     "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
+                     "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
+                     "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
+                     "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz); }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
-            v, us, v, us + 1, v, us, v, us, v, force ? "true || " : "", v, v, v, us, v, us, v, v, us);
+            v, v, v, us, v, us, v, us + 1, v, us, v, us, v, v, v, us);
     }
     if (pix)
     {

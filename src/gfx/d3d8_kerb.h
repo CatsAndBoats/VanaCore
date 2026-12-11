@@ -429,6 +429,11 @@ static void uvw_begin(void)
             return;
         float R[16] = { 0 };
         R[12] = rect[2], R[13] = rect[3], R[15] = 1.0f; /* the next slot: the rectangle's size, whatever the position */
+        /* ... and in its z the world's height, in the map's units (its scale, sqrt |det|): the floor test's normal (gfx_hlsl.c).
+         * From the world's x and z alone a wall a hair off plumb passed as a floor seen square on, laid by the world in streaks
+         * or flickering pixel by pixel between the two (Ru'Lude's cliff wall, 0.0002 off plumb, 2026-12-09) */
+        const float sc = sqrtf(fabsf(m[0] * m[3] - m[1] * m[2]));
+        R[2] = Wp[1] * sc, R[6] = Wp[5] * sc, R[10] = Wp[9] * sc, R[14] = Wp[13] * sc;
         T[14] = rect[0], T[15] = rect[1];                /* this one's zw: its corner */
         g_uvw_tci2 = s->tss[st + 1][11], g_uvw_ttf2 = s->tss[st + 1][24];
         memcpy(g_uvw_xf2, s->xf[16 + st + 1], sizeof g_uvw_xf2);
