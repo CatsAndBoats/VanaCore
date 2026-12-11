@@ -10,6 +10,8 @@
 #include <cstring>
 #include <iterator>
 
+#include "game.hpp"
+#include "zoneweather.hpp"
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
@@ -74,13 +76,23 @@ constexpr std::ptrdiff_t kSchedulerStartCall = 21;
 constexpr char kSchedulerVolume[] = "D9 44 24 00 6A 00 E8 ?? ?? ?? ?? 50 A1 ?? ?? ?? ?? 50 E8 ?? ?? ?? ?? 83 C4 0C C6 05 ?? ?? ?? ?? 01";
 constexpr std::ptrdiff_t kSchedulerVolumeCall = 18;
 
+// Matched-handle branch of a timed transition. EDI selects the handle, ECX points
+// to its slot, and EAX holds the native target after the absolute load.
+constexpr char kTimedRamp[] = "3B FB 7C 08 39 B9 C0 00 00 00 75 4B 3B F3 74 1D A1 ?? ?? ?? ?? "
+                              "8B 51 70 C1 E0 0C 2B C2 89 71 6C 05 00 08 00 00 99 F7 FE 89 41 74";
+constexpr std::ptrdiff_t kRampCalculation = 21;
+std::uintptr_t g_ramp_resume = 0;
+
 using UiPlay = int(__thiscall*)(void* self, int pan, int volume);
 using Request = int(__thiscall*)(void* self, void* params, int volume);
 using SetVolume = int(__cdecl*)(int sound, int volume, int time);
 
 std::atomic<int> g_world{100};
 std::atomic<int> g_ui{100};
-bool g_tried = false;
+std::atomic<int> g_ambient{100};
+std::atomic<bool> g_enabled{false};
+enum class InstallState { pending, ready, failed };
+InstallState g_install = InstallState::pending;
 UiPlay g_ui_play = nullptr;
 Request g_request = nullptr;
 SetVolume g_set_volume = nullptr;
@@ -88,7 +100,7 @@ std::uintptr_t g_menu_returns[kMenuSounds] = {}; // where the menu sounds' calls
 std::uintptr_t g_kept_return = 0, g_event_return = 0, g_volume_return = 0;
 std::uintptr_t g_loop_starts[3] = {};  // where the world's loops' starts return to (the weather's, the scheduler's two)
 std::uintptr_t g_loop_volumes[2] = {}; // where their volumes' calls return to
-// The weather loop as it plays, to put a new World Sounds Volume on it at once: its handle, whether there's weather,
+// The weather loop as it plays, to put a new Ambient Sounds Volume on it at once: its handle, whether there's weather,
 // its volume before the share (a float) and the scale to 0-127
 std::uintptr_t g_weather_loop = 0, g_weather_on = 0, g_weather_level = 0, g_weather_scale = 0;
 
@@ -130,29 +142,116 @@ bool among(const std::uintptr_t (&returns)[N], std::uintptr_t from)
 int __fastcall ui_hook(void* self, void*, int pan, int volume)
 {
     const auto from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    const int ui = g_ui.load(std::memory_order_relaxed), world = g_world.load(std::memory_order_relaxed);
-    if (world < 100 && among(g_loop_starts, from))
-        volume = scaled(volume, world);
-    else if (ui < 100 && among(g_menu_returns, from))
-        volume = scaled(volume, ui);
+    const int ui = g_ui.load(std::memory_order_relaxed);
+    if (g_enabled.load(std::memory_order_relaxed)) {
+        if (among(g_loop_starts, from))
+            volume = scaled(volume, g_ambient.load(std::memory_order_relaxed));
+        else if (among(g_menu_returns, from))
+            volume = scaled(volume, ui);
+    }
     return g_ui_play(self, pan, volume);
+}
+
+std::atomic<zoneweather::ScenerySounds> g_scenery;
+// Which slider a world sound's handle is under. A collision can leave a sound at its native level. It must never mute an
+// unknown or already playing one.
+enum Kind { kAction, kAmbient, kKinds, kUnknown = kKinds };
+std::atomic<int> g_tokens[kKinds][2048]{};
+
+// Shared positional loops can belong to NPC models outside the zone scenery DAT.
+constexpr std::uint32_t kInteractionAmbience[] = {
+    2184, // Undulating Confluence
+    2250, // Veridical Conflux and avatar crystals
+    9013, // Home Point
+    9289, // Planar Rift
+};
+
+// Scenery's and the interaction loops are ambient, other sounds actions. Unknown without the zone's inventory.
+Kind kind_of(void* resource)
+{
+    auto sounds = g_scenery.load();
+    if (!sounds || !resource)
+        return kUnknown;
+    struct { char signature[8]; std::uint32_t id; } header{};
+    SIZE_T got = 0;
+    if (!ReadProcessMemory(GetCurrentProcess(), static_cast<char*>(resource) + 0x30, &header, sizeof header, &got) ||
+        got != sizeof header || std::memcmp(header.signature, "SeSep", 5) != 0)
+        return kUnknown;
+    const bool ambient =
+        std::find(std::begin(kInteractionAmbience), std::end(kInteractionAmbience), header.id) != std::end(kInteractionAmbience) ||
+        std::binary_search(sounds->begin(), sounds->end(), header.id);
+    return ambient ? kAmbient : kAction;
+}
+
+int share_of(Kind kind)
+{
+    if (kind == kAction)
+        return g_world.load(std::memory_order_relaxed);
+    return kind == kAmbient ? g_ambient.load(std::memory_order_relaxed) : 100;
 }
 
 int __fastcall request_hook(void* self, void*, void* params, int volume)
 {
-    const int share = g_world.load(std::memory_order_relaxed);
+    if (!g_enabled.load(std::memory_order_relaxed))
+        return g_request(self, params, volume);
     const auto from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    if (share < 100 && (from == g_kept_return || from == g_event_return))
-        volume = scaled(volume, share);
-    return g_request(self, params, volume);
+    const Kind kind = from == g_kept_return || from == g_event_return ? kind_of(self) : kUnknown;
+    volume = scaled(volume, share_of(kind));
+    const int token = g_request(self, params, volume);
+    if (token > 0)
+        for (int k = 0; k < kKinds; ++k)
+            g_tokens[k][token % std::size(g_tokens[k])].store(k == kind ? token : 0);
+    // VanaSound 0.63 normalizes a failed kept request before its owner stores it.
+    return token == -1 && from == g_kept_return ? 0 : token;
+}
+
+Kind tracked_kind(int sound)
+{
+    if (sound <= 0 || !g_scenery.load())
+        return kUnknown;
+    for (int k = 0; k < kKinds; ++k)
+        if (g_tokens[k][sound % std::size(g_tokens[k])].load() == sound)
+            return static_cast<Kind>(k);
+    return kUnknown;
+}
+
+int __stdcall action_ramp_target(int sound, int target)
+{
+    const int share = share_of(tracked_kind(sound));
+    if (share == 100 || !g_enabled.load(std::memory_order_relaxed))
+        return target;
+    // Ramp targets use mixer units; the 0..127 request-volume clamp does not apply.
+    return static_cast<int>((static_cast<std::int64_t>(target) * share + 50) / 100);
+}
+
+__declspec(naked) void ramp_hook()
+{
+    __asm {
+        pushfd
+        push ecx
+        push edx
+        push eax
+        push edi
+        call action_ramp_target
+        pop edx
+        pop ecx
+        popfd
+        // Replay the two displaced instructions before the native interpolation.
+        mov edx, [ecx + 70h]
+        shl eax, 12
+        jmp dword ptr [g_ramp_resume]
+    }
 }
 
 int __cdecl volume_hook(int sound, int volume, int time)
 {
-    const int share = g_world.load(std::memory_order_relaxed);
     const auto from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    if (share < 100 && sound > 0 && (from == g_volume_return || among(g_loop_volumes, from)))
-        volume = scaled(volume, share);
+    if (g_enabled.load(std::memory_order_relaxed) && sound > 0) {
+        if (from == g_volume_return)
+            volume = scaled(volume, share_of(tracked_kind(sound)));
+        else if (among(g_loop_volumes, from))
+            volume = scaled(volume, g_ambient.load(std::memory_order_relaxed));
+    }
     return g_set_volume(sound, volume, time);
 }
 
@@ -229,12 +328,12 @@ void find_loops(HMODULE game, std::uintptr_t ui, std::uintptr_t volume)
     const int found = static_cast<int>(std::count_if(std::begin(g_loop_starts), std::end(g_loop_starts), [](auto r) { return r != 0; }) +
                                        std::count_if(std::begin(g_loop_volumes), std::end(g_loop_volumes), [](auto r) { return r != 0; }));
     if (found != 5)
-        log::write(L"Sound: %d of the 5 calls of the world's loops (the weather's, the scheduler's) found: World Sounds Volume "
+        log::write(L"Sound: %d of the 5 calls of the world's loops (the weather's, the scheduler's) found: Ambient Sounds Volume "
                    L"leaves the others to the game",
                    found);
 }
 
-// A new World Sounds Volume on the weather loop playing now (else it waits for the weather's next fade)
+// A new Ambient Sounds Volume on the weather loop playing now (else it waits for the weather's next fade)
 void refresh_weather(int share)
 {
     if (g_weather_loop == 0 || g_set_volume == nullptr || *reinterpret_cast<const std::uintptr_t*>(g_weather_on) == 0)
@@ -246,44 +345,91 @@ void refresh_weather(int share)
     g_set_volume(loop, scaled(static_cast<int>(level), share), 0);
 }
 
-void install()
+InstallState install()
 {
-    g_tried = true;
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
-    if (game == nullptr) {
-        g_tried = false; // at a later call
-        return;
-    }
+    if (game == nullptr)
+        return InstallState::pending;
     std::uintptr_t ui = 0, request = 0, volume = 0;
     if (const wchar_t* missing = find_all(game, ui, request, volume)) {
-        log::write(L"Sound: %ls isn't as VanaCore knows it in FFXiMain.dll: World and Interface Sounds Volume do nothing", missing);
-        return;
+        log::write(L"Sound: %ls isn't as VanaCore knows it in FFXiMain.dll: Action, Ambient and Interface Sounds Volume do nothing", missing);
+        return InstallState::failed;
     }
+    const auto selector = scan::find(game, kTimedRamp);
+    const auto base = reinterpret_cast<std::uintptr_t>(game);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    if (!selector || scan::find(selector + 1, base + nt->OptionalHeader.SizeOfImage - selector - 1, kTimedRamp)) {
+        log::write(L"Sound: unrecognized timed sound transition; Action, Ambient and Interface Sounds Volume do nothing");
+        return InstallState::failed;
+    }
+    const auto ramp = selector + kRampCalculation;
+    g_ramp_resume = ramp + 6; // mov edx,[ecx+70h]; shl eax,0Ch
     find_loops(game, ui, volume);
-    // The menus' calls go through the request too: hooked first, so the request is never seen half done
+    // Leave installed hooks in pass-through mode until every original function is available.
     const bool hooked = imports::detour(reinterpret_cast<SetVolume>(volume), kVolumePrologue, &volume_hook, g_set_volume) &&
                         imports::detour(reinterpret_cast<Request>(request), kRequestPrologue, reinterpret_cast<Request>(&request_hook),
                                         g_request) &&
-                        imports::detour(reinterpret_cast<UiPlay>(ui), kUiPrologue, reinterpret_cast<UiPlay>(&ui_hook), g_ui_play);
-    const auto base = reinterpret_cast<std::uintptr_t>(game);
+                        imports::detour(reinterpret_cast<UiPlay>(ui), kUiPrologue, reinterpret_cast<UiPlay>(&ui_hook), g_ui_play) &&
+                        imports::jump(reinterpret_cast<void*>(ramp), reinterpret_cast<void*>(&ramp_hook));
     if (!hooked) {
-        log::write(L"Sound: the game's sound calls couldn't be hooked: World and Interface Sounds Volume do nothing");
-        return;
+        log::write(L"Sound: the game's sound calls couldn't be hooked: Action, Ambient and Interface Sounds Volume do nothing");
+        return InstallState::failed;
     }
-    log::write(L"Sound: World and Interface Sounds Volume hooked (menus' sounds +0x%X, request +0x%X, volume +0x%X)",
+    log::write(L"Sound: Action, Ambient and Interface Sounds Volume hooked (menus' sounds +0x%X, request +0x%X, volume +0x%X)",
                static_cast<unsigned>(ui - base), static_cast<unsigned>(request - base), static_cast<unsigned>(volume - base));
+    return InstallState::ready;
 }
 
 } // namespace
 
-void set(int world, int ui)
+void set(bool enabled, int world, int ambient, int ui)
 {
-    const int before = g_world.exchange(std::clamp(world, 0, 100), std::memory_order_relaxed);
+    static int last_zone = 0;
+    static ULONGLONG retry_at = 0;
+    static int weather_share = 100; // the share last put on the weather loop
+    if (!enabled) {
+        if (g_enabled.exchange(false)) {
+            g_scenery.store(nullptr);
+            last_zone = 0;
+            retry_at = 0;
+            if (weather_share != 100)
+                refresh_weather(weather_share = 100);
+        }
+        return;
+    }
+    if (g_install == InstallState::pending)
+        g_install = install();
+    if (g_install != InstallState::ready)
+        return;
+    if (!g_enabled.load()) {
+        // The game may have reused handles while the mixer was bypassed.
+        for (auto& table : g_tokens)
+            for (auto& token : table)
+                token.store(0);
+    }
+    game::PartyMember members[18];
+    game::Alliance alliance;
+    const int zone = game::party(members, alliance) && members[0].active ? members[0].zone : 0;
+    if (zone != last_zone) {
+        g_scenery.store(nullptr);
+        last_zone = zone;
+        retry_at = 0;
+    }
+    if (zone > 0 && !g_scenery.load()) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= retry_at) {
+            g_scenery.store(zoneweather::scenery_sounds(zone));
+            retry_at = now + 1000;
+        }
+    }
+    world = std::clamp(world, 0, 100);
+    g_world.store(world, std::memory_order_relaxed);
     g_ui.store(std::clamp(ui, 0, 100), std::memory_order_relaxed);
-    if (!g_tried && (world < 100 || ui < 100))
-        install();
-    if (g_tried && before != g_world.load(std::memory_order_relaxed))
-        refresh_weather(g_world.load(std::memory_order_relaxed));
+    ambient = std::clamp(ambient, 0, 100);
+    g_ambient.store(ambient, std::memory_order_relaxed);
+    g_enabled.store(true);
+    if (ambient != weather_share)
+        refresh_weather(weather_share = ambient);
 }
 
 } // namespace vanacore::soundmix

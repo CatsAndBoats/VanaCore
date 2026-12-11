@@ -1,7 +1,7 @@
 #pragma once
 
 // [client] gamesettings.extended: the game's own Config > Gameplay window ("menu    conf2win", Game Settings) with rows of
-// VanaCore's after its Music Volume: World Sounds Volume and Interface Sounds Volume (soundmix.hpp), sliders as the game's
+// VanaCore's after its Music Volume: Action, Ambient and Interface Sounds Volume (soundmix.hpp), sliders as the game's
 // are, drawn and run by the game's menu code (its window, cursor, sounds, help line and slider fill). The rows under them
 // (Gamma Adjustment, Inventory) move down and the window grows. Off (the default), the window is the game's.
 //
@@ -16,7 +16,7 @@
 namespace vanacore::gamesettings {
 
 // `ini` (the session's vanacore.ini): [client] gamesettings.extended (0 the default, 1 the extended window),
-// sound.world and sound.interface (0 to 100, 100 the default: as the game plays them). Read now and by reload whenever
+// sound.world, sound.ambient and sound.interface (0 to 100, 100 the default: as the game plays them). Read now and by reload whenever
 // vanacore.ini changes; on_frame applies them.
 void install(const wchar_t* ini);
 void reload(const wchar_t* ini);

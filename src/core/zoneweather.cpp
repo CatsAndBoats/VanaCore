@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <functional>
@@ -26,13 +27,15 @@ bool walk_sections(const std::wstring& path, const std::function<void(const Sect
     if (file == INVALID_HANDLE_VALUE)
         return false;
     LARGE_INTEGER size{};
-    if (GetFileSizeEx(file, &size)) {
+    bool complete = false;
+    if (GetFileSizeEx(file, &size) && size.QuadPart > 0) {
         std::vector<std::array<char, 4>> folders;
         Section s;
         s.folders = &folders;
         s.file = file;
         unsigned char head[16];
-        for (long long pos = 0; pos + 16 <= size.QuadPart; pos += s.bytes) {
+        long long pos = 0;
+        for (; size.QuadPart - pos >= 16; pos += s.bytes) {
             LARGE_INTEGER at{};
             at.QuadPart = pos;
             DWORD got = 0;
@@ -41,7 +44,7 @@ bool walk_sections(const std::wstring& path, const std::function<void(const Sect
             std::uint32_t meta = 0;
             std::memcpy(&meta, head + 4, 4);
             s.bytes = static_cast<long long>((meta >> 7) & 0xFFFFFu) * 16;
-            if (s.bytes <= 0)
+            if (s.bytes <= 0 || s.bytes > size.QuadPart - pos)
                 break;
             s.kind = meta & 0x7Fu;
             std::memcpy(s.id.data(), head, 4);
@@ -53,9 +56,10 @@ bool walk_sections(const std::wstring& path, const std::function<void(const Sect
             } else
                 visit(s);
         }
+        complete = pos == size.QuadPart && folders.empty();
     }
     CloseHandle(file);
-    return true;
+    return complete;
 }
 
 namespace {
@@ -69,6 +73,7 @@ constexpr std::array<const char*, 20> kFolders = {"fine", "suny", "clod", "mist"
 // What a zone's DAT says (0s: none, or not readable)
 struct Read
 {
+    ScenerySounds sounds;
     std::uint32_t sky = 0;  // the weathers it has a folder for
     std::uint32_t rain = 0; // ... those whose folder carries falling rain (rains)
 };
@@ -96,9 +101,27 @@ int folder_weather(const std::array<char, 4>& id)
 Read read_weathers(const std::wstring& path)
 {
     Read out;
-    walk_sections(path, [&out](const Section& s) {
+    auto sounds = std::make_shared<std::vector<std::uint32_t>>();
+    bool sounds_complete = true;
+    const bool complete = walk_sections(path, [&](const Section& s) {
         const auto& folders = *s.folders;
-        if (s.kind == 0x2F) {
+        if (s.kind == 0x3D && folders.size() >= 2) {
+            const auto tree = folders[1].data();
+            // Map mechanisms can own sounds directly (Fort Ghelsba) or under "even" (Metalworks).
+            // Their four-character object names start with @ or _ and a digit.
+            const auto& object = folders.back();
+            const bool mechanism = (object[0] == '@' || object[0] == '_') && object[1] >= '0' && object[1] <= '9' &&
+                                   (folders.size() == 2 || (folders.size() == 3 && !std::memcmp(tree, "even", 4)));
+            if (mechanism || !std::memcmp(tree, "door", 4) || !std::memcmp(tree, "lift", 4) || !std::memcmp(tree, "xdoo", 4) ||
+                !std::memcmp(tree, "effe", 4) || !std::memcmp(tree, "mode", 4) || !std::memcmp(tree, "weat", 4)) {
+                struct { char signature[8]; std::uint32_t id; } sound{};
+                DWORD got = 0;
+                if (s.bytes < 16 + sizeof sound || !ReadFile(s.file, &sound, sizeof sound, &got, nullptr) || got != sizeof sound)
+                    sounds_complete = false;
+                else if (!std::memcmp(sound.signature, "SeSep", 5))
+                    sounds->push_back(sound.id);
+            }
+        } else if (s.kind == 0x2F) {
             for (std::size_t i = folders.size(); i-- > 1;) {
                 const int weather = folder_weather(folders[i]);
                 if (weather < 0)
@@ -114,47 +137,54 @@ Read read_weathers(const std::wstring& path)
                 out.rain |= 1u << weather;
         }
     });
+    if (!complete)
+        return {};
+    if (sounds_complete) {
+        std::sort(sounds->begin(), sounds->end());
+        sounds->erase(std::unique(sounds->begin(), sounds->end()), sounds->end());
+        out.sounds = sounds;
+    }
     return out;
 }
 
-// the zone's DAT read once, then kept; false when its path isn't known yet (not kept: the tables may not be read yet)
-bool lookup(int zone, Read& out)
+// Cache only complete inventories. Missing paths and failed or interrupted reads may succeed on a later lookup.
+Read lookup(int zone)
 {
-    out = Read{};
     if (zone <= 0 || zone > 0xFFFF)
-        return false;
+        return {};
     {
         std::lock_guard<std::mutex> hold(g_lock);
         const auto found = g_read.find(zone);
-        if (found != g_read.end()) {
-            out = found->second;
-            return true;
-        }
+        if (found != g_read.end())
+            return found->second;
     }
     const std::wstring path = dats::path(zone_model(zone));
     if (path.empty())
-        return false;
-    out = read_weathers(path);
+        return {};
+    Read out = read_weathers(path);
+    // A short sound payload leaves weather headers usable. Let the next audio lookup retry.
+    if (!out.sounds)
+        return out;
     std::lock_guard<std::mutex> hold(g_lock);
-    g_read[zone] = out;
-    return true;
+    return g_read.emplace(zone, out).first->second;
 }
 
 } // namespace
 
+ScenerySounds scenery_sounds(int zone)
+{
+    return lookup(zone).sounds;
+}
+
 bool weathers(int zone, std::uint32_t& mask)
 {
-    Read read;
-    lookup(zone, read);
-    mask = read.sky;
+    mask = lookup(zone).sky;
     return mask != 0;
 }
 
 bool rains(int zone, std::uint32_t& mask)
 {
-    Read read;
-    lookup(zone, read);
-    mask = read.rain;
+    mask = lookup(zone).rain;
     return mask != 0;
 }
 

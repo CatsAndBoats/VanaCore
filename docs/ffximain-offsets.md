@@ -920,8 +920,8 @@ under each.
 
 #### World and interface sound volume (`src/core/soundmix.cpp`)
 
-**Setting:** `[client] sound.world`, `sound.interface` (set from the Config > Gameplay window rows, see "Gameplay window" below, via `soundmix::set`). Hooks are made the first time either share is under 100; they stay hooked afterwards (the shares go back to 100, which passes volumes through).
-**What it does:** Detours three of the game's sound functions (`imports::detour`: the menus' sound call, the sounds' request, a playing sound's volume) and scales the volume argument by the share when the call came from a known site (return address matched against sites found by pattern). Menu sounds scale by the interface share; world and event sounds by the world share.
+**Setting:** `[client] sound.world`, `sound.ambient`, `sound.interface` (set from the Config > Gameplay window rows, see "Gameplay window" below, via `soundmix::set`). The mixer tracks eligible effects from playback start, even at full volume.
+**What it does:** Detours three of the game's sound functions (`imports::detour`: the menus' sound call, the sounds' request, a playing sound's volume) and scales the volume argument by the share when the call came from a known site (return address matched against sites found by pattern). Menu sounds use the interface share. The world share applies to eligible effect requests and their subsequent volume updates; the ambient share to those for zone scenery and shared interaction loops, and to the weather's and the scheduler's loops (`kWeatherStart`, `kWeatherVolume`, `kSchedulerStart1`, `kSchedulerStart2`, `kSchedulerVolume`, each found or left to the game).
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
@@ -1033,8 +1033,8 @@ Not a pattern: `find_walks` scans every byte from `setup - 0x6000` to `setup + 0
 
 #### Config > Gameplay window extension (`src/core/gamesettings.cpp`)
 
-**Setting:** `[client] gamesettings.extended` (default 0), `sound.world`, `sound.interface` (0-100 each; they feed `soundmix::set` whether or not the window could be put in). Put in only while the setting is on; taken out (layout and sheet removed, game's layout re-added) when it goes off or the menus are let go.
-**What it does:** Adds two slider rows (World Sounds Volume, Interface Sounds Volume) to the game's `menu    conf2win` window (366x296, ROM\119\51.DAT; "FFXiMain 2025-12-26, read live 2026-11-23"): builds a new layout payload and a new sprite sheet (`menu    vcgamset`) from the game's own DAT, swaps them in through `configmenu::menus()`'s list functions, and swaps two slots in the window handler's vtable-like table (slot 4 draw, slot 6 input) for VanaCore's `page_draw` and `page_input`. The table pointer at `handler+0` is pointed at a copy (`g_ours`) and pointed back when off.
+**Setting:** `[client] gamesettings.extended` (default 0), `sound.world`, `sound.ambient`, `sound.interface` (0-100 each; they feed `soundmix::set` whether or not the window could be put in). Put in only while the setting is on; taken out (layout and sheet removed, game's layout re-added) when it goes off or the menus are let go.
+**What it does:** Adds three slider rows (Action, Ambient and Interface Sounds Volume) to the game's `menu    conf2win` window (366x296, ROM\119\51.DAT; "FFXiMain 2025-12-26, read live 2026-11-23"): builds a new layout payload and a new sprite sheet (`menu    vcgamset`) from the game's own DAT, swaps them in through `configmenu::menus()`'s list functions, and swaps two slots in the window handler's vtable-like table (slot 4 draw, slot 6 input) for VanaCore's `page_draw` and `page_input`. The table pointer at `handler+0` is pointed at a copy (`g_ours`) and pointed back when off.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
