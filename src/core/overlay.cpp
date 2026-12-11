@@ -67,6 +67,7 @@
 #include "gamewin.hpp"
 #include "graphics.hpp"
 #include "texmips.hpp"
+#include "texplain.hpp"
 #include "gearload.hpp"
 #include "bighead.hpp"
 #include "fightwatch.hpp"
@@ -1058,6 +1059,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
         noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
         skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
+        texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
         fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
         autologin::on_frame(); // [client] autologin: the title screen's windows answered
         chatpages::on_frame(); // the chat log pages named after this process (two games, one install)
@@ -1300,6 +1302,7 @@ void check_settings()
     windowfx::reload(g_ini.c_str());
     noblink::reload(g_ini.c_str());
     skinsse::reload(g_ini.c_str());
+    texplain::reload(g_ini.c_str());
     bighead::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
     autologin::reload(g_ini.c_str());

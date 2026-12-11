@@ -94,7 +94,7 @@ Additional credit: XIris by KraturLabs (https://github.com/KraturLabs/XIris), a 
 
 ## xiperf
 
-Additional credit: xiperf by xirefined (https://github.com/xirefined/xiperf), performance fixes for FINAL FANTASY XI on Ashita v4 and Windower 4, licensed under the MIT License. `[client] cpu.sse` (`src/core/skinsse.cpp`), the game's own SSE skinning on AMD CPUs, is its fix, found and written up by petreman in VanaCore issue #38; no xiperf code is included.
+Additional credit: xiperf by xirefined (https://github.com/xirefined/xiperf), performance fixes for FINAL FANTASY XI on Ashita v4 and Windower 4, licensed under the MIT License. `[client] cpu.sse` (`src/core/skinsse.cpp`), the game's own SSE skinning on AMD CPUs, is its fix, found and written up by petreman in VanaCore issue #38. `[client] texture.uncompressed` (`src/core/texplain.cpp`), the game's palette textures made uncompressed, is its fix too, with its two patterns, from VanaCore issue #37. No xiperf code is included.
 
 ## Material Symbols Outlined
 

@@ -291,6 +291,7 @@ exit /b 0</Command>
     <ClCompile Include="gamesave.cpp" />
     <ClCompile Include="text.cpp" />
     <ClCompile Include="texmips.cpp" />
+    <ClCompile Include="texplain.cpp" />
     <ClCompile Include="decorations.cpp" />
     <ClCompile Include="trusts.cpp" />
     <ClCompile Include="ui.cpp" />
@@ -611,6 +612,7 @@ exit /b 0</Command>
     <ClInclude Include="settings.hpp" />
     <ClInclude Include="text.hpp" />
     <ClInclude Include="texmips.hpp" />
+    <ClInclude Include="texplain.hpp" />
     <ClInclude Include="textcache.hpp" />
     <ClInclude Include="textshade.hpp" />
     <ClInclude Include="decorations.hpp" />
