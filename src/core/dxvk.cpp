@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <unordered_map>
 
 #include "d3d8.hpp"
@@ -38,8 +39,6 @@ constexpr int DeleteStateBlock = 56;
 constexpr int CreateStateBlock = 57;
 constexpr int GetTexture = 60;
 constexpr int SetTexture = 61;
-constexpr int DrawPrimitiveUP = 72;
-constexpr int DrawIndexedPrimitiveUP = 73;
 constexpr int SetStreamSource = 83;
 constexpr int GetStreamSource = 84;
 constexpr int SetIndices = 85;
@@ -115,9 +114,9 @@ std::uintptr_t find_once(HMODULE game, const char* pattern)
 // each block holds a reference on each, swapped on a recapture and let go of on delete. The AddRef and Release of each
 // kind of object held (its vtable) return the count less those holds, so the game's last Release says 0 as before.
 //
-// What a block saves comes from a mirror of what the setters bind (the draws from user pointers unbind stream 0 and the
-// indices); a slot not known (after a Reset, or a block applied whose content isn't known) is read back from the device
-// only when a block saves it. Before a Reset the holds on default-pool objects are let go of: the Reset fails while one
+// What a block saves comes from a mirror of what the setters bind; a slot not known (after a Reset, or a block applied
+// whose content isn't known) is read back from the device only when a block saves it, and so are stream 0 and the index
+// buffer always (the draws from user pointers unbind them). Before a Reset the holds on default-pool objects are let go of: the Reset fails while one
 // is alive.
 
 constexpr int kTextures = 8, kStreams = 16, kIndices = kTextures + kStreams, kSlots = kIndices + 1;
@@ -294,8 +293,8 @@ void save(void* device, Block& block, std::uint32_t mask)
         if ((mask & (1u << slot)) == 0)
             continue;
         void* const old = block.held[slot];
-        if (g_bound[slot] == kUnknown)
-            read_slot(device, slot);
+        if (g_bound[slot] == kUnknown || slot == kTextures || slot == kIndices) // (stream 0, indices: a draw from user
+            read_slot(device, slot);                                            // pointers may have unbound them)
         void* const now = g_bound[slot];
         block.held[slot] = now == kUnknown ? nullptr : hold(now);
         if (now == kUnknown)
@@ -355,8 +354,6 @@ void let_go_default(Block& block)
 using SetTexture = HRESULT(__stdcall*)(void*, DWORD, void*);
 using SetStreamSource = HRESULT(__stdcall*)(void*, UINT, void*, UINT);
 using SetIndices = HRESULT(__stdcall*)(void*, void*, UINT);
-using DrawUp = HRESULT(__stdcall*)(void*, DWORD, UINT, const void*, UINT);
-using DrawIndexedUp = HRESULT(__stdcall*)(void*, DWORD, UINT, UINT, UINT, const void*, DWORD, const void*, UINT);
 using Begin = HRESULT(__stdcall*)(void*);
 using End = HRESULT(__stdcall*)(void*, DWORD*);
 using Token = HRESULT(__stdcall*)(void*, DWORD);
@@ -367,8 +364,6 @@ using CreateTexture = HRESULT(__stdcall*)(void*, UINT, UINT, UINT, DWORD, DWORD,
 SetTexture g_set_texture = nullptr;
 SetStreamSource g_set_stream_source = nullptr;
 SetIndices g_set_indices = nullptr;
-DrawUp g_draw_up = nullptr;
-DrawIndexedUp g_draw_indexed_up = nullptr;
 Begin g_begin = nullptr;
 End g_end = nullptr;
 Token g_apply = nullptr;
@@ -399,25 +394,6 @@ HRESULT __stdcall set_indices(void* device, void* buffer, UINT base)
     const HRESULT result = g_set_indices(device, buffer, base);
     if (SUCCEEDED(result))
         bind(kIndices, buffer);
-    return result;
-}
-
-HRESULT __stdcall draw_up(void* device, DWORD type, UINT count, const void* vertices, UINT stride)
-{
-    const HRESULT result = g_draw_up(device, type, count, vertices, stride);
-    if (!g_recording)
-        g_bound[kTextures] = nullptr; // stream 0 unbound
-    return result;
-}
-
-HRESULT __stdcall draw_indexed_up(void* device, DWORD type, UINT lowest, UINT vertex_count, UINT count, const void* indices,
-                                  DWORD format, const void* vertices, UINT stride)
-{
-    const HRESULT result = g_draw_indexed_up(device, type, lowest, vertex_count, count, indices, format, vertices, stride);
-    if (!g_recording) {
-        g_bound[kTextures] = nullptr; // stream 0 and the indices unbound
-        g_bound[kIndices] = nullptr;
-    }
     return result;
 }
 
@@ -643,9 +619,9 @@ __declspec(noinline) bool from_game(const std::uint32_t* args)
 
 std::uint32_t texture_bytes(UINT width, UINT height, UINT levels, DWORD format)
 {
-    const DWORD dxt1 = MAKEFOURCC('D', 'X', 'T', '1');
-    const bool dxt = format == MAKEFOURCC('D', 'X', 'T', '2') || format == MAKEFOURCC('D', 'X', 'T', '3') ||
-                     format == MAKEFOURCC('D', 'X', 'T', '4') || format == MAKEFOURCC('D', 'X', 'T', '5');
+    const auto fourcc = [](char last) { return static_cast<DWORD>('D' | ('X' << 8) | ('T' << 16) | (last << 24)); };
+    const bool dxt = format == fourcc('2') || format == fourcc('3') || format == fourcc('4') || format == fourcc('5');
+    const DWORD dxt1 = fourcc('1');
     const std::uint64_t bits = format == dxt1 ? 4 : dxt ? 8 : (format == d3d8::kFormatA8R8G8B8 || format == d3d8::kFormatX8R8G8B8) ? 32 : 16;
     std::uint64_t bytes = 0;
     for (UINT i = 0; i < levels && (width != 0 || height != 0); ++i) {
@@ -741,7 +717,7 @@ void* pool_take(void* device, int index)
             pool_free(texture);
             continue;
         }
-        call(texture, vt::SetLOD, 0u);
+        call<DWORD>(texture, vt::SetLOD, 0u);
         call<DWORD>(texture, vt::SetPriority, 0u);
         if (g_noted.size() < kMaxNoted)
             g_noted[texture] = index;
@@ -1187,8 +1163,6 @@ bool hook_device(void* device)
     hooked &= imports::hook_vtable(device, vt::SetTexture, &set_texture, g_set_texture);
     hooked &= imports::hook_vtable(device, vt::SetStreamSource, &set_stream_source, g_set_stream_source);
     hooked &= imports::hook_vtable(device, vt::SetIndices, &set_indices, g_set_indices);
-    hooked &= imports::hook_vtable(device, vt::DrawPrimitiveUP, &draw_up, g_draw_up);
-    hooked &= imports::hook_vtable(device, vt::DrawIndexedPrimitiveUP, &draw_indexed_up, g_draw_indexed_up);
     hooked &= imports::hook_vtable(device, vt::BeginStateBlock, &begin_block, g_begin);
     hooked &= imports::hook_vtable(device, vt::EndStateBlock, &end_block, g_end);
     hooked &= imports::hook_vtable(device, vt::ApplyStateBlock, &apply_block, g_apply);

@@ -27,6 +27,7 @@
 #include "windowfx.hpp"
 #include "noblink.hpp"
 #include "skinsse.hpp"
+#include "dxvk.hpp"
 #include "fishing.hpp"
 #include "autologin.hpp"
 #include "titlesnow.hpp"
@@ -1059,6 +1060,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
         noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
         skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
+        dxvk::on_frame(); // [graphics] dxvk.fixes: on DXVK's d3d8, the read-back and vertex cache lock that waited
         texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
         fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
         autologin::on_frame(); // [client] autologin: the title screen's windows answered
@@ -1162,6 +1164,7 @@ HRESULT __stdcall create_device(void* d3d, UINT adapter, DWORD type, HWND focus,
     imports::hook_vtable(*device, slot::DrawPrimitiveUP, &draw_primitive_up, g_draw_primitive_up);
     imports::hook_vtable(*device, slot::DrawIndexedPrimitiveUP, &draw_indexed_primitive_up, g_draw_indexed_primitive_up);
     frametime::on_device(*device);
+    dxvk::on_device(*device, g_ini.c_str()); // on DXVK's d3d8: state blocks hold what they save, textures reused
     const HWND window = params != nullptr && params->device_window != nullptr ? params->device_window : focus;
     if (window != nullptr) {
         SetWindowTextW(window, g_title.c_str());
@@ -1302,6 +1305,7 @@ void check_settings()
     windowfx::reload(g_ini.c_str());
     noblink::reload(g_ini.c_str());
     skinsse::reload(g_ini.c_str());
+    dxvk::reload(g_ini.c_str());
     texplain::reload(g_ini.c_str());
     bighead::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
