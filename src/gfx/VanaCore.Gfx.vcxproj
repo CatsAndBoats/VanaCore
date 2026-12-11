@@ -169,6 +169,7 @@
     <ClInclude Include="gfx_d3d12_lights.h" />
     <ClInclude Include="gfx_d3d12_lamp_maps.h" />
     <ClInclude Include="gfx_d3d12_lamp_layer.h" />
+    <ClInclude Include="gfx_d3d12_lamp_clock.h" />
     <ClInclude Include="gfx_gear.h" />
     <ClInclude Include="gfx_d3d12_gear.h" />
     <ClInclude Include="gfx_d3d12_gear_hlsl.h" />

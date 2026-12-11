@@ -81,6 +81,8 @@ void d3d8_set_fixed_light(int on);
 void d3d8_set_warping(int on);
 /* The Vana'diel minute of the day, 0 to 1440 (vanacore_gfx_set_vana_minute): GfxScene.vana_minute */
 void d3d8_set_vana_minute(float minute);
+/* 1 while the player is in a town's house or shop (vanacore_gfx_set_in_sub_area): GfxScene.under_roof */
+void d3d8_set_in_sub_area(int on);
 /* 1 leaves the game's own character shadow out draw by draw (vanacore_gfx_set_hide_game_shadows) */
 void d3d8_set_hide_game_shadows(int on);
 /* /fillmode: the world's draws with this D3DFILLMODE, 1 point or 2 wireframe; 0 (the default) the game's own

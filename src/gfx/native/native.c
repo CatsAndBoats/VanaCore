@@ -698,6 +698,7 @@ void vanacore_gfx_set_moghouse(int in) { d3d8_set_moghouse(in); }
 void vanacore_gfx_set_fixed_light(int on) { d3d8_set_fixed_light(on); }
 void vanacore_gfx_set_warping(int on) { d3d8_set_warping(on); }
 void vanacore_gfx_set_vana_minute(float minute) { d3d8_set_vana_minute(minute); }
+void vanacore_gfx_set_in_sub_area(int in) { d3d8_set_in_sub_area(in); }
 void vanacore_gfx_set_hide_game_shadows(int on) { d3d8_set_hide_game_shadows(on); }
 void vanacore_gfx_set_fill_mode(int mode) { d3d8_set_fill_mode(mode); }
 void vanacore_gfx_set_untextured(int on) { d3d8_set_untextured(on); }

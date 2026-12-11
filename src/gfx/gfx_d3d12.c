@@ -3990,11 +3990,7 @@ static Caster* caster_new(const GfxDraw* d)
  * left that map undrawn, and characters took the world's width (outline_width) whatever theirs was set to. */
 static int lamp_maps_wanted(void);
 static void gear_cut_note(Caster* rec); /* gfx_d3d12_gear.h */
-/* The surfaces' own colour for the lamp lights (alb_replay): every opaque draw kept as a caster, with its textures, while they're on */
-static int alb_wanted(void)
-{
-    return g_fxs.fx != 0.0f && g_fxs.elight_lamp > 0.0f;
-}
+#include "gfx_d3d12_lamp_clock.h" /* lamps_on, lamps_strength, alb_wanted: the lamp lights, off by day outdoors (lamp_by_clock) */
 static int caster_wanted(const GfxDraw* d)
 {
     if (g_fxs.sun > 0.0f || mirror_wanted() || alb_wanted())
@@ -11191,7 +11187,7 @@ static GfxTex* el_part(int k)
  * switched on, and did nothing with it off and nothing to say so */
 static int el_wanted(float inside)
 {
-    return (g_fxs.elight > 0.0f && g_fxs.elight_radius > 0.0f) || g_fxs.elight_lamp > 0.0f || g_fxs.elight_spell > 0.0f ||
+    return (g_fxs.elight > 0.0f && g_fxs.elight_radius > 0.0f) || lamps_on() || g_fxs.elight_spell > 0.0f ||
            (g_fxs.player_light > 0.0f && inside > 0.0f);
 }
 
@@ -11436,7 +11432,7 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
     memset(u->llc3, 0, sizeof u->llc3);
     GfxTex* sp_part = g_el.part[2] && g_el.part_serial[2] == g_serial ? g_el.part[2] : NULL;
     const float sl_strength = fmaxf(g_fxs.elight_spell, 0.0f) * g_el.warp_k;
-    const float ll_strength = fmaxf(g_fxs.elight_lamp, 0.0f) * g_el.warp_k;
+    const float ll_strength = lamps_strength() * g_el.warp_k; /* (none outdoors by day: lamp_by_clock) */
     /* the draws gather their places only while this reads them (the next frame on, which is when the strength changed) */
     gfx_spell_lights_want(g_fxs.elight_spell > 0.0f && g_fx.pso[FX_ELS] != NULL);
     gfx_lamp_lights_want(g_fxs.elight_lamp > 0.0f && g_fx.pso[FX_ELS] != NULL);
@@ -16111,6 +16107,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
          * under it has one too (fx_ao's grass takes the ground's) */
         const int pre_grass = g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial && g_fx.wdepth->srv >= 0;
         const int vn = vn_replay(color, pre_grass ? g_fx.wdepth : depth, s);
+        lamp_by_clock(s); /* the lamps' share for this scene, and for what the next one's draws ask (lamps_on) */
         gfx_watch_value("lamp lights: surfaces' own colour drawn this scene", (float)alb_replay(color, depth, s));
         const int gear_drawn = gear_replay(color, depth, s); /* shiny gear's layer (gfx_d3d12_gear.h) */
         g_zn_depth = vn ? (pre_grass ? g_fx.wdepth : depth) : NULL; /* (zn_draw's, once the sun's maps are drawn) */

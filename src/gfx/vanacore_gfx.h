@@ -318,6 +318,9 @@ void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* mesh);
  * building's closed shell (core/zone_casters.cpp). Its meshes' solid parts in the world, 3 floats a vertex, a triangle each three,
  * as VanaZoneMesh's pos: roofs for the rain's and the snow's shelter (gfx: d3d8_rain.h). zone 0 or no triangles: none */
 void vanacore_gfx_set_sub_area_mesh(int zone, const float* pos, unsigned npos);
+/* ... and whether the player is in one at all (1), each frame, whatever reads its meshes: the lamp lights, off outdoors by day,
+ * stay on in a house or a shop of an outdoor zone (gfx: gfx_d3d12_lamp_clock.h) */
+void vanacore_gfx_set_in_sub_area(int in);
 /* Bit 1 while the reflections want the zone's floors too (Direct3D 12, [graphics.effects] refl and refl_floors on): they keep to
  * the kinds of ground the collision has under each pixel (floors.c), so the floors are read for them as for the grass. */
 int vanacore_gfx_floors_wanted(void);

@@ -355,6 +355,10 @@ void update(int zone, bool wanted, int known_as)
 {
     update_zone(wanted ? zone : 0, known_as);
     update_sub(wanted ? zone : 0, wanted, known_as);
+    // in a house or a shop the lamp lights stay on by day (gfx_d3d12_lamp_clock.h): the game's shown sub-area, one of this zone's
+    // where they're known (the last zone's is left there till the game asks for another)
+    const int sub = zone != 0 && zone < kRoom ? shown_sub_area() : 0;
+    vanacore_gfx_set_in_sub_area(sub != 0 && (zone != g_subs_zone || std::find(g_subs.begin(), g_subs.end(), sub) != g_subs.end()));
 }
 
 void forget()

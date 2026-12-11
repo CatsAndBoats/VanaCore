@@ -183,6 +183,14 @@ float d3d8_night(void)
  * eased 2 a second. Not GfxScene.indoors, which is 1 for the first second or two of every zone, outdoors too, until its sun is
  * seen moving: the brightness would come on at each zone change */
 static float g_inside;
+/* ... and GfxScene.under_roof: that, or in a town's house or shop (d3d8_set_in_sub_area: the game's shown sub-area), eased the same */
+static volatile int g_in_sub;
+static float g_roofed;
+
+void d3d8_set_in_sub_area(int on)
+{
+    g_in_sub = on != 0;
+}
 
 static void inside_ease(void)
 {
@@ -193,6 +201,7 @@ static void inside_ease(void)
     const int fixed = !g_sky.moved && g_sky.since && now > g_sky.since && now - g_sky.since > 10000000000ull;
     const float want = g_moghouse || g_fixed_light || fixed ? 1.0f : 0.0f;
     g_inside += fminf(fmaxf(want - g_inside, -2.0f * dt), 2.0f * dt);
+    g_roofed += fminf(fmaxf((g_in_sub ? 1.0f : 0.0f) - g_roofed, -2.0f * dt), 2.0f * dt);
 }
 
 float d3d8_inside(void)
@@ -467,7 +476,7 @@ uint32_t d3d8_sun_pick(GfxScene* sc, uint32_t frame)
         slots += (fresh >> k) & 1u;
     sc->indoors = sun_indoors(g_sun_pick >= 0 && (fresh >> g_sun_pick & 1u) ? g_sun_votes[g_sun_pick].dir : NULL);
     sc->warping = (uint32_t)g_warping;
-    sc->inside = g_inside;
+    sc->inside = g_inside, sc->under_roof = fmaxf(g_inside, g_roofed);
     sc->vana_minute = g_vana_minute;
     gfx_sun_hours(moon_hours(sc->indoors)); /* the shadows' night settings */
     night_ease(sc->indoors);
