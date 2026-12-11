@@ -334,6 +334,28 @@ typedef struct VanaSnow
     int sand;   /* 1: the zone's sand (terrain 3) takes trails too, from the next zone */
 } VanaSnow;
 void vanacore_gfx_set_snow(const VanaSnow* settings);
+/* Living Sand (VanaCore.ini [graphics] sand*: sand.c, sand.h SandSettings says each): the zone's sand ground (its collision's terrain 3)
+ * with wind ripples, glints, wet shores, footprints, grains kicked up and blown off the crests, heat shimmer. It needs the zone's
+ * floors, as the snow's trails do (vanacore_gfx_set_grass_floors). */
+typedef struct VanaSand
+{
+    int enabled;
+    float ripples, depth, glints;
+    int prints;
+    float fade, kick, drift, shimmer, wet;
+    int quality, view;
+    float haze, glow;
+    int twisters;
+    float grain;
+} VanaSand;
+void vanacore_gfx_set_sand(const VanaSand* settings);
+/* 1 while the sand is on and the zone has sand ground (/vana's Living Sand panel says so) */
+int vanacore_gfx_sand_here(void);
+/* The zone's sand is laid out only while Living Sand is on. Switched on in a zone whose floors were already handed over
+ * (vanacore_gfx_set_grass_floors, for the grass, the water, the snow, the rain), it wants them again (1 here till it has them):
+ * the core reads them again and hands them to the sand alone (grass_floors::update_sand). */
+int vanacore_gfx_sand_floors_wanted(void);
+void vanacore_gfx_set_sand_floors(const VanaFloors* floors);
 /* MassBirds (VanaCore.ini [graphics] birds*): flocks of the game's own bird crossing the sky round the player from time to time,
  * now and then a swarm, birds of prey circling (birds.c; birds.h BirdsSettings says each). */
 typedef struct VanaBirds
@@ -1089,7 +1111,7 @@ void vanacore_gfx_record(int on);
 /* The last frame the profile saw, in ms: the game's Direct3D calls (encode: drawing them), Present (waiting for the
  * GPU, the swap chain), waits on the DLSS helper; GPU time (a frame or two behind: its timestamps are read back);
  * its draws, upload KB and pipelines made. 0 when there's none (the profile off, Direct3D 11). */
-#define VANA_GFX_WORKS 10 /* (VanaGfxFrame.work_ms's) */
+#define VANA_GFX_WORKS 11 /* (VanaGfxFrame.work_ms's) */
 #define VANA_GFX_WORK_GRASS 1 /* ... Mass Grass's (grass_ms is of it) */
 typedef struct VanaGfxFrame
 {
@@ -1112,7 +1134,7 @@ const char* vanacore_gfx_work_name(int work);
 #define VANA_GPU_SCOPE_COMPOSITE 6
 /* Each scope by part (vanacore_gfx_part_name(scope, part)): its passes, the GPU idle between command lists, and part 0
  * the rest of it (what isn't one of its passes) */
-#define VANA_GPU_PARTS 54
+#define VANA_GPU_PARTS 55
 #define VANA_GPU_PART_WORLD 44 /* the parts from this one on are VanaCore's world, its own draws (True Sky, Mass Grass, the weather...),
                                 * in the order of vanacore_gfx_work_name's */
 #define VANA_GPU_PART_WAIT_DLSS 34 /* DLSS's: waiting on the helper's DLSS (the helper's own timing is in that) */

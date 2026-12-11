@@ -722,6 +722,7 @@ void apply_glow(When when)
 
 #include "graphics_grass.h"
 #include "graphics_birds.h"
+#include "graphics_sand.h"
 
 // The settings that take effect while the game runs: the effects, the shapes, vsync, antialias.
 #include "graphics_water.h"
@@ -1086,6 +1087,7 @@ void apply_live(When when)
     // [graphics] grass*: Mass Grass (apply_grass)
     apply_grass(when);
     apply_birds(when); // [graphics] birds*: MassBirds (graphics_birds.h)
+    apply_sand(when);  // [graphics] sand*: Living Sand (graphics_sand.h)
     // [graphics] snow=0|1 (off by default): footprints pressed into ground the zone's collision calls snow, where players, NPCs and
     // monsters walk (src/gfx/snow.c); shading over the snow the game draws, nothing dug. snow.depth (yalms, how steep the walls look),
     // snow.strength (how dark), snow.fade (seconds a footprint takes to fill in with snow; 0 never)
@@ -1099,8 +1101,7 @@ void apply_live(When when)
         // snow.soft (0 to 1, default 0.6): how soft the prints' edges are. A print keeps the look it was pressed in with
         snow.sink = number(L"snow.sink", 0.0f, 0.0f, 1.0f);
         snow.soft = number(L"snow.soft", 0.6f, 0.0f, 1.0f);
-        // snow.sand=1 (off by default): sand ground (the collision's terrain 3) takes footprints too, from the next zone
-        snow.sand = flag(L"snow.sand", false) ? 1 : 0;
+        snow.sand = snow_sand(snow.enabled != 0); // snow.sand=1: sand ground takes footprints too, not while Living Sand has it (graphics_sand.h)
         g_snow_floors = snow.enabled != 0;
         if (snow.enabled != (g_snow_floors_said ? 1 : 0) && when != When::Quiet)
             log::write(snow.enabled ? L"Graphics: snow trails on (snow)" : L"Graphics: snow trails off (snow)");
@@ -2317,7 +2318,8 @@ void track_focus()
     // a Mog House keeps the city's zone id but not its ground: no floors or collision there (the city's put its canals' water under
     // the Mog House's floor, which the water then took for a pond)
     const int floors_zone = packets::in_mog_house() ? 0 : static_cast<int>(zone);
-    grass_floors::update(floors_zone, g_grass_floors || g_snow_floors || g_water_floors || g_rain_shelter || (vanacore_gfx_floors_wanted() & 1) != 0); // (the rain's drops land on the floors)
+    grass_floors::update(floors_zone, g_grass_floors || g_snow_floors || g_sand_floors || g_water_floors || g_rain_shelter || (vanacore_gfx_floors_wanted() & 1) != 0); // (the rain's drops land on the floors)
+    grass_floors::update_sand(floors_zone, vanacore_gfx_sand_floors_wanted() != 0); // (Living Sand switched on mid-zone: its floors again)
     static bool s_rt_wanted = false;
     const bool rt_wanted = (vanacore_gfx_floors_wanted() & 2) != 0; // the ray-traced reflections' tree is built as the collision is read
     if (rt_wanted != s_rt_wanted) {

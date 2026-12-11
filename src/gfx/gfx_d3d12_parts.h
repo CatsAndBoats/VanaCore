@@ -60,7 +60,7 @@ const char* vanacore_gfx_part_name(int scope, int part)
         "Weather (weather): the snow, dust, leaves, embers, motes and ash in the air", "Settling snow (weather.snow.settle)",
         "Snow Trails (snow): footprints in the zones' snowfields", "Mass Birds (birds)",
         "The zone's floors, a layer for the reflections (refl_floors)",
-        "The zone's own meshes for the sun's maps (sun_zone_mesh)" };
+        "The zone's own meshes for the sun's maps (sun_zone_mesh)", "Living Sand (sand)" };
     if (scope < 0 || scope >= GS_N || part < 0 || part >= GP_N)
         return "";
     if (part == GP_REST && scope == GS_SCENE)

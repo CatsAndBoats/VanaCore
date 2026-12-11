@@ -28,6 +28,7 @@
 #define gfx_scene_done GFX_CAT(GFX_PREFIX, _scene_done)
 #define gfx_scene_world_depth GFX_CAT(GFX_PREFIX, _scene_world_depth)
 #define gfx_scene_snapshot GFX_CAT(GFX_PREFIX, _scene_snapshot)
+#define gfx_scene_snapshot2 GFX_CAT(GFX_PREFIX, _scene_snapshot2)
 #define gfx_scene_shot_want GFX_CAT(GFX_PREFIX, _scene_shot_want)
 #define gfx_scene_shot GFX_CAT(GFX_PREFIX, _scene_shot)
 #define gfx_scene_mirror GFX_CAT(GFX_PREFIX, _scene_mirror)

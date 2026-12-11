@@ -467,6 +467,7 @@ exit /b 0</Command>
     <ClInclude Include="text_fit.h" />
     <ClInclude Include="text_replay.h" />
     <ClInclude Include="lua_api_gradient.h" />
+    <ClInclude Include="lua_api_mods.h" />
     <ClInclude Include="macrobar.hpp" />
     <ClInclude Include="macrotext.hpp" />
     <ClInclude Include="labeltext.hpp" />

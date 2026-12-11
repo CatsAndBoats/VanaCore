@@ -83,6 +83,7 @@
     <ClCompile Include="gfx_watch_values.c" />
     <ClCompile Include="grass.c" />
     <ClCompile Include="snow.c" />
+    <ClCompile Include="sand.c" />
     <ClCompile Include="birds.c" />
     <ClCompile Include="sky.c" />
     <ClCompile Include="native\native.c" />
@@ -125,6 +126,14 @@
     <ClInclude Include="rtbvh.h" />
     <ClInclude Include="zonemesh.h" />
     <ClInclude Include="snow.h" />
+    <ClInclude Include="sand.h" />
+    <ClInclude Include="sand_prints.h" />
+    <ClInclude Include="sand_air.h" />
+    <ClInclude Include="sand_grain.h" />
+    <ClInclude Include="sand_twister.h" />
+    <ClInclude Include="d3d8_sand.h" />
+    <ClInclude Include="d3d8_chars.h" />
+    <ClInclude Include="gfx_hlsl_sand.h" />
     <ClInclude Include="birds.h" />
     <ClInclude Include="sky.h" />
     <ClInclude Include="gfx.h" />
