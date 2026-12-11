@@ -107,7 +107,7 @@ private:
     static constexpr int kAccountParts = 6; // (kAccountRow's ids a row)
     // the Graphics tab's six (kMode to kBackgroundFps), then the Settings tab's, then the server form's, then the Settings
     // tab's VanaCore version
-    enum Drop { kMode, kResolution, kUiResolution, kMaxFps, kCutsceneFps, kBackgroundFps, kAddonFont, kLoginVersion, kVanaCoreVersion, kPolSlot, kDrops };
+    enum Drop { kMode, kResolution, kUiResolution, kMaxFps, kCutsceneFps, kBackgroundFps, kAddonFont, kLoginVersion, kVanaCoreVersion, kPolSlot, kAutoGap, kDrops };
     // A drop-down's choice: what's written, what's shown; sep: a line between groups
     struct Choice {
         std::wstring value, label;
@@ -364,14 +364,19 @@ private:
 
     // home_autostart.cpp: AUTO START, beside START on Retail: every profile with Auto Start on started, one after another, the
     // App shut after the last. A run: the profiles (their names and files as it began), the next to start, the VanaCore.exe last
-    // started till it's done (and the pol.exe there were before it), its PlayOnline once it's up (0 till then) and when, when
-    // the last one began or was done with, what didn't start
+    // started till it's done (and the pol.exe there were before it), when the last one began or was done with, what didn't
+    // start. A profile whose PlayOnline went as it started is put at the queue's end, to start once more
     struct AutoRun {
         struct Item {
             std::wstring user, file;
+            unsigned long pol = 0; // its PlayOnline while it's watched (0: not up yet, or watched long enough)
+            ULONGLONG up = 0;      // when that came up
+            bool again = false;    // its second go
         };
         std::vector<Item> queue;
         std::size_t next = 0;
+        ULONGLONG gap = 0;     // ms from one's PlayOnline coming up to the next being started ([app] autostart.gap)
+        bool starting = false; // inside launch()
         HANDLE process = nullptr;
         std::vector<unsigned long> before; // the pol.exe running before the one waited for was started
         ULONGLONG since = 0;
@@ -381,9 +386,13 @@ private:
     };
     std::vector<int> auto_list() const; // Retail's profiles with Auto Start on
     bool can_auto_start() const;
+    int auto_gap() const; // seconds from one's PlayOnline coming up to the next being started ([app] autostart.gap)
+    static constexpr int kAutoGapUnset = 2, kAutoGapMost = 120;
     bool start_auto(); // (false: the App's shut)
     bool auto_step();
     bool auto_waiting(ULONGLONG now);
+    bool auto_watch(ULONGLONG now);
+    void auto_gone(std::size_t index);
     bool draw_auto(float x, float w, float mid);
     static constexpr UINT_PTR kAutoTimer = 3; // (home.cpp's kTipTimer is 1, kMarqueeTimer 2)
     static constexpr UINT kAutoTick = 250;    // ms between looks at the VanaCore.exe last started

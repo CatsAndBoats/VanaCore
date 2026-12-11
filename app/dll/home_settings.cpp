@@ -24,7 +24,7 @@ namespace {
 struct Row {
     enum Kind { kHeading, kSwitch, kDropDown, kAbout } kind;
     const wchar_t *section, *key, *fallback, *label, *tip;
-    int needs = -1, drop = -1; // (drop: Home's Drop, kAddonFont 6, kVanaCoreVersion 8)
+    int needs = -1, drop = -1; // (drop: Home's Drop, kAddonFont 6, kVanaCoreVersion 8, kAutoGap 10)
 };
 constexpr Row kRows[] = {
     {Row::kHeading, nullptr, nullptr, nullptr, L"About", nullptr},
@@ -50,6 +50,8 @@ constexpr Row kRows[] = {
     {Row::kSwitch, L"client", L"retail.mouse", L"1", L"Smooth mouse in other programs", L"Retail: PlayOnline's mouse hook on every program is left out"},
     // VanaCore.exe at Start Game (src\launcher\large_memory.hpp): pol.exe's large address aware flag
     {Row::kSwitch, L"client", L"retail.largememory", L"1", L"Use 4 GB of memory", L"Retail: pol.exe is marked to use 4 GB in place of 2, as the 4GB Patch does"},
+    // [app] autostart.gap (the App's own vanacore.ini): home_autostart.cpp's gap between two starts
+    {Row::kDropDown, L"app", L"autostart.gap", L"2", L"Auto Start delay", L"Retail: how long AUTO START waits after one PlayOnline comes up before it starts the next", -1, 10},
 };
 constexpr int kRowCount = static_cast<int>(sizeof kRows / sizeof kRows[0]);
 // a heading's height, a switch row's, a drop-down's, the About facts' line, after a section, between the two columns
@@ -129,7 +131,7 @@ std::vector<Home::Choice> Home::font_choices() const
 
 void Home::page_settings(const D2D1_RECT_F& r)
 {
-    static_assert(kAddonFont == 6 && kVanaCoreVersion == 8, "kRows' drop-down rows name Home's Drop by its number");
+    static_assert(kAddonFont == 6 && kVanaCoreVersion == 8 && kAutoGap == 10, "kRows' drop-down rows name Home's Drop by its number");
     const auto on_of = [&](const Row& row) {
         const std::wstring v = trimmed(ini_get(row.section, row.key, row.fallback));
         return (v.empty() ? std::wstring(row.fallback) : v) != L"0";
