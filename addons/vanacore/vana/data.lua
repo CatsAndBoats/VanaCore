@@ -3204,8 +3204,9 @@ TIPS.rows = {
     ['graphics.nameplates.gm'] = "CatsEyeXI's staff icons in place of the game's GM icon, over names and in the Target window.",
     ['graphics.nameplates.pearl.x'] = 'Moves the linkshell pearl right (closer to the name) or left.',
     ['graphics.nameplates.pearl.y'] = 'Moves the linkshell pearl down or up.',
-    ['graphics.nameplates.pearl.shape'] = 'How wide the icons by names (linkshell pearl, bazaar bag, the game\'s GM icon) are against\n'
-        .. 'their height, in any window. The staff GM icons are always square.',
+    ['graphics.nameplates.pearl.shape'] = 'How wide the icons by names (linkshell pearl, bazaar bag, the game\'s GM icon) and the\n'
+        .. 'mastery stars are against their height, in any window. Auto picks it from your icons: 1:1\n'
+        .. 'for the game\'s own, 16:9 for an HD icon pack. The staff GM icons are always square.',
     ['graphics.nameplates.pearl.size'] = 'How big the linkshell pearl is.',
     ['graphics.nameplates.bazaar.x'] = 'Moves the bazaar bag right or left, from where the pearl settings put it.',
     ['graphics.nameplates.bazaar.y'] = 'Moves the bazaar bag down or up, from where the pearl settings put it.',
@@ -7337,8 +7338,9 @@ local TABS = {
                                  free(slider('Y', 'graphics', 'nameplates.stars.y', 20, -100, 100, 1, '%+.0f'), -100, 100) }),
                 free(slider('Star spacing', 'graphics', 'nameplates.stars.spacing', 40, 0, 150, 5, '%d%%'), 0, 200),
                 free(slider('Star size', 'graphics', 'nameplates.stars.size', 0.65, 0.25, 2, 0.05, '%.2fx'), 0.25, 3),
-                -- (every icon of the game's by a name, not the pearl's alone: nameplates.cpp icon_across, still pearl.shape's key)
-                choice('Nameplate icon ratio', 'graphics', 'nameplates.pearl.shape', '16:9', { { '16:9', '16:9' }, { '4:3', '4:3' }, { 'game', "Game's" } }),
+                -- (every icon of the game's by a name and the stars under it, not the pearl's alone: nameplates.cpp icon_across,
+                -- nameplates_stars.h stars_across, still pearl.shape's key)
+                choice('Nameplate icon ratio', 'graphics', 'nameplates.pearl.shape', 'auto', { { 'auto', 'Auto' }, { '16:9', '16:9' }, { '4:3', '4:3' }, { '1:1', '1:1' }, { 'game', "Game's" } }),
                 subheader('Colours'),
                 colour_pick('Players', 'graphics', 'nameplates.color.players', '#FFFFFF'),
                 colour_pick('NPCs', 'graphics', 'nameplates.color.npcs', '#C2FFC2'),

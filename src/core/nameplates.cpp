@@ -394,8 +394,9 @@ bool decode_alpha(const std::uint8_t* data, std::size_t size, char kind, int wid
     return true;
 }
 
-// The font sheet from `file`: its "font    font" picture's alpha. False if it hasn't one it can read.
-bool load_sheet(const std::wstring& file, Sheet& sheet)
+// The picture called `name` (16 characters: "font    font    ", the font sheet) from `file`: its alpha. False if it
+// hasn't one it can read.
+bool load_sheet(const std::wstring& file, const char* name, Sheet& sheet)
 {
     std::vector<std::uint8_t> dat;
     if (!dats::read_file(file, dat))
@@ -408,7 +409,7 @@ bool load_sheet(const std::wstring& file, Sheet& sheet)
         // an image: flag, name, a BITMAPINFOHEADER; flag A1 is DXT: its kind, size and one more, then it
         const std::uint8_t* image = &dat[at + 16];
         if ((info & 0x7F) == 0x20 && size >= 16 + 69 && image[0] == 0xA1 &&
-            std::memcmp(image + 1, kSheetName, 16) == 0 && std::memcmp(image + 58, "TXD", 3) == 0) {
+            std::memcmp(image + 1, name, 16) == 0 && std::memcmp(image + 58, "TXD", 3) == 0) {
             sheet.width = static_cast<int>(u32(image + 21));
             sheet.height = static_cast<int>(u32(image + 25));
             return sheet.width > 0 && sheet.width <= 4096 && sheet.height > 0 && sheet.height <= 4096 &&
@@ -1735,14 +1736,17 @@ void apply(bool fix_wanted, bool spaced, float gap, float shape, const Names& na
     const bool fix = fix_wanted;
     const bool spacing = spaced && !sharp;
     // the parts are moved at the letters' draw, which is found the way sharp's is
-    const bool shaped = (fix || spacing || sharp) && names.pearl_shape > 0.0f;
+    // (nameplates.pearl.shape=auto, < 0: the shape the icons' art is drawn for, measured when it's first wanted)
+    const bool shaping = fix || spacing || sharp;
+    const float icon_shape = names.pearl_shape < 0.0f ? (shaping ? art_shape() : 0.0f) : names.pearl_shape;
+    const bool shaped = shaping && icon_shape > 0.0f;
     const bool pearl = moves(names) || shaped;
     hold_or_release(fix || spacing || sharp || pearl);
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
     set_names(game, names, shaped);
     set_blink(game, names.blink);
     // with nameplates=stretched and the game's letters the icons are the game's, in the window's shape
-    g_names.pearl_shape = shaped ? names.pearl_shape : 0.0f;
+    g_names.pearl_shape = shaped ? icon_shape : 0.0f;
     update_shown();
     sharp_frame(sharp, names);
     // Looked for the first time it's wanted. Not there when something else has rewritten it (Ashita's
@@ -1788,7 +1792,7 @@ void apply(bool fix_wanted, bool spaced, float gap, float shape, const Names& na
         g_sheet_tried = true;
         const std::wstring folder = dats::ffxi_folder();
         const std::wstring file = folder.empty() ? std::wstring() : pivot::resolve(folder + kSheetDat);
-        if (!file.empty() && load_sheet(file, g_sheet))
+        if (!file.empty() && load_sheet(file, kSheetName, g_sheet))
             log::write(L"Graphics: the names' letters measured from %ls (%dx%d)", file.c_str(), g_sheet.width,
                        g_sheet.height);
         else
