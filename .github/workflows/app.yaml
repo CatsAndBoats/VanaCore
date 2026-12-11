@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # (the production environment's rules)
 
 jobs:
   build:
@@ -39,6 +40,19 @@ jobs:
       version: ${{ steps.version.outputs.version }}
 
     steps:
+      # The approve job's gate is the production environment's required reviewers. GitHub makes an environment that
+      # isn't there on first use, with none, and the run would go straight through to players: stop before the build.
+      - name: Check the approval gate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $environment = gh api "repos/${{ github.repository }}/environments/production" | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'No production environment (or it could not be read): make it in Settings > Environments with a required reviewer. Nothing built or released' }
+          $reviewers = @($environment.protection_rules | Where-Object type -eq 'required_reviewers' | ForEach-Object { $_.reviewers })
+          if ($reviewers.Count -eq 0) { throw 'The production environment has no required reviewer (Settings > Environments > production): the App would reach players unapproved. Nothing built or released' }
+          "Approval gate: production, $($reviewers.Count) required reviewer(s)"
+
       - name: Checkout code
         uses: actions/checkout@v7
         with:
