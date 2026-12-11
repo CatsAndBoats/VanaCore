@@ -627,7 +627,7 @@ typedef struct FxSettings
      * in world units, and how much what stands between takes off it (its shadows; 0 none) */
     float elight_lamp, elight_lamp_radius, elight_lamp_shadow, elight_lamp_count;
     float elight_lamp_soft; /* ... and how soft those shadows' edges are: the light's own radius in world units */
-    float elight_lamp_sharp; /* the lamps' light as fine as the screen only this far from the camera, in world units: half, then a quarter beyond (lamp_layer); 0: everywhere */
+    float elight_lamp_sharp; /* the lamps' light as fine as the screen only this far from the camera, in world units: half beyond (lamp_layer); 0: everywhere */
     float elight_fire; /* ... and how bright a flame the zone's DAT has no light for is (a Mog House's fireplace, a brazier), times the
                         * rest: at 3.6 as bright as one of the zone's own (PL_FIRE_UNIT); its hue alone is read off the flame's picture */
 #endif
@@ -11082,7 +11082,7 @@ static struct
     FxTex sl[2];                   /* the spell lights' colours, one pixel each (fx_els): written and read in turn, so a
                                     * light keeps the colour it had while its spell draws nothing (its fade out) */
     int sl_turn;
-    FxTex ll[4];                   /* the light they and the lamps give (lamp_layer), its blur's, and its steps at half [2] and a quarter [3] */
+    FxTex ll[3];                   /* the light they and the lamps give (lamp_layer), its blur's, and its step at half [2] */
 } g_el;
 
 /* After the effects (gfx_scene_done, the uniforms in g_el.u): the target the frame's additive draws go into again,
@@ -17457,7 +17457,7 @@ int gfx_shutdown(void)
     fx_tex_drop(&g_el.x);
     for (int i = 0; i < 7; ++i)
         fx_tex_drop(&g_el.lv[i]), fx_tex_drop(&g_el.tmp[i]);
-    fx_tex_drop(&g_el.ll[0]), fx_tex_drop(&g_el.ll[1]), fx_tex_drop(&g_el.ll[2]), fx_tex_drop(&g_el.ll[3]);
+    fx_tex_drop(&g_el.ll[0]), fx_tex_drop(&g_el.ll[1]), fx_tex_drop(&g_el.ll[2]);
     fx_tex_drop(&g_el.sl[0]), fx_tex_drop(&g_el.sl[1]); /* the spell lights' colours */
     g_el.color = g_el.depth = NULL;
     gfx_tex_destroy(g_fx.wdepth), g_fx.wdepth = NULL, g_fx.wdepth_of = g_fx.wdepth_glow = NULL, g_fx.wdepth_serial = 0;

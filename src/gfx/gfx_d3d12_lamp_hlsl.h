@@ -207,7 +207,7 @@
      * round it, by where each was taken (ll_px), where they lie on its own surface (the distance they'd have it at is its own),  \
      * and at the edge of a thing, where they don't, takes the one nearest its own distance; nearer, it is worked out here as it  \
      * always was. A step before the last works out only what the next will read (not under -u.llc2.w - 1: nothing, as the sky). \
-     * So the light and its shadows are the screen's own size near the camera, half of it further off and a quarter beyond.   \
+     * So the light and its shadows are the screen's own size near the camera and half of it further off (lamp_layer).         \
      * Every texel was worked out, 4 million on a 2560x1600 screen each with its rays: 12 of a 37 ms frame in Lower Jeuno at     \
      * night, 3 with all of it laid between half-size texels (Josh, 2026-12-10). Laying it between only where the four agree,   \
      * on their light or on the share of it their shadows leave, was tried first, for the same picture at every distance: they  \
