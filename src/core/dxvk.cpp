@@ -10,6 +10,8 @@
 #include <unordered_map>
 
 #include "d3d8.hpp"
+#include "d3d9.hpp"
+#include "graphics.hpp"
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
@@ -1157,6 +1159,29 @@ bool is_dxvk(void* device, std::wstring& d3d8_path)
            GetModuleHandleW(L"vulkan-1.dll") != nullptr;
 }
 
+// renderer=d3d9 (VanaCore's Direct3D 8 on Direct3D 9) with DXVK's d3d9.dll: the game's read-back and vertex cache lock
+// wait there too (the translation's CopyRects is GetRenderTargetData, its locks Direct3D 9's). Only the game's code is
+// patched: the translation's state blocks are Direct3D 9's, which hold what they save, and its textures stay as made.
+// True when this is the case (handled: on, or off by the setting).
+bool on_d3d9(const wchar_t* ini)
+{
+    if (!graphics::d3d9_active())
+        return false;
+    const std::wstring library = d3d9::library();
+    if (library.empty() || GetModuleHandleW(L"vulkan-1.dll") == nullptr)
+        return true; // Windows' own Direct3D 9 (or another): nothing waits there
+    if (GetPrivateProfileIntW(L"graphics", L"dxvk.fixes", 1, ini) == 0) {
+        log::write(L"DXVK: renderer=d3d9 is on DXVK's Direct3D 9 (%ls); its waits left as they are ([graphics] dxvk.fixes=0)",
+                   library.c_str());
+        return true;
+    }
+    g_active = true;
+    log::write(L"DXVK: renderer=d3d9 is on DXVK's Direct3D 9 (%ls): the game's read-back and vertex cache lock are changed "
+               L"below ([graphics] dxvk.fixes=1)",
+               library.c_str());
+    return true;
+}
+
 bool hook_device(void* device)
 {
     bool hooked = true;
@@ -1228,6 +1253,8 @@ void on_device(void* device, const wchar_t* ini)
         }
         return;
     }
+    if (on_d3d9(ini))
+        return;
     std::wstring d3d8_path;
     if (!is_dxvk(device, d3d8_path))
         return;

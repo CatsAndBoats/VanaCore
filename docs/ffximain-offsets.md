@@ -847,7 +847,7 @@ under each.
 
 #### Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)
 
-**Setting:** `[graphics] dxvk.fixes` (default 1); only when the game's own Direct3D 8 device is DXVK's (its code in a `d3d8.dll`, with `d3d9.dll` and `vulkan-1.dll` loaded). Looked for in the first frame after the device is made; read at start, never put back.
+**Setting:** `[graphics] dxvk.fixes` (default 1); only when the game's own Direct3D 8 device is DXVK's (its code in a `d3d8.dll`, with `d3d9.dll` and `vulkan-1.dll` loaded), or with `renderer=d3d9` when `vulkan-1.dll` is loaded (DXVK's `d3d9.dll`: the read-back and vertex cache patches only). Looked for in the first frame after the device is made; read at start, never put back.
 **What it does:** The 16x16 visibility read-back's CopyRects, LockRect and UnlockRect become direct calls to VanaCore (their pushes kept, the vtable load dropped), and the character's and door's calls to the same check go through a stub that notes the probe object first. The model vertex cache's Lock becomes a direct call that locks with DISCARD and fills from the game's own copy. The texture pool and state-block guard hook the device's vtable only (no game code).
 
 | Signature | Finds | Pattern | Then |

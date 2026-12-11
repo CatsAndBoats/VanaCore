@@ -17,9 +17,11 @@
 //    freed memory (a crash in DXVK's SetIndices). Each block holds a reference on what it saves, with the counts the game
 //    sees unchanged.
 //
-// Nothing changes on Windows' own Direct3D 8, on renderer=d3d9 (VanaCore's translation, which may sit on DXVK's d3d9.dll)
-// or on VanaCore's own renderers. Read when the game makes its device: a change takes effect at the next start. xiperf's
-// fixes (github.com/xirefined/xiperf, MIT), found and written up by petreman in VanaCore issue #53.
+// With renderer=d3d9 on DXVK's d3d9.dll (VanaCore's translation, a d3d9.dll in the game folder), 1 and 2 are made the
+// same way (the game's code); 3 and 4 are left out (its state blocks are Direct3D 9's, which hold what they save).
+// Nothing changes on Windows' own Direct3D 8 or 9, or on VanaCore's own renderers. Read when the game makes its device:
+// a change takes effect at the next start. xiperf's fixes (github.com/xirefined/xiperf, MIT), found and written up by
+// petreman in VanaCore issue #53.
 namespace vanacore::dxvk {
 
 // [client] texture.uncompressed read again whenever vanacore.ini changes (the texture pool's budget)
