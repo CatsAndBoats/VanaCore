@@ -103,10 +103,12 @@ void vanacore_gfx_set_character_ids(const unsigned* ids, unsigned count);
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces);
 /* Placed point lights (core/lights.cpp: data\lights.json and addons' vana.world.lights), lit as the zone's own are: `count` (up to
  * 64) of GFX_PLACED_FLOATS (13) floats - where it is in the world as the game draws it (x, height, y; the height NaN: a copy's light's), how far it
- * reaches (NaN: a copy's light's), its colour (r NaN: a copy's light's), its intensity, its shadows' strength 0 to 1, its disc's
+ * reaches (NaN: a copy's light's), its colour (r NaN: a copy's light's), its intensity, its shadows' strength (0..1 or below), its disc's
  * radius and its characters' shadows' reach (each < 0: as every light has it), and 1 for a copy of the zone's own light nearest it
  * across the ground (2: a flame's tint and intensity, 3: the place's own lamps' scale), and a copy's own lamp's dim
  * (gfx_shared.h GFX_PLACED_*). Copied; kept until changed. */
+#define VANA_LAMP_SHADOW_ON (-1.0f)      /* shadows: true uses Graphics > Shadows' Strength */
+#define VANA_FLAME_SHADOW_INHERIT (-2.0f) /* flame entry without shadows: keep the place's lamp setting */
 void vanacore_gfx_set_placed_lights(const float* lights, unsigned count);
 /* The zone's flames the lamp lights have found (drawn a second in all; gfx_shared.h gfx_lamp_flames): each where its light stands
  * in the world as the game draws it and its size (4 floats: x, height, y, the radius of its widest draw, 0 not known), into `out`, up to `most`; the count. And flames found before, for this zone (after
@@ -403,8 +405,8 @@ typedef struct VanaSky
     int hide_upper; /* sky.clouds.hide_upper: in the Sky zones, the clouds overhead left out (the ones below stay) */
     float below_sun; /* sky.clouds.below.sun: how much of the sun's light the clouds below take with the sun overhead (0 to 1) */
     int below_streaks; /* sky.clouds.below.streaks: the high wisps and streaks over the clouds below too */
-    float cloudlets;   /* sky.clouds.cloudlets: how many small clouds in rows (a mackerel sky), times the weather's */
-    float veils;       /* sky.clouds.veils: how many thin streaked sheets, times the weather's */
+    float cloudlets;   /* sky.clouds.cloudlets: how many small clouds in rows (a mackerel sky) at dawn and dusk, times the weather's */
+    float veils;       /* sky.clouds.veils: how many thin streaked sheets at dawn and dusk, times the weather's */
     float sunset;      /* sky.clouds.sunset: the low sun's colours on the clouds (0 none to 2) */
 } VanaSky;
 void vanacore_gfx_set_sky(const VanaSky* settings);

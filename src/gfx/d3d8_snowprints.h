@@ -20,9 +20,17 @@
  *     leaves next to nothing, a way a dozen have taken is bare. It fades evenly. Only a player's step wears: an NPC pacing
  *     its few yalms wore a bare strip of its own, and a monster, a pet or a trust wears none either (they leave prints);
  *   - who: each character near the player (g_chars) is followed from frame to frame by where it stands, as the coat's own
- *     follows them. Every stride walked (by its size) it leaves a print, left and right in turn, set to its side of the way
- *     it goes and turned out a little. Not from the model's feet: where a foot really lands isn't known here. Only what this
- *     game has seen walk: nothing of before the player came, or of beyond the 60 yalms characters are known within.
+ *     follows them. Only what this game has seen walk: nothing of before the player came, or of beyond the 60 yalms
+ *     characters are known within;
+ *   - when and where: as its model's feet land. The lowest vertices of a moving character's draws are kept each frame
+ *     (snowprints_character_draw: its feet, as the game skinned them) and gathered into feet; a foot is down once its heel
+ *     (its hindmost vertex along the way it goes) stands still in the world from one frame to the next, as the character
+ *     goes on past it, and each is followed while it stays down: one that wasn't the frame before has landed, and its
+ *     print is made then, its heel at the foot's. (Made every stride walked, under the middle of the character, a print
+ *     showed before the foot came down; made once a foot was within a hair of the lowest its feet had been, it showed
+ *     as the foot left: the lowest was the toe pushing off.)
+ *     By the stride still, left and right in turn at its side of the way it goes, for a character whose feet aren't read:
+ *     one not drawn, far from what is shown, or whose model lifts none (after SP_WAIT strides without a landing).
  * d3d8_snowfall.h includes this and calls snowprints_pass from snowfall_pass. It is no file of its own. */
 #pragma once
 
@@ -40,6 +48,15 @@
 #define SP_RIM 0.3f     /* how high the rim round a print stands, of its depth */
 #define SP_TREAD 0.05f  /* how much a step wears the snow under it, of all the way to bare */
 #define SP_TREAD_R 0.7f /* ... and how far round it, yalms */
+#define SP_PTS 160      /* the lowest vertices kept of a character, for its feet */
+#define SP_BAND 0.10f   /* how far up from its lowest point a model's vertices are kept, yalms */
+#define SP_STILL 0.5f   /* a heel is down when it has moved less than this share of the way the character went in the frame */
+#define SP_STILL_MIN 0.025f /* ... or than this many yalms (a Hume's foot; a slow frame's step is small) */
+#define SP_FEET 4       /* feet followed on the ground at once (a quadruped's) */
+#define SP_HOLD 4       /* frames a foot is still followed after it was last seen down */
+#define SP_WAIT 3.0f    /* strides a character whose feet are read goes without a landing before its print is made by the stride */
+#define SP_READ 12      /* frames a character's feet are still read after it last moved */
+#define SP_NEAR 28.0f   /* yalms of the shown middle within which feet are read (the prints show within 24) */
 
 typedef struct SpMap
 {
@@ -60,9 +77,34 @@ static SpMap g_sp_prints = { SP_N, SP_SHIFT, SP_CELL, 128u, 1 }, g_sp_paths = { 
 typedef struct
 {
     float x, y, z; /* where it stood last frame (y the height) */
-    float walked;  /* yalms since its last print */
-    uint8_t side;  /* which foot is next */
+    float walked;  /* yalms since its last stride: the wear's, and the prints' of one whose feet aren't read */
+    uint8_t side;  /* which foot is next, by the stride */
+    uint8_t byfeet; /* its last print was a foot's landing (and at first: the next is waited for, SP_WAIT strides) */
+    uint8_t still; /* frames since it last moved, to 255 */
+    uint8_t fon[SP_FEET]; /* its feet on the ground, followed: the frames each is still kept, 0 none */
+    float fx[SP_FEET], fz[SP_FEET]; /* ... and where each one's heel is */
+    uint8_t nh;    /* its feet last frame, down or not */
+    float hx[SP_FEET], hz[SP_FEET]; /* ... and their heels, to say which stand still */
+    float gx, gz;  /* the way it last went */
+    float dry;     /* yalms since its last print */
+    float can;     /* landings' prints it may still make: one more every third of a stride, so that nothing pours them out */
 } SpChar;
+
+/* a character's model this frame, by its place in g_chars: its lowest point (y is down) and its vertices within SP_BAND of it */
+typedef struct SpPts
+{
+    float ymax;
+    uint16_t n;
+    float p[SP_PTS][3];
+} SpPts;
+
+typedef struct SpFoot
+{
+    float x, z;   /* the middle of what its model has low */
+    int n;        /* ... and how many vertices that is */
+    float a0, b0, b1; /* its hindmost along the way it goes, and its sides across it, from where the character stands */
+    float hx, hz; /* its heel in the world: the hindmost, midway between its sides */
+} SpFoot;
 
 static struct
 {
@@ -71,8 +113,13 @@ static struct
     SpChar who[256];
     int nwho;
     uint32_t made; /* prints made, for the watch */
+    uint32_t landed; /* ... and those of them that were a foot's landing */
     uint8_t player[256]; /* which of g_chars are players (d3d8_set_character_players): only they wear a path */
+    uint8_t read[256];   /* ... and whose feet the next frame's draws are read for: moving, near what is shown */
+    int feet;            /* any is */
+    float cx, cz;        /* the middle of what is shown */
 } g_sp;
+static SpPts g_sp_pts[256];
 
 void d3d8_set_character_players(const unsigned char* players, unsigned count)
 {
@@ -213,58 +260,259 @@ static void sp_tread(float x, float y, float z, float r, float amount, unsigned 
         sp_upload(m, x0, z0, x1 - x0 + 1, z1 - z0 + 1);
 }
 
-/* each character near the player moved on a frame: found again by where it stood (its place in the list is last frame's
- * nearly always; else the nearest of them within a yalm and a half), and each stride it has walked a print made (depth 0:
- * none) and, under a player, the snow worn (wear 0: not); tick, wtick the two maps' */
+/* ---- the feet, from the models ---- */
+
+static void sp_pts_reset(void)
+{
+    for (int i = 0; i < 256; ++i)
+        g_sp_pts[i].n = 0, g_sp_pts[i].ymax = -1e30f;
+}
+
+/* `count` vertices of a draw of the character standing at c (their positions `step` bytes apart): those in the band over its
+ * model's lowest are kept, and the ones a new lowest leaves above the band let go */
+static void sp_gather(SpPts* P, const float* c, const uint8_t* v, uint32_t step, uint32_t count)
+{
+    for (count = count > 6000 ? 6000 : count; count; --count, v += step)
+    {
+        float q[3];
+        memcpy(q, v, sizeof q);
+        const float dx = q[0] - c[0], dz = q[2] - c[2];
+        /* (not: no number, far from where it stands, above the band, half a yalm under the ground it stands on) */
+        if (!(dx * dx + dz * dz <= 1.44f) || !(q[1] >= P->ymax - SP_BAND) || q[1] > c[1] + 0.5f)
+            continue;
+        if (q[1] > P->ymax)
+        {
+            unsigned kept = 0;
+            P->ymax = q[1];
+            for (unsigned k = 0; k < P->n; ++k)
+                if (P->p[k][1] >= P->ymax - SP_BAND)
+                    memmove(P->p[kept++], P->p[k], sizeof q);
+            P->n = (uint16_t)kept;
+        }
+        if (P->n < SP_PTS)
+            memcpy(P->p[P->n++], q, sizeof q);
+    }
+}
+
+/* A character's draw, before it goes out (character_draw_hooks, d3d8_chars.h): its lowest vertices kept for the frame's
+ * prints, while the character it is of (the nearest to its first vertex) is one whose feet are read */
+static void snowprints_character_draw(const GfxDraw* d)
+{
+    const GfxElem* el = &d->vs.el[GFX_R_POSITION];
+    if (!g_sp.feet || !el->used || el->stream >= GFX_NSTREAMS || (el->type != GFX_FLOAT3 && el->type != GFX_FLOAT4))
+        return;
+    const uint8_t* v = (const uint8_t*)d->cpu[el->stream];
+    const uint32_t size = d->cpu_size[el->stream], step = (uint32_t)d->u.stride[el->stream], at = (uint32_t)d->u.offset[GFX_R_POSITION];
+    if (!v || !step || size < at + 12)
+        return;
+    if (gfx_now_ns() - g_sp.last_ns > 500000000ull) /* (the pass has stopped: nothing is read for it) */
+    {
+        g_sp.feet = 0;
+        return;
+    }
+    float first[3], best = 2.6f * 2.6f;
+    int who = -1;
+    memcpy(first, v + at, sizeof first);
+    for (unsigned i = 0; i < g_nchars; ++i)
+    {
+        const float dx = g_chars[i][0] - first[0], dz = g_chars[i][2] - first[2];
+        if (g_chars[i][3] >= 0.0f && dx * dx + dz * dz < best)
+            best = dx * dx + dz * dz, who = (int)i;
+    }
+    if (who >= 0 && g_sp.read[who])
+        sp_gather(&g_sp_pts[who], g_chars[who], v + at, step, (size - at - 12) / step + 1);
+}
+
+/* The feet a character's model has low this frame: its vertices kept (sp_gather) gathered into up to SP_FEET feet r apart,
+ * each with its heel (ft[].hx, hz) along the way it goes (go). Returns how many, -1 if its model wasn't read */
+static int sp_feet(const SpPts* P, const float* c, const float* go, float r, SpFoot* ft)
+{
+    if (P->n < 6 || fabsf(P->ymax - c[1]) > 0.6f)
+        return -1;
+    int n = 0;
+    for (unsigned k = 0; k < P->n; ++k)
+    {
+        const float* q = P->p[k];
+        int j = 0;
+        while (j < n && (q[0] - ft[j].x) * (q[0] - ft[j].x) + (q[2] - ft[j].z) * (q[2] - ft[j].z) > r * r)
+            ++j;
+        if (j == SP_FEET)
+            continue;
+        const float rx = q[0] - c[0], rz = q[2] - c[2], a = rx * go[0] + rz * go[1], b = rz * go[0] - rx * go[1];
+        if (j == n)
+            ft[n].x = q[0], ft[n].z = q[2], ft[n].n = 0, ft[n].a0 = a, ft[n].b0 = ft[n].b1 = b, ++n;
+        ++ft[j].n;
+        ft[j].x += (q[0] - ft[j].x) / (float)ft[j].n, ft[j].z += (q[2] - ft[j].z) / (float)ft[j].n;
+        ft[j].a0 = fminf(ft[j].a0, a), ft[j].b0 = fminf(ft[j].b0, b), ft[j].b1 = fmaxf(ft[j].b1, b);
+    }
+    for (int j = 0; j < n; ++j)
+    {
+        const float b = 0.5f * (ft[j].b0 + ft[j].b1);
+        ft[j].hx = c[0] + go[0] * ft[j].a0 - go[1] * b, ft[j].hz = c[2] + go[1] * ft[j].a0 + go[0] * b;
+    }
+    return n;
+}
+
+/* which of the feet stand still: a heel within `still` yalms of one of last frame's (e->hx, hz); and this frame's kept for
+ * the next. The rest are moved to the end of ft; returns how many are down */
+static int sp_down(SpChar* e, SpFoot* ft, int n, float still)
+{
+    int down = 0;
+    float hx[SP_FEET], hz[SP_FEET];
+    for (int k = 0; k < n; ++k)
+    {
+        hx[k] = ft[k].hx, hz[k] = ft[k].hz;
+        int on = 0;
+        for (int j = 0; j < e->nh && !on; ++j)
+            on = (ft[k].hx - e->hx[j]) * (ft[k].hx - e->hx[j]) + (ft[k].hz - e->hz[j]) * (ft[k].hz - e->hz[j]) <= still * still;
+        if (on)
+        {
+            const SpFoot t = ft[down];
+            ft[down++] = ft[k], ft[k] = t;
+        }
+    }
+    e->nh = (uint8_t)n;
+    memcpy(e->hx, hx, sizeof(float) * (size_t)n), memcpy(e->hz, hz, sizeof(float) * (size_t)n);
+    return down;
+}
+
+/* The feet down against those followed from the frames before (by their heels): one within r of a foot followed is that foot,
+ * moved on with it; another has just landed (its bit in the answer) and is followed from here. A foot followed is let go
+ * SP_HOLD frames after it was last seen */
+static unsigned sp_landed(SpChar* e, const SpFoot* ft, int n, float r)
+{
+    unsigned landed = 0, seen = 0;
+    for (int k = 0; k < n; ++k)
+    {
+        int j = -1, spare = -1;
+        for (int q = 0; q < SP_FEET && j < 0 && ft[k].n >= 3; ++q)
+        {
+            if ((seen >> q) & 1)
+                continue;
+            const float dx = e->fx[q] - ft[k].hx, dz = e->fz[q] - ft[k].hz;
+            if (e->fon[q] && dx * dx + dz * dz <= r * r)
+                j = q;
+            else if (spare < 0 || e->fon[q] < e->fon[spare])
+                spare = q;
+        }
+        if (j < 0 && spare >= 0)
+            j = spare, landed |= 1u << k;
+        if (j >= 0)
+            e->fx[j] = ft[k].hx, e->fz[j] = ft[k].hz, e->fon[j] = SP_HOLD, seen |= 1u << j;
+    }
+    for (int q = 0; q < SP_FEET; ++q)
+        if (!((seen >> q) & 1) && e->fon[q])
+            --e->fon[q];
+    return landed;
+}
+
+/* a print at (x, z), height y: the sole along the way it goes, the toes turned out a little to its side (sd 1 or -1) */
+static void sp_print(float x, float y, float z, const float* go, float sd, float s, float depth, unsigned tick)
+{
+    const float co = 0.9903f, si = 0.1392f * sd;
+    sp_stamp(x, y, z, go[0] * co - go[1] * si, go[1] * co + go[0] * si, s, depth, tick);
+}
+
+/* A character's prints for the frame (the i-th of g_chars, d yalms on, its feet s times a Hume's): one for each foot its
+ * model has put down (sp_feet, sp_down, sp_landed), its heel at the foot's, as many as it may (e->can); or by the stride,
+ * at its side of the way it goes, for one whose model isn't read - not drawn, far off, long still - or has put no foot
+ * down in SP_WAIT strides (a model with none to lift). Returns how many it made (a map is made at its first print) */
+static int sp_step(unsigned i, SpChar* e, float d, float s, float depth, unsigned tick)
+{
+    if (!(d > 1e-4f)) /* (a frame it didn't move in says nothing of its feet: they're followed on as they were) */
+        return 0;
+    const float stride = SP_STRIDE * s, r = 0.34f * s, go[2] = { e->gx, e->gz };
+    SpFoot ft[SP_FEET] = { { 0.0f, 0.0f, 0 } };
+    const int nf = sp_feet(&g_sp_pts[i], g_chars[i], go, r, ft);
+    const int down = nf > 0 ? sp_down(e, ft, nf, fmaxf(SP_STILL_MIN * s, SP_STILL * d)) : 0;
+    if (nf <= 0)
+        e->nh = 0;
+    int made = 0;
+    const unsigned landed = sp_landed(e, ft, down, r);
+    for (int k = 0; k < down; ++k)
+    {
+        if (!((landed >> k) & 1) || e->can < 1.0f || (go[0] == 0.0f && go[1] == 0.0f) || !sp_make(&g_sp_prints))
+            continue;
+        const float a = 0.15f * s * 0.9f; /* (the print's middle: half a sole ahead of the heel) */
+        sp_print(ft[k].hx + go[0] * a, e->y, ft[k].hz + go[1] * a, go, ft[k].b0 + ft[k].b1 < 0.0f ? -1.0f : 1.0f, s, depth, tick);
+        e->can -= 1.0f, e->byfeet = 1, e->dry = 0.0f, ++made, ++g_sp.landed;
+    }
+    if (!made && e->dry >= stride * (nf >= 0 && e->byfeet ? SP_WAIT : 1.0f) && sp_make(&g_sp_prints))
+    {
+        e->side ^= 1;
+        const float sd = e->side ? 1.0f : -1.0f;
+        sp_print(e->x - go[1] * sd * 0.07f * s, e->y, e->z + go[0] * sd * 0.07f * s, go, sd, s, depth, tick);
+        e->byfeet = 0, e->dry = 0.0f, made = 1;
+    }
+    return made;
+}
+
+/* who of the last frame's the character standing at c is: the one at its place in the list (n) nearly always, else the
+ * first of them within a yalm and a half; *d how far it has gone since. NULL: nobody */
+static const SpChar* sp_find(int n, const float* c, float* d)
+{
+    const SpChar* p = NULL;
+    float best = 1.5f * 1.5f;
+    if (n < g_sp.nwho)
+    {
+        const float dx = g_sp.who[n].x - c[0], dz = g_sp.who[n].z - c[2], d2 = dx * dx + dz * dz;
+        if (d2 < 0.25f)
+            best = d2, p = &g_sp.who[n];
+    }
+    for (int j = 0; !p && j < g_sp.nwho; ++j)
+    {
+        const float dx = g_sp.who[j].x - c[0], dz = g_sp.who[j].z - c[2], d2 = dx * dx + dz * dz;
+        if (d2 < best)
+            best = d2, p = &g_sp.who[j];
+    }
+    *d = sqrtf(best);
+    return p;
+}
+
+/* each character near the player moved on a frame: found again by where it stood (sp_find), its prints made as its feet
+ * land (sp_step; depth 0: none) and, each stride it has walked (by its size), the snow worn under a player (wear 0: not);
+ * tick, wtick the two maps' */
 static void sp_walk(float depth, float wear, unsigned tick, unsigned wtick)
 {
     static SpChar now[256];
     int n = 0, stamps = 0;
+    memset(g_sp.read, 0, sizeof g_sp.read);
     for (unsigned i = 0; i < g_nchars; ++i)
     {
         const float* c = g_chars[i];
         if (c[3] < 0.0f) /* a fixture */
             continue;
-        SpChar e = { c[0], c[1], c[2], 0.0f, (uint8_t)(i & 1) };
-        const SpChar* p = NULL;
-        float best = 1.5f * 1.5f;
-        if (n < g_sp.nwho)
-        {
-            const float dx = g_sp.who[n].x - e.x, dz = g_sp.who[n].z - e.z, d = dx * dx + dz * dz;
-            if (d < 0.25f)
-                best = d, p = &g_sp.who[n];
-        }
-        for (int j = 0; !p && j < g_sp.nwho; ++j)
-        {
-            const float dx = g_sp.who[j].x - e.x, dz = g_sp.who[j].z - e.z, d = dx * dx + dz * dz;
-            if (d < best)
-                best = d, p = &g_sp.who[j];
-        }
+        float d = 0.0f;
+        const SpChar* p = sp_find(n, c, &d);
+        SpChar e = { c[0], c[1], c[2], 0.0f, (uint8_t)(i & 1), 1, 255 };
+        e.can = 2.0f;
         if (p)
         {
             /* its feet against a Hume's, from its hitbox (a Tarutaru's 0.3, a Hume's 0.4, a Galka's 0.8; 0 not known) */
             const float hb = c[3] > 0.0f ? c[3] : 0.4f, s = hb < 0.4f ? fmaxf(hb / 0.4f, 0.6f) : fminf(1.0f + 0.9f * (hb - 0.4f), 2.5f);
-            const float d = sqrtf(best), stride = SP_STRIDE * s;
-            e.walked = p->walked + d, e.side = p->side;
+            const float stride = SP_STRIDE * s, px = p->x, pz = p->z;
+            e = *p, e.x = c[0], e.y = c[1], e.z = c[2];
+            if (d > 1e-4f)
+            {
+                e.gx = (e.x - px) / d, e.gz = (e.z - pz) / d, e.walked += d, e.dry += d;
+                e.can = fminf(e.can + d / (0.3f * stride), (float)SP_FEET);
+            }
+            e.still = (uint8_t)(d > 0.005f ? 0 : e.still < 255 ? e.still + 1 : 255);
+            g_sp.read[i] = (uint8_t)(depth > 0.0f && e.still < SP_READ && fabsf(e.x - g_sp.cx) < SP_NEAR && fabsf(e.z - g_sp.cz) < SP_NEAR);
+            if (depth > 0.0f && stamps < SP_STAMPS)
+                stamps += sp_step(i, &e, d, s, depth, tick);
             if (e.walked >= stride && d > 1e-4f)
             {
                 e.walked = e.walked - stride < stride ? e.walked - stride : 0.0f;
-                e.side ^= 1;
-                if (stamps < SP_STAMPS && depth > 0.0f && sp_make(&g_sp_prints)) /* (a map is made at its first print) */
-                {
-                    /* to its side of the way it goes, the toes turned out a little */
-                    const float gx = (e.x - p->x) / d, gz = (e.z - p->z) / d, sd = e.side ? 1.0f : -1.0f;
-                    const float co = 0.9903f, si = 0.1392f * sd;
-                    sp_stamp(e.x - gz * sd * 0.07f * s, e.y, e.z + gx * sd * 0.07f * s, gx * co - gz * si, gz * co + gx * si, s, depth, tick);
-                }
                 if (stamps < SP_STAMPS && wear > 0.0f && g_sp.player[i] && sp_make(&g_sp_paths))
-                    sp_tread(e.x, e.y, e.z, SP_TREAD_R * fminf(s, 1.5f), wear, wtick);
-                ++stamps;
+                    sp_tread(e.x, e.y, e.z, SP_TREAD_R * fminf(s, 1.5f), wear, wtick), ++stamps;
             }
         }
         now[n++] = e;
     }
     memcpy(g_sp.who, now, sizeof(SpChar) * (size_t)n), g_sp.nwho = n;
+    g_sp.feet = depth > 0.0f;
+    sp_pts_reset(); /* (this frame's models are spent: the next frame's draws bring new) */
 }
 
 /* `rows` of a map gone over: a cell whose time has passed, or another lap's (cx, cz the shown middle's cell: a cell is its
@@ -333,9 +581,10 @@ static void snowprints_pass(float cx, float cz, float world)
         sp_drop(&g_sp_paths);
     if (gone)
     {
-        g_sp.zone = g_rain_zone, g_sp.nwho = 0;
+        g_sp.zone = g_rain_zone, g_sp.nwho = 0, g_sp.feet = 0;
         return;
     }
+    g_sp.cx = cx, g_sp.cz = cz;
     const float fill = fminf(fmaxf(g_wx_set.prints_fill, 5.0f), 3600.0f), wfill = fminf(fmaxf(g_wx_set.paths_fill, 30.0f), 7200.0f);
     g_sp_prints.clock += dt * SP_LIFE / fill, g_sp_paths.clock += dt * SP_LIFE / wfill;
     const unsigned tick = (unsigned)fmod(g_sp_prints.clock, 256.0), wtick = (unsigned)fmod(g_sp_paths.clock, 256.0);
@@ -348,4 +597,5 @@ static void snowprints_pass(float cx, float cz, float world)
     if (prints || paths)
         gfx_scene_snow_prints(prints, paths, at);
     gfx_watch_value("snow: prints made", (float)g_sp.made);
+    gfx_watch_value("snow: prints by a foot landing", (float)g_sp.landed);
 }

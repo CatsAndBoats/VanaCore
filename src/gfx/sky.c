@@ -36,9 +36,9 @@
 #define SKY_WIND_WRAP 4096.0 /* ... wrapped at this (km), as floats lose detail far out: a jump some 57 hours of wind apart */
 #define SKY_EASE 8.0f      /* seconds the clouds take to follow a change of weather (most of the way) */
 #define SKY_WISP_TURN 3600.0f /* seconds the high wisps take to change through all their shapes: each streak comes and goes twice in it */
-/* A low warm sun (dawn, dusk): each one is the thin sheets' or the main clouds', drawn as it begins. The thin sheets': the main
- * clouds cover this much less of the sky (times how many sheets the weather has) and the sheets are this much more. The main
- * clouds': the sheets are this much less */
+/* A low warm sun (dawn, dusk): the thin sheets (cloudlets, veils) are only its, none under a high sun or the moon. Each one is
+ * the thin sheets' or the main clouds', drawn as it begins. The thin sheets': the main clouds cover this much less of the sky
+ * (times how many sheets the weather has) and the sheets are this much more. The main clouds': the sheets are this much less */
 #define SKY_DUSK_THIN 0.6f /* the share of them that are the thin sheets' */
 #define SKY_DUSK_LESS 0.4f
 #define SKY_DUSK_MORE 0.4f
@@ -48,7 +48,8 @@
 /* Each weather's clouds (0x057's id: none, sunshine, clouds, fog, hot spell, heat wave, rain, squall, dust storm, sand storm, wind,
  * gales, snow, blizzards, thunder, thunderstorms, auroras, stellar glare, gloom, darkness): how much of the sky they cover (0 none
  * to 1 all), how dark they are (0 white to 1 storm), what kind (0 a flat deck, 0.5 heaps, 1 towers), how many high wisps over
- * them (0 none to 1), and how many cloudlets (small clouds in rows) and veils (thin streaked sheets) between the two */
+ * them (0 none to 1), and how many cloudlets (small clouds in rows) and veils (thin streaked sheets) between the two at a dawn
+ * or a dusk (dusk_build) */
 static const float k_cover[20] = { 0.25f, 0.10f, 0.68f, 0.80f, 0.15f, 0.10f, 0.86f, 0.95f, 0.50f, 0.70f,
                                    0.40f, 0.55f, 0.80f, 0.95f, 0.70f, 0.85f, 0.20f, 0.15f, 0.75f, 0.90f };
 static const float k_type[20] = { 0.50f, 0.40f, 0.35f, 0.12f, 0.45f, 0.40f, 0.15f, 0.30f, 0.30f, 0.25f,
@@ -89,7 +90,7 @@ static struct
     int weather;               /* the weather shown (sky_weather), -1 not known */
     float cover, dark;         /* the clouds' now, eased toward the weather's */
     float type, high;          /* ... their kind and the high wisps */
-    float small, thin;         /* ... the cloudlets and the veils */
+    float small, thin;         /* ... the cloudlets and the veils a dawn or a dusk has */
     float dusk;                /* how low and warm the sun is, 0 to 1 (eased): 0 a high sun, the moon */
     int dusk_on, dusk_thin;    /* ... one is on (begun over 0.05, over under 0.02), and it's the thin sheets' (not the main clouds') */
     uint32_t dusk_roll;        /* ... the draw's last number (xorshift) */
@@ -113,12 +114,13 @@ static int is_sky_zone(int zone) { return zone == 130; }
 
 /* The low warm sun (g.dusk), from the sun just put in g.sky (sun 0: none known): how low it is (as the shader's lowcol has it:
  * all under 0.06 of height, none over 0.30) times how warm its light is (its red over its blue: none by the moon), eased by k.
- * As one begins it's drawn whose it is (SKY_DUSK_THIN). Returns what the thin sheets' amounts are times */
+ * As one begins it's drawn whose it is (SKY_DUSK_THIN). Returns what the thin sheets' amounts are times: none but in it, and
+ * in late (its square), so they're a short while of each dawn and dusk */
 static float dusk_build(int sun, float k)
 {
     const float low = 1.0f - fminf(fmaxf((-g.sky.sun_dir[1] - 0.06f) / 0.24f, 0.0f), 1.0f);
     const float warm = fminf(fmaxf((g.sky.sun_col[0] - g.sky.sun_col[2]) * 2.5f, 0.0f), 1.0f);
-    const float want = sun ? low * warm * fminf(g.set.sunset, 1.0f) : 0.0f;
+    const float want = sun ? low * warm : 0.0f;
     g.dusk += (want - g.dusk) * k;
     if (g.dusk_on && g.dusk < 0.02f)
         g.dusk_on = 0;
@@ -129,7 +131,7 @@ static float dusk_build(int sun, float k)
         g.dusk_roll ^= g.dusk_roll << 13, g.dusk_roll ^= g.dusk_roll >> 17, g.dusk_roll ^= g.dusk_roll << 5;
         g.dusk_on = 1, g.dusk_thin = (float)(g.dusk_roll >> 8) * (1.0f / 16777216.0f) < SKY_DUSK_THIN;
     }
-    return g.dusk_thin ? 1.0f + SKY_DUSK_MORE * g.dusk : 1.0f - SKY_DUSK_FEW * g.dusk;
+    return g.dusk * g.dusk * (g.dusk_thin ? 1.0f + SKY_DUSK_MORE : 1.0f - SKY_DUSK_FEW);
 }
 
 /* the clouds into the sky (sky_build): eased toward the weather's, moved on by the wind, lit by the game's sun or moon */

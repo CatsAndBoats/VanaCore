@@ -18,6 +18,8 @@ void d3d8_set_characters(const float* xyzr, unsigned count)
     gfx_lamp_chars_set(xyzr, g_nchars); /* (and the lamp lights' shadows are cast from them: gfx_shared.h) */
 }
 
+static void snowprints_character_draw(const GfxDraw* d); /* d3d8_snowprints.h */
+
 /* a character's draw, before it goes out (draw_packet, once scene_char has said it is one) */
 static void character_draw_hooks(GfxDraw* d)
 {
@@ -25,4 +27,5 @@ static void character_draw_hooks(GfxDraw* d)
         return;
     snow_character_draw(d); /* its feet, and lowered into the snow it stands in (snow.c) */
     sand_character_draw(d); /* its feet, for the sand's prints (sand.c) */
+    snowprints_character_draw(d); /* ... and for the prints in the settling snow (d3d8_snowprints.h) */
 }

@@ -67,7 +67,7 @@
       "name": "Jeuno Mog House (room 256) (Josh, 2026-12-09): a pale shadowless light in front of the Moogle; the fireplace a little brighter and redder",
       "lights": [
         { "x": 0, "y": -1.0, "z": -2.2, "radius": 20, "color": "#F2F4FF", "intensity": 1, "shadows": false },
-        { "x": 0, "y": 8.35, "flame": true, "intensity": 3.15, "color": "#FFE0CC" }
+        { "x": 0, "y": 8.35, "flame": true, "intensity": 3.15, "color": "#FFE0CC", "shadows": true }
       ]
     }
   }

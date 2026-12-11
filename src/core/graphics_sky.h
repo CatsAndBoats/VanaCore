@@ -33,7 +33,8 @@ static void read_sky(When when)
     // sky.clouds.below.streaks=0 (on): no high wisps and streaks over the clouds below
     sky.below_streaks = flag(L"sky.clouds.below.streaks", true) ? 1 : 0;
     // sky.clouds.cloudlets and sky.clouds.veils (0 to 3, 1: each times the weather's; 0 none): the thin sheets between the
-    // clouds and the high streaks: small clouds in rows (a mackerel sky) and thin streaked sheets, each in patches. And
+    // clouds and the high streaks: small clouds in rows (a mackerel sky) and thin streaked sheets, each in patches, for a
+    // short while at dawn and dusk only. And
     // sky.clouds.sunset (0 to 2, 1; 0 none): the low sun's colours on all the clouds, gold then orange then red
     sky.cloudlets = number(L"sky.clouds.cloudlets", 1.0f, 0.0f, 3.0f);
     sky.veils = number(L"sky.clouds.veils", 1.0f, 0.0f, 3.0f);

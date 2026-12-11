@@ -157,7 +157,8 @@ static float g_placed[GFX_PLACED_LIGHTS][GFX_PLACED_FLOATS];
 static int g_placed_from[GFX_PLACED_LIGHTS];
 static unsigned g_placed_n;
 static float g_zone_dim[ZONE_LIGHTS_MOST]; /* each zone light's brightness times what a placed copy of it asks (dim) */
-static float g_lamps[3] = { 1.0f, 1.0f, -1.0f }; /* intensity and reach multipliers, shadow strength (-1: inherit) */
+static float g_lamps[3] = { 1.0f, 1.0f, 0.0f }; /* intensity and reach multipliers, shadow strength (off unless requested) */
+static int g_placed_shadows; /* a configured lamp may need character casters before this frame's lights are gathered */
 
 /* each copy's light: the zone's own nearest it across the ground, within GFX_PLACED_COPY */
 static void placed_resolve(void)
@@ -165,7 +166,7 @@ static void placed_resolve(void)
     for (unsigned j = 0; j < ZONE_LIGHTS_MOST; ++j)
         g_zone_dim[j] = 1.0f;
     g_lamps[0] = g_lamps[1] = 1.0f;
-    g_lamps[2] = -1.0f;
+    g_lamps[2] = 0.0f;
     for (unsigned i = 0; i < g_placed_n; ++i)
     {
         const float* p = g_placed[i];
@@ -213,25 +214,31 @@ void gfx_placed_lights_set(const float* lights, unsigned count)
     g_placed_n = lights ? (count < GFX_PLACED_LIGHTS ? count : GFX_PLACED_LIGHTS) : 0;
     if (g_placed_n)
         memcpy(g_placed, lights, g_placed_n * sizeof g_placed[0]);
+    g_placed_shadows = 0;
+    for (unsigned i = 0; i < g_placed_n; ++i)
+        if (g_placed[i][8] == -1.0f || g_placed[i][8] > 0.0f) /* true or a positive strength, not a tint-only flame */
+            g_placed_shadows = 1;
     placed_resolve();
 }
+
+int gfx_placed_shadows_wanted(void) { return g_placed_shadows; }
 
 const float* gfx_placed_light(unsigned id)
 {
     return id >= GFX_PLACED_ID && id - GFX_PLACED_ID < g_placed_n ? g_placed[id - GFX_PLACED_ID] : NULL;
 }
 
-int gfx_placed_flame(const float at[3], float out[4])
+const float* gfx_placed_flame(const float at[3], float out[4])
 {
     float best = GFX_PLACED_FLAME * GFX_PLACED_FLAME;
-    int found = 0;
+    const float* found = NULL;
     for (unsigned i = 0; i < g_placed_n; ++i)
     {
         const float* p = g_placed[i];
         const float dx = p[0] - at[0], dz = p[2] - at[2];
         if (p[11] != 2.0f || !(dx * dx + dz * dz < best))
             continue;
-        best = dx * dx + dz * dz, found = 1;
+        best = dx * dx + dz * dz, found = p;
         const int tint = p[4] == p[4];
         for (int j = 0; j < 3; ++j)
             out[j] = tint ? p[4 + j] : 1.0f;
@@ -1206,6 +1213,54 @@ static void fx_compile_take(FxCompileRun* r)
         if (r->step)
             InterlockedIncrement(r->step);
     }
+}
+
+/* --- GfxJob (gfx.h): a helper thread with one job at a time ------------------------------------------------------------------- */
+static DWORD WINAPI job_thread(LPVOID p)
+{
+    GfxJob* j = (GfxJob*)p;
+    for (;;)
+    {
+        WaitForSingleObject((HANDLE)j->wake, INFINITE);
+        if (InterlockedCompareExchange(&j->state, 1, 1) == 1)
+        {
+            j->fn(j->arg);
+            InterlockedExchange(&j->state, 2);
+        }
+    }
+}
+
+int gfx_job_start(GfxJob* j, void (*fn)(void* arg), void* arg)
+{
+    if (j->failed)
+        return 0;
+    if (!j->thread)
+    {
+        /* a small stack (its jobs are loops over their own tables): the game's 32-bit address space is short of room */
+        j->wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+        j->thread = j->wake ? CreateThread(NULL, 128 * 1024, job_thread, j, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL) : NULL;
+        if (!j->thread)
+        {
+            if (j->wake)
+                CloseHandle((HANDLE)j->wake);
+            j->wake = NULL, j->failed = 1;
+            return 0;
+        }
+    }
+    j->fn = fn, j->arg = arg;
+    InterlockedExchange(&j->state, 1);
+    SetEvent((HANDLE)j->wake);
+    return 1;
+}
+
+int gfx_job_state(GfxJob* j) { return (int)InterlockedCompareExchange(&j->state, 0, 0); }
+
+void gfx_job_take(GfxJob* j) { InterlockedCompareExchange(&j->state, 0, 2); }
+
+void gfx_job_wait(GfxJob* j)
+{
+    while (InterlockedCompareExchange(&j->state, 1, 1) == 1)
+        SwitchToThread();
 }
 
 static DWORD WINAPI fx_compile_thread(LPVOID p)

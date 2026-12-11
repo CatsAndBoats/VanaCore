@@ -621,7 +621,9 @@ typedef struct FxSettings
     /* ... and the spell lights (el_run, fx_els, fx_elc): a spell or an ability as a light where it is cast, in the world
      * and not on the screen - it reaches round the caster and behind them, where the bleed round the sprite (elight_actor)
      * reaches only what is near it on screen. Strength (0 off), how far it reaches in world units, and how much the walls
-     * between take off it (0: it goes through them) */
+     * between take off it (0, the default: it goes through them, as a lamp's does. A light with a shadow has the whole
+     * layer at the screen's size, its rays and the characters' maps: Lower Jeuno's home point at night, 2560x1600, the
+     * effects' light 7.0 ms with the spells' shadows and 1.2 without, 2026-12-11) */
     float elight_spell, elight_spell_radius, elight_spell_block;
     /* ... and the lamp lights (the same passes; only with indoor_lighting, graphics.cpp): each of the zone's own light sources - a torch, a lantern, a brazier,
      * a crystal (d3d8_lamps.h lamp_note) - as a light where it stands in the world. Strength (0 off), how far one reaches
@@ -4969,7 +4971,7 @@ static const char FX_HLSL_1[] =
     "  float4 elight; // VanaCore's light from the effects: strength, reach (world units), threshold, most gain\n"
     "  float4 elight2; // ... its first level's reach in scene pixels; y the reflections' fake bump (refl_bump); z how much of the lanterns' light is left out, w the dimmed effects' (el_run)\n"
     "  float4 elight3; // the characters' effects (spells, abilities): x their own strength (elight_actor), y 1 while any was drawn this frame; z 1 laid onto DLSS's output (fx_elc); w 1 while DLSS 5 has effects to leave out of its lights (fx_dlssg)\n"
-    "  float4 aor;    // z: the shadows' rings (sun_rings) 1 on, w how far apart they are (world units); x how much of Stone Relief's depth takes no reflection (pom_refl); y how far from the camera a floor still reflects (refl_range, 0 any)\n"
+    "  float4 aor;    // z: the shadows' rings (sun_rings) 1 on, w how far apart they are (world units); x how much of Stone Relief's depth takes no reflection (pom_refl); y how far from the camera a floor reflects in full (refl_range, 0 any; it fades out over a fifth more)\n"
     "  float4 aoc;    // the occlusion on characters (ao_chars): x its share of ao's strength; y 1 while the characters' depth is input 9;\n"
     "                 // z the zone's shadows blurred this far across its surfaces (sun_soft_zone, world units); w 1 while the characters'\n"
     "                 // stencil mask (fx_cmask) is fx_ao's and fx_blur's input 11 and fx_comp's 10: the share is applied in fx_ao, not in fx_comp\n"
@@ -6796,7 +6798,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * keeps the edge, and there's no haze round a character the ring would otherwise take out */
     /* (... nor anything off the floor's own plane: ring_tap. A narrow strip of floor, a wall's top, and a steep one, a stair's ramp,
      * take none by the layer itself: floors.c walk_narrow, walk_fade (its green, by the slope)) */
-    "  float mw = 1.0, slope = 1.0, reach = u.aor.y > 0.0 ? 1.0 - smoothstep(0.8 * u.aor.y, u.aor.y, dist) : 1.0;\n  if (reach <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n  flat_ *= reach;\n" /* (refl_range: no floor reflects past it, fading over its last fifth) */
+    "  float mw = 1.0, slope = 1.0, reach = u.aor.y > 0.0 ? 1.0 - smoothstep(u.aor.y, 1.2 * u.aor.y, dist) : 1.0;\n  if (reach <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n  flat_ *= reach;\n" /* (refl_range: a floor reflects in full as far as it, fading out over a fifth more - 100 to 120 - and none past that: no ray is sent there) */
     "  if (!chr && (rw >> 2) != 0) {\n"
     /* (a pixel the layer hides, floor_ok's y 2, is what the floor at its own level round it is: a wider ring, its taps at that level alone) */
     "    float2 fc = floor_ok(int2(px), rw);\n"
@@ -8400,7 +8402,7 @@ static const struct
     { "refl", offsetof(FxSettings, refl), 0.0f },
     { "refl_wet", offsetof(FxSettings, refl_wet), 0.5f }, /* (read and not used: how wet is half of refl since 2026-11-27) */
     { "refl_rough", offsetof(FxSettings, refl_rough), 0.5f },
-    { "refl_dist", offsetof(FxSettings, refl_dist), 150.0f }, { "refl_range", offsetof(FxSettings, refl_range), 0.0f },
+    { "refl_dist", offsetof(FxSettings, refl_dist), 150.0f }, { "refl_range", offsetof(FxSettings, refl_range), 100.0f },
     { "refl_quality", offsetof(FxSettings, refl_quality), 2.0f },
     { "refl_sun", offsetof(FxSettings, refl_sun), 3.0f },
     { "refl_floors", offsetof(FxSettings, refl_floors), 1.0f },
@@ -8447,7 +8449,7 @@ static const struct
     { "elight_actor", offsetof(FxSettings, elight_actor), 0.4f },
     { "elight_spell", offsetof(FxSettings, elight_spell), 0.0f },
     { "elight_spell_radius", offsetof(FxSettings, elight_spell_radius), 12.0f },
-    { "elight_spell_block", offsetof(FxSettings, elight_spell_block), 1.0f },
+    { "elight_spell_block", offsetof(FxSettings, elight_spell_block), 0.0f },
     { "elight_lamp", offsetof(FxSettings, elight_lamp), 2.0f },
     { "elight_lamp_radius", offsetof(FxSettings, elight_lamp_radius), 20.0f },
     { "elight_lamp_count", offsetof(FxSettings, elight_lamp_count), 16.0f },
@@ -11071,6 +11073,8 @@ static struct
     float warp_k;                  /* its strength's share now, easing to elight_warp while warping and back to 1 after */
     uint64_t warp_ns;              /* ... when it was last eased */
     uint32_t taken;                /* the additive draws taken as lights this frame (el_emit), for the toggle finder */
+    int emit_any;                  /* a draw went into `emit` since it was cleared (el_clear, el_emit): with none, and no lamp's
+                                    * or spell's light, el_run has nothing to lay over the scene */
     uint64_t ran_serial;           /* the frame el_run last lit a scene */
     float focus[4], inside;        /* where the player stands (w 1: known), and how far indoors: their own light (pl_own) */
     float clip_view[16];           /* its clip space back to its view space, and the casters' set it drew (CasterSet.gen; 0: none) */
@@ -11098,6 +11102,7 @@ static int el_clear(GfxTex* color)
     static const float black[4] = { 0, 0, 0, 0 };
     tex_state(g_el.emit, D3D12_RESOURCE_STATE_RENDER_TARGET);
     ID3D12GraphicsCommandList_ClearRenderTargetView(list(), target_view(g_el.emit, 0, 0), black, 0, NULL);
+    g_el.emit_any = 0;
     return 1;
 }
 
@@ -11228,7 +11233,7 @@ static void el_emit(const GfxDraw* d)
     if (g_el.emit_serial != g_serial || g_rt != g_el.color || g_rt_face || g_rt_level || !g_el.emit || d->vs.rhw ||
         d->overlay || d->fg_late || d->screen_fx || !d->pipe.blend || d->pipe.dst != 2 || d->pipe.op != 1)
         return;
-    g_el.taken++;
+    g_el.taken++, g_el.emit_any = 1;
     el_redraw(d, g_el.emit, MOB_EMIT);
     /* a lantern's flame, a dimmed effect or a character's effect (el_lantern): drawn again alone, so the light takes only its
      * share of it (fx_elx) */
@@ -11457,7 +11462,8 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
         ahead[j] = u->hand[0] * V[j * 4 + 2];
     }
     const unsigned lit = pl_gather(sl_on, sl_strength, ll_strength, cam, ahead);
-    const unsigned casts = pl_upload(u, cam);
+    int shadowed;
+    const unsigned casts = pl_upload(u, cam, &shadowed);
     const uint32_t sl_w = GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS;
     const int sl_fresh = !g_el.sl[0].res || !g_el.sl[1].res;
     /* (with the lamp lights on the pass runs with none lit too: a place just taken is given off once, and that is the frame its
@@ -11477,7 +11483,7 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
         /* (a little of the light itself, so the blackest ground still shows it; 0.06 till 2026-12-09, a wash of the lamp's colour
          * over everything in its reach) */
         u->llc2[1] = 0.01f;
-        if (lit)
+        if (shadowed)
             lamp_chars(u, depth);
         if (sp_part)
             tex_state(sp_part, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -11495,37 +11501,7 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
     gfx_watch_value("light from the effects: point lights casting the world's shadows", (float)casts);
 }
 
-/* The light from the effects' strength this frame: elight, eased by a home point's teleport */
-static float el_strength(void)
-{
-    /* a home point's teleport (GfxScene.warping): the strength eases to elight_warp of itself over a quarter of a second, and
-     * back over one once it's done, by time */
-    const uint64_t now = gfx_now_ns();
-    const float dt = g_el.warp_ns && now > g_el.warp_ns ? fminf((float)((double)(now - g_el.warp_ns) * 1e-9), 0.1f) : 0.0f;
-    const float warp_to = g_el.warping ? fminf(fmaxf(g_fxs.elight_warp, 0.0f), 1.0f) : 1.0f;
-    if (!g_el.warp_ns)
-        g_el.warp_k = 1.0f;
-    g_el.warp_ns = now;
-    g_el.warp_k = warp_to < g_el.warp_k ? fmaxf(g_el.warp_k - dt * 4.0f, warp_to) : fminf(g_el.warp_k + dt, warp_to);
-    return fmaxf(g_fxs.elight, 0.0f) * g_el.warp_k;
-}
-
-/* The inputs of the light's first pass (x_in): the emissive, the depth, and the lanterns', the dimmed effects' and the
- * characters' effects' own targets (left out of its light, elight2.zw; elight3.xy) */
-static void el_part_inputs(FxU* u, const GfxTex* emit, const GfxTex* depth, int32_t x_in[5])
-{
-    x_in[0] = emit->srv, x_in[1] = depth->srv, x_in[2] = x_in[3] = x_in[4] = emit->srv;
-    for (int k = 0; k < 3; ++k)
-    {
-        const int on = g_el.part[k] && g_el.part_serial[k] == g_serial && (k == 2 || el_share(k) != 1.0f);
-        if (on)
-            tex_state(g_el.part[k], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE), x_in[2 + k] = g_el.part[k]->srv;
-        if (k < 2)
-            u->elight2[2 + k] = on ? 1.0f - fminf(fmaxf(el_share(k), 0.0f), 4.0f) : 0.0f;
-        else /* the characters' effects: their own strength, whatever elight is (fx_elx) */
-            u->elight3[0] = g_fxs.elight > 0.0f ? fmaxf(g_fxs.elight_actor, 0.0f) : 0.0f, u->elight3[1] = on ? 1.0f : 0.0f;
-    }
-}
+#include "gfx_d3d12_elight.h" /* el_strength, el_part_inputs, el_idle: the light from the effects' smaller parts */
 
 static void el_run(GfxTex* onto, const float ovp[4])
 {
@@ -11589,6 +11565,13 @@ static void el_run(GfxTex* onto, const float ovp[4])
     gfx_watch_value("light from the effects: lanterns' share left out", u->elight2[2]);
     gfx_watch_value("light from the effects: dimmed effects' share left out", u->elight2[3]);
     el_lights(u, depth, emit);
+    if (el_idle(u)) /* nothing glows in this scene: nothing to lay over it (gfx_d3d12_elight.h) */
+    {
+        u->elight3[2] = 0.0f;
+        gpu_scope(scope_was);
+        gpu_part(part_was);
+        return;
+    }
     fx_pass(&g_el.x, FX_ELX, u, x_in, 5, 0, 0);
     for (int k = 0; k < n; ++k)
     {
@@ -16624,7 +16607,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
              * default): a ray in each pixel through the zone's tree was 8 ms a frame at 3440x1440 (2026-11-26), and what they show is
              * soft; the composite reads it by the nearest depth of its texels (lay_at), against the depth level nearest its size */
             uint32_t rl_w, rl_h;
-            const int rl_lv = rt_layer_size(aw, ah, &rl_w, &rl_h); /* (the depth level nearest its size: lz[rl_lv]) */
+            const int rl_lv = rt_layer_size(aw, ah, u.snow[0], &rl_w, &rl_h); /* (the depth level nearest its size: lz[rl_lv]; its smallest under the settling snow) */
             if ((ssr || gi) && g_fx.by_fmt[fmt].refl && g_fx.pso[FX_SSR] && g_fx.pso[FX_GI] && g_fx.pso[FX_GITEMP] &&
                 (!gi || g_fx.pso[FX_LOWPASS]) && (lz_ok || fx_lz(aw, ah)) && (!ssr || fx_tex(&g_fx.rl, RGBA, rl_w, rl_h)) &&
                 (!gi || (fx_tex(&g_fx.gi, RGBA, (uint32_t)u.bounce[0], (uint32_t)u.bounce[1]) &&

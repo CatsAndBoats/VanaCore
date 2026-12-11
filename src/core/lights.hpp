@@ -19,7 +19,7 @@ struct Light {
     float radius = 10;          // how far it reaches, world units (its attenuation radius); kNone: a copy's lamp's
     float r = 1, g = 1, b = 1;  // its colour, 0 to 1; r kNone: a copy's lamp's
     float intensity = 1;        // times its colour: 1 as bright as one of the zone's own lights of that colour
-    float shadows = -1;         // its shadows' strength, 0 (none) to 1; < 0 Graphics > Shadows' Strength
+    float shadows = 0;          // off unless requested; see vanacore_gfx.h for true and a flame's inherited setting
     float source_radius = -1;   // its disc's radius, how soft its shadows are, world units; < 0 as the sun's (Softness)
     float character_reach = -1; // how far from it the characters' shadows reach, world units; < 0 five
     float dim = 1;              // a copy: how bright the zone's own lamp it copies is itself from now on, times this (1: as it is)

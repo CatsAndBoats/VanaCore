@@ -5,8 +5,10 @@
  * dispersion and summed by inverse FFTs into the surface's slopes, its choppy crests and where the crests fold (the Jacobian of
  * the choppy displacement under 1: whitecaps, which linger and fade). Two cascades, 64 x 64 each, tiling OCEAN_L0 and OCEAN_L1
  * yalms (their ratio no whole number, so the two never line up): the swell, and the chop over it, each wavelength in one of
- * them only. Worked out on the CPU each frame (6 FFTs of 64 x 64, well under a millisecond) and sent up as two A8R8G8B8 textures
- * with their mips (the far sea reads the mips: no moire): R and G the slopes in x and z, B the foam, A the height.
+ * them only. Worked out on the CPU each frame (6 FFTs of 64 x 64) and sent up as two A8R8G8B8 textures with their mips (the
+ * far sea reads the mips: no moire): R and G the slopes in x and z, B the foam, A the height.
+ *   The sums are a helper thread's (gfx_job; ocean_update), their textures shown a frame later: on the render thread they
+ * were about half a millisecond of every frame with the sea in it (2026-12-11).
  *   Each wave's frequency is a whole number of turns in the water's 600 s clock (g_water_clock), so the clock's wrap is seamless.
  * The shader's side: gfx_hlsl_water.h (GfxFsKey.water 4), stages 4 and 5. */
 #pragma once
@@ -34,7 +36,11 @@ static struct
     float foam[2][OCEAN_N * OCEAN_N];
     float hscale;                  /* the height's spread, for A */
     OcC f1[OCEAN_N * OCEAN_N], f2[OCEAN_N * OCEAN_N], f3[OCEAN_N * OCEAN_N];
-    uint8_t px[OCEAN_TEXELS * 4];
+    uint8_t px[2][OCEAN_TEXELS * 4]; /* each cascade's texture with its mips: the helper thread's while its job is at work */
+    GfxJob job;                    /* ocean_waves on the helper thread */
+    float job_t, job_dt;           /* the job's time, and the time since the job before it (the foam's fade) */
+    float owed;                    /* the time gone by since the last job was handed over */
+    int shown;                     /* the textures hold waves (not since they were made: the first frame, the device lost) */
     float made_waves, made_dir, made_turb, made_size; /* the settings the spectrum was made for */
     float L[2];                    /* the cascades' tiles, yalms: OCEAN_L0 and OCEAN_L1 times the square root of water.size */
     double clock;                  /* the ocean's own time, wrapped at 600 s */
@@ -188,7 +194,8 @@ static uint8_t ocean_byte(float v)
     return (uint8_t)(v + 0.5f);
 }
 
-/* one cascade at time t into g_ocean.px (its mips after the top level), its foam carried on over dt */
+/* one cascade at time t into g_ocean.px[c] (its mips after the top level), its foam carried on over dt. The helper thread's
+ * (ocean_waves): nothing of the device's here */
 static void ocean_cascade(int c, float t, float dt)
 {
     const float L = g_ocean.L[c];
@@ -213,7 +220,7 @@ static void ocean_cascade(int c, float t, float dt)
         }
     ocean_fft2(g_ocean.f1), ocean_fft2(g_ocean.f2), ocean_fft2(g_ocean.f3);
     const float fade = expf(-dt / 2.6f); /* whitecaps linger a few seconds, thinning into the lace (the shader's threshold) */
-    uint8_t* top = g_ocean.px;
+    uint8_t* top = g_ocean.px[c];
     for (int i = 0; i < OCEAN_N * OCEAN_N; ++i)
     {
         /* the surface displaced x - chop D: its slopes steeper at the crests (they bunch up), flatter in the troughs */
@@ -245,12 +252,49 @@ static void ocean_cascade(int c, float t, float dt)
                 }
         src = dst, dst += sz * sz * 4;
     }
-    uint32_t off = 0;
-    for (uint32_t lv = 0, sz = OCEAN_N; lv < OCEAN_MIPS; ++lv, sz >>= 1)
+}
+
+/* both cascades at the job's time: the helper thread's job, or the render thread's own when the textures hold nothing yet */
+static void ocean_waves(void* unused)
+{
+    (void)unused;
+    ocean_cascade(0, g_ocean.job_t, g_ocean.job_dt);
+    ocean_cascade(1, g_ocean.job_t, g_ocean.job_dt);
+}
+
+/* g_ocean.px up into the two textures */
+static void ocean_show(void)
+{
+    for (int c = 0; c < 2; ++c)
     {
-        gfx_tex_upload(g_ocean.tex[c], 0, lv, g_ocean.px + off, sz * 4);
-        off += sz * sz * 4;
+        uint32_t off = 0;
+        for (uint32_t lv = 0, sz = OCEAN_N; lv < OCEAN_MIPS; ++lv, sz >>= 1)
+        {
+            gfx_tex_upload(g_ocean.tex[c], 0, lv, g_ocean.px[c] + off, sz * 4);
+            off += sz * sz * 4;
+        }
     }
+    g_ocean.shown = 1;
+}
+
+/* This frame's part of the waves: the helper thread's finished ones up into the textures, and the next ones (the clock's time
+ * now) handed to it, so the sea shows the waves of a frame ago. A job still at work (a slow core): the textures stay as they
+ * are this frame. The spectrum is made again (ocean_make) only between jobs: it is the thread's while one is at work. */
+static void ocean_step(void)
+{
+    if (!g_ocean.shown)
+        gfx_job_wait(&g_ocean.job); /* new textures: nothing to draw the sea with till they hold waves */
+    int st = gfx_job_state(&g_ocean.job);
+    if (st == 2)
+        ocean_show(), gfx_job_take(&g_ocean.job), st = 0;
+    if (st != 0)
+        return;
+    if (!g_ocean.made || g_ocean.made_waves != g_water_set.waves || g_ocean.made_turb != g_water_set.turbulence ||
+        g_ocean.made_dir != g_water_turn[0] * 7.0f + g_water_turn[1] || g_ocean.made_size != g_water_set.size)
+        ocean_make();
+    g_ocean.job_t = (float)g_ocean.clock, g_ocean.job_dt = g_ocean.owed, g_ocean.owed = 0.0f;
+    if (!g_ocean.shown || !gfx_job_start(&g_ocean.job, ocean_waves, NULL))
+        ocean_waves(NULL), ocean_show(); /* the first waves of new textures, or no thread to be had: here and now */
 }
 
 /* The ocean's two textures for this frame (once a frame), or 0 when there are none */
@@ -270,9 +314,6 @@ static int ocean_update(void)
         }
         g_ocean.frame = g_scene.frame - 1;
     }
-    if (!g_ocean.made || g_ocean.made_waves != g_water_set.waves || g_ocean.made_turb != g_water_set.turbulence ||
-        g_ocean.made_dir != g_water_turn[0] * 7.0f + g_water_turn[1] || g_ocean.made_size != g_water_set.size)
-        ocean_make();
     if (g_ocean.frame != g_scene.frame)
     {
         g_ocean.frame = g_scene.frame;
@@ -285,9 +326,8 @@ static int ocean_update(void)
         g_ocean.last_ns = now;
         dt *= 0.7 + 0.1 * fmin(fmax((double)g_water_set.speed, 0.0), 4.0);
         g_ocean.clock = fmod(g_ocean.clock + dt, 600.0);
-        const double t = g_ocean.clock;
-        ocean_cascade(0, (float)t, (float)dt);
-        ocean_cascade(1, (float)t, (float)dt);
+        g_ocean.owed += (float)dt;
+        ocean_step();
     }
     return 1;
 }
@@ -296,5 +336,5 @@ static int ocean_update(void)
 static void ocean_lost(void)
 {
     gfx_tex_destroy(g_ocean.tex[0]), gfx_tex_destroy(g_ocean.tex[1]);
-    g_ocean.tex[0] = g_ocean.tex[1] = NULL, g_ocean.failed = 0;
+    g_ocean.tex[0] = g_ocean.tex[1] = NULL, g_ocean.failed = 0, g_ocean.shown = 0;
 }

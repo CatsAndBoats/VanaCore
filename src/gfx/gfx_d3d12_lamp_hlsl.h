@@ -1,7 +1,8 @@
 /* gfx_d3d12_lamp_hlsl.h: the light VanaCore's point lights give (gfx_d3d12_lights.h; gfx_d3d12.c lamp_layer), their part of the
  * effects' HLSL (FX_HLSL_3: after RT_TRACE_HLSL, whose walk their shadows are traced by), Direct3D 12's.
  *
- * fx_lamp: the light on each texel of a layer half the scene's size each way (rgb; a the surface's distance, 0 the sky), from every
+ * fx_lamp: the light on each texel of a layer half the scene's size each way (rgb; a the surface's distance, 0 the sky, under 0
+ * where it was laid between coarser texels or no light reaches it: fx_lampb has nothing to soften there), from every
  * point light (u.lpos, u.lcolr, u.lsha) the same way, whatever made it: its colour times its intensity (times the colour fx_els keeps
  * for it, input 8, when it is its effect's), falling off to nothing at its reach, as much as the surface faces it, less its shadows'
  * share of it. A light's shadows take off its own light and only that, as strong as its shadow strength: where a fireplace's
@@ -229,6 +230,21 @@
     "    }\n" \
     "  }\n" \
     "  float3 P = view_pos(px, z), sum = float3(0.0, 0.0, 0.0);\n" \
+    /* The lights whose reach the texel is in, a bit each, found before anything else is worked out for it. Where there is \
+     * none - the ground between two lamps, most of an open zone's screen at night - the texel is done here: no normal read, \
+     * none of the 76 walked for their light, and its distance under 0, which fx_lampb passes by as it does a texel laid   \
+     * between. Else only those are walked, in their order. South Gustaberg at Bastok's gate at night, 2560x1600 and 48     \
+     * lamps: the layer's 7.4 ms came to 7.0 (2026-12-11) */                                                               \
+    "  uint r0 = 0u, r1 = 0u, r2 = 0u;\n" \
+    "  [loop] for (uint j = 0; j < 76; ++j) {\n" \
+    "    float4 at = u.lpos[j];\n" \
+    "    float3 dj = at.xyz - P;\n" \
+    "    if (at.w > 0.0 && dot(dj, dj) < at.w * at.w) {\n" \
+    "      uint bit = 1u << (j & 31u);\n" \
+    "      if (j < 32u) r0 |= bit; else if (j < 64u) r1 |= bit; else r2 |= bit;\n" \
+    "    }\n" \
+    "  }\n" \
+    "  if ((r0 | r1 | r2) == 0u) return float4(0.0, 0.0, 0.0, -dist);\n" \
     "  float4 N = lamp_normal(px, P);\n" \
     "  bool chr = u.llc2.z > 0.0 && texel(10, int2(px)).r > 0.5;\n" \
     /* which way the surface faces for the light: a normal map's normal, else the model's own smooth one, where either leans no \
@@ -257,7 +273,11 @@
     "  uint2 cand = uint2(0u, 0u);\n" \
     "  if (people) cand = sl_cand(P);\n" \
     /* every light the same way: its light, less its own shadows' share of it */ \
-    "  [loop] for (uint k = 0; k < 76; ++k) {\n" \
+    "  [loop] for (uint g = 0; g < 3; ++g) {\n" \
+    "  uint bits = g == 0u ? r0 : g == 1u ? r1 : r2;\n" \
+    "  [loop] for (uint it = 0; it < 32 && bits != 0u; ++it) {\n" \
+    "    uint k = g * 32u + firstbitlow(bits);\n" \
+    "    bits &= bits - 1u;\n" \
     "    float lm = pl_lit(k, P, N, Nl, eased, c, L, term, dd);\n" \
     "    if (!(lm > 0.0)) continue;\n" \
     "    float4 sk = u.lsha[k];\n" \
@@ -297,6 +317,7 @@
     "    }\n" \
     "    sum += c * (1.0 - sh * (1.0 - vis));\n" \
     "  }\n" \
+    "  }\n" \
     "  return float4(sum, dist);\n" \
     "}\n" \
     "float4 fx_lampb(FO i) : SV_Target {\n" \
@@ -305,7 +326,8 @@
     "  if (c.a == 0.0) return c;\n" \
     "  int2 lo = int2(-2, -2) + fdir().x;\n" \
     /* (a texel laid between coarse ones, fx_lamp, whose block's corners are too: the block is one even slope of light, whose \
-     * average is the texel's own. 16 texels read and weighed for it, a millisecond over a 2560x1600 layer) */ \
+     * average is the texel's own. 16 texels read and weighed for it, a millisecond over a 2560x1600 layer. One no light  \
+     * reaches is under 0 as well: with its block's corners dark too there is nothing to average) */ \
     "  if (c.a < 0.0 && texel(0, p + lo).a < 0.0 && texel(0, p + lo + int2(3, 0)).a < 0.0 && texel(0, p + lo + int2(0, 3)).a < 0.0 &&\n" \
     "      texel(0, p + lo + int2(3, 3)).a < 0.0) return c;\n" \
     "  c.a = abs(c.a);\n" \

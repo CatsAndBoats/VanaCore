@@ -197,12 +197,13 @@ void gfx_zone_lights_set(const float* lights, unsigned count, const float* place
 #define GFX_PLACED_COPY 12.0f
 void gfx_placed_lights_set(const float* lights, unsigned count);
 const float* gfx_placed_light(unsigned id);
+int gfx_placed_shadows_wanted(void);
 /* A placed flame entry ([11] 2: lights.json's "flame") within GFX_PLACED_FLAME of the flame light at `at` (the world's) across the
- * ground, the nearest: its tint (rgb, 1 1 1 when it has no colour) and its intensity times the flame's (w). 0: none */
+ * ground, the nearest: its tint (rgb, 1 1 1 when it has no colour) and its intensity times the flame's (w). Returns its entry, NULL if none. */
 #define GFX_PLACED_FLAME 3.0f
-int gfx_placed_flame(const float at[3], float out[4]);
+const float* gfx_placed_flame(const float at[3], float out[4]);
 /* A placed "lamps" entry's ([11] 3) scales for every one of the place's own lights and flames: brightness, reach (1 1: none) */
-void gfx_placed_lamps(float out[3]); /* intensity, reach, shadow strength (-1: inherit) */
+void gfx_placed_lamps(float out[3]); /* intensity, reach, shadow strength (0 unless opted in) */
 /* ... pick's `ids` (may be NULL): each picked light's index among the zone's, the same light from frame to frame */
 unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], unsigned ids[GFX_ZONE_LIGHTS], const float cam[3],
     float reach);

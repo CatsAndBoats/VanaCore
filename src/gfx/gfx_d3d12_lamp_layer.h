@@ -2,6 +2,23 @@
  * is worked out at. Part of gfx_d3d12.c (after gfx_d3d12_lamp_maps.h), Direct3D 12's. */
 #pragma once
 
+/* Whether the layer is worked out at the screen's own size and not half of it: Softness Sharp, and a light that casts a shadow
+ * (PointLight.shadow, pl_gather) now or in the last three seconds, so a spell's light coming and going doesn't have the targets
+ * made anew each time. The screen's size is for a sharp shadow's edge (lamp_layer); light with no shadow in it is as smooth as
+ * the surface, and half was its size up to 0.9.47. At the screen's size for every light, four times the texels, the layer was
+ * most of what the lamps cost more from 0.9.48 (issue 57: 60 FPS to 30-40 with the lamps on) */
+static int lamp_sharp_size(void)
+{
+    static uint64_t until;
+    if (g_fxs.sun_soft > 0.0f)
+        return 0;
+    const uint64_t now = gfx_now_ns();
+    for (uint32_t k = 0; k < GFX_POINT_LIGHTS; ++k)
+        if (g_pl[k].reach > 0.0f && g_pl[k].shadow > 0.0f)
+            until = now + 3000000000ull;
+    return now < until;
+}
+
 /* The light the lamps and the spells give, with its shadows (gfx_d3d12_lamp_hlsl.h), into g_el.ll[0], half the scene's size,
  * and no more than half the screen's each way: the scene is 3072x3072 by default, and at half its size the layer had more
  * texels than a 1920x1080 screen, each with up to 36 lights and 4 rays (Port Windurst, a laptop's GPU at 99%, 2026-12-09).
@@ -11,8 +28,9 @@ static int lamp_layer(FxU* u, GfxTex* depth, FxTex* cols, unsigned casts)
 {
     static const float no_ambient[3] = { 0, 0, 0 };
     /* with sharp shadows (Softness 0) the screen's own size: at half of it a fireplace's chimney and grate bars came out in
-     * coarse squares, a thick black band along every edge that shimmered as the camera came close (Josh, 2026-12-09) */
-    const uint32_t div = g_fxs.sun_soft <= 0.0f ? 1u : 2u;
+     * coarse squares, a thick black band along every edge that shimmered as the camera came close (Josh, 2026-12-09). Only
+     * while a light casts one (lamp_sharp_size) */
+    const uint32_t div = lamp_sharp_size() ? 1u : 2u;
     uint32_t w = ((uint32_t)u->vp[2] + div - 1) / div, h = ((uint32_t)u->vp[3] + div - 1) / div;
     const uint32_t sw = (g_el.present_w + div - 1) / div, sh = (g_el.present_h + div - 1) / div;
     if (g_el.present_w && g_el.present_h)
@@ -45,7 +63,8 @@ static int lamp_layer(FxU* u, GfxTex* depth, FxTex* cols, unsigned casts)
      * moved ("super fuzzy as I move", Josh). */
     const float from = g_fxs.elight_lamp_sharp;
     const uint32_t cw = (w + 1) / 2, ch = (h + 1) / 2;
-    if (from > 0.0f && !(u->llc3[0] > 0.0f) && cw >= 4 && ch >= 4 && fx_tex(&g_el.ll[2], RGBA, cw, ch))
+    /* (not from a layer at half already: a step at a quarter is the one taken out, above) */
+    if (div == 1u && from > 0.0f && !(u->llc3[0] > 0.0f) && cw >= 4 && ch >= 4 && fx_tex(&g_el.ll[2], RGBA, cw, ch))
     {
         u->llc2[0] = 0.0f; /* (every texel of this step that is worked out is its own) */
         u->llc3[1] = (float)cw, u->llc3[2] = (float)ch;

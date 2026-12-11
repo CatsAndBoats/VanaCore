@@ -57,10 +57,10 @@ float clamped(const json::Value& v, const char* key, float fallback, float least
     return f != nullptr && f->is_number() ? std::clamp(static_cast<float>(f->number), least, most) : fallback;
 }
 
-float shadow_setting(const json::Value& v)
+float shadow_setting(const json::Value& v, float missing = 0.0f)
 {
     const json::Value* s = v.find("shadows");
-    return s && s->is_bool() ? (s->boolean ? -1.0f : 0.0f) : clamped(v, "shadows", -1.0f, 0.0f, 1.0f);
+    return s && s->is_bool() ? (s->boolean ? VANA_LAMP_SHADOW_ON : 0.0f) : clamped(v, "shadows", missing, 0.0f, 1.0f);
 }
 
 // One light as lights.json and vana.world.lights give it (the same fields). False with `error` (what is wrong with it)
@@ -105,7 +105,7 @@ bool read(const json::Value& v, Light& out, std::string& error)
         out.r = kNone;
     out.intensity = clamped(v, "intensity", 1.0f, 0.0f, 10.0f);
     out.dim = clamped(v, "dim", 1.0f, 0.0f, 10.0f);
-    out.shadows = shadow_setting(v);
+    out.shadows = shadow_setting(v, out.flame ? VANA_FLAME_SHADOW_INHERIT : 0.0f);
     out.source_radius = clamped(v, "source_radius", -1.0f, 0.0f, 3.0f);
     out.character_reach = clamped(v, "character_reach", -1.0f, 0.0f, 60.0f);
     return true;
