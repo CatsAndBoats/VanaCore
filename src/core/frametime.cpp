@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -139,6 +140,14 @@ std::wstring module_name(HMODULE module)
 // method back, so an addon's or plugin's own device hook can come out again (issue 43). A slot something else has
 // hooked over the stub keeps it (taking it out would cut that hook's chain), and a call already in a stub still
 // passes through, since the stubs' memory stays.
+//
+// The state calls (a method named Set... or Get..., LightEnable) are counted every time and timed one time in kEvery,
+// each timed one standing for kEvery: a scene in a crowd makes 45,000 of them a frame, some 40 ns each, and timing every
+// one took more than they did - Lower Jeuno's home point, 2026-12-11: 34 fps while a recording ran or /vana stats was
+// open, 41 to 45 with neither. The rest (the draws, the locks, Clear, the scenes) are timed every time, as they were: a
+// frame's slowest call is one of those.
+
+constexpr unsigned kEvery = 16;
 
 struct Timed {
     const char* name = nullptr;
@@ -146,9 +155,17 @@ struct Timed {
     void** vtable = nullptr;
     int slot = 0;
     bool in = false; // the stub is in the chain (in the slot, or under another hook)
+    bool light = false; // a state call: timed one time in kEvery
+    unsigned seen = 0;  // ... its calls, ever (which of them is timed)
     unsigned calls = 0;
     double ms = 0.0;
 };
+
+// a state call by its name: Set..., Get..., LightEnable
+bool light_call(const char* name)
+{
+    return strncmp(name, "Set", 3) == 0 || strncmp(name, "Get", 3) == 0 || strcmp(name, "LightEnable") == 0;
+}
 constexpr int kMaxTimed = 128;
 Timed g_timed[kMaxTimed];
 int g_timed_count = 0;
@@ -214,6 +231,7 @@ void time_slot(void** vtable, int slot, const char* name)
     }
     Timed& timed = g_timed[index];
     timed.name = name;
+    timed.light = light_call(name);
     timed.original = current; // before the stub goes in: a call through it on another thread finds it
     timed.in = set_slot(vtable, slot, g_stubs + index * 16);
 }
@@ -241,6 +259,10 @@ extern "C" void* __stdcall timed_enter(int index, void** return_slot)
     Timed& timed = g_timed[index];
     if (!g_on || g_in_present || t_depth == kMaxDepth || GetCurrentThreadId() != g_render_thread.load(std::memory_order_relaxed))
         return timed.original;
+    if (timed.light && (++timed.seen % kEvery) != 0) {
+        ++timed.calls; // counted, not timed: the one in kEvery that is stands for it
+        return timed.original;
+    }
     t_pending[t_depth++] = {*return_slot, index, now()};
     *return_slot = reinterpret_cast<void*>(&timed_leave);
     return timed.original;
@@ -251,11 +273,12 @@ extern "C" void* __stdcall timed_exit()
     const Pending pending = t_pending[--t_depth];
     const double ms = static_cast<double>(now() - pending.start) * g_ms_per_tick;
     Timed& timed = g_timed[pending.index];
+    const double stands_for = timed.light ? ms * kEvery : ms; // (a state call's: those of its calls not timed too)
     ++timed.calls;
-    timed.ms += ms;
+    timed.ms += stands_for;
     if (t_depth == 0) {
-        g_direct3d += ms;
-        g_frame_direct3d += ms;
+        g_direct3d += stands_for;
+        g_frame_direct3d += stands_for;
         if (ms > g_frame_slowest)
             g_frame_slowest = ms, g_frame_slowest_index = pending.index;
     }
