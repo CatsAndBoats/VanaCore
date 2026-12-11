@@ -9,6 +9,7 @@
 // game files, server, XI Loader, Pivot overlays and Ashita / Windower addons found; the addons copied into VanaCore when it's
 // saved), or by hand. The same form edits one.
 #include "home.h"
+#include "version.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -121,6 +122,8 @@ std::wstring read_ini(const std::wstring& ini, const wchar_t* section, const wch
 // on one slot share it. Its One-Time Password key (what the account's authenticator app was set up with, for an account with
 // two-step login) is kept the same way beside it, `what` kOtp: VanaCore makes the six digits from it (src\core\totp.h).
 const wchar_t kOtp[] = L"/otp";
+// How to get the key and where to put it, in plain steps: the form's Open Instructions
+constexpr wchar_t kOtpGuidePage[] = L"https://github.com/" VCAPP_GITHUB_REPO L"/blob/main/docs/one-time-password.md";
 
 std::wstring slot_target(const std::wstring& slot, const wchar_t* what = L"")
 {
@@ -1054,11 +1057,17 @@ void Home::page_accounts(const D2D1_RECT_F& r)
                                 L"Kept in Windows Credential Manager", true, has_slot_password(account_slot_));
             }
             by = sy + 64;
-            if (!account_slot_.empty()) { // (under the password: an account with two-step login)
+            if (!account_slot_.empty()) { // (a row of its own under the slot and password: an account with two-step login;
+                                          // beside the key, Open Instructions: its setup page)
                 const float oy = sy + 56;
-                canvas_.text(L"ONE-TIME PASSWORD KEY", ui::Font::Label, r.left + w + gap, oy, ui::rgb(ui::pal::dim));
-                draw_text_field(kFieldOtp, D2D1::RectF(r.left + w + gap, oy + 12, r.right, oy + 42), L"The authenticator's setup key, if the account has one", true,
+                canvas_.text(L"ONE-TIME PASSWORD KEY", ui::Font::Label, r.left, oy, ui::rgb(ui::pal::dim));
+                draw_text_field(kFieldOtp, D2D1::RectF(r.left, oy + 12, r.left + w, oy + 42), L"The authenticator's setup key, if the account has one", true,
                                 has_slot_password(account_slot_, kOtp));
+                const std::wstring guide = L"Open Instructions";
+                const float gx = r.left + w + gap, gw = canvas_.button_width(guide, ui::icon::open), gy = oy + 27;
+                const D2D1_RECT_F gb = D2D1::RectF(gx, gy - ui::kButtonH / 2, gx + gw, gy + ui::kButtonH / 2);
+                canvas_.button(gb, guide, ui::Button::Secondary, t_of(kOtpGuide), true, ui::icon::open);
+                hits_.add(kOtpGuide, gb);
                 by = oy + 64;
             }
         }
@@ -1346,6 +1355,10 @@ bool Home::press_servers(int hit)
     }
     if (hit == kFormSave && view_ == kAddView) {
         close_form(true);
+        return true;
+    }
+    if (hit == kOtpGuide) { // (the form stays as it is)
+        ShellExecuteW(window_, nullptr, kOtpGuidePage, nullptr, nullptr, SW_SHOWNORMAL);
         return true;
     }
     if (hit == kFormSave && s.retail()) { // Retail's profile form: a new profile (a copy of the one in use's settings), or a new name

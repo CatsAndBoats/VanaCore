@@ -98,6 +98,7 @@ private:
         kOpenBoot,
         kOpenAddons,
         kBundledCheck = 5920, // the Addons tab's: a bundled addon's status, to check again
+        kOtpGuide = 5930,     // Retail's profile form's Open Instructions: the One-Time Password key's setup page (GitHub)
         kScrollBar = 5950,  // a scroll bar under the mouse: + its place in bars_
         kLogRow = 6000,     // the Logs tab's rows: + the log
         kRail = 8000,       // the rail's servers: + the server (0 Retail)

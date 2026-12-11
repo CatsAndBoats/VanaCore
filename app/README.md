@@ -85,7 +85,8 @@ listed in `[app.profiles]` as `<n>=<name>|<file>`, `[app] profile` the one picke
 have a desktop shortcut. A profile's PlayOnline slot (`[client] retail.slot` in its file) has VanaCore log in to that member of
 PlayOnline's list, with the slot's password and, for an account with two-step login, its One-Time Password key (what its
 authenticator app was set up with: VanaCore makes the six digits), both typed in the profile's form and kept in Windows
-Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot <n>/otp`), never in a file. A profile's Auto Start switch puts its file in `[app.autostart]` (`<n>=<file>`), and AUTO START
+Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot <n>/otp`), never in a file; the form's Open
+Instructions opens the player's guide to the key, [docs/one-time-password.md](../docs/one-time-password.md). A profile's Auto Start switch puts its file in `[app.autostart]` (`<n>=<file>`), and AUTO START
 (orange, after START on Retail) starts every one of those as START would, each its own PlayOnline logging in to its PlayOnline
 slot: one after another, the next 2 seconds (Settings' Auto Start delay: `[app] autostart.gap=<seconds>`, 1 to 120) after the one before has its
 `pol.exe` running (or its VanaCore.exe has ended), so each one's administrator prompt comes up on its own and the
