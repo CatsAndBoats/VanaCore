@@ -2,12 +2,13 @@
 # them) where VanaCore has them: into a VanaCore package folder, into a VanaCore release's zip, and into a build on R2.
 # The App is released on its own (app.yaml), and VanaCore always carries its newest published one:
 #
-#   release.yaml   -Folder build/package/VanaCore              the package it pushes to vcdev and zips
-#   promote.yaml   -Build vanacore/vanacore -Release <tag>     after promoting: vcdev's copy may be older than the newest
-#   app.yaml prod  -App <tag> -Build vanacore/vanacore -Release latest
-#                                                              a new App into the VanaCore players have, no VanaCore release
+#   release.yaml build    -Folder build/package/VanaCore           the package it zips onto the pre-release
+#   release.yaml publish  -Build vanacore/vanacore -Release <tag>  once approved: the build's copy may be older than the newest
+#   app.yaml publish      -App <tag> -Build vanacore/vanacore -Release latest
+#                                                                  a new App into the VanaCore players have, no VanaCore release
 #
-#   -App      the App release's tag (app-v0.1.2), draft or not; "" the newest published one (none: nothing done)
+#   -App      the App release's tag (app-v0.1.2), draft or pre-release or not; "" the newest published one (never a draft
+#             or a pre-release; none: nothing done)
 #   -Folder   copy the two files into this folder
 #   -Build    push them into this R2 build (push_build.py --partial: nothing else on it touched)
 #   -Release  put them into this VanaCore release's VanaCore-<version>.zip (re-uploaded under the same name) and say
@@ -40,7 +41,7 @@ if ($LASTEXITCODE) { throw "Couldn't list $Repo's releases" }
 $apps = @($releases | Where-Object { $_.tag_name -like 'app-v*' })
 # ($appRelease, not $app: PowerShell's names ignore case, and $app is the [string] -App, which would turn the release into text)
 $appRelease = if ($App) { @($apps | Where-Object tag_name -eq $App)[0] }
-       else { @($apps | Where-Object { -not $_.draft } | Sort-Object { [datetime]$_.published_at } -Descending)[0] }
+       else { @($apps | Where-Object { -not $_.draft -and -not $_.prerelease } | Sort-Object { [datetime]$_.published_at } -Descending)[0] }
 if (-not $appRelease) {
   if ($App) { throw "No App release $App" }
   'No VanaCore App release published yet: nothing bundled'
@@ -57,7 +58,7 @@ foreach ($f in $files) {
   if ((Get-AuthenticodeSignature -LiteralPath $path).Status -ne 'Valid') { throw "$($appRelease.name)'s $f has no valid signature" }
 }
 $version = $appRelease.tag_name -replace '^app-v', ''
-"VanaCore App $version ($($appRelease.tag_name)$(if ($appRelease.draft) { ', draft' }))"
+"VanaCore App $version ($($appRelease.tag_name)$(if ($appRelease.draft) { ', draft' } elseif ($appRelease.prerelease) { ', pre-release' }))"
 
 function Copy-App($to) {
   foreach ($f in $files) { Copy-Item -LiteralPath (Join-Path $work "app/$f") -Destination (Join-Path $to $f) -Force }

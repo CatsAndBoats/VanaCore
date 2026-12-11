@@ -1,16 +1,19 @@
 name: VanaCore App Release
-run-name: VanaCore App release (${{ inputs.deploy }})
+run-name: VanaCore App release
 
 # VanaCore App (app/: VanaCoreApp.exe and VanaCoreApp.dll), released on its own: its own version, its own GitHub
 # releases (tagged app-v<version>, never marked latest: the README's Download stays VanaCore's), and no VanaCore build or
 # release made for it. VanaCore always carries the newest published App (.github/scripts/bundle_app.ps1): release.yaml
-# puts it in every package, promote.yaml after every promotion, and prod here puts a new one into the VanaCore players
-# have already (its release's zip and the vanacore build on R2).
+# puts it in every package and again when a VanaCore release is published, and publish here puts a new one into the
+# VanaCore players have already (the latest release's zip and installer, and the vanacore build on R2).
 #
-#   dev    the version (the patch number up when it's published already, committed), the build, signing, the two
-#          files pushed to the vcdev build on R2 for testers (nothing else there touched), and a draft App release
-#   prod   nothing built: the newest draft's files, checked to be the ones vcdev has (the ones tested), go into the
-#          vanacore build on R2 and the latest VanaCore release's zip, then the draft is published (not latest)
+#   build     the version (the patch number up when it's on GitHub already, committed), the build, signing, and a
+#             GitHub pre-release of it (testers take its zip; the App's own update check skips pre-releases)
+#   approve   the production environment's required reviewers (Settings > Environments > production). Never approved,
+#             it stays a pre-release and players never get it
+#   publish   the pre-release's own files go into the vanacore build on R2 and the latest VanaCore release's zip, the
+#             release is published (not latest), older App pre-releases are deleted, and the latest VanaCore
+#             release's installer is made again
 #
 # The exe is changed rarely on purpose: a new signed file starts its reputation (SmartScreen) over. While
 # VCAPP_EXE_VERSION (app/shared/version.h) is the last published App's, its exe is used again as it was released and only
@@ -19,26 +22,21 @@ run-name: VanaCore App release (${{ inputs.deploy }})
 # Secrets: release.yaml's (signing: AZURE_*; R2: R2_*, CLOUDFLARE_*).
 on:
   workflow_dispatch:
-    inputs:
-      deploy:
-        description: dev (build, sign, vcdev, draft release) or prod (the tested draft to everyone)
-        type: choice
-        options: [dev, prod]
-        default: dev
 
 permissions:
   contents: write
 
 jobs:
-  dev:
-    name: VanaCore App to vcdev
-    if: inputs.deploy == 'dev'
+  build:
+    name: VanaCore App
     runs-on: windows-latest
     timeout-minutes: 30
-    # one writer of R2's builds at a time, with release.yaml and promote.yaml
+    # One App build at a time: two would take the same version
     concurrency:
-      group: r2-publish
+      group: app-release-build
       cancel-in-progress: false
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - name: Checkout code
@@ -46,7 +44,8 @@ jobs:
         with:
           fetch-depth: 0 # the release notes read the history back to the last App release's tag
 
-      # ---- Version: app/shared/version.h's VCAPP_DLL_VERSION (the App's), the patch number up while it's published
+      # ---- Version: app/shared/version.h's VCAPP_DLL_VERSION (the App's), the patch number up while it's on GitHub
+      # (released or pre-released: a tester may have it)
       - name: Version
         id: version
         shell: pwsh
@@ -61,6 +60,7 @@ jobs:
           if (-not ($version -and $exe -and $api)) { throw 'No VCAPP_DLL_VERSION_STR, VCAPP_EXE_VERSION_STR or VANACOREAPP_API' }
           $published = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
             Where-Object { -not $_.draft -and $_.tag_name -like 'app-v*' })
+          $released = @($published | Where-Object { -not $_.prerelease })
           $parts = $version -split '\.'
           $bumped = $false
           while ($published.tag_name -contains "app-v$version") {
@@ -84,8 +84,8 @@ jobs:
             if ($LASTEXITCODE) { throw 'Could not push the version bump' }
             "Bumped the App's version to $version (committed to ${{ github.ref_name }})." >> $env:GITHUB_STEP_SUMMARY
           }
-          # the last published App, whose exe is used again while the exe's version is the same
-          $last = @($published | Sort-Object { [datetime]$_.published_at } -Descending)[0]
+          # the last published App (not a pre-release), whose exe is used again while the exe's version is the same
+          $last = @($released | Sort-Object { [datetime]$_.published_at } -Descending)[0]
           "version=$version" >> $env:GITHUB_OUTPUT
           "exe=$exe" >> $env:GITHUB_OUTPUT
           "api=$api" >> $env:GITHUB_OUTPUT
@@ -176,31 +176,8 @@ jobs:
           [IO.File]::WriteAllText((Join-Path (Resolve-Path build/app/VanaCoreApp) app.json), $json, [Text.UTF8Encoding]::new($false))
           Compress-Archive -Path build/app/VanaCoreApp/* -DestinationPath "build/app/VanaCoreApp-$env:VERSION.zip"
 
-      # ---- Push to vcdev (the two files alone)
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Push to vcdev
-        shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          R2_S3_ENDPOINT: ${{ secrets.R2_S3_ENDPOINT }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          $push = Join-Path $env:RUNNER_TEMP push
-          New-Item -ItemType Directory -Path $push | Out-Null
-          Copy-Item build/app/VanaCoreApp/VanaCoreApp.exe, build/app/VanaCoreApp/VanaCoreApp.dll $push
-          python .github/scripts/push_build.py vcdev/vanacore --folder $push --partial
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      # ---- Draft App release, for prod to publish
-      - name: Draft release
+      # ---- Pre-release, for publish to release once approved
+      - name: Pre-release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -213,25 +190,42 @@ jobs:
             Where-Object { $_ -notmatch '^- VanaCore App \d+(\.\d+)+$' } | Select-Object -First 60)
           $notes = @("## VanaCore App $env:VERSION", '') + $(if ($commits) { $commits } else { '- No changes.' })
           $notes | Set-Content -Path build/app/notes.md -Encoding utf8
-          # this version's earlier draft gives way to this one
+          # a draft of this version (the old flow's, never released) gives way to this one
           gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
             Where-Object { $_.draft -and $_.name -eq "VanaCoreApp $env:VERSION" } |
-            ForEach-Object { gh api -X DELETE "repos/${{ github.repository }}/releases/$($_.id)"; "Replaced the earlier draft of VanaCoreApp $env:VERSION" }
+            ForEach-Object { gh api -X DELETE "repos/${{ github.repository }}/releases/$($_.id)"; "Replaced the draft of VanaCoreApp $env:VERSION" }
           # the zip (VanaCore's bundling), and the DLL and app.json on their own (VanaCoreApp.exe's update check)
           gh release create "app-v$env:VERSION" "build/app/VanaCoreApp-$env:VERSION.zip" build/app/VanaCoreApp/VanaCoreApp.dll `
-            build/app/VanaCoreApp/app.json --draft --latest=false `
+            build/app/VanaCoreApp/app.json --prerelease --latest=false `
             --target (git rev-parse HEAD) --title "VanaCoreApp $env:VERSION" --notes-file build/app/notes.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "Draft release VanaCoreApp $env:VERSION made, and its files are on vcdev: prod publishes it." >> $env:GITHUB_STEP_SUMMARY
+          "Pre-release VanaCoreApp $env:VERSION made: approve the production deployment to give it to players." >> $env:GITHUB_STEP_SUMMARY
 
-  prod:
-    name: VanaCore App to everyone
-    if: inputs.deploy == 'prod'
+  # The gate: the production environment's required reviewers approve (or reject) this run's pre-release here
+  approve:
+    name: Approve VanaCore App ${{ needs.build.outputs.version }} for players
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production
+      url: https://github.com/${{ github.repository }}/releases/tag/app-v${{ needs.build.outputs.version }}
+    permissions: {}
+    steps:
+      - name: Approved
+        run: echo "VanaCore App ${{ needs.build.outputs.version }} approved for players"
+
+  publish:
+    name: VanaCore App ${{ needs.build.outputs.version }} to players
+    needs: [build, approve]
     runs-on: windows-latest # push_build.py compares the build's paths as Windows ones
     timeout-minutes: 30
+    # one writer of R2's builds at a time, with release.yaml's publish
     concurrency:
       group: r2-publish
       cancel-in-progress: false
+    outputs:
+      latest: ${{ steps.publish.outputs.latest }}
 
     steps:
       - name: Checkout the scripts
@@ -247,40 +241,22 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The newest App draft, and that its files are the ones vcdev has (the ones tested)
-      - name: Find the draft
-        id: draft
+      # The run's pre-release, still one
+      - name: The pre-release
+        id: release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: app-v${{ needs.build.outputs.version }}
         run: |
-          $drafts = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
-            Where-Object { $_.draft -and $_.tag_name -like 'app-v*' } | Sort-Object { [datetime]$_.created_at } -Descending)
-          if (-not $drafts) { throw 'No App draft release: run this with dev first' }
-          $draft = $drafts[0]
-          $asset = @($draft.assets | Where-Object name -like 'VanaCoreApp-*.zip')[0]
-          if (-not $asset) { throw "$($draft.name) has no zip" }
-          $zip = Join-Path $env:RUNNER_TEMP $asset.name
-          Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream' } `
-            -Uri "https://api.github.com/repos/${{ github.repository }}/releases/assets/$($asset.id)" -OutFile $zip
-          $unzipped = Join-Path $env:RUNNER_TEMP draft
-          Expand-Archive -Path $zip -DestinationPath $unzipped
-          # vcdev's state on R2 (past the CDN's copy), as push_build.py writes it: gzip, path=first 6 hex of SHA-1
-          $state = Join-Path $env:RUNNER_TEMP vcdev.gz
-          Invoke-WebRequest -UseBasicParsing -Uri "https://launcher.catseyexi.com/launcher/build_vcdev_vanacore.gz?v=$([guid]::NewGuid())" -OutFile $state
-          $text = python -c "import gzip,sys; print(gzip.decompress(open(sys.argv[1],'rb').read()).decode())" $state
-          $hashes = @{}
-          foreach ($line in $text -split "`n") { $k, $v = $line.Trim() -split '=', 2; if ($k) { $hashes[$k.ToLower()] = $v.ToLower() } }
-          foreach ($file in 'VanaCoreApp.exe', 'VanaCoreApp.dll') {
-            $mine = (Get-FileHash -Algorithm SHA1 -LiteralPath (Join-Path $unzipped $file)).Hash.Substring(0, 6).ToLower()
-            if ($hashes[$file.ToLower()] -ne $mine) {
-              throw "$($draft.name)'s $file ($mine) isn't vcdev's ($($hashes[$file.ToLower()])): vcdev has other App files (a VanaCore release since puts the published App back). Run dev again. Nothing released"
-            }
-          }
-          "$($draft.name) is what vcdev has"
-          "tag=$($draft.tag_name)" >> $env:GITHUB_OUTPUT
-          "name=$($draft.name)" >> $env:GITHUB_OUTPUT
-          "older=$(($drafts | Select-Object -Skip 1 | ForEach-Object id) -join ' ')" >> $env:GITHUB_OUTPUT
+          $releases = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json)
+          $release = @($releases | Where-Object tag_name -eq $env:TAG)[0]
+          if (-not $release) { throw "No release $env:TAG" }
+          if ($release.draft -or -not $release.prerelease) { throw "$($release.name) isn't a pre-release any more: nothing published" }
+          "name=$($release.name)" >> $env:GITHUB_OUTPUT
+          # the App's older pre-releases, never approved: this one supersedes them
+          "older=$(($releases | Where-Object { $_.prerelease -and -not $_.draft -and $_.tag_name -like 'app-v*' -and $_.tag_name -ne $env:TAG -and
+            [datetime]$_.created_at -lt [datetime]$release.created_at } | ForEach-Object id) -join ' ')" >> $env:GITHUB_OUTPUT
 
       # Into the vanacore build on R2 and the latest VanaCore release's zip, then published
       - name: Into VanaCore
@@ -295,16 +271,28 @@ jobs:
           CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          & .github/scripts/bundle_app.ps1 -Repo '${{ github.repository }}' -App '${{ steps.draft.outputs.tag }}' -Build vanacore/vanacore -Release latest
+          & .github/scripts/bundle_app.ps1 -Repo '${{ github.repository }}' -App 'app-v${{ needs.build.outputs.version }}' -Build vanacore/vanacore -Release latest
 
       - name: Publish the release
+        id: publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release edit '${{ steps.draft.outputs.tag }}' --draft=false --latest=false --repo '${{ github.repository }}'
+          gh release edit 'app-v${{ needs.build.outputs.version }}' --prerelease=false --latest=false --repo '${{ github.repository }}'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($id in '${{ steps.draft.outputs.older }}' -split ' ' | Where-Object { $_ }) {
+          foreach ($id in '${{ steps.release.outputs.older }}' -split ' ' | Where-Object { $_ }) {
             gh api -X DELETE "repos/${{ github.repository }}/releases/$id"
           }
-          "## ${{ steps.draft.outputs.name }} released: in the vanacore build and the latest VanaCore release's zip" >> $env:GITHUB_STEP_SUMMARY
+          $latest = gh api "repos/${{ github.repository }}/releases/latest" | ConvertFrom-Json
+          "latest=$($latest.tag_name)" >> $env:GITHUB_OUTPUT
+          "## ${{ steps.release.outputs.name }} released: in the vanacore build and $($latest.name)'s zip" >> $env:GITHUB_STEP_SUMMARY
+
+  # The latest VanaCore release's VanaCoreInstaller.exe made again (installer.yaml): its zip has the new App now
+  installer:
+    name: Installer
+    needs: publish
+    uses: ./.github/workflows/installer.yaml
+    with:
+      tag: ${{ needs.publish.outputs.latest }}
+    secrets: inherit

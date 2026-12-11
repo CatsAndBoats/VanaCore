@@ -60,14 +60,16 @@ Another addon is another line in the list: its folder, its name, a line about it
 
 `.github/workflows/app.yaml`, run by hand, releases the App on its own: its own version (`VCAPP_DLL_VERSION` in
 `shared/version.h`, the patch number raised by the workflow), its own GitHub releases (`app-v<version>`, never marked
-latest), no VanaCore build or release.
+latest), no VanaCore build or release. One run does it all:
 
-- **dev**: builds, signs, pushes the two files to the vcdev build on R2 for testers, and drafts the App release.
-- **prod**: the tested draft's files (checked against vcdev's) go into the vanacore build on R2 and the latest VanaCore
-  release's zip (its notes then say "Includes VanaCore App x.y.z"), then the draft is published.
+- **build**: builds, signs and publishes a GitHub pre-release of the App for testers (the App's own update check and
+  its Updates tab skip pre-releases).
+- **approve**: the run waits on the `production` environment until a required reviewer approves it.
+- **publish**: the pre-release's files go into the vanacore build on R2 and the latest VanaCore release's zip (its
+  notes then say "Includes VanaCore App x.y.z") and installer, then the release is published.
 
 VanaCore always carries the newest published App (`.github/scripts/bundle_app.ps1`): `release.yaml` puts it in every
-package, `promote.yaml` again after every promotion.
+package, and again when a VanaCore release is approved.
 
 The exe stays the same signed file while `VCAPP_EXE_VERSION` is the last published App's: the workflow uses that release's
 exe again and only the DLL is new. Raise `VCAPP_EXE_VERSION` when the exe has to change, and always with
