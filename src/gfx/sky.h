@@ -23,6 +23,8 @@ typedef struct SkySettings
     int hide_upper; /* in the Sky zones, the clouds overhead left out (their wisps too): the ones below stay */
     float below_sun; /* how much of the sun's light the clouds below take with the sun overhead (0 to 1) */
     int below_streaks; /* the high wisps over the clouds below too */
+    float cloudlets, veils; /* how many small clouds in rows and thin streaked sheets (each times the weather's) */
+    float sunset;      /* the low sun's colours on the clouds (0 none to 2) */
 } SkySettings;
 
 void sky_configure(const SkySettings* settings);

@@ -400,6 +400,9 @@ typedef struct VanaSky
     int hide_upper; /* sky.clouds.hide_upper: in the Sky zones, the clouds overhead left out (the ones below stay) */
     float below_sun; /* sky.clouds.below.sun: how much of the sun's light the clouds below take with the sun overhead (0 to 1) */
     int below_streaks; /* sky.clouds.below.streaks: the high wisps and streaks over the clouds below too */
+    float cloudlets;   /* sky.clouds.cloudlets: how many small clouds in rows (a mackerel sky), times the weather's */
+    float veils;       /* sky.clouds.veils: how many thin streaked sheets, times the weather's */
+    float sunset;      /* sky.clouds.sunset: the low sun's colours on the clouds (0 none to 2) */
 } VanaSky;
 void vanacore_gfx_set_sky(const VanaSky* settings);
 /* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known), for the sky's clouds */

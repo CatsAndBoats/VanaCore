@@ -829,7 +829,8 @@ void vanacore_gfx_birds_count(unsigned* birds, unsigned* flocks) { birds_count(b
 void vanacore_gfx_set_sky(const VanaSky* in)
 {
     const SkySettings s = { in->enabled, in->log, in->clouds, in->amount, in->speed, in->size, in->brightness, in->height,
-        in->streaks, in->gameclouds, in->below, in->hide_upper, in->below_sun, in->below_streaks };
+        in->streaks, in->gameclouds, in->below, in->hide_upper, in->below_sun, in->below_streaks, in->cloudlets, in->veils,
+        in->sunset };
     sky_configure(&s);
 }
 void vanacore_gfx_sky_weather(int weather) { sky_weather(weather); }

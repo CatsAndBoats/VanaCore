@@ -700,6 +700,10 @@ typedef struct GfxSky
     float cloud_hide;     /* 1: none overhead (the Sky zones: sky.clouds.hide_upper) */
     float cloud_below_sun; /* how much of the sun's light the clouds under the camera take with the sun overhead (sky.clouds.below.sun) */
     float cloud_below_wisps; /* 1: the high wisps over the clouds under the camera too (sky.clouds.below.streaks) */
+    float cloud_small;    /* the cloudlets (a mackerel sky: small clouds in rows, 5.5 km up), 0 none to 2 (the weather's times
+                           * sky.clouds.cloudlets, eased) */
+    float cloud_thin;     /* the veils (thin streaked sheets, 8 km up), 0 none to 2 (the weather's times sky.clouds.veils, eased) */
+    float cloud_sunset;   /* the low sun's colours on the clouds, 0 none to 2 (sky.clouds.sunset) */
     float sun_dir[3];     /* toward the game's sun (the moon by night), in the dome's space */
     float sun_col[3];     /* ... and its light's colour */
 } GfxSky;
