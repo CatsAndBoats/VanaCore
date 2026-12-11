@@ -1321,6 +1321,8 @@ void serve(Key key, const char* name, const std::wstring& text)
 // 5: [graphics.effects] indoor_bright (0 to 5) and indoor_dark (0 to 1) made one, indoor_light (-1 to 1) (2026-12-01)
 // 6: [client] fps.background 0 to 30 (2026-12-06: a game behind other programs at fps.max's rate kept the graphics card
 // busy, and a browser's scrolling stuttered; the VanaCore App and /vana wrote 0 for Same as Max FPS)
+// 7: [graphics.effects] refl_range, at any value, to unset (= 100) (2026-12-11: the ground reflects in full to 100 from the
+// camera and fades out by 120 where it had no limit, a ray sent from every floor pixel to the horizon; `force`)
 static void reset_old_defaults(const wchar_t* ini)
 {
     struct Reset {
@@ -1336,8 +1338,9 @@ static void reset_old_defaults(const wchar_t* ini)
         {3, L"graphics.effects", L"sun_near", 50.0},
         {4, L"graphics.effects", L"temporal", 0.99, true},
         {6, L"client", L"fps.background", 0.0},
+        {7, L"graphics.effects", L"refl_range", 100.0, true},
     };
-    constexpr int kSteps = 6;
+    constexpr int kSteps = 7;
     const int had = static_cast<int>(GetPrivateProfileIntW(L"client", L"defaults", 0, ini));
     if (had >= kSteps)
         return;
