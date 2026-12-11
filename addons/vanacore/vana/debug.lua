@@ -188,7 +188,7 @@ local GROUND_KEEPS = { [1] = { stone = true, metal = true }, [2] = { stone = tru
 -- the lines under the view for the reflections' two and the rain's: what Reflections shows, Reflection ground's legend (two
 -- rows of five), Rain's colours
 local function views_extra(view)
-    return (view == '17' or view == '31') and S(NOTE_H) or view == '18' and S(NOTE_H) * 3 or 0
+    return (view == '17' or view == '31') and S(NOTE_H) or view == '18' and S(NOTE_H) * 3 or view == '38' and S(NOTE_H) * 2 or 0
 end
 
 local function views_height()
@@ -199,6 +199,10 @@ end
 local RAIN_FREEZE = { kind = 'toggle', section = 'graphics', key = 'rain.freeze', default = false }
 -- Rain's colours (the Debug view's 31): the rain pass's red over the picture in grey (gfx_hlsl_rain.h), where it rains
 local RAIN_COLOURS = { { '#FF0000', 'rain' }, { '#4080FF', 'under a roof' }, { '#9A9A9A', 'the rest' } }
+
+-- Characters in the sun maps' colours (the Debug view's 38): the sun map that drew each one's shadow, by vana.graphics.sun_balls'
+-- number (gfx_sun_ball_show.h); drawn over the picture by M.draw_sun_balls
+local BALL_COLOURS = { [0] = { '#3DDC84', 'sharp map' }, { '#FFB020', 'middle map' }, { '#FF5050', 'far map' }, { '#9A9A9A', 'none' } }
 
 -- whether VanaCore's renderer draws the game (DirectX 11 or 12): vana.graphics.info(), twice a second
 local renderer = { active = false, at = -1 }
@@ -289,6 +293,16 @@ local function views_draw(dl, x, y, w, now)
             M.text_mid(dl, lx + S(12), cy, c[2], P.text2, fonts.text, SMALL)
             lx = lx + S(12) + M.measure(c[2], fonts.text, SMALL) + S(16)
         end
+    elseif current == '38' then
+        local lx, cy = x, y + S(NOTE_H) / 2
+        for i = 0, 3 do
+            local c = BALL_COLOURS[i]
+            M.circle(dl, lx + S(4), cy, S(4), c[1])
+            M.text_mid(dl, lx + S(12), cy, c[2], P.text2, fonts.text, SMALL)
+            lx = lx + S(12) + M.measure(c[2], fonts.text, SMALL) + S(16)
+        end
+        M.text_mid(dl, x, y + S(NOTE_H) * 1.5, M.fit('Each character ringed by the sun map that draws their shadow.', w, fonts.text, SMALL),
+                   P.dim, fonts.text, SMALL)
     elseif current == '17' then
         M.text_mid(dl, x, y + S(NOTE_H) / 2, M.fit('Colour: the reflections at twice their strength. Grey: none.', w, fonts.text, SMALL),
                    P.dim, fonts.text, SMALL)
@@ -305,6 +319,38 @@ local function views_draw(dl, x, y, w, now)
                      or 'Ground is Any: the floors aren\'t read, so no colours.'
         M.text_mid(dl, x, y + S(NOTE_H) * 2.5, M.fit(note, w, fonts.text, SMALL), P.dim, fonts.text, SMALL)
     end
+end
+
+-- NoTitleBar, NoResize, NoMove, NoScrollbar, NoScrollWithMouse, NoCollapse, NoBackground, NoSavedSettings, NoMouseInputs,
+-- NoFocusOnAppearing, NoBringToFrontOnFocus, NoNavInputs, NoNavFocus: a sheet over the whole picture that takes nothing
+local SHEET_FLAGS = 1 + 2 + 4 + 8 + 16 + 32 + 128 + 256 + 512 + 4096 + 8192 + 65536 + 131072
+
+-- Characters in the sun maps (the Debug view's 38): each character's and effect's ball, ringed in its map's colour over the
+-- picture (vana.lua's frame, the Debug window open or not). Nothing while any other view is picked
+function M.draw_sun_balls()
+    if M.read(M.DEBUG_VIEW) ~= '38' or vana.graphics.sun_balls == nil then
+        return
+    end
+    local balls = vana.graphics.sun_balls()
+    if #balls == 0 then
+        return
+    end
+    local sw, sh = vana.ui.screen()
+    local dw, dh = M.display((sw and sw > 0) and sw or 1920, (sh and sh > 0) and sh or 1080)
+    imgui.SetNextWindowPos({ 0, 0 }, 0)
+    imgui.SetNextWindowSize({ dw, dh }, 0)
+    if imgui.Begin('##vana_sun_balls', nil, SHEET_FLAGS) then
+        local dl = imgui.GetWindowDrawList()
+        for i = 1, #balls, 5 do
+            local x, y = (balls[i] * 0.5 + 0.5) * dw, (0.5 - balls[i + 1] * 0.5) * dh
+            local r = math.min((balls[i + 2] * dw + balls[i + 3] * dh) * 0.25, dh)
+            if r > 1 and x + r > 0 and x - r < dw and y + r > 0 and y - r < dh then
+                local c = BALL_COLOURS[balls[i + 4]] or BALL_COLOURS[3]
+                dl:AddCircle({ x, y }, r, M.u32(c[1], 0.9), 0, 1.5)
+            end
+        end
+    end
+    imgui.End()
 end
 
 -------------------------------------------------------------------------------

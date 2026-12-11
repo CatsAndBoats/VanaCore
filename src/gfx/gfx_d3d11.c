@@ -1786,7 +1786,11 @@ typedef struct Caster
     uint8_t cull;                  /* its D3DCULL, and whether srv and samp hold every stage's (not an alpha test's alone): */
     uint8_t textured;              /* for the water's mirror, which draws it again in colour (gfx_d3d11_mirror.h) */
     float clip0[4];                /* its first vertex's clip-space position: where it stands (sun_cache_update) */
+    float ball[4], ball_r;         /* a moving one's bounds (has_ball, draw_ball): its centre in clip space, its radius in world units */
+    uint8_t has_ball, ball_map;    /* (ball_map: the innermost map that drew it, the Debug view's 38: gfx_sun_ball_show.h) */
 } Caster;
+#include "gfx_sun_ball.h" /* draw_ball: a moving caster's bounds, which the sun's maps cull it by (sun_ball_out) */
+#include "gfx_sun_ball_show.h" /* the Debug view's 38: the balls and the maps that drew them */
 static int mirror_wanted(void); /* gfx_d3d11_mirror.h: the water asks for the mirror, so the casters are kept for it too */
 
 static Caster* g_casters;
@@ -2213,6 +2217,8 @@ static void draw_main(const GfxDraw* d)
     {
         rec->dead = 0;
         rec->has_clip0 = rec->fixed && (uint8_t)gfx_draw_clip0(d, rec->clip0);
+        rec->has_ball = !rec->fixed && (uint8_t)draw_ball(d, rec->ball, &rec->ball_r);
+        rec->ball_map = BALL_NONE;
         snap_note(d, rec);
     }
 }
@@ -3955,6 +3961,40 @@ static int beyond_map(const SunCascade* k, const float at[3])
     return fabsf(x) > edge || fabsf(y) > edge;
 }
 
+/* The sharp map's cascade while the far map is drawn (sun_map; NULL none), and where its fading edge starts (sun_look's
+ * u.smapm2.z): what moves inside it is looked for there alone (as gfx_d3d12.c's gfx_sun_inner.h, which has the why) */
+static const SunCascade* g_sun_inner;
+static float g_sun_inner_start;
+static const float* g_sun_light = NULL; /* (sun_map's light, toward the sun) */
+
+/* a moving caster with its ball (draw_ball) left out of map k: past its sides, or (g_sun_inner) its square and its shadow, to the
+ * ground under it and SUN_INNER_DROP past, inside where the sharp map alone is looked in. L: the light, toward the sun */
+#define SUN_INNER_DROP 12.0f
+static int sun_ball_out(const Caster* c, const SunCascade* k, const float* clip_world, const float* L)
+{
+    float w[4], at[3], m[3];
+    for (int j = 0; j < 4; ++j)
+        w[j] = c->ball[0] * clip_world[j] + c->ball[1] * clip_world[4 + j] + c->ball[2] * clip_world[8 + j] + c->ball[3] * clip_world[12 + j];
+    if (!c->has_ball || c->fixed || !(fabsf(w[3]) > 1e-20f) || !(k->across > 0.0f))
+        return 0;
+    for (int j = 0; j < 3; ++j)
+        at[j] = w[j] / w[3];
+    for (int j = 0; j < 2; ++j)
+        m[j] = at[0] * k->S[j] + at[1] * k->S[4 + j] + at[2] * k->S[8 + j] + k->S[12 + j];
+    const float edge = 1.0f + 2.0f * c->ball_r / k->across;
+    if (fabsf(m[0]) > edge || fabsf(m[1]) > edge)
+        return 1;
+    const SunCascade* in = g_sun_inner;
+    if (!in || !(in->across > 0.0f))
+        return 0;
+    for (int j = 0; j < 3; ++j)
+        m[j] = at[0] * in->S[j] + at[1] * in->S[4 + j] + at[2] * in->S[8 + j] + in->S[12 + j];
+    m[2] *= in->range;
+    const float r = c->ball_r, run = 2.0f * r / fmaxf(L[1], 0.29f) + SUN_INNER_DROP, pen = 1.0f + fmaxf(g_fxs.sun_soft, 0.0f) * run;
+    const float es = fmaxf(fabsf(m[0]), fabsf(m[1])) + (r + pen) / (0.5f * in->across);
+    return es <= g_sun_inner_start && m[2] - r >= 0.0f && m[2] + r + run < in->range;
+}
+
 /* the casters into one cascade's map: this frame's, and the zone's kept from before (cache); chars 1, this frame's
  * characters alone (as gfx_d3d12.c's) */
 static uint32_t sun_draw(SunMap* m, const GfxScene* s, const float* invP, const float* invV, const SunCascade* k, int cache,
@@ -3996,11 +4036,12 @@ static uint32_t sun_draw(SunMap* m, const GfxScene* s, const float* invP, const 
             if (cs->dead || ((chars || g_fxs.sun_casters == 1.0f) && cs->fixed) || (!chars && g_fxs.sun_casters == 2.0f && !cs->fixed))
                 continue;
             float at[3];
-            if (caster_at(cs, clip_world, at) && beyond_map(k, at))
+            if ((caster_at(cs, clip_world, at) && beyond_map(k, at)) || sun_ball_out(cs, k, clip_world, g_sun_light))
             {
                 g_sst.culled++;
                 continue;
             }
+            ball_drawn(cs);
         }
         else
         {
@@ -5451,17 +5492,26 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
     sun_fit(s, invV, L, 0.5f, dfar, SUN_MAP, NULL, &cfar);
     if (!sun_target(&g_fx.smap, SUN_MAP))
         return 0;
+    /* the sharp map fitted first: the far map leaves out what moves inside it (sun_ball_out) */
+    const uint32_t nsize = sun_size(g_fxs.sun_detail);
+    const int sharp = dnear >= 2.0f && sun_target(&g_fx.smapn, nsize);
+    if (sharp)
+        sun_fit(s, invV, L, 0.5f, dnear, nsize, &cfar, &cnear);
+    g_sun_light = L, g_sun_inner = sharp ? &cnear : NULL;
+    g_sun_inner_start = 0.95f - fminf(fmaxf(g_fxs.sun_handoff, 0.05f), 0.9f);
+    g_ball_which = BALL_FAR;
     uint32_t drawn = sun_draw(&g_fx.smap, s, invP, invV, &cfar, 1, 0);
+    g_sun_inner = NULL, g_ball_which = BALL_NONE;
     memcpy(u->lmat, cfar.lmat, 64);
     u->smap[1] = cfar.texel, u->smap[2] = cfar.bias, u->smap[3] = cfar.soft;
     u->smap2[0] = cfar.slope, u->smap2[3] = cfar.range;
     u->smapn2[1] = 0.0f;
     g_fx.st_near_r = 0.0f;
-    const uint32_t nsize = sun_size(g_fxs.sun_detail);
-    if (dnear >= 2.0f && sun_target(&g_fx.smapn, nsize))
+    if (sharp)
     {
-        sun_fit(s, invV, L, 0.5f, dnear, nsize, &cfar, &cnear);
-        sun_draw(&g_fx.smapn, s, invP, invV, &cnear, 1, 0);
+        g_ball_which = BALL_SHARP;
+        drawn += sun_draw(&g_fx.smapn, s, invP, invV, &cnear, 1, 0);
+        g_ball_which = BALL_NONE;
         memcpy(u->lmatn, cnear.lmat, 64);
         u->smapn[0] = cnear.texel, u->smapn[1] = cnear.bias, u->smapn[2] = cnear.soft, u->smapn[3] = cnear.slope;
         u->smapn2[0] = cnear.range, u->smapn2[1] = 1.0f, u->smapm2[2] = 0.95f - fminf(fmaxf(g_fxs.sun_handoff, 0.05f), 0.9f);
@@ -5470,7 +5520,13 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
     g_fx.st_across = cfar.across;
     g_fx.st_cached = g_ncache;
     g_fx.st_far_r = 0.5f * cfar.across, g_fx.st_reach = dnear, g_fx.st_to = to;
+    ball_show_take(g_casters, g_ncasters, invP);
     return drawn != 0;
+}
+
+int gfx11_sun_balls(float* out, int max)
+{
+    return ball_show_read(out, max);
 }
 
 void gfx_trace_dump(const char* path)

@@ -113,6 +113,8 @@ int gfx_selected_d3d11(void);
  * sharpening and version, and whether it can run on this device (else 0, and why into why) */
 void gfx11_upscaler(int upscaler, float sharpness, int version);
 int gfx11_fsr_supported(char* why, int size);
+/* Direct3D 11's balls for the Debug view's 38 (vanacore_gfx_sun_balls) */
+int gfx11_sun_balls(float* out, int max);
 /* gfx_d3d12.c's: 1 when its gfx_init failed because its shaders don't compile (Wine's and Proton's d3dcompiler_47 have
  * no Shader Model 5.1 resource arrays), where Direct3D 11's still do */
 int gfx12_shaders_failed(void);

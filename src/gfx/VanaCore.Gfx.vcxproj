@@ -179,6 +179,10 @@
     <ClInclude Include="gfx_sun_bounds.h" />
     <ClInclude Include="gfx_sun_cache.h" />
     <ClInclude Include="gfx_sun_layers.h" />
+    <ClInclude Include="gfx_sun_ball.h" />
+    <ClInclude Include="gfx_sun_ball_show.h" />
+    <ClInclude Include="gfx_sun_inner.h" />
+    <ClInclude Include="gfx_sun_maps.h" />
     <ClInclude Include="gfx_sun_movers_hlsl.h" />
     <ClInclude Include="gfx_sun_slice.h" />
     <ClInclude Include="gfx_rename.h" />

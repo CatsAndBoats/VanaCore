@@ -1274,25 +1274,7 @@ int graphics_grass_solo(lua_State* L)
     return 1;
 }
 
-// graphics.dlss_crash_test(kind): the DLSS helper fails at its next frame as kind says - 'crash' (an access violation),
-// 'thread' (one on another thread), 'cpp' (an unhandled C++ exception), 'fastfail' (Windows ends it on the spot) or 'hang'
-// (it stops answering) - to try what a real crash leaves (the /vana debug window's DLSS crash tests). True, or false and why
-int graphics_dlss_crash_test(lua_State* L)
-{
-    static constexpr const char* kKinds[] = {"crash", "thread", "cpp", "fastfail", "hang"};
-    const char* kind = luaL_checkstring(L, 1);
-    int code = 0;
-    for (int i = 0; i < 5; ++i)
-        if (std::strcmp(kind, kKinds[i]) == 0)
-            code = i + 1;
-    if (code == 0)
-        return luaL_error(L, "graphics.dlss_crash_test: '%s' isn't crash, thread, cpp, fastfail or hang", kind);
-    std::string why;
-    const bool ok = graphics::dlss_crash_test(code, why);
-    lua_pushboolean(L, ok ? 1 : 0);
-    lua_pushstring(L, why.c_str());
-    return 2;
-}
+#include "lua_api_debug.h" // graphics.dlss_crash_test, graphics.sun_balls: the /vana Debug window's
 
 int graphics_grass_capture(lua_State* L)
 {
@@ -3886,6 +3868,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "damage_test", &graphics_damage_test);
     set_function(L, "dlss_indicator", &graphics_dlss_indicator);
     set_function(L, "dlss_crash_test", &graphics_dlss_crash_test);
+    set_function(L, "sun_balls", &graphics_sun_balls);
     set_function(L, "grass_assets", &graphics_grass_assets);
     set_function(L, "grass_capture", &graphics_grass_capture);
     set_function(L, "grass_capture_status", &graphics_grass_capture_status);

@@ -6030,6 +6030,7 @@ local function present()
             print('VanaCore: debug: ' .. tostring(err))
         end
     end
+    pcall(M.draw_sun_balls) -- the Debug view's Characters in the sun maps, over the picture (debug.lua)
     if M.gptest.recording then -- the Gamepad Test's recording runs with its window shut too
         local ok, err = pcall(M.gamepadtest_tick, now)
         if not ok and now - gptest_failed_at > 2 then

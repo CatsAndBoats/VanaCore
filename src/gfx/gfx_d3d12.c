@@ -3824,6 +3824,8 @@ typedef struct Caster
                                * into a map by the map's own matrix, not through the camera (sun_draw); clip0 is where it stands */
     uint8_t chr;              /* a character's (GfxDraw.is_char), for the lamps' shadows; 2: clip0 is known (lamp_maps) */
     float clip0[4];           /* its first vertex's clip-space position: where it stands (sun_cache_update) */
+    float ball[4], ball_r;    /* a moving one's bounds (has_ball, caster_ball): its centre in clip space, its radius in world units */
+    uint8_t has_ball, ball_map; /* (ball_map: the innermost map that drew it, the Debug view's 38: gfx_sun_ball_show.h) */
     uint32_t piece;           /* the caster pass's piece it's of (GfxDraw.piece), 0 none, and its place among the piece's draws: */
     uint16_t piece_draw;      /* the cache keeps it by these (gfx_sun_cache.h piece_see) */
     uint8_t snapped;          /* kept as a copy the caster pass has drawn (snap_note: from a buffer the game rewrites, a tree it sways),
@@ -3974,6 +3976,15 @@ static Caster* caster_new(const GfxDraw* d)
     c->plant = (uint8_t)draw_plant(d);
     c->cpu_u = ~0u;
     return c;
+}
+
+#include "gfx_sun_ball.h" /* draw_ball: a moving caster's bounds, which the sun's maps cull it by (gfx_sun_inner.h) */
+#include "gfx_sun_ball_show.h" /* the Debug view's 38: the balls and the maps that drew them */
+
+/* a moving caster's ball (Caster.ball, ball_r): not an effect's kept model (no caster), the zone's (placed by its first vertex) */
+static int caster_ball(const GfxDraw* d, Caster* c)
+{
+    return !c->mfx && !c->fixed && !c->sought && draw_ball(d, c->ball, &c->ball_r);
 }
 
 /* A draw kept as a caster: every one while the sun's shadows are on (sun: their maps, and the characters' own depth,
@@ -4479,6 +4490,7 @@ static void draw_encode(const GfxDraw* d)
     {
         rec->dead = 0;
         rec->has_clip0 = !rec->mfx && rec->fixed && (uint8_t)gfx_draw_clip0(d, rec->clip0);
+        rec->has_ball = (uint8_t)caster_ball(d, rec), rec->ball_map = BALL_NONE;
         if (rec->chr && !rec->mfx && !rec->fixed && lamp_maps_wanted() && gfx_draw_clip0(d, rec->clip0))
             rec->chr = 2;
         rec->snapped = !rec->mfx && (uint8_t)snap_note(d, rec); /* (the game's own sway of a tree the pass has: its copy in its place) */
@@ -9984,6 +9996,8 @@ static int beyond_map(const SunCascade* k, const float at[3])
     return fabsf(x) > edge || fabsf(y) > edge;
 }
 
+#include "gfx_sun_inner.h" /* ball_left_out: a moving caster past a map's sides, or covered by the map inside it */
+
 /* sun_draw's part of the casters: all of them; the still ones (the zone's and its kept copies, this frame's from buffers the game
  * keeps or sways objects through: SUN_STILL); or the moving ones alone (this frame's others - characters, effects - over what the
  * map holds, not cleared first: SUN_MOVING) */
@@ -10079,6 +10093,8 @@ static int live_left_out(const Caster* cs, const SunCascade* k, const float* cli
     const int still = !cs->mover && (cs->fixed || cs->own);
     if ((part == SUN_STILL && !still) || (part == SUN_MOVING && still))
         return 1;
+    if (!still && cs->has_ball)
+        return ball_left_out(cs, k, clip_world);
     float at[3];
     if (caster_at(cs, clip_world, at) && beyond_map(sun_cull(k), at))
     {
@@ -10134,6 +10150,7 @@ static uint32_t sun_draw(SunMap* m, const GfxScene* s, const float* invP, const 
             cs = &g_casters[i];
             if (live_left_out(cs, k, clip_world, chars, part, cache))
                 continue;
+            ball_drawn(cs);
         }
         else
         {
@@ -10607,7 +10624,18 @@ static uint32_t sun_hold(uint32_t gate, float setting, float most)
     return gate & SG_HOLD ? 0u : (uint32_t)fminf(fmaxf(setting, 0.0f), most);
 }
 
+/* a map ready for its moving casters (far_prepare, sun_mid_map, near_prepare): the map (NULL: none this frame), the cascade
+ * it's drawn through (its still layer's when it was made from one), and what sun_draw draws into it: SUN_MOVING over the
+ * layer's copy, or SUN_ALL (no layer: cleared, everything at once) */
+typedef struct
+{
+    SunMap* m;
+    const SunCascade* k;
+    int part;
+} SunMade;
+
 #include "gfx_sun_mid.h" /* sun_mid_map: the middle map between the sharp one and the far one (sun_mid) */
+#include "gfx_sun_maps.h" /* far_prepare, near_prepare, sun_movers: the far and sharp maps made, every map's moving casters */
 
 /* The sun's maps for the scene: a near cascade over the first sun_near units the camera sees, where
  * characters stand and shadows are looked at closely (a 4096 map over some 40 units: texels of a
@@ -10651,34 +10679,12 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
     sun_fit(s, invV, L, 0.5f, dfar, SUN_MAP, 1.0f, &cfar);
     if (!sun_target(&g_fx.smap, SUN_MAP))
         return 0;
-    gpu_part(GP_SUN_FAR);
-    /* sun_far_hold: the far map's still casters drawn every few frames into a layer of their own, which the map starts from
-     * each frame, the moving ones drawn over it; through the cascade the layer was drawn for (its sphere and the sun then),
-     * looked at from this frame's camera */
-    const SunCascade* kf = &cfar;
-    uint32_t drawn;
     const uint32_t gate = sun_gate();
     sun_gate_note(gate);
-    const uint32_t hold = sun_hold(gate, g_fxs.sun_far_hold, 15.0f);
-    if (hold && sun_target(&g_fx.smaps, SUN_MAP))
-    {
-        wide_layer(&WIDE_FAR, &cx, &cfar, dfar, hold);
-        kf = &g_still.k;
-        sun_state(&g_fx.smaps, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        sun_state(&g_fx.smap, D3D12_RESOURCE_STATE_COPY_DEST);
-        ID3D12GraphicsCommandList_CopyResource(list(), g_fx.smap.res, g_fx.smaps.res);
-        drawn = g_still.drawn + sun_draw(&g_fx.smap, s, invP, invV, kf, 1, 0, SUN_MOVING);
-        g_still.seen = g_serial;
-        g_sst.still_frames++;
-    }
-    else
-    {
-        g_still.serial = 0;
-        if (!hold && g_fx.smaps.res)
-            sun_release(&g_fx.smaps), sun_release(&g_fx.smapsb); /* their 64 MB back while it's off */
-        drawn = sun_draw(&g_fx.smap, s, invP, invV, &cfar, 1, 0, SUN_ALL);
-    }
-    gpu_part(GP_REST);
+    /* each map made from its still layer (or cleared), its uniforms filled, the far one first; then their moving casters, the
+     * sharp map's first, as each wider one leaves out what the one inside it covers (sun_movers) */
+    const SunMade mf = far_prepare(&cx, &cfar, dfar, gate);
+    const SunCascade* kf = mf.k;
     for (int j = 0; j < 4; ++j) /* its footprint, for what the cache lets go of (cache_unseen) */
         g_far_xy[j] = kf->S[j * 4], g_far_xy[4 + j] = kf->S[j * 4 + 1];
     g_far_edge = 1.0f + SUN_REACH * 2.0f / kf->across, g_far_set = 1;
@@ -10693,42 +10699,12 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
     g_fx.st_near_r = 0.0f;
     const uint32_t nsize = sun_size(g_fxs.sun_detail);
     g_sun_cull = kf; /* the sharp map's casters culled by the far map's footprint: never fewer than the far map's (the middle one's too) */
-    sun_mid_map(&cx, dfar, gate, u);
+    const SunMade mm = sun_mid_map(&cx, dfar, gate, u);
+    SunMade mn = { NULL, NULL, SUN_ALL };
     if (dnear >= 2.0f && g_fxs.sun_sharp != 0.0f && !(gate & SG_NEAR) && sun_target(&g_fx.smapn, nsize))
-    {
-        sun_fit(s, invV, L, 0.5f, dnear, nsize, 1.0f, &cnear);
-        gpu_part(GP_SUN_NEAR);
-        /* sun_near_hold: the sharp map's still casters drawn into a layer of their own when it's stale (near_stale), which the
-         * map starts from each frame, the moving ones drawn over it; through the layer's cascade */
-        const SunCascade* kn = &cnear;
-        const uint32_t nhold = sun_hold(gate, g_fxs.sun_near_hold, 600.0f);
-        if (nhold && sun_target(&g_fx.smapns, nsize))
-        {
-            near_layer(&cx, &cnear, nsize, nhold);
-            kn = &g_still_near.k;
-            sun_state(&g_fx.smapns, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            sun_state(&g_fx.smapn, D3D12_RESOURCE_STATE_COPY_DEST);
-            ID3D12GraphicsCommandList_CopyResource(list(), g_fx.smapn.res, g_fx.smapns.res);
-            sun_draw(&g_fx.smapn, s, invP, invV, kn, 1, 0, SUN_MOVING);
-            g_still_near.seen = g_serial;
-            g_sst.near_frames++;
-        }
-        else
-        {
-            g_still_near.serial = 0;
-            if (!nhold && g_fx.smapns.res)
-                sun_release(&g_fx.smapns), sun_release(&g_fx.smapnsb); /* their 64 MB (256 at 8192) back while it's off */
-            sun_draw(&g_fx.smapn, s, invP, invV, &cnear, 1, 0, SUN_ALL);
-        }
-        gpu_part(GP_REST);
-        mat_mul(u->lmatn, invV, kn->S); /* this frame's view space to the map (sun_fit's lmat, for the cascade drawn) */
-        srec_map(1, kn, kn != &cnear);
-        u->smapn[0] = kn->texel, u->smapn[1] = kn->bias, u->smapn[2] = kn->soft, u->smapn[3] = kn->slope;
-        sun_square(kn, &cnear, u->smapn3);
-        u->smapn3[3] = kn != &cnear ? 1.0f : 0.0f;
-        u->smapn2[0] = kn->range, u->smapn2[1] = 1.0f, u->smapm2[2] = 0.95f - fminf(fmaxf(g_fxs.sun_handoff, 0.05f), 0.9f);
-        g_fx.st_near_r = 0.5f * kn->across;
-    }
+        mn = near_prepare(&cx, nsize, gate, &cnear, u);
+    const uint32_t drawn = sun_movers(&cx, &mf, &mm, &mn, u);
+    ball_show_take(g_casters, g_ncasters, invP);
     g_sun_cull = NULL;
     g_fx.st_across = kf->across;
     g_fx.st_cached = g_ncache;
@@ -14506,6 +14482,13 @@ static void wd_take(void)
         helper_lost(NULL);
     else
         helper_lost(g_wd_why);
+}
+
+/* The Debug view's 38: the moving casters' balls on the screen and the map that drew each (gfx_sun_ball_show.h), Direct3D 11's
+ * or this one's */
+int vanacore_gfx_sun_balls(float* out, int max)
+{
+    return gfx_selected_d3d11() ? gfx11_sun_balls(out, max) : ball_show_read(out, max);
 }
 
 /* The debug window's DLSS crash tests: the helper fails as kind says (VANA_CRASH_TEST_*) at its next frame's upscale. 1 asked;

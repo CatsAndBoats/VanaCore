@@ -1186,6 +1186,10 @@ int vanacore_gfx_helper_lost(char* why, int size);
  * unhandled C++ exception, 4 a fail-fast, 5 a hang: dlss_ipc.h's VANA_CRASH_TEST_*), to try what a real crash leaves. 1
  * asked; 0 with no helper running (Direct3D 12, with DLSS or FSR on), why into why */
 int vanacore_gfx_dlss_crash_test(int kind, char* why, int size);
+/* The Debug view's 38 (graphics.effects debug), the characters and effects in the sun's maps: each one's ball where the camera
+ * sees it, five floats (x and y -1..1, y up; its x and y radius; the map that drew its shadow, 0 the sharp one, 1 the middle one,
+ * 2 the far one, 3 none) into out, at most max; how many. 0 with the view off or no maps drawn this last quarter second */
+int vanacore_gfx_sun_balls(float* out, int max);
 const char* vanacore_gfx_scope_name(int i);
 
 /* Game thread. The fight watch (core fightwatch.cpp; d3d8_fightwatch.h): while on, each frame's lighting as the game's lit

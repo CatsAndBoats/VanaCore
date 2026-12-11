@@ -32,31 +32,32 @@ static void sun_mid_release(void)
  * (x->reach, when there's a sharp map), or reaching seven tenths of the far map's or more (dfar), where its texels are
  * hardly finer than the far map's for its 128 MB (the default 60 in the Medium preset's Reach 80: nine tenths until
  * 2026-12-07, with the default 0). gate: sun_gate's bits (SG_HOLD draws it whole every frame, as the far map) */
-static void sun_mid_map(const SunCtx* x, float dfar, uint32_t gate, FxU* u)
+static SunMade sun_mid_map(const SunCtx* x, float dfar, uint32_t gate, FxU* u)
 {
+    SunMade made = { NULL, NULL, SUN_ALL };
     u->smapm2[1] = 0.0f, u->smapm3[3] = 0.0f;
     const float dmid = g_fxs.sun_mid;
     const int sharp = g_fxs.sun_sharp != 0.0f && !(gate & SG_NEAR);
     if (dmid <= 0.0f || dmid >= 0.7f * dfar || (sharp && dmid <= x->reach))
     {
         sun_mid_release();
-        return;
+        return made;
     }
-    SunCascade cmid;
+    /* (static: sun_movers draws through it after this returns, when the map isn't made from its layer) */
+    static SunCascade cmid;
     sun_fit(x->s, x->invV, x->L, 0.5f, dmid, SUN_MAP, 1.0f, &cmid);
     if (!sun_target(&g_fx.smapm, SUN_MAP))
-        return;
+        return made;
     gpu_part(GP_SUN_FAR); /* (counted with the far map's) */
-    const SunCascade* km = &cmid;
+    made.m = &g_fx.smapm, made.k = &cmid;
     const uint32_t hold = sun_hold(gate, g_fxs.sun_far_hold, 15.0f);
     if (hold && sun_target(&g_fx.smapms, SUN_MAP))
     {
         wide_layer(&WIDE_MID, x, &cmid, dmid, hold);
-        km = &g_still_mid.k;
+        made.k = &g_still_mid.k, made.part = SUN_MOVING;
         sun_state(&g_fx.smapms, D3D12_RESOURCE_STATE_COPY_SOURCE);
         sun_state(&g_fx.smapm, D3D12_RESOURCE_STATE_COPY_DEST);
         ID3D12GraphicsCommandList_CopyResource(list(), g_fx.smapm.res, g_fx.smapms.res);
-        sun_draw(&g_fx.smapm, x->s, x->invP, x->invV, km, 1, 0, SUN_MOVING);
         g_still_mid.seen = g_serial;
     }
     else
@@ -64,12 +65,13 @@ static void sun_mid_map(const SunCtx* x, float dfar, uint32_t gate, FxU* u)
         g_still_mid.serial = 0;
         if (!hold && g_fx.smapms.res)
             sun_release(&g_fx.smapms), sun_release(&g_fx.smapmsb); /* their 64 MB back while it's off */
-        sun_draw(&g_fx.smapm, x->s, x->invP, x->invV, &cmid, 1, 0, SUN_ALL);
     }
     gpu_part(GP_REST);
+    const SunCascade* km = made.k;
     mat_mul(u->lmatm, x->invV, km->S); /* this frame's view space to the map (for the cascade drawn) */
     u->smapm[0] = km->texel, u->smapm[1] = km->bias, u->smapm[2] = km->soft, u->smapm[3] = km->slope;
     u->smapm2[0] = km->range, u->smapm2[1] = 1.0f;
     sun_square(km, &cmid, u->smapm3);
     u->smapm3[3] = km != &cmid ? 1.0f : 0.0f;
+    return made;
 }

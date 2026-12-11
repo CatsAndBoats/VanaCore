@@ -108,9 +108,10 @@ static void mirror_pipe_key(const Caster* cs, PipeKey* pk, uint32_t color_fmt, u
         : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
 }
 
-/* the casters into the mirror's targets, already bound: this frame's own, within the reach (far2 its square, 0 none) of cam */
-static void mirror_casters(ID3D12GraphicsCommandList* l, const float* clip_world, const float cam[3], float far2, uint32_t color_fmt,
-    uint32_t depth_fmt)
+/* the casters into the mirror's targets, already bound: this frame's own, within the reach (far2 its square, 0 none) of cam, a
+ * moving one's image within the view (mv) */
+static void mirror_casters(ID3D12GraphicsCommandList* l, const float* clip_world, const float cam[3], float far2, const MirrorView* mv,
+    uint32_t color_fmt, uint32_t depth_fmt)
 {
     D3D12_GPU_VIRTUAL_ADDRESS bound_vb[GFX_NSTREAMS];
     memset(bound_vb, 0, sizeof bound_vb);
@@ -136,6 +137,8 @@ static void mirror_casters(ID3D12GraphicsCommandList* l, const float* clip_world
             if (dx * dx + dy * dy + dz * dz > far2)
                 continue;
         }
+        if (mirror_unseen(cs, clip_world, mv))
+            continue;
         ID3D12PipelineState* ps = last_ps && last_topo == cs->topo && last_cull == cs->cull && !memcmp(&last, &cs->lib, sizeof last) ? last_ps : NULL;
         if (!ps)
         {
@@ -216,8 +219,12 @@ GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, fl
     g_targets_bound = 0;
     drawn_forget();
     g_mir.drawn = g_mir.building = g_mir.dead = 0;
-    mirror_casters(l, clip_world, cam, reach > 0.0f ? (reach + MIRROR_SLACK) * (reach + MIRROR_SLACK) : 0.0f, (uint32_t)g_mir.color->dxfmt,
-        (uint32_t)g_mir.depth->dxfmt);
+    MirrorView mv;
+    float vp[16];
+    mat_mul(vp, s->view, s->proj);
+    mirror_view(&mv, vp, level);
+    mirror_casters(l, clip_world, cam, reach > 0.0f ? (reach + MIRROR_SLACK) * (reach + MIRROR_SLACK) : 0.0f, &mv,
+        (uint32_t)g_mir.color->dxfmt, (uint32_t)g_mir.depth->dxfmt);
     g_targets_bound = 0; /* the game's next draw binds its own again */
     drawn_forget();
     return g_mir.drawn ? g_mir.color : NULL;

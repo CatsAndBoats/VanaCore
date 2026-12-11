@@ -130,7 +130,7 @@ a window shows them and they stop once it's closed. `gpu` is true when NVIDIA's 
 | `ram_used_mb`, `ram_total_mb`, `ram_game_mb` | The PC's memory in use (every program's) and in all, and this game's private memory (Task Manager's Commit size) |
 | `power`, `ac`, `battery`, `power_plan`, `power_mode` | Plugged in, % charged (-1 none), Windows' power plan and mode |
 
-The rest of the table (`dlss_indicator`, `dlss_crash_test`, `grass_*`) serves the /vana window and isn't for addons.
+The rest of the table (`dlss_indicator`, `dlss_crash_test`, `sun_balls`, `grass_*`) serves the /vana window and isn't for addons.
 
 An addon that draws its own effects or depends on the renderer checks `info().active` and `info().running`.
 
