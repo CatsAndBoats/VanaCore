@@ -1,5 +1,7 @@
 #pragma once
 
+#include <windows.h>
+
 #include <cstdint>
 
 #include "listtext.hpp"
@@ -19,6 +21,10 @@
 // The game draws its icons (the auto-translate braces), a run ending at each. The other areas' letters are still the graphics
 // layer's (d3d8_chatfont.h).
 namespace vanacore::chattext {
+
+// Hooks the game's draw of a letter at its pen, in FFXiMain.dll `game`: an icon ends the run before it (chatfont.cpp's
+// find_table, once)
+void install(HMODULE game);
 
 // While the game draws one chat row (chatfont.cpp's hook of its row draw, within its Drawing): its letters taken, the runs
 // handed on as it ends.

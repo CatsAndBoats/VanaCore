@@ -13,7 +13,10 @@
 #include "chatfont.hpp"
 #include "gametext.hpp"
 #include "gamewin.hpp"
+#include "imports.hpp"
 #include "listtext.hpp"
+#include "log.hpp"
+#include "scan.hpp"
 
 namespace vanacore::chattext {
 namespace {
@@ -141,7 +144,35 @@ bool taken(int area)
     return (area == VANA_FONT_MENUS || area == VANA_FONT_LISTS) && listtext::runs_wanted(area);
 }
 
+// The game's draw of a letter at its pen (0x1011BB40, __cdecl, the caller cleans up: the cell, its colour, a flag, sx, sy),
+// which the chat rows' drawing (0x10160C00) calls for each cell of a row. A cell below 0x2115 goes on to the letter printer;
+// 0x2115 to 0x2143 are the icons (an auto-translate phrase's braces 0x211D and 0x211E, the elements), each a shape drawn there
+// and then (0x1011F760), never the printer's. So letter() below saw no icon, the words either side of one were one run, the gap
+// it left guessed as spaces, and each brace of a row stood further left of its words ("venture | Party|  sync 49| Do you need
+// it?", reported 2026-12-11). Hooked so a run ends at an icon and the next starts at the game's pen after it. mov eax,
+// [renderer]; mov ecx,[esp+8]; mov [eax+64h],ecx; mov [eax+48h],ecx; mov [eax+2Ch],ecx; mov [eax+10h],ecx; mov eax,[esp+4];
+// cmp ax,2115h
+constexpr char kPenLetter[] = "A1 ?? ?? ?? ?? 8B 4C 24 08 89 48 64 89 48 48 89 48 2C 89 48 10 8B 44 24 04 66 3D 15 21";
+constexpr int kIcons = 0x2115;
+using PenLetter = void(__cdecl*)(int, std::uint32_t, int, float, float);
+PenLetter g_pen_letter = nullptr;
+
+void __cdecl pen_letter_hook(int code, std::uint32_t colour, int flag, float sx, float sy)
+{
+    if (static_cast<short>(code) >= kIcons) // (the game reads the cell as a short)
+        flush();
+    g_pen_letter(code, colour, flag, sx, sy);
+}
+
 } // namespace
+
+void install(HMODULE game)
+{
+    const std::uintptr_t pen = scan::find(game, kPenLetter);
+    if (pen == 0 || !imports::detour(reinterpret_cast<PenLetter>(pen), 5, &pen_letter_hook, g_pen_letter)) // (mov eax,[renderer]: 5 bytes)
+        log::write(L"True Font: the game's draw of a letter at its pen wasn't found in FFXiMain.dll: in a chat row with an icon in it "
+                   L"(an auto-translate phrase's braces), the words after the icon aren't placed by the game's");
+}
 
 void flush()
 {
@@ -201,7 +232,7 @@ bool letter(const void* renderer, int code, int x, int y, std::uint32_t colour, 
     }
     const wchar_t c = char_of(code);
     if (c == L'\0') {
-        flush(); // (an icon, the auto-translate braces: the game's own, and the run before it ends there)
+        flush(); // (a letter that's none of the font's: the game's own, and the run before it ends there; an icon: pen_letter_hook)
         return false;
     }
     const int index = listtext::run_window();
