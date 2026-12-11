@@ -59,6 +59,9 @@ typedef struct SkyRing
     float rgba[SKY_SAMPLES][4]; /* ... and colour */
 } SkyRing;
 
+#define SKY_CLOUD_TEX 8   /* the game's cloud layers' textures kept (Lufaise Meadows' five layers have two) */
+#define SKY_CLOUD_KEEP 8u /* ... each for this many scenes after a dish was last drawn with it */
+
 static struct
 {
     SkySettings set;
@@ -82,6 +85,9 @@ static struct
     int before;                /* something was drawn before the sky (sky_addon_draw) */
     int zone;                  /* the zone the player is in (sky_zone), 0 none */
     float dome_w[16], dome_v[16], dome_p[16]; /* the dome's first strip's world, view and projection (first_strip) */
+    uint32_t scene;                           /* the scenes begun (sky_scene_draw's first draws) */
+    const GfxTex* cloud_tex[SKY_CLOUD_TEX];   /* the textures the game's cloud dishes were drawn with (cloud_note) */
+    uint32_t cloud_at[SKY_CLOUD_TEX];         /* ... and the scene each was last */
 } g = { .weather = -1 };
 
 void sky_weather(int weather) { g.weather = weather >= 0 && weather < 20 ? weather : -1; }
@@ -430,7 +436,7 @@ static void say(int what)
 int sky_scene_draw(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t number, int round_camera, const SkyCamera* cam)
 {
     if (number == 1)
-        g.taken = 0, g.over = !g.set.enabled && !(g.look_k > 0.0f), g.clouds_drawn = 0;
+        g.taken = 0, g.over = !g.set.enabled && !(g.look_k > 0.0f), g.clouds_drawn = 0, g.scene++;
     if (g.over || number != g.taken + 1)
         return 0;
     if (!is_dome(d, prim, nverts, round_camera))
@@ -475,7 +481,11 @@ void sky_flush(const float* view)
 /* One of the game's cloud layers (Bastok Markets' 2026-11-29 draw log: three or four a frame after the world, round the camera,
  * blended, no depth written, 130 to 320 triangles; a lit and fogged one under them): drawn in a view with no translation, its
  * model a dish - centred on its origin, flat, all of it above (the game's y points down: -1.61 to 0 across 12.5) - and through
- * the world matrix's axes wider than SKY_DISH_WIDE (as fx_wide measures it). The sun and moon are quads, an effect narrower */
+ * the world matrix's axes wider than SKY_DISH_WIDE (as fx_wide measures it). The sun and moon are quads, an effect narrower.
+ * 2: a part of one by its shape alone, flat and all of it above its origin but off its centre or narrower. Lufaise Meadows'
+ * 2026-12-11 draw log: each layer's dish (1,031 vertices, 240 across) comes with sectors of it as draws of their own (140 to
+ * 185 vertices, 109 to 129 across, their middles 14 to 39 off the origin), which were drawn alone over VanaCore's clouds:
+ * flat panels across the sky. sky_hides takes one for a cloud by its texture (cloud_known) */
 static int is_cloud_dish(const GfxDraw* d, uint32_t nverts, const float* V, const float* W)
 {
     if (V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f || d->vs.rhw || d->vs.prog || !d->pipe.blend || d->depth.zwrite ||
@@ -502,13 +512,46 @@ static int is_cloud_dish(const GfxDraw* d, uint32_t nverts, const float* V, cons
     }
     const float span = fmaxf(hi[0] - lo[0], hi[2] - lo[2]);
     const float wide = fmaxf(fmaxf(whi[0] - wlo[0], whi[1] - wlo[1]), whi[2] - wlo[2]);
-    return span > 0.0f && wide > SKY_DISH_WIDE && fabsf(lo[0] + hi[0]) < 0.2f * span && fabsf(lo[2] + hi[2]) < 0.2f * span &&
-        hi[1] - lo[1] < 0.4f * span && hi[1] <= 0.02f * span;
+    if (!(span > 0.0f && hi[1] - lo[1] < 0.4f * span && hi[1] <= 0.02f * span))
+        return 0;
+    return wide > SKY_DISH_WIDE && fabsf(lo[0] + hi[0]) < 0.2f * span && fabsf(lo[2] + hi[2]) < 0.2f * span ? 1 : 2;
+}
+
+/* A cloud dish was drawn with this texture: kept, in place of the one longest unseen, for its parts (cloud_known) */
+static void cloud_note(const GfxTex* tex)
+{
+    uint32_t old = 0;
+    for (uint32_t i = 0; i < SKY_CLOUD_TEX; ++i)
+    {
+        if (g.cloud_tex[i] == tex)
+        {
+            g.cloud_at[i] = g.scene;
+            return;
+        }
+        if (g.scene - g.cloud_at[i] > g.scene - g.cloud_at[old])
+            old = i;
+    }
+    g.cloud_tex[old] = tex, g.cloud_at[old] = g.scene;
+}
+
+/* A cloud dish was drawn with this texture in one of the last SKY_CLOUD_KEEP scenes (a dish's parts come before it in the
+ * frame; once its model is let go and the texture's memory is another's, no dish says so again) */
+static int cloud_known(const GfxTex* tex)
+{
+    for (uint32_t i = 0; i < SKY_CLOUD_TEX; ++i)
+        if (g.cloud_tex[i] == tex)
+            return g.scene - g.cloud_at[i] <= SKY_CLOUD_KEEP;
+    return 0;
 }
 
 int sky_hides(const GfxDraw* d, uint32_t nverts, const float* view, const float* world)
 {
-    return g.clouds_drawn && !g.set.gameclouds && is_cloud_dish(d, nverts, view, world);
+    if (!g.clouds_drawn || g.set.gameclouds)
+        return 0;
+    const int is = is_cloud_dish(d, nverts, view, world);
+    if (is == 1 && d->tex[0])
+        cloud_note(d->tex[0]);
+    return is == 1 || (is == 2 && d->tex[0] && cloud_known(d->tex[0]));
 }
 
 #define SKY_OBJECT_FAR 500.0f /* the game's sun and moon are 900 to 1000 yalms from the camera; its effects within 500 */
