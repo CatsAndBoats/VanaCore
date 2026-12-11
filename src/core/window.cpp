@@ -737,8 +737,8 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         break;
     case WM_DESTROY:
         remember();
-        // the game closing: addons and plugins unloaded while it still runs
-        shutdown::run(L"the game's window is closing");
+        // the game closing: addons and plugins unloaded while it still runs, the process gone within 15 s whatever waits
+        shutdown::window_closing(15000);
         if (g_hook_thread != 0) // it takes its hooks off as it ends
             PostThreadMessageW(g_hook_thread, WM_QUIT, 0, 0);
         break;
