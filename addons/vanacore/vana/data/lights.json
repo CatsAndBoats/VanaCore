@@ -60,7 +60,7 @@
         { "x": -339.5, "y": -260.5, "z": 100, "radius": 18, "color": "#FFCD99", "intensity": 0.95, "shadows": true, "character_reach": 9 }
       ]
     },
-    "245": { "name": "Lower Jeuno: every lamp a little brighter and reaching further (Josh, 2026-12-09)", "lamps": { "intensity": 1.25, "radius": 1.25 } }
+    "245": { "name": "Lower Jeuno: every lamp a little brighter and reaching further (Josh, 2026-12-09), without shadows (Josh, 2026-12-11)", "lamps": { "intensity": 1.25, "radius": 1.25, "shadows": false } }
   },
   "rooms": {
     "256": {
