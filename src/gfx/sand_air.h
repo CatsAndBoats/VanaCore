@@ -630,6 +630,9 @@ static void shimmer_pass(GfxTex* color, GfxTex* depth, const GfxScene* s, const 
     twister_update(cam, rinv, g.dt);
     twister_uniforms(&d);
     d.u.texm[2][8] = cam[0], d.u.texm[2][9] = -cam[1], d.u.texm[2][10] = cam[2]; /* (the camera, y up: the twisters' rays start there) */
+    /* (the storm's ring, y up: the wall stands on it, sd_wallhit; with none, 100 yalms round the player) */
+    const float* at = g.ring[3] > 0.0f ? g.ring : s->focus[3] != 0.0f ? s->focus : cam;
+    d.u.texm[2][12] = at[0], d.u.texm[2][13] = -at[1], d.u.texm[2][14] = at[2], d.u.texm[2][15] = g.ring[3] > 0.0f ? g.ring[3] : 100.0f;
     depth_values(&d, s, w, h, d.u.texm[2]);
     gfx_draw(&d);
 }

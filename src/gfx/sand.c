@@ -70,6 +70,8 @@ static struct
     SandBucket* bk;
     uint32_t nbk;
     float pad; /* the largest triangle's reach from its middle (yalms): the buckets' margin */
+    float ring[4]; /* where the storm's wall stands (sand_air.h): round the zone's sand, outside it - its middle (x, the sand's
+                    * mean height, z; y down) and the ring's radius, 0 with no sand */
     GfxBuf* vb;
     uint32_t bytes;
     SandCrest* crest;
@@ -603,6 +605,18 @@ static int pack(const TriList* l)
     }
     g.ntris = (uint32_t)l->n;
     free(keys);
+    /* the storm's ring: round the sand's square, 60 yalms clear of its corners, so it stands out past the zone's edge and keeps
+     * its place as the player runs about (round the player, it came along) */
+    float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f };
+    double ysum = 0.0;
+    for (uint32_t i = 0; i < g.ntris * 3u; ++i)
+    {
+        const SandVert* p = &g.v[i];
+        lo[0] = fminf(lo[0], p->x), hi[0] = fmaxf(hi[0], p->x), lo[1] = fminf(lo[1], p->z), hi[1] = fmaxf(hi[1], p->z);
+        ysum += p->y;
+    }
+    g.ring[0] = (lo[0] + hi[0]) * 0.5f, g.ring[1] = (float)(ysum / (g.ntris * 3.0)), g.ring[2] = (lo[1] + hi[1]) * 0.5f;
+    g.ring[3] = fmaxf(0.5f * sqrtf(sq(hi[0] - lo[0]) + sq(hi[1] - lo[1])) + 60.0f, 150.0f);
     return 1;
 }
 
@@ -629,6 +643,7 @@ static void zone_free(void)
     g.vb = NULL, g.bytes = 0;
     free(g.v), free(g.bk), free(g.crest);
     g.v = NULL, g.bk = NULL, g.crest = NULL, g.ntris = g.nbk = g.ncrest = 0;
+    memset(g.ring, 0, sizeof g.ring);
     prints_free();
     air_clear();
     g_air.storm = g_air.storm_size = 0.0f;

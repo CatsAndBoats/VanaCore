@@ -386,13 +386,6 @@ static const char k_sand_shimmer[] =
  * is the funnel's), lit from the sun's side, hidden by what the scene's depth has before it, fading into the sky at its top (the
  * dust thrown up round its foot is the game's own) */
 static const char k_sand_twister[] =
-    /* The height fog the composite lays after this pass, by the scene's depth, falls on what this pass draws over the land as
-     * on that land (and on none of it over the sky): a funnel or the wall came out pale under the horizon and plain over it, a
-     * straight line between. What they draw has that fog taken off beforehand - as much as the pixel's own depth will get -
-     * so they come out of it as drawn. (Their depth written instead, as standing nearer, did it too, but wherever that depth
-     * began and ended the fog changed along its edge: bands, blocks and upright edges on the ground.) */
-    "  float4 pfog = sky > 0.5 ? float4(0.0, 0.0, 0.0, 0.0) : sd_hfog(pe * z, transpose(u.texm[4]));\n"
-    "  pfog.a = min(pfog.a, 0.85);\n"
     "  { [unroll] for (int ti = 0; ti < 3; ++ti) { float4x4 TW = transpose(u.texm[5 + ti]);\n"
     "   if (TW[2].y > 0.002) {\n"
     "    float3 ro = SC[2].xyz, A = TW[0].xyz, B = TW[1].xyz; float r0 = TW[0].w, r1 = TW[1].w, tt = SA[3].z + TW[2].z;\n"
@@ -414,7 +407,9 @@ static const char k_sand_twister[] =
     "      float3 P = ro + dw * ent;\n"
     "      float3 n = normalize(P - Q - ax * dot(P - Q, ax));\n"
     "      float sx = clamp(dot(ro + dw * trq - Q, normalize(cross(ax, dw))) / max(R, 1e-3), -1.7, 1.7);\n"
-    "      float th = asin(clamp(sx, -1.0, 1.0)) + (sx - clamp(sx, -1.0, 1.0)), hy = len * atan(hh * sqrt(max(r1 - r0, 0.1) / r0)) / sqrt(r0 * max(r1 - r0, 0.1));\n"
+    /* (hy: the height up it in its own widths, at a third: a width a streak's height, over the 140 yalms it stands narrow at
+     * its foot, laid it in thin bands across, the funnel striped) */
+    "      float th = asin(clamp(sx, -1.0, 1.0)) + (sx - clamp(sx, -1.0, 1.0)), hy = len * atan(hh * sqrt(max(r1 - r0, 0.1) / r0)) / sqrt(r0 * max(r1 - r0, 0.1)) * 0.35;\n"
     "      float sp = th + tt * (0.7 - 0.35 * hh) + (float)ti * 3.0;\n"
     /* streaks of dust climbing round it, coarse and fine */
     "      float n1 = sd_noise(float2(sp * 1.6, hy * 1.0 - sp * 1.0)), n2 = sd_noise(float2(sp * 3.5 + 4.0, hy * 2.2 - sp * 2.2)), n3 = sd_noise(float2(sp * 7.0 + 9.0, hy * 4.5 - sp * 4.5));\n"
@@ -430,10 +425,9 @@ static const char k_sand_twister[] =
     "      float cover = saturate(al * 0.96 * TW[2].y * (sky > 0.5 ? 1.0 : saturate((dist - ent * 0.88) / (3.0 + 0.1 * R))));\n"
     /* (one that stands beyond the storm's wall is behind it: hidden wherever the wall is, over the land under it too, where
      * the wall itself is thin and a stub of the funnel showed) */
-    "      if (SA[3].x > 0.0 && ent > 100.0) {\n"
-    "        float waz = atan2(dw.z, dw.x) - SA[3].y; waz -= 6.2831853 * floor((waz + 3.1415927) / 6.2831853);\n"
-    "        cover *= 1.0 - saturate(SA[3].x) * sd_wall(waz, dw.y / max(length(dw.xz), 1e-4), SA[3].z, SA[3].w).x\n"
-    "               * smoothstep(0.0, 0.6, 1.0 - smoothstep(0.75, 1.4, abs(waz)));\n"
+    "      if (SA[3].x > 0.0 && ent > wh.z) {\n"
+    "        cover *= 1.0 - saturate(SA[3].x) * sd_wall(wh.x, wh.y, SA[3].z, SA[3].w).x\n"
+    "               * smoothstep(0.0, 0.6, 1.0 - smoothstep(0.75, 1.4, abs(wh.x)));\n"
     "      }\n"
     "      col.rgb = lerp(col.rgb, max((tcol - pfog.rgb * pfog.a) / (1.0 - pfog.a), 0.0), cover);\n"
     "    }\n"
@@ -460,6 +454,19 @@ static const char k_sand_wall_fns[] =
     "  float s = pow((1.0 - g) * (1.0 - g) / max(1.0 + g * g - 2.0 * g * cs, 1e-5), 1.5);\n"
     "  return float4(H[0].rgb + float3(H[1].w, H[2].w, H[3].w) * s, H[0].a > 0.0 ? min(1.0 - exp(-H[0].a * d * k), H[1].y) : 0.0);\n"
     "}\n"
+    /* where the view ray from ro meets the wall: it stands on a ring round the zone's sand, outside it (O its middle, at the
+     * sand's mean height; rad its radius: sand.c ring), so it keeps its place in the world as the camera zooms and the player
+     * runs about (one of the way of looking alone stayed with the camera; one round the player came along). The angle there
+     * off the way upwind (up), its height over O's ground as a share of the radius (at three quarters: the wall a third taller
+     * than it stood 100 yalms off), and how far along the ray */
+    "float3 sd_wallhit(float3 ro, float3 dw, float3 O, float rad, float up) {\n"
+    "  float2 p = ro.xz - O.xz, d = dw.xz;\n"
+    "  float a = max(dot(d, d), 1e-6), b = dot(p, d), c = dot(p, p) - rad * rad;\n"
+    "  float t = (-b + sqrt(max(b * b - a * c, 0.0))) / a;\n"
+    "  float3 H = ro + dw * t - O;\n"
+    "  float az = atan2(H.z, H.x) - up; az -= 6.2831853 * floor((az + 3.1415927) / 6.2831853);\n"
+    "  return float3(az, H.y * 0.75 / rad, t);\n"
+    "}\n"
     "float3 sd_wall(float az, float el, float t, float size) {\n"
     "  float span = 1.0 - smoothstep(0.75, 1.4, abs(az));\n"
     /* the dust climbs the wall's face (a head its own height in some 15 s), bent by a slow churn that moves on too */
@@ -474,18 +481,29 @@ static const char k_sand_wall_fns[] =
 /* ... laid over what is far (the sky, and the land from some 60 yalms on, lost in its dust): its billows lit from the sun's
  * side, darker low down and in its body, its foot into the haze, lightning inside it now and then. The height fog the composite
  * lays afterwards is taken off its colour beforehand (pfog, k_sand_twister says why) */
+/* the late pass's values for the wall and the twisters alike, after the shimmer: */
+static const char k_sand_late_pre[] =
+    /* The height fog the composite lays after this pass, by the scene's depth, falls on what this pass draws over the land as
+     * on that land (and on none of it over the sky): a funnel or the wall came out pale under the horizon and plain over it, a
+     * straight line between. What they draw has that fog taken off beforehand - as much as the pixel's own depth will get -
+     * so they come out of it as drawn. (Their depth written instead, as standing nearer, did it too, but wherever that depth
+     * began and ended the fog changed along its edge: bands, blocks and upright edges on the ground.) */
+    "  float4 pfog = sky > 0.5 ? float4(0.0, 0.0, 0.0, 0.0) : sd_hfog(pe * z, transpose(u.texm[4]));\n"
+    "  pfog.a = min(pfog.a, 0.85);\n"
+    /* ... and where this pixel's view ray meets the storm's wall (its ring in texm[2]'s fourth row) */
+    "  float3 wh = sd_wallhit(SC[2].xyz, dw, SC[3].xyz, SC[3].w, SA[3].y);\n";
+
 static const char k_sand_wall[] =
     "  float storm = SA[3].x;\n"
     "  if (storm > 0.0) {\n"
-    "    float az = atan2(dw.z, dw.x) - SA[3].y; az -= 6.2831853 * floor((az + 3.1415927) / 6.2831853);\n"
-    "    float elw = dw.y / max(length(dw.xz), 1e-4), tt = SA[3].z;\n"
+    "    float az = wh.x, elw = wh.y, tt = SA[3].z;\n"
     "    float3 wl = sd_wall(az, elw, tt, SA[3].w);\n"
-    /* It stands on the ground some 100 yalms off: the land beyond is behind it, the ground before it lost in its dust from 60
+    /* It stands on the ground round the zone (sd_wallhit): the land beyond is behind it, the ground before it lost in its dust from 60
      * yalms on, and along the ground it thins out toward its ends (whole to its end it stopped there along an upright edge).
      * What is nearer stands before it. */
     /* (toward its ends all of it thins out alike, over the sky as over the land: solid over the sky to its very end, it lay
      * on the horizon there as a dark bar with the bare ground under it) */
-    "    float cov = wl.x * smoothstep(0.0, 0.6, 1.0 - smoothstep(0.75, 1.4, abs(az))) * (sky > 0.5 ? 1.0 : smoothstep(60.0, 105.0, dist));\n"
+    "    float cov = wl.x * smoothstep(0.0, 0.6, 1.0 - smoothstep(0.75, 1.4, abs(az))) * (sky > 0.5 ? 1.0 : smoothstep(wh.z * 0.6, wh.z * 1.05, dist));\n"
     "    float wa = cov * saturate(storm) * 0.97;\n"
     "    if (wa > 0.002) {\n"
     "      float3 sunc = SB[2].rgb * SB[0].w;\n"
@@ -589,7 +607,7 @@ static void emit_sand_fs(Sb* b, int kind)
     if (kind == 1)
         sb_printf(b, "%s%s%s%s%s", k_sand_surface_a, k_sand_surface_b, k_sand_surface_c, k_sand_surface_glow, k_sand_surface_d);
     else if (kind == 2)
-        sb_printf(b, "%s%s%s", k_sand_shimmer, k_sand_twister, k_sand_wall);
+        sb_printf(b, "%s%s%s%s", k_sand_shimmer, k_sand_late_pre, k_sand_wall, k_sand_twister); /* (the wall first: a twister before it draws over it) */
     else
         sb_printf(b, "%s", k_sand_air);
 }
