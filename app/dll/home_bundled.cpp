@@ -1,8 +1,9 @@
-// The bundled addons (bundled.h) kept up to date as the app opens, after VanaCore itself (home_update.cpp) and the same way,
-// nothing to press: the glass bar says "Checking for updates", a newer version (or one that isn't there) is downloaded (a
-// bar), checked and put in addons\vanacore\, and the profile and START come back. Unlike VanaCore, wherever VanaCore.exe is
-// beside the app (a zip's too). They're at the top of the Addons tab: a switch, the version and how it went. Nothing here stops
-// the player: anything that fails leaves the addon as it was and gives START back, with a line.
+// Our own addons (bundled.h) kept up to date as the app opens, after VanaCore itself (home_update.cpp) and the same way,
+// nothing to press: those a server or profile loads, and VanaStore, which VanaCore comes with. The glass bar says "Checking for
+// updates", a newer version's changed files are downloaded (a bar), checked and put in addons\vanacore\, and the profile and
+// START come back. Switching one on checks it too. Unlike VanaCore, wherever VanaCore.exe is beside the app (a zip's too). Each
+// one's version and how it went are on its row of the Addons tab. Nothing here stops the player: anything that fails leaves the
+// addon as it was and gives START back, with a line.
 
 #include "home.h"
 
@@ -11,12 +12,13 @@
 #include "bundled.h"
 #include "net.h"
 #include "version.h"
+#include "../exe/json.h"
 
 namespace vcapp {
 
 namespace {
 
-constexpr std::size_t kMostFeed = 64u << 10, kMostPackage = 64u << 20;
+constexpr std::size_t kMostList = 4u << 20; // (addons.json, a manifest)
 constexpr std::uint32_t kVersionColour = 0xF3DE9C; // the head's light yellow
 
 bool exists(const std::wstring& path)
@@ -26,75 +28,101 @@ bool exists(const std::wstring& path)
 
 } // namespace
 
-// One addon, on the updates' thread: its feed, then (a newer version) its package. `set` takes each stage; false: the app's
-// closed.
-Home::Bundled::Item Home::update_bundled(net::Http& http, const std::wstring& dir, std::size_t index,
+// One addon, on the updates' thread: its version in addons.json, then (a newer one) the files that differ. `set` takes each
+// stage; false: the app's closed.
+Home::Bundled::Item Home::update_bundled(net::Http& http, const json::Value& catalogue, const std::wstring& dir, std::size_t index,
                                          const std::function<bool(const Bundled::Item&)>& set)
 {
     const bundled::Addon& addon = bundled::list()[index];
     Bundled::Item item;
     item.installed = bundled::installed(dir, addon);
-    item.stage = Bundled::kChecking;
-    set(item);
     const auto done = [&](Bundled::Stage stage, const std::wstring& note = {}) {
         item.stage = stage;
         item.note = note;
         return item;
     };
-    std::string body;
     bundled::Release release;
-    if (!http.get(addon.feed, L"application/octet-stream", kMostFeed, body, nullptr) || !bundled::read_feed(addon, body, release))
+    if (!bundled::find_release(catalogue, addon, release))
         return done(Bundled::kUnknown, L"Couldn't check for a newer version"); // (offline, GitHub down)
     item.version = release.version;
     if (!item.installed.empty() && bundled::compare(release.version, item.installed) <= 0)
         return done(Bundled::kCurrent);
-    if (!release.min_vanacore.empty() && bundled::compare(product_version(dir + L"\\VanaCore.Core.dll"), release.min_vanacore) < 0)
-        return done(Bundled::kWaiting, release.version + L" needs VanaCore " + release.min_vanacore);
     if (vanacore_in_use(dir))
         return done(Bundled::kWaiting, release.version + L" is out: close the game and check again");
     item.stage = Bundled::kDownloading;
     set(item);
-    std::string package;
-    int shown = -1;
-    const bool got = http.get(release.url, L"application/octet-stream", kMostPackage, package, [&](std::size_t at, std::size_t total) {
-        const int percent = total > 0 ? static_cast<int>(at * 100 / total) : 0;
-        if (percent == shown)
-            return true;
-        shown = percent;
-        item.progress = static_cast<float>(percent) / 100.0f;
-        return set(item);
-    });
     const std::wstring name = std::wstring(addon.title) + L" " + release.version;
-    if (!got)
-        return done(Bundled::kFailed, L"Couldn't download " + name);
-    if (net::sha256_hex(package) != release.sha256)
-        return done(Bundled::kFailed, L"Couldn't install " + name + L": the download is damaged");
+    const auto failed = [&](const std::wstring& note) {
+        bundled::discard(dir, addon);
+        return done(Bundled::kFailed, note);
+    };
+    std::string body;
+    json::Value manifest;
+    if (!http.get(release.manifest, L"*/*", kMostList, body, nullptr) || !json::parse(body, manifest) ||
+        !bundled::read_manifest(manifest, addon, release))
+        return failed(L"Couldn't download " + name);
+    std::vector<bundled::File> missing;
+    std::wstring why;
+    if (!bundled::stage(dir, addon, release, missing, why))
+        return failed(L"Couldn't install " + name + L": " + why);
+    std::size_t total = 0, before = 0;
+    for (const bundled::File& file : missing)
+        total += file.size;
+    int shown = 0;
+    for (const bundled::File& file : missing) {
+        const bool got = http.get(bundled::address(release, file), L"*/*", file.size, body, [&](std::size_t at, std::size_t) {
+            const int percent = static_cast<int>(static_cast<double>(before + at) * 100 / static_cast<double>(total));
+            if (percent == shown)
+                return true;
+            shown = percent;
+            item.progress = static_cast<float>(percent) / 100.0f;
+            return set(item);
+        });
+        if (!got || !bundled::matches(file, body)) // (a moment after a release GitHub may still hand out an old file)
+            return failed(L"Couldn't download " + name);
+        if (!bundled::put(dir, addon, file, body, why))
+            return failed(L"Couldn't install " + name + L": " + why);
+        before += file.size;
+    }
     item.stage = Bundled::kInstalling;
     set(item);
-    std::wstring why;
-    if (!bundled::install(dir, addon, release, package, why))
-        return done(Bundled::kFailed, L"Couldn't install " + name + L": " + why);
+    if (!bundled::install(dir, addon, release, why))
+        return failed(L"Couldn't install " + name + L": " + why);
     item.installed = release.version;
     return done(Bundled::kCurrent);
 }
 
-// All of them in turn (the updates' thread, after VanaCore's own; `state` is busy already)
-void Home::run_bundled(const std::shared_ptr<Bundled>& state, const std::wstring& dir, HWND window)
+// The `wanted` ones in turn (the updates' thread, after VanaCore's own; `state` is busy already), the rest's versions read
+void Home::run_bundled(const std::shared_ptr<Bundled>& state, const std::wstring& dir, const std::vector<bool>& wanted, HWND window)
 {
     if (exists(dir + L"\\VanaCore.exe")) {
+        const auto& list = bundled::list();
+        const auto set_item = [&](std::size_t i, const Bundled::Item& item) {
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->items[i] = item;
+            }
+            PostMessageW(window, ui::kRedraw, 0, 0);
+            return IsWindow(window) != FALSE;
+        };
+        std::vector<std::size_t> checked;
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            Bundled::Item item;
+            item.installed = bundled::installed(dir, list[i]);
+            if (wanted[i] && (list[i].always || !item.installed.empty()) && !bundled::linked(dir, list[i])) {
+                item.stage = Bundled::kChecking;
+                checked.push_back(i);
+            }
+            set_item(i, item);
+        }
         const char* const version = VCAPP_DLL_VERSION_STR;
         net::Http http((L"VanaCoreApp/" + std::wstring(version, version + std::strlen(version))).c_str());
-        for (std::size_t i = 0; i < bundled::list().size(); ++i) {
-            const auto set = [&](const Bundled::Item& item) {
-                {
-                    std::lock_guard<std::mutex> lock(state->mutex);
-                    state->items[i] = item;
-                }
-                PostMessageW(window, ui::kRedraw, 0, 0);
-                return IsWindow(window) != FALSE;
-            };
-            set(update_bundled(http, dir, i, set));
-        }
+        std::string body;
+        json::Value catalogue;
+        if (!checked.empty() && (!http.get(bundled::kCatalogue, L"*/*", kMostList, body, nullptr) || !json::parse(body, catalogue)))
+            catalogue = {};
+        for (const std::size_t i : checked)
+            set_item(i, update_bundled(http, catalogue, dir, i, [&](const Bundled::Item& item) { return set_item(i, item); }));
     }
     state->busy = false;
     PostMessageW(window, ui::kRedraw, 0, 0);
@@ -123,13 +151,19 @@ std::wstring Home::bundled_line(float& share, bool& failed) const
     return busy ? L"Checking for updates\x2026" : L"";
 }
 
-// A bundled addon's status at the right of its row on the Addons tab: one that isn't up to date can be pressed to check again
+// One's version and status at the right of its row on the Addons tab (off: the version only): one that isn't up to date can be
+// pressed to check again
 void Home::draw_bundled(int index, float right, float cy)
 {
     Bundled::Item item;
     {
         std::lock_guard<std::mutex> lock(bundled_->mutex);
         item = bundled_->items[static_cast<std::size_t>(index)];
+    }
+    const std::wstring version = item.installed.empty() || item.installed == L"0" ? L"" : L"v" + item.installed;
+    if (item.stage == Bundled::kNone && !bundled::list()[static_cast<std::size_t>(index)].always) {
+        canvas_.text(version, ui::Font::Small, right - canvas_.text_width(version, ui::Font::Small), cy, ui::rgb(kVersionColour));
+        return;
     }
     std::wstring state = item.installed.empty() ? L"NOT INSTALLED" : L"INSTALLED";
     std::uint32_t tone = ui::pal::dim;
@@ -167,7 +201,6 @@ void Home::draw_bundled(int index, float right, float cy)
         hits_.add(kBundledCheck, D2D1::RectF(x, cy - 12, right, cy + 12));
         tip(kBundledCheck, item.note + L": click to check again");
     }
-    const std::wstring version = item.installed.empty() || item.installed == L"0" ? L"" : L"v" + item.installed;
     canvas_.text(version, ui::Font::Small, x - 10 - canvas_.text_width(version, ui::Font::Small), cy, ui::rgb(kVersionColour));
 }
 

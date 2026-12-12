@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cstdio>
 #include <iterator>
+#include <set>
 #include <thread>
 
 namespace vcapp {
@@ -156,8 +157,13 @@ bool load_line(const std::string& line, bool plugin, std::vector<std::string>& n
 // A server's boot script: its settings file's [addons] boot= when it's a file name ending .txt, else boot.txt (as VanaCore)
 std::wstring Home::boot_name(const Server& s) const
 {
+    return boot_in(server_ini(s));
+}
+
+std::wstring Home::boot_in(const std::wstring& ini)
+{
     wchar_t text[MAX_PATH] = {};
-    GetPrivateProfileStringW(L"addons", L"boot", L"", text, MAX_PATH, server_ini(s).c_str());
+    GetPrivateProfileStringW(L"addons", L"boot", L"", text, MAX_PATH, ini.c_str());
     std::wstring name = text;
     name.erase(0, name.find_first_not_of(L" \t"));
     name.erase(name.find_last_not_of(L" \t") + 1);
@@ -185,6 +191,30 @@ void Home::ensure_boot(const Server& s, bool fresh)
     CreateDirectoryW(scripts.c_str(), nullptr);
     if (!CopyFileW((scripts + L"\\boot.txt").c_str(), path.c_str(), TRUE))
         write_script(path, Script{});
+}
+
+// Which of our own addons the App checks for updates: the ones some server's or profile's boot script loads (the folder is
+// every server's), and VanaStore always
+std::vector<bool> Home::wanted_addons() const
+{
+    std::set<std::string> loaded;
+    std::set<std::wstring> read;
+    for (const std::wstring& ini : settings_files(false)) {
+        const std::wstring boot = boot_in(ini);
+        if (!read.insert(boot).second)
+            continue;
+        for (const std::string& line : read_script(dir_ + L"\\scripts\\" + boot).lines) {
+            std::vector<std::string> names;
+            std::string kind;
+            if (load_line(line, false, names, kind) && (kind.empty() || kind == "vanacore"))
+                for (const std::string& name : names)
+                    loaded.insert(lower(name));
+        }
+    }
+    std::vector<bool> out;
+    for (const bundled::Addon& b : bundled::list())
+        out.push_back(b.always || loaded.count(utf8(b.name)) != 0);
+    return out;
 }
 
 // The collection, each with whether the server's boot script loads it, the ones VanaCore comes with first (a bundled one there
@@ -219,7 +249,7 @@ void Home::load_addons()
         FindClose(find);
     }
     for (const bundled::Addon& b : bundled::list())
-        if (std::none_of(addons_.begin(), addons_.end(), [&](const Addon& a) { return is_own(a) && _wcsicmp(a.name.c_str(), b.name) == 0; }))
+        if (b.always && std::none_of(addons_.begin(), addons_.end(), [&](const Addon& a) { return is_own(a) && _wcsicmp(a.name.c_str(), b.name) == 0; }))
             addons_.push_back({b.name, L"vanacore", false, false});
     for (Addon& a : addons_) {
         for (int i = 0; i < static_cast<int>(std::size(kOwn)) && is_own(a); ++i)
@@ -310,6 +340,8 @@ void Home::toggle_addon(int index)
     CreateDirectoryW((dir_ + L"\\scripts").c_str(), nullptr);
     if (write_script(path, script))
         a.on = !a.on;
+    if (a.on && a.bundled >= 0 && !updating() && !game_.empty()) // (one that was off wasn't checked as the app opened)
+        start_updates(false);
 }
 
 // From Ashita / From Windower: the folder picked, what's in it said and asked, then copied on a thread of its own

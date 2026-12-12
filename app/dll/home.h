@@ -28,6 +28,9 @@ namespace vcapp {
 namespace net {
 class Http;
 }
+namespace json {
+struct Value;
+}
 
 // `path`'s ProductVersion (its version resource's string), "" when it has none
 std::wstring product_version(const std::wstring& path);
@@ -263,9 +266,10 @@ private:
         bool applied = false; // (kDone: the head's version read again)
         bool picked = false;  // a version picked ([app] vanacore.version), not the newest: kCurrent is that one's there
     };
-    // home_bundled.cpp: the bundled addons (bundled.h), checked after VanaCore on the same thread
+    // home_bundled.cpp: our own addons kept up to date (bundled.h), checked after VanaCore on the same thread
     struct Bundled {
-        enum Stage { kNone, kChecking, kUnknown, kCurrent, kDownloading, kInstalling, kWaiting, kFailed }; // (kUnknown: no feed)
+        enum Stage { kNone, kChecking, kUnknown, kCurrent, kDownloading, kInstalling, kWaiting, kFailed }; // (kNone: off, not
+        // checked; kUnknown: no answer)
         struct Item {
             Stage stage = kNone;
             std::wstring installed, version, note; // the version there ("" none), the newest, what went wrong
@@ -283,8 +287,9 @@ private:
     void start_updates(bool vanacore, bool addons = true);
     static void update_vanacore(const std::shared_ptr<Update>& state, bool fresh, const std::wstring& installed, const std::wstring& picked,
                                 const std::wstring& dir, HWND window);
-    static Bundled::Item update_bundled(net::Http& http, const std::wstring& dir, std::size_t index, const std::function<bool(const Bundled::Item&)>& set);
-    static void run_bundled(const std::shared_ptr<Bundled>& state, const std::wstring& dir, HWND window);
+    static Bundled::Item update_bundled(net::Http& http, const json::Value& catalogue, const std::wstring& dir, std::size_t index, const std::function<bool(const Bundled::Item&)>& set);
+    static void run_bundled(const std::shared_ptr<Bundled>& state, const std::wstring& dir, const std::vector<bool>& wanted, HWND window);
+    std::vector<bool> wanted_addons() const; // of bundled::list(): those any server or profile loads, and VanaStore
     static constexpr float kShareBusy = 2.0f;        // a bar's share while installing: no amount, the bar a marquee
     static constexpr UINT_PTR kMarqueeTimer = 2;     // (home.cpp's kTipTimer is 1)
     static constexpr UINT kMarqueeFrame = 16;        // ms till a marquee's drawn again
@@ -348,6 +353,7 @@ private:
         migrate::Result result;
     };
     std::wstring boot_name(const Server& s) const;
+    static std::wstring boot_in(const std::wstring& ini); // the boot script a settings file names
     void ensure_boot(const Server& s, bool fresh);
     void load_addons();
     bool ini_on(const std::wstring& name) const;

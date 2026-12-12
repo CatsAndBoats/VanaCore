@@ -41,20 +41,28 @@ newest. The installer only adds and overwrites, so going back leaves a newer ver
 keeps its own two files when they're newer than the ones the installer carries. A zip's VanaCore isn't updated: the
 drop-down says so.
 
-## Bundled addons
+## Addon updates
 
-Addons VanaCore comes with that aren't in its repository or releases (`list()` in `dll/bundled.cpp`; VanaStore is the
-first): as the App opens, after VanaCore's own update, each one's feed is read (VanaStore's: `vanastore.json` on
-CatsAndBoats/cexi-addons' `vanastore-latest` release) and compared with the `addon.version` in `addons/vanacore/<name>/`. A
-newer one, or one that isn't there, is downloaded, checked (the feed's SHA-256, every file in it, its version), unpacked under
-`cache/bundled/` and swapped in; the old folder goes to `backups/addons/`. Wherever VanaCore.exe is beside the App (a zip's
-VanaCore too), never while its game runs, and never an older version. The
-Addons tab has the version and how it went (one that failed: press it to check again).
+CatsEyeXI's own VanaCore addons (`list()` in `dll/bundled.cpp`: VanaStore, Auction House, Clawmark, Party Finder, VanaCam,
+VanaMaps, VanaRadio) are kept up to date from CatsAndBoats/cexi-addons: as the App opens, after VanaCore's own update, the
+repository's `addons.json` is read and each one's version compared with the `addon.version` in `addons/vanacore/<name>/`.
+
+- Checked: those installed that any server's or profile's boot script loads (`/addon load`), and one just switched on in the
+  Addons tab. VanaStore, which VanaCore comes with, always, and it's installed when it isn't there. One that's off is left alone.
+- A newer one's `manifests/<id>.json` lists its files with a size and hash each: those that differ are downloaded and checked,
+  the new folder made ready under `cache/bundled/` and swapped in. The old folder goes to `backups/addons/`; files the player
+  added to it (sounds, pictures) come along.
+- Only a higher version counts: a change released in cexi-addons without raising its version doesn't reach players here, and
+  an edited copy of the same or a newer version isn't touched. Nor is a folder that's a link.
+- Both lists and the files are plain files on raw.githubusercontent.com, not GitHub's API or its releases.
+
+Wherever VanaCore.exe is beside the App (a zip's VanaCore too), and never while its game runs. The Addons tab has each one's
+version and how it went (one that failed: press it to check again).
 
 That tab lists every addon, the ones VanaCore comes with first (`kOwn` in `dll/home_addons.cpp`). `vana` (always on, no switch),
 `vanastore` and `keybinds` load by themselves: their switch writes `[addons] <name>=1` or `0` in the server's settings file.
 
-Another addon is another line in the list: its folder, its name, a line about it, its feed and where its packages come from.
+Another addon is another line in the list: its folder, its name, and whether VanaCore comes with it.
 
 ## Releasing
 
@@ -158,6 +166,6 @@ comment, without the addons and plugins it loads already, and is first kept as `
 | Folder | What's in it |
 |---|---|
 | `exe/` | VanaCoreApp.exe: `main.cpp` (start, update check, loading the DLL), `splash.cpp` |
-| `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the bundled addons) |
+| `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the addon updates) |
 | `shared/` | `app_api.h` (exe and DLL), `ui.cpp` (the .vcaddon card's look, compiled into both), `version.h` |
 | `res/` | VanaCore's icon and logo |

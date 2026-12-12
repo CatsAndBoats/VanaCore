@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <bcrypt.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -10,17 +12,19 @@
 #include <set>
 
 #include "net.h"
-#include "../../src/core/zipread.hpp" // (VanaCore's own zip reader, the .vcaddon packages')
+#include "../exe/json.h"
+
+#pragma comment(lib, "bcrypt.lib")
 
 namespace vcapp::bundled {
 
 namespace {
 
-#define CEXI_ADDONS L"https://github.com/CatsAndBoats/cexi-addons/releases/download/"
-
+constexpr char kRepo[] = "CatsAndBoats/cexi-addons";
+constexpr wchar_t kRaw[] = L"https://raw.githubusercontent.com/CatsAndBoats/cexi-addons/main/";
 constexpr std::size_t kMostEntries = 5000;
-constexpr std::uint32_t kMostFile = 32u << 20;
-constexpr std::uint64_t kMostUnpacked = 256ull << 20;
+constexpr std::size_t kMostFile = 32u << 20;
+constexpr std::size_t kMostUnpacked = 256u << 20;
 
 // The file types addons ship, as VanaCore's packages have them (addonpkg.cpp): nothing a program could be
 constexpr const char* kTypes[] = {".lua", ".json", ".xml", ".xaml", ".txt", ".md", ".csv", ".ini", ".cfg", ".yml", ".yaml", ".tbl", ".addon", ".png",
@@ -45,25 +49,6 @@ std::string narrow(const std::wstring& s) // (an addon's name: ASCII)
     for (const wchar_t c : s)
         out += static_cast<char>(c);
     return out;
-}
-
-// A JSON string's value after `"key":`, "" when there's none
-std::string json_string(const std::string& body, const char* key)
-{
-    const std::string quoted = std::string("\"") + key + "\"";
-    std::size_t at = body.find(quoted);
-    if (at == std::string::npos)
-        return {};
-    at = body.find_first_not_of(" \t\r\n:", at + quoted.size());
-    if (at == std::string::npos || body[at] != '"')
-        return {};
-    std::string value;
-    for (++at; at < body.size() && body[at] != '"'; ++at) {
-        if (body[at] == '\\' && at + 1 < body.size())
-            ++at;
-        value += body[at];
-    }
-    return value;
 }
 
 bool is_version(const std::wstring& s)
@@ -122,7 +107,7 @@ bool plain_path(const std::string& path)
             if (part.empty() || part.back() == '.' || part.back() == ' ')
                 return false;
             part.clear();
-        } else if (std::isalnum(static_cast<unsigned char>(c)) || std::string(" ._-+()[]&'").find(c) != std::string::npos) {
+        } else if (std::isalnum(static_cast<unsigned char>(c)) || std::string(" ._-+()[]&'@").find(c) != std::string::npos) {
             part += c;
         } else {
             return false;
@@ -131,67 +116,116 @@ bool plain_path(const std::string& path)
     return true;
 }
 
-// An entry that may be written: under the addon's folder, a plain path, a type addons ship
-bool safe(const vanacore::zipread::Entry& e, const std::string& name)
+// A file that may be written: a plain path, a type addons ship
+bool safe(const std::string& path)
 {
-    if (e.symlink() || e.size > kMostFile || e.name.size() > 160 || e.name.compare(0, name.size() + 1, name + "/") != 0)
+    if (path.size() > 160 || !plain_path(path))
         return false;
-    if (!plain_path(e.directory() ? e.name.substr(0, e.name.size() - 1) : e.name))
-        return false;
-    if (e.directory())
-        return true;
-    const std::string file = lower(e.name.substr(e.name.find_last_of('/') + 1));
+    const std::string file = lower(path.substr(path.find_last_of('/') + 1));
     const std::size_t dot = file.find_last_of('.');
     return dot == std::string::npos ? listed(kBareNames, file) : listed(kTypes, file.substr(dot));
 }
 
-// Every file the package has looked at before any is written
-bool check(const vanacore::zipread::Archive& zip, const std::string& name, std::wstring& why)
+// A path's characters as an address has them (the "/" between its folders kept)
+std::wstring url_path(const std::string& path)
 {
-    std::uint64_t total = 0;
-    std::set<std::string> seen;
-    for (const auto& e : zip.entries) {
-        if (e.name == "addon.json")
-            continue;
-        total += e.size;
-        if (!safe(e, name) || total > kMostUnpacked || !seen.insert(lower(e.name)).second) {
-            why = L"its package has a file it shouldn't";
-            return false;
-        }
+    static const wchar_t kHex[] = L"0123456789ABCDEF";
+    std::wstring out;
+    for (const char c : path) {
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isalnum(u) || std::string("/._-").find(c) != std::string::npos)
+            out += static_cast<wchar_t>(u);
+        else
+            out += {L'%', kHex[u >> 4], kHex[u & 15]};
     }
-    if (seen.count(name + "/" + name + ".lua") == 0) {
-        why = L"its package has no " + net::wide(name) + L".lua";
-        return false;
-    }
-    return true;
+    return out;
 }
 
-// The package's files written under `staging`
-bool unpack(const std::string& package, const std::string& name, const std::wstring& staging, std::wstring& why)
+// The catalogue's hash of a file: the first 6 hex digits of its SHA-1 ("" when Windows can't)
+std::string short_hash(const std::string& data)
 {
-    vanacore::zipread::Archive zip;
-    std::string error, data;
-    if (!vanacore::zipread::parse(package, kMostEntries, zip, error)) {
-        why = L"its package is damaged";
-        return false;
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    unsigned char digest[20] = {};
+    std::string hex;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA1_ALGORITHM, nullptr, 0) == 0 && BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) == 0 &&
+        BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(data.data())), static_cast<ULONG>(data.size()), 0) == 0 &&
+        BCryptFinishHash(hash, digest, sizeof digest, 0) == 0) {
+        static const char kHex[] = "0123456789abcdef";
+        for (int i = 0; i < 3; ++i)
+            hex += {kHex[digest[i] >> 4], kHex[digest[i] & 15]};
     }
-    if (!check(zip, name, why))
+    if (hash != nullptr)
+        BCryptDestroyHash(hash);
+    if (alg != nullptr)
+        BCryptCloseAlgorithmProvider(alg, 0);
+    return hex;
+}
+
+std::wstring local(std::string path) // ("fonts/a.ttf": fonts\a.ttf)
+{
+    std::replace(path.begin(), path.end(), '/', '\\');
+    return net::wide(path);
+}
+
+// A file read whole; false when it isn't there, can't be read, or is bigger than any an addon has
+bool read_file(const std::wstring& path, std::string& data)
+{
+    data.clear();
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
         return false;
-    for (const auto& e : zip.entries) {
-        if (e.name == "addon.json" || e.directory())
+    LARGE_INTEGER size{};
+    bool ok = GetFileSizeEx(file, &size) && size.QuadPart <= static_cast<LONGLONG>(kMostFile);
+    if (ok && size.QuadPart > 0) {
+        data.resize(static_cast<std::size_t>(size.QuadPart));
+        DWORD got = 0;
+        ok = ReadFile(file, data.data(), static_cast<DWORD>(data.size()), &got, nullptr) && got == data.size();
+    }
+    CloseHandle(file);
+    return ok;
+}
+
+// What `from` has that `to` hasn't (a player's own sounds and pictures, put in the addon's folder) copied over; links left out
+bool copy_rest(const std::wstring& from, const std::wstring& to)
+{
+    WIN32_FIND_DATAW found{};
+    const HANDLE find = FindFirstFileW((from + L"\\*").c_str(), &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_NOT_FOUND;
+    bool ok = true;
+    do {
+        const std::wstring name = found.cFileName, source = from + L"\\" + name, target = to + L"\\" + name;
+        if (name == L"." || name == L".." || (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
             continue;
-        std::wstring path = staging + L"\\" + net::wide(e.name.substr(name.size() + 1));
-        std::replace(path.begin(), path.end(), L'/', L'\\');
-        if (!vanacore::zipread::extract(zip, e, data, error)) {
-            why = L"its package is damaged";
-            return false;
-        }
-        if (!make_dirs(path.substr(0, path.find_last_of(L'\\'))) || !net::write_file(path, data)) {
-            why = L"VanaCore's folder can't be written to";
-            return false;
-        }
-    }
-    return true;
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+            ok = copy_rest(source, target);
+        else if (!exists(target))
+            ok = make_dirs(to) && CopyFileW(source.c_str(), target.c_str(), TRUE);
+    } while (ok && FindNextFileW(find, &found));
+    FindClose(find);
+    return ok;
+}
+
+// The version in the .vcaddon.json of an addon that came as a package (VanaCore's addonpkg.cpp writes it, and VanaStore goes
+// by it) moved to `version`; one without the file is left without
+void mark_version(const std::wstring& folder, const std::wstring& version)
+{
+    const std::wstring path = folder + L"\\.vcaddon.json";
+    std::string text;
+    json::Value marker;
+    if (!read_file(path, text) || !json::parse(text, marker) || marker["version"].str().empty())
+        return;
+    const std::string was = "\"" + marker["version"].str() + "\"";
+    const std::size_t key = text.find("\"version\""), at = key == std::string::npos ? key : text.find(was, key + sizeof "\"version\"" - 1);
+    if (at != std::string::npos)
+        net::write_file(path, text.replace(at, was.size(), "\"" + narrow(version) + "\""));
+}
+
+std::wstring staging_of(const std::wstring& dir, const Addon& addon)
+{
+    return dir + L"\\cache\\bundled\\" + addon.name;
 }
 
 std::wstring folder_of(const std::wstring& dir, const Addon& addon)
@@ -248,10 +282,18 @@ unsigned long part(const std::wstring& s, std::size_t& at)
 
 } // namespace
 
+const wchar_t* const kCatalogue = L"https://raw.githubusercontent.com/CatsAndBoats/cexi-addons/main/addons.json";
+
 const std::vector<Addon>& list()
 {
     static const std::vector<Addon> all = {
-        {L"vanastore", L"VanaStore", L"The addon store: /store in game", CEXI_ADDONS L"vanastore-latest/vanastore.json", CEXI_ADDONS},
+        {L"vanastore", L"VanaStore", true},
+        {L"auctionhouse-vanacore", L"Auction House", false},
+        {L"clawmark-vanacore", L"Clawmark", false},
+        {L"partyfinder-vanacore", L"Party Finder", false},
+        {L"vanacam", L"VanaCam", false},
+        {L"vanamaps", L"VanaMaps", false},
+        {L"vanaradio", L"VanaRadio", false},
     };
     return all;
 }
@@ -266,15 +308,54 @@ int compare(const std::wstring& a, const std::wstring& b)
     return 0;
 }
 
-bool read_feed(const Addon& addon, const std::string& body, Release& out)
+bool find_release(const json::Value& catalogue, const Addon& addon, Release& out)
 {
     out = {};
-    out.version = net::wide(json_string(body, "version"));
-    out.url = net::wide(json_string(body, "url"));
-    out.min_vanacore = net::wide(json_string(body, "min_vanacore"));
-    out.sha256 = lower(json_string(body, "sha256"));
-    return json_string(body, "name") == narrow(addon.name) && is_version(out.version) && out.sha256.size() == 64 &&
-           out.url.rfind(addon.packages, 0) == 0 && out.url.find(L"..") == std::wstring::npos;
+    const std::string name = narrow(addon.name);
+    for (const auto& [id, entry] : catalogue["addons"].members) {
+        const auto& targets = entry["targets"].items;
+        if (entry["install"].str() != name || entry["source"]["repo"].str() != kRepo ||
+            std::none_of(targets.begin(), targets.end(), [](const json::Value& t) { return t.str() == "vanacore"; }))
+            continue;
+        const std::string& manifest = entry["manifest"].str();
+        out.version = net::wide(entry["launcher"]["v"].str());
+        out.manifest = kRaw + url_path(manifest);
+        out.base = kRaw + url_path("addons/vanacore/" + name + "/");
+        return is_version(out.version) && plain_path(manifest);
+    }
+    return false;
+}
+
+bool read_manifest(const json::Value& manifest, const Addon& addon, Release& out)
+{
+    out.files.clear();
+    std::uint64_t total = 0;
+    std::set<std::string> seen;
+    for (const auto& [path, file] : manifest["files"].members) {
+        const double size = file["s"].number;
+        const std::string hash = lower(file["h"].str());
+        if (!safe(path) || hash.size() != 6 || !(size >= 0 && size <= kMostFile) || !seen.insert(lower(path)).second)
+            return false;
+        out.files.push_back({path, hash, static_cast<std::size_t>(size)});
+        total += out.files.back().size;
+    }
+    return total <= kMostUnpacked && out.files.size() <= kMostEntries && seen.count(narrow(addon.name) + ".lua") != 0;
+}
+
+bool matches(const File& file, const std::string& data)
+{
+    return data.size() == file.size && short_hash(data) == file.hash;
+}
+
+std::wstring address(const Release& release, const File& file)
+{
+    return release.base + url_path(file.path);
+}
+
+bool linked(const std::wstring& dir, const Addon& addon)
+{
+    const DWORD attributes = GetFileAttributesW(folder_of(dir, addon).c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
 }
 
 std::wstring installed(const std::wstring& dir, const Addon& addon)
@@ -282,15 +363,47 @@ std::wstring installed(const std::wstring& dir, const Addon& addon)
     return version_of(folder_of(dir, addon) + L"\\" + addon.name + L".lua");
 }
 
-bool install(const std::wstring& dir, const Addon& addon, const Release& release, const std::string& package, std::wstring& why)
+bool stage(const std::wstring& dir, const Addon& addon, const Release& release, std::vector<File>& missing, std::wstring& why)
 {
-    const std::wstring target = folder_of(dir, addon), staging = dir + L"\\cache\\bundled\\" + addon.name;
+    const std::wstring target = folder_of(dir, addon), staging = staging_of(dir, addon);
     remove_tree(staging); // (one the App was closed in the middle of)
-    bool ok = unpack(package, narrow(addon.name), staging, why);
-    if (ok && compare(version_of(staging + L"\\" + addon.name + L".lua"), release.version) != 0) { // (it'd be downloaded at every start)
-        why = L"its package isn't version " + release.version;
+    missing.clear();
+    std::string data;
+    for (const File& file : release.files) {
+        if (!read_file(target + L"\\" + local(file.path), data) || !matches(file, data))
+            missing.push_back(file);
+        else if (!put(dir, addon, file, data, why))
+            return false;
+    }
+    return true;
+}
+
+bool put(const std::wstring& dir, const Addon& addon, const File& file, const std::string& data, std::wstring& why)
+{
+    const std::wstring path = staging_of(dir, addon) + L"\\" + local(file.path);
+    if (make_dirs(path.substr(0, path.find_last_of(L'\\'))) && net::write_file(path, data))
+        return true;
+    why = L"VanaCore's folder can't be written to";
+    return false;
+}
+
+void discard(const std::wstring& dir, const Addon& addon)
+{
+    remove_tree(staging_of(dir, addon));
+}
+
+bool install(const std::wstring& dir, const Addon& addon, const Release& release, std::wstring& why)
+{
+    const std::wstring target = folder_of(dir, addon), staging = staging_of(dir, addon);
+    bool ok = compare(version_of(staging + L"\\" + addon.name + L".lua"), release.version) == 0;
+    if (!ok) // (it'd be downloaded at every start)
+        why = L"its files aren't version " + release.version;
+    if (ok && exists(target) && !copy_rest(target, staging)) {
+        why = L"the files you added to it can't be kept";
         ok = false;
     }
+    if (ok)
+        mark_version(staging, release.version);
     std::wstring kept;
     if (ok && exists(target)) {
         const std::wstring was = installed(dir, addon), backups = dir + L"\\backups\\addons";

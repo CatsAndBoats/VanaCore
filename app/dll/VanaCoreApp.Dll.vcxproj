@@ -55,6 +55,7 @@
     <ClCompile Include="home_update.cpp" />
     <ClCompile Include="migrate.cpp" />
     <ClCompile Include="support.cpp" />
+    <ClCompile Include="..\exe\json.cpp" />
     <ClCompile Include="..\shared\net.cpp" />
     <ClCompile Include="..\shared\ui.cpp" />
     <ClCompile Include="..\..\src\core\zipread.cpp" />
@@ -65,6 +66,7 @@
     <ClInclude Include="home.h" />
     <ClInclude Include="migrate.h" />
     <ClInclude Include="support.h" />
+    <ClInclude Include="..\exe\json.h" />
     <ClInclude Include="..\shared\app_api.h" />
     <ClInclude Include="..\shared\net.h" />
     <ClInclude Include="..\shared\ui.h" />

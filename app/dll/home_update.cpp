@@ -314,11 +314,11 @@ void Home::start_updates(bool vanacore, bool addons)
         update_->applied = false;
         update_->picked = !picked.empty();
     }
-    std::thread([vanacore, addons, picked, update = update_, bundled = bundled_, installed = vanacore_, dir = dir_, window = window_] {
+    std::thread([vanacore, addons, picked, wanted = wanted_addons(), update = update_, bundled = bundled_, installed = vanacore_, dir = dir_, window = window_] {
         if (vanacore)
             update_vanacore(update, update->fresh, installed, picked, dir, window);
         if (addons)
-            run_bundled(bundled, dir, window);
+            run_bundled(bundled, dir, wanted, window);
     }).detach();
 }
 
