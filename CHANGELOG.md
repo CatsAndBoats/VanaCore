@@ -1,6 +1,35 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.50
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.51
+
+### New
+- Reflection Range: a saved value is reset once, to the new default of 100
+
+### Changed
+- VanaCore App 0.1.17
+- DLSS and FSR: a crowd's characters are matched to the frame before with less work
+- Sun shadows: characters are drawn only into the shadow maps that need them, less work in a crowd
+- Window icon: VanaCore's from the moment the game's window appears
+- Water: the sea's sheet is laid out without the C library's min and max
+- Direct3D 12: a crowd's draws find their pipelines without hashing
+- VanaCore App: the One-Time Password key's own row in the profile form, Open Instructions to its setup page
+- Lamp shadows opt-in, snow prints where feet land, the sea's sums off the render thread, dawn and dusk high clouds
+- /vana stats and recordings: state calls timed one in 16
+- The game's process ends after its window closes, even when something won't let go
+- PlayOnline login: a slot's One-Time Password key, the six digits made by VanaCore
+- Releases: pre-release first, players after approval (#56)
+- Nameplates: the mastery stars take the icons' ratio, picked from your icons
+
+### Fixed
+- Menus: the keys and gamepad no longer stop moving the cursor when the game loses a mouse release
+- Effects: a summon's light no longer lays a hard-edged white square on the ground
+- Ashita plugins: a draw isn't handed to a plugin that does nothing with it
+- DXVK fixes on renderer=d3d9 too: the read-back and the vertex cache's lock
+
+### Misc
+- Tools: a benchmark of the lamp lights' per-pixel loop
+
+## 0.9.50
 
 ### Changed
 - VanaCore App 0.1.16
