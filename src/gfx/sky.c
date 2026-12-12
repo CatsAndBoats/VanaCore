@@ -522,6 +522,18 @@ void sky_flush(const float* view)
 }
 
 #define SKY_DISH_WIDE 100.0f /* the game's cloud layers are dishes some 220 yalms across round the camera; its effects are narrower */
+#define SKY_OVER_OFF 0.02f   /* how far off the camera's own line a layer may be (cloud_over_camera), of its height: about a degree */
+
+/* Whether a model is laid over (not added to) what's behind it and raised straight up or down its own axis from the camera, as a
+ * cloud layer is (70 yalms up, 30 down): its origin, seen from the camera, is along its own y axis, however the view is turned */
+static int cloud_over_camera(const GfxDraw* d, const float* W)
+{
+    const float *t = W + 12, *up = W + 4;
+    const float tt = t[0] * t[0] + t[1] * t[1] + t[2] * t[2], uu = up[0] * up[0] + up[1] * up[1] + up[2] * up[2];
+    const float c[3] = { t[1] * up[2] - t[2] * up[1], t[2] * up[0] - t[0] * up[2], t[0] * up[1] - t[1] * up[0] };
+    return d->pipe.src == 5 && d->pipe.dst == 6 && tt > 100.0f && /* SRCALPHA, INVSRCALPHA; over 10 yalms */
+           c[0] * c[0] + c[1] * c[1] + c[2] * c[2] <= SKY_OVER_OFF * SKY_OVER_OFF * tt * uu;
+}
 
 /* One of the game's cloud layers (Bastok Markets' 2026-11-29 draw log: three or four a frame after the world, round the camera,
  * blended, no depth written, 130 to 320 triangles; a lit and fogged one under them): drawn in a view with no translation, its
@@ -530,7 +542,9 @@ void sky_flush(const float* view)
  * 2: a part of one by its shape alone, flat and all of it above its origin but off its centre or narrower. Lufaise Meadows'
  * 2026-12-11 draw log: each layer's dish (1,031 vertices, 240 across) comes with sectors of it as draws of their own (140 to
  * 185 vertices, 109 to 129 across, their middles 14 to 39 off the origin), which were drawn alone over VanaCore's clouds:
- * flat panels across the sky. sky_hides takes one for a cloud by its texture (cloud_known) */
+ * flat panels across the sky. A wide one straight over the camera is a cloud (1) with no dish to say so: Misareaux Coast's
+ * 2026-12-12 draw logs have two of 185 vertices, 5 yalms apart, drawn on after the one dish with their texture had gone. Any
+ * other sky_hides takes for a cloud by its texture (cloud_known) */
 static int is_cloud_dish(const GfxDraw* d, uint32_t nverts, const float* V, const float* W)
 {
     if (V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f || d->vs.rhw || d->vs.prog || !d->pipe.blend || d->depth.zwrite ||
@@ -559,7 +573,9 @@ static int is_cloud_dish(const GfxDraw* d, uint32_t nverts, const float* V, cons
     const float wide = fmaxf(fmaxf(whi[0] - wlo[0], whi[1] - wlo[1]), whi[2] - wlo[2]);
     if (!(span > 0.0f && hi[1] - lo[1] < 0.4f * span && hi[1] <= 0.02f * span))
         return 0;
-    return wide > SKY_DISH_WIDE && fabsf(lo[0] + hi[0]) < 0.2f * span && fabsf(lo[2] + hi[2]) < 0.2f * span ? 1 : 2;
+    if (!(wide > SKY_DISH_WIDE))
+        return 2;
+    return (fabsf(lo[0] + hi[0]) < 0.2f * span && fabsf(lo[2] + hi[2]) < 0.2f * span) || cloud_over_camera(d, W) ? 1 : 2;
 }
 
 /* A cloud dish was drawn with this texture: kept, in place of the one longest unseen, for its parts (cloud_known) */
