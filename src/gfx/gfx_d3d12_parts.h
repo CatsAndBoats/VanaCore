@@ -54,6 +54,7 @@ const char* vanacore_gfx_part_name(int scope, int part)
         "Light from the effects (what flames and spells added, blurred, laid over)",
         "Frame generation: the names over heads drawn onto its frames (nameplates.framegen)",
         "The occlusion test (the zone's pieces against the scene's depth: occl)",
+        "Shiny gear (gear): its gloss and the world's reflection in it",
         /* VanaCore's world (GP_TRUESKY on) */
         "True Sky (sky): VanaCore's sky and clouds, in place of the game's dome", "Mass Grass (grass)",
         "Water (water): VanaCore's, laid over the world", "Rain (rain)",

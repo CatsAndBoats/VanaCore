@@ -1144,8 +1144,8 @@ const char* vanacore_gfx_work_name(int work);
 #define VANA_GPU_SCOPE_COMPOSITE 6
 /* Each scope by part (vanacore_gfx_part_name(scope, part)): its passes, the GPU idle between command lists, and part 0
  * the rest of it (what isn't one of its passes) */
-#define VANA_GPU_PARTS 55
-#define VANA_GPU_PART_WORLD 44 /* the parts from this one on are VanaCore's world, its own draws (True Sky, Mass Grass, the weather...),
+#define VANA_GPU_PARTS 56
+#define VANA_GPU_PART_WORLD 45 /* the parts from this one on are VanaCore's world, its own draws (True Sky, Mass Grass, the weather...),
                                 * in the order of vanacore_gfx_work_name's */
 #define VANA_GPU_PART_WAIT_DLSS 34 /* DLSS's: waiting on the helper's DLSS (the helper's own timing is in that) */
 #define VANA_GPU_PART_COMP 19      /* the composite's shader, which vanacore_gfx_measure breaks down by feature */

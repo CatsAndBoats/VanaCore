@@ -4945,6 +4945,7 @@ local TABS = {
                 -- reflections: screen space, a layer at the occlusion's size laid over the finished scene (DirectX 12); on the
                 -- Graphics page since 2026-11-04 (it was the Experimental page's); bounce light's rows follow
                 needs_dx12(effect('Reflections', 'refl', 0, 1)),
+                callout('Resource heavy', 'Reflections cost a lot of FPS. Turn them off if the game runs slowly.', 'warning'),
                 note('On floors and flat ground, from what is on screen: they fade at its edges. DirectX 12.'),
                 -- Screen Space (0) or Ray Tracing (refl_rt 2: the zone's own meshes in a tree the shader walks, so what the floor shows
                 -- doesn't follow the camera; 1, the collision filling only what the screen missed, is an ini edit and shows as Ray Tracing)
@@ -5023,7 +5024,8 @@ local TABS = {
                 -- shiny gear (gfx_d3d12_gear.h): on the gear the game gives its own reflection picture to (plate, helmets), a gloss
                 -- and the world's reflection in place of that picture. A sub-panel of Reflections above its Advanced Settings (asked
                 -- for, 2026-12-10), greyed by its own switch alone (own_panel 'rows'): it works with the floors' reflections off
-                (function (row) row.own_panel = 'rows' return row end)(needs_dx12(effect_sub('Shiny Gear', 'gear', 1, 1))),
+                (function (row) row.own_panel = 'rows' return row end)(needs_dx12(effect_sub('Shiny Gear', 'gear', 0, 1))),
+                callout('Resource heavy', 'Shiny gear costs FPS. Turn it off if the game runs slowly.', 'warning'),
                 needs_dx12(slider('Strength', FX, 'gear', 1, 0, 2, 0.05)),
                 needs_dx12(slider('World Reflection', FX, 'gear_reflect', 0.6, 0, 2, 0.05)),
                 needs_dx12(slider('Surface Depth', FX, 'gear_depth', 1, 0, 2, 0.05)),

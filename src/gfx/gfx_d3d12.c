@@ -313,6 +313,7 @@ enum
      * They're the game's draws' (GP_REST), counted in Prof.redraws) */
     GP_FG_NAMES,    /* the names over heads drawn onto frame generation's frames (fgn_frame) */
     GP_OCCL,        /* the occlusion test: the zone's pieces against the scene's depth (gfx_d3d12_occl.h) */
+    GP_GEAR,        /* shiny gear: its layer, its reflection, and both laid over the scene (gfx_d3d12_gear.h) */
     /* VanaCore's world, from here on (VANA_GPU_PART_WORLD: /vana stats puts them together): True Sky, and gfx.h's GFX_WORK_* in
      * their order from GP_GRASS (gfx_work_part) */
     GP_TRUESKY,     /* VanaCore's sky, in place of the game's dome (gfx_sky) */
@@ -8417,7 +8418,7 @@ static const struct
     { "refl_rt_res", offsetof(FxSettings, refl_rt_res), 0.75f },
     { "refl_rt_blur", offsetof(FxSettings, refl_rt_blur), 0.0f },
     { "refl_rt_fx", offsetof(FxSettings, refl_rt_fx), 1.0f }, { "refl_rt_fx_level", offsetof(FxSettings, refl_rt_fx_level), 0.0f }, { "refl_no_rain", offsetof(FxSettings, refl_no_rain), 1.0f },
-    { "gear", offsetof(FxSettings, gear), 1.0f }, { "gear_reflect", offsetof(FxSettings, gear_reflect), 0.6f }, { "gear_depth", offsetof(FxSettings, gear_depth), 1.0f },
+    { "gear", offsetof(FxSettings, gear), 0.0f }, { "gear_reflect", offsetof(FxSettings, gear_reflect), 0.6f }, { "gear_depth", offsetof(FxSettings, gear_depth), 1.0f },
     { "gear_res", offsetof(FxSettings, gear_res), 0.5f }, { "gear_blur", offsetof(FxSettings, gear_blur), 3.0f },
     { "gi", offsetof(FxSettings, gi), 0.0f },
     { "gi_radius", offsetof(FxSettings, gi_radius), 5.0f },
@@ -9652,6 +9653,7 @@ static const char* fx_name(ID3D12PipelineState* p)
  * stencil: cmask_pass); NULL for none, as every other pass */
 static const D3D12_CPU_DESCRIPTOR_HANDLE* g_fx_dsv;
 static int g_fx_sref;
+static const D3D12_RECT* g_fx_sc; /* the part of its target fx_draw draws (gear_lay); NULL for all of it, as every other pass */
 
 static void fx_draw(D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t w, uint32_t h, ID3D12PipelineState* p, const float vp[4],
     const FxU* u, const int32_t* in, int n, int dx, int dy)
@@ -9673,7 +9675,7 @@ static void fx_draw(D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t w, uint32_t h, ID3
     D3D12_VIEWPORT v = { vp[0], vp[1], vp[2], vp[3], 0, 1 };
     D3D12_RECT sc = { 0, 0, (LONG)w, (LONG)h };
     ID3D12GraphicsCommandList_RSSetViewports(l, 1, &v);
-    ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
+    ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, g_fx_sc ? g_fx_sc : &sc);
     ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_BIND, 16, bind, 0);
     set_pso(p);
     set_topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -16022,7 +16024,9 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         const int vn = vn_replay(color, pre_grass ? g_fx.wdepth : depth, s);
         lamp_by_clock(s); /* the lamps' share for this scene, and for what the next one's draws ask (lamps_on) */
         gfx_watch_value("lamp lights: surfaces' own colour drawn this scene", (float)alb_replay(color, depth, s));
+        gpu_part(GP_GEAR);
         const int gear_drawn = gear_replay(color, depth, s); /* shiny gear's layer (gfx_d3d12_gear.h) */
+        gpu_part(GP_REST);
         g_zn_depth = vn ? (pre_grass ? g_fx.wdepth : depth) : NULL; /* (zn_draw's, once the sun's maps are drawn) */
         gfx_watch_value("smooth normals: drawn this scene", (float)vn);
         gfx_watch_value("smooth normals: detail target valid", (float)(g_nd_valid != 0));
@@ -16651,7 +16655,9 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
 #endif
                 gpu_scope(GS_COMPOSITE);
             }
+            gpu_part(GP_GEAR);
             gear_lay(color, depth, ao_out, fmt, &u, vp, s, gear_drawn); /* shiny gear, over the composite and the reflections */
+            gpu_part(GP_REST);
             /* depth of field, last, on the finished scene; where an upscaler runs, on its output instead (dof_after: the blur
              * made before it shimmered along its edges as the jitter moved them) */
             dof_late = u.dof[0] >= 1.0f && depth->use == GFX_USE_DEPTH && g_fx.depthup && g_fx.vs && dlss_will_run();

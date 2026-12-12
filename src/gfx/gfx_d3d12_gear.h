@@ -115,6 +115,39 @@ static int gear_replay(const GfxTex* color, GfxTex* depth, const GfxScene* s)
     return 3;
 }
 
+/* The part of the scene the gear is in: round the balls (caster_ball) of the draws in the layer, `pad` pixels more each side;
+ * all of it when one has no ball, or the camera is in or beside it. 0: none of it is on the screen. gear_lay's passes are kept
+ * to it: over the whole scene they were 1.1 ms of a 3072x3072 scene's frame and 0.4 of a 1920x1080 one's, whatever the gear's
+ * size on the screen (RTX 5070 Ti laptop, 2026-12-12; in /vana stats as the composite's "The rest" until it had its own part) */
+static int gear_rect(const GfxTex* color, const GfxScene* s, const float vp[4], float pad, D3D12_RECT* rc)
+{
+    const float w = (float)color->w, h = (float)color->h;
+    float x0 = w, y0 = h, x1 = 0.0f, y1 = 0.0f;
+    for (uint32_t i = 0; i < g_ncasters; ++i)
+    {
+        const Caster* c = &g_casters[i];
+        if (!gear_caster(c) || !c->gear_cut || !c->gear_ps)
+            continue;
+        const float r = c->ball_r, z = c->ball[3]; /* (clip w: how far in front of the camera its centre is) */
+        if (!c->has_ball || !(z - r > 0.1f))
+        {
+            x0 = y0 = 0.0f, x1 = w, y1 = h;
+            break;
+        }
+        /* a point of the ball is at most r off its centre across and r nearer: the most its place on the screen differs by */
+        const float nx = c->ball[0] / z, ny = c->ball[1] / z;
+        const float ex = r * (fabsf(s->proj[0]) + fabsf(nx)) / (z - r), ey = r * (fabsf(s->proj[5]) + fabsf(ny)) / (z - r);
+        x0 = fminf(x0, vp[0] + (0.5f + 0.5f * (nx - ex)) * vp[2]), x1 = fmaxf(x1, vp[0] + (0.5f + 0.5f * (nx + ex)) * vp[2]);
+        y0 = fminf(y0, vp[1] + (0.5f - 0.5f * (ny + ey)) * vp[3]), y1 = fmaxf(y1, vp[1] + (0.5f - 0.5f * (ny - ey)) * vp[3]);
+    }
+    x0 = fmaxf(floorf(x0 - pad), 0.0f), y0 = fmaxf(floorf(y0 - pad), 0.0f);
+    x1 = fminf(ceilf(x1 + pad), w), y1 = fminf(ceilf(y1 + pad), h);
+    if (!(x0 < x1 && y0 < y1))
+        return 0;
+    rc->left = (LONG)x0, rc->top = (LONG)y0, rc->right = (LONG)x1, rc->bottom = (LONG)y1;
+    return 1;
+}
+
 /* fx_gear over the scene (`gear`: gear_replay's bits): a copy of the scene to read, the occlusion's
  * target for the sun's shadows, the sky as fx_ssr has it, the zone's meshes' tree where one is built (none: the gloss alone).
  * The scene target is noted for the game's draws of the next frame, which leave their own reflection picture out where this
@@ -126,6 +159,12 @@ static void gear_lay(GfxTex* color, const GfxTex* depth, FxTex* ao, int fmt, con
         return;
     g_gear_rt = color, g_gear_at = g_serial; /* (gear in the scene and all it takes to lay the shine: the next frame's draws) */
     if (!(gear & 1) || g_gear_t.srv < 0)
+        return;
+    /* the passes' part of the scene, and of the reflection's layer: as much wider than the gear as the blur reaches, so what
+     * the layer still holds outside it from frames before is never read for a pixel of gear */
+    const float res = fminf(fmaxf(g_fxs.gear_res, 0.25f), 1.0f), blur = floorf(fminf(fmaxf(g_fxs.gear_blur, 0.0f), 12.0f) + 0.5f);
+    D3D12_RECT part, lpart;
+    if (!gear_rect(color, s, vp, (blur + 2.0f) / res + 2.0f, &part))
         return;
     ID3D12GraphicsCommandList* l = list();
     D3D12_TEXTURE_COPY_LOCATION to, from;
@@ -157,7 +196,6 @@ static void gear_lay(GfxTex* color, const GfxTex* depth, FxTex* ao, int fmt, con
      * crisper than polished metal is, and four times the rays of half. Without the layer, the gloss alone. The passes read
      * their own number in u.rtx.x: fx_gearr the scene's pixels a texel, fx_gearb the radius; fx_gear the former in u.rtx.z */
     const DXGI_FORMAT rf = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    const float res = fminf(fmaxf(g_fxs.gear_res, 0.25f), 1.0f), blur = floorf(fminf(fmaxf(g_fxs.gear_blur, 0.0f), 12.0f) + 0.5f);
     const uint32_t hw = (uint32_t)ceilf((float)color->w * res), hh = (uint32_t)ceilf((float)color->h * res);
     int32_t gin[6] = { in[0], in[1], in[2], in[3], in[4], -1 };
     if (gu.rtx[1] > 0.0f && g_fx.pso[FX_GEARR] && g_fx.pso[FX_GEARB] && hw && hh && fx_tex(&g_gear_r[0], rf, hw, hh) &&
@@ -165,6 +203,9 @@ static void gear_lay(GfxTex* color, const GfxTex* depth, FxTex* ao, int fmt, con
     {
         const float strength = gu.rtx[0];
         gu.rtx[0] = 1.0f / res;
+        lpart.left = (LONG)floorf((float)part.left * res), lpart.top = (LONG)floorf((float)part.top * res);
+        lpart.right = min((LONG)ceilf((float)part.right * res), (LONG)hw), lpart.bottom = min((LONG)ceilf((float)part.bottom * res), (LONG)hh);
+        g_fx_sc = &lpart;
         fx_pass(&g_gear_r[0], FX_GEARR, &gu, gin, 5, 0, 0);
         if (blur >= 1.0f)
         {
@@ -172,11 +213,14 @@ static void gear_lay(GfxTex* color, const GfxTex* depth, FxTex* ao, int fmt, con
             fx_pass(&g_gear_r[1], FX_GEARB, &gu, &g_gear_r[0].srv, 1, 1, 0);
             fx_pass(&g_gear_r[0], FX_GEARB, &gu, &g_gear_r[1].srv, 1, 0, 1);
         }
+        g_fx_sc = NULL;
         gu.rtx[0] = strength, gu.rtx[2] = 1.0f / res;
         gin[5] = g_gear_r[0].srv;
     }
     else
         gu.rtx[1] = 0.0f;
     tex_state(color, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    g_fx_sc = &part;
     fx_draw(target_view(color, 0, 0), color->w, color->h, p, vp, &gu, gin, 6, 0, 0);
+    g_fx_sc = NULL;
 }
