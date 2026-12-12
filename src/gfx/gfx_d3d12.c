@@ -9517,7 +9517,6 @@ typedef struct MoEntry
 {
     uint64_t serial;  /* the frame it's of (not its table's: a slot free) */
     uint64_t key;     /* the draw: what it draws, and which of the frame's draws like it it is (mo_draw) */
-    uint64_t claim;   /* the frame a character's part took this one as where it was (mo_nearest): one part each */
     float wvp[16];    /* its transform */
     float anchor[4];  /* where its world matrix put it (GfxDraw.anchor; [3] 0: unknown) */
     uint32_t pos, n;  /* its positions, float3 each, at pos in its frame's arena; n 0: none kept (its buffer's own) */
@@ -13351,13 +13350,7 @@ static uint32_t mo_occurrence(uint64_t id)
     return 0xFFFFFFFFu; /* (the table's that full: it's an occurrence of its own) */
 }
 
-static uint64_t mo_hash(const void* p, size_t n, uint64_t h)
-{
-    const uint8_t* b = (const uint8_t*)p;
-    for (size_t i = 0; i < n; ++i)
-        h = (h ^ b[i]) * 0x100000001B3ull;
-    return h;
-}
+#include "gfx_d3d12_mo_match.h" /* mo_hash, mo_part_add, mo_nearest: a draw matched to the frame before's */
 
 static int fg_wanted(void);
 
@@ -13447,45 +13440,6 @@ static void mo_stand(uint64_t kind, const float* anchor)
         if (e->key == key)
             return;
     }
-}
-
-/* the frame before's draw of this kind (mo_draw's) with n positions that stood nearest pos's (its first, last and two between):
- * a character's part, found by where it is rather than by its place in the frame's order. Two in the same gear swap places in
- * that order as others come into view or leave it, and the one at a part's occurrence the frame before was then the other's;
- * two halves of one body alike in all but where they are share their first vertex's neighbourhood, not the rest.
- * A part new in view has no part the frame before: its nearest alike was a neighbour's in the same gear (two players in one
- * hat, a step apart), which gave it that one's place as where it had been - FSR fetched its history from there and showed
- * the other's hat through it. So none counts that any of its samples left by more than MO_CHAR_JUMP, or that another part took
- * already this frame; a part left without one is the Stability mask's (mo_draw) */
-static const MoEntry* mo_nearest(uint64_t kind, uint32_t n, const float* pos)
-{
-    const uint32_t at[4] = {0, n / 3, 2 * n / 3, n - 1};
-    MoEntry* best = NULL;
-    float best_d2 = 0.0f;
-    for (uint32_t occ = 0; occ < 256; ++occ)
-    {
-        MoEntry* e = mo_find(g_mo.cur ^ 1, mo_hash(&occ, sizeof occ, kind) | 1, 0);
-        if (!e)
-            break;
-        if (e->n != n || e->claim == g_serial)
-            continue;
-        const float* p = g_mo.arena[g_mo.cur ^ 1] + e->pos;
-        float d2 = 0.0f, far2 = 0.0f;
-        for (int j = 0; j < 4; ++j)
-        {
-            const float *a = p + 3 * at[j], *b = pos + 3 * at[j];
-            const float s = (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
-            d2 += s;
-            far2 = s > far2 ? s : far2;
-        }
-        if (far2 > MO_CHAR_JUMP * MO_CHAR_JUMP)
-            continue;
-        if (!best || d2 < best_d2)
-            best = e, best_d2 = d2;
-    }
-    if (best)
-        best->claim = g_serial;
-    return best;
 }
 
 static int fg_wanted(void);
@@ -13637,6 +13591,7 @@ static void mo_draw(const GfxDraw* d)
                     memcpy(p + 3 * i, cpu + at + (size_t)i * stride, 12);
                 now->pos = g_mo.len[c], now->n = n, g_mo.len[c] += 3 * n;
                 pos = p;
+                mo_part_add(kind, n, p, now); /* (for the next frame's mo_nearest) */
             }
         }
         g_mo.kept++;
