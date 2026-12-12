@@ -72,6 +72,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="dlss_ipc.h" />
+    <ClInclude Include="ngx_why.h" />
   </ItemGroup>
   <!-- NVIDIA's DLSS SDK isn't in the repository (its licence allows it only inside an application): fetched from
        NVIDIA's own repository by third_party\dlss\fetch-dlss.ps1 when a file this build needs is missing. -->
