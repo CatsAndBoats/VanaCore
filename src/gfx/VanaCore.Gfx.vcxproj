@@ -92,6 +92,7 @@
     <ClInclude Include="d3d8.h" />
     <ClInclude Include="d3d8_cap.h" />
     <ClInclude Include="d3d8_runs.h" />
+    <ClInclude Include="d3d8_parts.h" />
     <ClInclude Include="d3d8_casters.h" />
     <ClInclude Include="d3d8_env.h" />
     <ClInclude Include="d3d8_water.h" />
@@ -146,6 +147,7 @@
     <ClInclude Include="gfx_d3d11_smooth.h" />
     <ClInclude Include="gfx_d3d12_batch.h" />
     <ClInclude Include="gfx_dispatch_runs.h" />
+    <ClInclude Include="gfx_dispatch_hud.h" />
     <ClInclude Include="gfx_d3d12_cmask.h" />
     <ClInclude Include="gfx_d3d12_gi_clock.h" />
     <ClInclude Include="gfx_d3d12_floors.h" />

@@ -84,6 +84,7 @@ static int quad_same(const GfxDraw* a, const GfxDraw* b)
 static const uint8_t g_strip_order[6] = { 0, 1, 2, 2, 1, 3 };
 
 #include "gfx_dispatch_runs.h" /* run_take, run_flush: the characters' draws alike in a row kept for one ([graphics.effects] charbatch) */
+#include "gfx_dispatch_hud.h" /* hud_take, hud_flush: a plugin's interface kept for few draws ([graphics.effects] hudbatch) */
 
 /* The kept glyphs: their shadows (black over, ONE/INVSRCALPHA, so it darkens whatever the target is laid over too),
  * then the glyphs as the game drew them */
@@ -157,6 +158,7 @@ static void text_keep(const GfxDraw* d)
  * triangle, wound the same way) */
 static void quads_flush(void)
 {
+    hud_flush();
     run_flush(); /* (none kept while quads or glyphs are: run_take sends those first) */
     text_flush();
     if (!g_quad_n)
@@ -217,7 +219,7 @@ int gfx_selected_d3d11(void) { return g_backend == &gfx11_backend; }
 
 int gfx_init(void* window, int vsync)
 {
-    g_quad_n = 0, g_text_n = 0, g_target_known = 0, g_run_n = 0;
+    g_quad_n = 0, g_text_n = 0, g_target_known = 0, g_run_n = 0, g_hud_n = 0;
     return g_backend->init(window, vsync);
 }
 void gfx_set_vsync(int on) { g_backend->set_vsync(on); }
@@ -225,7 +227,7 @@ const char* gfx_adapter_name(void) { return g_backend->adapter_name(); }
 int gfx_video_memory(unsigned long long* used, unsigned long long* budget) { return g_backend->video_memory(used, budget); }
 void gfx_resize(uint32_t w, uint32_t h)
 {
-    g_quad_n = 0, g_text_n = 0, g_target_known = 0, g_run_n = 0;
+    g_quad_n = 0, g_text_n = 0, g_target_known = 0, g_run_n = 0, g_hud_n = 0;
     g_backend->resize(w, h);
 }
 GfxBuf* gfx_buf_create(uint32_t size) { return g_backend->buf_create(size); }
@@ -294,6 +296,9 @@ void gfx_clear(uint32_t nrects, const int32_t* rects, uint32_t flags, uint32_t c
 void gfx_draw(const GfxDraw* d)
 {
     run_flush(); /* a draw that isn't kept: the kept one goes first */
+    if (hud_take(d))
+        return;
+    hud_flush();
     if (d->text_shadow && quad_shaped(d))
     {
         if (g_quad_n)
@@ -601,6 +606,8 @@ void gfx_fx_set(const char* key, float v)
         g_quads_on = v == v ? v != 0.0f : 0;
     else if (!strcmp(key, "charbatch")) /* the characters' draws alike in a row sent as one (gfx_dispatch_runs.h) */
         g_runs_on = v == v ? v != 0.0f : 1;
+    else if (!strcmp(key, "hudbatch")) /* a plugin's interface sent as few draws (gfx_dispatch_hud.h) */
+        g_hud_on = v == v ? v != 0.0f : 1;
     else if (!strcmp(key, "batch")) /* the zone's draws of one mesh sent together (gfx_d3d12_batch.h): the next zone draw on */
         g_gfx_batch = v == v ? v != 0.0f : 1;
     else if (!strcmp(key, "refl_walkable")) /* only the floors one can walk on reflect (floors.c) */
@@ -622,6 +629,7 @@ void gfx_present(GfxTex* backbuffer)
     g_quads_drawn_last = g_quads_drawn, g_quads_merged_last = g_quads_merged;
     g_quads_drawn = g_quads_merged = 0;
     runs_frame();
+    hud_frame();
     g_target_known = 0;
     g_backend->present(backbuffer);
 }
@@ -646,6 +654,6 @@ uint32_t gfx_failures(void) { return g_backend->failures(); }
 int gfx_lost(void) { return g_backend->lost(); }
 int gfx_shutdown(void)
 {
-    g_quad_n = 0, g_text_n = 0, g_target_known = 0, g_run_n = 0; /* the kept quads' textures die with the device */
+    g_quad_n = 0, g_text_n = 0, g_target_known = 0, g_run_n = 0, g_hud_n = 0; /* the kept quads' textures die with the device */
     return g_backend->shutdown();
 }

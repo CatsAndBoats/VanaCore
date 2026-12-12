@@ -339,6 +339,9 @@ typedef struct GfxDraw
     /* a glyph of the chat's text with [client] chat.shadow on (d3d8.c chat_glyph): 1 a shadow under it, a pixel down and to
      * the right, 2 an outline round it; drawn first, darkening what's behind by text_alpha (0-255) where the glyph's ink is */
     uint8_t text_shadow, text_alpha;
+    /* a plugin's or an addon's draw flat on the screen, from memory it brought (d3d8.c plugin_draw): it may be kept and sent with
+     * others like it ([graphics.effects] hudbatch, gfx_dispatch_hud.h) */
+    uint8_t hud;
     /* the same draw for ninst of the zone's pieces at once (vs.inst; the back end's batch, gfx_d3d12_batch.h): each one's
      * transforms and anchor (inst[i]); u holds the first's. 0 a draw of its own */
     uint32_t ninst;

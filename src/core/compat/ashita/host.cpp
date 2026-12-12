@@ -65,7 +65,7 @@ std::string g_install;
 std::wstring g_ini;
 void* g_device = nullptr;
 DWORD g_thread = 0;          // the game's thread (the first to call in)
-std::string g_calling;       // the plugin being called on the game thread
+std::string_view g_calling;  // the plugin being called on the game thread (its display name, which outlives the call)
 std::string g_calling_addon; // ... or else the Ashita addon ("addon <name>"): what they make is theirs
 int g_depth = 0;             // calls into plugins in progress
 bool g_closing = false;      // the game is closing (shutdown): plugins' DLLs stay loaded (one may have hooked the window)
@@ -177,7 +177,7 @@ bool call_plugin(Plugin& plugin, const char* what, Call call)
 {
     if (plugin.crashed)
         return false;
-    const std::string outer = g_calling;
+    const std::string_view outer = g_calling;
     g_calling = plugin.display;
     ++g_depth;
     Fault fault;
@@ -360,7 +360,7 @@ std::string_view calling()
 {
     if (g_thread != 0 && GetCurrentThreadId() != g_thread)
         return {};
-    return g_calling.empty() ? std::string_view(g_calling_addon) : std::string_view(g_calling);
+    return g_calling.empty() ? std::string_view(g_calling_addon) : g_calling;
 }
 
 void* addon_object(const std::string& name, bool v430)
