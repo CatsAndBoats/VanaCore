@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
+#include <iterator>
 #include <string>
 
 #include "addons.hpp"
@@ -952,19 +953,7 @@ void trace_add(TraceRow& row, const float* at, const float* eye, float distance,
 // to _43 the eye against them). The pose is the way it looks, the world's up (the vertical axis, signed by the game's own y, which always
 // points up from it) and the eye. Taken from the game's view, then rebuilt and compared with it: a view of any other shape leaves the free
 // camera off.
-enum FlyAction { Forward, Back, Left, Right, Up, Down, TurnLeft, TurnRight, LookUp, LookDown, Still };
-struct FlyKey {
-    unsigned dik; // DirectInput's key code
-    int vk;       // Windows'
-    FlyAction action;
-};
-// Still: the numpad's arrows, which walk the character too; the arrows turn the camera
-constexpr FlyKey kFlyKeys[] = {
-    {0x11, 'W', Forward},   {0x1F, 'S', Back},       {0x1E, 'A', Left},       {0x20, 'D', Right},
-    {0x12, 'E', Up},        {0x39, VK_SPACE, Up},    {0x10, 'Q', Down},       {0x2E, 'C', Down},
-    {0xCB, VK_LEFT, TurnLeft}, {0xCD, VK_RIGHT, TurnRight}, {0xC8, VK_UP, LookUp}, {0xD0, VK_DOWN, LookDown},
-    {0x4B, VK_NUMPAD4, Still}, {0x4D, VK_NUMPAD6, Still}, {0x48, VK_NUMPAD8, Still}, {0x50, VK_NUMPAD2, Still},
-};
+#include "camera_flykeys.h" // kFlyKeys, fly_keys, fly_keys_ignore: the free camera's keys
 constexpr float kFlySpeed = 10.0f;        // units a second to start with
 constexpr float kFlyFast = 4.0f;          // Shift
 constexpr float kFlySpeeds[2] = {0.05f, 500.0f};
@@ -1159,6 +1148,7 @@ void fly_step(float seconds)
     if (g_fc_drag.load() && (!fly_held() || window::in_background()))
         fly_drag(false);
     const long dx = g_fc_dx.exchange(0), dy = g_fc_dy.exchange(0), dz = g_fc_dz.exchange(0);
+    const unsigned keys = fly_keys(); // each frame, whoever has the pose: a key let go is seen
     if (g_fc_hold.load()) { // what the mouse and keys asked meanwhile is dropped, so none of it is left to glide on after
         std::memset(g_fc_velocity, 0, sizeof g_fc_velocity);
         std::memset(g_fc_pending, 0, sizeof g_fc_pending);
@@ -1170,11 +1160,11 @@ void fly_step(float seconds)
     float turn = static_cast<float>(dx) * kFlyMouse, tilt = -static_cast<float>(dy) * kFlyMouse;
     bool fast = false;
     if (!fly_typing() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0 && (GetAsyncKeyState(VK_MENU) & 0x8000) == 0) {
-        fast = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-        for (const FlyKey& key : kFlyKeys) {
-            if ((GetAsyncKeyState(key.vk) & 0x8000) == 0)
+        fast = (keys & kFlyShift) != 0;
+        for (unsigned i = 0; i < std::size(kFlyKeys); ++i) {
+            if ((keys >> i & 1u) == 0)
                 continue;
-            switch (key.action) {
+            switch (kFlyKeys[i].action) {
             case Forward: move[2] += 1.0f; break;
             case Back: move[2] -= 1.0f; break;
             case Right: move[0] += 1.0f; break;
@@ -2185,6 +2175,7 @@ int free_cam(int want)
         std::memset(g_fc_velocity, 0, sizeof g_fc_velocity);
         std::memset(g_fc_pending, 0, sizeof g_fc_pending);
         fly_drag(false);
+        fly_keys_ignore();
     }
     g_fc_hold = false;
     g_fc_on = on;
