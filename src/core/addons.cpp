@@ -1427,7 +1427,7 @@ void addon_command(const std::vector<std::string>& parts, bool typed)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Scripts: <VanaCore>\scripts\<name>.txt, a command per line. boot.txt runs on the first frame.
+// Scripts: <VanaCore>\scripts\<name>.txt (or <name>), a command per line. boot.txt runs on the first frame.
 
 struct ScriptLine {
     ULONGLONG at; // when it's due (GetTickCount64)
@@ -1589,17 +1589,18 @@ bool script_name(std::string& name)
     }
 }
 
-// The script scripts\<name>.txt as text; false when there's no such script
+// The script scripts\<name> as text, else scripts\<name>.txt, in the order Windower's exec tries them (a script there
+// can have no extension); false when there's neither
 bool read_script(std::string name, std::string& text, bool quiet_if_missing)
 {
-    const size_t file = name.find_last_of("/\\");
-    if (name.find('.', file == std::string::npos ? 0 : file + 1) == std::string::npos)
-        name += ".txt";
     if (!script_name(name)) {
         say_error("\"" + name + "\" isn't a script name");
         return false;
     }
-    if (!read_file(g_install + "scripts\\" + name, text)) {
+    const std::string path = g_install + "scripts\\" + name;
+    if (!read_file(path, text) && !read_file(path + ".txt", text)) {
+        if (!lower(name).ends_with(".txt"))
+            name += ".txt";
         if (!quiet_if_missing)
             say_error("No script scripts\\" + name);
         log::write(L"Scripts: %hsscripts\\%hs not found", g_install.c_str(), name.c_str());
