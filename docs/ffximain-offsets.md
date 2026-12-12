@@ -288,6 +288,7 @@ under each.
 | [Frame rate cap (`src/core/framerate.cpp`)](#frame-rate-cap-srccoreframeratecpp) | 2 |
 | [Frame pacing (`src/core/framepacing.cpp`)](#frame-pacing-srccoreframepacingcpp) | 10 |
 | [SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)](#sse-skinning-on-amd-cpus-srccoreskinssecpp) | 1 |
+| [Skinning in ordinary memory (`src/core/skinbuf.cpp`)](#skinning-in-ordinary-memory-srccoreskinbufcpp) | 8 |
 | [Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)](#waits-on-dxvks-direct3d-8-srccoredxvkcpp) | 4 |
 | [Palette textures made uncompressed (`src/core/texplain.cpp`)](#palette-textures-made-uncompressed-srccoretexplaincpp) | 2 |
 | [Frame timing log and recording (`src/core/frametime.cpp`)](#frame-timing-log-and-recording-srccoreframetimecpp) | none |
@@ -872,6 +873,20 @@ under each.
 
 **CatsEyeXI address:** the getter at `+0xD560` (VA `0x1000D560`), table pointer `+0x454578`; callers `+0x2EFE3` (skinning dispatcher at `+0x2EFE0`, x87 path `+0x2F010`) and `+0x30FC8`. The CPU check that fills the table ends at `+0xD4D7`.
 **Retail:** reported by VanaCore issue #38 against the 2026-10-05 retail client with the same getter and two callers. Hard-coded: byte 9 of the table. Missing: "the game's CPU feature getter wasn't found"; another caller count: "has N callers, not 2"; either way nothing is written.
+
+#### Skinning in ordinary memory (`src/core/skinbuf.cpp`)
+
+**Setting:** `[client] cpu.skin` (default 1); looked for in the first frame it's on with the game's own Direct3D 8 or `renderer=d3d9` (never with `d3d12` or `d3d11`, whose locks give ordinary memory). The call stays VanaCore's once it is: at 0 it goes straight on to the game's skinning.
+**What it does:** The game's character drawing locks the model's two vertex buffers (four with two bones a vertex) with `D3DLOCK_DISCARD`, calls the skinning dispatcher and unlocks them. The call's rel32 is pointed at VanaCore's function, which puts buffers of its own in the model's locked pointers, calls the dispatcher, puts the pointers back and copies vertex count x 12 bytes into each.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kCall` (`skinbuf.cpp`) | the skinning call, from `mov ecx,ebx` to `mov byte ptr [edx+0B8h],1` | `8B CB E8 ?? ?? ?? ?? 8B 54 24 68 8B 35 ?? ?? ?? ?? C6 82 B8 00 00 00 01` | the call at +2: its rel32 rewritten |
+| `kDispatcher` (`skinbuf.cpp`) | the call's target: the SSE or x87 choice | `56 8B F1 E8 ?? ?? ?? ?? 84 C0 75 ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 8B CE 5E E9` | must be at the target, else another program has the call and it's left alone |
+| `kExpected` (`skinbuf.cpp`) | the four locks, the two-bone check and the model's field | six patterns, all literal | each must be in the 0x200 bytes before the call, else nothing is written |
+
+**CatsEyeXI address:** the call at `+0x2DC04`, in the function at `+0x2DA20`; the dispatcher at `+0x2EFE0`, with no other caller.
+**Retail:** the call at `+0x2DDF4`, the dispatcher at `+0x2F1D0` (VanaCore issue #64). Checked offline on 2026-12-12 against the unpacked builds in `build\sigverify` (stamps `694e5965` CatsEyeXI, `6ae818b4` and `6b113b4b` retail): every pattern there. Hard-coded, and checked by `kExpected`: the object's model at `+0x5E` and two-bone bit at `+0x34`; the model's vertex count at `+0x58` and locked pointers at `+0x8E`, `+0x92`, `+0x96`, `+0x9A`. Missing: `Skinning: the game's skinning call wasn't found in FFXiMain.dll` (or `isn't as expected`); the game's own way stays.
 
 #### Palette textures made uncompressed (`src/core/texplain.cpp`)
 
