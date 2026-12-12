@@ -344,26 +344,26 @@ struct ChatImpl {
 
     // The chat line's text set: the raw text the game edits (and its length and caret), its parsed copy and what it
     // shows, each the text given (plain text: auto-translate phrases aren't made up here)
-    static void put(std::uintptr_t offset, const char* text, size_t length)
+    static constexpr size_t kInputMost = 0x1C3; // each buffer's room (the raw text's, to its length's field), less the NUL
+    // Returns how much of it went in
+    static uint32_t put(std::uintptr_t offset, std::string_view text, size_t most)
     {
+        const size_t length = chat::fitting(text, most);
         const std::uintptr_t object = chat::input_object();
         if (object == 0)
-            return;
-        constexpr size_t kCapacity = 0x1C4; // each buffer's room (the raw text's, to its length's field)
-        length = std::min(length, kCapacity - 1);
+            return 0;
         auto* to = reinterpret_cast<char*>(object + offset);
-        std::memcpy(to, text, length);
+        std::memcpy(to, text.data(), length);
         to[length] = 0;
+        return static_cast<uint32_t>(length);
     }
     static void SetInputTextRaw(void*, const char* text, uint32_t length)
     {
         if (text == nullptr)
             return;
-        const size_t n = std::min<size_t>(length, std::strlen(text));
-        put(kInputRaw, text, n);
+        const uint32_t stored = put(kInputRaw, {text, strnlen(text, length)}, chat::kInputLine);
         const std::uintptr_t object = chat::input_object();
         if (object != 0) {
-            const uint32_t stored = static_cast<uint32_t>(std::min<size_t>(n, 0x1C3));
             std::memcpy(reinterpret_cast<void*>(object + kInputRawLength), &stored, 4);
             std::memcpy(reinterpret_cast<void*>(object + kInputRawCaret), &stored, 4);
         }
@@ -372,18 +372,15 @@ struct ChatImpl {
     {
         if (text == nullptr)
             return;
-        const size_t n = std::strlen(text);
-        put(kInputParsed, text, n);
+        const uint32_t stored = put(kInputParsed, text, kInputMost);
         const std::uintptr_t object = chat::input_object();
-        if (object != 0) {
-            const uint32_t stored = static_cast<uint32_t>(std::min<size_t>(n, 0x1C3));
+        if (object != 0)
             std::memcpy(reinterpret_cast<void*>(object + kInputParsedLength), &stored, 4);
-        }
     }
     static void SetInputTextDisplay(void*, const char* text)
     {
         if (text != nullptr)
-            put(kInputDisplay, text, std::strlen(text));
+            put(kInputDisplay, text, kInputMost);
     }
     static void SetInputText(void*, const char* text)
     {

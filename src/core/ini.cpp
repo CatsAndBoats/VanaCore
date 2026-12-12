@@ -313,11 +313,13 @@ bool edit(Text<Char>& all, const std::wstring& section, const std::wstring& key,
             }
             return removed;
         }
-        if (value == nullptr) { // commented out where it is
-            if (active == lines.size())
-                return false;
-            lines[active].text.insert(active_entry.key_from, 1, Char(';'));
-            return true;
+        if (value == nullptr) { // commented out where it is, every copy of it: Windows would read the next
+            for (size_t i = active; i < end; ++i) {
+                Entry<Char> e{};
+                if (entry(lines[i].text, e) && !e.commented && same(lines[i].text, e.key_from, e.key_to, key))
+                    lines[i].text.insert(e.key_from, 1, Char(';'));
+            }
+            return active != lines.size();
         }
         if (active != lines.size()) {
             Text<Char>& text = lines[active].text;

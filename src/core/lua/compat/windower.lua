@@ -2703,7 +2703,8 @@ function windower.send_command(command)
         local part = whole:match('^(.-)%s*$')
         local wait = part:match('^wait%s+([%d.]+)$')
         if wait ~= nil then
-            delay = delay + tonumber(wait)
+            -- the number it starts with, as a script's wait is read: 1..5 is 1, a lone dot 0
+            delay = delay + (tonumber(wait:match('^%d*%.?%d*')) or 0)
         elseif part ~= '' then
             local line
             local input = part:match('^input%s') and whole:match('^input%s+(.+)$')

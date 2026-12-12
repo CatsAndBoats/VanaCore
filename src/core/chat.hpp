@@ -110,8 +110,12 @@ bool log_window(const void* ctrl);
 bool input_line(bool& open, std::string& text);
 
 // Puts `text` (Shift-JIS, as the game keeps it) in the chat line, the caret at its end: the text the game edits, its
-// parsed copy and what it shows, up to the line's room. False if the chat manager isn't found.
+// parsed copy and what it shows, up to kInputLine bytes. False if the chat manager isn't found.
 bool set_input_line(std::string_view text);
+constexpr size_t kInputLine = 150; // the longest line the game keeps (its history's slots)
+
+// How much of `text` (up to a NUL) goes in `room` bytes with no character, colour code or auto-translate phrase cut in two
+size_t fitting(std::string_view text, size_t room);
 
 // The chat line's state as the game keeps it (the chat manager's +0xF108): 4 while the chat line is open, 5 while
 // another text field is (a bazaar or search comment), 1 to 3 closed; 0 if the chat manager isn't found.

@@ -1002,8 +1002,14 @@ bool load_at_start(const std::wstring& install_dir, const std::string& name, con
     const std::string load = host.empty() ? "/addon load " : "/plugin load ";
     const std::wstring scripts = folder(install_dir) + L"\\scripts";
     const std::wstring path = scripts + L"\\" + std::wstring(boot.begin(), boot.end());
+    constexpr DWORD kMost = 1024 * 1024;
     std::string text;
-    read_small(path, text, 1024 * 1024);
+    if ((!read_small(path, text, kMost) && exists(path)) || text.size() == kMost) { // there, but not read whole: left as it is
+        log::write(L"Addon packages: couldn't read %ls, so %hs isn't added to it", path.c_str(), name.c_str());
+        return false;
+    }
+    const std::string bom = text.starts_with("\xEF\xBB\xBF") ? text.substr(0, 3) : "";
+    text.erase(0, bom.size());
     const std::string want = lower(name);
     size_t start = 0;
     while (start < text.size()) {
@@ -1028,7 +1034,7 @@ bool load_at_start(const std::wstring& install_dir, const std::string& name, con
     text += load + name + " " + (host.empty() ? "vanacore" : host) + eol;
     make_dirs(scripts);
     const std::wstring temp = path + L".tmp";
-    return write_new(temp, text, CREATE_ALWAYS) && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+    return write_new(temp, bom + text, CREATE_ALWAYS) && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 
 std::wstring inbox(const std::wstring& install_dir)

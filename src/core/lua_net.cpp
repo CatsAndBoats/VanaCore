@@ -342,7 +342,7 @@ int net_info(lua_State* L)
 
 } // namespace
 
-void push(lua_State* L)
+net::Owner push(lua_State* L)
 {
     static bool agent_set = false;
     if (!agent_set) {
@@ -351,7 +351,8 @@ void push(lua_State* L)
     }
 
     auto* mailbox = static_cast<Mailbox*>(lua_newuserdata(L, sizeof(Mailbox)));
-    mailbox->owner = net::create();
+    const net::Owner owner = net::create();
+    mailbox->owner = owner;
     lua_newtable(L);
     lua_pushcfunction(L, &mailbox_gc);
     lua_setfield(L, -2, "__gc");
@@ -377,6 +378,7 @@ void push(lua_State* L)
         lua_setfield(L, -2, call.name);
     }
     lua_remove(L, -2); // the mailbox
+    return owner;
 }
 
 } // namespace vanacore::lua_net

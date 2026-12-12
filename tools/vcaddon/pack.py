@@ -182,7 +182,7 @@ def is_plugin(folder: str, name: str) -> bool:
         return True
     if os.path.isfile(own):
         try:
-            with open(own, encoding="utf-8") as f:
+            with open(own, encoding="utf-8-sig") as f:  # Notepad's byte order mark skipped
                 extra = json.load(f)
             kind = extra.get("kind") if isinstance(extra, dict) else None
         except (OSError, ValueError):
@@ -219,7 +219,7 @@ def manifest_for(folder: str, name: str, title: str | None = None, version: str 
         own = os.path.join(folder, "plugin.json")
     file = os.path.basename(own)
     if os.path.isfile(own):
-        with open(own, encoding="utf-8") as f:
+        with open(own, encoding="utf-8-sig") as f:  # Notepad's byte order mark skipped
             extra = json.load(f)
         if not isinstance(extra, dict):
             raise Problem(f"its {file} isn't a JSON object")
@@ -286,7 +286,7 @@ def check(path: str) -> dict:
         if len(own) > 1:
             raise Problem("it has an addon.json and a plugin.json: a package holds an addon or a plugin, not both")
         if own:
-            manifest = json.loads(z.read(own[0]).decode("utf-8"))
+            manifest = json.loads(z.read(own[0]).decode("utf-8-sig"))
             if own[0] == "plugin.json":
                 if manifest.get("kind") not in (None, "", "plugin"):
                     raise Problem(f"its plugin.json says kind {manifest['kind']!r}: a plugin.json is a plugin's")

@@ -166,5 +166,5 @@ vana.system.set_clipboard(text)        -- Shift-JIS text onto the clipboard; tru
 
 ```lua
 local text, open = vana.chat.input()   -- the chat line's text (Shift-JIS, as the game keeps it), and whether it's open
-vana.chat.set_input('/p ')             -- puts that text in the chat line, the caret at its end; true if it did
+vana.chat.set_input('/p ')             -- puts that text in the chat line, the caret at its end (150 bytes at most); true if it did
 ```

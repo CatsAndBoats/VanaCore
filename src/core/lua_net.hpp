@@ -1,5 +1,7 @@
 #pragma once
 
+#include "net.hpp"
+
 struct lua_State;
 
 // The native half of vana.http, vana.ws and vana.promise (net.hpp is the engine, lua/net.lua the Lua half).
@@ -15,6 +17,8 @@ namespace vanacore::lua_net {
 //   close(id, code, reason)
 //   poll() -> { event, ... } | nil          what finished since the last call (see net.lua)
 //   info() -> { requests, sockets, waiting, workers }
-void push(lua_State* L);
+// Returns the mailbox's owner: net::destroy() it when the addon goes, as a crashed addon's state is never closed and
+// never collects it.
+net::Owner push(lua_State* L);
 
 } // namespace vanacore::lua_net

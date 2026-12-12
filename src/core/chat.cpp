@@ -2204,7 +2204,7 @@ using HistoryGet = int(__fastcall*)(char* history, void* edx, char* buffer, int 
 using HistoryReset = int(__fastcall*)(char* history);
 using HistoryCtor = void*(__fastcall*)(char* history);
 constexpr size_t kHistoryCount = 0x614, kHistorySelected = 0x618;
-constexpr int kHistoryLine = 150; // the longest line a slot holds
+constexpr int kHistoryLine = static_cast<int>(kInputLine); // the longest line a slot holds
 HistoryCtor g_history_ctor = nullptr;
 std::unordered_map<char*, std::deque<std::string>> g_histories;
 
@@ -3239,6 +3239,17 @@ bool input_line(bool& open, std::string& text)
     return true;
 }
 
+size_t fitting(std::string_view text, size_t room)
+{
+    text = text.substr(0, text.find('\0'));
+    if (text.size() <= room)
+        return text.size();
+    size_t at = 0;
+    for (size_t next = 0; next <= room; next += unit_length(text, next))
+        at = next;
+    return at;
+}
+
 bool set_input_line(std::string_view text)
 {
     // in the chat manager, after the line's text (Ashita's ashita.offsets.ini [chat.inputtext]): each buffer has
@@ -3250,7 +3261,8 @@ bool set_input_line(std::string_view text)
     const std::uintptr_t manager = input_object();
     if (manager == 0)
         return false;
-    const size_t length = std::min(strnlen(text.data(), text.size()), kInputCapacity - 1);
+    static_assert(kInputLine < kInputCapacity);
+    const size_t length = fitting(text, kInputLine);
     const std::uint32_t stored = static_cast<std::uint32_t>(length);
     for (const size_t at : {kInputText, kParsed, kDisplay}) {
         auto* to = reinterpret_cast<char*>(manager + at);

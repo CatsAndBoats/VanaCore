@@ -392,6 +392,8 @@ void write(std::string& out, const Value& value)
 bool parse(std::string_view text, Value& out, std::string& error)
 {
     Reader reader{text};
+    if (text.starts_with("\xEF\xBB\xBF")) // a UTF-8 byte order mark (Notepad writes one)
+        reader.at = 3;
     if (!reader.value(out, 0)) {
         error = reader.error;
         return false;
