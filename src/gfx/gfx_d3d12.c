@@ -6672,6 +6672,8 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * a surface by less than a thickness that grows with the depth, refined by halving. xy the hit's pixel (or, for the sky, the
      * last sky pixel the ray was over), z 1, w 1 for a surface and 2 for the sky; w 0 for a miss. tt: how far along it was. */
     RT_TRACE_HLSL /* (gfx_d3d12_rt_hlsl.h: bvh_trace, tri_tex) */
+    /* (g_rstop: how far it is to look, RT_RAY_HLSL: the step past it is the last, so a hit just short of it is still found) */
+    "static float g_rstop = 1e30;\n"
     "float4 refl_trace(float3 P, float3 R, float dist, float k, float tmax, int NS, out float tt) {\n"
     "  float t0 = 0.03 * dist + 0.05;\n"
     "  float t_lo = t0, last_sky = 0.0;\n"
@@ -6681,6 +6683,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  [loop] for (int s = 0; s < NS; ++s) {\n"
     "    float a = (float(s) + k) / float(NS);\n"
     "    float t = t0 + (tmax - t0) * a * a;\n"
+    "    if (t_lo > g_rstop) break;\n"
     "    float3 q = to_px(P + R * t);\n"
     "    if (q.z <= 0.1 || !in_view(q.xy)) break;\n"
     "    ql = q.xy; t_ql = t;\n"
@@ -6915,6 +6918,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * is less; none under 0.003 (a bright pixel), where nothing of it would show */
     "  int ns_all = int(u.refl2.x);\n"
     "  int ns = max(min(ns_all, 16), int(float(ns_all) * lerp(0.35, 1.0, saturate((amt - 0.05) / 0.2)) + 0.5));\n"
+    RT_RAY_HLSL /* (gfx_d3d12_rt_hlsl.h: the ray traced through the zone's tree: th, ht, hb) */
     "  float tt = 0.0;\n"
     "  float4 h = float4(0.0, 0.0, 0.0, 0.0);\n"
     "  if (amt > 0.003) h = refl_trace(P, R, dist, k, u.refl.w, ns, tt);\n"

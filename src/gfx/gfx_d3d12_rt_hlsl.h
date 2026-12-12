@@ -204,43 +204,60 @@
     "#endif\n" \
     ""
 
-#define RT_SSR_HLSL \
-    /* ray-traced reflections (refl_rt; Direct3D 12 only, ZL_LATE): where the screen has no hit, the ray goes on through the tree of \
-     * the zone's collision (rtbvh.h), in the world: g_rtv has the view's inverse to take the ray there, and says whether a tree is \
-     * bound (word 16; word 17 where its triangles start) */ \
-    "  bool rthit = false;\n" \
-    "  float3 rtc = float3(0.0, 0.0, 0.0), rtd = float3(1.0, 0.0, 0.0);\n" \
-    "  float rtw = 0.0;\n" \
+#define RT_RAY_HLSL \
+    /* ray-traced reflections (refl_rt; Direct3D 12 only, ZL_LATE), before the screen's own ray: the ray through the tree of the zone's \
+     * meshes (2) or its collision (1: rtbvh.h), in the world: g_rtv has the view's inverse to take the ray there, and says whether a \
+     * tree is bound (word 16; word 17 where its triangles start) */ \
     "#ifdef ZL_LATE\n" \
-    /* (word 16 is 2 with the zone's meshes bound, refl_rt 2: they take every ray, not only the misses, so what the floor shows \
-     * doesn't move with the camera) */ \
     "  uint4 rti = g_rtv.Load4(64u);\n" \
     "  float3 upn = asfloat(g_rtv.Load3(80u));\n" \
-    "  if (amt > 0.003 && (h.w < 0.5 || h.w > 2.5 || rti.x == 2u) && dot(R, upn) > 0.02) {\n" \
-    "    if (rti.x != 0u) {\n" \
-    "      float4 m0 = asfloat(g_rtv.Load4(0u)), m1 = asfloat(g_rtv.Load4(16u)), m2 = asfloat(g_rtv.Load4(32u)), m3 = asfloat(g_rtv.Load4(48u));\n" \
-    "      float3 ow = P.x * m0.xyz + P.y * m1.xyz + P.z * m2.xyz + m3.xyz;\n" \
+    "  bool rtgo = amt > 0.003 && rti.x != 0u && dot(R, upn) > 0.02, mover = false;\n" \
+    "  float4 m0 = asfloat(g_rtv.Load4(0u)), m1 = asfloat(g_rtv.Load4(16u)), m2 = asfloat(g_rtv.Load4(32u)), m3 = asfloat(g_rtv.Load4(48u));\n" \
+    "  float3 ow = P.x * m0.xyz + P.y * m1.xyz + P.z * m2.xyz + m3.xyz, Rt = R, dw = R;\n" \
+    "  float th = -1.0;\n" \
+    "  uint ht = 0u, rtf = 0u;\n" \
+    "  float2 hb = float2(0.0, 0.0);\n" \
+    "  if (rtgo) {\n" \
     /* (the tree's ray is tilted by the floor's relief as the screen's is, Nb's tilt off N: refl_bump, Surface Depth. It went by \
      * the clean normal for a while - tilted, each stone and tile edge shows another part of what it reflects, which read as a \
      * checker of lines - and Surface Depth then did next to nothing with the reflections traced: a flat mirror under the stones, \
      * where the screen's were wet cobbles. The slider is the say in it: at 0 it is the mirror) */ \
     /* (N is worked out from the depth, a little different at each pixel and frame: the screen's blur hid it, the tree's sharp hits \
      * showed it as a jitter and patches of other colours. A floor is flat for the most part: drawn most of the way to up) */ \
-    "      float3 Nf = normalize(lerp(N, upn, 0.85));\n" \
+    "    float3 Nf = normalize(lerp(N, upn, 0.85));\n" \
     /* (and not lifted: refl_lift tilts a low ray up because the screen has nothing to show along the floor; the tree has the whole zone, \
      * and the tilt, which changes with the view's angle, swam the reflection like jelly as the camera moved up and down) */ \
-    "      float3 Rt = reflect(-V, normalize(Nf + (Nb - N)));\n" \
-    "      float3 dw = Rt.x * m0.xyz + Rt.y * m1.xyz + Rt.z * m2.xyz;\n" \
+    "    Rt = reflect(-V, normalize(Nf + (Nb - N)));\n" \
+    "    dw = Rt.x * m0.xyz + Rt.y * m1.xyz + Rt.z * m2.xyz;\n" \
     /* (the walk goes 100 units at least, to tell a far wall from the sky; what it shows reaches refl_dist: g_rtl) */ \
-    "      float rtmax = max(u.refl.w, 100.0);\n" \
-    "      g_rtl = u.refl.w < rtmax ? u.refl.w : 1e30;\n" \
-    "      uint ht; float2 hb;\n" \
+    "    float rtmax = max(u.refl.w, 100.0);\n" \
+    "    g_rtl = u.refl.w < rtmax ? u.refl.w : 1e30;\n" \
     /* (the meshes' tree starts the ray off the floor it leaves: ground laid over ground, a path or a drain's rim a hand above the \
      * pavement, is a surface the ray meets at once from beneath, a dark band that isn't there) */ \
-    "      g_rts = float4(upn.x * m0.xyz + upn.y * m1.xyz + upn.z * m2.xyz, rti.x == 2u ? max(0.03 * dist + 0.05, 0.4) : 0.0);\n" \
-    "      float th = bvh_trace(ow, dw, rti.x == 2u ? 0.02 : 0.03 * dist + 0.05, rtmax, rti.y, rti.x == 2u ? rti.z : 0u, false, ht, hb);\n" \
-    "      g_rts.w = 0.0; g_rtl = 1e30;\n" \
-    "      uint rtf = g_rtf;\n" \
+    "    g_rts = float4(upn.x * m0.xyz + upn.y * m1.xyz + upn.z * m2.xyz, rti.x == 2u ? max(0.03 * dist + 0.05, 0.4) : 0.0);\n" \
+    "    th = bvh_trace(ow, dw, rti.x == 2u ? 0.02 : 0.03 * dist + 0.05, rtmax, rti.y, rti.x == 2u ? rti.z : 0u, false, ht, hb);\n" \
+    "    g_rts.w = 0.0; g_rtl = 1e30;\n" \
+    "    rtf = g_rtf;\n" \
+    /* (with the meshes' tree the screen's ray is asked only for what stands in front of what this one met, so it needn't look past \
+     * there: g_rstop. It went its whole length, refl_dist, before this one was sent, for an answer this one's then took the place \
+     * of. A thing that moves, bit 17, takes whatever the screen has, nearer or not: no stop) */ \
+    "    mover = rti.x == 2u && th > 0.0 && (g_bvh.Load(rti.z + ht * 40u + 36u) & 0x20000u) != 0u;\n" \
+    "    if (rti.x == 2u && th > 0.0 && !mover) g_rstop = th;\n" \
+    "  }\n" \
+    "#endif\n" \
+    ""
+
+#define RT_SSR_HLSL \
+    /* where the screen has no hit, what the tree's ray met (RT_RAY_HLSL, before it) */ \
+    "  bool rthit = false;\n" \
+    "  float3 rtc = float3(0.0, 0.0, 0.0), rtd = float3(1.0, 0.0, 0.0);\n" \
+    "  float rtw = 0.0;\n" \
+    "#ifdef ZL_LATE\n" \
+    /* (word 16 is 2 with the zone's meshes bound, refl_rt 2: they take every ray, not only the misses, so what the floor shows \
+     * doesn't move with the camera) */ \
+    "  g_rstop = 1e30;\n" \
+    "  if (rtgo && (h.w < 0.5 || h.w > 2.5 || rti.x == 2u)) {\n" \
+    "    {\n" \
     /* (the meshes' tree has the zone and no one in it: where the screen found a surface nearer than the tree's, a player, a \
      * monster, a thing that moves, the screen's is shown) */ \
     /* (only a character: the screen's ray often finds the floor itself a hand away at a low angle, which is no one standing there, \
@@ -252,7 +269,6 @@
     /* (... but where the characters' mask is there (u.aoc.w; input 10 with the ray tracing on, cmask_in_ssr), a hit on a character \
      * is one at any height: by the height alone, everyone's reflection was cut off at the knees, the 0.4 above the floor the \
      * tree's wall or floor behind them, Port Jeuno 2026-11-27) */ \
-    "      bool mover = rti.x == 2u && th > 0.0 && (g_bvh.Load(rti.z + ht * 40u + 36u) & 0x20000u) != 0u;\n" \
     /* (... where the ray truly meets them: the screen's ray "hits" where it passes behind a surface by up to its thickness, a yalm \
      * and more at ten, and a ray from the steps behind a player passing behind them took them for a hit, a pale echo of their \
      * outline on the steps, Whitegate 2026-11-28. Their surface within a third of a yalm of the ray's point, nearer than the tree's) */ \
