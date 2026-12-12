@@ -1718,7 +1718,8 @@ end
 
 -- THE BANNER STANDARD. Every notice on a page is this one banner (kinds warning, callout, alert, notice, hint; data.lua's
 -- callout(title, text, tone) is the one to use): the rows' own width (lx to right), its tone's colour fading left to right
--- over the panel with a faint edge of it, no bar, no icon; a title in capitals in the tone's colour, the text wrapped under
+-- over the panel with an edge of it, lit as glass is (M.glass_edge: a glint along its top and bottom, a light from above), no bar, no
+-- icon; a title in capitals in the tone's colour, the text wrapped under
 -- it close up. Five tones (row.tone): 'warning' orange, 'success' green, 'basic' grey, 'notice' blue, 'danger' red. Don't
 -- draw a box of any other style for a notice. Its spacing, in pixels before the scale:
 M.BANNER = {
@@ -1760,6 +1761,54 @@ function M.banner_height(row, room)
     return S(4) + S(B.TOP) + (row.title and S(B.TITLE) or 0) + (lines - 1) * S(B.LINE) + S(B.BOTTOM) + S(4)
 end
 
+-- a round-cornered box of one colour, its alpha fading from `from` at the left to `to` at the right (whole pixels): one rectangle
+-- for each pixel row of the corners and one for the rest. Not rounded ends with strips between them: a rounded end's soft edge
+-- lies over the strip beside it, a lighter line down the box.
+function M.fade_box(dl, x, y, w, h, radius, color, from, to)
+    local r = math.max(1, math.floor(radius + 0.5))
+    local function strip(a, b, inset)
+        local l = u32(color, from + (to - from) * inset / w)
+        local rr = u32(color, to + (from - to) * inset / w)
+        dl:AddRectFilledMultiColor({ x + inset, a }, { x + w - inset, b }, l, rr, rr, l)
+    end
+    for k = 0, r - 1 do
+        local inset = r - math.sqrt(r * r - (r - k - 0.5) ^ 2)
+        strip(y + k, y + k + 1, inset)
+        strip(y + h - k - 1, y + h - k, inset)
+    end
+    strip(y + r, y + h - r, 0)
+end
+
+-- the glass over a round-cornered box, as the launcher's panels have it: a light from its top fading out by the middle, and an
+-- edge of `color` with a near-white glint along its top, left of the middle, and a weaker one along its bottom, right of it
+-- (whole pixels)
+function M.glass_edge(dl, x, y, w, h, radius, color, alpha)
+    local r, deep = math.max(1, math.floor(radius + 0.5)), math.floor(h * 0.45)
+    local function light(k)
+        return u32('#FFFFFF', 0.07 * math.max(0, 1 - k / deep) * alpha)
+    end
+    for k = 0, r - 1 do
+        local inset = r - math.sqrt(r * r - (r - k - 0.5) ^ 2)
+        dl:AddRectFilled({ x + inset, y + k }, { x + w - inset, y + k + 1 }, light(k))
+    end
+    if deep > r then
+        local from, to = light(r), light(deep)
+        dl:AddRectFilledMultiColor({ x, y + r }, { x + w, y + deep }, from, from, to, to)
+    end
+    outline(dl, x, y, w, h, color, radius, 0, 1, 0.3 * alpha)
+    local glint = mix(color, '#FFFFFF', 0.55)
+    local none = u32(glint, 0)
+    local function line(top, peak, strength)
+        local lit = u32(glint, strength * alpha)
+        local x1, x2 = x + r, x + w - r
+        local at = math.floor(x1 + (x2 - x1) * peak + 0.5)
+        dl:AddRectFilledMultiColor({ x1, top }, { at, top + 1 }, none, lit, lit, none)
+        dl:AddRectFilledMultiColor({ at, top }, { x2, top + 1 }, lit, none, none, lit)
+    end
+    line(y, 0.3, 0.95)
+    line(y + h - 1, 0.7, 0.6)
+end
+
 -- draws it: the row at y, `h` its height (banner_height), from lx to right; `room` the width its text wraps to; `tip` its
 -- tooltip while hovered (or nil). Its switch's change is set at once and the page built again
 function M.banner(dl, id, row, lx, right, y, h, room, alpha, tip)
@@ -1767,16 +1816,11 @@ function M.banner(dl, id, row, lx, right, y, h, room, alpha, tip)
     room = M.banner_room(row, room) -- (also sets its tone and text from its state)
     local color = P[M.BANNER_TONES[M.banner_tone(row)]]
     local lines = M.wrap_lines(row, room)
-    local bx, by, bw, bh, r = lx, y + S(4), right - lx, h - S(8), S(4)
-    local steps = 24
-    fill(dl, bx, by, r * 2, bh, color, r, CORNERS.left, 0.18 * alpha)
-    fill(dl, bx + bw - r * 2, by, r * 2, bh, color, r, CORNERS.right, 0.03 * alpha)
-    for k = 0, steps - 1 do
-        local x1 = bx + r * 2 + math.floor((bw - r * 4) * k / steps)
-        local x2 = bx + r * 2 + math.floor((bw - r * 4) * (k + 1) / steps)
-        fill(dl, x1, by, math.max(1, x2 - x1), bh, color, 0, 0, (0.18 - 0.15 * (k + 0.5) / steps) * alpha)
-    end
-    outline(dl, bx, by, bw, bh, color, r, 0, 1, 0.22 * alpha)
+    -- on whole pixels: the edge's line is then one pixel wide, and the fill meets it
+    local bx, by = math.floor(lx + 0.5), math.floor(y + S(4) + 0.5)
+    local bw, bh, r = math.floor(right + 0.5) - bx, math.floor(h - S(8) + 0.5), S(4)
+    M.fade_box(dl, bx, by, bw, bh, r, color, 0.18 * alpha, 0.03 * alpha)
+    M.glass_edge(dl, bx, by, bw, bh, r, color, alpha)
     local tx = bx + S(B.INSET)
     local ly = by + S(B.TOP)
     if row.title then
