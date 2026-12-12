@@ -114,6 +114,8 @@ typedef struct GfxVsKey
     uint8_t inst;       /* drawn once for each of the zone's pieces that share it (the back end's: gfx_d3d12_batch.h), 0 not: each
                          * piece's transforms (GfxInst) in stream inst - 1, one the draw doesn't read, by SV_InstanceID. In the
                          * byte the struct had spare (its size is the same) */
+    uint8_t clip;       /* user clip planes (d3d8_clip.h): up to 8, in clip space, in texture matrices 6 and 7 */
+    uint8_t pad[3];     /* (zero) */
 } GfxVsKey;
 
 #define GFX_VS_MIRROR 3 /* GfxVsKey.shadow: the water's mirror */
@@ -191,8 +193,8 @@ typedef struct GfxFsKey
                    * sand's surface, the zone's sand ground drawn again over a copy of the scene's colour (stage 6) with its ripples,
                    * prints (stage 5), grains and tones; 2 the heat shimmer, a screen-space draw over the copy; 3 the grains and
                    * dust in the air, soft particles lit by the scene */
-    uint8_t pad[7]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
-                     * lib_hash): 124 bytes, which sand and gear_view took it to with one byte each */
+    uint8_t pad[3]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
+                     * lib_hash): 120 bytes, the four it gave up GfxVsKey's clip's */
 } GfxFsKey;
 
 /* The render pipeline beyond the functions: blending and the color write mask. */

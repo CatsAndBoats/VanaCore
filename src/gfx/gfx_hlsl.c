@@ -124,7 +124,8 @@ static void emit_vout(Sb* b, const GfxVsKey* k, int water, int pool)
         sb_printf(b, "  float3 wp : WATP;\n  float3 wpe : WATE;\n");
     if (pool)
         sb_printf(b, "  float3 pp : POOLP;\n");
-    sb_printf(b, "  float fog : FOG;\n  float ez : EZ;\n};\n");
+    sb_printf(b, "  float fog : FOG;\n  float ez : EZ;\n%s};\n",
+        k->clip ? "  float4 cd0 : SV_ClipDistance0;\n  float4 cd1 : SV_ClipDistance1;\n" : "");
 }
 
 /* v# for an element: a float4 read from its stream (shared with gfx_hlsl_shaders.c's vs.1.x) */
@@ -207,6 +208,11 @@ static int depth_only(const GfxVsKey* k) { return k->shadow && k->shadow != GFX_
  * centers' fixup is undone first: it is the camera's viewport's, not the map's. */
 void gfx_hlsl_vs_return(Sb* b, const GfxVsKey* k)
 {
+    /* the user clip planes (d3d8_clip.h), on the position before the pixel centres' fixup; not from the sun or in the mirror,
+     * which leave the distances 0: nothing cut */
+    if (k->clip && !k->shadow)
+        sb_printf(b, "  float4 cq = o.pos + float4(-o.pos.w / u.vp.z, o.pos.w / u.vp.w, 0, 0);\n"
+                     "  o.cd0 = mul(u.texm[6], cq);\n  o.cd1 = mul(u.texm[7], cq);\n");
     if (k->shadow)
         sb_printf(b, "  o.pos.x -= o.pos.w / u.vp.z;\n  o.pos.y += o.pos.w / u.vp.w;\n  o.pos = mul(sun_m, o.pos);\n");
     /* VanaCore's DLSS: the scene's draws moved by this frame's sub-pixel step (gfx_dlss_jitter, in vofs.yz;

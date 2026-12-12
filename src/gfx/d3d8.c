@@ -54,6 +54,7 @@
 #define D3D_OK 0u
 #define D3DERR_INVALIDCALL 0x8876086Cu
 #define D3DERR_NOTAVAILABLE 0x8876086Au
+#define D3DERR_NOTFOUND 0x88760866u
 #define E_NOINTERFACE 0x80004002u
 #define E_OUTOFMEMORY 0x8007000Eu
 
@@ -793,7 +794,7 @@ typedef struct State
     uint32_t vp[6];
     uint32_t mat[17];
     Light light[MAX_LIGHTS];
-    uint32_t clip[6][4];
+    uint32_t clip[8][4];
     uint32_t stream[NSTREAMS], stride[NSTREAMS];
     uint32_t ib, base_vertex;
     uint32_t vs, ps;
@@ -803,7 +804,7 @@ typedef struct State
 /* what a state block holds */
 typedef struct Mask
 {
-    uint8_t rs[256], tss[8][32], tex[8], xf[NXF], vp, mat, light[MAX_LIGHTS], lighten[MAX_LIGHTS], clip[6],
+    uint8_t rs[256], tss[8][32], tex[8], xf[NXF], vp, mat, light[MAX_LIGHTS], lighten[MAX_LIGHTS], clip[8],
         stream[NSTREAMS], ib, vs, ps, vsc[NVSC], psc[NPSC];
 } Mask;
 
@@ -1018,9 +1019,13 @@ static void state_copy(State* to, const State* from, const Mask* m)
         if (m->light[i])
             memcpy(to->light[i].v, from->light[i].v, sizeof to->light[i].v);
         if (m->lighten[i])
+        {
+            if (from->light[i].enabled && !to->light[i].v[0]) /* as LightEnable: one never set is the default light */
+                default_light(&to->light[i]);
             to->light[i].enabled = from->light[i].enabled;
+        }
     }
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 8; ++i)
         if (m->clip[i])
             memcpy(to->clip[i], from->clip[i], 16);
     for (int i = 0; i < NSTREAMS; ++i)
@@ -1081,8 +1086,8 @@ static int iid_is(uint32_t p, const uint32_t want[4])
     return p && !memcmp(GUEST_PTR(p), want, 16);
 }
 
-/* QueryInterface(riid, ppvObj): the object itself for IUnknown and the interfaces it implements */
-static void Unknown_QueryInterface(Guest* g)
+/* p's QueryInterface: the object itself for IUnknown and the interfaces it implements */
+static uint32_t query_interface(uint32_t p, uint32_t riid, uint32_t out)
 {
     static const uint32_t UNKNOWN[4] = { 0x00000000u, 0x00000000u, 0x000000C0u, 0x46000000u };
     static const uint32_t D3D[4] = { 0x1DD9E8DAu, 0x4D401C77u, 0xFE98CFB0u, 0x1295FFFDu };
@@ -1094,8 +1099,7 @@ static void Unknown_QueryInterface(Guest* g)
     static const uint32_t VB[4] = { 0x8AEEEAC7u, 0x44D405F9u, 0x0B0091B5u, 0x95CBF10Du };
     static const uint32_t IB[4] = { 0x0E689C9Au, 0x44A0053Du, 0x0EDB929Du, 0x860F753Du };
     static const uint32_t SURFACE[4] = { 0xB96EEBCAu, 0x4EA5B326u, 0xF52F2F88u, 0xDD21E0BAu };
-    Obj* o = obj(ARG(0));
-    uint32_t riid = ARG(1);
+    const Obj* o = obj(p);
     int k = o ? o->kind : 0, yes = 0;
     if (iid_is(riid, UNKNOWN))
         yes = o != NULL;
@@ -1109,17 +1113,16 @@ static void Unknown_QueryInterface(Guest* g)
         yes = iid_is(riid, RESOURCE) || ((k == O_TEXTURE || k == O_CUBE) && iid_is(riid, BASETEX)) ||
             (k == O_TEXTURE && iid_is(riid, TEXTURE)) || (k == O_CUBE && iid_is(riid, CUBE)) || (k == O_VB && iid_is(riid, VB)) ||
             (k == O_IB && iid_is(riid, IB));
-    if (!ARG(2))
-        RET(0x80004003u, 3); /* E_POINTER */
+    if (!out)
+        return 0x80004003u; /* E_POINTER */
+    wr32(out, yes ? p : 0);
     if (!yes)
-    {
-        wr32(ARG(2), 0);
-        RET(E_NOINTERFACE, 3);
-    }
-    obj_addref(ARG(0));
-    wr32(ARG(2), ARG(0));
-    RET(D3D_OK, 3);
+        return E_NOINTERFACE;
+    obj_addref(p);
+    return D3D_OK;
 }
+
+static void Unknown_QueryInterface(Guest* g) { RET(query_interface(ARG(0), ARG(1), ARG(2)), 3); }
 #else
 static void Unknown_QueryInterface(Guest* g)
 {
@@ -1274,7 +1277,36 @@ static void IDirect3D8_GetDeviceCaps(Guest* g)
     RET(D3D_OK, 4);
 }
 
-static void IDirect3D8_GetAdapterMonitor(Guest* g) { RET(0x00050001u, 2); }
+static void IDirect3D8_GetAdapterMonitor(Guest* g) { RET(ARG(1) ? 0 : user32_primary_monitor(), 2); }
+
+/* The automatic depth buffer, as the presentation parameters ask (EnableAutoDepthStencil, AutoDepthStencilFormat): made, or
+ * made again at the new size and format, or let go: one a plugin still holds lives until it lets go of it too. */
+static void auto_depth(Dev* d)
+{
+    Obj* z = obj(d->depth);
+    if (d->pp[8] && !z)
+    {
+        d->depth = new_surface(d->pp[9], d->pp[0], d->pp[1], USAGE_DEPTHSTENCIL, 0, 0);
+        obj(d->depth)->implicit = 1, obj(d->depth)->grow = GROW_SCREEN;
+    }
+    else if (d->pp[8]) /* the same surface, for whoever kept its pointer */
+    {
+        z->format = d->pp[9], z->width = d->pp[0], z->height = d->pp[1], z->size = fmt_size(z->format, z->width, z->height);
+        if (z->mem)
+            gheap_free(z->mem), z->mem = 0;
+        scene_forget(z->gpu);
+        gfx_tex_destroy(z->gpu);
+        z->gpu = gfx_tex_create(GFX_TEX_2D, z->format, z->width, z->height, 1, GFX_USE_DEPTH);
+        z->pw = z->ph = 0;
+    }
+    bind(&d->ds, d->pp[8] ? d->depth : 0);
+    if (!d->pp[8] && z)
+    {
+        const uint32_t old = d->depth;
+        d->depth = 0, z->implicit = 0;
+        obj_release(old);
+    }
+}
 
 /* CreateDevice(Adapter, DeviceType, hFocusWindow, BehaviorFlags, pPresentationParameters, ppDevice) */
 static void IDirect3D8_CreateDevice(Guest* g)
@@ -1318,13 +1350,8 @@ static void IDirect3D8_CreateDevice(Guest* g)
     d->guest = obj_new(O_DEVICE);
     d->backbuffer = new_surface(d->pp[2], d->pp[0], d->pp[1], USAGE_RENDERTARGET, 0, 0);
     obj(d->backbuffer)->implicit = 1, obj(d->backbuffer)->grow = GROW_SCREEN;
-    if (d->pp[8])
-    {
-        d->depth = new_surface(d->pp[9], d->pp[0], d->pp[1], USAGE_DEPTHSTENCIL, 0, 0);
-        obj(d->depth)->implicit = 1, obj(d->depth)->grow = GROW_SCREEN;
-    }
     bind(&d->rt, d->backbuffer);
-    bind(&d->ds, d->depth);
+    auto_depth(d);
     state_defaults(&d->cur, d->pp[0], d->pp[1], d->pp[8] != 0);
     rt_log("[recomp] d3d8: device %ux%u format %u%s, depth %u, behavior %08x, window %08x\n", d->pp[0], d->pp[1],
         d->pp[2], d->pp[7] ? " windowed" : " fullscreen", d->pp[8] ? d->pp[9] : 0, d->behavior, d->hwnd);
@@ -1402,19 +1429,8 @@ static void IDirect3DDevice8_Reset(Guest* g)
     bb->gpu = gfx_tex_create(GFX_TEX_2D, bb->format, bb->width, bb->height, 1, GFX_USE_RT);
     bb->pw = bb->ph = 0;
     g_resized = 0; /* resize_targets looks again */
-    Obj* z = obj(d->depth);
-    if (z)
-    {
-        z->width = d->pp[0], z->height = d->pp[1], z->size = fmt_size(z->format, z->width, z->height);
-        if (z->mem)
-            gheap_free(z->mem), z->mem = 0;
-        scene_forget(z->gpu);
-        gfx_tex_destroy(z->gpu);
-        z->gpu = gfx_tex_create(GFX_TEX_2D, z->format, z->width, z->height, 1, GFX_USE_DEPTH);
-        z->pw = z->ph = 0;
-    }
     bind(&d->rt, d->backbuffer);
-    bind(&d->ds, d->depth);
+    auto_depth(d);
     for (int t = 0; t < 8; ++t)
         bind(&d->cur.tex[t], 0);
     for (int i = 0; i < NSTREAMS; ++i)
@@ -1899,7 +1915,7 @@ static void IDirect3DDevice8_GetDepthStencilSurface(Guest* g)
 {
     wr32(ARG(1), g_dev.ds);
     if (!g_dev.ds)
-        RET(0x88760834u, 2); /* D3DERR_NOTFOUND */
+        RET(D3DERR_NOTFOUND, 2);
     obj_addref(g_dev.ds);
     RET(D3D_OK, 2);
 }
@@ -2036,12 +2052,10 @@ static void IDirect3DDevice8_LightEnable(Guest* g)
         RET(D3DERR_INVALIDCALL, 3);
     Mask* m;
     State* s = target(&m);
-    if (!s->light[i].v[0]) /* never set: D3D enables a default light */
-    {
+    /* never set: D3D enables a default light. A block being recorded holds the enabling alone: the light is the device's when
+     * the block is applied (state_copy) */
+    if (!m && !s->light[i].v[0])
         default_light(&s->light[i]);
-        if (m)
-            m->light[i] = 1;
-    }
     s->light[i].enabled = ARG(2) != 0;
     raise_top(&g_light_top, i + 1);
     if (m)
@@ -2057,17 +2071,7 @@ static void IDirect3DDevice8_GetLightEnable(Guest* g)
     RET(D3D_OK, 3);
 }
 
-static void IDirect3DDevice8_SetClipPlane(Guest* g)
-{
-    if (ARG(1) >= 6)
-        RET(D3DERR_INVALIDCALL, 3);
-    Mask* m;
-    State* s = target(&m);
-    memcpy(s->clip[ARG(1)], ARGP(2), 16);
-    if (m)
-        m->clip[ARG(1)] = 1;
-    RET(D3D_OK, 3);
-}
+#include "d3d8_clip.h" /* SetClipPlane, GetClipPlane; clip_planes: the planes given to a draw */
 
 static void IDirect3DDevice8_SetRenderState(Guest* g)
 {
@@ -3294,6 +3298,7 @@ static int build_draw(GfxDraw* d)
     if (fwd && fwd->fwd && !d->vs.rhw)
         d->zbias += fwd->fwd;
     /* (the zone's decals are also drawn nearer the camera: decal_pull, once the draw's vertices are known) */
+    clip_planes(d, s);
     moon_adjust(d, s);
     sundisc_glow(d, s);
     return 1;
@@ -6452,11 +6457,15 @@ static void IndexBuffer_GetDesc(Guest* g)
 
 static void Surface_GetContainer(Guest* g)
 {
-    Obj* s = obj(ARG(0));
+    const Obj* s = obj(ARG(0));
     uint32_t c = s && s->container ? s->container : g_dev.guest;
+#ifdef VANACORE
+    RET(query_interface(c, ARG(1), ARG(2)), 3); /* only as what it is: how a caller asks if a surface is a texture's */
+#else
     obj_addref(c);
     wr32(ARG(2), c);
     RET(D3D_OK, 3);
+#endif
 }
 
 static void Surface_GetDesc(Guest* g)
@@ -6491,7 +6500,6 @@ static void Surface_UnlockRect(Guest* g)
  * The game uses the set above; an Ashita plugin handed the device (or D3DX inside one) may call
  * more. These behave as d3d8 does; ProcessVertices, the patches, additional swap chains and
  * software devices fall to native.c's stub (D3DERR_INVALIDCALL, logged once). */
-#define D3DERR_NOTFOUND 0x88760866u
 #define D3DERR_MOREDATA 0x88760867u
 
 /* a COM method with no arguments but `this` (AddRef 1, Release 2) on a real COM object */
@@ -6686,14 +6694,6 @@ static void IDirect3DDevice8_UpdateTexture(Guest* g)
             else
                 mark_dirty(ds);
         }
-    RET(D3D_OK, 3);
-}
-
-static void IDirect3DDevice8_GetClipPlane(Guest* g)
-{
-    if (ARG(1) >= 6)
-        RET(D3DERR_INVALIDCALL, 3);
-    memcpy(ARGP(2), g_dev.cur.clip[ARG(1)], 16);
     RET(D3D_OK, 3);
 }
 

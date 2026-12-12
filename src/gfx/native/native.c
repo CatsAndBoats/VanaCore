@@ -473,6 +473,12 @@ void user32_desktop_mode(uint32_t* w, uint32_t* h, uint32_t* hz)
         *w = (uint32_t)GetSystemMetrics(SM_CXSCREEN), *h = (uint32_t)GetSystemMetrics(SM_CYSCREEN), *hz = 60;
 }
 
+uint32_t user32_primary_monitor(void)
+{
+    const POINT origin = { 0, 0 };
+    return (uint32_t)(uintptr_t)MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+}
+
 void user32_set_ui_aspect(float aspect) { g_ui_aspect = aspect; }
 
 void user32_set_window_size(uint32_t w, uint32_t h) { g_made_w = w, g_made_h = h; }

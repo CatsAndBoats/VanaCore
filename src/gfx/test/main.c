@@ -5,8 +5,11 @@
  *
  * usage: VanaCore.GfxTest.exe          (exit status 0 when every check passes)
  *        VanaCore.GfxTest.exe d3d11    the same on the Direct3D 11 back end (renderer=d3d11)
+ *        VanaCore.GfxTest.exe d3d8     the Direct3D 8 tests alone (with d3d11 after it, on Direct3D 11): under a second's drawing
+ *                                      at 32x32
  *        VanaCore.GfxTest.exe framegen DLSS frame generation alone, on a hidden window's swap chain (an RTX 40 or
  *                                      later; skipped elsewhere) */
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -17,6 +20,13 @@
 int gfx_test_main(void);
 int d3d8_test_main(void);
 int gfx_test_framegen_main(void* window, void (*pump)(void));
+
+/* d3d8_test.c's, which has no windows.h */
+int test_is_monitor(uint32_t h)
+{
+    MONITORINFO mi = { sizeof mi };
+    return GetMonitorInfoW((HMONITOR)(uintptr_t)h, &mi);
+}
 
 static void pump(void)
 {
@@ -54,12 +64,13 @@ int main(int argc, char** argv)
     vanacore_gfx_set_log(print_line);
     if (argc > 1 && !strcmp(argv[1], "framegen"))
         return framegen();
-    if (argc > 1 && !strcmp(argv[1], "d3d11"))
+    const int d3d8_only = argc > 1 && !strcmp(argv[1], "d3d8");
+    if (argc > 1 + d3d8_only && !strcmp(argv[1 + d3d8_only], "d3d11"))
     {
         vanacore_gfx_set_d3d11(1);
         printf("VanaCore.GfxTest: on Direct3D 11\n");
     }
-    int failed = gfx_test_main();
+    int failed = d3d8_only ? 0 : gfx_test_main();
     vanacore_gfx_fx_set("fx", 0.0f); /* gfx_test turned the scene effects on; upstream runs each test alone */
     failed |= d3d8_test_main();
     printf(failed ? "VanaCore.GfxTest: FAILED\n" : "VanaCore.GfxTest: all passed\n");

@@ -18,6 +18,8 @@ void user32_client_size(uint32_t hwnd, uint32_t* w, uint32_t* h);
 /* Where hwnd's client area starts on the desktop (0, 0 if hwnd is no window). */
 void user32_client_origin(uint32_t hwnd, int32_t* x, int32_t* y);
 void user32_desktop_mode(uint32_t* w, uint32_t* h, uint32_t* hz);
+/* The primary monitor's HMONITOR: the one the only adapter Direct3D 8 is given draws to. */
+uint32_t user32_primary_monitor(void);
 /* [ui] aspect: the game's screen-space draws (its interface) keep width / height = aspect,
  * centered in a wider window, and the mouse is mapped to match. 0 (the default) is off. */
 void user32_set_ui_aspect(float aspect);
