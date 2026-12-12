@@ -1,6 +1,29 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.52
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.53
+
+### Changed
+- VanaCore App 0.1.19
+- True Sky: Cloud speed goes up to 10
+- Frame pacing comes back when fps.max is lowered to 60 with a camera offset set
+- Credit petreman for the Direct3D 8 differences (issue #62)
+- Direct3D 8 for plugins: surfaces, depth buffers and clip planes answer as Direct3D 8 does (#62)
+- Ashita plugins: key binds work for plugins built for 4.30
+- True Sky: cloud parts whose dish has gone are left out too
+- Settling snow: on players alone, and not while they fight
+- Manual: how VanaStore checks an addon update it downloads
+- Tab's endless target search: ended without a line in the log
+- Lamp lights go by the street lamps' hours, and can come on in dark weather
+- /freecam: a key already down as it comes on does nothing until it's let go
+- /vana: Auto Login is one drop-down, Off or the character
+- VanaCore App: CatsEyeXI's addons update from the files in cexi-addons
+- API Explorer: the HP example shows the raw answers, and /vana's tabs
+- /vana: the banners have a glass shine, and no line down their left side
+
+### Fixed
+- Seven small fixes: settings resets, crashed addons, boot.txt, long chat lines and frame pacing (issue #63)
+
+## 0.9.52
 
 ### Changed
 - VanaCore App 0.1.18
