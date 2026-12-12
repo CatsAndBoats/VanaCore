@@ -3288,8 +3288,7 @@ TIPS.rows = {
     -- Other
     ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you /addon load, /addon unload or /plugin unload, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
     ['addons.delay.login'] ='Waits until a character is in the world before loading addons. Plugins always load at start.',
-    ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character below and Yes. Once per game start. Hold Shift at the title screen to stop it.',
-    ['client.autologin.character'] = 'Which character in the list Auto Login plays: 1 is the first.',
+    ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character picked here (1 is the first in the list) and Yes. Once per game start. Hold Shift at the title screen to stop it.',
     ['client.title.snow'] = 'Snow falling over the title screen and the character select, behind the menus, and lying on the ground (DirectX 12).',
     ['vana.scale'] = 'How big this window is. /vana scale 2 in the chat does it too.',
     ['vana.hud.grid'] = 'While this page (not its Presets) or the HUD Manager is open, a grid over the whole game screen to line the windows up by, laid out from the screen\'s centre, which two 3-pixel lines mark.',
@@ -3984,20 +3983,27 @@ local TABS = {
                             .. "Their windows put in the same place, or in proportion on a screen of another size\n"
                             .. "Not Windower addons' own settings, nor files an addon writes itself (LuAshitacast's job files)" },
                 }
-                -- Auto Login at the top, its switch on the bar (greys Character while it's off): the character this game
-                -- logs in with, by its place in the list (autologin.cpp, 1 to kMostCharacters)
-                local places = {}
+                -- Auto Login: Off, or the character this game logs in with, by its place in the list (autologin.cpp, 1 to
+                -- kMostCharacters). One row for two keys: autologin, the switch, and autologin.character
+                local places = { { 'off', 'Off' } }
                 for place = 1, 16 do
-                    places[place] = { tostring(place), tostring(place) }
+                    places[#places + 1] = { tostring(place), 'Character ' .. place }
                 end
-                local rows = { header('Characters'),
-                    subheader('Auto Login', nil, {
-                        get = function () return (tonumber(vana.config.get('client', 'autologin') or '') or 0) ~= 0 end,
-                        set = function (on) vana.config.set('client', 'autologin', on and '1' or '0') end,
-                    }, 'client', 'autologin'),
-                    dropdown('Character', 'client', 'autologin.character', '1', places),
-                    subheader('Title Screen'),
-                    toggle('Snow', 'client', 'title.snow', true) }
+                local login = dropdown('Auto Login', 'client', 'autologin', 'off', places)
+                login.get = function ()
+                    if (tonumber(vana.config.get('client', 'autologin') or '') or 0) == 0 then
+                        return 'off'
+                    end
+                    local place = tonumber(vana.config.get('client', 'autologin.character') or '') or 1
+                    return tostring(math.max(1, math.min(16, math.floor(place))))
+                end
+                login.set = function (value)
+                    if value ~= 'off' then
+                        vana.config.set('client', 'autologin.character', value)
+                    end
+                    vana.config.set('client', 'autologin', value ~= 'off' and '1' or '0')
+                end
+                local rows = { header('Characters'), login, toggle('Title Screen Snow', 'client', 'title.snow', true) }
                 if chars == nil then
                     return rows
                 end
@@ -7874,7 +7880,7 @@ local function reset_rows(rows, switches)
     end
     -- a switch back to its default: a toggle's key taken out (one with a set of its own given its default: the Hide switches,
     -- which share hide.windows, take out their own name alone); a sub-panel's switch on one key taken out (Night time's
-    -- sun_moon, DLSS 5's dlss5, Auto Login's; one switched as an effect, effect_sub, its strength's .enabled too); a line's
+    -- sun_moon, DLSS 5's dlss5; one switched as an effect, effect_sub, its strength's .enabled too); a line's
     -- switch (a font line's True Font, row.switch with its key; a colours line's, row.toggle) and the switches among its parts
     -- (a colours line's Gradient). A switch whose key its row doesn't name (a get and set of its own alone) stays
     local function switch_back(row)
