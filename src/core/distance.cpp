@@ -2,8 +2,6 @@
 
 #include <windows.h>
 
-#include <float.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -58,7 +56,6 @@ constexpr std::size_t kTargetablePrologue = 5; // sub esp,8; push ebx; push ebp
 // another for kEndlessWalk in one frame (no gap over kWalkGap) are that: every target is refused till the next frame,
 // which ends the walk where it stands. A real walk is a few thousand checks, well under a millisecond
 constexpr ULONGLONG kEndlessWalk = 250, kWalkGap = 50; // ms
-constexpr int kWalkLogs = 5;                            // lines in the log a session
 // The characters' draw distance (FUN_1018A3B0, a thiscall on the game's config: kind 1), the area's distance times
 // the multiplier: a character whose depth (actor+0x8C, the camera's; 0.1 for those always drawn) is past it isn't
 // drawn. The config is the global the multipliers' code loads next (kMultipliers + kConfigAt: mov ecx,[config]).
@@ -221,7 +218,6 @@ std::uintptr_t* g_config = nullptr;                   // where the game keeps it
 ULONGLONG g_walk_start = 0;                           // this frame's target checks one after another: when they began (0 none)
 ULONGLONG g_walk_last = 0;                            // ... and the last
 bool g_walk_ended = false;                            // taken for an endless walk: every target refused till the next frame
-int g_walks_logged = 0;
 
 void __fastcall fog(void* self, void* edx, std::uint32_t* color, float* end, float* start, int kind)
 {
@@ -252,15 +248,6 @@ void __fastcall fog(void* self, void* edx, std::uint32_t* color, float* end, flo
     }
 }
 
-// The x87 unit's precision on this thread, in bits (24 as Direct3D 8 leaves it)
-int x87_precision()
-{
-    unsigned int x87 = 0, sse = 0;
-    __control87_2(0, 0, &x87, &sse);
-    const unsigned int pc = x87 & _MCW_PC;
-    return pc == _PC_24 ? 24 : pc == _PC_53 ? 53 : 64;
-}
-
 // True while the game's target checks are an endless walk (kEndlessWalk): taken as one when they've gone on one after
 // another that long in one frame, the gap kept and the start reset by apply() each frame
 bool endless_walk()
@@ -271,16 +258,8 @@ bool endless_walk()
         g_walk_ended = false;
     }
     g_walk_last = now;
-    if (!g_walk_ended && now - g_walk_start >= kEndlessWalk) {
+    if (now - g_walk_start >= kEndlessWalk)
         g_walk_ended = true;
-        if (g_walks_logged < kWalkLogs) {
-            ++g_walks_logged;
-            log::write(L"Graphics: the game's target search went on for %u ms without ending, so it was ended there: "
-                       L"no target till the next frame (two characters on the same spot in Tab's way; the x87 unit at "
-                       L"%d bits, Direct3D 8's is 24)",
-                       static_cast<unsigned>(now - g_walk_start), x87_precision());
-        }
-    }
     return g_walk_ended;
 }
 
