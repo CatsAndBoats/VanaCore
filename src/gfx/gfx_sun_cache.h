@@ -383,6 +383,7 @@ static struct
     uint64_t own; /* casters from buffers the game rewrites, read as drawn from the ring (caster_bytes) */
     uint64_t sought; /* casters the caster pass drew, out of the camera's view (caster_only) */
     uint64_t fading; /* kept casters drawn fading (cache_let_go) */
+    uint64_t movers_out, movers_in; /* moving casters left out of a map past its sides, and covered by the map inside it (gfx_sun_inner.h) */
     uint64_t late;   /* the world's pieces the game drew after the effects, taken into the cache for the next frame (sun_cache_late) */
     uint64_t still_frames, still_drawn; /* frames the far map was made from its still layer (sun_far_hold), and the layer drawn */
     uint64_t near_frames, near_drawn;   /* ... the sharp map from its own (sun_near_hold) */
@@ -442,7 +443,8 @@ static void fx_stats(void)
                     "round you); the cache holds %u (%u the pass's draws, by piece), %.0f "
                     "drawn into the maps; %.0f left out past the maps' sides; copies held %u, %.0f drawn; "
                     "%llu copies made, %llu refused (%llu without the vertices, %llu for room), %llu dropped as seen gone; the cache %llu "
-                    "let go of (%llu in plain view, not drawn); %.0f drawn fading; the far map from its still layer %llu frames, the layer drawn %llu times; the sharp "
+                    "let go of (%llu in plain view, not drawn); %.0f drawn fading; characters' and effects' draws left out of a map "
+                    "%.0f past its sides, %.0f covered by the map inside it; the far map from its still layer %llu frames, the layer drawn %llu times; the sharp "
                     "map from its own %llu frames, drawn %llu times; %llu moved along (drift %.2f %.2f %.2f a frame); %.0f drawn after "
                     "the effects, taken for the next frame\n",
         g_sst.casters / f, g_sst.fixed / f, g_sst.placed / f, g_sst.placed_fixed / f, g_sst.own / f, g_sst.sought / f, g_ncache,
@@ -450,7 +452,7 @@ static void fx_stats(void)
         g_sst.culled / f, g_nsnaps, g_sst.copies_drawn / f, (unsigned long long)g_sst.made,
         (unsigned long long)(g_sst.refused_cpu + g_sst.refused_room), (unsigned long long)g_sst.refused_cpu,
         (unsigned long long)g_sst.refused_room, (unsigned long long)g_sst.stale, (unsigned long long)g_sst.gone,
-        (unsigned long long)g_sst.in_view, g_sst.fading / f,
+        (unsigned long long)g_sst.in_view, g_sst.fading / f, g_sst.movers_out / f, g_sst.movers_in / f,
         (unsigned long long)g_sst.still_frames, (unsigned long long)g_sst.still_drawn, (unsigned long long)g_sst.near_frames,
         (unsigned long long)g_sst.near_drawn, (unsigned long long)g_sst.moved,
         g_drift[0], g_drift[1], g_drift[2], g_sst.late / f);

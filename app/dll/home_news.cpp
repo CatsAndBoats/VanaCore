@@ -2,6 +2,9 @@
 // on a thread; NEW on the tab while the newest is today's). VanaCore's are its patch notes (### New / Changed / Fixed,
 // - **Label:** text); the App's are its commits. The Settings tab's VanaCore versions are asked with them: every one tagged
 // that has an installer (0.9.10 on). Neither asks GitHub's API (releases.h).
+// A pre-release isn't the players' until it's approved, and neither the feed nor the tags say which is one: a VanaCore newer
+// than the latest release, or an App newer than this one (the splash updates it first), is left out. An approved release
+// deletes the older ones never approved, tags too (release.yaml, app.yaml).
 #include "home.h"
 
 #include <shellapi.h>
@@ -64,8 +67,11 @@ void Home::fetch_news()
         std::vector<std::wstring> seen; // (the tags so far: an answer with nothing new in it ends the asking)
         std::wstring after;
         int core = 0, app = 0;
+        std::wstring latest; // (unknown: nothing can be told from a pre-release, so nothing is shown)
+        const bool known = releases::latest(http, latest);
+        const auto out_already = [&](const std::wstring& version) { return known && !version_newer(version, latest.substr(1)); };
         bool ok = false;
-        for (int page = 0; page < kPages && (core < kVanaCore || app < kApp); ++page) {
+        for (int page = 0; known && page < kPages && (core < kVanaCore || app < kApp); ++page) {
             std::vector<releases::Entry> entries;
             if (!releases::feed(http, after, entries))
                 break;
@@ -77,9 +83,10 @@ void Home::fetch_news()
                 seen.push_back(e.tag);
                 fresh = true;
                 Release r;
-                if (_wcsnicmp(e.tag.c_str(), L"app-v", 5) == 0 && app < kApp)
+                if (_wcsnicmp(e.tag.c_str(), L"app-v", 5) == 0 && releases::is_version(e.tag.substr(5)) && app < kApp &&
+                    !version_newer(e.tag.substr(5), L"" VCAPP_DLL_VERSION_STR))
                     r.product = L"VanaCore App", r.version = e.tag.substr(5), ++app;
-                else if (e.tag[0] == L'v' && releases::is_version(e.tag.substr(1)) && core < kVanaCore)
+                else if (e.tag[0] == L'v' && releases::is_version(e.tag.substr(1)) && core < kVanaCore && out_already(e.tag.substr(1)))
                     r.product = L"VanaCore", r.version = e.tag.substr(1), ++core;
                 else
                     continue;
@@ -106,7 +113,7 @@ void Home::fetch_news()
         std::vector<std::wstring> versions, tagged;
         if (releases::versions(http, tagged))
             for (const std::wstring& v : tagged)
-                if (v == kFirstInstaller || version_newer(v, kFirstInstaller))
+                if ((v == kFirstInstaller || version_newer(v, kFirstInstaller)) && out_already(v))
                     versions.push_back(v);
         std::stable_partition(out.begin(), out.end(), [](const Release& r) { return r.product == L"VanaCore"; }); // (VanaCore's first)
         std::stable_sort(versions.begin(), versions.end(), [](const std::wstring& a, const std::wstring& b) { return version_newer(a, b); });

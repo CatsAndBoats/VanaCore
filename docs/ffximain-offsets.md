@@ -288,6 +288,7 @@ under each.
 | [Frame rate cap (`src/core/framerate.cpp`)](#frame-rate-cap-srccoreframeratecpp) | 2 |
 | [Frame pacing (`src/core/framepacing.cpp`)](#frame-pacing-srccoreframepacingcpp) | 10 |
 | [SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)](#sse-skinning-on-amd-cpus-srccoreskinssecpp) | 1 |
+| [Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)](#waits-on-dxvks-direct3d-8-srccoredxvkcpp) | 4 |
 | [Palette textures made uncompressed (`src/core/texplain.cpp`)](#palette-textures-made-uncompressed-srccoretexplaincpp) | 2 |
 | [Frame timing log and recording (`src/core/frametime.cpp`)](#frame-timing-log-and-recording-srccoreframetimecpp) | none |
 | [World and interface sound volume (`src/core/soundmix.cpp`)](#world-and-interface-sound-volume-srccoresoundmixcpp) | 5 |
@@ -844,6 +845,21 @@ under each.
 **CatsEyeXI address:** the setter and wait addresses are only logged at run time (`FPS: took over ... FFXiMain.dll+0x%X`); not recorded in source.
 **Retail:** both patterns are fully literal except the three global/field slots, so any compiler change in these two functions breaks them. Not found: the setter case logs `FPS: couldn't find the game's frame rate setting` and the game keeps its own 30 FPS cap; the wait case logs `couldn't find the game's frame rate wait` and the game keeps its own wait. Fragile: `kLastAt`/`kConfigAt`/`kFieldAt` and the `kWaitJump`/`kWaitSecond` offsets are hard-coded distances into the match; the divisor field offset is read from the code (`kFieldAt`), not assumed. The game's normal divisor 2 (30 FPS) and `kGameRate` 60 are assumed.
 
+#### Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)
+
+**Setting:** `[graphics] dxvk.fixes` (default 1); only when the game's own Direct3D 8 device is DXVK's (its code in a `d3d8.dll`, with `d3d9.dll` and `vulkan-1.dll` loaded), or with `renderer=d3d9` when `vulkan-1.dll` is loaded (DXVK's `d3d9.dll`: the read-back and vertex cache patches only). Looked for in the first frame after the device is made; read at start, never put back.
+**What it does:** The 16x16 visibility read-back's CopyRects, LockRect and UnlockRect become direct calls to VanaCore (their pushes kept, the vtable load dropped), and the character's and door's calls to the same check go through a stub that notes the probe object first. The model vertex cache's Lock becomes a direct call that locks with DISCARD and fills from the game's own copy. The texture pool and state-block guard hook the device's vtable only (no game code).
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kProbe` (`dxvk.cpp:839`) | the read-back from its copy to its unlock | 160 bytes, `??` over the two rects' addresses | must be there exactly once; the copy at +0x14 (7 bytes), the lock at +0x33 (7), the unlock at +0x81 (6), each checked against its original bytes before it's written |
+| `kActorCalls[0]` (`dxvk.cpp:853`) | the character actor's OnDraw call of the check: `lea ecx,[esi+8F0h]; call; cmp eax,ebp; mov [esi+9F4h],eax` | `8D 8E F0 08 00 00 E8 ?? ?? ?? ?? 3B C5 89 86 F4 09 00 00` | the call's rel32 at +7 pointed at the stub; skipped unless found once |
+| `kActorCalls[1]` (`dxvk.cpp:853`) | the door actor's call of the check | `8D 8E 8C 08 00 00 E8 ?? ?? ?? ?? 85 C0 0F 84` | as above, and only when it calls the same check as the character's |
+| `kVertexLock` (`dxvk.cpp:1111`) | the vertex cache's whole-buffer Lock | `8B 46 4C 8D 4C 24 28 53 51 8B 4E 58 8B 10 C1 E1 03 51 53 50 FF 52 2C 85 C0 74 05 53 FF D7 EB` | must be there exactly once; 11 bytes at +12 rewritten |
+
+**CatsEyeXI address:** not checked against the CatsEyeXI build yet.
+**Retail:** from xiperf and VanaCore issue #53, against the 2026-10-05 retail client: the read-back at `+0x6C8B0` (copy `+0x6C8F9`, lock `+0x6C918`, unlock `+0x6C966`), the vertex cache at `+0x2CE20` (its lock `+0x2CE9D`); the character and door calls from the 2026-11-02 client at `+0xCC682` and `+0xAC88E`. Hard-coded: the game object's vertex count at `+0x58` and its system-memory copy at `+0x7A`, each vertex 8 bytes. Missing: `DXVK: the game's 16x16 read-back not found in this FFXiMain.dll` (or the vertex cache's lock); that one waits as before.
+
 #### SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)
 
 **Setting:** `[client] cpu.sse` (default 1); looked for in the first frame it's on, applied and put back live.
@@ -904,8 +920,8 @@ under each.
 
 #### World and interface sound volume (`src/core/soundmix.cpp`)
 
-**Setting:** `[client] sound.world`, `sound.interface` (set from the Config > Gameplay window rows, see "Gameplay window" below, via `soundmix::set`). Hooks are made the first time either share is under 100; they stay hooked afterwards (the shares go back to 100, which passes volumes through).
-**What it does:** Detours three of the game's sound functions (`imports::detour`: the menus' sound call, the sounds' request, a playing sound's volume) and scales the volume argument by the share when the call came from a known site (return address matched against sites found by pattern). Menu sounds scale by the interface share; world and event sounds by the world share.
+**Setting:** `[client] sound.world`, `sound.ambient`, `sound.interface` (set from the Config > Gameplay window rows, see "Gameplay window" below, via `soundmix::set`). The mixer tracks eligible effects from playback start, even at full volume.
+**What it does:** Detours three of the game's sound functions (`imports::detour`: the menus' sound call, the sounds' request, a playing sound's volume) and scales the volume argument by the share when the call came from a known site (return address matched against sites found by pattern). Menu sounds use the interface share. The world share applies to eligible effect requests and their subsequent volume updates; the ambient share to those for zone scenery and shared interaction loops, and to the weather's and the scheduler's loops (`kWeatherStart`, `kWeatherVolume`, `kSchedulerStart1`, `kSchedulerStart2`, `kSchedulerVolume`, each found or left to the game).
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
@@ -1017,8 +1033,8 @@ Not a pattern: `find_walks` scans every byte from `setup - 0x6000` to `setup + 0
 
 #### Config > Gameplay window extension (`src/core/gamesettings.cpp`)
 
-**Setting:** `[client] gamesettings.extended` (default 0), `sound.world`, `sound.interface` (0-100 each; they feed `soundmix::set` whether or not the window could be put in). Put in only while the setting is on; taken out (layout and sheet removed, game's layout re-added) when it goes off or the menus are let go.
-**What it does:** Adds two slider rows (World Sounds Volume, Interface Sounds Volume) to the game's `menu    conf2win` window (366x296, ROM\119\51.DAT; "FFXiMain 2025-12-26, read live 2026-11-23"): builds a new layout payload and a new sprite sheet (`menu    vcgamset`) from the game's own DAT, swaps them in through `configmenu::menus()`'s list functions, and swaps two slots in the window handler's vtable-like table (slot 4 draw, slot 6 input) for VanaCore's `page_draw` and `page_input`. The table pointer at `handler+0` is pointed at a copy (`g_ours`) and pointed back when off.
+**Setting:** `[client] gamesettings.extended` (default 0), `sound.world`, `sound.ambient`, `sound.interface` (0-100 each; they feed `soundmix::set` whether or not the window could be put in). Put in only while the setting is on; taken out (layout and sheet removed, game's layout re-added) when it goes off or the menus are let go.
+**What it does:** Adds three slider rows (Action, Ambient and Interface Sounds Volume) to the game's `menu    conf2win` window (366x296, ROM\119\51.DAT; "FFXiMain 2025-12-26, read live 2026-11-23"): builds a new layout payload and a new sprite sheet (`menu    vcgamset`) from the game's own DAT, swaps them in through `configmenu::menus()`'s list functions, and swaps two slots in the window handler's vtable-like table (slot 4 draw, slot 6 input) for VanaCore's `page_draw` and `page_input`. The table pointer at `handler+0` is pointed at a copy (`g_ours`) and pointed back when off.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|

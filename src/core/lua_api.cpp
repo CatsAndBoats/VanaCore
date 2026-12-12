@@ -1274,25 +1274,7 @@ int graphics_grass_solo(lua_State* L)
     return 1;
 }
 
-// graphics.dlss_crash_test(kind): the DLSS helper fails at its next frame as kind says - 'crash' (an access violation),
-// 'thread' (one on another thread), 'cpp' (an unhandled C++ exception), 'fastfail' (Windows ends it on the spot) or 'hang'
-// (it stops answering) - to try what a real crash leaves (the /vana debug window's DLSS crash tests). True, or false and why
-int graphics_dlss_crash_test(lua_State* L)
-{
-    static constexpr const char* kKinds[] = {"crash", "thread", "cpp", "fastfail", "hang"};
-    const char* kind = luaL_checkstring(L, 1);
-    int code = 0;
-    for (int i = 0; i < 5; ++i)
-        if (std::strcmp(kind, kKinds[i]) == 0)
-            code = i + 1;
-    if (code == 0)
-        return luaL_error(L, "graphics.dlss_crash_test: '%s' isn't crash, thread, cpp, fastfail or hang", kind);
-    std::string why;
-    const bool ok = graphics::dlss_crash_test(code, why);
-    lua_pushboolean(L, ok ? 1 : 0);
-    lua_pushstring(L, why.c_str());
-    return 2;
-}
+#include "lua_api_debug.h" // graphics.dlss_crash_test, graphics.sun_balls: the /vana Debug window's
 
 int graphics_grass_capture(lua_State* L)
 {
@@ -1321,22 +1303,7 @@ int graphics_grass_reload(lua_State*)
     return 0;
 }
 
-// graphics.birds_send([kind]): a MassBirds flock sent now, to try them (0 gulls, 1 a swarm, 2 geese, 3 birds of prey; none or -1
-// any): 1 sent, 0 MassBirds is off or has no bird, -1 indoors. graphics.birds_count(): the birds in the sky now, and their flocks
-int graphics_birds_send(lua_State* L)
-{
-    lua_pushinteger(L, vanacore_gfx_birds_send(lua_isnumber(L, 1) ? static_cast<int>(lua_tointeger(L, 1)) : -1));
-    return 1;
-}
-
-int graphics_birds_count(lua_State* L)
-{
-    unsigned birds = 0, flocks = 0;
-    vanacore_gfx_birds_count(&birds, &flocks);
-    lua_pushinteger(L, static_cast<lua_Integer>(birds));
-    lua_pushinteger(L, static_cast<lua_Integer>(flocks));
-    return 2;
-}
+#include "lua_api_mods.h" // graphics.birds_send, birds_count (Mass Birds) and sand_here (Living Sand)
 
 // camera.preview(key, value): a [camera] setting as the /vana window's slider is dragged, applied without
 // vanacore.ini (the window writes it when the slider is let go)
@@ -3901,6 +3868,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "damage_test", &graphics_damage_test);
     set_function(L, "dlss_indicator", &graphics_dlss_indicator);
     set_function(L, "dlss_crash_test", &graphics_dlss_crash_test);
+    set_function(L, "sun_balls", &graphics_sun_balls);
     set_function(L, "grass_assets", &graphics_grass_assets);
     set_function(L, "grass_capture", &graphics_grass_capture);
     set_function(L, "grass_capture_status", &graphics_grass_capture_status);
@@ -3909,6 +3877,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "grass_pathpad", &graphics_grass_pathpad);
     set_function(L, "birds_send", &graphics_birds_send);
     set_function(L, "birds_count", &graphics_birds_count);
+    set_function(L, "sand_here", &graphics_sand_here);
     lua_setfield(L, -2, "graphics");
 
     lua_newtable(L);

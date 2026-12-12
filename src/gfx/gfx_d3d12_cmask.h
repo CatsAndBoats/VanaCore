@@ -36,7 +36,7 @@ static int cmask_usable(const GfxTex* ds)
     return ds && ds->has_stencil && !g_game_stencil &&
            ((g_fxs.ao > 0.0f && (g_fxs.ao_chars != 1.0f || g_fxs.ao_soft_chars > 0.0f)) || g_fxs.gi > 0.0f || g_aura_on ||
             g_fxs.sun > 0.0f || (int)g_fxs.debug == 19 || g_fx_rain > 0.0f || g_fx_snow > 0.0f || cmask_in_ssr(0.0f)) &&
-           InterlockedCompareExchange(&g_fx.state, 2, 2) == 2 && g_fx.pso[FX_CMASK];
+           g_fx.state == 2 && g_fx.pso[FX_CMASK]; /* (a plain read: asked of every character's draw, twice with DLSS on) */
 }
 
 /* Whether the game's water marks the stencil (WATER_STENCIL, its draws: GfxDraw game_water) for the mask's green: while the

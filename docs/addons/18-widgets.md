@@ -265,8 +265,8 @@ VanaCore adds: [docs/reference.md](../reference.md), Graphics > Point lights). T
 - `color`: `'#RRGGBB'` (white).
 - `intensity`: 0 to 10 (1): 1 is as bright as one of the zone's own lights of that colour. Lamp Light (`elight_lamp`) scales it
   as it scales those.
-- `shadows`: `true` (the default: as strong as Graphics > Shadows' Strength), `false` none at all, or a strength 0 to 1. A light
-  without shadows costs next to nothing and never takes one of the 4 lights that cast the world's shadows.
+- `shadows`: off by default. `true` uses Graphics > Shadows' Strength, `false` disables shadows, or give a fixed strength from 0 to 1.
+  On a `flame` entry, omitting `shadows` leaves the place's lamp setting in effect.
 - `source_radius`: the light's disc, world units, 0 to 3: how soft its shadows' edges are (as Graphics > Shadows' Softness).
 - `character_reach`: how far from it the characters' shadows reach, world units (5).
 - `copy`: `true` takes the colour, brightness and reach of the zone's own light nearest it across the ground, within 12

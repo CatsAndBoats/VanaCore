@@ -26,6 +26,7 @@
 #include "../gfx_backend.h"
 #include "../gfx_shared.h"
 #include "../snow.h"
+#include "../sand.h"
 #include "../birds.h"
 #include "../sky.h"
 #include "../vanacore_gfx.h"
@@ -697,6 +698,7 @@ void vanacore_gfx_set_moghouse(int in) { d3d8_set_moghouse(in); }
 void vanacore_gfx_set_fixed_light(int on) { d3d8_set_fixed_light(on); }
 void vanacore_gfx_set_warping(int on) { d3d8_set_warping(on); }
 void vanacore_gfx_set_vana_minute(float minute) { d3d8_set_vana_minute(minute); }
+void vanacore_gfx_set_in_sub_area(int in) { d3d8_set_in_sub_area(in); }
 void vanacore_gfx_set_hide_game_shadows(int on) { d3d8_set_hide_game_shadows(on); }
 void vanacore_gfx_set_fill_mode(int mode) { d3d8_set_fill_mode(mode); }
 void vanacore_gfx_set_untextured(int on) { d3d8_set_untextured(on); }
@@ -736,6 +738,7 @@ void vanacore_gfx_set_grass_zone(int zone)
     d3d8_set_grass_zone(zone);
     floors_set_zone(zone); /* the reflections' floors layer lets a zone's floors go as the zone changes (floors.c) */
     snow_set_zone(zone);   /* ... and the snow's trails (snow.c) */
+    sand_set_zone(zone);   /* ... and the sand (sand.c) */
     birds_set_zone(zone);  /* ... and the birds in the sky (birds.c) */
     zonemesh_set_zone(zone); /* ... and the sun's shadows the zone's own meshes (zonemesh.c) */
 }
@@ -764,8 +767,15 @@ void vanacore_gfx_set_grass_floors(const VanaFloors* in)
     grass_set_floors(&f);
     floors_set(&f); /* ... and the reflections' layer of them (floors.c) */
     snow_set_floors(&f); /* ... and the snow ground for the footprints (snow.c) */
+    sand_set_floors(&f); /* ... and the sand ground (sand.c) */
     d3d8_set_water_floors(&f); /* ... and the deep water's surface for VanaCore's water (d3d8_water.h) */
 }
+void vanacore_gfx_set_sand_floors(const VanaFloors* in)
+{
+    const GrassFloors f = floors_of(in);
+    sand_set_floors(&f);
+}
+int vanacore_gfx_sand_floors_wanted(void) { return sand_floors_wanted(); }
 void vanacore_gfx_show_collision(int on) { floors_show_collision(on); }
 void vanacore_gfx_set_collision(const VanaFloors* in)
 {
@@ -778,6 +788,13 @@ void vanacore_gfx_set_snow(const VanaSnow* in)
     const SnowSettings s = { in->enabled, in->depth, in->strength, in->fade, in->sink, in->soft, in->sand };
     snow_configure(&s);
 }
+void vanacore_gfx_set_sand(const VanaSand* in)
+{
+    const SandSettings s = { in->enabled, in->ripples, in->depth, in->glints, in->prints, in->fade, in->kick, in->drift,
+        in->shimmer, in->wet, in->quality, in->view, in->haze, in->glow, in->twisters, in->grain };
+    sand_configure(&s);
+}
+int vanacore_gfx_sand_here(void) { return sand_here(); }
 void vanacore_gfx_set_birds(const VanaBirds* in)
 {
     BirdsSettings s = { in->enabled, in->range, in->brightness, in->swarm, { 0 }, { 0 }, { 0 }, { 0 }, { 0 },
@@ -813,7 +830,8 @@ void vanacore_gfx_birds_count(unsigned* birds, unsigned* flocks) { birds_count(b
 void vanacore_gfx_set_sky(const VanaSky* in)
 {
     const SkySettings s = { in->enabled, in->log, in->clouds, in->amount, in->speed, in->size, in->brightness, in->height,
-        in->streaks, in->gameclouds, in->below, in->hide_upper, in->below_sun, in->below_streaks };
+        in->streaks, in->gameclouds, in->below, in->hide_upper, in->below_sun, in->below_streaks, in->cloudlets, in->veils,
+        in->sunset };
     sky_configure(&s);
 }
 void vanacore_gfx_sky_weather(int weather) { sky_weather(weather); }

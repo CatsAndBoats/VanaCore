@@ -34,7 +34,8 @@
  *     blade still tells from the snow round it. The tufts stand lower too as it builds (grass_vs.h);
  *   - what the composite does with it (snowk, how much of the pixel is snow): the occlusion leaves it (dark blotches round a
  *     character's feet on white), and the player's light, a gain made for dark ground, is held back on it (snow_pl);
- *   - no reflection where it lies (SNOW_REFL_HLSL, in the reflections' layer): the floor under it is not seen. */
+ *   - no reflection where it lies (SNOW_REFL_HLSL, in the reflections' layer): the floor under it is not seen. Once most
+ *     of the open ground is under it the layer itself is made at its smallest (rt_layer_size, gfx_d3d12_rt.h). */
 #pragma once
 
 /* weather.snow.relief while the world's snow lies (gfx_scene_snow, gfx_d3d12_floors.h), 0 none: the paving's draw in the detail
@@ -72,18 +73,24 @@ static float g_snow_relief;
     "float4 snow_coat(float3 c, float2 fpx, float z);\n" \
     "float snow_pl(float3 c, float3 pl, float k);\n" \
     "float snow_lies(uint dk, float2 fpx, float3 P, out float3 N, out float lump);\n" \
+    "float snow_lies2(uint dk, float2 fpx, float3 P, out float3 N, out float lump, out float rel, out float fg);\n" \
     SNOWP_PROTO_HLSL
 
 /* fx_ssr (the reflections' layer), once the pixel is known for a floor that reflects and before its ray: snow reflects
  * nothing, so where the coat lies whole no ray is sent - nor the effects' (mfx_half sends its own by this layer's weight) nor
  * the sun's glint - and where it is thin the floor reflects by what shows through it. The same answer as the composite's
  * coat, asked at the layer's pixel (its depth is input 0 here). A plaza under snow was 9 ms of reflections nobody saw
- * (Lower Jeuno, 2026-12-04: 35 fps, 53 with the reflections off) */
+ * (Lower Jeuno, 2026-12-04: 35 fps, 53 with the reflections off).
+ * By the cover before the relief (snow_lies2's own answer, not what weather.snow.relief leaves of it down the joints), and none
+ * from half a cover up: by the whole coat's, a paved plaza's joints and its thinner stretches were under 0.97 nearly everywhere,
+ * so every pixel of it still sent its ray for a reflection a tenth as strong, in the gaps between snowed stones - the layer 3.4
+ * ms with the snow at 0.7 (Lower Jeuno's home point at night, 2560x1600, 2026-12-11). Under a dusting the floor reflects by what
+ * shows through, gone by half */
 #define SNOW_REFL_HLSL \
     "  if (!chr && u.snow.x > 0.001) {\n" \
-    "    float3 sn_; float sl_; float sk = snow_lies(0, px, P, sn_, sl_);\n" \
-    "    if (sk >= 0.97) return float4(0.0, 0.0, 0.0, 0.0);\n" \
-    "    flat_ *= 1.0 - saturate(sk);\n" \
+    "    float3 sn_; float sl_, sr_, sg_; float sk = snow_lies2(0, px, P, sn_, sl_, sr_, sg_);\n" \
+    "    if (sk >= 0.5) return float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "    flat_ *= 1.0 - saturate(sk * 2.0);\n" \
     "  }\n"
 
 #define SNOW_FUNCS_HLSL \

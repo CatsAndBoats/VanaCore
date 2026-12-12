@@ -46,11 +46,17 @@ static struct
 } g_pl_cast[PL_CASTERS];
 static uint64_t g_pl_ns;
 
-/* the shadows' strength of a light that has no setting of its own: Graphics > Shadows' Strength, the day's or the night's as the hour
- * has it (the sun's, so every shadow in the scene is as dark as every other) */
+/* Graphics > Shadows' Strength: the player's light and lamps explicitly marked shadows: true. */
 static float pl_shadow_strength(void)
 {
     return g_fxs.sun == g_fxs.sun ? fminf(fmaxf(g_fxs.sun, 0.0f), 1.0f) : 0.6f;
+}
+
+static float pl_lamp_shadow(float setting, float inherited)
+{
+    if (setting == VANA_LAMP_SHADOW_ON)
+        return pl_shadow_strength();
+    return setting >= 0.0f ? fminf(setting, 1.0f) : inherited;
 }
 
 /* light k as its source has it; the rest as every light has them: as soft as the sun's shadows (Graphics > Shadows' Softness, a
@@ -86,13 +92,11 @@ static unsigned pl_own(void)
 /* a placed light's own settings over every light's (gfx_shared.h GFX_PLACED_*: data\lights.json, vana.world.lights): its shadows'
  * strength (0: none, and it never casts the world's), its disc, its characters' shadows' reach; < 0 leaves every light's. The rest
  * (where, reach, colour, intensity, a copy's lamp) the pick has given it already */
-static void pl_placed(PointLight* p, unsigned id)
+static void pl_placed(PointLight* p, const float* f)
 {
-    const float* f = gfx_placed_light(id);
     if (!f)
         return;
-    if (f[8] >= 0.0f)
-        p->shadow = fminf(f[8], 1.0f);
+    p->shadow = pl_lamp_shadow(f[8], p->shadow);
     if (f[9] >= 0.0f)
         p->disc = fminf(f[9], 3.0f);
     if (f[10] >= 0.0f)
@@ -123,28 +127,28 @@ static unsigned pl_gather(int sl_on, float sl_strength, float ll, const float ca
         float at[GFX_LAMP_LIGHTS][4], zat[GFX_ZONE_LIGHTS][4], zcol[GFX_ZONE_LIGHTS][4];
         unsigned ids[GFX_ZONE_LIGHTS];
         const float reach = fminf(fmaxf(g_fxs.elight_lamp_radius, 1.0f), 100.0f), fire = fminf(fmaxf(g_fxs.elight_fire, 0.0f), 10.0f);
-        const float shadow = pl_shadow_strength();
         float lamps[3]; /* (lights.json's "lamps" for the place: its flames as its own lights, gfx_zone_lights_pick) */
         gfx_placed_lamps(lamps);
-        const float lamp_shadow = lamps[2] >= 0.0f ? lamps[2] : shadow;
+        const float lamp_shadow = pl_lamp_shadow(lamps[2], 0.0f);
         /* (a place just taken comes out once at 0: off, so fx_els lets go of the colour its slot's last flame had) */
         gfx_lamp_lights(at, cam, ahead, (unsigned)fminf(fmaxf(g_fxs.elight_lamp_count, 1.0f), (float)GFX_LAMP_LIGHTS));
         for (uint32_t i = 0; i < GFX_LAMP_LIGHTS; ++i)
             if (at[i][3] > 0.0f)
             {
                 float t[4] = { 1, 1, 1, 1 }; /* (a placed flame entry's tint and intensity, lights.json: else as it is) */
-                gfx_placed_flame(at[i], t);
+                const float* flame = gfx_placed_flame(at[i], t);
                 /* (as bright as one of the zone's own lights at PL_FIRE_UNIT, its hue from its flame: fx_els) */
                 const float k = at[i][3] * (fire / PL_FIRE_UNIT) * ll * t[3] * lamps[0], c[3] = { k * t[0], k * t[1], k * t[2] };
                 pl_set(GFX_SPELL_LIGHTS + i, at[i], fminf(reach * lamps[1], 100.0f), c, lamp_shadow, 0, 0x20000u + i), ++n;
+                pl_placed(&g_pl[GFX_SPELL_LIGHTS + i], flame);
             }
         const unsigned nz = gfx_zone_lights_pick(zat, zcol, ids, cam, reach);
         for (uint32_t i = 0; i < nz; ++i)
             if (zat[i][3] > 0.0f)
             {
                 const float w = zat[i][3] * ll, c[3] = { zcol[i][0] * w, zcol[i][1] * w, zcol[i][2] * w };
-                pl_set(GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i, zat[i], zcol[i][3], c, ids[i] < GFX_PLACED_ID ? lamp_shadow : shadow, 0, 0x30000u + ids[i]), ++n;
-                pl_placed(&g_pl[GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i], ids[i]);
+                pl_set(GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i, zat[i], zcol[i][3], c, ids[i] < GFX_PLACED_ID ? lamp_shadow : 0.0f, 0, 0x30000u + ids[i]), ++n;
+                pl_placed(&g_pl[GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i], gfx_placed_light(ids[i]));
             }
     }
     return n + pl_own();
@@ -222,11 +226,12 @@ static unsigned pl_casters(const float cam[3], float w[GFX_POINT_LIGHTS])
 }
 
 /* the lights into the constant buffer (u->lpos, lcolr, lsha; u->llc3.x the widest disc), view space. How many cast the world's shadows */
-static unsigned pl_upload(FxU* u, const float cam[3])
+static unsigned pl_upload(FxU* u, const float cam[3], int* shadowed)
 {
     const float* V = g_el.view;
     float w[GFX_POINT_LIGHTS];
     const unsigned casts = pl_casters(cam, w);
+    *shadowed = 0; /* character shadows needn't wait for a world-shadow slot to ease in */
     for (uint32_t k = 0; k < GFX_POINT_LIGHTS; ++k)
     {
         const PointLight* p = &g_pl[k];
@@ -238,7 +243,8 @@ static unsigned pl_upload(FxU* u, const float cam[3])
         memcpy(u->lcolr[k], p->color, 3 * sizeof(float));
         u->lcolr[k][3] = p->picture ? 1.0f : 0.0f;
         u->lsha[k][0] = p->disc, u->lsha[k][1] = p->shadow, u->lsha[k][2] = p->char_reach, u->lsha[k][3] = w[k];
-        u->llc3[0] = fmaxf(u->llc3[0], p->disc);
+        if (p->shadow > 0.0f)
+            *shadowed = 1, u->llc3[0] = fmaxf(u->llc3[0], p->disc);
     }
     return casts;
 }

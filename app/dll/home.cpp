@@ -593,6 +593,7 @@ void Home::press(int hit)
             account_form_ = -1;
             account_user_.clear();
             account_password_.clear();
+            account_otp_.clear();
             field_ = kFieldUser;
         } else {
             menu_ = !menu_;

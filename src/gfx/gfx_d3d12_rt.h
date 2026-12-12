@@ -247,10 +247,16 @@ static int32_t rt_blur_pass(FxU* u, int ssr, int rl_lv)
 
 /* The reflections' layer's size: with the ray tracing on, 25 to 100% of the scene's each way (refl_rt_res; half by default: a ray in
  * each pixel through the zone's tree was 8 ms a frame at 3440x1440, 2026-11-26, and what they show is soft). The composite reads it
- * by the nearest depth of its texels (lay_at), against the depth level nearest its size: that level's index */
-static int rt_layer_size(uint32_t aw, uint32_t ah, uint32_t* w, uint32_t* h)
+ * by the nearest depth of its texels (lay_at), against the depth level nearest its size: that level's index.
+ * Under the settling snow (snow: how far the world's has built, u.snow.x), its smallest, a quarter each way, once most of the open
+ * ground is under it: what still reflects then is a bare patch and the floors under a roof, and the layer was 3.4 ms at three
+ * quarters and 0.8 at a quarter (Lower Jeuno's home point at night, 2560x1600, the snow at 0.7, 2026-12-11). Taken up at 0.6 and
+ * let go under 0.5, so a snow that stays about one of them isn't a layer made again each frame */
+static int rt_layer_size(uint32_t aw, uint32_t ah, float snow, uint32_t* w, uint32_t* h)
 {
-    const float res = g_fxs.refl_rt >= 2.0f ? fminf(fmaxf(g_fxs.refl_rt_res, 0.25f), 1.0f) : 1.0f;
+    static int snowed;
+    snowed = snow >= (snowed ? 0.5f : 0.6f);
+    const float res = g_fxs.refl_rt < 2.0f ? 1.0f : snowed ? 0.25f : fminf(fmaxf(g_fxs.refl_rt_res, 0.25f), 1.0f);
     *w = (uint32_t)ceilf((float)aw * res), *h = (uint32_t)ceilf((float)ah * res);
     return res < 0.4f ? 2 : res < 0.6f ? 1 : 0;
 }

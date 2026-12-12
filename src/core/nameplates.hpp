@@ -62,11 +62,12 @@ struct Names {
     float bazaar_x = 4.0f;
     float bazaar_y = -7.0f;
     float bazaar_size = 1.0f;
-    // The pearl's and the bag's width over their height on the screen, whatever the window's shape (the game's art is
+    // The pearl's, the bag's and the stars' width over their height on the screen, whatever the window's shape; under 0
+    // (auto) the shape their art is drawn for, measured from the DAT (the game's own fills its cells, 1:1; ffxi-hd's is
     // narrowed for a stretch to 16:9); 0 leaves them as the game draws them, stretching with the window. Applies while
     // VanaCore shapes the names (the shape fix, spacing or True Font), not with nameplates=stretched and the game's
     // letters.
-    float pearl_shape = 16.0f / 9.0f;
+    float pearl_shape = -1.0f;
     // The name's letters centred on the point over the head: the game centres its icon and the space after it with the
     // letters, so a name in a linkshell sits right of centre by half of them. Centred, the letters are over the point
     // and the icon hangs to their left.

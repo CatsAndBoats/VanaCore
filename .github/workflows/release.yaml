@@ -1,24 +1,28 @@
-name: VanaCore Release (vcdev)
-run-name: VanaCore release to vcdev (${{ inputs.deploy }})
+name: VanaCore Release
+run-name: VanaCore release (${{ inputs.deploy }})
 
-# Builds VanaCore as build-release.bat does (x86 Release, packaged as a player's VanaCore folder), signs it and pushes
-# it to the vcdev build on R2: VanaCore's test build, which testers get by setting the launcher's custom game build to
-# vcdev. Every player gets it only when promote.yaml copies it, the exact files tested, to the vanacore build.
-#
-# All of it runs in one job on one machine, so nothing is handed between jobs and no workflow artifact is kept.
+# Builds VanaCore as build-release.bat does (x86 Release, packaged as a player's VanaCore folder), signs it and publishes
+# it as a GitHub pre-release. Players get it only once it's approved: the same run then waits on the production
+# environment, and an approval pushes the pre-release's files to the vanacore build on R2 (what the CatsEyeXI launcher
+# installs) and marks the release latest (the README's Download button, the launcher's GitHub fallback, the App).
 #
 #   version   src/shared/vanacore/version.hpp's: the build, the release and its tag (v<version>) are named by it
-#             alone. A version already released (published) isn't pushed again: a push takes the next patch number
-#             (0.9.9 -> 0.9.10), commits it with a CHANGELOG.md section made from the commits, then builds. Minor and
-#             major are set by hand in version.hpp
-#   build     build-release.bat, then signing
-#   deploy    pushes the package to vcdev (.github/scripts/push_build.py): "dry run" lists what would go up, "push"
-#             uploads it. It also brings vcdev's plugins and addons that other repositories publish to the vanacore
-#             build (push_build.py's EXTERNAL) up to vanacore's, so testers have them too
-#   release   after a push, zips the package onto a draft GitHub release (no tag yet, not public): promote.yaml
-#             publishes it, marked latest, when it promotes this build. A failed push stops the run first
+#             alone. A version already on GitHub (released or pre-released) isn't built again: a release run takes the
+#             next patch number (0.9.9 -> 0.9.10), commits it with a CHANGELOG.md section made from the commits, then
+#             builds. Minor and major are set by hand in version.hpp
+#   build     build-release.bat, the newest published VanaCore App, then signing
+#   deploy    "release" zips the package onto a GitHub pre-release (never latest) with its installer, then waits for
+#             approval. "dry run" lists what the package would change on the vanacore build and releases nothing.
+#             "build" only builds and signs
+#   approve   the production environment's required reviewers (Settings > Environments > production). Rejected, or
+#             never approved, the pre-release stays one and players never get it; the next release run builds the
+#             next version past it
+#   publish   after approval: the pre-release's own zip, the exact files released, to the vanacore build on R2 (what
+#             other repositories publish there, CatsEyeXI's plugins and addons, left alone: push_build.py's EXTERNAL),
+#             then the release marked latest, then the newest published App into both, then the installer made again.
+#             Older VanaCore pre-releases, never approved, are deleted (their tags are kept)
 #
-# A push never leaves an unsigned build: without the signing secrets it stops.
+# A release never has an unsigned build: without the signing secrets it stops.
 #
 # Signing: every .exe and .dll in the package that has no signature, with the Vekien Ltd certificate in Azure Key
 # Vault (AzureSignTool), then every one must have a valid signature.
@@ -29,23 +33,19 @@ run-name: VanaCore release to vcdev (${{ inputs.deploy }})
 #            CLOUDFLARE_API_TOKEN
 #
 # On GitHub's own Windows runners: free for a public repository, and nothing from a pull request ever runs on a
-# machine of ours.
+# machine of ours. A run waiting for approval holds no runner.
 on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Push to the vcdev build on R2 (dry run lists what would go up; none only builds)
+        description: release (pre-release, then players after approval), dry run (list what would change on R2) or build
         type: choice
-        options: [none, dry run, push]
-        default: push
+        options: [release, dry run, build]
+        default: release
       deletes:
-        description: With push, also remove files from vcdev the package no longer has
+        description: When published, also remove files from the vanacore build that the package no longer has
         type: boolean
         default: false
-      release:
-        description: With push, make the draft GitHub release that promote.yaml publishes
-        type: boolean
-        default: true
 
 permissions:
   contents: write
@@ -62,8 +62,23 @@ jobs:
       bumped: ${{ steps.version.outputs.bumped }}
     permissions:
       contents: read
+      actions: read # (the production environment's rules)
 
     steps:
+      # The approve job's gate is the production environment's required reviewers. GitHub makes an environment that
+      # isn't there on first use, with none, and the run would go straight through to players: stop before the build.
+      - name: Check the approval gate
+        if: inputs.deploy == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $environment = gh api "repos/${{ github.repository }}/environments/production" | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'No production environment (or it could not be read): make it in Settings > Environments with a required reviewer. Nothing built or released' }
+          $reviewers = @($environment.protection_rules | Where-Object type -eq 'required_reviewers' | ForEach-Object { $_.reviewers })
+          if ($reviewers.Count -eq 0) { throw 'The production environment has no required reviewer (Settings > Environments > production): the release would reach players unapproved. Nothing built or released' }
+          "Approval gate: production, $($reviewers.Count) required reviewer(s)"
+
       - name: Checkout version.hpp
         uses: actions/checkout@v7
         with:
@@ -81,10 +96,10 @@ jobs:
           if (-not $base) { throw 'No kVersion in src/shared/vanacore/version.hpp' }
           $version = $base
           $bumped = 'false'
-          # A version already published on GitHub is what players have: a push of it again would be a different build
-          # under the same name, so the patch number goes up (0.9.9 -> 0.9.10) until it's one nobody has. (Minor and
-          # major are set by hand in version.hpp.) A draft of it is replaced: that build was never released.
-          if ('${{ inputs.deploy }}' -eq 'push') {
+          # A version already on GitHub, released or pre-released, may be on a player's or a tester's machine: a build
+          # of it again would be a different build under the same name, so the patch number goes up (0.9.9 -> 0.9.10)
+          # until it's one nobody has. (Minor and major are set by hand in version.hpp.) A draft of it is replaced.
+          if ('${{ inputs.deploy }}' -eq 'release') {
             $tags = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
               Where-Object { -not $_.draft } | ForEach-Object tag_name)
             $parts = $version -split '\.'
@@ -98,18 +113,15 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "## VanaCore $version" >> $env:GITHUB_STEP_SUMMARY
 
-  release:
-    name: VanaCore ${{ needs.version.outputs.version }} to vcdev
+  build:
+    name: VanaCore ${{ needs.version.outputs.version }}
     needs: version
-    # push_build.py compares the build's paths as Windows ones, as the Manager and the launcher do
+    # push_build.py (the dry run) compares the build's paths as Windows ones, as the Manager and the launcher do
     runs-on: windows-latest
     timeout-minutes: 90
-    # One writer of launcher.json and the build states at a time (promote.yaml is in this group too). Never cancelled
-    # in progress: a half-finished publish is worse than a queued one. A concurrency group is per repository:
-    # CatsAndBoats/launcher's addon updater, which also writes launcher.json, isn't held back by it; push_build.py
-    # reads launcher.json again just before writing it.
+    # One release build at a time: two would take the same version. Never cancelled in progress.
     concurrency:
-      group: r2-publish
+      group: vanacore-release-build
       cancel-in-progress: false
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -127,7 +139,7 @@ jobs:
 
       # ---- Version bump
 
-      # The version job found version.hpp's already released: set the next patch number, add its CHANGELOG.md section
+      # The version job found version.hpp's already on GitHub: set the next patch number, add its CHANGELOG.md section
       # made from the commits since the last release, and commit both to the branch (before the build, so the release
       # is of the commit that has them).
       - name: Bump the version
@@ -165,8 +177,8 @@ jobs:
         run: build-release.bat
 
       # VanaCore App (app.yaml releases it on its own): its newest published VanaCoreApp.exe and .dll, signed as they
-      # were released, into the package. Never a draft (an App only testers have), so vcdev goes back to the published
-      # App with every push here.
+      # were released, into the package. Never a draft or a pre-release (an App players don't have yet); publish puts
+      # in a newer one if one is published by then.
       - name: Bundle VanaCore App
         shell: pwsh
         env:
@@ -181,10 +193,10 @@ jobs:
           KVT: ${{ secrets.AZURE_TENANT_ID }}
           KVS: ${{ secrets.AZURE_CLIENT_SECRET }}
           KVC: ${{ secrets.AZURE_CERT_NAME }}
-          PUSH: ${{ inputs.deploy == 'push' }}
+          RELEASE: ${{ inputs.deploy == 'release' }}
         run: |
           if (-not ($env:KVU -and $env:KVI -and $env:KVT -and $env:KVS -and $env:KVC)) {
-            if ($env:PUSH -eq 'true') { throw 'The AZURE_* signing secrets are missing: an unsigned build is never pushed' }
+            if ($env:RELEASE -eq 'true') { throw 'The AZURE_* signing secrets are missing: an unsigned build is never released' }
             '::warning::The AZURE_* signing secrets are missing: the package is unsigned'
             exit 0
           }
@@ -205,16 +217,16 @@ jobs:
           $bad | ForEach-Object { "::error::No valid signature: $($_.FullName)" }
           if ($bad) { exit 1 }
 
-      # ---- Push to vcdev
+      # ---- Dry run: what the package would change on the vanacore build (nothing written)
 
       - name: Set up Python
-        if: inputs.deploy != 'none'
+        if: inputs.deploy == 'dry run'
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Push to vcdev
-        if: inputs.deploy != 'none'
+      - name: Dry run against vanacore
+        if: inputs.deploy == 'dry run'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }} # push_build.py reads cexi-addons' list of addons from GitHub
@@ -225,19 +237,18 @@ jobs:
           CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          $flags = @()
-          if ('${{ inputs.deploy }}' -ne 'push') { $flags += '--dry-run' }
+          $flags = @('--dry-run')
           if ('${{ inputs.deletes }}' -eq 'true') { $flags += '--deletes' }
-          python .github/scripts/push_build.py vcdev/vanacore --folder build/package/VanaCore --externals-from vanacore/vanacore @flags
+          python .github/scripts/push_build.py vanacore/vanacore --folder build/package/VanaCore @flags
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      # ---- Draft GitHub release, for promote.yaml to publish
+      # ---- Pre-release
 
-      # The zip holds VanaCore\ at its top: unzipped into the game's folder (or anywhere), it's the whole install.
-      # No debug symbols, and none of what other repositories publish to R2 (CatsEyeXI's plugins and addons), nor
-      # DLSS 5 (NVIDIA's, not released yet: the README says how a player adds it).
+      # The zip holds VanaCore\ at its top: unzipped into the game's folder (or anywhere), it's the whole install, and
+      # it's what publish pushes to R2. No debug symbols, and none of what other repositories publish to R2 (CatsEyeXI's
+      # plugins and addons), nor DLSS 5 (NVIDIA's, not released yet: the README says how a player adds it).
       - name: Zip
-        if: inputs.deploy == 'push' && inputs.release
+        if: inputs.deploy == 'release'
         shell: pwsh
         run: |
           foreach ($file in 'VanaCore.exe', 'VanaCore.Core.dll') {
@@ -246,8 +257,8 @@ jobs:
           if (Test-Path build/package/VanaCore/dlss/nvngx_dlssnr.dll) { throw 'The package has DLSS 5 in it: it must never be released here' }
           Compress-Archive -Path build/package/VanaCore -DestinationPath "build/package/VanaCore-$env:VERSION.zip"
 
-      - name: Draft release
-        if: inputs.deploy == 'push' && inputs.release
+      - name: Pre-release
+        if: inputs.deploy == 'release'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -268,21 +279,163 @@ jobs:
             "No CHANGELOG.md section for $version, so the release lists the commits, sorted by their wording." >> $env:GITHUB_STEP_SUMMARY
           }
           $notes | Set-Content -Path build/package/notes.md -Encoding utf8
-          # this version's earlier draft, of a build vcdev no longer holds, gives way to this one
+          # a draft of this version (the old flow's, never released) gives way to this one
           gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
             Where-Object { $_.draft -and $_.name -eq "VanaCore $version" } |
-            ForEach-Object { gh api -X DELETE "repos/${{ github.repository }}/releases/$($_.id)"; "Replaced the earlier draft of VanaCore $version" }
-          gh release create $tag "build/package/VanaCore-$version.zip" --draft `
+            ForEach-Object { gh api -X DELETE "repos/${{ github.repository }}/releases/$($_.id)"; "Replaced the draft of VanaCore $version" }
+          gh release create $tag "build/package/VanaCore-$version.zip" --prerelease --latest=false `
             --target (git rev-parse HEAD) --title "VanaCore $version" --notes-file build/package/notes.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "Draft release VanaCore $version made: promote.yaml publishes it when it promotes this build." >> $env:GITHUB_STEP_SUMMARY
+          "Pre-release VanaCore $version made: approve the production deployment to give it to players." >> $env:GITHUB_STEP_SUMMARY
 
-  # The draft release's VanaCoreInstaller.exe (installer.yaml), made from the zip just put on it
+  # The pre-release's VanaCoreInstaller.exe (installer.yaml), made from the zip just put on it, so testers can install it
   installer:
     name: Installer
-    needs: [version, release]
-    if: inputs.deploy == 'push' && inputs.release
+    needs: [version, build]
+    if: inputs.deploy == 'release'
     uses: ./.github/workflows/installer.yaml
     with:
       tag: v${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  # The gate: the production environment's required reviewers approve (or reject) this run's pre-release here. Its own
+  # job, holding nothing, so a run waiting for approval keeps no R2 lock and no runner.
+  approve:
+    name: Approve VanaCore ${{ needs.version.outputs.version }} for players
+    needs: [version, build, installer]
+    if: inputs.deploy == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production
+      url: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.version.outputs.version }}
+    permissions: {}
+    steps:
+      - name: Approved
+        run: echo "VanaCore ${{ needs.version.outputs.version }} approved for players"
+
+  publish:
+    name: VanaCore ${{ needs.version.outputs.version }} to players
+    needs: [version, approve]
+    # push_build.py compares the build's paths as Windows ones
+    runs-on: windows-latest
+    timeout-minutes: 60
+    # One writer of launcher.json and the build states at a time (app.yaml is in this group too). Never cancelled in
+    # progress: a half-finished publish is worse than a queued one. A concurrency group is per repository:
+    # CatsAndBoats/launcher's addon updater, which also writes launcher.json, isn't held back by it; push_build.py
+    # reads launcher.json again just before writing it.
+    concurrency:
+      group: r2-publish
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+
+    steps:
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/push_build.py
+            .github/scripts/bundle_app.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # The run's pre-release, still one, and not older than the latest release (an old run approved late would put an
+      # older build in front of players). Its zip, unzipped: the files players get.
+      - name: The pre-release
+        id: release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:VERSION"
+          $releases = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json)
+          $release = @($releases | Where-Object tag_name -eq $tag)[0]
+          if (-not $release) { throw "No release $tag" }
+          if ($release.draft -or -not $release.prerelease) { throw "$($release.name) isn't a pre-release any more: nothing published" }
+          $latest = gh api "repos/${{ github.repository }}/releases/latest" 2>$null | ConvertFrom-Json
+          $global:LASTEXITCODE = 0 # (none yet is fine)
+          if ($latest -and $latest.tag_name -match '^v\d') {
+            if ([version]($latest.tag_name -replace '^v', '') -gt [version]$env:VERSION) {
+              throw "$($latest.name) is newer and already latest: $($release.name) isn't published over it"
+            }
+          }
+          $asset = @($release.assets | Where-Object name -like 'VanaCore-*.zip')[0]
+          if (-not $asset) { throw "$($release.name) has no zip" }
+          $zip = Join-Path $env:RUNNER_TEMP $asset.name
+          Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream' } `
+            -Uri "https://api.github.com/repos/${{ github.repository }}/releases/assets/$($asset.id)" -OutFile $zip
+          $unzipped = Join-Path $env:RUNNER_TEMP release
+          Expand-Archive -Path $zip -DestinationPath $unzipped
+          foreach ($file in 'VanaCore.exe', 'VanaCore.Core.dll') {
+            $path = Join-Path $unzipped "VanaCore/$file"
+            if (-not (Test-Path $path)) { throw "$($asset.name) has no $file" }
+            if ((Get-AuthenticodeSignature -LiteralPath $path).Status -ne 'Valid') { throw "$($asset.name)'s $file has no valid signature" }
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "name=$($release.name)" >> $env:GITHUB_OUTPUT
+          "folder=$(Join-Path $unzipped VanaCore)" >> $env:GITHUB_OUTPUT
+          # VanaCore's older pre-releases, never approved: this one supersedes them
+          "older=$(($releases | Where-Object { $_.prerelease -and -not $_.draft -and $_.tag_name -match '^v\d' -and $_.tag_name -ne $tag -and
+            [datetime]$_.created_at -lt [datetime]$release.created_at } | ForEach-Object tag_name) -join ' ')" >> $env:GITHUB_OUTPUT
+
+      # R2 first, then latest: the launcher's GitHub fallback checks a file against R2's state before writing it
+      - name: Push to vanacore
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # push_build.py reads cexi-addons' list of addons from GitHub
+          R2_S3_ENDPOINT: ${{ secrets.R2_S3_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          $flags = @()
+          if ('${{ inputs.deletes }}' -eq 'true') { $flags += '--deletes' }
+          python .github/scripts/push_build.py vanacore/vanacore --folder '${{ steps.release.outputs.folder }}' @flags
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Mark it latest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit '${{ steps.release.outputs.tag }}' --prerelease=false --latest --repo '${{ github.repository }}'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # (their tags too: the App's list of versions to install is the tags)
+          foreach ($old in '${{ steps.release.outputs.older }}' -split ' ' | Where-Object { $_ }) {
+            gh release delete $old --cleanup-tag --yes --repo '${{ github.repository }}'
+          }
+          "## ${{ steps.release.outputs.name }} released to players (vanacore build and latest release)" >> $env:GITHUB_STEP_SUMMARY
+
+      # VanaCore App: the newest published one into the vanacore build and the release just published. The build's
+      # copy is the App published when it was built, and app.yaml may have published a newer one since.
+      - name: Bundle VanaCore App
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          R2_S3_ENDPOINT: ${{ secrets.R2_S3_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          & .github/scripts/bundle_app.ps1 -Repo '${{ github.repository }}' -Build vanacore/vanacore -Release '${{ steps.release.outputs.tag }}'
+
+  # The published release's VanaCoreInstaller.exe made again (installer.yaml): its zip may have a newer App now
+  installer-published:
+    name: Installer (published)
+    needs: publish
+    uses: ./.github/workflows/installer.yaml
+    with:
+      tag: ${{ needs.publish.outputs.tag }}
     secrets: inherit

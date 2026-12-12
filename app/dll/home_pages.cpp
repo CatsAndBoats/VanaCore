@@ -538,6 +538,8 @@ std::wstring Home::drop_value(int d) const
         return trimmed(ini_get(L"client", L"imgui.font"));
     if (d == kVanaCoreVersion) // ([app] vanacore.version: unset, Auto)
         return picked_version();
+    if (d == kAutoGap) // ([app] autostart.gap, seconds: unset, 2)
+        return std::to_wstring(auto_gap());
     if (d >= kMaxFps) {
         const FpsKey& k = kFpsKeys[d - kMaxFps];
         const std::wstring v = trimmed(ini_get(L"client", k.key, k.fallback));
@@ -579,6 +581,20 @@ std::vector<Home::Choice> Home::choices(int d) const
         return slot_choices();
     if (d == kVanaCoreVersion)
         return vanacore_choices();
+    if (d == kAutoGap) { // (AUTO START's gap; one the file has that isn't listed too)
+        const int now = auto_gap();
+        bool listed = false;
+        for (const int seconds : {1, 2, 3, 5, 10, 15, 20, 30, 45, 60}) {
+            if (!listed && now < seconds)
+                out.push_back({std::to_wstring(now), std::to_wstring(now) + L" seconds"});
+            listed = listed || now <= seconds;
+            out.push_back({std::to_wstring(seconds), seconds == 1 ? std::wstring(L"1 second") : std::to_wstring(seconds) +
+                                                         (seconds == kAutoGapUnset ? L" seconds (default)" : L" seconds")});
+        }
+        if (!listed)
+            out.push_back({std::to_wstring(now), std::to_wstring(now) + L" seconds"});
+        return out;
+    }
     if (d >= kMaxFps) { // (/vana's Max FPS, Cutscene FPS, Background FPS; a rate the file has that isn't listed too)
         if (d == kCutsceneFps)
             out.push_back({L"", L"Same as Max FPS"});
@@ -708,6 +724,8 @@ void Home::pick(int index)
         ini_set(L"client", L"imgui.font", value.empty() ? nullptr : &value);
     } else if (drop_ == kVanaCoreVersion) {
         pick_version(value);
+    } else if (drop_ == kAutoGap) { // (the default: the key taken out)
+        ini_set(L"app", L"autostart.gap", value == std::to_wstring(kAutoGapUnset) ? nullptr : &value);
     } else if (drop_ >= kMaxFps) {
         ini_set(L"client", kFpsKeys[drop_ - kMaxFps].key, value.empty() ? nullptr : &value);
     } else if (drop_ == kMode) {

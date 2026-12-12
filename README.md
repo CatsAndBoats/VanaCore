@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CatsAndBoats/VanaCore/releases/latest"><img src="https://img.shields.io/github/v/release/CatsAndBoats/VanaCore?include_prereleases&label=version&color=2454eb" alt="Version"></a>
+  <a href="https://github.com/CatsAndBoats/VanaCore/releases/latest"><img src="https://img.shields.io/github/v/release/CatsAndBoats/VanaCore?label=version&color=2454eb" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-2454eb" alt="Licence: GPL-3.0-or-later"></a>
   <a href="https://github.com/CatsAndBoats/VanaCore/releases"><img src="https://img.shields.io/github/downloads/CatsAndBoats/VanaCore/total?color=2454eb" alt="Downloads"></a>
 </p>
@@ -78,7 +78,7 @@ Enix.
 
 - **Main developers:** [Vekien](https://github.com/vekien) and [Carver](https://github.com/CarverXI)
 - **GM icons:** Ramtough and Ark
-- **World and Interface Sounds Volume:** Settra
+- **Action, Ambient and Interface Sounds Volume:** Settra
 - **Smooth timing above 60 FPS:** [SQLCommit](https://github.com/SQLCommit), whose [TrueFPS](https://github.com/SQLCommit/TrueFPS) (MIT) is its engine
 - **Special thanks:** [RubyMatrix](https://github.com/rubymatrix), whose [xi-on-anything](https://github.com/rubymatrix/xi-on-anything)
   is where VanaCore's Direct3D 12 renderer and effects began, and [Masikis](https://github.com/masikis), for in-depth

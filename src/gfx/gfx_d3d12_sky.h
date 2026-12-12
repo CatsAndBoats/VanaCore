@@ -38,6 +38,7 @@ static const char SKY_HLSL[] =
     "  float4 layer;   // the shell: bottom and top (km over the ground), extinction a km at full density; w the type (0 a deck, 0.5 heaps, 1 towers)\n"
     "  float4 below;   // x 1: the same shell under the camera too, for rays looking down (the Sky zones); y 1: none overhead;\n"
     "                  // z how much of the sun's light the shell under the camera takes with the sun overhead (0 to 1); w 1: its wisps\n"
+    "  float4 thin;    // the thin sheets over the shell: x the cloudlets, y the veils (0 none to 2); w the low sun's colours (0 to 2)\n"
     "};\n"
     "cbuffer Bind : register(b1) { uint4 ti[2]; uint4 si[2]; };\n"
     "Texture2D tx2[] : register(t0, space1);\n"
@@ -230,6 +231,103 @@ static const char SKY_HLSL[] =
     "  float a = (1.0 - (1.0 - big) * (1.0 - 0.9 * few) * (1.0 - comb)) * exp(-t / 70.0) * smoothstep(0.0, 0.1, u.y);\n"
     "  return float4(sunl * (0.8 + 0.25 * hg(mu, 0.6)) * 0.8 + skym * 0.4, a);\n"
     "}\n"
+    // --- the thin sheets (thin.x the cloudlets, thin.y the veils: how much of each the weather has, 0 none to 2) ---
+    // The low sun's light on a sheet H km up at x (km from the camera, in the sheet's plane). The sun's height isn't the camera's
+    // there: toward the sun it stands higher (the ground curves away), and a high cloud sees over the horizon, so it's lit from
+    // below after the ground's sunset. The lower the sun as the cloud sees it, the more air its light came through: white, gold,
+    // orange, red, then none. warm: how much of that the hour has (the game's light, its red over its blue: none by the moon)
+    "float3 lowcol(float eg) {\n"
+    "  float3 c = lerp(float3(0.80, 0.20, 0.30), float3(1.0, 0.30, 0.13), st(eg, -0.035, 0.0));\n"
+    "  c = lerp(c, float3(1.0, 0.56, 0.24), st(eg, 0.0, 0.06));\n"
+    "  return lerp(c, 1.0, st(eg, 0.06, 0.30));\n"
+    "}\n"
+    "float3 lowsun(float2 x, float H, float3 L, float warm, out float eg) {\n"
+    "  float2 lh = L.xz / max(length(L.xz), 1e-4);\n"
+    "  eg = L.y + dot(x, lh) / PLANET;\n"
+    "  return lerp(1.0, lowcol(eg), warm) * st(eg + sqrt(2.0 * H / PLANET), 0.0, 0.03);\n"
+    "}\n"
+    "float sr(float a, float y, float b) { return st(nz(float3(a, y, b)).r, 0.30, 0.85); }\n"
+    // the cloudlets: a sheet broken into rows of small clouds (a mackerel sky). One size of them (sp km): the cube's Worley
+    // cells, drawn into rows across the wind (bent by sines), evened where fp (km a pixel there) is near their size
+    "float cl1(float2 x, float sp, float fp) {\n"
+    "  float2 s = float2(x.x * 0.60 - x.y * 0.80, x.y * 0.60 + x.x * 0.80) / sp;\n"
+    "  float rows = 0.5 + 0.5 * sin((s.x + 6.0 * sin(s.y / 23.0 + s.x / 41.0) + 1.6 * sin(s.y / 5.7 + s.x / 15.0) + 0.5 * sin(s.y / 2.1 + 1.7)) * 6.2832 / 1.7);\n"
+    "  float4 c = nz(float3(x.x / (8.0 * sp), 0.21, x.y / (8.0 * sp)));\n"
+    "  float cells = st(c.g, 0.35, 0.90) * 0.7 + st(c.b, 0.35, 0.90) * 0.3;\n"
+    "  float far = saturate((fp - 0.25 * sp) / (0.6 * sp));\n"
+    "  return lerp(cells, 0.45, far) * 0.68 + lerp(rows, 0.5, saturate((fp - 0.5 * sp) / (1.2 * sp))) * 0.32;\n"
+    "}\n"
+    // ... where the sheet is (m: patches some 40 km across, drifting with frame.w), small ones in places and bigger in others
+    "float2 cloudlets(float2 x, float fp, float amt) {\n"
+    "  float m = sr(x.x / 150.0, 0.31 + frame.w, x.y / 150.0) * 0.6 + sr(x.x / 47.0, 0.63 + frame.w, x.y / 47.0) * 0.4;\n"
+    "  float cov = st(m, 1.0 - 0.5 * amt, 1.2 - 0.5 * amt);\n"
+    "  if (cov <= 0.0) return float2(0.0, 0.0);\n"
+    "  float big = sr(x.x / 61.0, 0.47, x.y / 61.0);\n"
+    "  float d = lerp(cl1(x, 0.24, fp), cl1(float2(x.x * 0.94 + x.y * 0.34, x.y * 0.94 - x.x * 0.34) + 9.0, 0.55, fp), smoothstep(0.35, 0.65, big));\n"
+    "  return float2(st(d, 0.52 - 0.22 * cov, 0.70 - 0.22 * cov) * st(cov, 0.0, 0.3), d);\n"
+    "}\n"
+    // the veils: thin sheets in soft patches, combed into short curved fibres. One set of them: its fibres along s.x, bent a little by
+    // sines a few km long so no two patches comb the same way (straight ones all run to one point of the sky, like rays)
+    "float veil1(float2 s, float fp, float amt, float seed) {\n"
+    "  s += float2(1.5 * sin(s.y / 5.2 + 0.7 + 1.1 * sin(s.x / 7.9)) + 0.5 * sin(s.y / 1.7 + s.x / 4.1 + seed * 9.0),\n"
+    "              2.0 * sin(s.x / 4.6 + 1.3 * sin(s.y / 6.1 + seed * 5.0)) + 0.7 * sin(s.x / 1.9 - s.y / 3.7 + 2.0));\n"
+    "  float e = sr(s.x / 64.0, seed + frame.w, s.y / 47.0) * 0.6 + sr(s.x / 27.0, seed + 0.4 + frame.w, s.y / 19.0) * 0.4;\n"
+    "  float f = sr(s.x / 21.0, seed + 0.2, s.y / 8.0) * 0.5 + lerp(sr(s.x / 7.5, seed + 0.5, s.y / 2.6), 0.5, saturate((fp - 0.4) / 1.0)) * 0.5;\n"
+    "  float a = saturate((e - (0.82 - 0.36 * amt) - 0.34 * (1.0 - f)) / 0.40);\n"
+    "  return a * a * (3.0 - 2.0 * a) * lerp(0.6, 1.0, f);\n"
+    "}\n"
+    // ... and two sets, across each other
+    "float veils(float2 x, float fp, float amt) {\n"
+    "  float v1 = veil1(float2(x.x * 0.42 + x.y * 0.91, x.y * 0.42 - x.x * 0.91), fp, amt, 0.13);\n"
+    "  float v2 = veil1(float2(x.x * 0.93 - x.y * 0.36, x.y * 0.93 + x.x * 0.36) + 37.0, fp, amt * 0.85, 0.61);\n"
+    "  return 1.0 - (1.0 - v1) * (1.0 - v2);\n"
+    "}\n"
+    // both, lit: the veils 8 km up behind the cloudlets 5.5 km up. Their light (rgb) and cover (a)
+    "float4 sheets(float3 u, float3 L, float3 skym, float lum, float3 dm) {\n"
+    "  float warm = saturate((suncol.r - suncol.b) * 2.5) * saturate(thin.w);\n"
+    "  float2 lh = L.xz / max(length(L.xz), 1e-4);\n"
+    "  float3 shade = skym * 0.55 + lum * 0.12;\n"
+    "  float base = min(lum * 2.2, 1.0);\n"
+    "  float edge = smoothstep(0.0, 0.07, u.y);\n"
+    "  float3 S = 0.0;\n"
+    "  float T = 1.0, pix = 0.004 / max(u.y, 0.03);\n"
+    "  if (thin.x > 0.0) {\n"
+    "    float H = 5.5 * layer.x / 1.2, t = shell(u.y, H), eg;\n"
+    "    float2 x = u.xz * t + cloud2.xy * 0.5 + float2(-23.0, 71.0);\n"
+    "    float fp = t * pix;\n"
+    "    float2 q0 = cloudlets(x, fp, thin.x);\n"
+    "    float d0 = q0.x;\n"
+    "    if (d0 > 0.0) {\n"
+    "      float2 q1 = cloudlets(x + lh * 0.09, fp, thin.x);\n"
+    "      float3 sl = lowsun(x, H, L, warm, eg);\n"
+    "      float glow = warm * st(eg, 0.12, 0.02) * 0.55 * thin.w;\n"
+    "      float rel = saturate(0.40 + 3.0 * (q0.y - q1.y));\n"
+    // by day white all through; under a low sun lit from the side, each one's far half in shade
+    "      float lit = lerp(0.72 + 0.45 * rel, 0.15 + 1.0 * rel + 0.45 * (1.0 - d0), warm * st(eg, 0.30, 0.06));\n"
+    "      float3 c = sl * (base + glow) * lit + shade * lerp(1.0, 0.75, d0);\n"
+    "      float f = (1.0 - exp(-t / 110.0)) * 0.85;\n"
+    "      float a = d0 * 0.93 * edge;\n"
+    "      S += lerp(c, dm, f) * a;\n"
+    "      T *= 1.0 - a;\n"
+    "    }\n"
+    "  }\n"
+    "  if (thin.y > 0.0) {\n"
+    "    float H = 8.0, t = shell(u.y, H), eg;\n"
+    "    float2 x = u.xz * t + float2(57.0, -31.0);\n"
+    "    float fp = t * pix;\n"
+    "    float v = veils(x, fp, thin.y);\n"
+    "    if (v > 0.0) {\n"
+    "      float3 sl = lowsun(x, H, L, warm, eg);\n"
+    "      float glow = warm * st(eg, 0.12, 0.02) * 0.55 * thin.w;\n"
+    "      float3 c = sl * (base + glow) * (0.55 + 0.45 * v) + shade * 0.8;\n"
+    "      float f = (1.0 - exp(-t / 130.0)) * 0.85;\n"
+    "      float a = v * 0.80 * edge;\n"
+    "      S += T * lerp(c, dm, f) * a;\n"
+    "      T *= 1.0 - a;\n"
+    "    }\n"
+    "  }\n"
+    "  return float4(S, 1.0 - T);\n"
+    "}\n"
     "float4 march(float3 d, float2 px) {\n"
     "  float3 u = float3(d.x, -d.y, d.z); // y up\n"
     "  float sg = 1.0; // -1 under the camera: the ray, the sun and the shell's up are all turned over (g_below)\n"
@@ -258,6 +356,8 @@ static const char SKY_HLSL[] =
     "  float3 skym = dome(1.0, b, n).rgb * 0.5 + dome(0.15, b, n).rgb * 0.5;\n"
     "  float lum = dot(skym, float3(0.2126, 0.7152, 0.0722)), sm = max(suncol.r, max(suncol.g, suncol.b));\n"
     "  float3 sunl = (sm > 0.02 ? lerp(suncol.rgb / sm, 1.0, 0.3) : 1.0) * min(lum * 2.2, 1.0) * up * lo;\n"
+    // ... reddened as the sun gets low (lowcol, as the thin sheets' is), in a warm hour's light alone
+    "  sunl *= lerp(1.0, lowcol(L.y * sg + 0.02) * 1.5, saturate((suncol.r - suncol.b) * 2.5) * saturate(thin.w));\n"
     // the shade's light: the sky's, greyer and lifted (a cloud's own lit parts and the ground light its shade too)
     "  float3 shade = skym * 0.75 + lum * 0.35 + sunl * 0.12;\n"
     "  float alb = lerp(1.0, 0.55, cloud.y), ext = layer.z;\n"
@@ -298,6 +398,12 @@ static const char SKY_HLSL[] =
     "  float f = (1.0 - exp(-t0 / 24.0)) * 0.9, edge = smoothstep(0.0, 0.03, u.y);\n"
     "  S = lerp(S, (1.0 - T) * dm, f) * edge;\n"
     "  T = lerp(1.0, T, edge);\n"
+    // the thin sheets, behind the shell's clouds and in front of the wisps (none under the camera)
+    "  if ((thin.x > 0.0 || thin.y > 0.0) && !g_below) {\n"
+    "    float4 sh = sheets(u, L, skym, lum, dm);\n"
+    "    S += T * sh.rgb;\n"
+    "    T *= 1.0 - sh.a;\n"
+    "  }\n"
     "  if (frame.z > 0.0 && (!g_below || below.w > 0.5)) {\n"
     "    float4 wi = wisps(u, mu, sunl, skym);\n"
     // under the camera they drift over the deck's tops (behind it they'd show in its gaps alone), never darker than the
@@ -365,6 +471,7 @@ typedef struct SkyU
     float prevm[4][4];
     float layer[4];
     float below[4];
+    float thin[4];
 } SkyU;
 
 #define SKY_NOISE_SIDE 528 /* the noise cube's atlas: 8 slices across of 66 texels (64 and a border) */
@@ -543,6 +650,7 @@ int gfx_sky(const GfxSky* s)
     u.layer[0] = 1.2f * hgt, u.layer[1] = 3.6f * hgt, u.layer[2] = 45.0f; /* extinction: crisp edges (a cloud's ~20 m free path) */
     u.layer[3] = s->cloud_type;
     u.below[0] = s->cloud_below, u.below[1] = s->cloud_hide, u.below[2] = s->cloud_below_sun, u.below[3] = s->cloud_below_wisps;
+    u.thin[0] = s->cloud_small, u.thin[1] = s->cloud_thin, u.thin[3] = s->cloud_sunset;
     const int part_was = gpu_part_cur();
     gpu_part(GP_TRUESKY);
     uint32_t tw, th;

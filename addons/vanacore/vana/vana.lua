@@ -204,7 +204,8 @@ local MOVED_PANELS = { ['Snow Trails'] = { 'mods', 2 }, ['Mass Grass'] = { 'mods
                        ['Water Shader'] = { 'mods', 4 }, -- (the Experimental page's till 2026-11-27)
                        ['Stone Relief (WIP)'] = { 'mods', 5 },
                        ['True Sky'] = { 'mods', 6 }, -- (2026-11-29)
-                       ['Mass Birds'] = { 'mods', 7 } } -- (2026-12-04)
+                       ['Mass Birds'] = { 'mods', 7 }, -- (2026-12-04)
+                       ['Living Sand'] = { 'mods', 8 } } -- (2026-12-05)
 -- the Game Options tab's sections shown on the Mods page instead, by their heading (after the Graphics tab's)
 local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true, ['???'] = true }
 -- the pages showing them, which a Graphics preset reads too (preset_keys)
@@ -5078,15 +5079,23 @@ function M.hy.time_bar(dl, x, y, pw, shown)
     local alpha = enabled and 1 or 0.4
     local at = left + M.text_spaced(dl, left, cy, 'TIME OF DAY', P.text, fonts.semi, 12.5, alpha, S(1.2)) + S(18)
     local time_w = S(46) -- (the time's column, its text against the reset)
-    M.text_right_mid(dl, right - S(18), cy, lib ~= nil and lib.name(minute) or '--:--', held ~= nil and P.cyan or P.white, fonts.semi, 15, alpha)
+    M.text_right_mid(dl, right - S(40), cy, lib ~= nil and lib.name(minute) or '--:--', held ~= nil and P.cyan or P.white, fonts.semi, 15, alpha)
     -- (the slider's own value left out: its column and the gap before it are the 9 over)
     local value, moved = M.slider('##hy.time', at, cy - S(5), minute / 60, 0, 24 - 1 / 12, 1 / 12, enabled, {
-        text = '', width = right - S(18) - time_w - at, value_w = 1,
+        text = '', width = right - S(40) - time_w - at, value_w = 1,
         marks = { { 0, 'Midnight' }, { 6, 'Dawn' }, { 12, 'Noon' }, { 18, 'Dusk' } },
     })
     if moved and lib ~= nil then
+        M.daytime.play = nil -- (dragged: the hour held where it's put)
         M.daytime.at = value
         lib.set(math.floor(value * 60 + 0.5) % 1440)
+    end
+    -- play: the day run through in a minute, round and round (data.lua M.daytime.play_set); pause while it plays
+    local playing = M.daytime.play ~= nil
+    local play, over_play = M.icon_button('##hy.time.play', right - S(22), cy, playing and 'pause' or 'play', 11, P.accent2,
+                                          playing and P.accent or P.dim, enabled)
+    if play then
+        M.daytime.play_set(not playing)
     end
     -- the reset: always red, so it's found
     local reset, over = M.icon_button('##hy.time.reset', right, cy, 'reset', 11, '#FFA7AE', P.rose)
@@ -5097,6 +5106,8 @@ function M.hy.time_bar(dl, x, y, pw, shown)
     M.hline(dl, x, x + pw, y + shown, P.border)
     if over then
         M.tooltip("Back to the zone's own time")
+    elseif over_play then
+        M.tooltip(playing and 'Pause' or 'Play a whole day in a minute, over and over')
     end
 end
 
@@ -6019,6 +6030,7 @@ local function present()
             print('VanaCore: debug: ' .. tostring(err))
         end
     end
+    pcall(M.draw_sun_balls) -- the Debug view's Characters in the sun maps, over the picture (debug.lua)
     if M.gptest.recording then -- the Gamepad Test's recording runs with its window shut too
         local ok, err = pcall(M.gamepadtest_tick, now)
         if not ok and now - gptest_failed_at > 2 then
@@ -6258,6 +6270,7 @@ vana.events.on('load', function ()
 end)
 
 vana.events.on('present', present)
+vana.events.on('present', function () M.daytime.tick() end, 'daytime_play') -- the Time of Day bar's play, the window open or not
 
 -- /vana grass capture [name]: the plant sheets drawn near the player go into the library (config\grass) and the
 -- catalogue; list, reload. A capture's answer comes some frames later (waiting).

@@ -84,9 +84,15 @@
  * let go elsewhere. Pz, nz the pixel's view position and normal */
 #define WET_LAYER_HLSL \
     "    bool wchr = u.rays.w > 0.0 && u.aoc.w > 0.0 && texel(7, px).r > 0.5;\n" \
-    "    float3 Pz = view_pos(i.pos.xy, z); float4 nz = normal_at_r(0, i.pos.xy, Pz);\n" \
+    /* (the surface's normal only where something reads it: with the rain's mask bound or on a wet character, before the layer; \
+     * else only where the layer has something to lay - most of the picture, walls and sky and ground that doesn't reflect, has \
+     * none, and every pixel of it had its normal worked out, 2 ms a frame at 2560x1600 with the rest of this pass, 2026-12-11) */ \
+    "    float3 Pz = view_pos(i.pos.xy, z); float4 nz = float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "    bool wnz = u.rain.w > 0.0 || wchr;\n" \
+    "    [branch] if (wnz) nz = normal_at_r(0, i.pos.xy, Pz);\n" \
     "    bool wzg = !wchr && u.rain.w > 0.0 && u.rain.x > 0.0 && nz.w > 0.0 && dot(nz.xyz, u.up.xyz) < 0.6;\n" \
     "    float4 L = lay_at(2, 4, i.uv, dist, wchr || wzg);\n" \
+    "    [branch] if (!wnz && (L.a > 0.0 || any(L.rgb > 0.0))) nz = normal_at_r(0, i.pos.xy, Pz);\n" \
     "    bool wzr = !wchr && u.rain.w > 0.0 && L.b < -0.3;\n" \
     "    float fk = L.b < 0.0 ? 1.0 / max(-L.b, 0.3) : 0.0;\n" \
     "    if (!wchr && !wzr && L.b < 0.0) L = float4(0.0, 0.0, 0.0, 0.0);\n"

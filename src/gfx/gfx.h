@@ -187,6 +187,12 @@ typedef struct GfxFsKey
                      * world's instead, wrapped back into it at each sample (gfx_hlsl.c uvr_w); 0 none */
     uint8_t gear_view; /* shiny gear (Direct3D 12, gfx_gear.h). Debug view 37: 1 the draw in grey, 2 grey and yellow by the alpha going
                         * into stage 1. 3: the game's reflection picture (stage 1) left out, VanaCore's shine laid in its place (gfx_d3d12_gear.h) */
+    uint8_t sand; /* VanaCore's Living Sand (sand.c, gfx_hlsl_sand.h), 1 the
+                   * sand's surface, the zone's sand ground drawn again over a copy of the scene's colour (stage 6) with its ripples,
+                   * prints (stage 5), grains and tones; 2 the heat shimmer, a screen-space draw over the copy; 3 the grains and
+                   * dust in the air, soft particles lit by the scene */
+    uint8_t pad[7]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
+                     * lib_hash): 124 bytes, which sand and gear_view took it to with one byte each */
 } GfxFsKey;
 
 /* The render pipeline beyond the functions: blending and the color write mask. */
@@ -534,6 +540,9 @@ typedef struct GfxScene
      * as strong as the sun brings its shadows in as the sun's do */
     float brighten[2];
     float inside; /* indoors, 0 to 1 (d3d8_sun.c d3d8_inside) */
+    /* ... or in a town's house or shop, whose rooms are part of an outdoor zone (d3d8_set_in_sub_area), eased the same: the lamp
+     * lights stay on by day under either (gfx_d3d12_lamp_clock.h) */
+    float under_roof;
     /* 1: VanaCore's water pass drew this frame over a copy of the depth taken before it (gfx_scene_snapshot) and the sun's shadows
      * are to leave it alone ([graphics] water.shadows 0, d3d8_water.h water_pass): fx_ao takes a pixel whose depth the pass
      * changed as lit, with no occlusion */
@@ -586,6 +595,10 @@ void gfx_scene_world_depth(GfxTex* depth);
  * the target itself. The back end keeps the two (made again at another size or format); w and h are the target's size. 0 when
  * there is nothing to copy (no device, a target not drawn with a depth of its own size): the water is then drawn without them. */
 int gfx_scene_snapshot(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy, uint32_t* w, uint32_t* h);
+/* ... and a second pair of copies, taken the same way, for a pass that isn't the water's (Living Sand's surface before it, its
+ * shimmer after it: sand.c): the first pair stays as the water pass took it, for what reads it after the pass (the water's draws
+ * kept for after the scene, fx_ao's water mask) */
+int gfx_scene_snapshot2(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy, uint32_t* w, uint32_t* h);
 /* A screenshot of the scene without the game's interface (gfx_scene_shot.h; the MCP server's screenshot tool with ui false).
  * gfx_scene_shot_want(1) asks for one: the back end copies the next frame's scene as the frame shows it - the game's own effects
  * in it, made larger by the upscaler, graded - just before the game's interface goes into it or over it (the names over heads,
@@ -690,6 +703,11 @@ typedef struct GfxSky
     float cloud_hide;     /* 1: none overhead (the Sky zones: sky.clouds.hide_upper) */
     float cloud_below_sun; /* how much of the sun's light the clouds under the camera take with the sun overhead (sky.clouds.below.sun) */
     float cloud_below_wisps; /* 1: the high wisps over the clouds under the camera too (sky.clouds.below.streaks) */
+    float cloud_small;    /* the cloudlets (a mackerel sky: small clouds in rows, 5.5 km up), 0 none to 2 (the weather's times
+                           * sky.clouds.cloudlets, eased): a dawn's or a dusk's only, none under a high sun or the moon */
+    float cloud_thin;     /* the veils (thin streaked sheets, 8 km up), 0 none to 2 (the weather's times sky.clouds.veils, eased):
+                           * as the cloudlets */
+    float cloud_sunset;   /* the low sun's colours on the clouds, 0 none to 2 (sky.clouds.sunset) */
     float sun_dir[3];     /* toward the game's sun (the moon by night), in the dome's space */
     float sun_col[3];     /* ... and its light's colour */
 } GfxSky;
@@ -827,6 +845,25 @@ extern int gfx_watching;
  * isn't an average over the time it was off. */
 extern uint32_t gfx_profile_epoch;
 uint64_t gfx_now_ns(void);
+
+/* A helper thread for work the render thread hands off and takes up a frame later (the sea's waves, d3d8_water_ocean.h): one
+ * job at a time, a thread of its own per GfxJob (zeroed to start with), made at the first. All from the render thread.
+ * gfx_job_start hands fn(arg) over (0 when there is no thread to be had: the caller does the work itself); gfx_job_state says
+ * 0 none handed over, 1 at work, 2 done; gfx_job_take puts a done one back to 0; gfx_job_wait waits out one at work. What
+ * fn writes is the thread's own till the state is 2. gfx_shared.c */
+typedef struct GfxJob
+{
+    void (*fn)(void* arg);
+    void* arg;
+    volatile long state;
+    void* thread;
+    void* wake;
+    int failed;
+} GfxJob;
+int gfx_job_start(GfxJob* j, void (*fn)(void* arg), void* arg);
+int gfx_job_state(GfxJob* j);
+void gfx_job_take(GfxJob* j);
+void gfx_job_wait(GfxJob* j);
 void gfx_prof_front(uint64_t ns);
 /* VanaCore's own world, for the frame profile (/vana stats): what the CPU and the GPU do from gfx_work(w) on is w's, apart from
  * the game's draws, till the next gfx_work (another one's from there) or gfx_work(-1). Nothing while the profile is off;
@@ -844,6 +881,7 @@ enum
     GFX_WORK_BIRDS,    /* Mass Birds (birds_scene) */
     GFX_WORK_FLOORS,  /* the zone's floors for the reflections (floors_scene) */
     GFX_WORK_ZONEMESH, /* the zone's own meshes for the sun's maps (zonemesh_scene) */
+    GFX_WORK_SAND,     /* Living Sand (sand_pass, sand_late_pass) */
     GFX_WORK_N
 };
 void gfx_work(int work);

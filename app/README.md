@@ -24,7 +24,7 @@ Both land in `app\build\Release\` (Debug in `app\build\Debug\`), each with its `
 At the splash, VanaCoreApp.exe reads the newest published App's `app.json` from the latest release
 (`releases/latest/download/app.json`: a file download, not GitHub's API, which allows an address 60 calls an hour) and
 compares its version with VanaCoreApp.dll's own. The latest release is always a VanaCore, so the workflows keep a copy of
-the newest App's `app.json` on it (`.github/scripts/bundle_app.ps1` on every new one, `app.yaml`'s prod on the one there);
+the newest App's `app.json` on it (`.github/scripts/bundle_app.ps1`, when a VanaCore or an App is approved);
 one without it reads as nothing newer. A newer App's DLL is downloaded (`releases/download/app-v<version>/VanaCoreApp.dll`), checked
 against `app.json`'s SHA-256, its signature and signer (the exe's), and its version, then swapped in; the old DLL stays
 beside it as `VanaCoreApp.dll.old` and comes back if the new one won't load. Only the DLL: a release whose API needs a newer
@@ -38,7 +38,8 @@ Where VanaCoreInstaller.exe put VanaCore (its `unins000.dat` beside the App), th
 newest release's installer, checked (signed, by whoever signed the App) and run silently over the folder (`dll/home_update.cpp`).
 None of it asks GitHub's API (`dll/releases.cpp`): the newest is where the releases page's `/latest` lands, its installer
 `releases/download/v<version>/VanaCoreInstaller.exe`, the Updates tab's notes the releases feed (`releases.atom`), the versions
-the repository's tags.
+the repository's tags. Neither the feed nor the tags say which is a pre-release, so a VanaCore newer than the latest release
+and an App newer than the one running are left out; an approved release deletes the older ones never approved, tags too.
 Settings > About's **VanaCore version** picks which: Auto (the newest), or any release tagged that has an installer (0.9.10
 on). A version picked is written as `[app] vanacore.version=0.9.38` in the
 App's `vanacore.ini`, and its release's installer is run, straight away and at every start, whenever the installed VanaCore
@@ -66,14 +67,16 @@ Another addon is another line in the list: its folder, its name, a line about it
 
 `.github/workflows/app.yaml`, run by hand, releases the App on its own: its own version (`VCAPP_DLL_VERSION` in
 `shared/version.h`, the patch number raised by the workflow), its own GitHub releases (`app-v<version>`, never marked
-latest), no VanaCore build or release.
+latest), no VanaCore build or release. One run does it all:
 
-- **dev**: builds, signs, pushes the two files to the vcdev build on R2 for testers, and drafts the App release.
-- **prod**: the tested draft's files (checked against vcdev's) go into the vanacore build on R2 and the latest VanaCore
-  release's zip (its notes then say "Includes VanaCore App x.y.z"), then the draft is published.
+- **build**: builds, signs and publishes a GitHub pre-release of the App for testers (the App's own update check and
+  its Updates tab skip pre-releases).
+- **approve**: the run waits on the `production` environment until a required reviewer approves it.
+- **publish**: the pre-release's files go into the vanacore build on R2 and the latest VanaCore release's zip (its
+  notes then say "Includes VanaCore App x.y.z") and installer, then the release is published.
 
 VanaCore always carries the newest published App (`.github/scripts/bundle_app.ps1`): `release.yaml` puts it in every
-package, `promote.yaml` again after every promotion.
+package, and again when a VanaCore release is approved.
 
 The exe stays the same signed file while `VCAPP_EXE_VERSION` is the last published App's: the workflow uses that release's
 exe again and only the DLL is new. Raise `VCAPP_EXE_VERSION` when the exe has to change, and always with
@@ -86,11 +89,17 @@ and Graphics, and START. Retail is always first (PlayOnline as installed, with i
 PlayOnline does Retail's login, so in place of accounts it has profiles, picked beside START the same way: a name and a
 settings file each (`vanacore.ini`, always there, then `vanacore.profile-<n>.ini`, each made as a copy of the one in use),
 listed in `[app.profiles]` as `<n>=<name>|<file>`, `[app] profile` the one picked; START passes `--ini <file>`, and each can
-have a desktop shortcut. A profile's Auto Start switch puts its file in `[app.autostart]` (`<n>=<file>`), and AUTO START
+have a desktop shortcut. A profile's PlayOnline slot (`[client] retail.slot` in its file) has VanaCore log in to that member of
+PlayOnline's list, with the slot's password and, for an account with two-step login, its One-Time Password key (what its
+authenticator app was set up with: VanaCore makes the six digits), both typed in the profile's form and kept in Windows
+Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot <n>/otp`), never in a file; the form's Open
+Instructions opens the player's guide to the key, [docs/one-time-password.md](../docs/one-time-password.md). A profile's Auto Start switch puts its file in `[app.autostart]` (`<n>=<file>`), and AUTO START
 (orange, after START on Retail) starts every one of those as START would, each its own PlayOnline logging in to its PlayOnline
-slot: one after another, the next 2 seconds after the one before has its `pol.exe` running (or its VanaCore.exe has
-ended), so each one's administrator prompt comes up on its own and the PlayOnlines boot apart; each logs in by itself
-meanwhile. The App shuts after the last, or shows on its Errors tab which didn't start. The gear at the rail's foot is VanaCore's own Settings (written to every server's and profile's
+slot: one after another, the next 2 seconds (Settings' Auto Start delay: `[app] autostart.gap=<seconds>`, 1 to 120) after the one before has its
+`pol.exe` running (or its VanaCore.exe has ended), so each one's administrator prompt comes up on its own and the
+PlayOnlines boot apart; each logs in by itself meanwhile. Each PlayOnline is watched for 10 seconds after it comes up: one
+that has gone by then (PlayOnline can shut itself as it starts, with no window and no message) is started again after the
+rest, once. The App shuts once the last has been watched, or shows on its Errors tab which didn't start. The gear at the rail's foot is VanaCore's own Settings (written to every server's and profile's
 settings file) and Logs.
 
 A private server lives in `servers\<id>\`:

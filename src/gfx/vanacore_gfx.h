@@ -103,10 +103,12 @@ void vanacore_gfx_set_character_ids(const unsigned* ids, unsigned count);
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces);
 /* Placed point lights (core/lights.cpp: data\lights.json and addons' vana.world.lights), lit as the zone's own are: `count` (up to
  * 64) of GFX_PLACED_FLOATS (13) floats - where it is in the world as the game draws it (x, height, y; the height NaN: a copy's light's), how far it
- * reaches (NaN: a copy's light's), its colour (r NaN: a copy's light's), its intensity, its shadows' strength 0 to 1, its disc's
+ * reaches (NaN: a copy's light's), its colour (r NaN: a copy's light's), its intensity, its shadows' strength (0..1 or below), its disc's
  * radius and its characters' shadows' reach (each < 0: as every light has it), and 1 for a copy of the zone's own light nearest it
  * across the ground (2: a flame's tint and intensity, 3: the place's own lamps' scale), and a copy's own lamp's dim
  * (gfx_shared.h GFX_PLACED_*). Copied; kept until changed. */
+#define VANA_LAMP_SHADOW_ON (-1.0f)      /* shadows: true uses Graphics > Shadows' Strength */
+#define VANA_FLAME_SHADOW_INHERIT (-2.0f) /* flame entry without shadows: keep the place's lamp setting */
 void vanacore_gfx_set_placed_lights(const float* lights, unsigned count);
 /* The zone's flames the lamp lights have found (drawn a second in all; gfx_shared.h gfx_lamp_flames): each where its light stands
  * in the world as the game draws it and its size (4 floats: x, height, y, the radius of its widest draw, 0 not known), into `out`, up to `most`; the count. And flames found before, for this zone (after
@@ -318,6 +320,9 @@ void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* mesh);
  * building's closed shell (core/zone_casters.cpp). Its meshes' solid parts in the world, 3 floats a vertex, a triangle each three,
  * as VanaZoneMesh's pos: roofs for the rain's and the snow's shelter (gfx: d3d8_rain.h). zone 0 or no triangles: none */
 void vanacore_gfx_set_sub_area_mesh(int zone, const float* pos, unsigned npos);
+/* ... and whether the player is in one at all (1), each frame, whatever reads its meshes: the lamp lights, off outdoors by day,
+ * stay on in a house or a shop of an outdoor zone (gfx: gfx_d3d12_lamp_clock.h) */
+void vanacore_gfx_set_in_sub_area(int in);
 /* Bit 1 while the reflections want the zone's floors too (Direct3D 12, [graphics.effects] refl and refl_floors on): they keep to
  * the kinds of ground the collision has under each pixel (floors.c), so the floors are read for them as for the grass. */
 int vanacore_gfx_floors_wanted(void);
@@ -334,6 +339,28 @@ typedef struct VanaSnow
     int sand;   /* 1: the zone's sand (terrain 3) takes trails too, from the next zone */
 } VanaSnow;
 void vanacore_gfx_set_snow(const VanaSnow* settings);
+/* Living Sand (VanaCore.ini [graphics] sand*: sand.c, sand.h SandSettings says each): the zone's sand ground (its collision's terrain 3)
+ * with wind ripples, glints, wet shores, footprints, grains kicked up and blown off the crests, heat shimmer. It needs the zone's
+ * floors, as the snow's trails do (vanacore_gfx_set_grass_floors). */
+typedef struct VanaSand
+{
+    int enabled;
+    float ripples, depth, glints;
+    int prints;
+    float fade, kick, drift, shimmer, wet;
+    int quality, view;
+    float haze, glow;
+    int twisters;
+    float grain;
+} VanaSand;
+void vanacore_gfx_set_sand(const VanaSand* settings);
+/* 1 while the sand is on and the zone has sand ground (/vana's Living Sand panel says so) */
+int vanacore_gfx_sand_here(void);
+/* The zone's sand is laid out only while Living Sand is on. Switched on in a zone whose floors were already handed over
+ * (vanacore_gfx_set_grass_floors, for the grass, the water, the snow, the rain), it wants them again (1 here till it has them):
+ * the core reads them again and hands them to the sand alone (grass_floors::update_sand). */
+int vanacore_gfx_sand_floors_wanted(void);
+void vanacore_gfx_set_sand_floors(const VanaFloors* floors);
 /* MassBirds (VanaCore.ini [graphics] birds*): flocks of the game's own bird crossing the sky round the player from time to time,
  * now and then a swarm, birds of prey circling (birds.c; birds.h BirdsSettings says each). */
 typedef struct VanaBirds
@@ -378,6 +405,9 @@ typedef struct VanaSky
     int hide_upper; /* sky.clouds.hide_upper: in the Sky zones, the clouds overhead left out (the ones below stay) */
     float below_sun; /* sky.clouds.below.sun: how much of the sun's light the clouds below take with the sun overhead (0 to 1) */
     int below_streaks; /* sky.clouds.below.streaks: the high wisps and streaks over the clouds below too */
+    float cloudlets;   /* sky.clouds.cloudlets: how many small clouds in rows (a mackerel sky) at dawn and dusk, times the weather's */
+    float veils;       /* sky.clouds.veils: how many thin streaked sheets at dawn and dusk, times the weather's */
+    float sunset;      /* sky.clouds.sunset: the low sun's colours on the clouds (0 none to 2) */
 } VanaSky;
 void vanacore_gfx_set_sky(const VanaSky* settings);
 /* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known), for the sky's clouds */
@@ -1089,7 +1119,7 @@ void vanacore_gfx_record(int on);
 /* The last frame the profile saw, in ms: the game's Direct3D calls (encode: drawing them), Present (waiting for the
  * GPU, the swap chain), waits on the DLSS helper; GPU time (a frame or two behind: its timestamps are read back);
  * its draws, upload KB and pipelines made. 0 when there's none (the profile off, Direct3D 11). */
-#define VANA_GFX_WORKS 10 /* (VanaGfxFrame.work_ms's) */
+#define VANA_GFX_WORKS 11 /* (VanaGfxFrame.work_ms's) */
 #define VANA_GFX_WORK_GRASS 1 /* ... Mass Grass's (grass_ms is of it) */
 typedef struct VanaGfxFrame
 {
@@ -1112,7 +1142,7 @@ const char* vanacore_gfx_work_name(int work);
 #define VANA_GPU_SCOPE_COMPOSITE 6
 /* Each scope by part (vanacore_gfx_part_name(scope, part)): its passes, the GPU idle between command lists, and part 0
  * the rest of it (what isn't one of its passes) */
-#define VANA_GPU_PARTS 54
+#define VANA_GPU_PARTS 55
 #define VANA_GPU_PART_WORLD 44 /* the parts from this one on are VanaCore's world, its own draws (True Sky, Mass Grass, the weather...),
                                 * in the order of vanacore_gfx_work_name's */
 #define VANA_GPU_PART_WAIT_DLSS 34 /* DLSS's: waiting on the helper's DLSS (the helper's own timing is in that) */
@@ -1156,6 +1186,10 @@ int vanacore_gfx_helper_lost(char* why, int size);
  * unhandled C++ exception, 4 a fail-fast, 5 a hang: dlss_ipc.h's VANA_CRASH_TEST_*), to try what a real crash leaves. 1
  * asked; 0 with no helper running (Direct3D 12, with DLSS or FSR on), why into why */
 int vanacore_gfx_dlss_crash_test(int kind, char* why, int size);
+/* The Debug view's 38 (graphics.effects debug), the characters and effects in the sun's maps: each one's ball where the camera
+ * sees it, five floats (x and y -1..1, y up; its x and y radius; the map that drew its shadow, 0 the sharp one, 1 the middle one,
+ * 2 the far one, 3 none) into out, at most max; how many. 0 with the view off or no maps drawn this last quarter second */
+int vanacore_gfx_sun_balls(float* out, int max);
 const char* vanacore_gfx_scope_name(int i);
 
 /* Game thread. The fight watch (core fightwatch.cpp; d3d8_fightwatch.h): while on, each frame's lighting as the game's lit

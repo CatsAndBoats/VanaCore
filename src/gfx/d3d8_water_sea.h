@@ -17,6 +17,11 @@
 #define SEA_LEVELS 16 /* the most levels: the last SEA_CELL * SEA_RING / 2 * 2^15 out, past SEA_FAR */
 #define SEA_VERTS ((SEA_RING * SEA_RING * 4 + SEA_RING * 2) * 3 * SEA_LEVELS)
 
+/* x held in lo..hi by plain compares. The C library's fminf and fmaxf are calls that sort out what kind of number each argument
+ * is first, and sea_cell asked four of them of every corner of the clipmap, some 80 thousand a frame with the sea in the frame:
+ * half a millisecond of the render thread, most of it in the library's number test (Lower Jeuno, 2026-12-11) */
+static float sea_hold(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+
 /* a cell's triangles to its middle (x, y, z, the bed's depth) from v[k], its place held in lo..hi; split: its sides cut at their
  * middles (1 its z0 side, 2 its x1, 4 its z1, 8 its x0). The next k */
 static int sea_cell(float (*v)[4], int k, float x0, float z0, float s, int split, float y, const float lo[2], const float hi[2])
@@ -35,7 +40,7 @@ static int sea_cell(float (*v)[4], int k, float x0, float z0, float s, int split
         {
             const float* c[3] = { m, r[t], r[t + 1] };
             for (int q = 0; q < 3; ++q, ++k)
-                v[k][0] = fminf(fmaxf(c[q][0], lo[0]), hi[0]), v[k][1] = y, v[k][2] = fminf(fmaxf(c[q][1], lo[1]), hi[1]),
+                v[k][0] = sea_hold(c[q][0], lo[0], hi[0]), v[k][1] = y, v[k][2] = sea_hold(c[q][1], lo[1], hi[1]),
                 v[k][3] = SEA_DEPTH;
         }
     }

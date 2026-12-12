@@ -1,6 +1,96 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.48
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.51
+
+### New
+- Reflection Range: a saved value is reset once, to the new default of 100
+
+### Changed
+- VanaCore App 0.1.17
+- DLSS and FSR: a crowd's characters are matched to the frame before with less work
+- Sun shadows: characters are drawn only into the shadow maps that need them, less work in a crowd
+- Window icon: VanaCore's from the moment the game's window appears
+- Water: the sea's sheet is laid out without the C library's min and max
+- Direct3D 12: a crowd's draws find their pipelines without hashing
+- VanaCore App: the One-Time Password key's own row in the profile form, Open Instructions to its setup page
+- Lamp shadows opt-in, snow prints where feet land, the sea's sums off the render thread, dawn and dusk high clouds
+- /vana stats and recordings: state calls timed one in 16
+- The game's process ends after its window closes, even when something won't let go
+- PlayOnline login: a slot's One-Time Password key, the six digits made by VanaCore
+- Releases: pre-release first, players after approval (#56)
+- Nameplates: the mastery stars take the icons' ratio, picked from your icons
+
+### Fixed
+- Menus: the keys and gamepad no longer stop moving the cursor when the game loses a mouse release
+- Effects: a summon's light no longer lays a hard-edged white square on the ground
+- Ashita plugins: a draw isn't handed to a plugin that does nothing with it
+- DXVK fixes on renderer=d3d9 too: the read-back and the vertex cache's lock
+
+### Misc
+- Tools: a benchmark of the lamp lights' per-pixel loop
+
+## 0.9.50
+
+### Changed
+- VanaCore App 0.1.16
+- Lamp lights: outdoors they go out by day
+- Reflections: a range from the camera, and less work where nothing reflects
+- /vana: the Time of Day bar plays the day through
+- True Sky: small clouds in rows, thin sheets and sunset colours
+- VanaCore App: AUTO START watches each PlayOnline, and its delay is a setting
+- True Sky: the game's clouds drawn in parts are left out whole
+
+### Fixed
+- Equipment window: a slot's square no longer goes missing
+
+## 0.9.49
+
+### Changed
+- VanaCore App 0.1.15
+- Its changes are already in 7616dcd, with the Ambient Sounds Volume slider on top: this merge changes no files and keeps By-T0r's commits in the history. (#36)
+- Ambient Sounds Volume: weather, water, doors and lifts on a slider of their own
+- Living Sand: the storm stands round the zone, twisters before it draw over it
+- Stone Relief: walls free of streaks, corners and brick courses lined up (#48)
+- Living Sand: desert and beach sand comes alive (#30)
+- True Font chat: auto-translate brackets stay with their phrase
+- Config menu labels: Z and 0-9 in the docs
+- Menu font: Z and the digits 0-9
+- Lower Jeuno's lamps cast no shadows
+- Lamp lights: far light at half size, not a quarter
+- Palette textures can be made uncompressed: [client] texture.uncompressed The game DXT-encodes its palette textures (most of its textures) with D3DX on its main thread as they load, whatever texture_compression is: its texture creation sends a palette texture to the compressed path before it looks at that setting. texture.uncompressed=1 makes those textures A8R8G8B8 (A1R5G5B5, a 16-bit one), so nothing is encoded: shorter loading freezes and sharper textures, for 4 times the memory (2 times, 16-bit). Default 0.
+- Shiny gear: Resolution and Blur settings for its reflection of the world
+- UI aspect ratio's and CPU priority's "Game's" renamed Game resolution and Normal
+- Aspect ratio: Original FFXI, the window's shape at the width FFXI has always drawn the world
+- Credit petreman and xiperf for SSE skinning on AMD CPUs (issue #38)
+- Shiny gear, SSE skinning on AMD CPUs, state blocks hold what they save, water mirror skipped while unseen, effect shaders compiled side by side, screenshots at the window's shape
+- Windower images: fit to texture as on Windower, sized as set after (Trust's menus, issue #26)
+- Credit XIris in the third-party notices
+- Publish the core files' SHA-256 beside the installer
+- Count LuaCore.dll when checking VanaCore is in use before an update
+- Keep START for a Retail install that has lost FFXiMain.dll
+- Work out distant lamp light at lower resolution and steady the flames' brightness
+- Pause frame generation while a zone loads
+- Set the game window's class icons
+- Make DXT textures' mipmaps in VanaCore instead of D3DX's encoder
+- Keep True Sky's clouds in step with the camera as it turns
+- Add a distance fade for Stone Relief depth in snow
+- Pause True Font while xihdui is loaded
+- Align Stats and Keybinds scrollbars with the window edge
+- Let XIUIplus use native chat and draw its HUD above True Font
+- Blend snow beneath trees and track snow on moving actors
+- Hide overhead nameplates with the F11 UI toggle
+- Resolve the selected item name offset for retail Ashita plugins (#51)
+
+### Fixed
+- DXVK fixes in the build: [graphics] dxvk.fixes
+- DXVK fixes: the source, not yet in the build
+- Log GPU crash data by default
+- Fix the VanaWeather struct's closing brace
+
+### Misc
+- Lint: d3d11fx reads FSR's shaders from UP_ENTRY, where fx_build compiles them with the effects' since f5254c4
+
+## 0.9.48
 
 ### Changed
 - VanaCore App 0.1.14

@@ -292,5 +292,6 @@ extern "C" int WINAPI VanaCoreRunGame()
         vanacore::log::write(L"VanaCoreRunGame: VanaCore.exe didn't log in for this process");
         return vanacore::kExitGameStartFailed;
     }
-    return vanacore::loader::run_game(g_boot);
+    // (not back to VanaCore.exe's own exit: every DLL's unloading, where a process can be left behind for good)
+    vanacore::shutdown::finish(vanacore::loader::run_game(g_boot));
 }

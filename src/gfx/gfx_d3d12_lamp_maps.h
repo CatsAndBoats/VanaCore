@@ -30,7 +30,7 @@ typedef struct LampTile
 /* whether the characters' draws are kept for it (caster_wanted) */
 static int lamp_maps_wanted(void)
 {
-    return (g_fxs.elight_lamp > 0.0f && pl_shadow_strength() > 0.0f) || (g_fxs.elight_spell > 0.0f && g_fxs.elight_spell_block > 0.0f) ||
+    return (lamps_on() && gfx_placed_shadows_wanted()) || (g_fxs.elight_spell > 0.0f && g_fxs.elight_spell_block > 0.0f) ||
            g_fxs.player_light > 0.0f;
 }
 

@@ -43,6 +43,7 @@
 #include "zonemesh.h"
 #include "gthread.h"
 #include "snow.h"
+#include "sand.h"
 #include "birds.h"
 #include "sky.h"
 #include "gwin.h"
@@ -127,6 +128,8 @@ static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
 static int weather_pass(const GfxScene* s); /* d3d8_weather.h: snow, dust, leaves, embers... moved on */
 static void weather_draw(GfxTex* color, GfxTex* depth, const GfxScene* s, int late); /* ... and drawn */
 static void snowfall_pass(const GfxScene* s); /* d3d8_snowfall.h: the snow that settles */
+static void sand_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);      /* d3d8_sand.h: Living Sand (sand.c) */
+static void sand_late_pass(GfxTex* color, GfxTex* depth, const GfxScene* s); /* ... and its heat shimmer */
 static void snowprints_lost(void); /* d3d8_snowprints.h: the prints in it, their map's texture */
 static void grab_present(void), grab_lost(void); /* d3d8_grab.h: the game's screen-grab particles */
 static void look_fog(GfxDraw* d);   /* d3d8_weather_look.h: a borrowed weather's fog */
@@ -1791,6 +1794,7 @@ static void IDirect3DDevice8_CreateImageSurface(Guest* g)
     RET(D3D_OK, 5);
 }
 
+static void grab_touch(const Obj* s), grab_clear(uint32_t nrects, uint32_t flags); /* d3d8_grab.h: a held grab, before these */
 /* CopyRects(pSourceSurface, pSourceRectsArray, cRects, pDestinationSurface, pDestPointsArray).
  * Between two surfaces the GPU owns (the back buffer into a render-target texture, say) the copy is
  * a GPU blit. Otherwise it happens in guest memory - a GPU-owned source is read back first - and the
@@ -1801,6 +1805,7 @@ static void IDirect3DDevice8_CopyRects(Guest* g)
     Obj* d = obj(ARG(4));
     if (!s || !d || s->format != d->format)
         RET(D3DERR_INVALIDCALL, 6);
+    grab_touch(s), grab_touch(d);
     uint32_t sface, slevel, dface, dlevel;
     GfxTex* sg = surface_gpu(s, &sface, &slevel);
     GfxTex* dg = surface_gpu(d, &dface, &dlevel);
@@ -1912,8 +1917,8 @@ static void apply_targets(void);
 /* Clear(Count, pRects, Flags, Color, Z, Stencil): D3DRECTs are x1, y1, x2, y2 */
 static void IDirect3DDevice8_Clear(Guest* g)
 {
-    apply_targets();
     uint32_t n = ARG(2) ? ARG(1) : 0, vp[6];
+    grab_clear(n, ARG(3)), apply_targets();
     memcpy(vp, g_dev.cur.vp, sizeof vp);
     int32_t few[4 * 16], *rects = n <= 16 ? few : (int32_t*)malloc(16u * n);
     if (n)
@@ -3800,6 +3805,7 @@ void d3d8_device_lost(void)
     grab_lost();
     floors_device_lost();
     snow_device_lost();
+    sand_device_lost();
     snowprints_lost();
     birds_device_lost();
     zonemesh_device_lost();
@@ -4293,19 +4299,7 @@ static int lantern_texture(Obj* t)
     return 0;
 }
 
-/* The characters and fixtures near the player (d3d8_set_characters): where each stands (x, height, y), then a character's
- * hitbox size or -1 for a fixture (a home point, a waypoint, a streetlamp) */
-static float g_chars[256][4];
-static unsigned g_nchars;
-
-void d3d8_set_characters(const float* xyzr, unsigned count)
-{
-    g_nchars = count < 256 ? count : 256;
-    if (g_nchars)
-        memcpy(g_chars, xyzr, sizeof(float) * 4 * g_nchars);
-    snow_set_characters(xyzr, g_nchars); /* (the snow's footprints follow them) */
-    gfx_lamp_chars_set(xyzr, g_nchars); /* (and the lamp lights' shadows are cast from them: gfx_shared.h) */
-}
+#include "d3d8_chars.h" /* g_chars, d3d8_set_characters, character_draw_hooks: the characters near the player, handed on */
 #endif
 
 #include "d3d8_cap.h" /* cap_draw: the draw log's line for a draw */
@@ -4488,6 +4482,8 @@ static void scene_finish(const char* why)
         zonemesh_scene(&g_scene.s); /* the zone's own meshes to the sun's maps (zonemesh.c) */
         gfx_work(GFX_WORK_TRAILS);
         snow_scene(g_scene.rt, g_grass_depth, &g_scene.s); /* footprints on the snow (snow.c) */
+        gfx_work(GFX_WORK_SAND);
+        sand_pass(g_scene.rt, g_grass_depth, &g_scene.s);  /* Living Sand: ripples, prints, glints, grains (sand.c) */
         gfx_work(GFX_WORK_GRASS);
         grass_scene(g_scene.rt, g_grass_depth, &g_scene.s);
         gfx_work(GFX_WORK_WATER);
@@ -4503,6 +4499,8 @@ static void scene_finish(const char* why)
         const int wx = weather_pass(&g_scene.s), wx_late = wx && gfx_dlss_framegen_state(NULL, 0) == 2;
         if (wx && !wx_late)
             weather_draw(g_scene.rt, g_grass_depth, &g_scene.s, 0);
+        gfx_work(GFX_WORK_SAND);
+        sand_late_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* ... the heat shimmering over the far sand, the storms' wall and twisters (sand.c) */
         gfx_work(GFX_WORK_SETTLE);
         snowfall_pass(&g_scene.s); /* ... the snow settled on the world and the characters, for the effects to lay (d3d8_snowfall.h) */
         gfx_work(-1);
@@ -6035,6 +6033,7 @@ static void grass_hook(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t
 #include "d3d8_rain.h" /* VanaCore's rain: the streaks, splashes and shelter (rain_pass) */
 #include "d3d8_weather.h" /* VanaCore's other weathers: snow, dust, leaves, embers, motes, ash (weather_pass) */
 #include "d3d8_snowfall.h" /* ... and the snow settling on the world and the characters (snowfall_pass) */
+#include "d3d8_sand.h" /* Living Sand: the weather and wind it's given, its passes (sand_pass, sand_late_pass; sand.c) */
 #include "d3d8_weather_look.h" /* a weather's sky, fog and light borrowed from another zone's files (look_fog, look_light) */
 
 /* The game's own character shadow (Config > Shadows): the character drawn into a render target of the game's, then that
@@ -6258,8 +6257,9 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         return;
 #ifdef VANACORE
     scene_char(d, scene_was);
-    if (d->is_char)
-        snow_character_draw(d); /* its feet, and lowered into the snow it stands in (snow.c) */
+    character_draw_hooks(d);
+    if (sand_twister_take(d, up_data)) /* a storm's twister: its funnel drawn by Living Sand in its place (d3d8_sand.h) */
+        return;
     if (grass_on())
         grass_hook(d, prim, count, first, nverts, indices, index_size, up_data);
 #endif
@@ -6426,6 +6426,7 @@ static void Texture_GetSurfaceLevel(Guest* g)
 static int lock_rect(Obj* s, uint32_t locked, uint32_t rect, uint32_t flags)
 {
     uint32_t pitch = fmt_pitch(s->format, s->width), bits = obj_mem_or_log(s, "LockRect");
+    grab_touch(s);
     if (!bits)
     {
         wr32(locked, 0);

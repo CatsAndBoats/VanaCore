@@ -180,6 +180,10 @@ GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, fl
     bound_forget();
     g_mir.drawn = g_mir.building = g_mir.dead = 0;
     const float far2 = reach > 0.0f ? (reach + MIRROR_SLACK) * (reach + MIRROR_SLACK) : 0.0f;
+    MirrorView mv; /* (a moving caster's image off the view or under the water: mirror_unseen) */
+    float vp[16];
+    mat_mul(vp, s->view, s->proj);
+    mirror_view(&mv, vp, level);
     for (uint32_t i = 0; i < g_ncasters; ++i)
     {
         Caster* cs = &g_casters[i];
@@ -195,6 +199,8 @@ GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, fl
             if (dx * dx + dy * dy + dz * dz > far2)
                 continue;
         }
+        if (mirror_unseen(cs, clip_world, &mv))
+            continue;
         g_mir.drawn += (uint32_t)mirror_draw(cs);
     }
     ID3D11RenderTargetView* no_rt = NULL;

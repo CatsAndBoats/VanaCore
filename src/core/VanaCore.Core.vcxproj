@@ -98,6 +98,7 @@ exit /b 0</Command>
     <ClCompile Include="windowfx.cpp" />
     <ClCompile Include="noblink.cpp" />
     <ClCompile Include="skinsse.cpp" />
+    <ClCompile Include="dxvk.cpp" />
     <ClCompile Include="fishing.cpp" />
     <ClCompile Include="autologin.cpp" />
     <ClCompile Include="titlesnow.cpp" />
@@ -420,6 +421,7 @@ exit /b 0</Command>
     <ClInclude Include="windowfx.hpp" />
     <ClInclude Include="noblink.hpp" />
     <ClInclude Include="skinsse.hpp" />
+    <ClInclude Include="dxvk.hpp" />
     <ClInclude Include="fishing.hpp" />
     <ClInclude Include="autologin.hpp" />
     <ClInclude Include="titlesnow.hpp" />
@@ -464,7 +466,9 @@ exit /b 0</Command>
     <ClInclude Include="chat_lineheight.h" />
     <ClInclude Include="text_fit.h" />
     <ClInclude Include="text_replay.h" />
+    <ClInclude Include="lua_api_debug.h" />
     <ClInclude Include="lua_api_gradient.h" />
+    <ClInclude Include="lua_api_mods.h" />
     <ClInclude Include="macrobar.hpp" />
     <ClInclude Include="macrotext.hpp" />
     <ClInclude Include="labeltext.hpp" />
@@ -622,6 +626,7 @@ exit /b 0</Command>
     <ClInclude Include="vanaclock.hpp" />
     <ClInclude Include="water.hpp" />
     <ClInclude Include="window.hpp" />
+    <ClInclude Include="window_buttons.hpp" />
     <ClInclude Include="zoneweather.hpp" />
     <ClInclude Include="zonefloor.hpp" />
     <ClInclude Include="join_indoor_light.hpp" />

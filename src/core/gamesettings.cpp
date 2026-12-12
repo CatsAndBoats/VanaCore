@@ -103,12 +103,14 @@ struct Row {
     const char* help;
 };
 constexpr Row kRows[] = {
-    {"World Sounds Volume", L"sound.world", "How loud the world's and battle's sounds are."},
+    {"Action Sounds Volume", L"sound.world", "How loud footsteps, combat, spells and wingbeats are."},
+    {"Ambient Sounds Volume", L"sound.ambient", "How loud the surroundings are: weather, water, doors and lifts."},
     {"Interface Sounds Volume", L"sound.interface", "How loud the menus' sounds are: the cursor, select and cancel."},
 };
 constexpr int kRowCount = static_cast<int>(std::size(kRows));
 constexpr int kFirstRow = kGameItems + 1; // the first new slider's item number
 constexpr int kMost = 100;                // a slider's range, 0 to 100, as the game's
+enum RowIndex { kActionRow, kAmbientRow, kInterfaceRow }; // kRows' order
 
 using Payload = configmenu::Menus::Payload;
 using Draw = void(__thiscall*)(void* handler);
@@ -118,7 +120,7 @@ using Cursor = void(__thiscall*)(void* window, int item, int zero);
 
 std::wstring g_ini;
 bool g_on = false;          // [client] gamesettings.extended
-int g_values[kRowCount] = {}; // sound.world, sound.interface
+int g_values[kRowCount] = {}; // sound.world, sound.ambient, sound.interface
 
 const configmenu::Menus* g_menus = nullptr;
 bool g_searched = false, g_found = false, g_failed = false;
@@ -649,13 +651,21 @@ int row_of(int item)
 
 void apply_sound()
 {
-    soundmix::set(g_on ? g_values[0] : kMost, g_on ? g_values[1] : kMost);
+    soundmix::set(g_on, g_values[kActionRow], g_values[kAmbientRow], g_values[kInterfaceRow]);
 }
 
-void save(int r)
+void save_row(int r)
 {
     if (!g_ini.empty())
         ini::set(g_ini, L"client", kRows[r].key, std::to_wstring(g_values[r]).c_str());
+}
+
+// Ambient is written with Action: unwritten, it takes sound.world's value at the next read (reload)
+void save(int r)
+{
+    save_row(r);
+    if (r == kActionRow)
+        save_row(kAmbientRow);
 }
 
 // The window's cursor and keys stopped while a slider moves (the game's own sliders do it so), and back
@@ -825,8 +835,11 @@ void reload(const wchar_t* ini)
 {
     g_ini = ini != nullptr ? ini : L"";
     g_on = GetPrivateProfileIntW(L"client", L"gamesettings.extended", 0, ini) != 0;
-    for (int r = 0; r < kRowCount; ++r)
-        g_values[r] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"client", kRows[r].key, kMost, ini)), 0, kMost);
+    // sound.world took the ambient sounds too before sound.ambient: a file without the second keeps them as they were
+    for (int r = 0; r < kRowCount; ++r) {
+        const int unset = r == kAmbientRow ? g_values[kActionRow] : kMost;
+        g_values[r] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"client", kRows[r].key, unset, ini)), 0, kMost);
+    }
 }
 
 void install(const wchar_t* ini)

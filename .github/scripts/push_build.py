@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """Pushes a build folder to R2 the way CatsEyeXI-Manager's Build Release > PUSH does, for .github/workflows/release.yaml
-(a build, to vcdev) and .github/workflows/promote.yaml (vcdev, to vanacore).
+(an approved release's files, to vanacore) and .github/workflows/app.yaml (the App's two files, to vanacore).
 
-    push_build.py vcdev/vanacore --folder <dir>       push the folder as the vcdev build (VanaCore's test build)
-    push_build.py vcdev/vanacore --folder <dir> --externals-from vanacore/vanacore
-                                                      ... and bring its EXTERNAL files up to vanacore's
-    push_build.py vanacore/vanacore --promote-from vcdev/vanacore
-                                                      push vcdev's files, as they are on R2, as the vanacore build
-    push_build.py vcdev/vanacore --folder <dir> --partial
+    push_build.py vanacore/vanacore --folder <dir>    push the folder as the vanacore build (what every player gets)
+    push_build.py vanacore/vanacore --folder <dir> --partial
                                                       push the folder's files into the build, nothing else listed or
-                                                      deleted (app.yaml: VanaCoreApp.exe and .dll alone)
+                                                      deleted (bundle_app.ps1: VanaCoreApp.exe and .dll alone)
+    push_build.py <build> --folder <dir> --externals-from vanacore/vanacore
+                                                      ... and bring its EXTERNAL files up to vanacore's (another build,
+                                                      such as the old vcdev test build, by hand)
+    push_build.py <build> --promote-from <other build>
+                                                      push another build's files, as they are on R2, as this build
     --dry-run                                         list what would be pushed, change nothing
     --deletes                                         also remove files the folder no longer has
 
-A build is its launcher.json entry's tag/name (vcdev/vanacore, vanacore/vanacore), or its name when that's unique.
-vcdev is VanaCore's test build: the release workflow pushes every build there, and testers get it by setting the
-launcher's custom game build to vcdev (its builds then replace the same-named vanacore one). vanacore is what every
-player gets: promote.yaml copies vcdev's files to it, the exact files tested, once a build is ready.
+A build is its launcher.json entry's tag/name (vanacore/vanacore, vcdev/vanacore), or its name when that's unique.
+vanacore is what every player gets: release.yaml pushes a GitHub pre-release's own files to it once the release is
+approved. vcdev, the old test build (testers set the launcher's custom game build to vcdev), is no longer pushed to by
+any workflow: testers take the pre-release instead.
 
 The same steps as push-build.py, in the Manager's order:
 

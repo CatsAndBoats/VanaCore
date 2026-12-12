@@ -1,10 +1,13 @@
 // AUTO START, beside START when Retail is picked: every profile with Auto Start on (its switch on the Profiles tab; the App's
 // vanacore.ini lists their settings files in [app.autostart] as <n>=<file>) started, each as START starts one: VanaCore.exe
 // --retail --ini <its file>, a PlayOnline of its own, which logs in to the profile's PlayOnline slot by itself ([client]
-// retail.slot, src\core\pollogin.cpp). They're started one after another, the next kGap after the one before has its
-// PlayOnline up (its pol.exe running, or its VanaCore.exe ended, or kMostWait gone by), so each one's administrator prompt
-// comes up on its own and the PlayOnlines boot apart; each logs in by itself meanwhile. The App shuts after the last, or
-// stays on its Errors tab when one didn't start.
+// retail.slot, src\core\pollogin.cpp). They're started one after another, the next a gap (2 s; [app] autostart.gap, in
+// seconds, the Settings tab's Auto Start delay) after the one before has its PlayOnline up (its pol.exe running, or its VanaCore.exe ended, or kMostWait gone by),
+// so each one's administrator prompt comes up on its own and the PlayOnlines boot apart; each logs in by itself meanwhile.
+// Each PlayOnline is watched for kWatch after it comes up: one that has gone by then (PlayOnline can shut itself as it
+// starts, with no window and no message: a player's fourth of five, 2026-12-11), or that came and went before it was seen, is
+// started again after the rest, once. The App shuts once the last has been watched, or stays on its Errors tab when one
+// didn't start.
 #include "home.h"
 
 #include <tlhelp32.h>
@@ -16,8 +19,8 @@ namespace vcapp {
 
 namespace {
 
-constexpr ULONGLONG kGap = 2000;        // ms from one's PlayOnline coming up to the next being started
 constexpr ULONGLONG kMostWait = 180000; // ms one's pol.exe is waited for at most (an administrator prompt left unanswered)
+constexpr ULONGLONG kWatch = 10000;     // ms a PlayOnline is watched for after it comes up: one gone by then didn't start
 
 bool exists(const std::wstring& path)
 {
@@ -62,11 +65,19 @@ bool Home::can_auto_start() const
     return current().retail() && !game_.empty() && !install_.pol.empty();
 }
 
+// [app] autostart.gap, in seconds: 2 unset, 1 to 120 (the Settings tab's Auto Start delay sets it)
+int Home::auto_gap() const
+{
+    const int gap = static_cast<int>(GetPrivateProfileIntW(L"app", L"autostart.gap", kAutoGapUnset, app_ini_.c_str()));
+    return std::clamp(gap, 1, kAutoGapMost);
+}
+
 // The run begun with the profiles that have Auto Start on now, the first started at once
 bool Home::start_auto()
 {
     const Server& retail = servers_.front();
     auto_ = AutoRun{};
+    auto_.gap = static_cast<ULONGLONG>(auto_gap()) * 1000;
     for (const int i : auto_list())
         auto_.queue.push_back({retail.accounts[i].user, retail.accounts[i].file});
     auto_.running = !auto_.queue.empty();
@@ -78,42 +89,93 @@ bool Home::start_auto()
     return auto_step();
 }
 
+// A profile's PlayOnline went as it started: the profile at the queue's end to start again, or, that being its second
+// go, on the Errors tab
+void Home::auto_gone(std::size_t index)
+{
+    AutoRun::Item item = auto_.queue[index]; // (a copy: the queue may grow)
+    auto_.queue[index].pol = 0;
+    if (item.again) {
+        auto_.failed += item.user + L": its PlayOnline closed as it started, both times it was tried.\n";
+        return;
+    }
+    item.again = true;
+    item.pol = 0;
+    auto_.queue.push_back(std::move(item));
+}
+
+// The PlayOnlines up so far, each for kWatch after it came up: one that's gone (auto_gone). True while any is still watched.
+bool Home::auto_watch(ULONGLONG now)
+{
+    bool watching = false;
+    const std::vector<unsigned long> ids = pol_ids();
+    for (std::size_t i = 0; i < auto_.next; ++i) {
+        const unsigned long pol = auto_.queue[i].pol;
+        if (pol == 0)
+            continue;
+        if (std::find(ids.begin(), ids.end(), pol) == ids.end())
+            auto_gone(i);
+        else if (now - auto_.queue[i].up >= kWatch)
+            auto_.queue[i].pol = 0; // (it started)
+        else
+            watching = true;
+    }
+    return watching;
+}
+
 // The one started last: its PlayOnline still waited for (true), or up, or never coming (what went wrong in auto_.failed)
 bool Home::auto_waiting(ULONGLONG now)
 {
-    for (const unsigned long id : pol_ids()) // its pol.exe: one that wasn't running before it was started
-        if (std::find(auto_.before.begin(), auto_.before.end(), id) == auto_.before.end())
-            return false;
-    const AutoRun::Item& item = auto_.queue[auto_.next - 1];
+    const std::size_t index = auto_.next - 1;
+    const auto up = [&] { // its pol.exe: one that wasn't running before it was started
+        for (const unsigned long id : pol_ids())
+            if (std::find(auto_.before.begin(), auto_.before.end(), id) == auto_.before.end()) {
+                auto_.queue[index].pol = id;
+                auto_.queue[index].up = now;
+                return true;
+            }
+        return false;
+    };
+    if (up())
+        return false;
     const bool ended = auto_.process == nullptr || WaitForSingleObject(auto_.process, 0) == WAIT_OBJECT_0;
     DWORD code = 0;
-    if (ended && auto_.process != nullptr && GetExitCodeProcess(auto_.process, &code) && code != 0)
-        auto_.failed += item.user + L": VanaCore.exe stopped before PlayOnline started (exit code " + std::to_wstring(code) +
-                        L"; logs\\vanacore.log says why).\n";
+    const bool known = ended && auto_.process != nullptr && GetExitCodeProcess(auto_.process, &code);
+    if (known && code != 0)
+        auto_.failed += auto_.queue[index].user + L": VanaCore.exe stopped before PlayOnline started (exit code " +
+                        std::to_wstring(code) + L"; logs\\vanacore.log says why).\n";
+    else if (known && !up()) // VanaCore.exe started its PlayOnline (exit code 0), and it came and went between two looks
+        auto_gone(index);
     else if (!ended && now - auto_.since >= kMostWait)
-        auto_.failed += item.user + L": PlayOnline hadn't started after 3 minutes (VanaCore's window says why).\n";
+        auto_.failed += auto_.queue[index].user + L": PlayOnline hadn't started after 3 minutes (VanaCore's window says why).\n";
     else if (!ended)
         return true;
     return false;
 }
 
-// The run's next move (kAutoTimer): the one started last waited for till its PlayOnline is up, kGap after, the next one
-// started; after the last, the App shut, or its Errors tab with what didn't start. False: the App's shut.
+// The run's next move (kAutoTimer): the one started last waited for till its PlayOnline is up, the gap after, the next one
+// started; after the last, once every PlayOnline has been watched, the App shut, or its Errors tab with what didn't start.
+// False: the App's shut. (Not while one's being started: Windows may hand out this timer's message inside launch().)
 bool Home::auto_step()
 {
-    if (!auto_.running)
+    if (!auto_.running || auto_.starting)
         return true;
     const ULONGLONG now = GetTickCount64();
     if (auto_.waiting) {
-        if (auto_waiting(now))
+        if (auto_waiting(now)) {
+            auto_watch(now);
             return true;
+        }
         if (auto_.process != nullptr)
             CloseHandle(auto_.process);
         auto_.process = nullptr;
         auto_.waiting = false;
         auto_.since = now;
     }
+    const bool watching = auto_watch(now);
     if (auto_.next >= auto_.queue.size()) { // the last one's up
+        if (watching)
+            return true;
         KillTimer(window_, kAutoTimer);
         auto_.running = false;
         if (auto_.failed.empty()) {
@@ -124,13 +186,13 @@ bool Home::auto_step()
         tab_ = kErrors;
         return true;
     }
-    if (auto_.next > 0 && now - auto_.since < kGap)
+    if (auto_.next > 0 && now - auto_.since < auto_.gap)
         return true;
-    const AutoRun::Item& item = auto_.queue[auto_.next++];
+    const AutoRun::Item item = auto_.queue[auto_.next++]; // (a copy: the queue may grow)
     const bool own = !same(item.file, L"vanacore.ini"); // (vanacore.ini needs no --ini, and may be missing: VanaCore's defaults)
     if (own && !exists(dir_ + L"\\" + item.file)) {
         auto_.failed += item.user + L": its settings file, " + item.file + L", isn't in VanaCore's folder any more.\n";
-        auto_.since = now - kGap; // (nothing started: the next one at once)
+        auto_.since = now - auto_.gap; // (nothing started: the next one at once)
         return true;
     }
     write_launch(dir_ + L"\\" + item.file, item.user);
@@ -139,18 +201,22 @@ bool Home::auto_step()
         args += L" --ini \"" + item.file + L"\"";
     auto_.before = pol_ids();
     auto_.since = now;
-    if (!launch(args, &auto_.process)) {
+    auto_.starting = true;
+    const bool launched = launch(args, &auto_.process);
+    auto_.starting = false;
+    if (!launched) {
         auto_.failed += item.user + L": " + error_ + L"\n";
         error_.clear();
         auto_.process = nullptr;
-        auto_.since = now - kGap;
+        auto_.since = now - auto_.gap;
         return true;
     }
     auto_.waiting = true;
     return true;
 }
 
-// The glass bar while a run's going: the profile being started and how far along, a bar sliding along under it
+// The glass bar while a run's going: the profile being started and how far along (or, the last one up, that they're being
+// watched), a bar sliding along under it
 bool Home::draw_auto(float x, float w, float mid)
 {
     if (!auto_.running)
@@ -158,8 +224,10 @@ bool Home::draw_auto(float x, float w, float mid)
     const std::size_t count = auto_.queue.size();
     // (waiting for one: it; between two: the next)
     const std::size_t at = std::min(auto_.waiting || auto_.next >= count ? auto_.next - 1 : auto_.next, count - 1);
-    const std::wstring line = L"Starting " + auto_.queue[at].user + L"  \x00B7  " + std::to_wstring(at + 1) + L" of " +
-                              std::to_wstring(count) + L"\x2026";
+    const std::wstring line = !auto_.waiting && auto_.next >= count
+                                  ? std::wstring(L"Checking each PlayOnline has started\x2026")
+                                  : L"Starting " + auto_.queue[at].user + (auto_.queue[at].again ? L" again" : L"") +
+                                        L"  \x00B7  " + std::to_wstring(at + 1) + L" of " + std::to_wstring(count) + L"\x2026";
     constexpr float bw = 300;
     const float cx = x + w / 2;
     canvas_.text_centred(canvas_.fit(line, ui::Font::Body, w - 40, false), ui::Font::Body, cx, mid - 10, ui::rgb(ui::pal::white));

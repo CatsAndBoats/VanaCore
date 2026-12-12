@@ -332,7 +332,7 @@ frame, on the game's thread.
 | `vana.graphics.hardware() → table` | `gpu`, `gpu_busy`, `gpu_temp`, `gpu_watts`, `gpu_limit_watts`, `vram_used_mb`, `vram_total_mb`, `vram_game_mb`, `vram_budget_mb`, `throttled`, the CPU (`cpu_busy`, `cpu_game`), the memory (`ram_used_mb`, `ram_total_mb`, `ram_game_mb`), power; the card's load from NVML (NVIDIA), this game's memory from DXGI (any card); held 5 s a call |
 | `vana.graphics.reload()`, `.retry()`, `.recompile() → bool` | |
 | `vana.graphics.damage_test(kind) → bool` | `'hit'` (one), `'round'` (three hits of a weapon skill at once) or `'barrage'` (nine hits over two seconds): numbers VanaCore draws itself over the player, placed by `[graphics] damage.spawn`, `damage.offset.*`, with the colours, multi-hit icon and skill name set; what the /vana Damage Numbers test buttons run. False for another kind |
-| `vana.graphics.dlss_indicator([on]) → bool`, `.dlss_crash_test(kind)`, `.grass_assets()`, `.grass_capture([name])`, `.grass_capture_status()`, `.grass_reload()` | VanaCore's own |
+| `vana.graphics.dlss_indicator([on]) → bool`, `.dlss_crash_test(kind)`, `.sun_balls()`, `.grass_assets()`, `.grass_capture([name])`, `.grass_capture_status()`, `.grass_reload()` | VanaCore's own |
 | `vana.camera.preview(key, value)` | VanaCore's own |
 | `vana.camera.free([on]) → on \| false, why` | The `/freecam` camera on or off (the other way with nothing). `why`: the game's camera view wasn't found, or no character is in the world |
 | `vana.camera.float([on]) → on` | `/freecam float`: the floaty free camera, written to `[camera] freecam.float` |

@@ -77,6 +77,11 @@ int parse_mode(const wchar_t* text);
 // each login; one changed while the game runs (the /vana window's Position) moves the window at
 // once. [window] topmost=1 keeps it over other windows. In apply(), as the others.
 
+// Each frame, on the game's thread: a mouse button the game still holds a moment after every button came up (its release went
+// to another window, ImGui or an addon) is let go for it. Held, it kept a menu's cursor on the row under the mouse, so the
+// keys and the gamepad moved nothing, until the next click in the game.
+void let_go_lost_buttons();
+
 // Each half second from the Present hook (the game's thread): a character logging in that has a
 // position of its own goes there; the window on another monitor takes [ffxi] resolution.game and
 // resolution.ui with it (auto worked out for that monitor, a size that was the old monitor's own

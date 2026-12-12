@@ -723,6 +723,41 @@ function M.daytime.hour()
     hour.lock_if = M.daytime.locked
     return hour
 end
+-- Play (the Time of Day bar's play button, vana.lua M.hy.time_bar): the held hour run on through the day, a whole day every
+-- PLAY_S seconds, round and round, the window open or not (vana.lua's present). M.daytime.play while it plays: the minute it
+-- started from, when, and the last one set. Pause leaves the hour held where it is. It ends by itself when the held hour is
+-- given up (the bar's reset, a zone change, a cutscene's end).
+M.daytime.PLAY_S = 60
+function M.daytime.play_set(on)
+    local lib = M.daytime.lib()
+    M.daytime.play = nil
+    if not on or lib == nil then
+        return
+    end
+    local minute = (lib.held() or lib.now() or lib.zone() or math.floor(M.daytime.at * 60)) % 1440
+    if lib.set(minute) then
+        M.daytime.play = { from = minute, since = vana.time.clock(), last = minute }
+    end
+end
+function M.daytime.tick()
+    local play = M.daytime.play
+    if play == nil then
+        return
+    end
+    local lib = M.daytime.lib()
+    if lib == nil or lib.held() == nil then
+        M.daytime.play = nil
+        return
+    end
+    local minute = math.floor(play.from + (vana.time.clock() - play.since) / M.daytime.PLAY_S * 1440) % 1440
+    if minute ~= play.last then
+        if lib.set(minute) then
+            play.last, M.daytime.at = minute, minute / 60
+        else
+            M.daytime.play = nil
+        end
+    end
+end
 
 -- A sub-panel inside a panel: its heading, a line across the panel with its title (and a tag after it) on it, and an
 -- on/off switch (switch = { get, set }) that greys the rows after it to the next sub-panel or the panel's end
@@ -2324,7 +2359,8 @@ TIPS.rows = {
     -- Reflections
     ['graphics.effects.refl'] = 'How strong and how wet reflections look, 1 to 10. Low is a soft sheen seen at low angles. High is a dark, sharp mirror.',
     ['graphics.effects.refl_rough'] = 'How blurry the reflections are, 0 to 10.',
-    ['graphics.effects.refl_dist'] = 'How far away reflections are drawn, in world units.',
+    ['graphics.effects.refl_dist'] = 'How far from the ground a reflected thing can be, in world units. Farther things fade out of the reflection.',
+    ['graphics.effects.refl_range'] = 'How far from the camera the ground reflects in full, in world units. Past it the reflection fades out, and is gone a fifth further on: 100 fades out by 120. 0 is no limit.',
     ['graphics.effects.refl_rt'] = 'How reflections are found.\n'
         .. 'Screen Space: from what is on screen, so they change as the camera moves and fade at its edges.\n'
         .. 'Ray Tracing: the zone\'s own buildings, sky and ground are traced, so the floor shows them wherever the camera looks. Players and monsters still come from the screen. Costs more.',
@@ -2433,6 +2469,21 @@ TIPS.rows = {
     ['graphics.water.foam'] = 'How strong the foam line at the shore is. Needs the water pass.',
     ['graphics.water.falls'] = 'How strongly a waterfall churns and foams the water it lands in. 0 is off. Needs the water pass.',
     ['graphics.water.caustics'] = 'The rippling net of light on the bed in shallow water by day. 0 is off. Needs the water pass.',
+    ['graphics.sand'] = 'Desert and beach sand comes alive: fine wind ripples, glinting grains, footprints that sink in and fill again, dust kicked up as you run, sand blowing off the dunes, a warm haze over the far dunes by day, and in dust and sand storms a rolling wall of dust with lightning in it. Only on ground the zone itself calls sand.',
+    ['graphics.sand.ripples'] = 'How strongly the wind ripples show. They are carved into the sand and shade themselves in a low sun.',
+    ['graphics.sand.depth'] = 'How deep the ripples and the footprints are.',
+    ['graphics.sand.grain'] = 'The sand\'s own fine grain near you, with small stones in it, laid over the game\'s blurred sand. It keeps each zone\'s own colour.',
+    ['graphics.sand.glints'] = 'How much the grains sparkle where the sun (or the moon) catches them.',
+    ['graphics.sand.prints'] = 'Footprints where players, NPCs and monsters walk, each the size of its feet.',
+    ['graphics.sand.fade'] = 'Seconds a footprint takes to fill in again. The wind fills it faster.',
+    ['graphics.sand.kick'] = 'The grains and dust thrown up at each step, more when running.',
+    ['graphics.sand.drift'] = 'Sand blowing along the ground and in sheets off the dunes\' crests while the wind blows, most in dust and sand storms, and the storms\' wall of dust on the horizon.',
+    ['graphics.sand.glow'] = 'The sand\'s own light: the sun\'s sheen along the ripples, crests lit against a low sun, a fine gold shimmer of grains in its path, and motes of dust alight in the air.',
+    ['graphics.sand.twisters'] = 'The whirlwinds of the deserts\' dust and sand storms drawn again: churning funnels of dust, wound with streaks, in place of the game\'s flat ones. The dust thrown up round each foot stays the game\'s.',
+    ['graphics.sand.haze'] = 'A warm haze of fine dust over the far dunes in the deserts, glowing toward the sun.',
+    ['graphics.sand.shimmer'] = 'The heat wavering over far sand by day in the deserts, and in hot spells and heat waves.',
+    ['graphics.sand.wet'] = 'Darker, glossy sand along the water\'s edge and in the rain.',
+    ['graphics.sand.quality'] = 'Off skips the parallax and the finest glints, for slower graphics cards.',
     ['graphics.water.relief'] = 'How much the wavelets are lit as slopes, crests bright and troughs dark, and bend what shows through. 0 is a flat sheet.',
     ['graphics.rain'] = "VanaCore's own rain while it rains: streaks the world and the characters hide, splashes where the drops land, a wet sheen on the ground.",
     ['graphics.rain.density'] = 'How much rain falls.',
@@ -3153,8 +3204,9 @@ TIPS.rows = {
     ['graphics.nameplates.gm'] = "CatsEyeXI's staff icons in place of the game's GM icon, over names and in the Target window.",
     ['graphics.nameplates.pearl.x'] = 'Moves the linkshell pearl right (closer to the name) or left.',
     ['graphics.nameplates.pearl.y'] = 'Moves the linkshell pearl down or up.',
-    ['graphics.nameplates.pearl.shape'] = 'How wide the icons by names (linkshell pearl, bazaar bag, the game\'s GM icon) are against\n'
-        .. 'their height, in any window. The staff GM icons are always square.',
+    ['graphics.nameplates.pearl.shape'] = 'How wide the icons by names (linkshell pearl, bazaar bag, the game\'s GM icon) and the\n'
+        .. 'mastery stars are against their height, in any window. Auto picks it from your icons: 1:1\n'
+        .. 'for the game\'s own, 16:9 for an HD icon pack. The staff GM icons are always square.',
     ['graphics.nameplates.pearl.size'] = 'How big the linkshell pearl is.',
     ['graphics.nameplates.bazaar.x'] = 'Moves the bazaar bag right or left, from where the pearl settings put it.',
     ['graphics.nameplates.bazaar.y'] = 'Moves the bazaar bag down or up, from where the pearl settings put it.',
@@ -3295,7 +3347,7 @@ TIPS.rows = {
     ['client.menus.hide'] = 'Hides the menus over the chat (an NPC\'s choices, the Magic and Abilities lists). Their keys still work.',
     ['client.menus.background'] = 'Off: no frame behind the menus over the chat; the choices stay.',
     ['client.singlemenu'] = "The main menu's second page (Missions to Log Out) under the first, one list with no flipping. Applies once the menu is closed.",
-    ['client.gamesettings.extended'] = "Config > Gameplay gets World Sounds Volume and Interface Sounds Volume under Music Volume. English menus only. Applies once the window is closed.",
+    ['client.gamesettings.extended'] = "Config > Gameplay gets Action (footsteps, combat, spells), Ambient (weather, water, doors) and Interface (menus) Sounds Volume under Music Volume. English menus only. Applies once the window is closed.",
     ['client.macrooptions.equipfirst'] = "An equip set's options (Edit, Copy ... Style Lock) with Equip at the top, the cursor starting on it. Applies the next time the box opens.",
     ['vana.hud.names'] = "Writes each window's name in its box's top left corner.",
     ['vana.hud.autosave'] = 'The HUD preset you loaded is kept up to date: every change to the HUD and Game Options settings is saved back into it.',
@@ -4976,6 +5028,8 @@ local TABS = {
                                .. 'reflects. Most players never need these.'),
                 advanced_warning(),
                 slider('Reflective Distance', FX, 'refl_dist', 150, 5, 150, 5, '%d'),
+                -- how far from the camera a floor still reflects (fx_ssr's reach); 0 any distance
+                (function (row) row.format = function (v) return v < 1 and 'No limit' or string.format('%d', v) end return row end)(slider('Reflection Range', FX, 'refl_range', 100, 0, 300, 10, '%d')),
                 -- low rays tilted up (fx_ssr): from a low camera a true mirror shows only the walls' dark feet; 1 is the mirror
                 trimmed(shown_as(slider('Lift', FX, 'refl_lift', 1, 1, 10, 1, '%d'), 18, 1)),
                 -- which ground reflects, by the zone's collision (the kind of ground the footsteps sound for, under each pixel: floors.c,
@@ -5337,6 +5391,33 @@ local TABS = {
                 needs_dx(free(slider('Fill-in time', 'graphics', 'snow.fade', 120, 0, 600, 10, '%d s'), 0, 86400)),
                 needs_dx(slider('Sink into snow', 'graphics', 'snow.sink', 0, 0, 0.6, 0.02, '%.2f')),
                 needs_dx(toggle('Trails in sand', 'graphics', 'snow.sand', false)),
+                -- Living Sand (src/gfx/sand.c): the ground the zone's collision calls sand drawn again over the game's, alive: wind
+                -- ripples, glints, wet shores, footprints, dust kicked up and blown off the crests, haze and heat shimmer ([graphics]
+                -- sand, off by default; both renderers)
+                needs_dx({ kind = 'header', text = 'Living Sand', section = 'graphics', key = 'sand',
+                           switch = { get = function () return tonumber(vana.config.get('graphics', 'sand') or '') == 1 end,
+                                      set = function (on) vana.config.set('graphics', 'sand', on and '1' or '0') end } }),
+                callout('Experimental', 'Still being worked on. Expect it to change.', 'warning'),
+                needs_dx(status('Sand here', function ()
+                    if vana.graphics.sand_here == nil then
+                        return 'needs a newer VanaCore'
+                    end
+                    return vana.graphics.sand_here() and 'yes' or 'none in this zone'
+                end)),
+                needs_dx(slider('Ripples', 'graphics', 'sand.ripples', 1, 0, 2, 0.05)),
+                needs_dx(slider('Depth', 'graphics', 'sand.depth', 1, 0, 2, 0.05)),
+                needs_dx(slider('Fine grain', 'graphics', 'sand.grain', 1, 0, 2, 0.05)),
+                needs_dx(slider('Glints', 'graphics', 'sand.glints', 1, 0, 2, 0.05)),
+                needs_dx(toggle('Footprints', 'graphics', 'sand.prints', true)),
+                needs_dx(free(slider('Fill-in time', 'graphics', 'sand.fade', 240, 10, 900, 10, '%d s'), 5, 3600)),
+                needs_dx(slider('Kicked-up dust', 'graphics', 'sand.kick', 1, 0, 2, 0.05)),
+                needs_dx(slider('Blowing sand', 'graphics', 'sand.drift', 1, 0, 2, 0.05)),
+                needs_dx(slider('Golden glow', 'graphics', 'sand.glow', 1, 0, 2, 0.05)),
+                needs_dx(slider('Desert haze', 'graphics', 'sand.haze', 1, 0, 2, 0.05)),
+                needs_dx(toggle('Twisters', 'graphics', 'sand.twisters', true)),
+                needs_dx(slider('Heat shimmer', 'graphics', 'sand.shimmer', 1, 0, 2, 0.05)),
+                needs_dx(slider('Wet sand', 'graphics', 'sand.wet', 1, 0, 2, 0.05)),
+                needs_dx(toggle('High quality (parallax)', 'graphics', 'sand.quality', true)),
                 -- Mass Birds (src/gfx/birds.c, src/core/birds_assets.cpp): flocks of the game's own bird (Eastern Adoulin's gull, read
                 -- from the player's files) crossing the sky round you from time to time ([graphics] birds, off by default)
                 needs_dx({ kind = 'header', text = 'Mass Birds', section = 'graphics', key = 'birds',
@@ -5399,6 +5480,9 @@ local TABS = {
                 needs_dx12(slider('Cloud brightness', 'graphics', 'sky.clouds.brightness', 1, 0, 2, 0.05)),
                 needs_dx12(slider('Cloud height', 'graphics', 'sky.clouds.height', 1, 0.5, 3, 0.05)),
                 needs_dx12(slider('Cloud streaks', 'graphics', 'sky.clouds.streaks', 1, 0, 3, 0.05)),
+                needs_dx12(slider('Small clouds', 'graphics', 'sky.clouds.cloudlets', 1, 0, 3, 0.05)),
+                needs_dx12(slider('Thin clouds', 'graphics', 'sky.clouds.veils', 1, 0, 3, 0.05)),
+                needs_dx12(slider('Sunset colours', 'graphics', 'sky.clouds.sunset', 1, 0, 2, 0.05)),
                 needs_dx12(toggle('Clouds below (Sky)', 'graphics', 'sky.clouds.below', true)),
                 needs_dx12(toggle('Hide upper clouds in Sky', 'graphics', 'sky.clouds.hide_upper', true)),
                 needs_dx12(toggle("Game's clouds", 'graphics', 'sky.gameclouds', false)),
@@ -5416,7 +5500,7 @@ local TABS = {
                 -- world, where the row above it is the bleed round the sprite on the screen
                 needs_dx12(slider('Spell lights', FX, 'elight_spell', 0, 0, 4, 0.05)),
                 needs_dx12(slider('Spell light reach', FX, 'elight_spell_radius', 12, 3, 40, 0.5, '%.1f')),
-                needs_dx12(slider('Walls block them', FX, 'elight_spell_block', 1, 0, 1, 0.05)),
+                needs_dx12(slider('Walls block them', FX, 'elight_spell_block', 0, 0, 1, 0.05)),
             }
             return grass_asset_rows(rows)
         end,
@@ -7254,8 +7338,9 @@ local TABS = {
                                  free(slider('Y', 'graphics', 'nameplates.stars.y', 20, -100, 100, 1, '%+.0f'), -100, 100) }),
                 free(slider('Star spacing', 'graphics', 'nameplates.stars.spacing', 40, 0, 150, 5, '%d%%'), 0, 200),
                 free(slider('Star size', 'graphics', 'nameplates.stars.size', 0.65, 0.25, 2, 0.05, '%.2fx'), 0.25, 3),
-                -- (every icon of the game's by a name, not the pearl's alone: nameplates.cpp icon_across, still pearl.shape's key)
-                choice('Nameplate icon ratio', 'graphics', 'nameplates.pearl.shape', '16:9', { { '16:9', '16:9' }, { '4:3', '4:3' }, { 'game', "Game's" } }),
+                -- (every icon of the game's by a name and the stars under it, not the pearl's alone: nameplates.cpp icon_across,
+                -- nameplates_stars.h stars_across, still pearl.shape's key)
+                choice('Nameplate icon ratio', 'graphics', 'nameplates.pearl.shape', 'auto', { { 'auto', 'Auto' }, { '16:9', '16:9' }, { '4:3', '4:3' }, { '1:1', '1:1' }, { 'game', "Game's" } }),
                 subheader('Colours'),
                 colour_pick('Players', 'graphics', 'nameplates.color.players', '#FFFFFF'),
                 colour_pick('NPCs', 'graphics', 'nameplates.color.npcs', '#C2FFC2'),
@@ -8822,7 +8907,7 @@ M.DEBUG_VIEW = needs_dx(choice('Debug view', FX, 'debug', '0', {
     { header = 'Rings' },
     { '32', 'Rain rings' }, { '15', 'Shadow rings' },
     { header = 'Shadows' },
-    { '21', 'Edge-on fade' }, { '25', 'Facing the sun' }, { '27', 'Far shadow map' }, { '35', 'Lamp light' }, { '36', 'Lamp places' }, { '29', 'Round shadows on rock' },
+    { '38', 'Characters in the sun maps' }, { '21', 'Edge-on fade' }, { '25', 'Facing the sun' }, { '27', 'Far shadow map' }, { '35', 'Lamp light' }, { '36', 'Lamp places' }, { '29', 'Round shadows on rock' },
     { '22', 'Shadow maps alone' }, { '5', 'Shadows' }, { '23', 'Sharp & middle map share' }, { '24', 'Smooth normals' },
     { '28', 'Underside by smooth normal' },
     { header = 'World' },

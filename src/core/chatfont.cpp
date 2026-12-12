@@ -769,6 +769,7 @@ void find_table()
         log::write(L"True Font: the game's right-aligned text draw wasn't found in FFXiMain.dll: the skill panels' levels and the "
                    L"Status window's numbers are laid as words, each where the game's starts or ends");
     chatline::install(game);
+    chattext::install(game); // an icon in a chat row ends the run before it
     macrotext::install(game); // the macro bar's names with a space or a symbol in them: drawn whole too
     const std::uintptr_t site = scan::find(game, kWidthTable);
     if (site == 0) {

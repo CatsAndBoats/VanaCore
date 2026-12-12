@@ -25,6 +25,7 @@ namespace {
 struct Job {
     int zone = 0;
     bool walls = false; // the whole collision (update_collision)
+    bool plain = false; // the floors alone, none of the stone drawn as dirt looked for (update_sand)
     zonefloor::Floors floors;
     std::vector<std::uint8_t> bare; // ... which of its stone is drawn as dirt (bare_ground::find)
     bool ok = false;
@@ -35,6 +36,7 @@ std::shared_ptr<Job> g_job; // the read under way, or done and not yet handed ov
 int g_wanted = 0;           // the zone whose floors were last asked for (0: none)
 std::shared_ptr<Job> g_collision_job; // ... the same for the collision view's whole collision
 int g_collision_wanted = 0;
+std::shared_ptr<Job> g_sand_job; // ... and the floors read once more for Living Sand alone (update_sand)
 
 // The zone's model DAT, as zonelines.cpp finds it: file id 100 + the zone below 0x100, 0x147B3 + (zone - 0x100) from there.
 std::uint32_t model_file(int zone)
@@ -49,7 +51,7 @@ void read(std::shared_ptr<Job> job)
         std::vector<std::uint8_t> dat;
         if (dats::read(model_file(job->zone), dat))
             job->ok = zonefloor::read_floors(dat, zonefloor::game_key_table(), job->floors, job->walls); // the key table read once a session
-        if (job->ok && !job->walls && bare_ground::has(job->zone))
+        if (job->ok && !job->walls && !job->plain && bare_ground::has(job->zone))
             job->bare = bare_ground::find(job->zone, dat, zonefloor::game_key_table(), zone_casters::game_key_table2(), job->floors);
     } catch (const std::exception&) {
         job->floors = zonefloor::Floors{}, job->bare.clear(), job->ok = false;
@@ -124,6 +126,31 @@ void update(int zone, bool wanted)
     }
 }
 
+void update_sand(int zone, bool wanted)
+{
+    // (a read for all of them under way, or done and not handed over yet: the sand has its floors of that one)
+    if (!wanted || zone == 0 || zone != g_wanted || g_job) {
+        g_sand_job.reset(); // (a read under way finishes on its own, unheard)
+        return;
+    }
+    if (g_sand_job && g_sand_job->zone != zone)
+        g_sand_job.reset();
+    if (!g_sand_job) {
+        auto job = std::make_shared<Job>();
+        job->zone = zone;
+        job->plain = true;
+        g_sand_job = job;
+        std::thread(read, std::move(job)).detach();
+        return;
+    }
+    if (g_sand_job->done) {
+        const std::shared_ptr<Job> job = std::move(g_sand_job);
+        // (none read: handed over all the same, for the sand to stop asking)
+        const VanaFloors v = handed(zone, job->ok ? &job->floors : nullptr);
+        vanacore_gfx_set_sand_floors(&v);
+    }
+}
+
 void update_collision(int zone, bool wanted)
 {
     if (!wanted)
@@ -163,6 +190,7 @@ void forget()
     g_job.reset();
     g_collision_wanted = 0;
     g_collision_job.reset();
+    g_sand_job.reset();
 }
 
 } // namespace vanacore::grass_floors

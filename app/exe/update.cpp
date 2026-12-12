@@ -25,8 +25,8 @@ using net::write_file;
 
 // The releases page, never GitHub's API (60 calls an hour for an address that isn't signed in, shared by everyone behind
 // it). The newest published App is the one the latest release's app.json names: /latest/download/app.json, a copy of the
-// App release's own, put on every latest VanaCore release by .github/scripts/bundle_app.ps1 and on the one there by
-// app.yaml's prod (the App's own releases are never marked latest, so /latest can't find them). Its DLL is the App
+// App release's own, put on the latest VanaCore release by .github/scripts/bundle_app.ps1 (release.yaml's publish and
+// app.yaml's): the App's own releases are never marked latest, so /latest can't find them. Its DLL is the App
 // release's: /download/app-v<version>/VanaCoreApp.dll.
 constexpr wchar_t kReleases[] = L"https://github.com/" VCAPP_GITHUB_REPO L"/releases";
 constexpr std::size_t kMostInfo = 64 * 1024, kMostDll = 64u << 20;

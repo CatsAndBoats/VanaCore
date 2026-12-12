@@ -6,10 +6,12 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "imports.hpp"
 #include "input.hpp"
 #include "log.hpp"
+#include "totp.h"
 
 #pragma comment(lib, "advapi32.lib")
 
@@ -36,7 +38,8 @@ constexpr std::ptrdiff_t kAdapterControl = 0x18, kAdapterLists = 0x1C, kListBegi
 // - the password hashed as PlayOnline hashes it (app.dll+0x133960): polcore's SHA-1 of its characters (each a byte),
 //   then of that as 40 lowercase hex digits and "playonline"
 // - the member's Square Enix ID as polcore takes it (kCopyId, from the login data's +0x5358, at most 16 characters)
-// - polcore's sign-in (its table +0x1778): 1 (no One-Time Password), the ID, the hash, "" (the One-Time Password)
+// - polcore's sign-in (its table +0x1778): 1, the ID, the hash, ""; with a One-Time Password (the dialog's field on, its
+//   six digits typed: Connect asks for six first) 2, the ID, the hash, the digits
 // - the dialog's state (+0x2A8): +0x10 = 0, then +0x8 = 3, the connection's next step
 constexpr std::uintptr_t kDialogNow = 0x62BF98;       // the login's connection dialog now (0 when none)
 constexpr std::uintptr_t kSqexDialogClass = 0x4670C8; // its class's methods
@@ -93,9 +96,10 @@ constexpr ULONGLONG kCharMs = 30;    // between the password's characters: one a
 constexpr ULONGLONG kKeyMs = 150;     // a key that moves nothing on screen (the Enter after the last character, Connect after Down)
 constexpr ULONGLONG kGiveUpMs = 60000; // the member list never seen for this long after the first PlayOnline frame: off
 constexpr ULONGLONG kDialogMs = 6000;  // Connect to PlayOnline not seen this long after Log In: its keys instead
+constexpr ULONGLONG kWholeMs = 60000;  // the member list seen this long ago and the login still not over: off, PlayOnline's mouse back
 constexpr int kMostKeys = 60;
 
-enum class Stage { Off, Patch, WaitList, Move, Opened, Prompt, Keyboard, Typed, Closed, Connect, Done };
+enum class Stage { Off, Patch, WaitList, Move, Opened, Prompt, Keyboard, Typed, Closed, OtpField, OtpKeyboard, OtpTyped, OtpClosed, Connect, Done };
 
 using CountFn = int(__thiscall*)(void* self);
 
@@ -112,6 +116,8 @@ std::wstring g_typing; // the password while it's typed, a character a frame (ze
 std::size_t g_typed = 0;
 bool g_by_keys = false;      // Connect to PlayOnline by its keys (the software keyboard), not called
 ULONGLONG g_dialog_seen = 0; // when Connect to PlayOnline was first seen
+ULONGLONG g_began = 0;       // when the member list was first seen (kWholeMs from here)
+bool g_otp = false;          // the dialog's One-Time Password is on and the slot has its key: the code goes in with the password
 
 // The mouse held still for PlayOnline while it logs in: a mouse that moves over PlayOnline puts it in mouse mode, where
 // it takes no keys till a cursor key brings its keyboard cursor back, and the keys posted to it went nowhere. Its
@@ -299,17 +305,37 @@ void press(UINT key)
     ++g_keys;
 }
 
-// The slot's password from Windows Credential Manager (what VanaCore App saved), or false
-bool slot_password(std::wstring& password)
+// What VanaCore App saved for the slot in Windows Credential Manager, or false: "" its password, "/otp" its One-Time
+// Password key
+bool slot_kept(const wchar_t* what, std::wstring& text)
 {
-    const std::wstring target = L"VanaCore/PlayOnline/slot " + std::to_wstring(g_slot);
+    const std::wstring target = L"VanaCore/PlayOnline/slot " + std::to_wstring(g_slot) + what;
     PCREDENTIALW found = nullptr;
     if (!CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &found))
         return false;
-    password.assign(reinterpret_cast<const wchar_t*>(found->CredentialBlob), found->CredentialBlobSize / sizeof(wchar_t));
+    text.assign(reinterpret_cast<const wchar_t*>(found->CredentialBlob), found->CredentialBlobSize / sizeof(wchar_t));
     SecureZeroMemory(found->CredentialBlob, found->CredentialBlobSize);
     CredFree(found);
-    return !password.empty();
+    return !text.empty();
+}
+
+bool slot_password(std::wstring& password)
+{
+    return slot_kept(L"", password);
+}
+
+// The slot's One-Time Password now (six digits and a 0), made from its key as an authenticator app makes it (totp.h): good
+// for this half minute by the PC's clock. False with no key saved, or one that isn't a key.
+bool slot_code(char code[7])
+{
+    std::wstring key;
+    if (!slot_kept(L"/otp", key))
+        return false;
+    std::vector<std::uint8_t> bytes = totp::key_bytes(key);
+    const bool made = totp::code(bytes, totp::now(), code);
+    SecureZeroMemory(key.data(), key.size() * sizeof(wchar_t));
+    SecureZeroMemory(bytes.data(), bytes.size());
+    return made;
 }
 
 // The member list: the cursor taken to the slot's row, one key at a time (each read back after it's drawn), then Enter
@@ -405,18 +431,18 @@ std::uintptr_t connect_dialog()
     return dialog;
 }
 
-// The dialog's One-Time Password takes input: the account has one
-bool otp_on(std::uintptr_t dialog)
+// The dialog's One-Time Password takes input (the account has one): 1, 0 when it's greyed, -1 when it can't be told
+int otp_field(std::uintptr_t dialog)
 {
     std::uintptr_t field = 0;
     if (!read(dialog + kDialogOtp, field) || !readable(field, 0x100))
-        return true; // (as if it had: the keys, which leave the One-Time Password to the player)
-    return reinterpret_cast<bool(__thiscall*)(std::uintptr_t)>(g_base + kFieldOn)(field);
+        return -1;
+    return reinterpret_cast<bool(__thiscall*)(std::uintptr_t)>(g_base + kFieldOn)(field) ? 1 : 0;
 }
 
-// Connect pressed as its button does, with the slot's password (see kConnectSpots). False, with nothing done, when what
-// it needs isn't there.
-bool connect(std::uintptr_t dialog, const std::wstring& password)
+// Connect pressed as its button does, with the slot's password and its One-Time Password (`otp`: six digits, or "" for an
+// account without one; see kConnectSpots). False, with nothing done, when what it needs isn't there.
+bool connect(std::uintptr_t dialog, const std::wstring& password, const char* otp)
 {
     std::uintptr_t table = 0, sequence = 0, keep = 0, keep_model = 0, keep_methods = 0, methods = 0;
     if (!read(g_base + kPolcore, table) || !readable(table + kHashStart, kSignIn - kHashStart + 4) ||
@@ -461,8 +487,7 @@ bool connect(std::uintptr_t dialog, const std::wstring& password)
     char id[32] = {};
     reinterpret_cast<void(__cdecl*)(char* out, const std::uint8_t* kept)>(g_base + kCopyId)(id, kept);
     id[16] = '\0';
-    const char otp[8] = {};
-    sign_in(1, id, hash, otp);
+    sign_in(otp[0] != '\0' ? 2 : 1, id, hash, otp);
     SecureZeroMemory(state, sizeof state);
     SecureZeroMemory(hash, sizeof hash);
     SecureZeroMemory(id, sizeof id);
@@ -475,8 +500,8 @@ bool connect(std::uintptr_t dialog, const std::wstring& password)
 }
 
 // Connect to PlayOnline, once it's on screen (kFadeMs after it's first seen), to call its Connect: 0 while it's coming,
-// and 0 with g_by_keys set when it can't be called (another dialog or app.dll, a One-Time Password, the dialog never
-// seen): the keys instead. One try.
+// and 0 with g_by_keys set when it can't be called (another dialog or app.dll, a One-Time Password with no key saved for
+// the slot, the dialog never seen): the keys instead. One try. g_otp: the One-Time Password goes in too.
 std::uintptr_t dialog_to_call(ULONGLONG now)
 {
     const std::uintptr_t dialog = connect_dialog();
@@ -492,8 +517,13 @@ std::uintptr_t dialog_to_call(ULONGLONG now)
     if (now - g_dialog_seen < kFadeMs)
         return 0;
     g_by_keys = true;
-    if (otp_on(dialog)) {
-        log::write(L"PlayOnline login (slot %d): the account has a One-Time Password; the password typed", g_slot);
+    const int otp = otp_field(dialog);
+    char code[8] = {};
+    g_otp = otp == 1 && slot_code(code);
+    SecureZeroMemory(code, sizeof code);
+    if (otp != 0 && !g_otp) {
+        log::write(L"PlayOnline login (slot %d): the account has a One-Time Password and the slot has no key for it (VanaCore App: "
+                   L"the profile's One-Time Password key); the password typed, the One-Time Password left to you", g_slot);
         return 0;
     }
     if (!connect_known()) {
@@ -503,6 +533,67 @@ std::uintptr_t dialog_to_call(ULONGLONG now)
     return dialog;
 }
 
+// How long after the last key the prompt's next one waits
+ULONGLONG key_wait(Stage stage)
+{
+    switch (stage) {
+    case Stage::Typed:
+    case Stage::OtpTyped:
+    case Stage::Connect:
+        return kKeyMs;
+    case Stage::OtpField:
+        return kStepMs;
+    case Stage::Keyboard:
+    case Stage::OtpKeyboard:
+        return g_typed > 0 ? kCharMs : kFadeMs;
+    default:
+        return kFadeMs;
+    }
+}
+
+// The One-Time Password by its keys, the cursor on its field (Down from the password, on an account with one):
+// - OtpField: Enter opens its software keyboard
+// - OtpKeyboard, once it has faded in: the code typed, a digit a frame (made as the first is typed: it's good for half a
+//   minute)
+// - OtpTyped: Esc shuts the keyboard with the digits kept (an Enter there presses the key its cursor is on, "0")
+// - OtpClosed, once it has faded out: Down, to Connect
+void otp_keys(Stage stage)
+{
+    switch (stage) {
+    case Stage::OtpField:
+        press(VK_RETURN);
+        g_typed = 0;
+        g_stage = Stage::OtpKeyboard;
+        break;
+    case Stage::OtpKeyboard:
+        if (g_typed == 0) {
+            char code[8] = {};
+            if (!slot_code(code)) {
+                finish(L"the slot's One-Time Password key went from Windows Credential Manager; its keyboard is open for you");
+                return;
+            }
+            g_typing.assign(code, code + 6);
+            SecureZeroMemory(code, sizeof code);
+        }
+        type_next();
+        if (g_typed < g_typing.size())
+            break;
+        SecureZeroMemory(g_typing.data(), g_typing.size() * sizeof(wchar_t));
+        g_typing.clear();
+        g_stage = Stage::OtpTyped;
+        break;
+    case Stage::OtpTyped:
+        press(VK_ESCAPE);
+        g_stage = Stage::OtpClosed;
+        break;
+    default:
+        press(VK_DOWN);
+        g_stage = Stage::Connect;
+        log::write(L"PlayOnline login (slot %d): the One-Time Password typed, Down to Connect", g_slot);
+        break;
+    }
+}
+
 // The password prompt (Connect to PlayOnline), its cursor on Square Enix Password as Log In by key leaves it:
 // - Prompt: Enter opens the password's software keyboard (its cursor on its keys)
 // - Keyboard, once it has faded in: the password typed, a character a frame (the keyboard's cursor moves to its line of
@@ -510,13 +601,11 @@ std::uintptr_t dialog_to_call(ULONGLONG now)
 // - Typed: Enter on that line takes it and closes the keyboard; the cursor is back on the password
 // - Closed, once it has faded out: Down, to Connect (One-Time Password and the checkbox are passed over while the
 //   One-Time Password is greyed)
-// - Connect: Enter. With a One-Time Password the Down is on it instead, and the Enter opens its keyboard for the player.
+// - Connect: Enter. With a One-Time Password the Down is on it instead: its code is typed first (otp_keys) when the slot
+//   has its key, else the Enter opens its keyboard for the player.
 void prompt(Stage stage, ULONGLONG now)
 {
-    const ULONGLONG wait = stage == Stage::Typed || stage == Stage::Connect ? kKeyMs
-                           : stage == Stage::Keyboard && g_typed > 0       ? kCharMs
-                                                                          : kFadeMs;
-    if (now - g_since < kLoginMs || now - g_last_key < wait)
+    if (now - g_since < kLoginMs || now - g_last_key < key_wait(stage))
         return;
     switch (stage) {
     case Stage::Prompt: {
@@ -528,10 +617,12 @@ void prompt(Stage stage, ULONGLONG now)
             finish(L"no password saved for this slot (VanaCore App: the profile's PlayOnline slot); PlayOnline asks for it");
             return;
         }
-        const bool connected = dialog != 0 && connect(dialog, password);
+        char code[8] = {};
+        const bool connected = dialog != 0 && (!g_otp || slot_code(code)) && connect(dialog, password, code);
         SecureZeroMemory(password.data(), password.size() * sizeof(wchar_t));
+        SecureZeroMemory(code, sizeof code);
         if (connected) {
-            finish(L"Connect called with the slot's password");
+            finish(g_otp ? L"Connect called with the slot's password and One-Time Password" : L"Connect called with the slot's password");
             return;
         }
         if (dialog != 0)
@@ -560,12 +651,19 @@ void prompt(Stage stage, ULONGLONG now)
         break;
     case Stage::Closed:
         press(VK_DOWN);
-        g_stage = Stage::Connect;
-        log::write(L"PlayOnline login (slot %d): the keyboard closed, Down to Connect", g_slot);
+        g_stage = g_otp ? Stage::OtpField : Stage::Connect;
+        log::write(g_otp ? L"PlayOnline login (slot %d): the keyboard closed, Down to the One-Time Password"
+                         : L"PlayOnline login (slot %d): the keyboard closed, Down to Connect", g_slot);
+        break;
+    case Stage::OtpField:
+    case Stage::OtpKeyboard:
+    case Stage::OtpTyped:
+    case Stage::OtpClosed:
+        otp_keys(stage);
         break;
     default:
         press(VK_RETURN);
-        finish(L"password typed and Connect pressed");
+        finish(g_otp ? L"password and One-Time Password typed and Connect pressed" : L"password typed and Connect pressed");
         break;
     }
 }
@@ -589,6 +687,10 @@ void on_frame()
     if (g_stage == Stage::Off || g_stage == Stage::Done)
         return;
     const ULONGLONG now = GetTickCount64();
+    if (g_began != 0 && now - g_began > kWholeMs) { // (stuck: something else came up over the login. Its mouse isn't kept from it)
+        finish(L"still not done a minute after the member list came up; PlayOnline is left as it is");
+        return;
+    }
     switch (g_stage) {
     case Stage::Patch:
         if (patch()) {
@@ -601,6 +703,7 @@ void on_frame()
         if (member_list(count, row)) {
             g_stage = Stage::Move;
             g_since = now; // (kSettleMs from here)
+            g_began = now;
             mouse_off(true);
         }
         else if (now - g_since > kGiveUpMs)
@@ -617,6 +720,10 @@ void on_frame()
     case Stage::Keyboard:
     case Stage::Typed:
     case Stage::Closed:
+    case Stage::OtpField:
+    case Stage::OtpKeyboard:
+    case Stage::OtpTyped:
+    case Stage::OtpClosed:
     case Stage::Connect:
         prompt(g_stage, now);
         break;

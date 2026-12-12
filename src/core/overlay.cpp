@@ -27,6 +27,7 @@
 #include "windowfx.hpp"
 #include "noblink.hpp"
 #include "skinsse.hpp"
+#include "dxvk.hpp"
 #include "fishing.hpp"
 #include "autologin.hpp"
 #include "titlesnow.hpp"
@@ -228,6 +229,7 @@ HRESULT __stdcall end_scene(void* device)
         if (raise::pending() && on_back_buffer(device))
             raise::take(device);
         vanacore_gfx_addon_scene(1);
+        // cppcheck-suppress knownConditionTrueFalse ; on_back_buffer's d3d8::call fills its pointers, which cppcheck takes as always null
         if (!hideui::hidden() && xiuiplus::loaded() && listtext::chat_pending() && on_back_buffer(device)) {
             const auto desc = back_buffer_size(device);
             graphics::own_drawing(true);
@@ -696,40 +698,64 @@ std::uint32_t background_argb(double opacity)
 
 // The window's icons (the title bar's and Alt+Tab's, and the taskbar's) as VanaCore's, in place of the
 // game's own (PlayOnline's on retail): VanaCore.Core.dll's own icon 1, the one VanaCore.exe and the App carry.
-HICON g_big_icon = nullptr;   // what set_icon made, kept so update_title can put them back
+HICON g_big_icon = nullptr;   // what load_icons made, kept so update_title can put them back
 HICON g_small_icon = nullptr;
 
-void set_icon(HWND window)
+void load_icons()
 {
-    if (g_big_icon != nullptr || g_small_icon != nullptr) {
-        if (g_big_icon != nullptr)
-            SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(g_big_icon));
-        if (g_small_icon != nullptr)
-            SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(g_small_icon));
+    static bool tried = false;
+    if (tried)
         return;
-    }
+    tried = true;
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&set_icon), &self);
+                       reinterpret_cast<LPCWSTR>(&load_icons), &self);
     // Kept for the window's life (the process's): WM_SETICON doesn't copy them
     const auto load = [&](int size) {
         return static_cast<HICON>(LoadImageW(self, MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
     };
-    const HICON big_icon = load(GetSystemMetrics(SM_CXICON));
-    const HICON small_icon = load(GetSystemMetrics(SM_CXSMICON));
-    g_big_icon = big_icon;
-    g_small_icon = small_icon;
-    // Give taskbar consumers that query the window class the same fallback as WM_GETICON.
-    if (big_icon != nullptr && !GetClassLongPtrW(window, GCLP_HICON))
-        SetClassLongPtrW(window, GCLP_HICON, reinterpret_cast<LONG_PTR>(big_icon));
-    if (small_icon != nullptr && !GetClassLongPtrW(window, GCLP_HICONSM))
-        SetClassLongPtrW(window, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(small_icon));
-    if (big_icon != nullptr)
-        SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big_icon));
-    if (small_icon != nullptr)
-        SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small_icon));
-    if (big_icon == nullptr && small_icon == nullptr)
+    g_big_icon = load(GetSystemMetrics(SM_CXICON));
+    g_small_icon = load(GetSystemMetrics(SM_CXSMICON));
+    if (g_big_icon == nullptr && g_small_icon == nullptr)
         log::write(L"Overlay: couldn't load VanaCore's icon (error %lu); the window keeps the game's", GetLastError());
+}
+
+void set_icon(HWND window)
+{
+    load_icons();
+    // Give taskbar consumers that query the window class the same fallback as WM_GETICON.
+    if (g_big_icon != nullptr && !GetClassLongPtrW(window, GCLP_HICON))
+        SetClassLongPtrW(window, GCLP_HICON, reinterpret_cast<LONG_PTR>(g_big_icon));
+    if (g_small_icon != nullptr && !GetClassLongPtrW(window, GCLP_HICONSM))
+        SetClassLongPtrW(window, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(g_small_icon));
+    if (g_big_icon != nullptr)
+        SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(g_big_icon));
+    if (g_small_icon != nullptr)
+        SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(g_small_icon));
+}
+
+// The icons are on the window before it's first seen: a taskbar or window switcher reads them as it appears, and may not
+// look again until the title changes (the character's name, at login). The game registers its window's class with no icon,
+// makes the window, gives it its own small icon and shows it (FFXiMain VA 0x1001646F to 0x10016614), all before the
+// Direct3D device is made. So the class is registered with VanaCore's, and the window has them just before it's shown.
+decltype(&RegisterClassA) g_register_class = nullptr;
+decltype(&ShowWindow) g_show_window = nullptr;
+
+ATOM WINAPI register_class(const WNDCLASSA* wanted)
+{
+    load_icons();
+    if (wanted == nullptr || g_big_icon == nullptr)
+        return g_register_class(wanted);
+    WNDCLASSA changed = *wanted;
+    changed.hIcon = g_big_icon;
+    return g_register_class(&changed);
+}
+
+BOOL WINAPI show_window(HWND window, int command)
+{
+    if (command != SW_HIDE && !IsWindowVisible(window))
+        set_icon(window);
+    return g_show_window(window, command);
 }
 
 // The window's title: the character's name while one is in the world (the player's party slot and
@@ -1059,6 +1085,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
         noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
         skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
+        dxvk::on_frame(); // [graphics] dxvk.fixes: on DXVK's d3d8, the read-back and vertex cache lock that waited
         texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
         fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
         autologin::on_frame(); // [client] autologin: the title screen's windows answered
@@ -1162,6 +1189,7 @@ HRESULT __stdcall create_device(void* d3d, UINT adapter, DWORD type, HWND focus,
     imports::hook_vtable(*device, slot::DrawPrimitiveUP, &draw_primitive_up, g_draw_primitive_up);
     imports::hook_vtable(*device, slot::DrawIndexedPrimitiveUP, &draw_indexed_primitive_up, g_draw_indexed_primitive_up);
     frametime::on_device(*device);
+    dxvk::on_device(*device, g_ini.c_str()); // on DXVK's d3d8: state blocks hold what they save, textures reused
     const HWND window = params != nullptr && params->device_window != nullptr ? params->device_window : focus;
     if (window != nullptr) {
         SetWindowTextW(window, g_title.c_str());
@@ -1302,6 +1330,7 @@ void check_settings()
     windowfx::reload(g_ini.c_str());
     noblink::reload(g_ini.c_str());
     skinsse::reload(g_ini.c_str());
+    dxvk::reload(g_ini.c_str());
     texplain::reload(g_ini.c_str());
     bighead::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
@@ -1352,6 +1381,9 @@ void on_game_loaded(HMODULE module)
         log::write(L"FFXiMain.dll loaded: Direct3DCreate8 hooked for the title and overlay");
     else
         log::write(L"FFXiMain.dll loaded, but its Direct3DCreate8 import could not be hooked: no title or overlay");
+    const bool class_icon = imports::hook(module, "USER32.dll", "RegisterClassA", &register_class, g_register_class);
+    if (!imports::hook(module, "USER32.dll", "ShowWindow", &show_window, g_show_window) || !class_icon)
+        log::write(L"Overlay: the game's window can't have VanaCore's icon before it's shown; it has it with the device");
 }
 
 } // namespace
