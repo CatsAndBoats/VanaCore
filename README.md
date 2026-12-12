@@ -80,9 +80,11 @@ Enix.
 - **GM icons:** Ramtough and Ark
 - **Action, Ambient and Interface Sounds Volume:** Settra
 - **Smooth timing above 60 FPS:** [SQLCommit](https://github.com/SQLCommit), whose [TrueFPS](https://github.com/SQLCommit/TrueFPS) (MIT) is its engine
-- **Special thanks:** [RubyMatrix](https://github.com/rubymatrix), whose [xi-on-anything](https://github.com/rubymatrix/xi-on-anything)
-  is where VanaCore's Direct3D 12 renderer and effects began, and [Masikis](https://github.com/masikis), for in-depth
-  testing on retail and with Windower
+- **Special thanks:**
+  - [RubyMatrix](https://github.com/rubymatrix), whose [xi-on-anything](https://github.com/rubymatrix/xi-on-anything) is
+    where VanaCore's Direct3D 12 renderer and effects began
+  - [Masikis](https://github.com/masikis), for in-depth testing on retail and with Windower
+  - [petreman](https://github.com/petreman), for in-depth bug reports, code review and performance testing
 - **Shaped and beta tested by:** the players of CatsEyeXI (see [BETA Testers & Special Thanks](#beta-testers--special-thanks))
 - **Contributors:** everyone whose issues and pull requests helped, in [CONTRIBUTORS.md](CONTRIBUTORS.md)
 
