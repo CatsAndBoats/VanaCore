@@ -498,28 +498,7 @@ bool close_as_shutdown(HWND window)
     return true;
 }
 
-// The game takes its mouse buttons from its window's messages (it makes no DirectInput mouse): a button it holds, with
-// every button up, got no release (a modal window closed on the double click's press, and the game synced the button
-// held when its window came back; the release then went by). It's let go for it: the game's own window procedure gets
-// the release, at the cursor. Enter did nothing, and walking or the camera stuck, until the next click.
-void release_stuck()
-{
-    if (!g_unstick)
-        return;
-    for (int key : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
-        if ((GetAsyncKeyState(key) & 0x8000) != 0)
-            return;
-    if (window::mouse_blocked())
-        return;
-    g_unstick = false;
-    const unsigned held = hideui::game_mouse_buttons();
-    if (held == 0)
-        return;
-    hideui::clear_game_mouse_buttons();
-    g_game_down = 0;
-    log::write(L"Window: the game held mouse button(s) %u after a modal window closed, with every button up: let go for it",
-               held);
-}
+#include "window_buttons.hpp"
 
 LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
@@ -1725,6 +1704,11 @@ void follow_monitor()
 }
 
 } // namespace
+
+void let_go_lost_buttons()
+{
+    lost_buttons();
+}
 
 void poll()
 {

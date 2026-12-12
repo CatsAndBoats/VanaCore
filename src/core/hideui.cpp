@@ -11,6 +11,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
+#include "window.hpp"
 
 namespace vanacore::hideui {
 namespace {
@@ -320,6 +321,7 @@ void on_frame()
         hook_calls();
     if (!hidden())
         g_asked = 0; // shown, however it came back
+    window::let_go_lost_buttons();
 }
 
 bool on_key(UINT message, WPARAM wparam, LPARAM lparam)

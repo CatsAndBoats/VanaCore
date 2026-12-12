@@ -626,6 +626,7 @@ exit /b 0</Command>
     <ClInclude Include="vanaclock.hpp" />
     <ClInclude Include="water.hpp" />
     <ClInclude Include="window.hpp" />
+    <ClInclude Include="window_buttons.hpp" />
     <ClInclude Include="zoneweather.hpp" />
     <ClInclude Include="zonefloor.hpp" />
     <ClInclude Include="join_indoor_light.hpp" />
