@@ -376,6 +376,7 @@ under each.
 | [Macro bar position (`src/core/macrobar.cpp`)](#macro-bar-position-srccoremacrobarcpp) | 3 |
 | [Macro bar "why isn't it up" log (`src/core/macrobar.cpp`)](#macro-bar-why-isnt-it-up-log-srccoremacrobarcpp) | 2 |
 | [Map window (`src/core/mapwin.cpp`)](#map-window-srccoremapwincpp) | 10 |
+| [Window Effects (`src/core/windowfx.cpp`)](#window-effects-srccorewindowfxcpp) | 3 |
 | [Single main menu (`src/core/singlemenu.cpp`)](#single-main-menu-srccoresinglemenucpp) | 13 |
 | [Menu hover (`src/core/menuhover.cpp`)](#menu-hover-srccoremenuhovercpp) | 3 |
 | [Menu placing helper (`src/core/menuplace.h`)](#menu-placing-helper-srccoremenuplaceh) | 2 |
@@ -1776,6 +1777,20 @@ Values read back from code after `kPartLoaded`: from the actor getter at `+9` (`
 - `hudwin_place.h`: `kDrawAll` (`51 53 56 57 8B F9 E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 85 C9 74 05 E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 47 54 85 C0 74 1C 8B B0 88 00 00 00`, 0x1015E3D0 in the CatsEyeXI build), the menu manager's draw of its windows, detoured (6 bytes): a moved item description (`itemdetails.move`) or macro Button Edit box (`macroeditoptions.move`) has its layer (window +0x60) set to 5 while the windows are drawn and set back after. The layer also orders the manager's list, whose first window that can take the keys is given them each frame (0x1015E9B7), so it isn't left on 5. Not found: those windows aren't drawn over the other menus.
 
 ### Macros, map and menus
+
+#### Window Effects (`src/core/windowfx.cpp`)
+
+**Setting:** `[client] window.effects.speed`; above 60 FPS, `[client] framepacing.smooth` (smooth timing running).
+**What it does:** The effects' length is one global in the game's ticks (25 on, 0 off). It's kept at 25 / speed, and while smooth timing runs at 320 times that, with the two countdowns' calls to the tick pointed at VanaCore's, which answer with the frame's real 60ths times 320. Both calls go in together, the first time smooth timing runs, and stay in: with it off they pass on the game's tick.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kSetter` (`windowfx.cpp`) | the Config setter that writes the length | `89 41 30 F7 D8 1B C0 24 ?? 83 C0 ?? A3 ?? ?? ?? ?? C2 08 00` | `+11` read as the game's length, `+13` as the global's address, which is written once a frame |
+| `kOpening` (`windowfx.cpp`) | a window's frame piece counting `+26h` down as it opens: `call tick; call ftol; sub [esi+26h],ax` | `E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 66 29 46 26 66 39 6E 26 7D 04` | the call at the match pointed at `opening_tick` |
+| `kClosing` (`windowfx.cpp`) | a window counting `+64h` down as it closes | `E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 66 29 46 64 EB` | the call at the match pointed at `closing_tick`; both calls must go to the same function inside FFXiMain.dll |
+
+**CatsEyeXI address:** setter `+0x197C8F`, opening `+0x11926C`, closing `+0x1173A2`, length `+0x36A198`.
+**Retail:** one match each in the unpacked builds in `build\sigverify`: `6ae818b4` `+0x19AB0F`, `+0x11AAFC`, `+0x118C32`, length `+0x36D1CC`; `6b113b4b` `+0x19ABFF`, `+0x11ABEC`, `+0x118D22`, the same length. Hard-coded: the countdowns' offsets (in the patterns). Calls not found or not the game's own: logged, and the effects keep to 60 steps a second.
 
 #### Macro bar key modes (`src/core/macrobar.cpp`)
 
