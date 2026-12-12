@@ -986,8 +986,8 @@ release may have put the folder there), keeps the old folder in `backups\addons\
 again. If the new one doesn't load, the old folder is put back and loaded. The addon loaded after that hears how it
 went, once, from `vana.addons.package_update_result()`: `{ version, before, ok, error, restored }`, or nil. The log
 says `Addon packages: installed <name> <version> from <where> (its own update)`. Nothing in VanaCore checks for or
-downloads an update; the addon does (VanaStore checks CatsAndBoats/cexi-addons' releases, and checks a download's
-SHA-256 before handing it over).
+downloads an update; the addon does (VanaStore reads CatsAndBoats/cexi-addons' `addons.json` and its manifest, checks each
+file it downloads against the manifest's size and hash, and makes the package itself).
 
 ## Third-party code and references
 | Source | License | How VanaCore may use it |
