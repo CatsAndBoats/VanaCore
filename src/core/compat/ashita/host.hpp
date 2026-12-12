@@ -104,7 +104,7 @@ bool on_text(bool incoming, chat::Text& text);
 // The game's Direct3D device is made; and each frame's Present.
 void on_device(void* device);
 void on_present(const RECT* source, const RECT* dest, HWND window, const RGNDATA* dirty);
-// The game's device begins (after the real call) or ends (before it) a scene: plugins' Direct3DBeginScene and
+// The game's device is about to begin or end a scene (before the real call, as in Ashita): plugins' Direct3DBeginScene and
 // Direct3DEndScene, with whether the scene draws on the back buffer. Minimap builds its map texture in the first.
 void on_scene(void* device, bool begin);
 // The game's draw calls (overlay.cpp's device hooks, outside Present): plugins' Direct3DDrawPrimitive,

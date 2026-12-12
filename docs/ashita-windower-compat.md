@@ -473,7 +473,7 @@ audit that only follows literal `AshitaCore:` chains misses most of a large addo
   GetInterfaceVersion()` 4.16 or 4.30. Addons test these to choose between Ashita 4.16 code (ImGui 1.81's
   calls, printf-style `Text`, item icons by `ImageSize`) and 4.3's (ImGui 1.92, `ImGuiChildFlags_*`,
   `ImageWithBg`). VanaCore's ImGui is 1.92 and takes either. With 4.30, `Text` and the
-  other printf-style calls show text as given, and the SDK objects get 4.30's added methods (compat/ashita.lua's
+  other printf-style calls show text as given, and the SDK objects get 4.30's added and changed methods (compat/ashita.lua's
   `SDK430`, called on the objects 4.30's plugins get, by their 4.30 vtable slots). The libraries are 4.30's
   whatever the interface (`[addons] ashita.libs`, under `require` above).
 - **Events** also include `xinput_state` (`e.user`, `e.state`: the `XINPUT_STATE` the game is about to
@@ -710,8 +710,10 @@ follows **Ashita's Lua conventions exactly**. Getting these wrong breaks addons 
    passes it.
 6. If the device already exists and the plugin's flags ask for Direct3D, `Direct3DInitialize`
    straight away.
-7. Unload runs `Release()`, frees the plugin's fonts, primitives and input callbacks, calls
-   `expDestroyPlugin` (or `delete`), then `FreeLibrary`.
+   One that returns false from `Initialize` or `Direct3DInitialize` isn't loaded ("Couldn't load
+   ...: its Direct3DInitialize failed"), here or when the device is made later, as in Ashita.
+7. Unload takes the plugin's input callbacks off, runs `Release()`, then `expDestroyPlugin` (or
+   `delete`), frees its fonts and primitives (a destructor may still use them), then `FreeLibrary`.
 
 #### 6.2.2 The ABI: generated from the SDK
 
@@ -793,7 +795,7 @@ Every call into a plugin goes through `call_plugin(plugin, "what", lambda)`:
 | `IGuiManager` | Dear ImGui (6.2.7) |
 | `IPacketManager` | `AddIncomingPacket` / `AddOutgoingPacket` go to 4's queue. `QueueOutgoingPacket` puts one in the game's own outgoing queue (Ashita's `packets.queuepacket1` for a slot, the callback fills it, `queuepacket2` seals it) |
 | `IPluginManager` | Load, unload and get plugins, and `RaiseEvent` → every plugin's `HandleEvent` (plugins talk to each other this way). There's no POL plugin manager, because PlayOnline isn't running |
-| `IInputManager` | `IKeyboard` and `IMouse` callbacks (6.2.9), key binds, `IController` and `IXInput` callbacks (each read, and each change of a control to change or block; `QueueButtonData`, `SetTrackDeadZone`), and the keyboard's scan code and virtual key conversions |
+| `IInputManager` | `IKeyboard` and `IMouse` callbacks (6.2.9), key binds (4.30's `requireInputClosed` and `requireInputOpened` are `/bind`'s `%` and `$`), `IController` and `IXInput` callbacks (each read, and each change of a control to change or block; `QueueButtonData`, `SetTrackDeadZone`), and the keyboard's scan code and virtual key conversions |
 
 Plugin events VanaCore raises:
 
@@ -801,7 +803,9 @@ Plugin events VanaCore raises:
 - `HandleIncomingPacket` and `HandleOutgoingPacket`;
 - `HandleIncomingText` and `HandleOutgoingText`;
 - `Direct3DInitialize`, `Direct3DBeginScene`, `Direct3DEndScene` (the game's scenes, with whether they draw on the back
-  buffer; Minimap builds its map texture in the first, so without it the minimap never drew) and `Direct3DPresent`;
+  buffer; Minimap builds its map texture in the first, so without it the minimap never drew; raised before the real
+  BeginScene and EndScene, as Ashita.dll's device does, so a plugin can draw a scene of its own there, which no plugin
+  is told of) and `Direct3DPresent`;
 - `Direct3DDrawPrimitive`, `Direct3DDrawIndexedPrimitive`, `Direct3DDrawPrimitiveUP` and `Direct3DDrawIndexedPrimitiveUP`:
   each of the game's draw calls outside Present, to each plugin with `UseDirect3D` in call order and then to addons'
   `d3d_dp` and the like, as Ashita.dll's device does it (`PluginManager::Direct3D_DrawPrimitive`): the first plugin to

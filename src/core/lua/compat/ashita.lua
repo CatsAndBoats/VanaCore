@@ -2316,11 +2316,16 @@ local SDK = {
         { 4, 'SetTrackDeadZone', 'void', 'bool' },
     },
 }
--- Version 4.30's methods that 4.16's interfaces don't have, by 4.30's vtable slots
+-- Version 4.30's methods that 4.16's interfaces don't have, or have with other arguments, by 4.30's vtable slots
 local SDK430 = {
     IEntity = {
         { 112, 'GetMogMotionId', 'uint32_t', 'uint32_t' },
         { 246, 'SetMogMotionId', 'void', 'uint32_t, uint32_t' },
+    },
+    IKeyboard = { -- (requireInputClosed and requireInputOpened after win)
+        { 0, 'Bind', 'void', 'uint32_t, bool, bool, bool, bool, bool, bool, bool, bool, const char*' },
+        { 1, 'Unbind', 'void', 'uint32_t, bool, bool, bool, bool, bool, bool, bool, bool' },
+        { 3, 'IsBound', 'bool', 'uint32_t, bool, bool, bool, bool, bool, bool, bool, bool' },
     },
     IParty = {
         { 12, 'GetAllianceInviteParty', 'int8_t', '' },
@@ -2456,6 +2461,21 @@ local function method_list(list, kind)
     return methods
 end
 
+-- Interface 4.30: `methods` (4.16's of `iface`) gets the ones 4.16 hasn't, or has with other arguments, from the object
+-- 4.30's plugins get (`object`, its name for vana.ashita.object)
+function SDK430.extend(methods, iface, object)
+    local pointer = INTERFACE == 4.30 and SDK430[iface] ~= nil and vana.ashita.object(object, 4.30) or nil
+    if pointer == nil then
+        return
+    end
+    local object430 = { __ptr = ffi.cast('void*', pointer) }
+    for name, fn in pairs(method_list(SDK430[iface])) do
+        if name ~= '__index' then
+            rawset(methods, name, function (_, ...) return fn(object430, ...) end)
+        end
+    end
+end
+
 -- A hand-written list's methods with the SDK's interface `iface` behind them: what the list has, else the SDK's
 local function with_sdk(methods, iface)
     if SDK[iface] then
@@ -2486,6 +2506,9 @@ wrap = function (kind, pointer)
         else
             if kinds[kind] == nil and kind:sub(1, 6) == 'iface:' then
                 kinds[kind] = method_list(SDK[kind:sub(7)] or {})
+                if kind == 'iface:IKeyboard' then
+                    SDK430.extend(kinds[kind], 'IKeyboard', 'keyboard')
+                end
             end
             object = setmetatable({ __ptr = ffi.cast('void*', pointer) }, kinds[kind])
         end
@@ -3602,16 +3625,7 @@ local function sdk_fallback(t, object, iface)
     end
     rawset(t, '__ptr', ffi.cast('void*', pointer))
     sdk_of[t] = method_list(SDK[iface])
-    -- interface 4.30: its methods 4.16 doesn't have, from the object 4.30's plugins get
-    local pointer430 = INTERFACE == 4.30 and SDK430[iface] ~= nil and vana.ashita.object(object, 4.30) or nil
-    if pointer430 ~= nil then
-        local object430 = { __ptr = ffi.cast('void*', pointer430) }
-        for name, fn in pairs(method_list(SDK430[iface])) do
-            if name ~= '__index' then
-                rawset(sdk_of[t], name, function (_, ...) return fn(object430, ...) end)
-            end
-        end
-    end
+    SDK430.extend(sdk_of[t], iface, object)
 end
 
 sdk_fallback(AshitaCore, 'core', 'IAshitaCore')

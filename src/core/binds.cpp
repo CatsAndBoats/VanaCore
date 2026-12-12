@@ -443,9 +443,26 @@ std::string modifier_prefix(unsigned modifiers)
 }
 
 // A bind's name for /bind's list: its modifiers (^ ! + @ #), then the key's name
-std::string name_of(unsigned key, unsigned modifiers)
+std::string name_of(unsigned key, unsigned modifiers, When when)
 {
-    return modifier_prefix(modifiers) + key_label(key);
+    return modifier_prefix(modifiers) + (when == When::ChatClosed ? "%" : when == When::ChatOpen ? "$" : "") + key_label(key);
+}
+
+// Entry's letter for when a bind runs
+When when_of(char when)
+{
+    return when == 'c' ? When::ChatClosed : when == 'o' ? When::ChatOpen : When::Always;
+}
+
+// An Ashita plugin's bind (its key a DirectInput key code), without its command
+Bind plugin_key(unsigned dik, unsigned modifiers, bool up, char when)
+{
+    Bind bind;
+    bind.key = from_dik(dik);
+    bind.modifiers = modifiers;
+    bind.up = up;
+    bind.when = when_of(when);
+    return bind;
 }
 
 } // namespace
@@ -467,13 +484,10 @@ unsigned message_key(unsigned vk, unsigned scan, bool extended)
     }
 }
 
-void add(unsigned dik, unsigned modifiers, bool up, const std::string& command)
+void add(unsigned dik, unsigned modifiers, bool up, const std::string& command, char when)
 {
-    Bind bind;
-    bind.key = from_dik(dik);
-    bind.modifiers = modifiers;
-    bind.up = up;
-    bind.name = name_of(bind.key, modifiers);
+    Bind bind = plugin_key(dik, modifiers, up, when);
+    bind.name = name_of(bind.key, modifiers, bind.when);
     bind.command = command;
     if (bind.key == 0 || command.empty())
         return;
@@ -482,12 +496,9 @@ void add(unsigned dik, unsigned modifiers, bool up, const std::string& command)
     g_binds.push_back(bind);
 }
 
-bool remove(unsigned dik, unsigned modifiers, bool up)
+bool remove(unsigned dik, unsigned modifiers, bool up, char when)
 {
-    Bind key;
-    key.key = from_dik(dik);
-    key.modifiers = modifiers;
-    key.up = up;
+    const Bind key = plugin_key(dik, modifiers, up, when);
     const std::lock_guard lock(g_lock);
     return std::erase_if(g_binds, [&](const Bind& other) { return same_key(other, key); }) != 0;
 }
@@ -498,12 +509,9 @@ void clear()
     g_binds.clear();
 }
 
-bool bound(unsigned dik, unsigned modifiers, bool up)
+bool bound(unsigned dik, unsigned modifiers, bool up, char when)
 {
-    Bind key;
-    key.key = from_dik(dik);
-    key.modifiers = modifiers;
-    key.up = up;
+    const Bind key = plugin_key(dik, modifiers, up, when);
     const std::lock_guard lock(g_lock);
     for (const Bind& bind : g_binds)
         if (same_key(bind, key))
@@ -588,7 +596,7 @@ bool unset(unsigned vk, unsigned modifiers, bool up, char when)
     key.key = vk;
     key.modifiers = modifiers;
     key.up = up;
-    key.when = when == 'c' ? When::ChatClosed : when == 'o' ? When::ChatOpen : When::Always;
+    key.when = when_of(when);
     const std::lock_guard lock(g_lock);
     return std::erase_if(g_binds, [&](const Bind& other) { return same_key(other, key); }) != 0;
 }

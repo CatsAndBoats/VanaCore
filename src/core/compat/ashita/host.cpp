@@ -243,7 +243,6 @@ void remove(Plugin& plugin)
     std::erase_if(g_input, [&](const InputCallback& callback) { return callback.owner == plugin.display; });
     if (!plugin.crashed) {
         call_plugin(plugin, "Release", [&] { plugin.object->Release(); });
-        release_objects(plugin.display);
         call_plugin(plugin, "its destructor", [&] {
             if (plugin.destroy != nullptr)
                 plugin.destroy(plugin.object);
@@ -251,6 +250,8 @@ void remove(Plugin& plugin)
                 delete plugin.object;
         });
     }
+    // its fonts and primitives, after its destructor (which may still use or delete them, as in Ashita) and before its DLL goes
+    release_objects(plugin.display);
     if (!plugin.crashed && !g_closing) {
         Fault fault;
         auto free = [&] { FreeLibrary(plugin.module); };
@@ -261,7 +262,6 @@ void remove(Plugin& plugin)
     } else if (!plugin.crashed) {
         // the game is closing: its DLL stays loaded
     } else {
-        release_objects(plugin.display);
         log::write(L"Ashita plugins: %hs crashed earlier: its DLL stays loaded", plugin.display.c_str());
     }
     pluginapi::release(plugin.display); // (after its Release and destructor, which may still ask)
@@ -285,6 +285,15 @@ void process_unloads()
         else
             ++i;
     }
+}
+
+// A plugin with UseDirect3D given the game's device. False when it said no (the SDK: it's then not to be loaded) or crashed.
+bool initialize_device(Plugin& plugin)
+{
+    bool ready = false;
+    call_plugin(plugin, "Direct3DInitialize",
+                [&] { ready = plugin.object->Direct3DInitialize(static_cast<sdk::IDirect3DDevice8*>(g_device)); });
+    return ready && !plugin.crashed;
 }
 
 void build()
@@ -503,16 +512,14 @@ bool load(const std::string& display, const std::string& path, const std::string
                                        reinterpret_cast<sdk::v430::ILogManager*>(p.links->log),
                                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(module)));
     });
-    if (!started || p.crashed) {
-        error = p.crashed ? "it crashed starting" : "its Initialize failed";
+    const bool initialized = started && !p.crashed;
+    if (!initialized || (g_device != nullptr && uses(p, PluginFlags::UseDirect3D) && !initialize_device(p))) {
+        error = p.crashed ? "it crashed starting" : initialized ? "its Direct3DInitialize failed" : "its Initialize failed";
         if (!p.crashed)
             p.unloading = true;
         process_unloads();
         return false;
     }
-    if (g_device != nullptr && uses(p, PluginFlags::UseDirect3D))
-        call_plugin(p, "Direct3DInitialize",
-                    [&] { p.object->Direct3DInitialize(static_cast<sdk::IDirect3DDevice8*>(g_device)); });
     log::write(L"Ashita plugins: loaded %hs (%hs %.2f by %hs, interface %.2f, flags 0x%X, priority %d) from %hs",
                p.display.c_str(), p.name.c_str(), p.version, p.author.c_str(), p.interface_version, p.flags, p.priority,
                p.path.c_str());
@@ -593,10 +600,13 @@ void on_device(void* device)
     if (g_thread == 0)
         g_thread = GetCurrentThreadId();
     g_device = device;
-    for (Plugin* plugin : snapshot())
-        if (uses(*plugin, PluginFlags::UseDirect3D))
-            call_plugin(*plugin, "Direct3DInitialize",
-                        [&] { plugin->object->Direct3DInitialize(static_cast<sdk::IDirect3DDevice8*>(device)); });
+    for (Plugin* plugin : snapshot()) {
+        if (!uses(*plugin, PluginFlags::UseDirect3D) || initialize_device(*plugin) || plugin->crashed)
+            continue;
+        plugin->unloading = true;
+        log::write(L"Ashita plugins: %hs unloaded: its Direct3DInitialize failed", plugin->display.c_str());
+        say_error("(Ashita Plugin) Couldn't load " + plugin->display + ": its Direct3DInitialize failed");
+    }
     process_unloads();
 }
 

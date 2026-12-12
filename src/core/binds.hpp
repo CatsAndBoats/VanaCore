@@ -103,11 +103,11 @@ void run_pending();
 unsigned key_code(std::string_view name);
 
 // Ashita plugins' binds (IKeyboard::Bind and the rest): `key` a DirectInput key code (DIK_*), its modifiers as the bits
-// above, on its release if `up`.
-void add(unsigned dik, unsigned modifiers, bool up, const std::string& command);
-bool remove(unsigned dik, unsigned modifiers, bool up);
+// above, on its release if `up`, `when` as Entry's (4.30's requireInputClosed is 'c', its requireInputOpened 'o').
+void add(unsigned dik, unsigned modifiers, bool up, const std::string& command, char when = 'a');
+bool remove(unsigned dik, unsigned modifiers, bool up, char when = 'a');
 void clear();
-bool bound(unsigned dik, unsigned modifiers, bool up);
+bool bound(unsigned dik, unsigned modifiers, bool up, char when = 'a');
 
 // The keybinds window's view of the binds (vana.binds in Lua), in the order they were made.
 struct Entry {

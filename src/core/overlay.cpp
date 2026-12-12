@@ -178,6 +178,15 @@ Scene g_begin_scene = nullptr;
 Scene g_end_scene = nullptr;
 // True inside Present's hook: the scenes VanaCore and the plugins begin there aren't the game's, and aren't told to the plugins
 bool g_in_present = false;
+// ... and those a plugin begins and ends in its own scene callbacks (a render target of its own) aren't either
+bool g_telling_plugins = false;
+
+void tell_plugins_scene(void* device, bool begin)
+{
+    g_telling_plugins = true;
+    plugins::on_scene(device, begin);
+    g_telling_plugins = false;
+}
 
 d3d8::SurfaceDesc back_buffer_size(void* device);
 void begin_gui_frame(void* device, const d3d8::SurfaceDesc& desc);
@@ -199,16 +208,21 @@ bool on_back_buffer(void* device)
 }
 
 // The game's scenes for plugins (Direct3DBeginScene, Direct3DEndScene) and addons (Ashita's d3d_beginscene and
-// d3d_endscene) as they happen. Addons draw in them as Ashita's do: ImGui (its frame is opened at the first scene on
+// d3d_endscene) as they happen: plugins before the real BeginScene, as Ashita.dll's device tells them (one may draw a scene
+// of its own there), addons after it. Addons draw in them as Ashita's do: ImGui (its frame is opened at the first scene on
 // the back buffer, ahead of Present, where it's drawn), and at the scene's end their sprites and fonts in the game's
 // pixels, set up as in Present (the whole back buffer, VanaCore's own drawing for [ui] aspect) and the game's render
 // state put back after.
 HRESULT __stdcall begin_scene(void* device)
 {
+    if (g_in_present || g_telling_plugins)
+        return g_begin_scene(device);
+    vanacore_gfx_addon_scene(1);
+    tell_plugins_scene(device, true);
+    vanacore_gfx_addon_scene(0);
     const HRESULT result = g_begin_scene(device);
-    if (SUCCEEDED(result) && !g_in_present) {
+    if (SUCCEEDED(result)) {
         vanacore_gfx_addon_scene(1);
-        plugins::on_scene(device, true);
         if (addons::wants_scenes()) {
             const bool back = on_back_buffer(device);
             if (back)
@@ -222,7 +236,7 @@ HRESULT __stdcall begin_scene(void* device)
 
 HRESULT __stdcall end_scene(void* device)
 {
-    if (!g_in_present) {
+    if (!g_in_present && !g_telling_plugins) {
         // the game's windows that go on top (the auto-translate list, those over fancychat's chat) as it drew them,
         // before plugins and addons draw over them (laid back in Present)
         if (raise::pending() && on_back_buffer(device))
@@ -235,7 +249,7 @@ HRESULT __stdcall end_scene(void* device)
             listtext::draw_chat_under_hud(device, desc.width, desc.height, true);
             graphics::own_drawing(false);
         }
-        plugins::on_scene(device, false);
+        tell_plugins_scene(device, false);
         if (addons::wants_scenes()) {
             const bool back = on_back_buffer(device);
             d3d8::Saved state;

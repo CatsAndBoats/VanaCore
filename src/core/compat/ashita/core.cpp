@@ -1126,6 +1126,40 @@ struct KeyboardImpl {
     {
         return binds::bound(key, modifiers(alt, apps, ctrl, shift, win), !down);
     }
+    // 4.30's, with requireInputClosed and requireInputOpened after `win`: /bind's % and $. One that asks for both never
+    // runs in Ashita, so none is made.
+    struct Key430 {
+        uint32_t key = 0;
+        bool down = false, alt = false, apps = false, ctrl = false, shift = false, win = false;
+        bool closed = false, opened = false;
+        const char* command = nullptr;
+        unsigned held() const { return modifiers(alt, apps, ctrl, shift, win); }
+        bool runs() const { return !closed || !opened; }
+        char when() const { return closed ? 'c' : opened ? 'o' : 'a'; }
+    };
+    template <typename... Args>
+        requires(sizeof...(Args) == 10)
+    static void Bind(void*, Args... args)
+    {
+        const Key430 k{args...};
+        if (k.runs())
+            binds::add(k.key, k.held(), !k.down, k.command != nullptr ? k.command : "", k.when());
+    }
+    template <typename... Args>
+        requires(sizeof...(Args) == 9)
+    static void Unbind(void*, Args... args)
+    {
+        const Key430 k{args...};
+        if (k.runs())
+            binds::remove(k.key, k.held(), !k.down, k.when());
+    }
+    template <typename... Args>
+        requires(sizeof...(Args) == 9)
+    static bool IsBound(void*, Args... args)
+    {
+        const Key430 k{args...};
+        return k.runs() && binds::bound(k.key, k.held(), !k.down, k.when());
+    }
     // DirectInput key codes are keyboard scan codes (DIK_*); 0x80 and up are the extended keys.
     static uint32_t V2D(void*, uint32_t key)
     {
