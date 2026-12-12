@@ -1323,6 +1323,8 @@ void serve(Key key, const char* name, const std::wstring& text)
 // busy, and a browser's scrolling stuttered; the VanaCore App and /vana wrote 0 for Same as Max FPS)
 // 7: [graphics.effects] refl_range, at any value, to unset (= 100) (2026-12-11: the ground reflects in full to 100 from the
 // camera and fades out by 120 where it had no limit, a ray sent from every floor pixel to the horizon; `force`)
+// 8: [logging] gpu, at any value, to unset (= 0) (2026-12-12: GPU crash data, on by default since 0.9.49, marks every draw:
+// 13 to 26% more FPS in Lower Jeuno without it, issue 57; `force`)
 static void reset_old_defaults(const wchar_t* ini)
 {
     struct Reset {
@@ -1339,8 +1341,9 @@ static void reset_old_defaults(const wchar_t* ini)
         {4, L"graphics.effects", L"temporal", 0.99, true},
         {6, L"client", L"fps.background", 0.0},
         {7, L"graphics.effects", L"refl_range", 100.0, true},
+        {8, L"logging", L"gpu", 1.0, true},
     };
-    constexpr int kSteps = 7;
+    constexpr int kSteps = 8;
     const int had = static_cast<int>(GetPrivateProfileIntW(L"client", L"defaults", 0, ini));
     if (had >= kSteps)
         return;

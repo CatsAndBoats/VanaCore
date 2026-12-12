@@ -137,18 +137,24 @@ static int sf_lies(int snowing)
     return snowing ? SF_LIES : SF_NOT_FALLING;
 }
 
-/* DIAGNOSTIC, to come out once it is answered (Josh, 2026-12-04: "Why does the snow fade sometimes? can we add logs?"): the
- * world's snow's comings and goings in the vanacore log, with the rule that decided each. A line a change, never one a
- * frame, SF_NOTES a session at most; nothing a player sees. */
+/* DIAGNOSTIC, with [logging] extra=1 alone (Josh, 2026-12-04: "Why does the snow fade sometimes? can we add logs?"; answered,
+ * so off since 2026-12-12): the world's snow's comings and goings in the vanacore log, with the rule that decided each. A
+ * line a change, never one a frame, SF_NOTES a session at most; nothing a player sees. */
 #define SF_NOTES 200
+static int g_sf_log; /* vanacore_gfx_set_snow_log */
 static int g_sf_notes, g_sf_said = -1; /* lines written; the last sf_lies told (-1: none yet in this zone) */
 static uint64_t g_sf_said_ns;          /* ... and when */
 #define SF_NOTE(...) \
     do \
     { \
-        if (g_sf_notes < SF_NOTES) \
+        if (g_sf_log && g_sf_notes < SF_NOTES) \
             ++g_sf_notes, rt_log("[recomp] snow: " __VA_ARGS__); \
     } while (0)
+
+void vanacore_gfx_set_snow_log(int on)
+{
+    g_sf_log = on != 0;
+}
 
 /* sf_lies has changed its mind: the snow comes (lying at once in a zone just come into, or building), thaws, or stays away */
 static void sf_note_rule(int why, int snowing, float was, uint64_t now)

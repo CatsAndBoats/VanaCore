@@ -10,8 +10,9 @@
 //    (0x1011a1a0, b=0, as the chat's own calls pass it) sets from the window's new place (+0x8c, as x, y, w, h too).
 // The first such thing since the last line is written as found, with how many more there were, at most a line every 2 s
 // for each log. on_frame calls watch_logs_before at its start, before anything of VanaCore's moves a log, and
-// watch_logs_after once the logs are placed. chat.cpp includes this inside its anonymous namespace, after chat_place.h;
-// it is no file of its own.
+// watch_logs_after once the logs are placed. Both do nothing without [logging] extra=1 (log::extra): the cause was found
+// (the extended tooltips, fixed 2026-11-22), so it's kept for another report alone. chat.cpp includes this inside its
+// anonymous namespace, after chat_place.h; it is no file of its own.
 #pragma once
 
 // What a log's window is as looked at once (plain data, read under __try)
@@ -38,6 +39,7 @@ struct LogWatch {
     ULONGLONG said = 0;           // the last line's time
 };
 LogWatch g_watch[2];
+bool g_watching = false; // [logging] extra was on at the frame's start
 constexpr ULONGLONG kWatchEvery = 2000, kAwayFor = 1000;
 
 // The window's first frame part's place (x, y, width, height): false without one
@@ -154,6 +156,15 @@ void watch_log(int index, ULONGLONG now)
 
 void watch_logs_before()
 {
+    if (!log::extra()) {
+        g_watching = false;
+        return;
+    }
+    if (!g_watching) { // just turned on: where the windows went meanwhile is no news
+        g_watching = true;
+        for (LogWatch& watch : g_watch)
+            watch = LogWatch{};
+    }
     const ULONGLONG now = GetTickCount64();
     for (int index = 0; index < 2; ++index)
         if (g_logs[index].global != nullptr)
@@ -179,6 +190,8 @@ void watch_context(int index, wchar_t* out, size_t size)
 // The logs as VanaCore leaves them this frame, and a line for what was seen (at most every kWatchEvery)
 void watch_logs_after()
 {
+    if (!g_watching)
+        return;
     const ULONGLONG now = GetTickCount64();
     for (int index = 0; index < 2; ++index) {
         LogWatch& watch = g_watch[index];

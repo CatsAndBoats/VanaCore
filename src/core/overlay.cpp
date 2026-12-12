@@ -71,7 +71,6 @@
 #include "texplain.hpp"
 #include "gearload.hpp"
 #include "bighead.hpp"
-#include "fightwatch.hpp"
 #include "freezewatch.hpp"
 #include "backdrop.hpp"
 #include "gui.hpp"
@@ -1064,9 +1063,8 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         packetflow::on_frame(); // [client] packetflow: the game sends sooner once the server has answered
         packetwatch::on_frame(); // [client] packets.watch: the setting read, the line of counts
         itemcount::on_frame();
-        gearload::on_frame(); // gear parts that don't load, logged
+        gearload::on_frame(); // gear parts that don't load, logged with [logging] extra=1
         bighead::on_frame(g_ini.c_str());
-        fightwatch::on_frame(); // near Absolute Virtue: the frame's lighting and the scene's colour, logged (the white-out reports)
         itemlist::on_frame();
         hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
         spelllist::on_frame();
@@ -1298,6 +1296,7 @@ void check_settings()
     g_reloaded = now;
     // [logging] enabled changed (the /vana window's switch, /vana logs, a hand edit): on or off now, not at the next start
     log::set_enabled(GetPrivateProfileIntW(L"logging", L"enabled", 1, g_ini.c_str()) != 0);
+    log::set_extra(GetPrivateProfileIntW(L"logging", L"extra", 0, g_ini.c_str()) != 0);
     const text::Style style = g_style;
     const bool show_fps = g_show_fps;
     const int corner = g_fps_corner;

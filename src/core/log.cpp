@@ -16,6 +16,7 @@ namespace {
 
 std::mutex g_mutex;
 std::atomic<bool> g_enabled{false}; // open() has been called: [logging] enabled=1
+std::atomic<bool> g_extra{false};   // [logging] extra=1
 LogFile g_file;
 std::wstring g_install_dir; // where logs\ is, kept so logging can be turned on while the game runs
 bool g_console = false; // mirror to the console (attached=1)
@@ -73,6 +74,16 @@ bool set_enabled(bool on)
 bool enabled()
 {
     return g_enabled.load(std::memory_order_relaxed);
+}
+
+void set_extra(bool on)
+{
+    g_extra.store(on, std::memory_order_relaxed);
+}
+
+bool extra()
+{
+    return g_extra.load(std::memory_order_relaxed) && enabled();
 }
 
 void mirror_to_console()

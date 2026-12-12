@@ -104,6 +104,26 @@ void install_settings()
     vanacore::inicache::install(vanacore::settings::copy());
 }
 
+// The log and what's written to it, from [logging]. Returns crashdumps: how much a crash leaves behind (crash.hpp)
+int open_log()
+{
+    vanacore::log::install(g_boot.install_dir); // so /vana logs can turn logging on while the game runs
+
+    // [logging] enabled (on by default): logs\vanacore.log. With it off nothing is logged, printed or dumped.
+    // crashdumps: how much a crash leaves behind (crash.hpp).
+    const wchar_t* ini = g_boot.settings_ini;
+    const bool logging = ini[0] != L'\0' && GetPrivateProfileIntW(L"logging", L"enabled", 1, ini) != 0;
+    const int dumps = logging ? static_cast<int>(GetPrivateProfileIntW(L"logging", L"crashdumps", 1, ini)) : 0;
+    if (logging)
+        vanacore::log::open(g_boot.install_dir);
+    vanacore::log::set_extra(ini[0] != L'\0' && GetPrivateProfileIntW(L"logging", L"extra", 0, ini) != 0);
+    if (g_boot.attached != 0)
+        vanacore::log::mirror_to_console();
+    vanacore::log::write(L"VanaCore.Core v%ls loaded into process %lu (crashdumps=%d)", vanacore::kVersion,
+                         GetCurrentProcessId(), dumps);
+    return dumps;
+}
+
 // What measures and records the game for the player and for us (/vana abtest, debug, stats; the zone load timeline)
 void install_diagnostics()
 {
@@ -150,19 +170,7 @@ extern "C" DWORD WINAPI VanaCoreInstall(LPVOID param)
     }
     g_boot = *boot;
     g_boot.server[std::size(g_boot.server) - 1] = L'\0';
-    vanacore::log::install(g_boot.install_dir); // so /vana logs can turn logging on while the game runs
-
-    // [logging] enabled (on by default): logs\vanacore.log. With it off nothing is logged, printed or dumped.
-    // crashdumps: how much a crash leaves behind (crash.hpp).
-    const wchar_t* ini = g_boot.settings_ini;
-    const bool logging = ini[0] != L'\0' && GetPrivateProfileIntW(L"logging", L"enabled", 1, ini) != 0;
-    const int dumps = logging ? static_cast<int>(GetPrivateProfileIntW(L"logging", L"crashdumps", 1, ini)) : 0;
-    if (logging)
-        vanacore::log::open(g_boot.install_dir);
-    if (g_boot.attached != 0)
-        vanacore::log::mirror_to_console();
-    vanacore::log::write(L"VanaCore.Core v%ls loaded into process %lu (crashdumps=%d)", vanacore::kVersion,
-                         GetCurrentProcessId(), dumps);
+    const int dumps = open_log();
     vanacore::client::set_server(g_boot.server); // the server's host (gmicons_staff.h's GM_LIST is by it)
     // DEP on for good, before the game's own DLLs load. Windows already keeps it on for VanaCore.exe (it's
     // NX-compatible), so this changes nothing there. Wine instead makes the whole process's data memory executable
@@ -174,8 +182,8 @@ extern "C" DWORD WINAPI VanaCoreInstall(LPVOID param)
     // (1 or 0; the /vana Client page's "DEP at start") overrides either way
     {
         wchar_t dep_setting[16] = L"";
-        if (ini[0] != L'\0')
-            GetPrivateProfileStringW(L"client", L"dep", L"", dep_setting, 16, ini);
+        if (g_boot.settings_ini[0] != L'\0')
+            GetPrivateProfileStringW(L"client", L"dep", L"", dep_setting, 16, g_boot.settings_ini);
         const bool forced_on = wcscmp(dep_setting, L"1") == 0;
         const bool forced_off = wcscmp(dep_setting, L"0") == 0;
         const char* host = nullptr;

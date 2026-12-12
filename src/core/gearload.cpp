@@ -251,7 +251,7 @@ void report(const Probe& p)
 void __cdecl part_loaded_hook(std::uint32_t handle, std::uint32_t* request)
 {
     Probe p;
-    const bool probed = request != nullptr && probe(handle, request, p);
+    const bool probed = log::extra() && request != nullptr && probe(handle, request, p);
     g_part_loaded(handle, request); // frees the request
     if (probed && p.why != Why::Fine)
         report(p);
@@ -308,7 +308,7 @@ void install_hook()
 
 void on_frame()
 {
-    if (!g_tried)
+    if (!g_tried && log::extra())
         install_hook();
 }
 

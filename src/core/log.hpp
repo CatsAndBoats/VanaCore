@@ -22,6 +22,12 @@ bool set_enabled(bool on);
 // frame recording) asks this first.
 bool enabled();
 
+// [logging] extra=1 (off by default; /vana > Client > Developer > Logging > Extra logs): the watches kept for old reports
+// that have gone quiet - gear parts that don't load (gearload.cpp), the chat windows moving (chat_watch.h) and the snow's
+// comings and goings (d3d8_snowfall.h, which graphics.cpp tells). Followed while the game runs. False with logging off.
+void set_extra(bool on);
+bool extra();
+
 // From now on, also prints each line to the game's console, which VanaCore.exe shares (attached=1).
 void mirror_to_console();
 

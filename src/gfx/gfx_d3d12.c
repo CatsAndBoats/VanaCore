@@ -1297,7 +1297,7 @@ static void print_messages(void)
  * Device Removed Extended Data is on too (make_device): the driver keeps how far the GPU got through each command
  * list (auto-breadcrumbs) and, on a page fault, the address and what was at it; each pass is marked in the list
  * (gpu_scope: scene, sun shadow maps, bloom, ...), so the log says which pass and which operation the card stopped
- * at. Each operation is recorded, a little slower: off unless asked for. */
+ * at. Each operation is recorded, and each draw marked: 10 to 20% of the FPS in a crowded town, so off unless asked for. */
 static int g_dred;      /* on for this device */
 static int g_lost_said; /* the loss logged already */
 static char g_card[300]; /* the card and its driver, as the start-up line says, for the loss report */
@@ -1703,7 +1703,7 @@ static int gpu_lost(const char* where, GpuLine out)
     gpu_say(out, "GPU: card: %s", g_card[0] ? g_card : "?");
     if (!g_dred)
     {
-        gpu_say(out, "GPU: for where it stopped, turn on [logging] gpu (the launcher's Log GPU crash data) and play "
+        gpu_say(out, "GPU: for where it stopped, turn on [logging] gpu (/vana > Client > Developer > Logging) and play "
                      "till it happens again");
         return 1;
     }
@@ -17009,7 +17009,7 @@ static int debug_layers(void)
             ID3D12DeviceRemovedExtendedDataSettings_Release(ds);
             g_dred = 1;
             fprintf(stderr, "[recomp] gfx: GPU crash data on: if the graphics card stops, where it was goes in the log "
-                            "(a little slower)\n");
+                            "(reduces FPS)\n");
         }
         else
             fprintf(stderr, "[recomp] gfx: GPU crash data: Windows didn't turn it on (it needs Windows 10 1903 or later)\n");

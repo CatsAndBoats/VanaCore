@@ -753,6 +753,7 @@ void apply_live(When when)
     // widgets.log=1 (/vana > Client > Developer > World widgets): a frame that draws the widgets in the world unlike the
     // frame before goes to the log (widgets.cpp's watch)
     widgets::set_watch(flag(L"widgets.log", false));
+    vanacore_gfx_set_snow_log(read(L"logging", L"extra", L"0") == L"1"); // (with log::extra's watches)
     // drawlog=<path>: the next frame's draws are written there while <path>.go exists (d3d8.c cap_present). Live: set the
     // key and reload (vana.config.reload(), [client] ini.upstream); the renderer copies the path, so no pointer is ever
     // written into it from outside (2026-10-10's crash in Present).
@@ -1398,8 +1399,9 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     set_env("FFXI_D3D11_DEBUG", flag(L"debug", false) ? "1" : "0");
     // [graphics] debug.gpu: the debug layer's GPU-based validation too (Direct3D 12; many times slower)
     set_env("FFXI_D3D12_GBV", flag(L"debug.gpu", false) ? "1" : "0");
-    // [logging] gpu: GPU crash data (Windows' DRED) - where the graphics card was if it stops (Direct3D 12)
-    g_gpu_data = GetPrivateProfileIntW(L"logging", L"gpu", 1, g_ini.c_str()) != 0;
+    // [logging] gpu: GPU crash data (Windows' DRED) - where the graphics card was if it stops (Direct3D 12). Off by default:
+    // every draw is marked, which costs a crowded town 10 to 20% of its FPS
+    g_gpu_data = GetPrivateProfileIntW(L"logging", L"gpu", 0, g_ini.c_str()) != 0;
     set_env("FFXI_D3D12_DRED", g_gpu_data ? "1" : "0");
     // [graphics] slabs=0: Direct3D 12's static buffers each their own resource again, as before the slab allocator
     set_env("FFXI_D3D12_SLABS", flag(L"slabs", true) ? "1" : "0");
@@ -1619,8 +1621,8 @@ void close_if_lost()
                 L"the launcher's Accounts > Renderer or in /vana > Client.";
     if (!g_gpu_data && !g_d3d11)
         text += std::wstring(to_d3d11 ? L" If it happens again on DirectX 12" : L"\n\nIf it happens again") +
-                L": tick Log GPU crash data in the launcher's VanaCore settings, play until it does, and send the support "
-                L"files. The log then says what the card was doing when it stopped.";
+                L": turn on GPU crash data in /vana > Client > Developer > Logging, play until it does, and send the support "
+                L"files. The log then says what the card was doing when it stopped. It reduces FPS while it's on.";
     MessageBoxW(nullptr, text.c_str(), L"VanaCore", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
     TerminateProcess(GetCurrentProcess(), static_cast<UINT>(kExitGraphicsCardLost));
 }

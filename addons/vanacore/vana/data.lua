@@ -2149,8 +2149,8 @@ TIPS.rows = {
         .. 'Off: one line in the log.\n'
         .. 'Normal: a full report in the log and a 15-40 MB .dmp file. Enough for a bug report.\n'
         .. 'Full memory: as Normal, plus all of the game\'s memory (hundreds of MB).',
-    ['logging.frametimes'] = 'Logs where each frame\'s time goes. For finding lag.',
-    ['logging.gpu'] = 'DirectX 12: logs what the graphics card was doing if it crashes. A little slower.',
+    ['logging.frametimes'] = 'Logs where each frame\'s time goes. For finding lag. Reduces FPS.',
+    ['logging.gpu'] = 'DirectX 12: logs what the graphics card was doing if it crashes. Reduces FPS.',
     ['logging.mouse'] = 'Logs the mouse and cursor, for mouse bugs. Stops after 3000 lines.',
     ['pivot.log'] = 'Logs every file Pivot serves from an overlay.',
     ['mcp.enabled'] = 'Lets an AI app on this PC look inside the game. Leave off unless you use one.',
@@ -4401,11 +4401,9 @@ local TABS = {
                 note('What a crash leaves. Off: one line in the log. Normal: a full report in the log and a .dmp file (15-40 MB). '
                      .. "Full memory: as Normal, with all of the game's memory in the .dmp (hundreds of MB)."),
                 logged(toggle('Frame times', 'logging', 'frametimes', false, true)),
-                note("A line every 10 seconds on where the game's frames go: its work, its sleeps, VanaCore and Present. "
-                     .. 'Adds a little overhead.'),
-                logged(toggle('GPU crash data', 'logging', 'gpu', true, true), true, true),
-                note('DirectX 12. If the graphics card stops (AMD\'s "driver timeout"), the log says which pass and operation it '
-                     .. 'was on. On by default; turn it off to avoid the small performance cost. Takes effect after restart.'),
+                note("Reduces FPS while it's on. A line every 10 seconds on where the game's frames go, for finding lag."),
+                logged(toggle('GPU crash data', 'logging', 'gpu', false, true), true, true),
+                note('Reduces FPS, most in busy towns. Only turn it on if your graphics card keeps stopping.'),
                 logged(needs_dx(toggle('Mass Grass', 'graphics', 'grass.log', false))),
                 logged(toggle('World widgets', 'graphics', 'widgets.log', false)),
                 logged(toggle('Mouse trace', 'logging', 'mouse', false, true), true),
@@ -4418,6 +4416,8 @@ local TABS = {
                 logged(toggle('Zone loading', 'logging', 'zoneload', false)),
                 note('A timeline of each zone change in its own file (logs\\zoneload-<time>.log): the packets in and out while it '
                      .. 'waits for the server, the files the zone reads, the frames. From the next zone change.'),
+                logged(toggle('Extra logs', 'logging', 'extra', false)),
+                note('For old bugs: gear that doesn\'t load, the chat log moving, snow fading. Only turn it on if you\'re asked to.'),
                 note('Chat logs are saved from Game Options > Chat > Save chat logs.'),
             }) do
                 rows[#rows + 1] = row

@@ -4,6 +4,7 @@
 
 #include <intrin.h>
 
+#include <atomic>
 #include <cwchar>
 #include <map>
 #include <mutex>
@@ -16,7 +17,7 @@
 namespace vanacore::mousediag {
 namespace {
 
-bool g_on = false;
+std::atomic<bool> g_on{false}; // [logging] mouse, until kMaxLines are written: then each hook below is the plain call again
 std::mutex g_lock;
 std::map<std::pair<std::wstring, void*>, std::pair<unsigned, ULONGLONG>> g_seen; // (what, caller module): count, last
 unsigned g_lines = 0;
@@ -25,18 +26,23 @@ constexpr unsigned kMaxLines = 3000;
 // True for the first few of each (what, caller module), then once a second
 bool wanted(const wchar_t* what, void* caller)
 {
+    if (!g_on.load(std::memory_order_relaxed))
+        return false;
     HMODULE module = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(caller), &module);
     const std::lock_guard lock(g_lock);
-    if (g_lines >= kMaxLines)
+    if (g_lines >= kMaxLines) // (another thread got there while this one waited)
         return false;
     auto& [count, last] = g_seen[{what, module}];
     const ULONGLONG now = GetTickCount64();
     if (count++ < 5 || now - last >= 1000) {
         last = now;
-        ++g_lines;
-        return true;
+        if (++g_lines < kMaxLines)
+            return true;
+        g_on = false;
+        log::write(L"Mouse trace: %u lines written: it stops here until the next start", kMaxLines);
+        return false;
     }
     return false;
 }
@@ -114,7 +120,7 @@ BOOL WINAPI get_window_rect(HWND window, LPRECT rect)
 int WINAPI get_system_metrics(int index)
 {
     const int value = g_get_system_metrics(index);
-    if (void* caller = _ReturnAddress(); wanted((L"GetSystemMetrics " + std::to_wstring(index)).c_str(), caller))
+    if (void* caller = _ReturnAddress(); g_on && wanted((L"GetSystemMetrics " + std::to_wstring(index)).c_str(), caller))
         log::write(L"Mouse trace: GetSystemMetrics(%d) -> %d (%ls)", index, value, module_of(caller).c_str());
     return value;
 }
@@ -145,7 +151,7 @@ void on_module(HMODULE module)
     GetModuleFileNameW(module, path, MAX_PATH);
     const wchar_t* name = wcsrchr(path, L'\\');
     name = name != nullptr ? name + 1 : path;
-    if (_wcsicmp(name, L"FFXiMain.dll") != 0 && _wcsicmp(name, L"polcore.dll") != 0)
+    if (!g_on || (_wcsicmp(name, L"FFXiMain.dll") != 0 && _wcsicmp(name, L"polcore.dll") != 0))
         return;
     int hooked = 0;
     hooked += imports::hook(module, "USER32.dll", "GetCursorPos", &get_cursor_pos, g_get_cursor_pos);

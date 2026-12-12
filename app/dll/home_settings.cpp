@@ -34,14 +34,14 @@ constexpr Row kRows[] = {
     {Row::kHeading, nullptr, nullptr, nullptr, L"Addons", nullptr},
     // /vana's Client > ImGui: read once as the game starts, so it's set here
     {Row::kDropDown, L"client", L"imgui.font", L"", L"Addon windows font", L"The font addons' and plugins' windows use, from the game's next start", -1, 6},
-    // as /vana's Client > Developer > Logging has them, and Game Options > Chat's Save chat logs
+    // as /vana's Client > Developer > Logging has them (GPU crash data is there only: it reduces FPS), and Game Options > Chat's
+    // Save chat logs
     {Row::kHeading, nullptr, nullptr, nullptr, L"Logging", nullptr},
     {Row::kSwitch, L"logging", L"enabled", L"1", L"Enable logs", L"Writes logs\\vanacore.log as the game runs"},
     {Row::kSwitch, L"logging", L"crashdumps", L"1", L"Crash dumps", L"A full report and a .dmp file when the game crashes", 6},
     {Row::kSwitch, L"client", L"chatlog", L"0", L"Chat logs", L"Saves the chat to a text file, a new one each day"},
-    {Row::kSwitch, L"logging", L"frametimes", L"0", L"Frame times", L"A line every 10 seconds on where the game's frames go", 6},
+    {Row::kSwitch, L"logging", L"frametimes", L"0", L"Frame times", L"A line every 10 seconds on where the game's frames go (reduces FPS)", 6},
     {Row::kSwitch, L"logging", L"zoneload", L"0", L"Zone loading", L"Each zone change's timeline in a file of its own", 6},
-    {Row::kSwitch, L"logging", L"gpu", L"0", L"GPU crash data", L"DirectX 12: where the graphics card stopped if it crashes (a little slower)", 6},
     // Retail's PlayOnline (src\core\polviewer.cpp), as Windower's Advanced options have them; from PlayOnline's next start
     {Row::kHeading, nullptr, nullptr, nullptr, L"PlayOnline", nullptr},
     {Row::kSwitch, L"client", L"retail.accounts", L"1", L"Up to 20 accounts", L"Retail: PlayOnline's member list takes up to 20 accounts in place of 4"},
