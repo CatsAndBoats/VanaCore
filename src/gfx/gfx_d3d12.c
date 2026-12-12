@@ -8734,6 +8734,7 @@ static void fx_shader(GfxFxShader* s, const char* src, const char* entry, ID3DBl
 
 /* ... compiled on gfx_fx_compile_all's threads: ctx not NULL for a fresh build (Recompile shaders), which compile tells by its
  * thread */
+/* cppcheck-suppress constParameterCallback ; GfxFxCompile's ctx is a void* */
 static void* fx_compile_one(const char* src, const char* entry, const char* target, void* ctx)
 {
     return compile_ex(src, entry, target, ctx != NULL);

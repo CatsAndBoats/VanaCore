@@ -106,7 +106,7 @@ Read read_weathers(const std::wstring& path)
     const bool complete = walk_sections(path, [&](const Section& s) {
         const auto& folders = *s.folders;
         if (s.kind == 0x3D && folders.size() >= 2) {
-            const auto tree = folders[1].data();
+            const auto* const tree = folders[1].data();
             // Map mechanisms can own sounds directly (Fort Ghelsba) or under "even" (Metalworks).
             // Their four-character object names start with @ or _ and a digit.
             const auto& object = folders.back();

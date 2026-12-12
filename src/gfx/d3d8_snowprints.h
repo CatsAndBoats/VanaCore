@@ -358,7 +358,7 @@ static int sp_feet(const SpPts* P, const float* c, const float* go, float r, SpF
 static int sp_down(SpChar* e, SpFoot* ft, int n, float still)
 {
     int down = 0;
-    float hx[SP_FEET], hz[SP_FEET];
+    float hx[SP_FEET] = { 0.0f }, hz[SP_FEET] = { 0.0f };
     for (int k = 0; k < n; ++k)
     {
         hx[k] = ft[k].hx, hz[k] = ft[k].hz;

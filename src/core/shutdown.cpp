@@ -89,6 +89,7 @@ void end_now(const wchar_t* why, unsigned wait_ms)
 
 namespace {
 
+// cppcheck-suppress constParameterCallback ; CreateThread's start routine takes a void*
 DWORD WINAPI watch_thread(void* param)
 {
     const unsigned wait_ms = static_cast<unsigned>(reinterpret_cast<ULONG_PTR>(param));

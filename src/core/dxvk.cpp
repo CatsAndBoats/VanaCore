@@ -123,6 +123,7 @@ std::uintptr_t find_once(HMODULE game, const char* pattern)
 
 constexpr int kTextures = 8, kStreams = 16, kIndices = kTextures + kStreams, kSlots = kIndices + 1;
 constexpr std::uint32_t kAll = (1u << kSlots) - 1;
+// cppcheck-suppress intToPointerCast ; a mark, never followed
 void* const kUnknown = reinterpret_cast<void*>(1); // a mirror slot not known
 constexpr std::size_t kMaxHeld = 6144, kMaxBlocks = 512;
 
@@ -957,6 +958,7 @@ HRESULT __stdcall probe_copy(void* device, void* source, const RECT* rect, UINT 
 
 HRESULT __stdcall probe_lock(void* surface, d3d8::LockedRect* locked, const RECT* rect, DWORD flags)
 {
+    // cppcheck-suppress constVariablePointer ; locked->bits, which the game may write to, is its data
     Light* const light = g_current;
     if (light == nullptr || locked == nullptr ||
         (rect != nullptr && (rect->left < 0 || rect->top < 0 || rect->right > 16 || rect->bottom > 16))) {
@@ -1143,7 +1145,7 @@ bool patch_vertex_lock(HMODULE game)
 // The game's device is DXVK's: its code in a d3d8.dll, with DXVK's d3d9.dll under it and Vulkan loaded
 bool is_dxvk(void* device, std::wstring& d3d8_path)
 {
-    void* const code = (*static_cast<void***>(device))[0];
+    const void* const code = (*static_cast<void***>(device))[0];
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             static_cast<LPCWSTR>(code), &module) ||
