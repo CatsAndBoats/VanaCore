@@ -444,6 +444,13 @@ void gfx_set_targets(GfxTex* color, uint32_t face, uint32_t level, GfxTex* depth
 void gfx_clear(uint32_t nrects, const int32_t* rects, uint32_t flags, uint32_t color, float z, uint32_t stencil,
     const uint32_t vp[6]);
 void gfx_draw(const GfxDraw* d);
+/* gfx_draw for a draw that may wait: an indexed triangle list whose vertices and indices are in memory that stays as it is
+ * until gfx_kept_flush is called or anything else here is. It's kept, and the next one like it in everything but its indices
+ * and its span of the same buffers is joined to it, the two (or twenty) sent as one draw ([graphics.effects] charbatch,
+ * gfx_dispatch_runs.h); any other draw is drawn as gfx_draw draws it. gfx_kept_flush sends what's kept now: before the memory
+ * a kept draw reads is written again (d3d8.c Buffer_Lock). */
+void gfx_draw_run(const GfxDraw* d);
+void gfx_kept_flush(void);
 /* The game draws its zone (1, FFXiMain's zone draw begins: core/zonebatch.cpp) and has drawn it (0). Between them, with
  * [graphics.effects] batch on, the back end keeps the zone's draws and sends those of one mesh, texture and state together,
  * one draw for all of their pieces (gfx_d3d12_batch.h); Direct3D 11 draws them as they come. */

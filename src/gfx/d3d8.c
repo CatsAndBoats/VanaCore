@@ -6170,6 +6170,7 @@ static void uncentre_half_pixels(GfxDraw* d)
 }
 
 #include "d3d8_grab.h" /* the game's screen-grab particles drawn from one copy of the scene (grab_draw) */
+#include "d3d8_runs.h" /* run_draw: a character's draw handed over to be joined to the next like it ([graphics.effects] charbatch) */
 
 static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size,
     uint32_t up_data, uint32_t up_stride, uint32_t n)
@@ -6309,7 +6310,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     if (d->fs.water && g_water_mode == 1) /* VanaCore's water drawn in its place, or after the scene (water_keep): the triangles view */
         water_tris_draw(d);
     else
-        gfx_draw(d);
+        run_draw(d, up_data);
     chatfont_laid(d);
     tips_gradient(d, prim, n, up_data, up_stride); /* [client] tips.rarity.gradient: over an item's details' background */
     kerb_after(d); /* last: it draws again, through g_draw */
@@ -6560,7 +6561,7 @@ static void Buffer_Lock(Guest* g)
         RET(E_OUTOFMEMORY, 5);
     }
     if (!(ARG(4) & LOCK_READONLY))
-        b->gbuf_dirty = 1;
+        b->gbuf_dirty = 1, gfx_kept_flush(); /* (a draw kept from this memory is sent as it was: gfx_draw_run) */
     wr32(ARG(3), mem + ARG(1));
     RET(D3D_OK, 5);
 }

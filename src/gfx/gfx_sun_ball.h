@@ -18,7 +18,10 @@ static float ball_scale(const float* m)
     {
         const float row = m[i * 4] * m[i * 4] + m[i * 4 + 1] * m[i * 4 + 1] + m[i * 4 + 2] * m[i * 4 + 2];
         const float col = m[i] * m[i] + m[4 + i] * m[4 + i] + m[8 + i] * m[8 + i];
-        most = fmaxf(most, fmaxf(row, col));
+        if (row > most)
+            most = row;
+        if (col > most)
+            most = col;
     }
     most = sqrtf(most);
     return gfx_finite(most) ? most : 0.0f;
@@ -48,8 +51,15 @@ static int draw_ball(const GfxDraw* d, float ball[4], float* radius)
         const uint32_t v = i < n ? i : n - 1u;
         float q[3];
         memcpy(q, p + (size_t)at + (size_t)v * stride, sizeof q);
+        /* compared in line: the CRT's fminf and fmaxf are calls MSVC doesn't inline, some 200 of them a draw and a crowd's
+         * 2,200 draws a frame, 1.7 ms of the render thread (Lower Jeuno, 2026-12-12). A NaN is left out, as theirs left it */
         for (int j = 0; j < 3; ++j)
-            lo[j] = fminf(lo[j], q[j]), hi[j] = fmaxf(hi[j], q[j]);
+        {
+            if (q[j] < lo[j])
+                lo[j] = q[j];
+            if (q[j] > hi[j])
+                hi[j] = q[j];
+        }
         if (v == n - 1u)
             break;
     }
