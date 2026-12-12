@@ -852,14 +852,15 @@ end
 -- DLSS 5 (neural rendering), in the DLSS panel: [graphics] dlss5 its switch. Where it can't run (vana.graphics.info().dlss5:
 -- an NVIDIA RTX 40 or 50, NVIDIA's DLL, NGX's say) the whole section is locked, its switch shown off, and dlss5_why()'s
 -- callout under the heading says why (VanaCore doesn't ship nvngx_dlssnr.dll: a player adds it); its own rows, each
--- dlss5_why(row), stay in place, locked. It's locked off while DLSS is off too (it runs on DLSS), and switching DLSS (or
--- FSR) on or off sets it off.
+-- dlss5_why(row), stay in place, locked. While DLSS is off it's locked and shown off too, whatever its key says (it runs on
+-- DLSS: a key left on takes effect once DLSS is on), and switching DLSS off (or FSR on) sets it off.
 local function dlss5_on() return (tonumber(vana.config.get('graphics', 'dlss5') or '') or 0) ~= 0 end
 -- The rows are built from what vana.graphics.info() says then: the page is built again when that changes (vana.lua's
--- tick). A DLSS helper just started (DLSS switched on, from FSR) reads as able to till NGX answers, seconds later.
+-- tick), or DLSS goes on or off. A DLSS helper just started (DLSS switched on, from FSR) reads as able to till NGX
+-- answers, seconds later.
 function M.dlss5_seen()
     local info = vana.graphics.info()
-    return tostring(info.dlss5) .. '|' .. tostring(info.dlss5_why)
+    return tostring(info.dlss5) .. '|' .. tostring(info.dlss5_why) .. '|' .. tostring(M.dlss_enabled())
 end
 -- The Client page's Resolution: in a windowed mode, the window's inside while it's maximized (not kept: restored, it's
 -- its size again), else the size its edges were dragged to ([window] lastsize, with Resizable window on: window.cpp's
@@ -895,9 +896,9 @@ local function dlss5_header()
     M.dlss5_built = M.dlss5_seen()
     local can = vana.graphics.info().dlss5 ~= false -- (nil: a VanaCore before it said)
     -- drawn as the DLSS panel's own heading is (headline: vana.lua draw_headline): the title, a Reset button and the switch
-    -- (shown off where it can't run: the key is left as it is, and takes effect once it can)
+    -- (shown off where it can't run, or while DLSS is off: the key is left as it is, and takes effect once it can)
     local row = subheader('DLSS 5', nil, {
-        get = function () return can and dlss5_on() end,
+        get = function () return can and dlss5_on() and M.dlss_enabled() end,
         set = function (on) vana.config.set('graphics', 'dlss5', on and '1' or '0') end,
     }, 'graphics', 'dlss5')
     row.headline = true
@@ -911,8 +912,7 @@ local function dlss5_header()
         end
         M.reset_rows(list)
     end
-    -- locked where it can't run; else while DLSS is off, unless it's on (that's how a DLSS 5 left on is turned off)
-    row.lock_if = function () return not can or (not dlss5_on() and not M.dlss_enabled()) end
+    row.lock_if = function () return not can or not M.dlss_enabled() end
     return row
 end
 local function dlss5_why(row)
@@ -924,8 +924,11 @@ local function dlss5_why(row)
         return row
     end
     -- (without DirectX 12 the DLSS panel's own red bar says so)
-    if info.dlss5 ~= false or info.running ~= 'd3d12' then
+    if info.running ~= 'd3d12' then
         return { kind = 'none' }
+    end
+    if info.dlss5 ~= false then
+        return M.dlss_enabled() and { kind = 'none' } or callout('DLSS 5 is off', 'Needs DLSS on.', 'basic')
     end
     local why = info.dlss5_why ~= '' and info.dlss5_why or 'not available here'
     return callout('DLSS 5 not available', why:sub(1, 1):upper() .. why:sub(2) .. '.', 'warning')
@@ -7995,7 +7998,9 @@ local layers = {
     list = {
         { 'DLSS', 'graphics', 'dlss', card = 'dlss_card' },
         { 'FSR', 'graphics', 'fsr', card = 'fsr_card' },
-        { 'DLSS 5', 'graphics', 'dlss5', card = 'dlss5' },
+        { 'DLSS 5', 'graphics', 'dlss5', card = 'dlss5', why = function ()
+            return not M.dlss_enabled() and 'Needs DLSS on.' or nil
+        end },
         { 'Anti-aliasing', 'graphics', 'antialias' },
         { 'Colour grade', FX, 'grade' },
         { 'Shadows', FX, 'sun' },
