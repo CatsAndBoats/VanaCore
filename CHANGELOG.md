@@ -1,6 +1,26 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.51
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.52
+
+### Changed
+- VanaCore App 0.1.18
+- Scripts: /exec and /include run a script whose file has no extension, as Windower does
+- Reflections: the ray traced one goes first, and the search of the screen stops where it hit
+- Window Effects: above 60 FPS windows open and close smoothly, a step every frame (issue 58)
+- Plugins and addons: their interface goes to the graphics card in far fewer draws (issue 59)
+- Shiny gear: off by default and reset for everyone once, and it costs less when it's on Shiny gear has been on by default since 0.9.49. Its passes ran over the whole scene however little gear was on the screen: about 1.1 ms of the graphics card's frame at 3072x3072 and 0.4 ms at 1920x1080 (RTX 5070 Ti laptop, Lower Jeuno), most of what was left of issue 57's slowdown on default settings.
+- DLSS 5: its panel shows off while DLSS is off, and says why DLSS 5 runs on DLSS. With DLSS off its switch could still show on, though it did nothing.
+- DLSS 5: when it can't start, the message gets to Windows' own reason
+
+### Fixed
+- Characters: draws alike but for their triangles go to the graphics card as one The game draws a character a few triangles at a time, with the same state set again before each run of them, and a draw costs the processor the same for 5 triangles as for 5,000. Such draws are now kept and joined, up to eight at once, as the game draws a mesh in turn with its mirrored half. Only opaque ones are gathered side by side; a blended one is joined only by the draw right after it. Anything else drawn, or a buffer the game locks, sends what's kept first.
+- Logging: GPU crash data is off by default, the fight watch is gone, and old bugs' logs are behind one switch
+
+### Misc
+- Lint: cppcheck back under the baseline
+- Docs: how to send your support files, from the VanaCore App and the CatsEyeXI Launcher
+
+## 0.9.51
 
 ### New
 - Reflection Range: a saved value is reset once, to the new default of 100
