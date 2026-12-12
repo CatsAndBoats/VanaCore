@@ -222,6 +222,14 @@ void gfx_lamp_flames_seed(const float* xyz, unsigned count);
 /* Whether the zone's street lamps are lit now (its DAT's lights' hours; core/zonelights.cpp): a flame not drawn since this last
  * changed gives light only while they are, so one from the cache isn't lit by day (the game draws a street lamp's only at night) */
 void gfx_lamp_flames_hours(int lit);
+/* What each lamp light goes by ("link"): a street lamp by its own hours, as the zone's DAT has them; a light with none - a flame, a
+ * placed light, one of the zone's that is always lit - by the street lamp nearest it, or with none in the zone by the clock. So
+ * they all come on and go out together, outdoors; under a roof (`in`, 0 to 1) those without hours stay whole.
+ * gfx_lamp_link_set: each frame, the clock's share, the weather's (they come on by day that far under a dark one) and `in`; the
+ * most any light has of it now (0: no lamp is lit). gfx_lamp_weather_set: how dark the weather is (vanacore_gfx_set_lamp_weather) */
+float gfx_lamp_link_set(float clock, float weather, float in);
+void gfx_lamp_weather_set(float dark);
+float gfx_lamp_weather(void);
 void gfx_lamp_lights_forget(void);
 /* ... and who stands in a lamp's light: the characters near the player as the game has them (d3d8_set_characters: where each
  * stands and its hitbox's size; fixtures and characters the game doesn't draw left out), kept here for the back end. chars:

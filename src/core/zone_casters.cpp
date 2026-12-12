@@ -58,6 +58,9 @@ std::shared_ptr<SubJob> g_sub_job; // the read under way, or done and not yet ha
 int g_sub_wanted = 0;              // the sub-area whose meshes were last asked for (0: none)
 std::vector<int> g_subs;           // the sub-areas of the zone read last (g_subs_zone)
 int g_subs_zone = 0;
+std::vector<float> g_rooms;        // the shown sub-area's triangles (SubJob::pos), once read
+float g_rooms_at[3] = {0, 0, 0};   // where the player was when in_rooms last looked
+bool g_rooms_looked = false, g_in_rooms = false;
 
 // The sub-area the game shows: its zone renderer (DAT_105FD284, casters.cpp) has it at +0x17C, copied from the one asked for
 // (+0x48) once that one's DAT is in (FUN_10177280's steps; 0 out of every sub-area):
@@ -247,6 +250,37 @@ int shown_sub_area()
     return *reinterpret_cast<const int*>(*renderer + at);
 }
 
+// Whether the player, their feet at `at`, is in the shown sub-area's rooms: some of it over their head and some under their feet.
+// The game shows a sub-area from a box round its door, several yalms out into the street (Lower Jeuno's are 10 by 10), and keeps
+// it shown: by that alone the lamps of the whole town stayed on by day for a player passing a shop (Josh, 2026-12-12). Looked at
+// again once they have moved; 4 thousand triangles are 20 microseconds
+bool in_rooms(const float* at)
+{
+    if (at == nullptr || g_rooms.empty())
+        return false;
+    const float dx = at[0] - g_rooms_at[0], dy = at[1] - g_rooms_at[1], dz = at[2] - g_rooms_at[2];
+    if (g_rooms_looked && dx * dx + dy * dy + dz * dz < 0.01f)
+        return g_in_rooms;
+    std::copy(at, at + 3, g_rooms_at);
+    g_rooms_looked = true;
+    bool over = false, under = false;
+    const float x = at[0], z = at[2];
+    for (std::size_t i = 0; i + 9 <= g_rooms.size() && !(over && under); i += 9) {
+        const float *a = &g_rooms[i], *b = a + 3, *c = a + 6;
+        const float d0 = (b[0] - a[0]) * (z - a[2]) - (b[2] - a[2]) * (x - a[0]);
+        const float d1 = (c[0] - b[0]) * (z - b[2]) - (c[2] - b[2]) * (x - b[0]);
+        const float d2 = (a[0] - c[0]) * (z - c[2]) - (a[2] - c[2]) * (x - c[0]);
+        const float area = d0 + d1 + d2;
+        if (((d0 < 0.0f || d1 < 0.0f || d2 < 0.0f) && (d0 > 0.0f || d1 > 0.0f || d2 > 0.0f)) || std::fabs(area) < 1e-6f)
+            continue;
+        const float y = (a[1] * d1 + b[1] * d2 + c[1] * d0) / area; // (up is less)
+        over = over || y < at[1] - 1.5f;
+        under = under || (y >= at[1] - 1.5f && y < at[1] + 1.5f);
+    }
+    g_in_rooms = over && under;
+    return g_in_rooms;
+}
+
 // Each frame: the sub-area the game shows in `model` (the zone read last, its own sub-areas; none in a Mog House, a zone of its
 // own), read on a thread and handed over once read (known_as: the zone as the renderer has it); none handed at once as it changes
 void update_sub(int model, bool wanted, int known_as)
@@ -257,6 +291,7 @@ void update_sub(int model, bool wanted, int known_as)
     if (sub != g_sub_wanted) {
         g_sub_wanted = sub;
         g_sub_job.reset(); // another sub-area's read finishes on its own, unheard
+        g_rooms.clear(), g_rooms_looked = false;
         vanacore_gfx_set_sub_area_mesh(0, nullptr, 0);
         if (sub == 0)
             return;
@@ -275,6 +310,7 @@ void update_sub(int model, bool wanted, int known_as)
         return;
     }
     vanacore_gfx_set_sub_area_mesh(job->zone, job->pos.data(), static_cast<unsigned>(job->pos.size() / 3));
+    g_rooms = std::move(job->pos), g_rooms_looked = false;
 }
 
 } // namespace
@@ -351,20 +387,19 @@ void update_zone(int zone, int known_as)
 
 } // namespace
 
-void update(int zone, bool wanted, int known_as)
+void update(int zone, bool wanted, int known_as, const float* at)
 {
     update_zone(wanted ? zone : 0, known_as);
     update_sub(wanted ? zone : 0, wanted, known_as);
-    // in a house or a shop the lamp lights stay on by day (gfx_d3d12_lamp_clock.h): the game's shown sub-area, one of this zone's
-    // where they're known (the last zone's is left there till the game asks for another)
-    const int sub = zone != 0 && zone < kRoom ? shown_sub_area() : 0;
-    vanacore_gfx_set_in_sub_area(sub != 0 && (zone != g_subs_zone || std::find(g_subs.begin(), g_subs.end(), sub) != g_subs.end()));
+    // in a house or a shop the lamp lights stay on by day (gfx_d3d12_lamp_clock.h)
+    vanacore_gfx_set_in_sub_area(in_rooms(at) ? 1 : 0);
 }
 
 void forget()
 {
     g_wanted = 0, g_sub_wanted = 0;
     g_job.reset(), g_sub_job.reset();
+    g_rooms.clear(), g_rooms_looked = false;
 }
 
 } // namespace vanacore::zone_casters

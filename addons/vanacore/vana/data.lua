@@ -2436,6 +2436,7 @@ TIPS.rows = {
         .. 'With Indoor Light below 0 they are what lights a dungeon.',
     ['graphics.effects.elight_lamp_radius'] = 'How far the light of a lamp reaches, in yalms.',
     ['graphics.effects.elight_lamp_count'] = 'How many lamps light the world at once, the nearest the camera: Low 8, Medium 16, High 30, Max 48. More costs more on the graphics card.',
+    ['graphics.effects.elight_lamp_weather'] = 'Outdoors by day, lamps come on when the weather is dark: rain, fog, storms, snow, gloom. The darker it is, the brighter they are. Costs graphics card time on those days.',
     ['graphics.effects.elight_fire'] = 'How brightly fireplaces, braziers and other flames light the room round them. 0 is none.',
     ['graphics.effects.player_light'] ='How bright the light round you is: at night, and indoors (DirectX 12), where it casts shadows.',
     ['graphics.effects.player_light_radius'] = 'How wide the pool of light round you is.',
@@ -4899,6 +4900,9 @@ local TABS = {
                 -- how many of the zone's flames are lit at once, the nearest the camera (gfx_shared.c gfx_lamp_lights)
                 M.indoor(needs_dx12(choice('Lamp Count', FX, 'elight_lamp_count', '16',
                     { { '8', 'Low' }, { '16', 'Medium' }, { '30', 'High' }, { '48', 'Max' } }))),
+                -- outdoors the lamps go by the zone's street lamps' hours; with this they come on by day too under rain, fog,
+                -- thunder... (gfx_d3d12_lamp_clock.h; graphics_weather.h weather_dark says how far for each)
+                M.indoor(needs_dx12(toggle('Lamps in Dark Weather', FX, 'elight_lamp_weather', false))),
                 -- Night: Off, Dark or Bright on its heading, their sliders side by side under it (see `night` above)
                 night.dark,
                 night.bright,

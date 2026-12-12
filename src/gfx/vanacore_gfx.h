@@ -98,8 +98,8 @@ void vanacore_gfx_set_characters(const float* xyzr, unsigned count);
 void vanacore_gfx_set_character_players(const unsigned char* players, unsigned count);
 void vanacore_gfx_set_character_ids(const unsigned* ids, unsigned count);
 /* The zone's own lights and effects (core/zonelights.cpp, its DAT), for the lamp lights ([graphics.effects] elight_lamp): `count`
- * lights of 8 floats - where it is in the world as the game draws it, how far the game has it reach, its colour, its power now
- * (0 out) - and where each of `nplaces` other effects of the zone's is (3 floats). Copied. */
+ * lights of 9 floats - where it is in the world as the game draws it, how far the game has it reach, its colour, its power now
+ * (0 out), 1 for a street lamp (its power goes by a lamp's hours: the lights near it with none go by it) - and where each of `nplaces` other effects of the zone's is (3 floats). Copied. */
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces);
 /* Placed point lights (core/lights.cpp: data\lights.json and addons' vana.world.lights), lit as the zone's own are: `count` (up to
  * 64) of GFX_PLACED_FLOATS (13) floats - where it is in the world as the game draws it (x, height, y; the height NaN: a copy's light's), how far it
@@ -118,6 +118,9 @@ void vanacore_gfx_seed_lamp_flames(const float* xyz, unsigned count);
 /* Whether the zone's street lamps are lit now (its DAT's lights with hours: any of them on, or none with hours): flames not drawn
  * since this changed give light only while they are. */
 void vanacore_gfx_lamp_hours(int lit);
+/* How dark the weather makes the day, 0 (clear) to 1 (a squall, a thunderstorm): how far the lamps come on by day under it, with
+ * [graphics.effects] elight_lamp_weather (gfx_d3d12_lamp_clock.h). */
+void vanacore_gfx_set_lamp_weather(float dark);
 
 /* The zone's lines, drawn by the effects (Direct3D 12 and 11) as glowing curtains: count boxes (up to 64), each
  * 8 floats - its centre in the world as the game draws it (x, height, y), its turn about the up axis (radians),
@@ -320,8 +323,8 @@ void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* mesh);
  * building's closed shell (core/zone_casters.cpp). Its meshes' solid parts in the world, 3 floats a vertex, a triangle each three,
  * as VanaZoneMesh's pos: roofs for the rain's and the snow's shelter (gfx: d3d8_rain.h). zone 0 or no triangles: none */
 void vanacore_gfx_set_sub_area_mesh(int zone, const float* pos, unsigned npos);
-/* ... and whether the player is in one at all (1), each frame, whatever reads its meshes: the lamp lights, off outdoors by day,
- * stay on in a house or a shop of an outdoor zone (gfx: gfx_d3d12_lamp_clock.h) */
+/* ... and whether the player is in its rooms (1), each frame - not only by its door, where the game shows it already: the lamp
+ * lights, off outdoors by day, stay on in a house or a shop of an outdoor zone (gfx: gfx_d3d12_lamp_clock.h) */
 void vanacore_gfx_set_in_sub_area(int in);
 /* Bit 1 while the reflections want the zone's floors too (Direct3D 12, [graphics.effects] refl and refl_floors on): they keep to
  * the kinds of ground the collision has under each pixel (floors.c), so the floors are read for them as for the grass. */

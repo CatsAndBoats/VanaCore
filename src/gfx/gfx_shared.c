@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <dxgi.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,7 +149,8 @@ static unsigned g_lamp_nchars;
 /* The zone's own lights and its other effects' places (gfx_shared.h) */
 #define ZONE_LIGHTS_MOST 512
 #define ZONE_PLACES_MOST 2048
-static float g_zone_lights[ZONE_LIGHTS_MOST][8];
+#define ZONE_LIGHT_FLOATS 9 /* [7] its power now, [8] 1: a street lamp's, by its hours (vanacore_gfx_set_zone_lights) */
+static float g_zone_lights[ZONE_LIGHTS_MOST][ZONE_LIGHT_FLOATS];
 static float g_zone_places[ZONE_PLACES_MOST][3];
 static unsigned g_zone_nlights, g_zone_nplaces;
 
@@ -186,6 +188,47 @@ static void placed_resolve(void)
 }
 
 static void lamp_flames_forget(void); /* (below, with the lamp lights) */
+
+/* What the lamp lights go by (gfx_shared.h gfx_lamp_link_set) */
+static struct
+{
+    float clock, weather, in, dark;
+} g_link = { 1.0f, 0.0f, 0.0f, 0.0f };
+
+void gfx_lamp_weather_set(float dark) { g_link.dark = fminf(fmaxf(dark, 0.0f), 1.0f); }
+float gfx_lamp_weather(void) { return g_link.dark; }
+
+/* a zone light's power now: a street lamp's is up by day under a dark weather */
+static float zone_power(const float* l)
+{
+    return l[8] > 0.0f ? fmaxf(l[7], g_link.weather) : l[7];
+}
+
+/* how much of itself a light at `at` with no hours of its own has now: the nearest street lamp's power, else the clock's share */
+static float lamp_link(const float at[3])
+{
+    float best = FLT_MAX, k = fmaxf(g_link.clock, g_link.weather);
+    for (unsigned i = 0; i < g_zone_nlights; ++i)
+    {
+        const float* l = g_zone_lights[i];
+        const float dx = l[0] - at[0], dy = l[1] - at[1], dz = l[2] - at[2], d2 = dx * dx + dy * dy + dz * dz;
+        if (l[8] > 0.0f && d2 < best)
+            best = d2, k = fminf(zone_power(l), 1.0f);
+    }
+    return k + (1.0f - k) * g_link.in;
+}
+
+float gfx_lamp_link_set(float clock, float weather, float in)
+{
+    g_link.clock = clock, g_link.weather = weather, g_link.in = in;
+    float most = -1.0f;
+    for (unsigned i = 0; i < g_zone_nlights; ++i)
+        if (g_zone_lights[i][8] > 0.0f)
+            most = fmaxf(most, fminf(zone_power(g_zone_lights[i]), 1.0f));
+    if (most < 0.0f)
+        most = fmaxf(clock, weather);
+    return most + (1.0f - most) * in;
+}
 
 void gfx_zone_lights_set(const float* lights, unsigned count, const float* places, unsigned nplaces)
 {
@@ -267,8 +310,8 @@ static int pick_light(unsigned i, float reach, float at[4], float color[4])
         const float* l = g_zone_lights[i];
         memcpy(at, l, 3 * sizeof(float));
         memcpy(color, &l[4], 3 * sizeof(float));
-        at[3] = fminf(l[7], 2.0f) * g_zone_dim[i] * g_lamps[0], color[3] = fminf(zone_reach(l[3], reach) * g_lamps[1], 60.0f);
-        return l[7] > 0.0f;
+        at[3] = fminf(zone_power(l), 2.0f) * g_zone_dim[i] * g_lamps[0], color[3] = fminf(zone_reach(l[3], reach) * g_lamps[1], 60.0f);
+        return zone_power(l) > 0.0f;
     }
     i -= g_zone_nlights;
     const float* p = g_placed[i];
@@ -279,9 +322,16 @@ static int pick_light(unsigned i, float reach, float at[4], float color[4])
     if (p[1] != p[1])
         at[1] = from ? from[1] : 0.0f;
     memcpy(color, p[4] == p[4] || !from ? &p[4] : &from[4], 3 * sizeof(float));
-    at[3] = p[7] * (from ? fminf(from[7], 2.0f) : 1.0f);
+    at[3] = p[7] * (from ? fminf(zone_power(from), 2.0f) : 1.0f);
     color[3] = p[3] == p[3] ? p[3] : from ? zone_reach(from[3], reach) : 0.0f;
     return at[3] > 0.0f && color[3] > 0.0f && fmaxf(color[0], fmaxf(color[1], color[2])) > 0.0f;
+}
+
+/* ... and whether it has a street lamp's hours, its own or (a copy) the one's it takes after */
+static int pick_hours(unsigned i)
+{
+    const int of = i < g_zone_nlights ? (int)i : g_placed_from[i - g_zone_nlights];
+    return of >= 0 && g_zone_lights[of][8] > 0.0f;
 }
 
 unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], unsigned ids[GFX_ZONE_LIGHTS], const float cam[3],
@@ -313,7 +363,7 @@ unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE
     for (unsigned k = 0; k < lit; ++k)
     {
         pick_light(which[k], reach, at[k], color[k]);
-        at[k][3] *= fminf(fmaxf((edge - key[k]) / (0.2f * edge + 1e-3f), 0.0f), 1.0f);
+        at[k][3] *= fminf(fmaxf((edge - key[k]) / (0.2f * edge + 1e-3f), 0.0f), 1.0f) * (pick_hours(which[k]) ? 1.0f : lamp_link(at[k]));
         if (ids)
             ids[k] = which[k] < g_zone_nlights ? which[k] : GFX_PLACED_ID + (which[k] - g_zone_nlights);
     }
@@ -366,8 +416,9 @@ static int g_lamp_want;
 static int g_lamp_night = 1; /* the zone's street lamps' hours (gfx_lamp_flames_hours): a flame not drawn since is lit only in them */
 
 /* a flame that gives no light: put out (undrawn where the game would draw it), or not drawn since the hours changed outside
- * the lamps' hours (a street lamp's flame from the cache by day: lit, Josh 2026-12-09) */
-#define LAMP_DARK(f) (g_flame[f].out || (!g_flame[f].now && !g_lamp_night))
+ * the lamps' hours (a street lamp's flame from the cache by day: lit, Josh 2026-12-09). Neither by day while a dark weather has the
+ * lamps on: the game draws no street lamp's flame then */
+#define LAMP_DARK(f) ((g_lamp_night || !(g_link.weather > 0.0f)) && (g_flame[f].out || (!g_flame[f].now && !g_lamp_night)))
 
 static void lamp_slots_clear(void)
 {
@@ -609,7 +660,7 @@ unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], cons
         /* (as bright as the flame is big: Waughroon Shrine's six small lanterns, each lit as a hearth, blew its arena out to flat
          * orange, Josh 2026-12-09) */
         const float big = g_flame[f].size > 0.0f ? fminf(fmaxf(g_flame[f].size / LAMP_SIZE_FULL, LAMP_SIZE_LEAST), 1.0f) : 1.0f;
-        out[i][3] = g_lamp[i].in * big;
+        out[i][3] = g_lamp[i].in * big * lamp_link(g_flame[f].at);
         ++n;
     }
     return n;

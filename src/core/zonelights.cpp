@@ -189,7 +189,7 @@ void parse(const std::vector<std::uint8_t>& dat, Zone& out)
     }
     for (std::size_t i = 0; i < out.lights.size(); ++i)
         if (const auto c = curves.find(curve_of[i]); curve_of[i] != 0 && c != curves.end())
-            out.lights[i].power = c->second;
+            out.lights[i].power = c->second, out.lights[i].hours = lamp_hours(c->second);
 }
 
 float power(const std::vector<float>& pairs, float time)
@@ -204,6 +204,14 @@ float power(const std::vector<float>& pairs, float time)
             return pairs[i - 1] + (pairs[i + 1] - pairs[i - 1]) * k;
         }
     return pairs.back();
+}
+
+bool lamp_hours(const std::vector<float>& pairs)
+{
+    if (pairs.size() < 2)
+        return false;
+    const float evening = power(pairs, 20.0f / 24.0f), dawn = power(pairs, 4.0f / 24.0f);
+    return evening > 0.0f && dawn > 0.0f && power(pairs, 0.5f) <= 0.05f * std::fmin(evening, dawn);
 }
 
 void set(const std::vector<std::uint8_t>& dat, unsigned zone, const std::wstring& dir)
@@ -224,17 +232,18 @@ void update(float minute)
         return;
     g_sent = minute > 0.0f ? minute : 0.0f;
     std::vector<float> lights;
-    lights.reserve(g_zone.lights.size() * 8);
-    bool hours = false, on = false; // (the zone has lights with hours, street lamps; any of them lit now)
+    lights.reserve(g_zone.lights.size() * 9);
+    bool hours = false, on = false; // (the zone has street lamps; any of them lit now)
     for (const Light& l : g_zone.lights) {
         // (a curve's power is the game's own units: a street lamp's 2 to 4 when lit, where a light with none has 1 - so as on or off)
         float most = 0.0f;
         for (std::size_t i = 1; i < l.power.size(); i += 2)
             most = std::fmax(most, l.power[i]);
         const float k = l.power.empty() ? 1.0f : most > 0.0f ? power(l.power, g_sent / 1440.0f) / most : 0.0f;
-        if (!l.power.empty() && most > 0.0f)
+        if (l.hours)
             hours = true, on = on || k > 0.0f;
-        lights.insert(lights.end(), {l.at[0], l.at[1], l.at[2], l.range, l.color[0], l.color[1], l.color[2], std::fmax(k, 0.0f)});
+        lights.insert(lights.end(), {l.at[0], l.at[1], l.at[2], l.range, l.color[0], l.color[1], l.color[2], std::fmax(k, 0.0f),
+                                     l.hours ? 1.0f : 0.0f});
     }
     vanacore_gfx_set_zone_lights(lights.data(), static_cast<unsigned>(g_zone.lights.size()), g_zone.places.data(),
                                  static_cast<unsigned>(g_zone.places.size() / 3));

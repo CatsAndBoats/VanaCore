@@ -632,6 +632,7 @@ typedef struct FxSettings
     float elight_lamp, elight_lamp_radius, elight_lamp_shadow, elight_lamp_count;
     float elight_lamp_soft; /* ... and how soft those shadows' edges are: the light's own radius in world units */
     float elight_lamp_sharp; /* the lamps' light as fine as the screen only this far from the camera, in world units: half beyond (lamp_layer); 0: everywhere */
+    float elight_lamp_weather; /* 1: outdoors they come on by day under a dark weather (lamp_by_clock) */
     float elight_fire; /* ... and how bright a flame the zone's DAT has no light for is (a Mog House's fireplace, a brazier), times the
                         * rest: at 3.6 as bright as one of the zone's own (PL_FIRE_UNIT); its hue alone is read off the flame's picture */
 #endif
@@ -3996,7 +3997,7 @@ static int caster_ball(const GfxDraw* d, Caster* c)
  * left that map undrawn, and characters took the world's width (outline_width) whatever theirs was set to. */
 static int lamp_maps_wanted(void);
 static void gear_cut_note(Caster* rec); /* gfx_d3d12_gear.h */
-#include "gfx_d3d12_lamp_clock.h" /* lamps_on, lamps_strength, alb_wanted: the lamp lights, off by day outdoors (lamp_by_clock) */
+#include "gfx_d3d12_lamp_clock.h" /* lamps_on, lamps_strength, alb_wanted: the lamp lights, by the street lamps' hours outdoors (lamp_by_clock) */
 static int caster_wanted(const GfxDraw* d)
 {
     if (g_fxs.sun > 0.0f || mirror_wanted() || alb_wanted())
@@ -8465,6 +8466,7 @@ static const struct
     { "elight_lamp_shadow", offsetof(FxSettings, elight_lamp_shadow), 0.5f },
     { "elight_lamp_soft", offsetof(FxSettings, elight_lamp_soft), 0.0f },
     { "elight_lamp_sharp", offsetof(FxSettings, elight_lamp_sharp), 10.0f },
+    { "elight_lamp_weather", offsetof(FxSettings, elight_lamp_weather), 0.0f },
     { "elight_fire", offsetof(FxSettings, elight_fire), 3.6f },
 #endif
 };
@@ -11411,7 +11413,7 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
     memset(u->llc3, 0, sizeof u->llc3);
     GfxTex* sp_part = g_el.part[2] && g_el.part_serial[2] == g_serial ? g_el.part[2] : NULL;
     const float sl_strength = fmaxf(g_fxs.elight_spell, 0.0f) * g_el.warp_k;
-    const float ll_strength = lamps_strength() * g_el.warp_k; /* (none outdoors by day: lamp_by_clock) */
+    const float ll_strength = lamps_strength() * g_el.warp_k; /* (none with every lamp out: lamp_by_clock) */
     /* the draws gather their places only while this reads them (the next frame on, which is when the strength changed) */
     gfx_spell_lights_want(g_fxs.elight_spell > 0.0f && g_fx.pso[FX_ELS] != NULL);
     gfx_lamp_lights_want(g_fxs.elight_lamp > 0.0f && g_fx.pso[FX_ELS] != NULL);

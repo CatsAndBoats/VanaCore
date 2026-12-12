@@ -97,6 +97,18 @@ static void read_weather(When when)
     vanacore_gfx_set_weather_fx(&wx);
 }
 
+// How dark a weather (0x057's id) makes the day, 0 to 1: how far the lamps come on under it ([graphics.effects] elight_lamp_weather)
+static float weather_dark(int weather)
+{
+    switch (weather) {
+    case 3: case 8: case 12: return 0.5f;            // fog, a dust storm, snow
+    case 6: return 0.6f;                             // rain
+    case 9: case 13: case 14: case 18: return 0.8f;  // a sandstorm, a blizzard, thunder, gloom
+    case 7: case 15: case 19: return 1.0f;           // a squall, a thunderstorm, darkness
+    default: return 0.0f;
+    }
+}
+
 // The look of a weather the zone has none of (a Weather preview, or a server's weather its files lack), borrowed from a zone
 // that has it (zoneweather::look, read in the background) and handed over each frame (vanacore_gfx_set_weather_look,
 // d3d8_weather_look.h); none in the meantime or where it isn't wanted, the last one fading out. From track_rain_weathers.
@@ -106,6 +118,7 @@ static void track_weather_look(unsigned zone)
     windower::state_world(server, weather);
     const int shown = g_weather_preview >= 0 ? g_weather_preview : server != 0 ? static_cast<int>(weather) : -1;
     vanacore_gfx_sky_weather(shown); // the sky's clouds as this weather has them ([graphics] sky.clouds)
+    vanacore_gfx_set_lamp_weather(weather_dark(shown));
     double minute = vanaclock::server_minute(server);
     vanaclock::held_minute(minute);
     zoneweather::Look look;

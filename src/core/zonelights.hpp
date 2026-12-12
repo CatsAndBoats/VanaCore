@@ -17,6 +17,7 @@ struct Light {
     float color[3] = {};
     float range = 0;
     std::vector<float> power;
+    bool hours = false; // ... a street lamp's (lamp_hours): what the lights near it with none of their own go by
 };
 
 struct Zone {
@@ -28,6 +29,10 @@ void parse(const std::vector<std::uint8_t>& dat, Zone& out);
 
 // A light's power at `time` (0 to 1 of the day)
 float power(const std::vector<float>& pairs, float time);
+
+// Whether a power's hours are a street lamp's: lit in the evening and before dawn, out at noon. Not a light that's on by day alone
+// (a window's sun), one only dimmed by day, or one that waits for 21:00 (the wilds' night lights)
+bool lamp_hours(const std::vector<float>& pairs);
 
 // The zone the player has come to: its DAT's bytes (empty: none known), and VanaCore's folder. Then each frame, the Vana'diel minute
 // of the day. The flames the lamp lights find in a zone (gfx_lamp_flames) are kept in cache\flames\<zone>.txt and given back when the
