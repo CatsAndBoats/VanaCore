@@ -29,7 +29,7 @@ static void read_weather(When when)
     // zone, picks a heading of its own
     wx.fixed = flag(L"weather.wind.fixed", false) ? 1 : 0;
     // weather.snow.settle=0|1 (on by default; Direct3D 12 with the effects on): the snow that falls settles - a coat of snow builds
-    // up on the world's rocks, roofs and ledges and on players, NPCs and monsters where they're open to the sky, over
+    // up on the world's rocks, roofs and ledges and on players (not NPCs or monsters) where they're open to the sky, over
     // weather.snow.build seconds (the characters' three times as fast), and thaws over weather.snow.melt once it stops.
     // weather.snow.cover and weather.snow.chars (0 none to 1): how far it builds on the world and on the characters
     wx.settle = flag(L"weather.snow.settle", true) ? 1 : 0;

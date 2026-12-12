@@ -2,7 +2,7 @@
  * or blizzards (0x057's 12 and 13, or weather.preview's), in a zone that has it, or a weather it is set to lie in besides
  * (weather.snow.in.*, weather.snow.zones snow zones only: snow falls in that too, d3d8_weather.h wx_snow_too), the snow that
  * falls (d3d8_weather.h's ice kind)
- * builds up on what is open to the sky - the world's rocks, roofs, ledges and branches, and the players, NPCs and monsters - and
+ * builds up on what is open to the sky - the world's rocks, roofs, ledges and branches, and the players - and
  * thaws once it stops. Here only how far it has built, 0 none to 1, and the hand-over each scene (gfx_scene_snow): the coat
  * itself is laid by Direct3D 12's composite (gfx_d3d12_snow_hlsl.h), where the surfaces' own normals and the characters' mask
  * are, with the rain's shelter map (g_cover) keeping it out from under roofs. Direct3D 11 has none.
@@ -10,10 +10,11 @@
  *     weather.snow.melt (120); the characters' three times as fast, and off them four times as fast;
  *   - a zone come into while it snows has its snow lying already (found within SF_HERE seconds of zoning in: 30); the
  *     characters' builds from nothing there too;
- *   - a character that moves sheds its own (SF_SHAKE seconds), and it settles on them again once they have stood still a
- *     moment: each of the entities near the player (g_chars) is followed from frame to frame by where it stands, and the
- *     GFX_SNOW_ENTS nearest the camera handed over with their own; the rest have the common one. A coat that only follows the
- *     facing would come and go on an arm as it swings;
+ *   - on characters it lies on players alone: an NPC, a monster, a pet or a trust has none;
+ *   - a player that moves or fights (weapon drawn on a target) sheds theirs (SF_SHAKE seconds), and it settles on them again
+ *     once they have stood still, out of battle, a moment: each of the entities near the player (g_chars) is followed from
+ *     frame to frame by where it stands, and the GFX_SNOW_ENTS nearest the camera handed over with their own (sf_chars_near);
+ *     the rest have none. A coat that only follows the facing would come and go on an arm as it swings;
  *   - weather.snow.cover and weather.snow.chars (0 none to 1) how far each builds at most;
  *   - at the title screen and the character select ([client] title.snow, d3d8_set_title_snow) it lies whole on their scene
  *     from the first frame, whatever the weather and weather.snow.settle, and is gone the frame they go.
@@ -43,6 +44,7 @@ typedef struct
     float amt;     /* its own snow, 0 none to the characters' common one (g_sf_chars) */
     float still;   /* seconds since it last moved */
     unsigned id;
+    uint8_t player; /* snow settles on players alone */
 } SfChar;
 static unsigned g_sf_ids[256], g_sf_nids;
 void d3d8_set_character_ids(const unsigned* ids, unsigned count)
@@ -50,6 +52,13 @@ void d3d8_set_character_ids(const unsigned* ids, unsigned count)
     g_sf_nids = ids ? (count < 256 ? count : 256) : 0;
     if (g_sf_nids)
         memcpy(g_sf_ids, ids, g_sf_nids * sizeof(*ids));
+}
+static uint8_t g_sf_player[256]; /* what each of g_chars is: 0 not a player, 1 a player, 2 a player fighting */
+void d3d8_set_character_players(const unsigned char* players, unsigned count)
+{
+    memset(g_sf_player, 0, sizeof g_sf_player);
+    if (players && count)
+        memcpy(g_sf_player, players, count < 256 ? count : 256);
 }
 static SfChar g_sf_char[256];
 static int g_sf_nchar;
@@ -64,7 +73,7 @@ static void sf_chars_tick(float dt, float rate)
         const float* c = g_chars[i];
         if (c[3] < 0.0f) /* a fixture */
             continue;
-        SfChar e = { c[0], c[2], fmaxf(c[3], 0.3f), g_sf_chars, SF_REST, i < g_sf_nids ? g_sf_ids[i] : 0 };
+        SfChar e = { c[0], c[2], fmaxf(c[3], 0.3f), g_sf_player[i] == 2 ? 0.0f : g_sf_chars, SF_REST, i < g_sf_nids ? g_sf_ids[i] : 0, g_sf_player[i] != 0 };
         int from = -1;
         float best = 1.5f * 1.5f;
         for (int j = 0; j < g_sf_nchar; ++j)
@@ -82,10 +91,27 @@ static void sf_chars_tick(float dt, float rate)
             if (dt > 0.0f)
                 e.still = sqrtf(best) > SF_MOVES * dt ? 0.0f : e.still + dt;
         }
-        e.amt = fminf(fmaxf(e.amt + dt * (e.still < SF_REST ? -1.0f / SF_SHAKE : rate), 0.0f), g_sf_chars);
+        if (g_sf_player[i] == 2) /* a fight shakes it off, on the spot or not */
+            e.still = 0.0f;
+        e.amt = !e.player ? 0.0f : fminf(fmaxf(e.amt + dt * (e.still < SF_REST ? -1.0f / SF_SHAKE : rate), 0.0f), g_sf_chars);
         now[n++] = e;
     }
     memcpy(g_sf_char, now, sizeof(SfChar) * (size_t)n), g_sf_nchar = n;
+}
+
+/* whether the composite needs to know of it: a player, or a body so near a snowy one that its pixels would take their snow */
+static int sf_char_told(const SfChar* e)
+{
+    if (e->player)
+        return 1;
+    for (int i = 0; i < g_sf_nchar; ++i)
+    {
+        const SfChar* p = &g_sf_char[i];
+        const float dx = p->x - e->x, dz = p->z - e->z, reach = p->r + e->r + 4.0f;
+        if (p->amt > 0.0f && dx * dx + dz * dz < reach * reach)
+            return 1;
+    }
+    return 0;
 }
 
 /* the GFX_SNOW_ENTS of them nearest (cx, cz), for the composite: x, z, its snow times `cap`, its radius; the rest of the
@@ -93,6 +119,8 @@ static void sf_chars_tick(float dt, float rate)
 static void sf_chars_near(float cx, float cz, float cap, float out[GFX_SNOW_ENTS][4])
 {
     uint8_t taken[256] = { 0 };
+    for (int i = 0; i < g_sf_nchar; ++i)
+        taken[i] = !sf_char_told(&g_sf_char[i]);
     for (int k = 0; k < GFX_SNOW_ENTS; ++k)
     {
         int pick = -1;

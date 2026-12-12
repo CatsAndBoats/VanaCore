@@ -114,19 +114,11 @@ static struct
     int nwho;
     uint32_t made; /* prints made, for the watch */
     uint32_t landed; /* ... and those of them that were a foot's landing */
-    uint8_t player[256]; /* which of g_chars are players (d3d8_set_character_players): only they wear a path */
-    uint8_t read[256];   /* ... and whose feet the next frame's draws are read for: moving, near what is shown */
+    uint8_t read[256];   /* which of g_chars are those whose feet the next frame's draws are read for: moving, near what is shown */
     int feet;            /* any is */
     float cx, cz;        /* the middle of what is shown */
 } g_sp;
 static SpPts g_sp_pts[256];
-
-void d3d8_set_character_players(const unsigned char* players, unsigned count)
-{
-    memset(g_sp.player, 0, sizeof g_sp.player);
-    if (players && count)
-        memcpy(g_sp.player, players, count < 256 ? count : 256);
-}
 
 static float sp_smooth(float a, float b, float x)
 {
@@ -504,7 +496,7 @@ static void sp_walk(float depth, float wear, unsigned tick, unsigned wtick)
             if (e.walked >= stride && d > 1e-4f)
             {
                 e.walked = e.walked - stride < stride ? e.walked - stride : 0.0f;
-                if (stamps < SP_STAMPS && wear > 0.0f && g_sp.player[i] && sp_make(&g_sp_paths))
+                if (stamps < SP_STAMPS && wear > 0.0f && g_sf_player[i] && sp_make(&g_sp_paths))
                     sp_tread(e.x, e.y, e.z, SP_TREAD_R * fminf(s, 1.5f), wear, wtick), ++stamps;
             }
         }

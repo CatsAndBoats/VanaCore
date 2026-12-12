@@ -333,8 +333,12 @@ unsigned entity_places(float* out, unsigned most, float within, unsigned char* p
         const std::uint32_t render = get<std::uint32_t>(raw, kRenderFlags);
         if (raw[kType] <= 1 && ((render & 0x200) == 0 || (render & 0x4000) != 0))
             continue;
-        if (players)
+        if (players) {
             players[n] = index >= 0x400 && index < 0x700; // the player characters' slots (their pets and trusts are above)
+            std::uint32_t status = 0;
+            if (players[n] != 0 && copy(&status, pointers[index] + kStatus, sizeof(status)) && status == 1) // engaged
+                players[n] = 2;
+        }
         if (ids)
             ids[n] = get<std::uint32_t>(raw, kServerId);
         float* at = out + n++ * 4;

@@ -47,7 +47,7 @@ int d3d8_mover_part_box(int slot, int part, float* box);
 void d3d8_set_focus(float x, float y, float z, int known);
 /* the characters and fixtures near the player, 4 floats each (vanacore_gfx_set_characters) */
 void d3d8_set_characters(const float* xyzr, unsigned count);
-/* ... and which of them are players, a byte each (vanacore_gfx_set_character_players; d3d8_snowprints.h) */
+/* ... and which of them are players, and fighting, a byte each (vanacore_gfx_set_character_players; d3d8_snowfall.h) */
 void d3d8_set_character_players(const unsigned char* players, unsigned count);
 void d3d8_set_character_ids(const unsigned* ids, unsigned count);
 /* the zone's lines, count boxes of 8 floats (vanacore_gfx_set_zonelines), their colour and strength, style, glow,

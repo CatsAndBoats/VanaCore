@@ -93,8 +93,9 @@ unsigned vanacore_gfx_occl_gen(void);
  * at [graphics.effects] elight_actor's share (GfxDraw.el_lantern 3); one on a fixture, nearer it than any character, as
  * any other. */
 void vanacore_gfx_set_characters(const float* xyzr, unsigned count);
-/* ... and which of them are player characters, one byte each (1: a player; 0 an NPC, a monster, a pet, a trust, a fixture),
- * after each vanacore_gfx_set_characters: only players wear paths in the settled snow (weather.snow.paths). */
+/* ... and which of them are player characters, one byte each (1: a player, 2: a player fighting; 0 an NPC, a monster, a pet, a
+ * trust, a fixture), after each vanacore_gfx_set_characters: snow settles on players alone and not in a fight
+ * (weather.snow.chars), and only they wear paths in it (weather.snow.paths). */
 void vanacore_gfx_set_character_players(const unsigned char* players, unsigned count);
 void vanacore_gfx_set_character_ids(const unsigned* ids, unsigned count);
 /* The zone's own lights and effects (core/zonelights.cpp, its DAT), for the lamp lights ([graphics.effects] elight_lamp): `count`

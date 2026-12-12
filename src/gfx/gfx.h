@@ -648,8 +648,9 @@ int gfx_scene_rain_mask_wanted(void);
  * and the rain's shelter map (NULL none) with at its corner's x, its reference height, its corner's z and its width in world
  * units, then what the world's lit draws keep of the game's ambient and of its sun's or moon's light (Night: night_light)
  * and weather.snow.relief, weather.snow.relief.scale, weather.snow.brightness and the canopy and relief fade distances (at[13] in all);
- * ents the GFX_SNOW_ENTS characters nearest the camera, 4 floats each (NULL none): its x and z in the world, its own snow
- * (what it shed while it moved is off it), its body's radius. A character that is none of them has the common `chars`. Direct3D
+ * ents the GFX_SNOW_ENTS players nearest the camera, and who stands by them, 4 floats each (NULL none): its x and z in the world, its own snow
+ * (what a player shed while they moved or fought is off it, anyone else's is 0), its body's radius. A character that is none of
+ * them has none; with the first's radius under 0 (the title screen) all have the common `chars`. Direct3D
  * 12's composite lays the coat (gfx_d3d12_snow_hlsl.h); called each scene, 0 and 0 with none */
 #define GFX_SNOW_ENTS 16
 void gfx_scene_snow(float world, float chars, GfxTex* shelter, const float* at, const float* ents);

@@ -13,7 +13,7 @@
  *     (snow_open, as gfx_hlsl_rain.h's `open`: nine cells, a tent each): none under a roof, a bridge or in a cave, and
  *     less under a tree's leaves (the map's canopy: d3d8_canopy.h);
  *   - how much: u.snow.x on the world, and on a character (the stencil's mask, input 10) its own (snow_on: u.snowe, the
- *     characters followed, what they shed as they moved off them), each 0 to 1 as it builds. The world's settles first where it
+ *     players followed, what they shed as they moved or fought off them; no one else has any), each 0 to 1 as it builds. The world's settles first where it
  *     lies flattest, the line it has reached broken up by a gradient noise laid in the world and taken across a wide band, so
  *     it comes as a dusting that thickens and climbs the slopes (a value noise cut at a narrow threshold came as square
  *     patches: "super pixelated"); a character's is its facing alone (a pattern laid in the world would slide over them);
@@ -155,7 +155,7 @@ static float g_snow_relief;
     "  return sw > 0.0 ? so / sw : 1.0;\n" \
     "}\n" \
     /* a character's own snow at W: that of the followed character it is nearest (u.snowe: within a yalm of its body), else \
-     * the characters' common one */ \
+     * none; at the title screen the common one */ \
     "float snow_on(float3 W) {\n" \
     "  if (u.snowe[0].w < 0.0) return u.snow.y;\n" \
     "  float best = 1.0, a = 0.0;\n" \
