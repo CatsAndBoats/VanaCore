@@ -49,4 +49,14 @@ bool operand(uintptr_t at, const uint8_t op[2], uint32_t& out);
 // nothing changed, if the instruction isn't `op` with `from`.
 bool swap_operand(uintptr_t at, const uint8_t op[2], uint32_t from, uint32_t to);
 
+// For VanaCore's code that takes one of the game's calls (E8) at `at` for its own (camera_walls.h's checks), which smooth
+// timing may have too (the camera's ray out from the character, "camera obstruction test"). Whichever went in second wrote
+// over the other: the camera's ended smooth timing's camera contact, and with fps.max then lowered to 60 its patches never
+// counted as all out, so frame pacing stayed out with them. With these both run: smooth timing's goes on to the camera's.
+// Where the game's call goes, without smooth timing's own in between.
+uintptr_t call_target(uintptr_t at);
+// The call at `at` from `from` to `to`: in the code or, while smooth timing's call is in, where that goes on to. Right
+// whether smooth timing looked for the game's code before or after. False, nothing changed, if the call doesn't go to `from`.
+bool swap_call(uintptr_t at, uintptr_t from, uintptr_t to);
+
 } // namespace vanacore::smoothfps

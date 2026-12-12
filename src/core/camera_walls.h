@@ -186,7 +186,9 @@ using HeightFn = std::uint8_t(__thiscall*)(void* collision, float x, float y, fl
 using SetEyeFn = void(__thiscall*)(void* camera, const float* eye);
 std::uintptr_t g_wall_site[kWallSiteCount] = {}; // each check's call; 0: not found
 std::uintptr_t g_wall_game[kWallSiteCount] = {}; // where it called
+bool g_wall_ours[kWallSiteCount] = {};           // it calls ours
 bool g_walls_patched = false;
+bool g_walls_said = false;
 HeightFn g_floor = nullptr;
 HeightFn g_ceiling = nullptr;
 SetEyeFn g_set_eye = nullptr;
@@ -272,7 +274,7 @@ void find_walls(HMODULE module)
     for (std::size_t i = 0; i < kWallSiteCount; ++i) {
         const WallSite& site = kWallSites[i];
         const std::uintptr_t at = scan::find(module, site.pattern);
-        const std::uintptr_t target = at != 0 ? call_target(at + site.call) : 0;
+        const std::uintptr_t target = at != 0 ? smoothfps::call_target(at + site.call) : 0; // smooth timing's may be in
         bool ok = target != 0;
         if (ok && site.kind == WallRay)
             ok = target == reinterpret_cast<std::uintptr_t>(g_wall_ray);
@@ -311,17 +313,22 @@ std::uintptr_t wall_hook(WallKind kind)
     return 0;
 }
 
-// The game's checks on its camera through ours, or straight again
+// The game's checks on its camera through ours, or straight again. Through smooth timing, which has the first of them too
+// (smoothfps::swap_call). One that's another patch's is left alone, said once.
 void patch_walls(bool on)
 {
     if (on == g_walls_patched)
         return;
     for (std::size_t i = 0; i < kWallSiteCount; ++i) {
-        if (g_wall_site[i] == 0)
+        if (g_wall_site[i] == 0 || g_wall_ours[i] == on)
             continue;
-        std::uint8_t call[5];
-        branch(call, 0xE8, g_wall_site[i], on ? wall_hook(kWallSites[i].kind) : g_wall_game[i]);
-        write_code(g_wall_site[i], call, sizeof call);
+        const std::uintptr_t hook = wall_hook(kWallSites[i].kind);
+        if (smoothfps::swap_call(g_wall_site[i], on ? g_wall_game[i] : hook, on ? hook : g_wall_game[i])) {
+            g_wall_ours[i] = on;
+        } else if (!g_walls_said) {
+            g_walls_said = true;
+            log::write(L"Camera: one of the game's checks on its camera isn't as it was found (another patch has it); it's left as it is");
+        }
     }
     g_walls_patched = on;
 }

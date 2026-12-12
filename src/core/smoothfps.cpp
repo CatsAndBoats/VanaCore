@@ -65,6 +65,12 @@ tf::PacedCountdown g_camera_grace;
 bool g_shutdown_resolved = false; // the network shutdown wait at logout
 tf::PacedCountdown g_shutdown_wait;
 
+// The game's calls VanaCore's other code has taken (swap_call), as they were and as they are
+struct TakenCall {
+    uintptr_t at, game, to;
+};
+std::vector<TakenCall> g_taken;
+
 int64_t g_last_frame = 0;
 bool g_period = false; // timeBeginPeriod(1) while smooth timing is in use
 
@@ -138,6 +144,29 @@ void resolve_routines(const std::vector<uint8_t>& image)
     log::write(L"Smooth timing: %zu of %zu routines found", found, tf::groupsPresent(g_smooth));
 }
 
+// The four bytes after the call at `at` that make it go to `to`
+uint32_t call_bytes(uintptr_t at, uintptr_t to)
+{
+    return static_cast<uint32_t>(to - (at + 5));
+}
+
+// The routine smooth timing has a call of its own in at `at`, or nullptr
+tf::Site* call_site(uintptr_t at)
+{
+    for (auto& s : g_smooth.sites)
+        if (s.spec != nullptr && s.spec->kind == tf::SiteKind::CallToStub && s.at == at)
+            return &s;
+    return nullptr;
+}
+
+// The call smooth timing keeps for `s` to `to`: what its own goes on to, and what it puts back
+void keep_call(tf::Site& s, uintptr_t to)
+{
+    const uint32_t bytes = call_bytes(s.at, to);
+    std::memcpy(s.original + 1, &bytes, sizeof bytes);
+    tf::g_truefpsSegmentTest = to;
+}
+
 // truefps.cpp's resolve: the game's code by its patterns, read once. False (said) if smooth timing can't run on it.
 bool resolve()
 {
@@ -151,6 +180,12 @@ bool resolve()
         const size_t n = g_client.size - at < 0x1000 ? g_client.size - at : 0x1000;
         if (tf::readRaw(g_client.base + at, image.data() + at, n))
             readable += n;
+    }
+    // The calls VanaCore's other code has, as the game has them: smooth timing knows its code by where they go
+    for (const TakenCall& call : g_taken) {
+        const uint32_t bytes = call_bytes(call.at, call.game);
+        if (g_client.contains(call.at, 5))
+            std::memcpy(image.data() + (call.at - g_client.base) + 1, &bytes, sizeof bytes);
     }
     const auto apps = tf::findAll(image.data(), image.size(), tf::parsePattern(tf::kAppPattern));
     if (readable == 0 || apps.size() != 1) {
@@ -192,6 +227,9 @@ bool resolve()
     resolve_counters(image);
     if (g_step_resolved)
         resolve_routines(image);
+    for (const TakenCall& call : g_taken)
+        if (tf::Site* const s = call_site(call.at))
+            keep_call(*s, call.to);
     log::write(L"Smooth timing: the game's timing found (app object +0x%X, step accessors %ls, player movement %ls)",
                static_cast<unsigned>(app_slot - g_client.base), g_step_resolved ? L"found" : L"NOT found",
                g_move_resolved ? L"found" : L"NOT found");
@@ -470,6 +508,43 @@ bool swap_operand(uintptr_t at, const uint8_t op[2], uint32_t from, uint32_t to)
         return false;
     if (saved != nullptr && held == from)
         std::memcpy(saved, &to, 4); // the code as it'll find it when its call goes in
+    return true;
+}
+
+uintptr_t call_target(uintptr_t at)
+{
+    const tf::Site* const s = call_site(at);
+    uint8_t now[5] = {};
+    if (s != nullptr && call_in(*s))
+        std::memcpy(now, s->original, sizeof now);
+    else if (!tf::readRaw(at, now, sizeof now))
+        return 0;
+    uint32_t bytes = 0;
+    std::memcpy(&bytes, now + 1, sizeof bytes);
+    return now[0] == 0xE8 ? at + 5 + bytes : 0;
+}
+
+bool swap_call(uintptr_t at, uintptr_t from, uintptr_t to)
+{
+    tf::Site* const s = call_site(at);
+    if (s != nullptr && s->spec->target != tf::CallTarget::SegmentTest)
+        return false; // smooth timing's call there doesn't go on to another's
+    if (call_target(at) != from)
+        return false;
+    if ((s == nullptr || !call_in(*s)) && !tf::swapCode32(at + 1, call_bytes(at, from), call_bytes(at, to)))
+        return false;
+    if (s != nullptr)
+        keep_call(*s, to);
+    for (auto call = g_taken.begin(); call != g_taken.end(); ++call) {
+        if (call->at != at)
+            continue;
+        if (call->game == to)
+            g_taken.erase(call);
+        else
+            call->to = to;
+        return true;
+    }
+    g_taken.push_back({at, from, to});
     return true;
 }
 
