@@ -5490,7 +5490,7 @@ local TABS = {
                 callout('Experimental', 'Still being worked on. Expect it to change.', 'warning'),
                 needs_dx12(toggle('Clouds', 'graphics', 'sky.clouds', true)),
                 needs_dx12(slider('Cloud amount', 'graphics', 'sky.clouds.amount', 1, 0, 2, 0.05)),
-                needs_dx12(slider('Cloud speed', 'graphics', 'sky.clouds.speed', 1, 0, 4, 0.05)),
+                needs_dx12(slider('Cloud speed', 'graphics', 'sky.clouds.speed', 1, 0, 10, 0.5)),
                 needs_dx12(slider('Cloud size', 'graphics', 'sky.clouds.size', 1, 0.25, 4, 0.05)),
                 needs_dx12(slider('Cloud brightness', 'graphics', 'sky.clouds.brightness', 1, 0, 2, 0.05)),
                 needs_dx12(slider('Cloud height', 'graphics', 'sky.clouds.height', 1, 0.5, 3, 0.05)),

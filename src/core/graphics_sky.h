@@ -6,7 +6,7 @@ static void read_sky(When when)
     // [graphics] sky=0|1 (off by default): VanaCore's sky in place of the game's dome (src/gfx/sky.c; Direct3D 12): the dome's own
     // colours drawn again (True Sky's first phase, research/true-sky.md), and over them, with sky.clouds (on), VanaCore's clouds,
     // moving with the wind, as many and as dark as the weather makes them: sky.clouds.amount (0 to 2, times the weather's),
-    // sky.clouds.speed (0 to 4), sky.clouds.size (0.25 to 4), sky.clouds.brightness (0 to 2),
+    // sky.clouds.speed (0 to 10), sky.clouds.size (0.25 to 4), sky.clouds.brightness (0 to 2),
     // sky.clouds.height (0.5 to 3, how high they seem: higher, smaller overhead and more squeezed toward the horizon),
     // sky.clouds.streaks (0 to 3, the high curling streaks, times the weather's). sky.gameclouds=1 keeps the game's
     // own cloud layers over them (off: left out, they cover the whole sky). sky.clouds.below (0 to 2, 1: the Sky zones only).
@@ -16,7 +16,7 @@ static void read_sky(When when)
     sky.log = flag(L"sky.log", false) ? 1 : 0;
     sky.clouds = flag(L"sky.clouds", true) ? 1 : 0;
     sky.amount = number(L"sky.clouds.amount", 1.0f, 0.0f, 2.0f);
-    sky.speed = number(L"sky.clouds.speed", 1.0f, 0.0f, 4.0f);
+    sky.speed = number(L"sky.clouds.speed", 1.0f, 0.0f, 10.0f);
     sky.size = number(L"sky.clouds.size", 1.0f, 0.25f, 4.0f);
     sky.brightness = number(L"sky.clouds.brightness", 1.0f, 0.0f, 2.0f);
     sky.height = number(L"sky.clouds.height", 1.0f, 0.5f, 3.0f);
