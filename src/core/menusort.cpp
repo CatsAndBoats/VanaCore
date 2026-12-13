@@ -53,8 +53,8 @@ constexpr std::ptrdiff_t kWindowAt = 8, kRowsAt = 0x20, kCursorAt = 0x30, kCount
 constexpr int kMostIds = 0x1000; // the most an order holds (CatsEyeXI's cexislots.dll's; the game's own is 1024)
 
 struct Row {
-    std::uint32_t place; // in the character's order
-    std::uint32_t more;
+    std::uint32_t place = 0; // in the character's order
+    std::uint32_t more = 0;  // cppcheck-suppress unusedStructMember ; the game's own, moved with its row
 };
 
 using SetRows = void(__fastcall*)(char* list, void* edx, int rows, int zero);
@@ -62,11 +62,11 @@ using SetRow = void(__fastcall*)(char* list, void* edx, int row);
 
 // One of the two kinds of list
 struct Kind {
-    sortorder::List list_id;
-    const wchar_t* name;
-    const char *make, *count, *ids, *end;
-    std::ptrdiff_t index_at, count_at, cursor_call; // in their patterns
-    void (*point_calls)(std::uintptr_t end);
+    sortorder::List list_id = sortorder::List::magic;
+    const wchar_t* name = nullptr;
+    const char *make = nullptr, *count = nullptr, *ids = nullptr, *end = nullptr;
+    std::ptrdiff_t index_at = 0, count_at = 0, cursor_call = 0; // in their patterns
+    void (*point_calls)(std::uintptr_t end) = nullptr;
     bool tried = false;
     char** index = nullptr;             // the global holding the character's order
     std::uintptr_t count_operand = 0;   // the code saying where in it the count is
@@ -87,7 +87,7 @@ template <typename T> T read(const void* at)
 
 // The rows put in the addon's order: by rank, what has none last, the rest of the way by their places, as the game has them
 // (all of them, with no order in force)
-void sort_rows(Kind& kind, char* list, int rows)
+void sort_rows(Kind& kind, const char* list, int rows)
 {
     kind.now_at.clear();
     const sortorder::Order* order = sortorder::order(kind.list_id);
@@ -100,7 +100,7 @@ void sort_rows(Kind& kind, char* list, int rows)
     if (count < rows || count > kMostIds)
         return;
     struct Ranked {
-        int rank, was;
+        int rank = 0, was = 0;
         Row row;
     };
     std::vector<Ranked> sorted;

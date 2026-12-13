@@ -13,9 +13,9 @@ template <typename T> struct Holders {
     struct Held {
         std::string key;
         std::string name;
-        T order;
+        T order{};
     };
-    const wchar_t* list;
+    const wchar_t* list = nullptr;
     std::vector<Held> held;
 
     const T* in_force() const { return held.empty() ? nullptr : &held.front().order; }
