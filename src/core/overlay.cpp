@@ -139,6 +139,7 @@ constexpr wchar_t kDefaultFamily[] = L"Consolas";
 constexpr int kDefaultSize = 20;
 
 std::wstring g_title;
+std::wstring g_character_title; // the character last logged in: the window's title from then on, empty before the first
 std::wstring g_logo_path;
 bool g_show_fps = true; // [client] fps.display
 int g_fps_corner = 1;    // [client] fps.position: 0 top-left, 1 top-right (the default), 2 bottom-right, 3 bottom-left
@@ -773,8 +774,9 @@ BOOL WINAPI show_window(HWND window, int command)
     return g_show_window(window, command);
 }
 
-// The window's title: the character's name while one is in the world (the player's party slot and
-// entity agree), VanaCore's before and at the character select. Looked at once a second.
+// The window's title: g_title until a character is in the world (the player's party slot and entity agree), then that
+// character's name, set once. It stays through zoning, when the game has no player for a few seconds, and after a logout,
+// until another character logs in. Looked at once a second.
 void update_title()
 {
     const ULONGLONG now = GetTickCount64();
@@ -791,21 +793,17 @@ void update_title()
         set_icon(window);
         log::write(L"Overlay: window icon put back");
     }
-    std::wstring wanted = g_title;
-    if (const std::string character = game::local_player_name(); !character.empty()) {
-        const int length = MultiByteToWideChar(932, 0, character.c_str(), -1, nullptr, 0); // Shift-JIS
-        std::wstring name(length > 0 ? length - 1 : 0, L'\0');
-        if (length > 1)
-            MultiByteToWideChar(932, 0, character.c_str(), -1, name.data(), length);
-        if (!name.empty())
-            wanted = name;
-    }
-    wchar_t current[256] = {};
-    GetWindowTextW(window, current, 256);
-    if (wanted != current) {
-        SetWindowTextW(window, wanted.c_str());
-        log::write(L"Overlay: window title \"%ls\"", wanted.c_str());
-    }
+    const std::string character = game::local_player_name();
+    const int length = MultiByteToWideChar(932, 0, character.c_str(), -1, nullptr, 0); // Shift-JIS
+    if (length <= 1)
+        return;
+    std::wstring name(length - 1, L'\0');
+    MultiByteToWideChar(932, 0, character.c_str(), -1, name.data(), length);
+    if (name == g_character_title)
+        return;
+    g_character_title = std::move(name);
+    SetWindowTextW(window, g_character_title.c_str());
+    log::write(L"Overlay: window title \"%ls\"", g_character_title.c_str());
 }
 
 // Where the FPS counter goes in a `width` x `height` back buffer; under the label when both are top-left.
@@ -1208,7 +1206,7 @@ HRESULT __stdcall create_device(void* d3d, UINT adapter, DWORD type, HWND focus,
     dxvk::on_device(*device, g_ini.c_str()); // on DXVK's d3d8: state blocks hold what they save, textures reused
     const HWND window = params != nullptr && params->device_window != nullptr ? params->device_window : focus;
     if (window != nullptr) {
-        SetWindowTextW(window, g_title.c_str());
+        SetWindowTextW(window, (g_character_title.empty() ? g_title : g_character_title).c_str());
         set_icon(window);
         window::install(window);
         g_exclusive = params != nullptr && !params->windowed && !graphics::active();
