@@ -1,6 +1,12 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.55
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.56
+
+### Changed
+- Addons can sort the game's lists and main menu (vana.sort) (#67)
+- /vana: Close Vana Addons with ESCAPE, off by default (Game Options > Settings)
+
+## 0.9.55
 
 ### Changed
 - Overlay: the window's title and the screenshots have a function of their own, out of present
