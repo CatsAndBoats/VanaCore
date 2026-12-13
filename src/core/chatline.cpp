@@ -12,6 +12,7 @@
 
 #include "../gfx/vanacore_gfx.h"
 #include "chatfont.hpp"
+#include "chattext.hpp"
 #include "gametext.hpp"
 #include "imports.hpp"
 #include "log.hpp"
@@ -48,6 +49,14 @@ Display g_box = nullptr;
 constexpr char kText[] = "8B 44 24 10 8B 4C 24 0C 8B 54 24 08 68 00 00 80 3F 68 00 00 80 3F 6A 44 50";
 using Text = int(__cdecl*)(int x, int y, const char* text, std::uint32_t colour);
 Text g_text = nullptr;
+// The comment box's draw (0x101DC410, __thiscall, no arguments: the bazaar comment's and the search comment's, three rows 16
+// apart): while it's typed into it has a text box (+0x378), drawn by the line draw above on the row the caret is on; the other
+// rows go through the window's own text draw (0x101C89B0), so they were in the window's font (the help's) and only the caret's
+// row in the input line's: each row changed font as Enter left it (reported 2026-12-13). Read live 2026-12-13. sub esp,214h;
+// push ebx; push ebp; push esi; mov esi,ecx; push edi; lea eax,[esp+14h]; mov ecx,[esi+8]; xor edi,edi; push eax
+constexpr char kComment[] = "81 EC 14 02 00 00 53 55 56 8B F1 57 8D 44 24 14 8B 4E 08 33 FF 50";
+using Comment = int(__fastcall*)(void* self, void* edx);
+Comment g_comment = nullptr;
 std::uintptr_t g_caret_return = 0, g_box_return = 0; // where the text draw of the text before the caret returns to, in each
 std::uintptr_t g_caret_now = 0;                      // ... in the line being drawn
 
@@ -275,6 +284,7 @@ int game_draw(Display draw, const Line& l, int caret) { return draw(l.self, l.ed
 // are by its window: a macro line kept its font with a phrase in it, its caret's gap closed (d3d8_chatfont_words.h cf_caret)
 int drawn(Display draw, std::uintptr_t caret_return, const Line& l, int caret, bool box)
 {
+    const chattext::Typed none(false); // (its letters are this line's own, in a comment box too)
     text::Style letters, stroked;
     bool upper = false;
     if (l.text == nullptr || l.length < 0 || !chatfont::input_style(letters, stroked, upper))
@@ -309,6 +319,27 @@ int __fastcall box_hook(void* self, void* edx, const char* text, int length, int
     return drawn(g_box, g_box_return, {self, edx, text, length, x, y, room, caret}, caret, true);
 }
 
+// The comment box: every row in the input line's font, typed into or only read (a checked player's, a search result's), so its
+// text looks the same either way (asked for 2026-12-13); the rows the caret isn't on are each drawn whole (chattext.cpp)
+int __fastcall comment_hook(void* self, void* edx)
+{
+    if (!chatfont::area_on(VANA_FONT_INPUT))
+        return g_comment(self, edx);
+    const chattext::Typed rows(true);
+    const int was = vanacore_gfx_text_area(VANA_FONT_INPUT);
+    const int result = g_comment(self, edx);
+    vanacore_gfx_text_area(was);
+    return result;
+}
+
+void install_comment(HMODULE game)
+{
+    const std::uintptr_t comment = scan::find(game, kComment);
+    if (comment == 0 || !imports::detour(reinterpret_cast<Comment>(comment), 6, &comment_hook, g_comment)) // (sub esp,214h: 6 bytes)
+        log::write(L"True Font: the comment box's draw wasn't found in FFXiMain.dll: its rows are in the help's font, the one typed "
+                   L"into in the chat input line's");
+}
+
 // The line draw at `at` whose text draw of the text before the caret is the call at `call`, calling `draw`
 bool calls(std::uintptr_t at, std::ptrdiff_t call, std::uintptr_t draw)
 {
@@ -331,8 +362,10 @@ void install(HMODULE game)
     }
     if (calls(box, kBoxCaretCall, draw)) {
         g_box_return = box + kBoxCaretCall + 5;
-        if (imports::detour(reinterpret_cast<Display>(box), 6, &box_hook, g_box)) // (sub esp,0C5Ch: 6 bytes)
+        if (imports::detour(reinterpret_cast<Display>(box), 6, &box_hook, g_box)) { // (sub esp,0C5Ch: 6 bytes)
+            install_comment(game);
             return;
+        }
     }
     log::write(L"True Font: the text boxes' line draw wasn't found in FFXiMain.dll: the macro editor's line is laid as its "
                L"window's letters");

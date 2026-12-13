@@ -282,6 +282,7 @@ bool look_of(int area, Look& look)
     look.style.stroke = stroked.stroke, look.style.exact_stroke = stroked.exact_stroke;
     look.style.stroke_color[3] = stroked.stroke > 0 ? opacity : 0.0f;
     look.style.background[3] = 0.0f;
+    look.style.crisp = area == VANA_FONT_INPUT; // (the comment box's rows, as the caret's: chatline.cpp drawn)
     look.built = look.style.size;
     chatfont::Shadow soft;
     look.shade = chatfont::area_shadow(area, soft);
@@ -504,6 +505,7 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
         for (wchar_t& c : shown)
             c = static_cast<wchar_t>(std::towupper(c));
     const bool chat = r.area == VANA_FONT_CHAT;
+    const bool fit = !chat && r.area != VANA_FONT_INPUT; // (a comment's row as long as the font makes it, as the caret's is)
     const float base = static_cast<float>(r.y) + static_cast<float>(kCellBaseline) * r.s, ty = k.oy + (base - k.oy) * k.ws;
     float left = 0.0f, right = 0.0f, py = 0.0f, scale = 0.0f;
     if (!uispace::to_pixels(k.ox + (static_cast<float>(r.x) - k.ox) * k.ws, ty, width, height, left, py, scale) ||
@@ -511,7 +513,7 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
         return;
     text::Sprite* sprite = chat ? &g_chat_sprites.get(shown, style) : &g_menu_sprites.get(shown, style);
     const float room = right - left;
-    if (!chat && room > 0.0f && static_cast<float>(sprite->advance()) > room + 1.0f) {
+    if (fit && room > 0.0f && static_cast<float>(sprite->advance()) > room + 1.0f) {
         fit_style(style, std::max(kFitLeast, room / static_cast<float>(sprite->advance())));
         sprite = &g_menu_sprites.get(shown, style);
     }
@@ -687,7 +689,8 @@ Window::Window(const void* window, const char* layout)
     g_now = g_equip_now = g_cur = g_party = -1;
     short rect[4];
     const bool items = wanted(), slots = equip_wanted(), stats = stats_wanted(), lists = party_wanted();
-    const bool runs = runs_wanted(VANA_FONT_CHAT) || runs_wanted(VANA_FONT_MENUS) || runs_wanted(VANA_FONT_LISTS);
+    const bool runs = runs_wanted(VANA_FONT_CHAT) || runs_wanted(VANA_FONT_MENUS) || runs_wanted(VANA_FONT_LISTS) ||
+                      runs_wanted(VANA_FONT_INPUT);
     const bool any = items || slots || stats || lists || runs || chatfont::labels_on(); // (labeltext.cpp's are cut by them too)
     g_veiled = window != nullptr && any && gameui::veiled(window);
     if (window == nullptr || !any || g_veiled || !read_rect(window, rect))

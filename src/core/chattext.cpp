@@ -49,6 +49,7 @@ Letter g_letters[kLettersMost];
 int g_count = 0;
 int g_depth = 0;            // chat rows being drawn, nested
 bool g_take = false;        // the row's letters are taken (the chat's True Font on as it started)
+bool g_typed = false;       // the comment box's rows being drawn, the caret's not (Typed)
 Align g_align = Align::Left; // the game's text draw printing now (right-aligned, centred; Aligned)
 
 std::uint32_t corner_colour(const void* renderer)
@@ -88,6 +89,9 @@ bool numeral(wchar_t c)
     return (c >= L'0' && c <= L'9') || c == L'+' || c == L'-' || c == L'.' || c == L',' || c == L'%' || c == L'/';
 }
 
+// Text laid as it was typed, from its first letter's pen: no columns in it, no number lined up by its end
+bool typed(int area) { return area == VANA_FONT_CHAT || area == VANA_FONT_INPUT; }
+
 // The spaces the gap between letters `p` and `l` (l after p) stands for; -1 where l starts a run of its own (another row,
 // colour, scale, area, window or draw, a step back, a gap wider than the area's, or a number after a word in the menus)
 int spaces_between(const Letter& p, const Letter& l)
@@ -102,11 +106,12 @@ int spaces_between(const Letter& p, const Letter& l)
         return gap > 1.5f ? -1 : 0;
     const float spaces = gap / p.space;
     const int n = spaces < 0.5f ? 0 : static_cast<int>(std::lround(spaces));
-    if (spaces > (l.area == VANA_FONT_CHAT ? kChatGap : kMenuGap))
+    // (a typed row's run goes on over any gap: the caret's row does)
+    if (l.area != VANA_FONT_INPUT && spaces > (l.area == VANA_FONT_CHAT ? kChatGap : kMenuGap))
         return -1;
     // (a number after a word, a space between: the game's column of numbers, lined up by its end, "Cure II   12")
     const bool spaced = n > 0 || p.c == L' ';
-    return l.area != VANA_FONT_CHAT && l.align == Align::Left && spaced && numeral(l.c) && !numeral(p.c) ? -1 : n;
+    return !typed(l.area) && l.align == Align::Left && spaced && numeral(l.c) && !numeral(p.c) ? -1 : n;
 }
 
 bool numeric(const std::wstring& text)
@@ -131,17 +136,17 @@ void hand_on(int from, int to, const std::wstring& text)
     run.area = first.area, run.index = first.index, run.x = first.x, run.y = first.y, run.colour = first.colour, run.s = first.s;
     run.end = last.x + static_cast<int>(std::lround(last.advance));
     // (a number in the menus lined up by its end, as the game's columns of them are; the chat's from their pens)
-    run.align = first.align != Align::Left || first.area == VANA_FONT_CHAT || !numeric(text) ? first.align : Align::Right;
+    run.align = first.align != Align::Left || typed(first.area) || !numeric(text) ? first.align : Align::Right;
     run.clipped = first.clipped;
     std::memcpy(run.clip, first.clip, sizeof run.clip);
     listtext::keep_run(run, text);
 }
 
-// Whether `area`'s letters are taken outside a chat row: the menus' and Menu Lists' (the other areas are still the graphics
-// layer's letters: d3d8_chatfont.h)
+// Whether `area`'s letters are taken outside a chat row: the menus' and Menu Lists', and the comment box's rows (the other
+// areas are still the graphics layer's letters: d3d8_chatfont.h)
 bool taken(int area)
 {
-    return (area == VANA_FONT_MENUS || area == VANA_FONT_LISTS) && listtext::runs_wanted(area);
+    return (area == VANA_FONT_MENUS || area == VANA_FONT_LISTS || (area == VANA_FONT_INPUT && g_typed)) && listtext::runs_wanted(area);
 }
 
 // The game's draw of a letter at its pen (0x1011BB40, __cdecl, the caller cleans up: the cell, its colour, a flag, sx, sy),
@@ -219,6 +224,16 @@ Aligned::~Aligned()
 {
     flush();
     g_align = was_;
+}
+
+Typed::Typed(bool take) : was_(g_typed)
+{
+    g_typed = take;
+}
+
+Typed::~Typed()
+{
+    g_typed = was_;
 }
 
 bool letter(const void* renderer, int code, int x, int y, std::uint32_t colour, float sx, float sy)

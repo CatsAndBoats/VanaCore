@@ -405,7 +405,8 @@ bool windowed(int which)
 
 // The windows whose font sheet text is an area's own, by their layout's name after "menu    " (its first letters): the item
 // lists (Items and its bags, the Mog House's storage, Equipment's list, the bank, a trade's, a delivery's, a shop's, the
-// auction house's), the help (the help bar and its title, a spell's details, a comment), the chat input line (the window
+// auction house's), the help (the help bar and its title, a spell's details; a comment's rows
+// are the chat input line's: chatline.cpp comment_hook), the chat input line (the window
 // Enter opens, its Say / Shout / Linkshell tab with it), the party list and the alliance lists (their names and numbers are the
 // name plates' big letters and the labels', not the font sheet's: d3d8_chatfont.h cf_list_area), the auto-translate list
 // ("fep", Tab while typing: its rows, its count's labels the game's). An item's details, "iteminfo"

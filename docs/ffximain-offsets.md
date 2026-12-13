@@ -1369,9 +1369,10 @@ Fragile: `kSetLines` literal `[esi+36Ch]`; the five fixed call offsets from `kPr
 |---|---|---|---|
 | `kDisplay` (`chatline.cpp:31`) | `FsTextInputDisplay`'s line draw (`__thiscall`, ret 0x18) | `B8 44 1C 00 00 E8 ?? ?? ?? ?? 8B 84 24 4C 1C 00 00 53 55 8B D9 56 3D 68 01 00 00 57` | `detour(display, 5, display_hook)`; byte at `site+0x129` must be `E8` calling `kText` (`kCaretCall`), whose return address (`site+0x129+5`) marks the pre-caret piece |
 | `kBox` (`chatline.cpp:41`) | the text boxes' line draw (`0x101C4840`, macro editor and text boxes) | `81 EC 5C 0C 00 00 53 55 56 57 8B BC 24 74 0C 00 00 8B D9 81 FF 1A 04 00 00` | `detour(box, 6, box_hook)`; byte at `site+0x10E` must be `E8` calling `kText` (`kBoxCaretCall`) |
+| `kComment` (`chatline.cpp`) | the comment box's draw (`0x101DC410`, `__thiscall`, no arguments: the bazaar's and the search comment's three rows) | `81 EC 14 02 00 00 53 55 56 8B F1 57 8D 44 24 14 8B 4E 08 33 FF 50` | `detour(comment, 6, comment_hook)` (its text box is `this+0x378`, null while it's only read) |
 | `kText` (`chatline.cpp:47`) | the game's text draw (cdecl: x, y, text, colour) | `8B 44 24 10 8B 4C 24 0C 8B 54 24 08 68 00 00 80 3F 68 00 00 80 3F 6A 44 50` | `detour(draw, 8, text_hook)` |
 
-**CatsEyeXI address:** `FFXiMain.dll+0x1B6DC0` (kDisplay), `+0x1C4840` (kBox), `+0x18F2A0` (kText).
+**CatsEyeXI address:** `FFXiMain.dll+0x1B6DC0` (kDisplay), `+0x1C4840` (kBox), `+0x18F2A0` (kText), `+0x1DC410` (kComment).
 **Retail:** no `??` except the `__chkstk` call; stack sizes `1C44h`/`0C5Ch` and compare limits `168h`/`41Ah` are literals. The two hard offsets `0x129` and `0x10E` are validated by `calls()` (E8 and target == kText). If kDisplay/kText fail, nothing is hooked and `True Font: the chat line's draw wasn't found` is logged; if only kBox fails, the macro editor line is laid as window letters (separate log line). If kDisplay's check fails the box hook is not tried either (returns early).
 
 #### Chat history pages (`src/core/chatpages.cpp`)

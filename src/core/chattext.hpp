@@ -18,6 +18,8 @@
 //   from its first letter's pen, a number (or a text the game right-aligns or centres: Aligned) by its end or its middle, made
 //   smaller where it's longer than the game's (listtext.cpp draw_run); a gap of two spaces or more starts a new run at the game's
 //   pen (a column).
+// - The comment box's rows that the caret isn't on (input.font: chatline.cpp, Typed), each from its first letter's pen at
+//   the font's own widths, as the caret's row is.
 // The game draws its icons (the auto-translate braces), a run ending at each. The other areas' letters are still the graphics
 // layer's (d3d8_chatfont.h).
 namespace vanacore::chattext {
@@ -47,6 +49,19 @@ public:
 
 private:
     listtext::Align was_;
+};
+
+// While the game draws the comment box (chatline.cpp): the input line's letters (VANA_FONT_INPUT) taken with `take`,
+// left to the line's own picture without (the caret's row, the chat line)
+class Typed {
+public:
+    explicit Typed(bool take);
+    ~Typed();
+    Typed(const Typed&) = delete;
+    Typed& operator=(const Typed&) = delete;
+
+private:
+    bool was_;
 };
 
 // chatfont.cpp's hook of the game's letter printer: letter `code` (the font sheet's cell) at pen x, y, sx x sy times 16
