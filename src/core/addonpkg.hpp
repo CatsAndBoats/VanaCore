@@ -8,11 +8,11 @@
 // <VanaCore>\addons\install\) and is asked, with what the manifest says and where the file came from, whether to install
 // it; only then is anything written, into <VanaCore>\addons\vanacore\<name>\ and nowhere else.
 //
-// What a package may do: install an addon whose folder isn't there, or update one a package installed (the folder's
-// .vcaddon.json says so), the old folder kept in <VanaCore>\backups\addons\. Never VanaCore's own addons, CatsEyeXI's
-// required one, or a folder put there another way (the launcher's addons, which it would put back, or one copied in by
-// hand). Every entry is checked before any is written (zip-slip, absolute paths, Windows' reserved names, symlinks, the
-// file types addons ship, 32 MB a file, 256 MB in all, 5000 files). The format is in tools\vcaddon\README.md.
+// What a package may do: install an addon, over the one of its name if that's there, whatever put it there (a package,
+// the launcher, a copy by hand): the old folder is kept in <VanaCore>\backups\addons\, and what it had that the package
+// hasn't is copied into the new one. Never VanaCore's own addons or CatsEyeXI's required one. Every entry is checked
+// before any is written (zip-slip, absolute paths, Windows' reserved names, symlinks, the file types addons ship, 32 MB a
+// file, 256 MB in all, 5000 files). The format is in tools\vcaddon\README.md.
 //
 // A plugin's package: its manifest is plugin.json in place of addon.json (the same fields), or addon.json says "kind":
 // "plugin", or says no kind (or there's no manifest) and the folder has <name>.dll and no <name>.lua.
@@ -20,9 +20,9 @@
 // expCreatePlugin and expGetInterfaceVersion, Windower's CreateInstance and GetInterfaceVersion), read from the file's
 // bytes: nothing is loaded. <name>.dll goes to <VanaCore>\plugins\<ashita|windower>\<name>.dll and the rest of the folder
 // to plugins\<ashita|windower>\<name>\ (where .vcaddon.json says a package put it there). The same rules hold, with .dll
-// files allowed; never a plugin in plugins\vanacore (VanaCore's own) or one a package didn't install. An update keeps
-// the old DLL and folder in backups\plugins\, and copies into the new folder what the old one had that the package
-// hasn't (the settings the plugin wrote there).
+// files allowed; never a plugin in plugins\vanacore (VanaCore's own). An update keeps the old DLL and folder in
+// backups\plugins\, and copies into the new folder what the old one had that the package hasn't (the settings the plugin
+// wrote there).
 namespace vanacore::addonpkg {
 
 // A package as read, before anything is written
@@ -41,19 +41,18 @@ struct Package {
 
 // Reads and checks the package at `path` for the VanaCore in `install_dir` (with or without a trailing backslash).
 // False only when it can't be read as a package at all (its `problem` says why); a package that reads but can't be
-// installed here (an addon of that name already there, a newer VanaCore needed) is true with `problem` set. `own`: read
+// installed here (one of VanaCore's own addons, a newer VanaCore needed) is true with `problem` set. `own`: read
 // for the addon's update of itself (install_own).
 bool inspect(const std::wstring& install_dir, const std::wstring& path, Package& out, bool own = false);
 
 // Installs a package inspect() found nothing wrong with (it's read and checked again): unpacked beside the addon's
-// folder, then put in its place, the old one moved to backups\addons\<name>-<version>-<when>\ (the last three kept).
-// The addon must not be loaded meanwhile. False with `error`.
+// folder, then put in its place, the old one moved to backups\addons\<name> <version> (<when>)\ (the last three kept) and
+// its files the package hasn't copied into the new one. The addon must not be loaded meanwhile. False with `error`.
 bool install(const std::wstring& install_dir, const Package& package, std::string& error);
 
-// An addon's update of itself (vana.addons.package_update_self; VanaStore's): as install(), but its folder is replaced
-// whatever put it there (VanaStore is one of VanaCore's reserved names, and the launcher or VanaCore's release puts it
-// in place, not a package). Every check of the package itself still holds. `backup`: where the old folder went (empty
-// when there was none), for restore_own. The addon must not be loaded meanwhile. False with `error`.
+// An addon's update of itself (vana.addons.package_update_self; VanaStore's): as install(), but its name may be one of
+// VanaCore's reserved ones (VanaStore's is), and nothing of the old folder is carried into the new one. Every check of the
+// package itself still holds. `backup`: where the old folder went (empty when there was none), for restore_own. The addon must not be loaded meanwhile. False with `error`.
 bool install_own(const std::wstring& install_dir, const Package& package, std::wstring& backup, std::string& error);
 // The old folder install_own kept put back in the addon's place (the new one deleted): the update didn't load. False when
 // it can't be.

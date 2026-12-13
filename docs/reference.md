@@ -967,9 +967,10 @@ An addon can come as one `.vcaddon` file (a zip of its folder and an `addon.json
 `addons\install\`, or picked with /vana > Addons > **Install from file** (`/vana install [file]`), it shows its name,
 version, author, description and where it came from, with the warning that an addon is a program, and is installed into
 `addons\vanacore\<name>\` only on a yes: **Install and load**, **Install only** or **Not now**, and **Load at every start**
-(its `scripts\boot.txt` line). A package never replaces VanaCore's own addons or a folder it didn't install, and an
-update keeps the old folder in `backups\addons\`. `tools/vcaddon/pack.py` makes one; the format and the checks are in
-[tools/vcaddon/README.md](../tools/vcaddon/README.md).
+(its `scripts\boot.txt` line). A package never replaces VanaCore's own addons. Any other addon of its name that's
+there already is replaced, whether a package, the launcher or a copy by hand put it there: the old folder is kept in
+`backups\addons\`, and its files the package hasn't are copied into the new one. `tools/vcaddon/pack.py` makes one;
+the format and the checks are in [tools/vcaddon/README.md](../tools/vcaddon/README.md).
 
 **A plugin's package.** The same file holds an Ashita or Windower plugin when its manifest is `plugin.json` in place of
 `addon.json`, or its `addon.json` says `"kind": "plugin"`, or it says no kind and the folder's main file is `<name>.dll`
@@ -978,19 +979,18 @@ and `GetInterfaceVersion`: Windower), and refuses a DLL that is neither or isn't
 **Install from file** opens it too), saying Ashita plugin or Windower plugin. The DLL is installed as
 `plugins\<ashita|windower>\<name>.dll` and the rest of the folder as `plugins\<ashita|windower>\<name>\`; loading is
 `/plugin load <name> <kind>`, the line **Load at every start** adds. A package never replaces a plugin VanaCore ships
-(`plugins\vanacore\`) or one it didn't install. An update keeps the old DLL and folder in `backups\plugins\` and copies
-into the new folder what the old one had that the package hasn't (the settings the plugin wrote there). For an addon
-that installs packages itself: `vana.addons.package_info(path).plugin` is the plugin's kind (nil for an addon), and
+(`plugins\vanacore\`); any other is replaced, whatever put it there. An update keeps the old DLL and folder in
+`backups\plugins\` and copies into the new folder what the old one had that the package hasn't (the settings the plugin
+wrote there). For an addon that installs packages itself: `vana.addons.package_info(path).plugin` is the plugin's kind (nil for an addon), and
 `vana.addons.plugin_at_start(name, kind)` adds its `boot.txt` line.
 
 **An addon updating itself.** A VanaCore addon (one in `addons\vanacore\`) can replace its own folder with a package
 holding it, VanaStore's self-update: `vana.addons.package_update_self(path)` reads and checks the package then and there
 (every check above, and the package must hold the calling addon, never a plugin), and gives `true, version`, or `nil, why` with
 nothing done. At the next frame, outside any addon's Lua, VanaCore unloads the addon, installs the package in place of
-its folder whatever put it there (its own name may be one of VanaCore's reserved ones, and the launcher or VanaCore's
-release may have put the folder there), keeps the old folder in `backups\addons\` as any update does, and loads it
-again. If the new one doesn't load, the old folder is put back and loaded. The addon loaded after that hears how it
-went, once, from `vana.addons.package_update_result()`: `{ version, before, ok, error, restored }`, or nil. The log
+its folder (its own name may be one of VanaCore's reserved ones), keeps the old folder in `backups\addons\` as any
+update does, but copies nothing from it into the new one, and loads it again. If the new one
+doesn't load, the old folder is put back and loaded. The addon loaded after that hears how it went, once, from `vana.addons.package_update_result()`: `{ version, before, ok, error, restored }`, or nil. The log
 says `Addon packages: installed <name> <version> from <where> (its own update)`. Nothing in VanaCore checks for or
 downloads an update; the addon does (VanaStore reads CatsAndBoats/cexi-addons' `addons.json` and its manifest, checks each
 file it downloads against the manifest's size and hash, and makes the package itself).

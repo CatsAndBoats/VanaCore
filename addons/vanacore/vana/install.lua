@@ -258,6 +258,7 @@ local function content(p, room)
     end
     local version = info.version ~= '' and info.version or nil
     local update = info.installed_version ~= nil
+    local was = info.installed_version ~= '?' and info.installed_version or nil -- nil: the one there doesn't say its version
     if p.state == 'done' then
         c.badge, c.badge_colour = 'check', P.teal
         c.title = name .. (version and (' ' .. version) or '') .. ' is installed'
@@ -274,7 +275,7 @@ local function content(p, room)
     else
         c.badge, c.badge_colour = update and 'up' or 'down', P.accent
         c.title = (update and 'Update ' or 'Install ') .. name .. '?'
-        local from_to = update and ((info.installed_version or '?') .. '  →  ' .. (version or '?'))
+        local from_to = was and (was .. '  →  ' .. (version or '?'))
                         or (version and ('Version ' .. version) or nil)
         c.sub = sub_of(from_to)
         c.sub_colour = P.dim
@@ -294,7 +295,7 @@ local function content(p, room)
                                       or ('addons\\vanacore\\' .. info.name), false }
     c.facts[#c.facts + 1] = { 'Holds', info.files .. (info.files == 1 and ' file, ' or ' files, ') .. size_text(info.bytes), false }
     if update and p.state ~= 'done' and info.problem == nil then
-        c.facts[#c.facts + 1] = { 'Keeps', (info.installed_version or '?') .. ' as a backup, in backups\\' .. (plugin and 'plugins' or 'addons'), false }
+        c.facts[#c.facts + 1] = { 'Keeps', (was or 'the old one') .. ' as a backup, in backups\\' .. (plugin and 'plugins' or 'addons'), false }
     end
     if info.homepage ~= '' then
         c.facts[#c.facts + 1] = { 'Site', info.homepage, false, link = true }

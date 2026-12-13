@@ -97,16 +97,18 @@ Before writing anything (`src/core/addonpkg.cpp`, `zipread.cpp`):
 - a file that doesn't unpack to its listed size or checksum;
 - VanaCore's own addons (`vana`, `keybinds`, `freecam`, `mcp`, `hello`, `libs`, ...), `vanastore` (VanaStore ships
   with VanaCore's build) and CatsEyeXI's `customcolors`;
-- an addon folder that's there already and wasn't installed by a package (no `.vcaddon.json` in it): one the launcher
-  keeps up to date, which it would put back, or one copied in by hand;
 - a plugin whose DLL isn't a 32-bit Ashita or Windower plugin; one VanaCore ships (a `<name>.dll` in
-  `plugins\vanacore\`); one whose DLL or folder is there already and wasn't installed by a package (no
-  `plugins\<kind>\<name>\.vcaddon.json`).
+  `plugins\vanacore\`).
 
-Updating an addon a package installed moves the old folder to `backups\addons\<name> <version> (<time>)\` (the last
-three are kept) and unloads it first if it's loaded.
+An addon or plugin of that name that's there already is replaced, whatever put it there: a package, the launcher, or a
+copy by hand. (One the launcher keeps up to date, it may update again.)
 
-Updating a plugin a package installed unloads it first if it's loaded, and moves the old DLL and folder to
+Replacing an addon unloads it first if it's loaded, and moves the old folder to
+`backups\addons\<name> <version> (<time>)\` (the last three are kept). What the old folder had that the package doesn't
+is copied into the new one, as unzipping over it would leave; a file the package brings is never written over by an old
+one.
+
+Replacing a plugin unloads it first if it's loaded, and moves the old DLL and folder to
 `backups\plugins\<name> <version> (<time>)\` (the last three kept). What the old folder had that the new package
 doesn't (the settings or cache the plugin wrote there) is copied into the new folder, so an update keeps them; a file
 the package brings is never written over by an old one. **Load at every start** adds `/plugin load <name> <kind>` to

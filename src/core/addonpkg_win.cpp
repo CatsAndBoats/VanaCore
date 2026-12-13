@@ -166,8 +166,8 @@ std::wstring sub_line(const Package& p, bool from_to)
 {
     const std::wstring version = wide(p.version);
     std::wstring first;
-    if (from_to)
-        first = (p.installed_version.empty() ? L"?" : wide(p.installed_version)) + L"  \x2192  " + (version.empty() ? L"?" : version);
+    if (from_to && p.installed_version != "?") // ("?": the one there doesn't say its version)
+        first = wide(p.installed_version) + L"  \x2192  " + (version.empty() ? L"?" : version);
     else if (!version.empty())
         first = L"Version " + version;
     const std::wstring by = p.author.empty() ? L"" : L"by " + wide(p.author);
@@ -386,7 +386,7 @@ void Card::common_facts(const Package& p, bool keeps)
     facts_.push_back({L"Into", dir_ + (p.plugin ? plugin : L"\\addons\\vanacore\\" + wide(p.name)), true});
     facts_.push_back({L"Holds", std::to_wstring(p.files) + (p.files == 1 ? L" file, " : L" files, ") + size_text(p.bytes)});
     if (keeps)
-        facts_.push_back({L"Keeps", (p.installed_version.empty() ? L"?" : wide(p.installed_version)) +
+        facts_.push_back({L"Keeps", (p.installed_version == "?" ? L"the old one" : wide(p.installed_version)) +
                                         L" as a backup, in backups\\" + (p.plugin ? L"plugins" : L"addons")});
     homepage_ = wide(p.homepage);
     if (!homepage_.empty()) {

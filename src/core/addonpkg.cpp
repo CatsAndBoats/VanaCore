@@ -45,7 +45,8 @@ constexpr const char* kJunk[] = {"__macosx", ".ds_store", "thumbs.db", "desktop.
 // installs packages itself), VanaCam (from there too: /freecam and /photo open it) and CatsEyeXI's required one: never a
 // package's
 constexpr const char* kReserved[] = {"vana", "keybinds", "freecam", "mcp", "hello", "libs", "apiexplorer", "plates",
-                                     "sendkey", "minparty", "loadscreen", "vanastore", "customcolors", "vanacam"};
+                                     "sendkey", "minparty", "loadscreen", "vanastore", "customcolors", "vanacam",
+                                     "actorscale", "example-hello", "example-minparty", "example-plates"};
 constexpr const char* kDevices[] = {"con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
                                     "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
 
@@ -121,9 +122,12 @@ bool make_dirs(const std::wstring& path)
     return CreateDirectoryW(path.c_str(), nullptr) != 0 || GetLastError() == ERROR_ALREADY_EXISTS;
 }
 
-// A folder and what's in it gone. A link (a junction) inside is removed itself, never followed.
+// A folder and what's in it gone. A link (a junction), the folder itself or one inside, is removed itself, never followed.
 bool remove_tree(const std::wstring& path)
 {
+    const DWORD self = GetFileAttributesW(path.c_str());
+    if (self != INVALID_FILE_ATTRIBUTES && (self & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        return RemoveDirectoryW(path.c_str()) != 0;
     WIN32_FIND_DATAW found{};
     HANDLE find = FindFirstFileW((path + L"\\*").c_str(), &found);
     if (find != INVALID_HANDLE_VALUE) {
@@ -543,6 +547,17 @@ std::wstring plugin_dir(const std::wstring& install_dir, const Package& p)
     return folder(install_dir) + L"\\plugins\\" + wide(p.host) + L"\\" + wide(p.name);
 }
 
+// The version the package that put `dir` there had (its .vcaddon.json), "?" when it doesn't say; empty when no package did
+std::string packaged_version(const std::wstring& dir)
+{
+    std::string text, error;
+    json::Value marker;
+    if (!read_small(dir + L"\\" + kMarker, text, kMaxManifest) || !json::parse(text, marker, error))
+        return {};
+    const std::string version = clean(marker.get_string("version", "?"), 32);
+    return version.empty() ? "?" : version;
+}
+
 // check_here for a plugin: its DLL and the folder of its name, in its host's plugins folder
 void check_plugin_here(const std::wstring& install_dir, Package& out)
 {
@@ -553,21 +568,13 @@ void check_plugin_here(const std::wstring& install_dir, Package& out)
     const std::wstring dir = plugin_dir(install_dir, out);
     if (!exists(dir) && !exists(dir + L".dll"))
         return;
-    std::string text, error;
-    json::Value marker;
-    if (!read_small(dir + L"\\" + kMarker, text, kMaxManifest) || !json::parse(text, marker, error)) {
-        out.installed_version = "?";
-        out.problem = "A plugin named " + out.name + " is already installed, and not from a package (the launcher keeps it "
-                      "up to date, or it was copied in by hand), so a package can't replace it";
-        return;
-    }
-    out.installed_version = clean(marker.get_string("version", "?"), 32);
+    out.installed_version = packaged_version(dir);
     if (out.installed_version.empty())
-        out.installed_version = "?";
+        out.installed_version = "?"; // copied in by hand, or the launcher's: replaced all the same
 }
 
-// What's there already: installed_version, and the problem when a package can't go there. `own`: the addon's update of
-// itself (install_own), which may replace its folder whatever put it there
+// What's there already, whatever put it there (a package, the launcher, a copy by hand): installed_version. And the problem
+// when a package can't go there. `own`: the addon's update of itself (install_own), whose name may be a reserved one
 void check_here(const std::wstring& install_dir, Package& out, bool own)
 {
     const std::string shown = out.title.empty() ? out.name : out.title;
@@ -586,22 +593,12 @@ void check_here(const std::wstring& install_dir, Package& out, bool own)
     const std::wstring dir = addon_dir(install_dir, out.name);
     if (!exists(dir))
         return;
-    std::string text, error;
-    json::Value marker;
-    if (!read_small(dir + L"\\" + kMarker, text, kMaxManifest) || !json::parse(text, marker, error)) {
-        out.installed_version = "?";
-        if (own) {
-            // no package put it there (the launcher, or VanaCore's release): the version its main file says
-            std::string lua;
-            if (read_small(dir + L"\\" + wide(out.name) + L".lua", lua, 64 * 1024) && !clean(lua_field(lua, "version"), 32).empty())
-                out.installed_version = clean(lua_field(lua, "version"), 32);
-            return;
-        }
-        out.problem = "An addon named " + out.name + " is already installed, and not from a package (the launcher keeps it "
-                      "up to date, or it was copied in by hand), so a package can't replace it";
+    out.installed_version = packaged_version(dir);
+    if (!out.installed_version.empty())
         return;
-    }
-    out.installed_version = clean(marker.get_string("version", "?"), 32);
+    std::string lua; // no package put it there: the version its main file says
+    if (read_small(dir + L"\\" + wide(out.name) + L".lua", lua, 64 * 1024))
+        out.installed_version = clean(lua_field(lua, "version"), 32);
     if (out.installed_version.empty())
         out.installed_version = "?";
 }
@@ -759,8 +756,8 @@ std::wstring backup_path(const std::wstring& backups, const Package& p)
     return backup;
 }
 
-// What a plugin's old folder, `from`, has that its new one, `to`, hasn't, copied across: the settings the plugin wrote
-// there. Nothing the package brought is written over; a link (a junction) is left where it is.
+// What the old folder, `from`, has that the new one, `to`, hasn't, copied across: the settings an addon or plugin wrote
+// there, files the player added. Nothing the package brought is written over; a link (a junction) is left where it is.
 void carry_over(const std::wstring& from, const std::wstring& to)
 {
     WIN32_FIND_DATAW found{};
@@ -829,8 +826,9 @@ bool swap_in_plugin(const std::wstring& install_dir, const Package& p, const std
 }
 
 // The unpacked folder put in the addon's place, the old one (if any) moved to backups first (`kept`: where, empty when
-// there was none). False with `error`.
-bool swap_in(const std::wstring& install_dir, const Package& p, const std::wstring& staging, std::string& error,
+// there was none), and what it had that the package hasn't carried over, as unzipping over it would leave (not for an
+// addon's update of itself, `own`: its folder becomes the package's). False with `error`.
+bool swap_in(const std::wstring& install_dir, const Package& p, const std::wstring& staging, bool own, std::string& error,
              std::wstring& kept)
 {
     const std::wstring target = addon_dir(install_dir, p.name);
@@ -849,6 +847,8 @@ bool swap_in(const std::wstring& install_dir, const Package& p, const std::wstri
             MoveFileExW(backup.c_str(), target.c_str(), 0);
         return false;
     }
+    if (!backup.empty() && !own)
+        carry_over(backup, target);
     if (!backup.empty())
         prune_backups(backups, p.name);
     kept = backup;
@@ -955,7 +955,7 @@ bool install_as(const std::wstring& install_dir, const Package& package, std::st
     if (exists(staging))
         remove_tree(staging);
     const bool ok = unpack(a, p, staging, error) &&
-                    (p.plugin ? swap_in_plugin(install_dir, p, staging, error, kept) : swap_in(install_dir, p, staging, error, kept));
+                    (p.plugin ? swap_in_plugin(install_dir, p, staging, error, kept) : swap_in(install_dir, p, staging, own, error, kept));
     if (!ok)
         remove_tree(staging);
     log::write(L"Addon packages: %ls %hs %hs%hs from %hs%hs%hs%hs", ok ? L"installed" : L"couldn't install", p.name.c_str(),
