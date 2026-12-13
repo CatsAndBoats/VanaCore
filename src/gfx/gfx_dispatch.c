@@ -322,7 +322,7 @@ void gfx_draw_run(const GfxDraw* d)
         gfx_draw(d);
 }
 void gfx_kept_flush(void) { quads_flush(); }
-int g_gfx_drawthread; /* off by default ([graphics.effects] drawthread) */
+int g_gfx_drawthread = 1; /* on by default ([graphics.effects] drawthread) */
 int g_gfx_batch = 1; /* on by default ([graphics.effects] batch) */
 int g_gfx_refl_walkable = 1; /* on by default ([graphics.effects] refl_walkable, floors.c) */
 GfxOccl g_gfx_occl = { 0 };
@@ -564,7 +564,7 @@ static int draws_set(const char* key, float v)
         { "charbatch", &g_runs_on, 1 },         /* the characters' draws alike in a row sent as one (gfx_dispatch_runs.h) */
         { "hudbatch", &g_hud_on, 1 },           /* a plugin's interface sent as few draws (gfx_dispatch_hud.h) */
         { "batch", &g_gfx_batch, 1 },           /* the zone's draws of one mesh sent together (gfx_d3d12_batch.h): the next zone draw on */
-        { "drawthread", &g_gfx_drawthread, 0 }, /* the driver's recording on a thread of its own (gfx_d3d12_rec.h): the next frame on */
+        { "drawthread", &g_gfx_drawthread, 1 }, /* the driver's recording on a thread of its own (gfx_d3d12_rec.h): the next frame on */
     };
     for (size_t i = 0; i < sizeof SET / sizeof SET[0]; ++i)
         if (!strcmp(key, SET[i].key))

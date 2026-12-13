@@ -62,10 +62,10 @@ int main(int argc, char** argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0); /* every line out before a crash */
     vanacore_gfx_set_log(print_line);
-    if (argc > 1 && !strcmp(argv[argc - 1], "drawthread")) /* the command lists recorded on a thread of their own (gfx_d3d12_rec.h) */
+    if (argc > 1 && !strcmp(argv[argc - 1], "nodrawthread")) /* the command lists recorded on this thread, not one of their own (gfx_d3d12_rec.h) */
     {
-        vanacore_gfx_fx_set("drawthread", 1.0f);
-        printf("VanaCore.GfxTest: the driver's recording on its own thread\n");
+        vanacore_gfx_fx_set("drawthread", 0.0f);
+        printf("VanaCore.GfxTest: the driver's recording on this thread\n");
     }
     if (argc > 1 && !strcmp(argv[1], "framegen"))
         return framegen();

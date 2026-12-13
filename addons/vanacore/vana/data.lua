@@ -2164,7 +2164,7 @@ TIPS.rows = {
         .. 'DirectX 11: VanaCore\'s effects, without DLSS. Try it if DirectX 12 runs badly on your card.\n'
         .. 'DirectX 12: VanaCore\'s effects, DLSS and the fastest frames.',
     ['graphics.effects.drawthread'] = 'Shares the drawing with a second CPU core. More FPS in crowds when your CPU is the limit.\n'
-        .. 'No change when your graphics card is. New: turn it off if anything looks wrong.',
+        .. 'No change when your graphics card is. Turn it off if anything looks wrong.',
     ['graphics.antialias'] = 'Smooths jagged edges in the 3D world. Menus and text stay sharp.\n'
         .. 'Off: no smoothing.\n'
         .. 'FXAA: smooths edges, costs very little.',
@@ -3745,7 +3745,7 @@ function M.display_rows()
                            return logged() and TIPS.rows['graphics.effects.drawthread'] .. '\nLocked: GPU crash logging is on.' or nil
                        end
                        return row end)(
-                       toggle('Multithreaded drawing', FX, 'drawthread', false)),
+                       toggle('Multithreaded drawing', FX, 'drawthread', true)),
                    dropdown('Mode', 'ffxi', 'mode', unset_mode, modes),
                    subheader('Resolution'),
                    -- shows the dragged window's size ([window] lastsize); a pick takes that out, so the window is

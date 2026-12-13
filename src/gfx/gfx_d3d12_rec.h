@@ -21,7 +21,7 @@
  * they're released past the list's fence (defer). A render target's or depth buffer's view isn't: its slot may be written
  * again, so writing one waits first (rec_drain, in the two macros under rec_drain).
  *
- * Off (the default), g_list is the device's own list and none of this runs. The setting is taken up at a frame's start. Not
+ * Off ([graphics.effects] drawthread=0; it's on by default), g_list is the device's own list and none of this runs. The setting is taken up at a frame's start. Not
  * used while the GPU crash data is on ([logging] gpu): its notes are told from the list's own marks.
  *
  * g_rec_vtbl holds the methods this renderer uses. One it doesn't have is NULL: a new call on g_list needs its own here. */
