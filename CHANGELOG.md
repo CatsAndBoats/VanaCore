@@ -1,6 +1,24 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.53
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.54
+
+### Changed
+- The install and update prompt stays in front of every addon's window: VanaCam could cover it, and no click landed there
+- Windower addons: item lookups and reading the player cost less, for a smaller hitch each second with Trust (issue #59)
+- Multithreaded drawing is on by default: more frames in a crowd where the processor is the limit (issue #60)
+- Multithreaded drawing has a switch in /vana > Graphics > Display (issue #60)
+- The graphics driver's share of the drawing can run on a thread of its own: more frames where the processor is the limit (issue #60)
+- Characters are skinned in ordinary memory on Direct3D 8 and 9: more frames in a crowd (issue #64)
+
+### Fixed
+- /freecam: Alt+Q and Alt+E roll the camera, and Alt doesn't open the macro bar while it's on
+- /freecam: a key one of your binds takes doesn't fly the camera as well
+- Character creation should no longer stay black, or freeze as another race is picked, on a slow computer or a Mac (issue #35)
+
+### Misc
+- README: petreman in Special Thanks, each person on a line of their own
+
+## 0.9.53
 
 ### Changed
 - VanaCore App 0.1.19
