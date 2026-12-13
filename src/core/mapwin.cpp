@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "d3d8.hpp"
+#include "gameui.hpp"
 #include "gui.hpp"
 #include "hideui.hpp"
 #include "imports.hpp"
@@ -881,7 +882,7 @@ bool clip_on(const Map* m, Clip& clip, bool fill)
     clip.kept = vp;
     // .background: the box filled with its colour under the map (the viewport is the box: Clear clears only it), as
     // see-through as the map
-    if (fill && m->background) {
+    if (fill && m->background && m->visible.load() > 0.0f) {
         const auto alpha = static_cast<std::uint32_t>(std::lround(255.0f * m->opacity * m->visible.load()));
         d3d8::call(device, d3d8::slot::Clear, DWORD{0}, static_cast<const void*>(nullptr), DWORD{1} /* D3DCLEAR_TARGET */,
                    static_cast<DWORD>(alpha << 24 | (m->background_rgb & 0xFFFFFFu)), 1.0f, DWORD{0});
@@ -910,6 +911,9 @@ void draw_picture(char* self, Map* m)
             track(*m, self);
             const int fade = at<std::uint16_t>(self, kAlpha) & 0xFF;
             m->visible = fade == 0 ? 1.0f : std::clamp((255 - fade) / 160.0f, 0.0f, 1.0f);
+            // hidden by an addon (gameui.hide('mapframe')): the game's draws of it are dropped, so none of VanaCore's either
+            if (gameui::veiled(at<void*>(self, kCtrl)))
+                m->visible = 0.0f;
             const bool opened = GetTickCount64() >= m->shown_until.load(); // not drawn for a while: just opened
             Box b;
             const bool placed = box(*m, b);
