@@ -3291,6 +3291,7 @@ TIPS.rows = {
     ['graphics.damage.label.size'] = 'How big the skill name is next to the number.',
     -- Other
     ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you /addon load, /addon unload or /plugin unload, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
+    ['addons.close.escape'] = 'Escape closes the VanaMaps, VanaRadio, VanaSort, VanaStore and Auction House windows, and tucks Party Finder into its beacon.\nOff: only their X, key or command does. Escape still goes back from a settings page.',
     ['addons.delay.login'] ='Waits until a character is in the world before loading addons. Plugins always load at start.',
     ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character picked here (1 is the first in the list) and Yes. Once per game start. Hold Shift at the title screen to stop it.',
     ['client.title.snow'] = 'Snow falling over the title screen and the character select, behind the menus, and lying on the ground (DirectX 12).',
@@ -3875,6 +3876,7 @@ function M.settings_rows()
         toggle('Disable left click character movement', 'input', 'mouse.noleftwalk', false),
         toggle('Enable Scaled Display (DPI) Support', 'window', 'dpiaware', true, true),
         toggle('Load addons after character login', 'addons', 'delay.login', true, true),
+        toggle('Close Vana Addons with ESCAPE', 'addons', 'close.escape', false), -- (read by cexi-addons' addons: their gfx.lua, look.lua, pad.lua)
         toggle('Fix Auto Run/Walk', 'client', 'autorun.walk', false),
         toggle('Frame pacing', 'client', 'framepacing', true),
         toggle('Smooth above 60 FPS', 'client', 'framepacing.smooth', true),
