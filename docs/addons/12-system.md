@@ -249,14 +249,14 @@ read where it is and put it somewhere, which is all a camera path needs:
 vana.camera.free(true)                      -- on; true, or false and why (no character in the world)
 local cs = vana.camera.state()              -- { on, have, hold, float, lag, speed }
 if cs.have then                             -- the pose is taken from the game's view a frame after it comes on
-    local x, y, z, yaw, tilt = vana.camera.pose()
+    local x, y, z, yaw, tilt, roll = vana.camera.pose()
     vana.camera.hold(true)                  -- the keys and mouse stop moving it
-    vana.camera.set_pose(x + 5, y, z, yaw, tilt)   -- each frame, from a present handler
+    vana.camera.set_pose(x + 5, y, z, yaw, tilt, roll)   -- each frame, from a present handler
 end
 ```
 
-Yaw and tilt are radians, yaw about the world's up from the world's x axis toward its z, tilt up from level (limited to 89
-degrees). `hold` is dropped when the free camera goes off, by itself on a zone. The `freecam` addon (opened by `/freecam`) is a window and a
+Yaw, tilt and roll are radians, yaw about the world's up from the world's x axis toward its z, tilt up from level (limited to 89
+degrees), roll its top leaning to its right (below 0: its left; `set_pose` without one puts it level). `hold` is dropped when the free camera goes off, by itself on a zone. The `freecam` addon (opened by `/freecam`) is a window and a
 keyframe sequencer over these calls, and a worked example. VanaCam (CatsAndBoats/cexi-addons, `addons\vanacore\vanacam`)
 is the same over a larger window, and takes the freecam addon's place where an install has it: `/freecam` and `/photo`
 open it.

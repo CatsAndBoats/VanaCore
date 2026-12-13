@@ -451,6 +451,7 @@ exit /b 0</Command>
     <ClInclude Include="camera_view.h" />
     <ClInclude Include="camera_flykeys.h" />
     <ClInclude Include="camera_flymouse.h" />
+    <ClInclude Include="camera_flyroll.h" />
     <ClInclude Include="framepacing.hpp" />
     <ClInclude Include="gearload.hpp" />
     <ClInclude Include="freezewatch.hpp" />

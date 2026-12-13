@@ -337,8 +337,8 @@ frame, on the game's thread.
 | `vana.camera.free([on]) → on \| false, why` | The `/freecam` camera on or off (the other way with nothing). `why`: the game's camera view wasn't found, or no character is in the world |
 | `vana.camera.float([on]) → on` | `/freecam float`: the floaty free camera, written to `[camera] freecam.float` |
 | `vana.camera.state() → table` | `on`, `have` (on and holding the pose taken from the game's view), `hold`, `float`, `lag`, `speed` |
-| `vana.camera.pose() → x, y, z, yaw, tilt \| nil` | The free camera's pose: the eye, and the way it looks as radians (yaw about the world's up from the world's x toward z; tilt up from level). `nil` unless `have` |
-| `vana.camera.set_pose(x, y, z, yaw, tilt) → bool` | Puts it there; its speed and glide are dropped. `false` unless `have` |
+| `vana.camera.pose() → x, y, z, yaw, tilt, roll \| nil` | The free camera's pose: the eye, and the way it looks as radians (yaw about the world's up from the world's x toward z; tilt up from level; roll its top leaning to its right). `nil` unless `have` |
+| `vana.camera.set_pose(x, y, z, yaw, tilt[, roll]) → bool` | Puts it there (level without a `roll`); its speed and glide are dropped. `false` unless `have` |
 | `vana.camera.hold([on])` | While held, the keys, mouse and wheel move nothing, so a pose set every frame stays. Off with the free camera |
 | `vana.camera.speed([units]) → units` | The free camera's speed a second, set if given |
 | `vana.mcp.info() → { running, failed, port, client, idle, sessions }` | |

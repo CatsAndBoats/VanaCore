@@ -1350,25 +1350,26 @@ int camera_state(lua_State* L)
     return 1;
 }
 
-// camera.pose(): x, y, z, yaw, tilt (radians) of the free camera, or nil when it isn't on / hasn't taken its pose yet
+// camera.pose(): x, y, z, yaw, tilt, roll (radians) of the free camera, or nil when it isn't on / hasn't taken its pose yet
 int camera_pose(lua_State* L)
 {
-    float pose[5];
+    float pose[6];
     if (!camera::fly_pose(pose)) {
         lua_pushnil(L);
         return 1;
     }
     for (const float value : pose)
         lua_pushnumber(L, value);
-    return 5;
+    return 6;
 }
 
-// camera.set_pose(x, y, z, yaw, tilt): the free camera put there; true if it was
+// camera.set_pose(x, y, z, yaw, tilt[, roll]): the free camera put there (level without a roll); true if it was
 int camera_set_pose(lua_State* L)
 {
-    float pose[5];
+    float pose[6];
     for (int i = 0; i < 5; ++i)
         pose[i] = static_cast<float>(luaL_checknumber(L, i + 1));
+    pose[5] = static_cast<float>(luaL_optnumber(L, 6, 0.0));
     lua_pushboolean(L, camera::fly_set_pose(pose));
     return 1;
 }

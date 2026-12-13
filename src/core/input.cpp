@@ -1408,8 +1408,8 @@ BOOL WINAPI peek_message(LPMSG message, HWND window, UINT first, UINT last, UINT
         if (what == WM_KEYDOWN || what == WM_SYSKEYDOWN)
             hide_key(scan);
         message->message = WM_NULL;
-    } else if (what == WM_KEYDOWN && camera::takes_letter(scan, modifiers_now())) {
-        // /freecam's W A S D, Q E C: with the game's keyboard set to Full a letter's press opened the chat line and typed
+    } else if ((what == WM_KEYDOWN || what == WM_SYSKEYDOWN) && camera::takes_letter(scan, modifiers_now())) {
+        // /freecam's W A S D, Q E C (with Alt, Q and E roll it): with the game's keyboard set to Full a letter's press opened the chat line and typed
         // itself (reported). The press never reaches the loop, so it makes no character either.
         message->message = WM_NULL;
     } else if (key && plugins::take_key(what, message->wParam, message->lParam, true)) {

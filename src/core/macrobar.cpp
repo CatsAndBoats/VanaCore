@@ -13,6 +13,7 @@
 #include <string>
 
 #include "addons.hpp"
+#include "camera.hpp"
 #include "compat/ashita/xiuiplus.hpp"
 #include "imports.hpp"
 #include "log.hpp"
@@ -799,7 +800,8 @@ void watch()
             tap == 0x74 ? "the game's own" : tap == 0xEB ? "changed (the macrofix addon, or macrobar.mode)" : "not found",
             blocked ? why : "allowed");
     }
-    const bool down[2] = {front && (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0, front && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0};
+    const bool down[2] = {front && (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0,
+                          front && !camera::fly_on() && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0}; // (/freecam keeps Alt)
     const bool any_down = down[0] || down[1];
 
     // The game saying no: for 20 s, whatever is held

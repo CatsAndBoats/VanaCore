@@ -49,8 +49,8 @@ void dump_trace();
 int free_look(int want);
 
 // /freecam: the camera detached from the character, flown with W A S D (E or Space up, Q or C down, Shift fast, the wheel the
-// speed) and turned with the mouse (either button held) or the arrow keys. The character stands still: those keys, the numpad's
-// arrows, the buttons, the mouse's movement while one's held and the wheel don't reach the game. Off again, the game's camera
+// speed), turned with the mouse (either button held) or the arrow keys and rolled with Alt+Q and Alt+E. The character stands still:
+// those keys, the numpad's arrows, Alt and any key with it, the buttons, the mouse's movement while one's held and the wheel don't reach the game. Off again, the game's camera
 // is where it was. Off by itself with a zone. `want`: 1 on, 0 off, -1 the other way. Returns 1 on, 0 off, -1 the game's camera
 // view wasn't found (it stays off), -2 no character in the world. Game thread.
 int free_cam(int want);
@@ -71,12 +71,13 @@ struct FlyState {
 };
 FlyState fly_state();
 
-// The free camera's pose, for the window and the sequencer: out = x, y, z (the eye, the game's world) and yaw, tilt (radians). Yaw is
-// the way it looks about the world's up, from the world's x axis toward its z; tilt is up from level (never past 89 degrees). False
+// The free camera's pose, for the window and the sequencer: out = x, y, z (the eye, the game's world) and yaw, tilt, roll (radians).
+// Yaw is the way it looks about the world's up, from the world's x axis toward its z; tilt is up from level (never past 89 degrees);
+// roll is its top leaning to its right (below 0: its left), from -pi to pi. False
 // when it isn't on or the pose isn't taken yet. Game thread.
 bool fly_pose(float* out);
 
-// The same five numbers set as the pose; the camera's speed and what it was gliding on are dropped. False when it isn't on, the pose
+// The same six numbers set as the pose; the camera's speed and what it was gliding on are dropped. False when it isn't on, the pose
 // isn't taken yet, or a number is not finite. Game thread.
 bool fly_set_pose(const float* in);
 
@@ -89,8 +90,8 @@ void fly_hold(bool on);
 float fly_speed(float want);
 
 // While it's on, from the game's DirectInput keyboard read (input.cpp): true if the key (a DirectInput key code, `modifiers` as
-// binds count them) is one the free camera flies with, so the game's keyboard reads it up. Not with Ctrl or Alt, or while the
-// chat line or an ImGui text box has the keyboard.
+// binds count them) is one the free camera flies with, so the game's keyboard reads it up. Alt too (it would open the macro bar),
+// and any key held with it. Not with Ctrl, or while the chat line or an ImGui text box has the keyboard.
 bool takes_key(unsigned dik, unsigned modifiers);
 
 // ... and one of those that's a letter (W A S D, Q E C), asked as its press comes out of the game's message queue (input.cpp):

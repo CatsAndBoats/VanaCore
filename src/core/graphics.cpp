@@ -2194,7 +2194,7 @@ void track_daylight()
 // while it's on (the view's world, as the focus), the grass growing round the ground under it; else round the player
 void track_grass_centre()
 {
-    float pose[5];
+    float pose[6];
     if (g_grass_freecam && camera::fly_pose(pose))
         vanacore_gfx_set_grass_centre(pose[0], pose[1], pose[2], 1);
     else

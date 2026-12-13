@@ -20,7 +20,7 @@ The window is drawn as /vana's windows are (it loads vana\draw.lua for the palet
   Save / Load  the sequences (saved as they change): which one Sequencer shows and plays (picked, it's loaded), its name, New
              and Delete
   Sequencer  the toolbar (floaty, the sequence's switches; a power icon that starts the free camera, while it's off) and the sequencer: a
-             timeline of keyframes (the camera's position, yaw and tilt), a playhead, and Play, which flies the camera through
+             timeline of keyframes (the camera's position, yaw, tilt and roll), a playhead, and Play, which flies the camera through
              them: a smooth curve through the keys, or straight lines, easing in and out at the ends. Keys are dragged to retime
              them, clicked to select; double-click one to put the camera there. Click or drag the ruler to scrub. The playhead
              and the keys land on every 0.25 s while Snap is on (Shift held, any time).
@@ -64,7 +64,7 @@ Vana'diel clock). The time stands still till its reset arrow (or /freecam time o
 change, which bring the zone's own hour back at once.
 
 Sequences are kept in settings\addons\freecam\sequences.json (a list of { name, mode, ends, loop, spacing, keys }, each key
-{ t, x, y, z, yaw, tilt } with the angles in radians), so they can be copied between installs.
+{ t, x, y, z, yaw, tilt, roll } with the angles in radians), so they can be copied between installs.
 --]]
 
 addon.name    = 'freecam'
@@ -304,6 +304,8 @@ local function fix(seq)
         if type(k) ~= 'table' or type(k.t) ~= 'number' or type(k.x) ~= 'number' or type(k.y) ~= 'number'
             or type(k.z) ~= 'number' or type(k.yaw) ~= 'number' or type(k.tilt) ~= 'number' then
             table.remove(seq.keys, i)
+        elseif type(k.roll) ~= 'number' then
+            k.roll = 0 -- (a key from before the camera rolled)
         end
     end
     return seq
@@ -355,11 +357,12 @@ local function index_of(seq, key)
 end
 
 -------------------------------------------------------------------------------
--- The curve: x, y, z, yaw (unwrapped, so it turns the short way round) and tilt, each through the keys by time
+-- The curve: x, y, z, yaw, tilt and roll (yaw and roll unwrapped, so they turn the short way round), each through the keys by time
 -------------------------------------------------------------------------------
 
 local curve = { seq = nil, version = -1, n = 0, t = {}, v = {}, m = {} }
-local out = { 0, 0, 0, 0, 0 }
+local CHANNELS = 6
+local out = { 0, 0, 0, 0, 0, 0 }
 
 local function build(seq)
     local list = {}
@@ -368,8 +371,8 @@ local function build(seq)
     end
     table.sort(list, function (a, b) return a.t < b.t end)
     local n = #list
-    local t, v, m = {}, { {}, {}, {}, {}, {} }, { {}, {}, {}, {}, {} }
-    local yaw_before
+    local t, v, m = {}, { {}, {}, {}, {}, {}, {} }, { {}, {}, {}, {}, {}, {} }
+    local yaw_before, roll_before
     for i, k in ipairs(list) do
         local at = k.t
         if i > 1 and at < t[i - 1] + MIN_GAP then
@@ -381,13 +384,17 @@ local function build(seq)
         if yaw_before ~= nil then
             yaw = yaw_before + wrap(yaw - yaw_before)
         end
-        v[4][i] = yaw
-        yaw_before = yaw
+        local roll = k.roll or 0
+        if roll_before ~= nil then
+            roll = roll_before + wrap(roll - roll_before)
+        end
+        v[4][i], v[6][i] = yaw, roll
+        yaw_before, roll_before = yaw, roll
     end
     -- a Catmull-Rom spline through the keys at their times (each key's slope the one between its neighbours'); the ends
     -- rest, or run straight on, as the sequence says. Straight lines need no slopes.
     local spline = seq.mode ~= 'linear' and n >= 2
-    for c = 1, 5 do
+    for c = 1, CHANNELS do
         local vc, mc = v[c], m[c]
         for i = 1, n do
             if not spline then
@@ -416,7 +423,7 @@ local function duration(seq)
     return curve.n > 0 and curve.t[curve.n] or 0
 end
 
--- the camera's x, y, z, yaw, tilt at `at` seconds; nil without keys. Before the first key and after the last it stays on them.
+-- the camera's x, y, z, yaw, tilt, roll at `at` seconds; nil without keys. Before the first key and after the last it stays on them.
 local function sample(seq, at)
     ready(seq)
     local n = curve.n
@@ -425,10 +432,10 @@ local function sample(seq, at)
     end
     local t, v, m = curve.t, curve.v, curve.m
     if n == 1 or at <= t[1] then
-        return v[1][1], v[2][1], v[3][1], v[4][1], v[5][1]
+        return v[1][1], v[2][1], v[3][1], v[4][1], v[5][1], v[6][1]
     end
     if at >= t[n] then
-        return v[1][n], v[2][n], v[3][n], v[4][n], v[5][n]
+        return v[1][n], v[2][n], v[3][n], v[4][n], v[5][n], v[6][n]
     end
     local i = 1
     while i < n - 1 and at >= t[i + 1] do
@@ -440,15 +447,15 @@ local function sample(seq, at)
         local s2 = s * s
         local s3 = s2 * s
         local h00, h10, h01, h11 = 2 * s3 - 3 * s2 + 1, s3 - 2 * s2 + s, -2 * s3 + 3 * s2, s3 - s2
-        for c = 1, 5 do
+        for c = 1, CHANNELS do
             out[c] = h00 * v[c][i] + h10 * dt * m[c][i] + h01 * v[c][i + 1] + h11 * dt * m[c][i + 1]
         end
     else
-        for c = 1, 5 do
+        for c = 1, CHANNELS do
             out[c] = v[c][i] + (v[c][i + 1] - v[c][i]) * s
         end
     end
-    return out[1], out[2], out[3], out[4], out[5]
+    return out[1], out[2], out[3], out[4], out[5], out[6]
 end
 
 -------------------------------------------------------------------------------
@@ -456,18 +463,18 @@ end
 -------------------------------------------------------------------------------
 
 local function apply_head(seq)
-    local x, y, z, yaw, tilt = sample(seq, state.head)
+    local x, y, z, yaw, tilt, roll = sample(seq, state.head)
     if x ~= nil then
-        camera.set_pose(x, y, z, yaw, tilt)
+        camera.set_pose(x, y, z, yaw, tilt, roll)
     end
 end
 
 local function go_to(key)
-    return camera.set_pose(key.x, key.y, key.z, key.yaw, key.tilt)
+    return camera.set_pose(key.x, key.y, key.z, key.yaw, key.tilt, key.roll or 0)
 end
 
 local function add_key()
-    local x, y, z, yaw, tilt = camera.pose()
+    local x, y, z, yaw, tilt, roll = camera.pose()
     if x == nil then
         say('Turn the free camera on first: a key records where the camera is.')
         return false
@@ -486,7 +493,7 @@ local function add_key()
         key = { t = at }
         seq.keys[#seq.keys + 1] = key
     end
-    key.x, key.y, key.z, key.yaw, key.tilt = x, y, z, yaw, tilt
+    key.x, key.y, key.z, key.yaw, key.tilt, key.roll = x, y, z, yaw, tilt, roll or 0
     if added then
         sort_keys(seq)
         state.head = key.t + seq.spacing -- the next key goes after this one
@@ -2220,8 +2227,8 @@ local function draw_timeline(dl, x0, y0, width, seq, lane_extra)
 
     if over > 0 then
         local k = keys[over]
-        kit.tooltip(string.format('Key %d at %.2f s\nx %.1f  y %.1f  z %.1f\nyaw %.1f  tilt %.1f deg\nDrag to retime, double-click to go there.',
-            over, k.t, k.x, k.y, k.z, k.yaw * DEG, k.tilt * DEG))
+        kit.tooltip(string.format('Key %d at %.2f s\nx %.1f  y %.1f  z %.1f\nyaw %.1f  tilt %.1f  roll %.1f deg\nDrag to retime, double-click to go there.',
+            over, k.t, k.x, k.y, k.z, k.yaw * DEG, k.tilt * DEG, (k.roll or 0) * DEG))
     end
 end
 
@@ -2299,9 +2306,9 @@ local function draw_keys(dl, x, y, w, ctx)
         go_pressed = icon_only('##fc.gokey', set_x - S(4) - S(TOOL_W), 'locate', 'Go to: the camera to this key')
     end
     if set_pressed then
-        local px_, py_, pz_, yaw, tilt = camera.pose()
+        local px_, py_, pz_, yaw, tilt, roll = camera.pose()
         if px_ ~= nil then
-            key.x, key.y, key.z, key.yaw, key.tilt = px_, py_, pz_, yaw, tilt
+            key.x, key.y, key.z, key.yaw, key.tilt, key.roll = px_, py_, pz_, yaw, tilt, roll or 0
             touch()
             save()
             say(string.format('Key %d set to where the camera is.', state.selected))
@@ -2494,6 +2501,7 @@ local FLY = {
     { caps = { 'Q', 'C' }, text = 'Down' },
     { caps = { 'Shift' }, text = 'Four times as fast' },
     { caps = { 'Drag' }, text = 'Look, with either mouse button; the wheel sets the speed' },
+    { caps = { 'Alt', 'Q', 'E' }, text = 'Alt with Q rolls it left, with E right; it stops at level' },
     { caps = { 'V' }, text = 'First person, the game\'s own view: it hides your character' },
 }
 
