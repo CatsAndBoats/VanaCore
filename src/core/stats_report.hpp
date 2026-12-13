@@ -359,10 +359,16 @@ std::string reg_text(const wchar_t* key, const wchar_t* value)
     return narrow(buf);
 }
 
-// The report's first section: VanaCore, Windows (or Wine), the CPU, the renderer, the card and its driver, the upscaler
+// The report's first section: VanaCore, the game's build, Windows (or Wine), the CPU, the renderer, the card and its
+// driver, the upscaler
 std::string pc_info()
 {
     std::string out = "VanaCore " + narrow(vanacore::kVersion) + "\n";
+    if (const sigs::Build game = sigs::build(GetModuleHandleW(L"FFXiMain.dll")); game.timestamp != 0) {
+        char text[16];
+        std::snprintf(text, sizeof text, "%08X", game.timestamp);
+        out += std::string("Game: FFXiMain.dll ") + text + (game.name != nullptr ? std::string(" (") + game.name + ")" : "") + "\n";
+    }
     const wchar_t* nt = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     std::string os = reg_text(nt, L"ProductName");
     const std::string display = reg_text(nt, L"DisplayVersion"), build = reg_text(nt, L"CurrentBuild");

@@ -1,6 +1,9 @@
 """Makes addons/vanacore/vana/data/ffximain_functions.bin, the table /vana stats' sampler tells FFXiMain.dll's functions by.
 
-Each entry is two little-endian uint32s: a function's start (an RVA, the Ghidra address minus 0x10000000) and its end
+The first entry says which build the table is for: 'FFXB', then the TimeDateStamp of the memory image's PE header. The
+sampler (src/core/sampler.cpp) uses the table, and the names beside it, for that build only.
+
+Each entry after it is two little-endian uint32s: a function's start (an RVA, the Ghidra address minus 0x10000000) and its end
 (the first address after it; 0 when it isn't known, and it then runs to the next start).
 
 The starts are Ghidra's (the export's function files, which say where each ends) plus the targets of direct calls in the
@@ -79,10 +82,15 @@ def main():
     for target in extra:
         table[target] = 0
     entries = sorted(table.items())
+    header = struct.unpack_from('<I', data, 0x3C)[0]
+    if data[header:header + 4] != b'PE\0\0':
+        sys.exit('%s has no PE header: the table must say which build it is for' % image)
+    build = struct.unpack_from('<I', data, header + 8)[0]
     with open(output, 'wb') as f:
+        f.write(b'FFXB' + struct.pack('<I', build))
         for start, end in entries:
             f.write(struct.pack('<II', start, end))
-    print('%d Ghidra functions + %d from call targets = %d, %d bytes: %s' % (len(ghidra), len(extra), len(entries), os.path.getsize(output), os.path.abspath(output)))
+    print('FFXiMain.dll %08X: %d Ghidra functions + %d from call targets = %d, %d bytes: %s' % (build, len(ghidra), len(extra), len(entries), os.path.getsize(output), os.path.abspath(output)))
 
 
 main()

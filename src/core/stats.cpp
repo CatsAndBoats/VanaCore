@@ -38,6 +38,7 @@
 #include "plugins.hpp"
 #include "sampler.hpp"
 #include "settings.hpp"
+#include "sigs.hpp"
 #include "vanaui.hpp"
 
 namespace vanacore::stats {
@@ -740,8 +741,7 @@ Node sampled_tree(const sampler::Result& result, double frame_ms, bool all)
 {
     Node out;
     out.ms = frame_ms;
-    if (!result.have_functions)
-        out.note = "ffximain_functions.bin not found: FFXiMain.dll by 256-byte place";
+    out.note = result.functions_note;
     if (all) {
         // by what the functions are labelled as (data\ffximain_labels.txt): the innermost labelled function the thread
         // was inside of, so what a labelled system calls counts for it

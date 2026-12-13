@@ -6,7 +6,8 @@
 #
 #   10086020 Nameplates, the names routine | Interface
 #
-# Addresses are for the build in the launcher's client; a function in another build is somewhere else.
+# Addresses are for the build ffximain_functions.bin is for (CatsEyeXI's client, FFXiMain.dll 694E5965). A function in
+# another build is somewhere else, so on any other (retail's) these names aren't used.
 
 10086020 Nameplates (the names routine) | Interface
 100d0260 Nameplates (per-actor name filter) | Interface

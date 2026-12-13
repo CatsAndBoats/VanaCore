@@ -46,6 +46,10 @@ void log_queued(std::string_view sender, const std::uint8_t* packet, std::uint32
 // True once the hooks are in.
 bool ready();
 
+// Where the game's decryption of a buffer (`incoming`) or its encryption of one is, for the sampler to name what calls
+// it; 0 before the hooks are in. Game thread.
+std::uintptr_t game_function(bool incoming);
+
 // Whether the character is between zones: the server's zone-out packet (0x00B) came and the player isn't back in the world
 // (`in_world` false) yet. Ashita's login status reads 1 ("loading") then, not 0 (the title screen): addons such as FancyChat
 // treat 0 as a logout and reload themselves. Any thread.

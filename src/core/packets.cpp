@@ -64,6 +64,7 @@ static_assert(kMaxPacket < kPluginPacket, "a packet and at least one zero after 
 
 Decrypt g_decrypt = nullptr;
 Encrypt g_encrypt = nullptr;
+std::uintptr_t g_game_function[2] = {}; // where they are in the game: sent, received
 bool g_installed = false;
 bool g_logged_first[2] = {};
 
@@ -563,6 +564,8 @@ void install()
         log::write(L"Packets: couldn't hook the game's packet handling: plugins see no packets");
         return;
     }
+    g_game_function[true] = decrypt_at;
+    g_game_function[false] = encrypt_at;
     log::write(L"Packets: hooked (received at %ls, sent at %ls)", describe_address(reinterpret_cast<void*>(decrypt_at)).c_str(),
                describe_address(reinterpret_cast<void*>(encrypt_at)).c_str());
 }
@@ -646,6 +649,11 @@ void log_queued(std::string_view sender, const std::uint8_t* packet, std::uint32
 bool ready()
 {
     return g_decrypt != nullptr && g_encrypt != nullptr;
+}
+
+std::uintptr_t game_function(bool incoming)
+{
+    return g_game_function[incoming];
 }
 
 bool zoning(bool in_world)

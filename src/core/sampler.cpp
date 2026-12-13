@@ -19,6 +19,8 @@
 #include <vector>
 
 #include "log.hpp"
+#include "packets.hpp"
+#include "sigs.hpp"
 
 #pragma comment(lib, "winmm.lib")   // timeBeginPeriod
 #pragma comment(lib, "dbghelp.lib") // UnDecorateSymbolName
@@ -60,6 +62,14 @@ struct Function {
 };
 std::vector<Function> g_functions; // sorted by start
 std::unordered_map<std::uint32_t, Label> g_labels;
+
+// The table is one build's, and the same address is another function in any other: retail's packet receive went by
+// CatsEyeXI's name for the send. So its first entry says which build (kTableMark, then that FFXiMain.dll's TimeDateStamp),
+// and only that build gets its functions and names. Any other has its own found (find_functions), named by offset.
+constexpr std::uint32_t kTableMark = 0x42584646; // "FFXB"
+bool g_table_fits = false;
+bool g_packets_labelled = false;
+std::string g_functions_note; // how the functions were told apart, when not by the table
 
 // VanaCore.Core.dll's own functions, from VanaCore.Core.map (the linker's, beside it when it's there): a sample in the
 // DLL is put in the function it's in, so what VanaCore does with a frame (Direct3D 8 turned into Direct3D 12) shows
@@ -161,6 +171,75 @@ std::uint32_t follow(std::uint32_t target)
         target = target + 5 + *reinterpret_cast<const std::uint32_t*>(b + 1);
     }
     return target;
+}
+
+// ---- the functions of a build the table isn't for -------------------------------------------------------------------
+
+bool is_padding(std::uint8_t byte)
+{
+    return byte == 0x90 || byte == 0xCC;
+}
+
+// What's before `b`, past any padding, ends a function: ret, ret n or a jmp
+bool after_an_end(const std::uint8_t* b)
+{
+    const std::uint8_t* last = b - 1;
+    while (b - last < 16 && is_padding(*last))
+        --last;
+    return last[0] == 0xC3 || last[-2] == 0xC2 || last[-4] == 0xE9;
+}
+
+// Calls each(address, target) for every byte of the game's .text that reads as a direct call
+template <typename Each>
+void direct_calls(const Each& each)
+{
+    const auto [low, high] = g_code.front();
+    for (std::uint32_t address = low; address + 5 <= high; ++address) {
+        const auto* b = reinterpret_cast<const std::uint8_t*>(address);
+        if (b[0] == 0xE8)
+            each(address, address + 5 + *reinterpret_cast<const std::uint32_t*>(b + 1));
+    }
+}
+
+// The functions as the code itself tells them: where its direct calls go (on a 16-byte boundary, as the compiler puts
+// them, or right after another function, as the C runtime's are), and the boundaries after a function's end and padding.
+// Checked offline against the table on its own build: 99% of the direct calls go to one found, 88% of the code is put in
+// the function the table has it in, and 46 of the 19,866 found are inside another.
+void find_functions()
+{
+    const auto [low, high] = g_code.front();
+    std::vector<std::uint32_t> starts;
+    direct_calls([&](std::uint32_t, std::uint32_t target) {
+        if (target >= low + 32 && target < high && (target % 16 == 0 || after_an_end(reinterpret_cast<const std::uint8_t*>(target))))
+            starts.push_back(target - g_base);
+    });
+    for (std::uint32_t address = (low + 47) & ~15u; address < high; address += 16) {
+        const auto* b = reinterpret_cast<const std::uint8_t*>(address);
+        if (is_padding(b[-1]) && !is_padding(b[0]) && b[0] != 0 && after_an_end(b))
+            starts.push_back(address - g_base);
+    }
+    std::sort(starts.begin(), starts.end());
+    starts.erase(std::unique(starts.begin(), starts.end()), starts.end());
+    g_functions.reserve(starts.size());
+    for (const std::uint32_t start : starts)
+        g_functions.push_back({start, 0});
+    log::write(L"Sampler: %zu functions found in FFXiMain.dll's own code", g_functions.size());
+}
+
+// The game's two packet functions, named on any build by what they call: its decryption (a buffer from the server, and
+// every addon's packet handlers with it) and its encryption (one for the server)
+void label_packets()
+{
+    const std::uintptr_t received = packets::game_function(true), sent = packets::game_function(false);
+    if (g_packets_labelled || received == 0 || sent == 0)
+        return;
+    g_packets_labelled = true;
+    direct_calls([&](std::uint32_t address, std::uint32_t target) {
+        if (target != received && target != sent)
+            return;
+        if (const Function* function = find_function(address))
+            g_labels.emplace(function->start, Label{target == received ? "Packets received" : "Packets sent", "Packets"});
+    });
 }
 
 // ---- the sampling thread ------------------------------------------------------------------------------------------
@@ -305,12 +384,12 @@ std::string own_name(int index)
 
 void load_tables()
 {
-    if (g_tables_loaded)
+    load_own_map();
+    // (not while a recording runs: its thread reads them)
+    const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
+    if (g_tables_loaded || g_run.load() || game == nullptr || g_data_dir.empty())
         return;
     g_tables_loaded = true;
-    load_own_map();
-    if (g_data_dir.empty())
-        return;
     {
         std::ifstream file(g_data_dir + L"ffximain_functions.bin", std::ios::binary | std::ios::ate);
         if (file) {
@@ -318,9 +397,25 @@ void load_tables()
             file.seekg(0);
             g_functions.resize(static_cast<size_t>(size) / sizeof(Function));
             file.read(reinterpret_cast<char*>(g_functions.data()), static_cast<std::streamsize>(g_functions.size() * sizeof(Function)));
-            std::sort(g_functions.begin(), g_functions.end(), [](const Function& a, const Function& b) { return a.start < b.start; });
         }
     }
+    std::uint32_t table_build = 0;
+    if (!g_functions.empty() && g_functions.front().start == kTableMark) {
+        table_build = g_functions.front().end;
+        g_functions.erase(g_functions.begin());
+    }
+    const std::uint32_t build = sigs::build(game).timestamp;
+    g_table_fits = table_build != 0 && table_build == build;
+    if (!g_table_fits) {
+        g_functions.clear();
+        char text[160];
+        std::snprintf(text, sizeof text, "functions by their offset in FFXiMain.dll %08X: %s", build,
+                      table_build != 0 ? "the names are for another build" : "ffximain_functions.bin isn't there, or doesn't say its build");
+        g_functions_note = text;
+        log::write(L"Sampler: %hs", text);
+        return;
+    }
+    std::sort(g_functions.begin(), g_functions.end(), [](const Function& a, const Function& b) { return a.start < b.start; });
     {
         std::ifstream file(g_data_dir + L"ffximain_labels.txt");
         std::string line;
@@ -377,7 +472,7 @@ std::string hex_name(const char* prefix, unsigned value)
 std::string function_name(std::uint32_t start)
 {
     const auto label = g_labels.find(start);
-    const std::string fun = hex_name("FUN_", kFfxiBase + start);
+    const std::string fun = g_table_fits ? hex_name("FUN_", kFfxiBase + start) : hex_name("FFXiMain.dll+0x", start);
     return label != g_labels.end() ? label->second.name + " (" + fun + ")" : fun;
 }
 
@@ -570,6 +665,11 @@ bool start()
             if ((section->Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0 && section->Misc.VirtualSize > 0)
                 g_code.emplace_back(g_base + section->VirtualAddress, g_base + section->VirtualAddress + section->Misc.VirtualSize);
     }
+    if (!g_code.empty()) {
+        if (g_functions.empty())
+            find_functions();
+        label_packets();
+    }
     g_target_id = GetCurrentThreadId();
     g_head = 0;
     g_read = 0;
@@ -637,7 +737,7 @@ namespace {
 Result make_result(const Tally& t)
 {
     Result result;
-    result.have_functions = !g_functions.empty();
+    result.functions_note = g_functions_note;
     result.samples = t.samples;
     if (t.samples == 0)
         return result;

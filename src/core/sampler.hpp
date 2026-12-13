@@ -12,7 +12,9 @@
 // (inclusive, as Unreal's profilers do), by function, by what it's labelled as, and by module.
 //
 // The functions come from a table of FFXiMain.dll's function starts (ffximain_functions.bin in VanaCore's
-// addons/vanacore/vana/data folder, from the Ghidra export), and are named by ffximain_labels.txt there where a line
+// addons/vanacore/vana/data folder, from the Ghidra export), which is one build's (CatsEyeXI's client) and says so. On any
+// other (retail's) the functions are found in the game's own code and go by their offset, FFXiMain.dll+0x000FA760: the
+// table's names would be other functions'. On the table's build they are named by ffximain_labels.txt there where a line
 // names them (one per line: the address as in the Ghidra export, hexadecimal, then the name, and ` | group` after it
 // to count what's inside it under a heading: "10086020 Nameplates | Interface"; # starts a comment). A sample belongs
 // to the group of the innermost labelled function it's inside of, so labelling the few functions that run a system
@@ -49,7 +51,7 @@ struct Share {
 };
 struct Result {
     unsigned samples = 0;
-    bool have_functions = false; // the table of function starts was found: functions, not just places
+    std::string functions_note;  // how FFXiMain.dll's functions were told apart, when the table isn't for this build
     Share tree;                  // the call tree (FFXiMain.dll's functions, outermost first), each with all it calls
     std::vector<Share> groups;   // by the innermost labelled function the thread was inside of; the rest as "(not labelled yet)"
     std::vector<Share> hot;      // the functions the thread was in itself (self time), most first
