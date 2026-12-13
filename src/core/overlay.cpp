@@ -1028,6 +1028,17 @@ void count_frame()
 
 void check_settings();
 
+// The window's title and the screenshots asked for, each timed as its own part (/vana stats)
+void title_and_screenshots()
+{
+    {
+        const stats::Scope timing(stats::kSettings);
+        update_title();
+    }
+    const stats::Scope timing(stats::kScreenshots);
+    screenshot::on_frame();
+}
+
 HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HWND window, const RGNDATA* dirty)
 {
     freezewatch::frame();
@@ -1061,14 +1072,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     entityhp::on_frame(); // the party's health sampled, for the addons' and plugins' maximum HP (before their frames)
     maxhp::on_frame();    // the server's answers to max HP requests reach their callbacks (maxhp_ask.hpp)
     mcp::on_frame(); // what the MCP server's tools asked of the game's thread
-    {
-        const stats::Scope timing(stats::kSettings);
-        update_title();
-    }
-    {
-        const stats::Scope timing(stats::kScreenshots);
-        screenshot::on_frame();
-    }
+    title_and_screenshots();
     {
         const stats::Scope timing(stats::kGameConfig);
         game_config::on_frame();
