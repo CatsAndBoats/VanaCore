@@ -61,9 +61,9 @@ bool on_mouse(int type, int x, int y, int game_x, int game_y, int delta, bool bl
 // on them, passing over a key that comes blocked
 bool on_key(WPARAM wparam, LPARAM lparam, bool blocked, bool windower_only = false);
 
-// True while an addon listens for 'packet_in' or 'packet_out' (packets.cpp passes the game's packets
+// True while an addon listens for 'packet_in' (`incoming`) or 'packet_out' (packets.cpp passes the game's packets
 // through them).
-bool wants_packets();
+bool wants_packets(bool incoming);
 
 // Controllers' changes (gamepad.cpp): addons' 'xinput_button' or 'dinput_button' (e.button, e.state, e.blocked,
 // e.injected; a handler changes button and state, or blocks it). True: blocked.

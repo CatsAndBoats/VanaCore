@@ -22,6 +22,9 @@ vana.tasks.native_yield_soon(0.001)
 vana.tasks.native_yield_soon = nil
 local native_entry = vana.tasks.native_entry
 vana.tasks.native_entry = nil
+-- on_received(ids, fn, key): fn at 'packet_in' for the packets it looks at, and no others handed to the addon for it
+local on_received = vana.events.native_on_received
+vana.events.native_on_received = nil
 
 -- Tables whose missing entries raise "not supported yet" errors naming the call; but the names in `absent` read nil, as
 -- they do on Windower's own tables until something sets them (addons test for them: GearSwap's
@@ -382,12 +385,53 @@ function windower.ffxi.get_mob_by_name(name)
     return entity ~= nil and mob(entity) or nil
 end
 
-function windower.ffxi.get_mob_array()
-    local mobs = {}
+local function all_mobs()
+    local mobs, last = {}, -1
     for index = 0, game.entity_count() - 1 do
         local entity = game.entity(index)
         if entity ~= nil then
-            mobs[index] = mob(entity)
+            mobs[index], last = mob(entity), index
+        end
+    end
+    return mobs, last
+end
+
+-- The game takes a buffer of packets in once the addons have had every one of them, so its entities are the same for all
+-- of them: they're read at the first packet whose handler asks, and each ask gets its own copy (an addon may write to
+-- them). WideScanTool asks at every other 0x00E, a dozen times a buffer in a busy zone, ~0.6 ms each (issue #59).
+local received_buffer = nil -- while 'incoming chunk' handlers run: the buffer's number (raise_changing)
+local buffer_mobs, buffer_last, buffer_read = nil, -1, nil
+local new_table = require('table.new')
+
+local function copy_of(entry)
+    local copy = new_table(0, 32)
+    for key, value in pairs(entry) do
+        copy[key] = value
+    end
+    local models = entry.models
+    if models ~= nil then
+        copy.models = new_table(#models, 0)
+        for i = 1, #models do -- (not unpack: LuaJIT compiles this, 0.5 us a mob against 7.7)
+            copy.models[i] = models[i]
+        end
+    end
+    return copy
+end
+
+function windower.ffxi.get_mob_array()
+    if received_buffer == nil then
+        buffer_mobs, buffer_read = nil, nil
+        return (all_mobs())
+    end
+    if received_buffer ~= buffer_read then
+        buffer_mobs, buffer_last = all_mobs()
+        buffer_read = received_buffer
+    end
+    local mobs = {}
+    for index = 0, buffer_last do
+        local entry = buffer_mobs[index]
+        if entry ~= nil then
+            mobs[index] = copy_of(entry)
         end
     end
     return mobs
@@ -833,7 +877,7 @@ do
         if not known then
             known = true
             keep(vana.packets.last(true, 0x00A))
-            vana.events.on('packet_in', function (e)
+            on_received({ 0x00A }, function (e)
                 if e.id == 0x00A and not e.blocked then
                     keep(e.data_modified or e.data)
                 end
@@ -1087,7 +1131,7 @@ do
     treasure_pool = function ()
         if not listening then
             listening = true
-            vana.events.on('packet_in', function (e)
+            on_received({ 0x0D2, 0x0D3, 0x00A, 0x00B }, function (e)
                 local id = e.id
                 if not e.blocked and (id == 0x0D2 or id == 0x0D3 or id == 0x00A or id == 0x00B) then
                     packet(id, e.data_modified or e.data)
@@ -1206,7 +1250,7 @@ local function job_packet(sub)
         job_packets = {}
         keep_job_packet(vana.packets.last(true, 0x044, false))
         keep_job_packet(vana.packets.last(true, 0x044, true))
-        vana.events.on('packet_in', function (e)
+        on_received({ 0x044 }, function (e)
             if e.id == 0x044 and not e.blocked then
                 keep_job_packet(e.data_modified or e.data)
             end
@@ -1681,7 +1725,7 @@ function windower.ffxi.wide_scan_get_tracking_info()
     if tracking_listened == nil then
         tracking_listened = true
         keep_tracking(vana.packets.last(true, 0x0F5))
-        vana.events.on('packet_in', function (e)
+        on_received({ 0x0F5 }, function (e)
             if e.id == 0x0F5 and not e.blocked then
                 keep_tracking(e.data_modified or e.data)
             end
@@ -1945,7 +1989,9 @@ local function raise_changing(name, e)
         return false
     end
     for _, handler in ipairs({ unpack(list) }) do
+        received_buffer = name == 'incoming chunk' and e.vana_chunk or nil
         local finished, result = vana.tasks.spawn(handler.fn, how.args(e))
+        received_buffer = nil
         if finished then
             if result == true then
                 e.blocked = true
@@ -2325,7 +2371,7 @@ hear_actions = function ()
     local function u32(data, at)
         return u16(data, at) + u16(data, at + 2) * 0x10000
     end
-    vana.events.on('packet_in', function (e)
+    on_received({ 0x028, 0x029 }, function (e)
         if e.blocked or (e.id ~= 0x028 and e.id ~= 0x029) then
             return false
         end
@@ -2351,7 +2397,7 @@ end
 -- Listened for once an addon registers it.
 hear_invites = function ()
     local byte = string.byte
-    vana.events.on('packet_in', function (e)
+    on_received({ 0x0DC }, function (e)
         if e.blocked or e.id ~= 0x0DC then
             return false
         end
@@ -2371,7 +2417,7 @@ end
 -- it (Shift-JIS, auto-translate codes and all). Listened for once an addon registers it.
 hear_chat = function ()
     local byte = string.byte
-    vana.events.on('packet_in', function (e)
+    on_received({ 0x017 }, function (e)
         if e.blocked or e.id ~= 0x017 then
             return false
         end
@@ -2410,7 +2456,7 @@ hear_packets = function ()
     if stats ~= nil and (stats.main_job or 0) ~= 0 then
         max_mp, job, level = stats.mp_max, stats.main_job, stats.main_job_level
     end
-    vana.events.on('packet_in', function (e)
+    on_received({ 0x009, 0x02D, 0x05A, 0x061 }, function (e)
         local id = e.id
         if e.blocked or (id ~= 0x009 and id ~= 0x02D and id ~= 0x05A and id ~= 0x061) then
             return false
@@ -2463,7 +2509,7 @@ hear_items = function ()
             pending = {}
         end
     end, 'windower items')
-    vana.events.on('packet_in', function (e)
+    on_received({ 0x01E, 0x01F, 0x020 }, function (e)
         local id = e.id
         if e.blocked or (id ~= 0x01E and id ~= 0x01F and id ~= 0x020) then
             return false
@@ -3961,6 +4007,70 @@ do
     end
 end
 -- <<< pack
+
+-- require 'packets': Windower's library as the addon finds it (its own copy, the player's or VanaCore's), with the layouts
+-- it works out kept. packets.parse goes through every field of a packet to find where each one is, the same each time for
+-- one id and length: 36 us of a 0x00E's 46 and 106 of a 0x00D's 114, for every packet an addon parses (JobChange: all of
+-- them, ~4 ms of a busy zone's burst, issue #59). Not kept: a layout made by a function or with a count in the packet,
+-- which its contents decide. The library only reads what it asks for with a packet of its own (parse, build, inject), so
+-- those share one; an addon asking packets.fields(dir, id, data) gets a new list, as before.
+do
+    local KEPT_MOST = 64 -- a chat line's packet has as many lengths as lines do: past this many, they start again
+    local function fixed(fields)
+        for i = 1, fields.n or #fields do
+            local field = fields[i]
+            if field.count_ref ~= nil or (field.ref ~= nil and not fixed(field.ref)) then
+                return false
+            end
+        end
+        return true
+    end
+
+    local function keep_layouts(packets)
+        if type(packets) ~= 'table' or type(packets.fields) ~= 'function' or type(packets.raw_fields) ~= 'table' then
+            return
+        end
+        local work_out = packets.fields
+        local kept, count = {}, 0
+        function packets.fields(dir, ...)
+            local data = type(dir) == 'table' and rawget(dir, '_raw') or nil
+            local source = type(data) == 'string' and packets.raw_fields[dir._dir][dir._id] or nil
+            if type(source) ~= 'table' then
+                return work_out(dir, ...)
+            end
+            local key = dir._dir .. dir._id .. ' ' .. #data
+            local layout = kept[key]
+            if layout ~= nil and layout.source == source and layout.n == source.n then -- (an addon may set its own)
+                return layout.fields
+            end
+            local fields = work_out(dir, ...)
+            if fields ~= nil and fixed(source) then
+                if count >= KEPT_MOST then
+                    kept, count = {}, 0
+                end
+                kept[key], count = { source = source, n = source.n, fields = fields }, count + 1
+            end
+            return fields
+        end
+    end
+
+    table.insert(package.loaders, 2, function (name) -- after package.preload, before the files
+        if name ~= 'packets' then
+            return nil
+        end
+        for i = 3, #package.loaders do
+            local found = package.loaders[i](name)
+            if type(found) == 'function' then
+                return function (...)
+                    local packets = found(...)
+                    keep_layouts(packets)
+                    return packets
+                end
+            end
+        end
+        return nil
+    end)
+end
 
 -- require 'sqlite3': Windower's Lua host has LuaSQLite3 built in, and so has VanaCore (lua_sqlite.cpp, package.preload
 -- for every addon); it sets the global sqlite3 too, as lsqlite3 does.

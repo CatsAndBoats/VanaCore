@@ -9,7 +9,9 @@
 #include <vanacore/log_file.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bitset>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -87,7 +89,7 @@ struct Addon {
     bool minimap_dimmed = false; // the last 'minimap' opacity event it raised left the Minimap plugin faded
     bool crashed = false; // a hardware exception in its code: its state is never touched again
     int busy = 0;         // calls into its Lua in progress (a line it prints reaches the others' text_in, not its own)
-    bool packets = false; // it listens for 'packet_in' or 'packet_out'
+    std::array<std::bitset<0x200>, 2> packets; // the ids it listens for: [0] 'packet_out', [1] 'packet_in' (native_subscribe)
     bool text = false;    // ... 'text_in' or 'text_out'
     bool gamepad = false; // ... 'xinput_button' or 'dinput_button'
     bool keys = false;    // ... 'key_state' or 'key_data'
@@ -321,13 +323,29 @@ int native_report(lua_State* L)
     return 0;
 }
 
-// native.subscribe(event): an addon listens for `event`.
+bool listens_for_packets(const Addon& addon)
+{
+    return addon.packets[false].any() || addon.packets[true].any();
+}
+
+// The packets an addon listens for: those of the ids after the event's name, or every one with none given
+void subscribe_packets(lua_State* L, std::bitset<0x200>& ids)
+{
+    const int top = lua_gettop(L);
+    if (top < 2)
+        ids.set();
+    for (int i = 2; i <= top; ++i)
+        ids.set(static_cast<size_t>(luaL_checkinteger(L, i)) & 0x1FF);
+}
+
+// native.subscribe(event[, id...]): an addon listens for `event` (of the packet events, those ids alone).
 int native_subscribe(lua_State* L)
 {
     const char* event = luaL_checkstring(L, 1);
-    if (std::strcmp(event, "packet_in") == 0 || std::strcmp(event, "packet_out") == 0)
+    const bool received = std::strcmp(event, "packet_in") == 0;
+    if (received || std::strcmp(event, "packet_out") == 0)
         if (Addon* addon = owner(L))
-            addon->packets = true;
+            subscribe_packets(L, addon->packets[received]);
     if (std::strcmp(event, "text_in") == 0 || std::strcmp(event, "text_out") == 0)
         if (Addon* addon = owner(L))
             addon->text = true;
@@ -802,7 +820,7 @@ void replay_zone_in(Addon& addon)
     double out_at = 0;
     const std::string packet = packets::last(true, 0x00A, &in_at);
     packets::last(true, 0x00B, &out_at);
-    if (packet.empty() || out_at > in_at || !addon.packets || addon.unload_requested || addon.crashed)
+    if (packet.empty() || out_at > in_at || !addon.packets[true][0x00A] || addon.unload_requested || addon.crashed)
         return;
     log::write(L"Addons: %hs loaded after the login ([addons] delay.login): it gets the login's zone-in packet (0x00A) now",
                addon.display.c_str());
@@ -925,7 +943,7 @@ bool load(const std::string& name, const Source* only = nullptr)
             if (listening)
                 listens += (listens.empty() ? "" : ", ") + std::string(what);
         };
-        note(addon.packets, "packets");
+        note(listens_for_packets(addon), "packets");
         note(addon.text, "chat text");
         note(addon.mouse, "mouse");
         note(addon.key, "keys");
@@ -2613,7 +2631,7 @@ bool info(const std::string& name, Info& out)
     out.crashed = addon->crashed;
     if (!addon->crashed)
         out.memory_kb = static_cast<double>(lua_gc(addon->L, LUA_GCCOUNT, 0)) + static_cast<double>(lua_gc(addon->L, LUA_GCCOUNTB, 0)) / 1024.0;
-    if (addon->packets)
+    if (listens_for_packets(*addon))
         out.listens.push_back("packets");
     if (addon->text)
         out.listens.push_back("chat text");
@@ -3062,11 +3080,11 @@ bool on_key(WPARAM wparam, LPARAM lparam, bool blocked, bool windower_only)
     return taken;
 }
 
-bool wants_packets()
+bool wants_packets(bool incoming)
 {
     const std::lock_guard lock(g_lock);
     for (const auto& addon : g_addons)
-        if (addon->packets && !addon->unload_requested && !addon->crashed)
+        if (addon->packets[incoming].any() && !addon->unload_requested && !addon->crashed)
             return true;
     return false;
 }
@@ -3087,7 +3105,7 @@ bool on_packet(bool incoming, std::uint16_t id, std::uint32_t size, const std::u
     bool windower_blocked = false;
     for (size_t i = 0; i < g_addons.size(); ++i) {
         Addon& addon = *g_addons[i];
-        if (addon.unload_requested || !addon.packets)
+        if (addon.unload_requested || !addon.packets[incoming][id & 0x1FF])
             continue;
         if (injected && addon.context.flavour == lua_api::Flavour::Windower) {
             g_block_unheeded = true;

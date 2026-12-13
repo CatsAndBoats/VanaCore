@@ -354,7 +354,7 @@ size_t process(bool incoming, const std::uint8_t* buffer, size_t size, std::uint
         const std::lock_guard lock(g_waiting_lock);
         waiting = !g_waiting[incoming].empty();
     }
-    if (!waiting && !plugins::wants_packets() && !addons::wants_packets() && !(incoming && equipstats::wants_packets())) {
+    if (!waiting && !plugins::wants_packets() && !addons::wants_packets(incoming) && !(incoming && equipstats::wants_packets())) {
         remember_all(incoming, buffer, size < capacity ? size : capacity);
         if (out != buffer)
             std::memcpy(out, buffer, size < capacity ? size : capacity);

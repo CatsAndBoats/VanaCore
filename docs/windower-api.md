@@ -119,7 +119,7 @@ names.
 | `get_key_items()` | yes | |
 | `get_map_data(…)` | yes | the game's own `<pos>` code, see [Findings](#the-map-grid-get_map_data-get_position) |
 | `get_mjob_data()` | yes | from the job data packet (0x044): blue magic (`spells` all 20 slots by slot, 512 an empty one, as Windower), the automaton, the Monstrosity species |
-| `get_mob_array()` | yes | the entity array |
+| `get_mob_array()` | yes | the entity array; read once for all the `incoming chunk` handlers of one buffer from the server (the game takes the buffer in after them), each call with its own copy |
 | `get_mob_by_id(id)` | yes | |
 | `get_mob_by_index(index)` | yes | |
 | `get_mob_by_name(name)` | yes | |

@@ -41,25 +41,17 @@ end
 -------------------------------------------------------------------------------
 
 local handlers = {} -- event name -> list of { key, fn }, in the order they were added
+local subscribed = {} -- event name -> true once VanaCore raises it here, every time
 local after = {}    -- event name -> VanaCore's own functions (lua/settings.lua's), run after the addon's handlers
 local anonymous = 0
 
 vana.events = {}
 
--- Calls fn whenever VanaCore raises the event `name`. `key` names the handler so it can be removed
--- (a second handler with the same key replaces the first); without one, fn itself is the key.
-function vana.events.on(name, fn, key)
-    assert(type(name) == 'string', 'vana.events.on: the event name must be a string')
-    assert(type(fn) == 'function', 'vana.events.on: the handler must be a function')
-    name = name:lower()
-    if key == nil then
-        key = fn
-    end
+local function add_handler(name, fn, key)
     local list = handlers[name]
     if list == nil then
         list = {}
         handlers[name] = list
-        native.subscribe(name)
     end
     for _, handler in ipairs(list) do
         if handler.key == key then
@@ -69,6 +61,29 @@ function vana.events.on(name, fn, key)
     end
     list[#list + 1] = { key = key, fn = fn }
     return key
+end
+
+-- Calls fn whenever VanaCore raises the event `name`. `key` names the handler so it can be removed
+-- (a second handler with the same key replaces the first); without one, fn itself is the key.
+function vana.events.on(name, fn, key)
+    assert(type(name) == 'string', 'vana.events.on: the event name must be a string')
+    assert(type(fn) == 'function', 'vana.events.on: the handler must be a function')
+    name = name:lower()
+    if not subscribed[name] then
+        subscribed[name] = true
+        native.subscribe(name)
+    end
+    return add_handler(name, fn, key == nil and fn or key)
+end
+
+-- For the Windower compat only (it takes it away): fn at 'packet_in' for what it needs of the packets with these ids, so
+-- VanaCore hands the addon no others for it. (It still sees every one if another handler listens for them all.) Handing
+-- each packet to 24 addons that only asked where they were took 1.5 ms of a busy zone's burst (issue #59).
+function vana.events.native_on_received(ids, fn, key)
+    if not subscribed.packet_in then
+        native.subscribe('packet_in', unpack(ids))
+    end
+    return add_handler('packet_in', fn, key)
 end
 
 -- Removes the handler added with `key` (or the function itself) for the event `name`.
