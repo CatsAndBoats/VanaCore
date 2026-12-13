@@ -311,9 +311,9 @@ local function mob(entity)
     end
     local pointer = entity_pointer(entity.index)
     local yaw = pointer ~= nil and vana.memory.read_float(pointer + 0x18) or entity.heading
-    -- a Monstrosity player's monster name and its short form (+0x214 and +0x235): empty for everyone else, so only
-    -- read when the first has a letter
-    local monstrosity, monstrosity_short = '', ''
+    -- a Monstrosity player's monster name and its short form (+0x214 and +0x235): nil for everyone else, as LuaCore sets
+    -- neither when the first is empty. '' is true in Lua, so battlemod's `monstrosity_name or name` left every name blank
+    local monstrosity, monstrosity_short = nil, nil
     if pointer ~= nil and vana.memory.read_uint8(pointer + 0x214) ~= 0 then
         monstrosity = vana.memory.read_string(pointer + 0x214, 32)
         monstrosity_short = vana.memory.read_string(pointer + 0x235, 24)
