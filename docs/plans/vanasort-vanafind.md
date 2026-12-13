@@ -1,6 +1,7 @@
 # VanaSort and VanaFind: plan
 
-Written 2026-12-05. Nothing built yet. Two addons, each the first user of an addon API that lives in VanaCore:
+Written 2026-12-05. `vana.sort` and VanaSort are built (2026-12-13: docs/addons/19-sorting.md, and VanaSort in cexi-addons);
+the rest isn't. Two addons, each the first user of an addon API that lives in VanaCore:
 
 | Piece | Where | What |
 |---|---|---|

@@ -180,6 +180,18 @@ numbers out). `vana.imgui.types.<Struct>.new()` makes ImGui structures.
 Elements: `chat_log`, `chat_input`, `party_list`, `alliance_lists`, `target_window`, `target_arrow` (hide, image),
 `status_icons`, `macro_bar`, `network_window`, `nameplates` (hide), `config_menu`, `party_menu.find_member`.
 
+## `vana.sort` ([Sorting the game's lists](19-sorting.md))
+
+| | |
+|---|---|
+| `vana.sort.items(order[, options]) → true \| false, why` | The Inventory's and storages' lists in your order: `{ [item id] = rank }`, the lower first, what has none last; `options.within` `'game'` (the default) or `'az'` for items of the same rank. `nil` lets go. `false, 'held by X'` while another addon's is in force |
+| `vana.sort.magic(order) → true \| false, why` | The Magic lists, Trusts included, in your order: `{ [spell id] = rank }` |
+| `vana.sort.abilities(order) → true \| false, why` | The Abilities lists: a weapon skill by its id, a job ability or pet command by its id + 512, a trait by its id + 1536 |
+| `vana.sort.menu(order[, options]) → true \| false, why` | The main menu as one list, its buttons in the order of `order` (names); `options.hide`: those left out |
+| `vana.sort.menu_items() → names` | The main menu's 24 buttons' names, in the game's order |
+| `vana.sort.now() → boolean` | The bag, Magic or Abilities list that's open put in its order there and then. `true` when one was open |
+| `vana.sort.held(list) → string \| nil` | The addon whose order the list (`'items'`, `'magic'`, `'abilities'` or `'menu'`) is in |
+
 ## `vana.world` ([Widgets](18-widgets.md))
 
 | | |

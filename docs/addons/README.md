@@ -32,6 +32,7 @@ runs. The API is described page by page below, and all of it is listed once more
 | [16. The character, the menus and the game's tables](16-character-menus-and-tables.md) | How the character reads, menu triggers (`vana.gameui.on` / `catch`) and the game tables (`vana.gamedata`) work underneath, and the API Explorer |
 | [17. HTTP, WebSockets and promises](17-http-and-websockets.md) | Fetching web pages and APIs, downloads and WebSockets without stopping the game: `vana.http`, `vana.ws`, `vana.promise`, `vana.async`, `await` |
 | [18. Widgets](18-widgets.md) | Boxes in the game's 3D space: at a character's nameplate or a point in the world, hidden by walls or not; rings of light and waymarks on the ground, the ground under the pointer, where a name is (`vana.world`) |
+| [19. Sorting the game's lists](19-sorting.md) | `vana.sort`: your addon's own order for the bags, the Magic, Trusts and Abilities lists and the main menu, whose buttons it can hide |
 | [Examples](examples/README.md) | Complete addons to copy, one per task |
 
 ## Three things to know first

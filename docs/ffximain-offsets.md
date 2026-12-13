@@ -347,6 +347,7 @@ under each.
 |---|---|
 | [More rows in the item and chat lists (`src/core/itemlist.cpp`)](#more-rows-in-the-item-and-chat-lists-srccoreitemlistcpp) | 16 |
 | [Item sort (`src/core/itemlist.cpp`)](#item-sort-srccoreitemlistcpp) | 3 |
+| [Magic and Abilities sort (`src/core/menusort.cpp`)](#magic-and-abilities-sort-srccoremenusortcpp) | 8 |
 | [Shop purchase total in chat (`src/core/itemlist.cpp`)](#shop-purchase-total-in-chat-srccoreitemlistcpp) | 2 |
 | [Item rarity: icon boxes, names, equipped colour (`src/core/itemrarity.cpp`)](#item-rarity-icon-boxes-names-equipped-colour-srccoreitemraritycpp) | 4 |
 | [Bag count on the title bar (`src/core/itemcount.cpp`)](#bag-count-on-the-title-bar-srccoreitemcountcpp) | 3 |
@@ -378,7 +379,7 @@ under each.
 | [Macro bar "why isn't it up" log (`src/core/macrobar.cpp`)](#macro-bar-why-isnt-it-up-log-srccoremacrobarcpp) | 2 |
 | [Map window (`src/core/mapwin.cpp`)](#map-window-srccoremapwincpp) | 10 |
 | [Window Effects (`src/core/windowfx.cpp`)](#window-effects-srccorewindowfxcpp) | 3 |
-| [Single main menu (`src/core/singlemenu.cpp`)](#single-main-menu-srccoresinglemenucpp) | 13 |
+| [Single main menu (`src/core/singlemenu.cpp`)](#single-main-menu-srccoresinglemenucpp) | 14 |
 | [Menu hover (`src/core/menuhover.cpp`)](#menu-hover-srccoremenuhovercpp) | 3 |
 | [Menu placing helper (`src/core/menuplace.h`)](#menu-placing-helper-srccoremenuplaceh) | 2 |
 | [Menu focus log (`src/core/menulog.cpp`)](#menu-focus-log-srccoremenulogcpp) | 1 |
@@ -1530,7 +1531,7 @@ Fragile: `kTextCall = 54` (end of the pattern, so it is the pattern's own last b
 #### Item sort (`src/core/itemlist.cpp`)
 
 **Setting:** `[client] items.autosort` (default on), `items.sort` (`game` or `az`). Installed by the same `install_hook()` as above, which runs for these too.
-**What it does:** `items.autosort` calls the game's `KmItem::Sort` on a bag's store as its list opens (called, not hooked). `items.sort=az` rewrites the 4-byte comparison function pointer pushed to `qsort` inside the sort to VanaCore's name comparison; going back to `game` writes the game's pointer back, so it is undone on reload.
+**What it does:** `items.autosort` calls the game's `KmItem::Sort` on a bag's store as its list opens (called, not hooked). An addon's order (`vana.sort.items`, `src/core/sortorder.cpp`) uses the same two places while it's held: the sort as a list opens, and a comparison by the addon's ranks. `items.sort=az` rewrites the 4-byte comparison function pointer pushed to `qsort` inside the sort to VanaCore's name comparison; going back to `game` writes the game's pointer back, so it is undone on reload.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
@@ -1540,6 +1541,27 @@ Fragile: `kTextCall = 54` (end of the pattern, so it is the pattern's own last b
 
 **CatsEyeXI address:** `kSort` = `+0x21AEA0` (FUN_1021aea0); others not recorded.
 **Retail:** both patterns are in the audited set. Sort and `kItemWindow` missing logs `the game's sorting of a bag wasn't found ... items.autosort does nothing`; missing compare logs a separate line and only `items.sort` is lost. Fragile: the sort's `qsort` push must sit within 0x300 bytes of its start; list-store offsets (`+0x60`, `+0x5C`), the table entries (8 bytes: `+0` kind, `+4` id, `+6` slot) and sort key `1` are hard-coded. A retail server sorts on its own (comment, line 130), so this matters mainly for CatsEyeXI.
+
+#### Magic and Abilities sort (`src/core/menusort.cpp`)
+
+**Setting:** none: an addon's order (`vana.sort.magic`, `vana.sort.abilities`). Looked for the first time one is held.
+**What it does:** A list's making walks the character's own order of ids and writes a row for each of the category: 8 bytes, the first four the place in that order. Between that and the list's being told how many rows it has, VanaCore sorts the rows by the addon's ranks; the cursor then goes where its row went. The character's order isn't written to.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kMagicMake` (`menusort.cpp:32`) | the making of a Magic list (`KaMenuMagicSel::Create`, FUN_1022aa60), as far as the call `spelllist.cpp` takes | `83 EC 28 53 57 8B F9 89 7C 24 1C C7 47 6C 00 00 00 00 8B 1D ?? ?? ?? ?? 85 DB 89 5C 24 24 0F 84 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 55 56 E8` | `operand(+0x26)` = the global with the character's order of spells |
+| `kAbilityMake` (`menusort.cpp:35`) | the making of an Abilities list (FUN_10222580) | `83 EC 1C 55 57 8B F9 33 ED 89 6F 68 A1 ?? ?? ?? ?? 3B C5 89 44 24 18 0F 84 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 53 56 E8` | `operand(+0x1F)` = the same for abilities |
+| `kMagicCount` (`menusort.cpp:38`) | in it: the list set up for how many there are | `6A 0C 6A 00 8B CF 8B A8 ?? ?? ?? ?? 55 68` | the dword at `+8` = where in the order the count is (read at each use: `cexislots.dll` rewrites it) |
+| `kAbilityCount` (`menusort.cpp:39`) | the abilities' same | `6A 0C 55 8B CF 8B B0 ?? ?? ?? ?? 56 68` | the dword at `+7` |
+| `kMagicIds` (`menusort.cpp:41`) | in it: the walk's start | `C7 44 24 1C ?? ?? ?? ?? EB 04 8B 5C 24 2C` | the dword at `+4` = where in the order the ids are (read at each use) |
+| `kAbilityIds` (`menusort.cpp:42`) | the abilities' same | `C7 44 24 14 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 8B 44 24 14` | the dword at `+4` |
+| `kMagicEnd` (`menusort.cpp:46`) | in it: its last two calls, how many rows (FUN_10220140, ret 8) and the cursor's row (FUN_10220250, ret 4) | `6A 00 52 8B CF E8 ?? ?? ?? ?? BB 01 00 00 00 83 FE FF 89 5F 58 74 08 56 8B CF E8` | both `E8` rel32 (at `+5` and `+26`) pointed at VanaCore's, which sort the rows, then call the game's |
+| `kAbilityEnd` (`menusort.cpp:47`) | the abilities' same | `6A 00 55 8B CF E8 ?? ?? ?? ?? 8B 44 24 1C C7 47 58 01 00 00 00 83 F8 FF 74 08 50 8B CF E8` | at `+5` and `+29` |
+
+All but the first two are searched only in the 0x260 bytes from their list's making. The list: rows `+0x20`, the room for them `+0x44`.
+
+**CatsEyeXI address:** the functions' names above are their addresses in the 2025-12-26 build.
+**Retail:** not checked. A pattern that isn't found logs `Menu sort: the game's making of the ... list wasn't found` and that list stays in the game's order. The rows are left alone if a place in them is past the order's count.
 
 #### Shop purchase total in chat (`src/core/itemlist.cpp`)
 
@@ -1876,7 +1898,7 @@ Values read back from code after `kPartLoaded`: from the actor getter at `+9` (`
 
 #### Single main menu (`src/core/singlemenu.cpp`)
 
-**Setting:** `[client] singlemenu` (default 0).
+**Setting:** `[client] singlemenu` (default 0), or an addon's order of the main menu (`vana.sort.menu`), which is one list too.
 **What it does:** Finds the game's menu manager, layout/sheet lists and the two main-menu pages' handlers by pattern, then twice a second (while the main menu isn't open) registers a rebuilt `menu    menuwind` layout (socialme's 12 items appended) and a sprite sheet of VanaCore's own on the game's lists. No game code is patched: menuwind's handler object's vtable pointer (`*handler`) is swapped for a copy (`g_ours`, 17 slots) whose slot 1 (opened) and slot 6 (input) are VanaCore's. Reversed (original layout back, table pointer back) when the setting is off; if any check fails once it logs "Single main menu: ... isn't as VanaCore knows it" and leaves the game alone for the session.
 
 | Signature | Finds | Pattern | Then |
@@ -1894,6 +1916,7 @@ Values read back from code after `kPartLoaded`: from the actor getter at `+9` (`
 | `kSocialInput` (`:84`) | socialme's input function (`0x1014D500`) | `0F BF 44 24 04 83 C0 FD 56 83 F8 19 8B F1 0F 87 ?? ?? ?? ?? 33 C9 8A 88 ?? ?? ?? ?? FF 24 8D ?? ?? ?? ?? 6A 00 6A 01 68 ?? ?? ?? ?? B9 ?? ?? ?? ?? E8` | called (`g_social_input`); `operand(+0x28)` = name (`menu    menuwind`), `operand(+0x2D)` = manager |
 | `kMenuOpened` (`:88`) | menuwind opened (`0x1013FBD0`) | `66 A1 ?? ?? ?? ?? 56 57 33 FF 66 85 C0 8B F1 74 0A 0F BF C0 8B 3C 85 ?? ?? ?? ?? 6A 00 E8` | called; must be handler table slot 1 |
 | `kSocialOpened` (`:92`) | socialme opened (`0x1014D470`) | `56 8B F1 6A 0F 6A 10 8B 4E 08 E8 ?? ?? ?? ?? 8B 4E 08 6A 0E 6A 0F E8 ?? ?? ?? ?? 8B 4E 08 6A 0D 6A 0F E8 ?? ?? ?? ?? 8B 46 08 C6 80 86 00 00 00 00 E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 74 0C 8B 4E 08 6A 05 6A 05 E8` | call at `+0xA` = SetButtonStatus (`0x10118760`), call at `+0x36` = the Monstrosity check (`0x10097B60`), both called by VanaCore |
+| `kSetCursor` (`:98`) | SetCursol (`0x101189B0`, ret 8; `gamewin.cpp`'s) | `83 EC 08 56 57 8B 7C 24 14 8B F1 66 85 FF 7F 05 BF 01 00 00 00 66 8B 46 58 66 3B F8 7E 02 8B F8 66 8B 46 4C` | called to move the cursor off a button an addon hid; not found, the hidden ones are shown |
 
 **CatsEyeXI address:** given in comments only for the 2025-12-26 build: menuwind handler constructor `FFXiMain.dll+0x13F720`, input `+0x13FF40`, opened `+0x13FBD0`; socialme input `+0x14D500`, opened `+0x14D470`; `FUN_101182a0`, `FUN_1015ccb0`, `FUN_1015cd00`, `FUN_1015cd60`, `FUN_1011fe90`, `FUN_1011fed0`, SetButtonStatus `+0x118760`, Monstrosity check `+0x97B60`. The log prints the two handlers' globals at runtime.
 **Retail:** only the manager, sheets, globals, table, and names are read back with `operand()`; the patterns are literal otherwise. Strong cross-checks protect against drift (managers must agree, names must match, table slots must equal the found functions, call targets must lie in the image). Fragile: a hard-coded layout payload format (header 0x20, count at +0x11, block fields +2/+4/+0xA/+0xC, item id +0x12, links +0x15, sprites +0x1B / +0x14, sprite size 20), list node (+0 next, +0x10 item, +0x14 skip), layout (+8 parse, +0x46 name), window +4 layout, sheet name +0x24, handler +8 window, manager lists +0 windows / +0x1C layouts, the handler's 17-slot table (slots 1 and 6), item/event ids. The handler/table are written live (`*handler` swapped), not code.

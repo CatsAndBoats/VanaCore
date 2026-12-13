@@ -64,6 +64,7 @@
 #include "raise.hpp"
 #include "resource.hpp"
 #include "screenshot.hpp"
+#include "sortorder.hpp"
 #include "ui.hpp"
 #include "usercaches.hpp"
 #include "window.hpp"
@@ -1013,6 +1014,7 @@ void remove(Addon& addon)
     }
     ui::destroy_owned(addon.context.name);
     gameui::release(gameui::key(addon.context.source, addon.context.name)); // the game's interface as it was before it
+    sortorder::release(gameui::key(addon.context.source, addon.context.name)); // vana.sort
     groundmarks::release(addon.context.name); // vana.world.marks
     lights::release(addon.context.name);      // vana.world.lights
     raise::game_on_top(gameui::key(addon.context.source, addon.context.name), false); // vana.ui.game_on_top

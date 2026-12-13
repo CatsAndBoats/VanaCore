@@ -7,6 +7,8 @@
 // a sprite of VanaCore's own with a well for each of the 24, and menuwind's handler gets a copy of its table of functions
 // whose input runs a page-2 item through socialme's own input (as the game does, sounds and checks included) and drops the
 // page flip. socialme's layout and handler are left as they are, for when the setting goes off.
+// An addon's order of the buttons (sortorder.hpp's menu) makes it one list too, whatever the setting: in that order, as
+// tall as what it doesn't hide.
 namespace vanacore::singlemenu {
 
 // `ini` (the session's vanacore.ini): [client] singlemenu, 0 (the default) for the game's two pages, 1 for one list.

@@ -69,6 +69,7 @@
 #include "luacore.hpp"
 #include "zoneload.hpp"
 #include "lua_gamewin.hpp"
+#include "lua_sort.hpp"
 #include "lua_imgui.hpp"
 #include "widgets.hpp"
 #include "macrobar.hpp"
@@ -3812,6 +3813,7 @@ void open(lua_State* L, Context& context)
     open_ui(L);
     open_game(L);
     open_gameui(L);
+    lua_sort::open(L); // vana.sort
     open_gamepad(L);
     open_packets(L);
     lua_newtable(L);

@@ -5,7 +5,8 @@
 // storage's list with the inventory's beside it) and a storage's list viewed from outside the house show at once, 10
 // (the game's) to 50. [client] items.autosort: those lists put in the sorted order (the Items window's Sort option's) each
 // time one opens (the inventory, the Mog Safe, the wardrobes...), as private servers send a bag back in slot order at
-// every login. [client] items.sort=az: that sort (and the Sort option's) puts items in A-Z order by name. Their windows
+// every login. [client] items.sort=az: that sort (and the Sort option's) puts items in A-Z order by name. An
+// addon's order (vana.sort.items, sortorder.hpp) goes before both while it's held. Their windows
 // are made taller by the rows and the item details window under them is moved down as far. The other lists that use the same windows
 // (trading, the bazaar, a storage opened from an NPC's menu...) keep the game's 10. [client] auction.rows: the same for
 // the auction house's list of a category's items, 10 to 50. [client] shop.rows: the same for an NPC's shop (what it
@@ -26,6 +27,10 @@ void reload(const wchar_t* ini);
 // Once a frame on the game's thread: hooks the game's setting up of its list windows the first time items.rows or
 // auction.rows, shop.rows or equip.rows is over 10 or items.autosort is on (once FFXiMain.dll is unpacked).
 void on_frame();
+
+// vana.sort.now: the bags listed now (the Items list's, the Mog House's storage's) put in the sorted order again, as they
+// are when they open. True when one was up.
+bool sort_now();
 
 // The game's GetJumpTag (CTkMenuData's: where a key takes the cursor from a button, from the menu resource), as chat.cpp
 // hooks it
