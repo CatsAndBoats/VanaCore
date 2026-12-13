@@ -10,8 +10,8 @@
 // game after plugins' fonts and primitives and under VanaCore's own window. ImGui works in the game's
 // pixels (the back buffer's), as Ashita's does, so an addon's windows line up with its fonts,
 // primitives and sprites and its mouse events, which are in the game's pixels too; what it draws is
-// scaled onto VanaCore's interface (ui::screen), and VanaCore's own ImGui windows are scaled back up
-// so they keep their size (layout::set_own_scale). Set up as Ashita sets up its own: Agave at 18, 24
+// scaled onto VanaCore's interface (ui::screen). VanaCore's own addons draw in the interface's pixels (ownspace.hpp), and
+// the windows its C++ draws are scaled back up so they keep their size (layout::set_own_scale). Set up as Ashita sets up its own: Agave at 18, 24
 // and 32 px with Font Awesome 6 merged in (fonts\imgui\), config\imgui.ini. Game thread only, except
 // where noted.
 namespace vanacore::gui {

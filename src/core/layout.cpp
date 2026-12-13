@@ -16,6 +16,7 @@
 
 #include "json.hpp"
 #include "log.hpp"
+#include "ownspace.hpp"
 
 namespace vanacore::layout {
 namespace {
@@ -50,6 +51,7 @@ struct Seen {
     bool move = false;      // set() moved it: put at its entry's x, y at its next Begin
     ImVec2 pos{}, size{};   // as the last frame it was drawn in ended
     ImGuiWindow* window = nullptr; // ImGui's, once begun
+    ImVec2 anchor{}, anchor_pos{}, anchor_size{}; // an own addon's: its place as a share of its screen, and for which (own_screen)
     int drawn_frame = -10;         // the frame `drawn` is for
     std::vector<Segment> drawn;    // what it drew on the foreground and background lists, between its Begin and End
 };
@@ -81,13 +83,14 @@ std::vector<Scaled> g_scaled;           // as the last frame ended
 ImGuiWindow* g_mouse_window = nullptr;  // the scaled window the mouse is in this frame (ImGui sees it in that window's pixels)
 ImGuiWindow* g_hovered = nullptr;       // the window under the mouse as the windows are drawn
 ImGuiWindow* g_held = nullptr;          // the scaled window a press began in: the mouse stays in its pixels until let go
+bool g_held_own = false;                // ... or an own addon's window (ownspace.hpp)
 ImVec2 g_move_shift;                    // its own pixels less the screen's at the press (mouse_in: while it's dragged)
 bool g_set_hovered = false;             // after_new_frame puts g_hovered in place of ImGui's
 bool g_dirty = false;
 ULONGLONG g_changed = 0;
 std::string g_highlight;
 int g_highlight_frame = -10;
-float g_own_scale = 1.0f; // VanaCore's own windows' scale, back to its interface's size (set_own_scale)
+float g_own_scale = 1.0f; // the scale of the windows VanaCore's C++ draws, back to its interface's size (set_own_scale)
 
 // VanaCore's own ImGui windows: its addons' ("vanacore/keybinds"), and those its C++ draws (/vana stats and graph)
 bool own_owner(const std::string& owner)
@@ -186,6 +189,29 @@ const Scaled* scale_of_window(const ImGuiWindow* window)
     return nullptr;
 }
 
+// What's between a window's own pixels and where it's drawn: the scaled window it's part of (null: none), then an own
+// addon's interface pixels put on the game's (ownspace.hpp).
+struct Place {
+    const Scaled* scaled = nullptr;
+    bool own = false;
+};
+Place place_of(const ImGuiWindow* window)
+{
+    return {scale_of_window(window), ownspace::has(window)};
+}
+
+// An own addon's point (the interface's pixels) in the game's, and back
+ImVec2 from_own(ImVec2 p)
+{
+    const ownspace::View v = ownspace::view();
+    return ImVec2(p.x * v.x, p.y * v.y);
+}
+ImVec2 to_own(ImVec2 p)
+{
+    const ownspace::View v = ownspace::view();
+    return ImVec2(p.x / v.x, p.y / v.y);
+}
+
 // A point in a scaled window's own pixels to where it's drawn, and back.
 ImVec2 drawn_at(const Scaled& s, ImVec2 p)
 {
@@ -196,15 +222,32 @@ ImVec2 own_at(const Scaled& s, ImVec2 p)
     return ImVec2(s.origin.x + (p.x - s.origin.x) / s.scale, s.origin.y + (p.y - s.origin.y) / s.scale);
 }
 
-// The mouse as ImGui is to see it in the scaled window. While ImGui drags that window (its title, its body) the mouse
+ImVec2 drawn_at(const Place& in, ImVec2 p)
+{
+    if (in.scaled != nullptr)
+        p = drawn_at(*in.scaled, p);
+    return in.own ? from_own(p) : p;
+}
+ImVec2 own_at(const Place& in, ImVec2 p)
+{
+    if (in.own)
+        p = to_own(p);
+    return in.scaled != nullptr ? own_at(*in.scaled, p) : p;
+}
+
+// The mouse as ImGui is to see it in the window at `in`. While ImGui drags that window (its title, its body) the mouse
 // keeps the shift it had at the press, so the window follows it pixel for pixel: in own_at's pixels, from the corner the
 // window moved to the frame before, each frame's move came back bigger (1 / scale) and the window jumped about.
-ImVec2 mouse_in(const Scaled& s, ImVec2 mouse)
+ImVec2 mouse_in(const Place& in, ImVec2 mouse)
 {
+    if (in.own)
+        mouse = to_own(mouse);
+    if (in.scaled == nullptr)
+        return mouse;
     const ImGuiWindow* moving = GImGui->MovingWindow;
-    if (moving != nullptr && moving->RootWindow == s.window)
+    if (moving != nullptr && moving->RootWindow == in.scaled->window)
         return ImVec2(mouse.x + g_move_shift.x, mouse.y + g_move_shift.y);
-    const ImVec2 at = own_at(s, mouse);
+    const ImVec2 at = own_at(*in.scaled, mouse);
     g_move_shift = ImVec2(at.x - mouse.x, at.y - mouse.y);
     return at;
 }
@@ -236,6 +279,18 @@ void close_segment(const Open& open)
         open.seen->drawn.push_back({fg, open.fg, fg->VtxBuffer.Size});
     if (bg->VtxBuffer.Size > open.bg)
         open.seen->drawn.push_back({bg, open.bg, bg->VtxBuffer.Size});
+}
+
+// An own addon's point as it's kept in the files, in the game's pixels, and back: from_own and to_own with the screen its
+// windows are placed for (own_screen), which a minimized window's isn't
+ownspace::View g_kept_view;
+ImVec2 to_file(ImVec2 p)
+{
+    return ImVec2(p.x * g_kept_view.x, p.y * g_kept_view.y);
+}
+ImVec2 from_file(ImVec2 p)
+{
+    return ImVec2(p.x / g_kept_view.x, p.y / g_kept_view.y);
 }
 
 // ---- config\layout.json -------------------------------------------------------------------------
@@ -289,11 +344,15 @@ void save()
     for (const auto& [name, e] : g_entries) {
         json::Value v = json::Value::make_object();
         v["owner"] = e.owner;
-        v["x"] = std::round(e.x);
-        v["y"] = std::round(e.y);
+        // (an own addon's too in the game's pixels, the same whatever size the game's window is: own_screen puts them back)
+        const bool own = own_owner(e.owner);
+        const ImVec2 at = own ? to_file(ImVec2(e.x, e.y)) : ImVec2(e.x, e.y);
+        const ImVec2 moved = own ? to_file(ImVec2(e.dx, e.dy)) : ImVec2(e.dx, e.dy);
+        v["x"] = std::round(at.x);
+        v["y"] = std::round(at.y);
         v["placed"] = e.placed;
-        v["dx"] = std::round(e.dx);
-        v["dy"] = std::round(e.dy);
+        v["dx"] = std::round(moved.x);
+        v["dy"] = std::round(moved.y);
         v["scale"] = std::round(e.scale * 1000) / 1000;
         if (e.objects)
             v["objects"] = true;
@@ -379,23 +438,23 @@ bool mouse_held()
 }
 
 // The window under the mouse as the last frame drew them, front first: ImGui's own search (FindHoveredWindow), each window
-// looked at in the pixels of the scaled window it's part of (`in`, null if none).
-ImGuiWindow* window_under(ImVec2 mouse, const Scaled*& in)
+// looked at in its own pixels (`in`: what's between those and the screen's).
+ImGuiWindow* window_under(ImVec2 mouse, Place& in)
 {
     ImGuiContext& g = *GImGui;
     const ImVec2 padding = g.Style.TouchExtraPadding;
     const ImVec2 padding_edges = g.IO.ConfigWindowsResizeFromEdges ? ImMax(padding, ImVec2(4.0f, 4.0f)) : padding;
-    in = nullptr;
+    in = {};
     for (int i = g.Windows.Size - 1; i >= 0; --i) {
         ImGuiWindow* window = g.Windows[i];
         if (!window->Active || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs) != 0)
             continue;
-        const Scaled* s = scale_of_window(window);
+        const Place at = place_of(window);
         ImRect box(window->OuterRectClipped);
         const bool edges = (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) == 0;
         box.Expand(edges ? padding_edges : padding);
-        if (box.Contains(s != nullptr ? own_at(*s, mouse) : mouse)) {
-            in = s;
+        if (box.Contains(own_at(at, mouse))) {
+            in = at;
             return window;
         }
     }
@@ -420,40 +479,40 @@ void before_new_frame(float& x, float& y)
 {
     g_mouse_window = g_hovered = nullptr;
     g_set_hovered = false;
-    if (GImGui == nullptr || g_scaled.empty()) {
+    const ImVec2 mouse(x, y);
+    if (GImGui == nullptr || (g_scaled.empty() && !ownspace::on()) || !ImGui::IsMousePosValid(&mouse)) {
         g_held = nullptr;
+        g_held_own = false;
         return;
     }
     const bool held = mouse_held();
-    const ImVec2 mouse(x, y);
-    const Scaled* in = nullptr;
+    Place in;
     g_hovered = window_under(mouse, in);
     // a press stays in the window it began in (a drag, a slider) until it's let go
-    if (held)
-        in = scaled_of(g_held);
-    else
-        g_held = in != nullptr ? in->window : nullptr;
-    if (in != nullptr) {
-        const ImVec2 at = mouse_in(*in, mouse);
-        x = at.x;
-        y = at.y;
-        g_mouse_window = in->window;
+    if (held) {
+        in = {scaled_of(g_held), g_held_own && ownspace::on()};
+    } else {
+        g_held = in.scaled != nullptr ? in.scaled->window : nullptr;
+        g_held_own = in.own;
     }
+    const ImVec2 at = mouse_in(in, mouse);
+    x = at.x;
+    y = at.y;
+    g_mouse_window = in.scaled != nullptr ? in.scaled->window : nullptr;
+    ownspace::mouse(in.own, mouse.x, mouse.y);
     g_set_hovered = !held;
 }
 
 void mouse_at(float& x, float& y)
 {
-    if (GImGui == nullptr || g_scaled.empty())
+    if (GImGui == nullptr || (g_scaled.empty() && !ownspace::on()))
         return;
-    const Scaled* in = nullptr;
+    Place in;
     if (mouse_held())
-        in = scaled_of(g_held); // as before_new_frame: a press stays in the window it began in
+        in = {scaled_of(g_held), g_held_own && ownspace::on()}; // as before_new_frame: a press stays in the window it began in
     else
         window_under(ImVec2(x, y), in);
-    if (in == nullptr)
-        return;
-    const ImVec2 at = mouse_in(*in, ImVec2(x, y));
+    const ImVec2 at = mouse_in(in, ImVec2(x, y));
     x = at.x;
     y = at.y;
 }
@@ -543,6 +602,98 @@ void widen_clip(const char* name, float scale)
 }
 } // namespace
 
+namespace {
+// An own addon's window ImGui is about to make: where config\imgui.ini has it, which is in the game's pixels (save_ini), in
+// the interface's
+void settings_to_own(const char* name)
+{
+    ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(name));
+    if (settings == nullptr)
+        return;
+    const ImVec2 at = from_file(ImVec2(settings->Pos.x, settings->Pos.y));
+    settings->Pos = ImVec2ih(at);
+}
+
+// config\imgui.ini's windows as ImGui writes them, the own addons' in the game's pixels like the others: the same place
+// whatever size the game's window is when it's read again
+void (*g_write_windows)(ImGuiContext*, ImGuiSettingsHandler*, ImGuiTextBuffer*) = nullptr;
+void save_ini(ImGuiContext* context, ImGuiSettingsHandler* handler, ImGuiTextBuffer* out)
+{
+    std::vector<std::pair<ImGuiWindow*, ImVec2>> was;
+    if (ownspace::on())
+        for (const auto& [name, s] : g_seen)
+            if (s.window != nullptr && own_owner(s.owner)) {
+                was.emplace_back(s.window, s.window->Pos);
+                s.window->Pos = to_file(s.window->Pos);
+            }
+    g_write_windows(context, handler, out);
+    for (const auto& [window, pos] : was)
+        window->Pos = pos;
+}
+
+// One way across or down: a place as a share of the screen's room for a window `size` long (0 at its left or top edge, 1
+// at its right or bottom one), and back. A window about as big as the screen: a share of the screen.
+float room(float size, float screen)
+{
+    return screen - size > screen * 0.1f ? screen - size : screen;
+}
+ImVec2 share(ImVec2 pos, ImVec2 size)
+{
+    const ownspace::View screen = ownspace::screen();
+    return ImVec2(pos.x / room(size.x, screen.x), pos.y / room(size.y, screen.y));
+}
+
+// An own addon's window shown: its share of the screen noted when it isn't where own_screen put it
+void note_anchor(Seen& s, float scale)
+{
+    const ImVec2 size(s.size.x * scale, s.size.y * scale);
+    if (same(s.anchor_pos, s.pos) && same(s.anchor_size, size))
+        return;
+    s.anchor = share(s.pos, size);
+    s.anchor_pos = s.pos;
+    s.anchor_size = size;
+}
+
+constexpr float kSmallestScreen = 320.0f; // under it the game's window is minimized, or on its way
+ImVec2 g_own_screen{};                    // the size the own addons' windows are placed for
+bool g_own_small = false;                 // the screen is under that now: where they're pushed to isn't kept
+} // namespace
+
+void own_screen(float w, float h, float game_w, float game_h)
+{
+    const bool was_small = std::exchange(g_own_small, w < kSmallestScreen || h < kSmallestScreen);
+    if (GImGui == nullptr || g_own_small)
+        return;
+    g_kept_view = {game_w / w, game_h / h};
+    if (g_write_windows == nullptr)
+        if (ImGuiSettingsHandler* handler = ImGui::FindSettingsHandler("Window"))
+            g_write_windows = std::exchange(handler->WriteAllFn, &save_ini);
+    if (g_own_screen.x == 0)
+        g_own_screen = ImVec2(game_w, game_h); // (layout.json's are in the game's pixels)
+    if (!was_small && g_own_screen.x == w && g_own_screen.y == h)
+        return;
+    const ImVec2 by(w / g_own_screen.x, h / g_own_screen.y);
+    g_own_screen = ImVec2(w, h);
+    for (auto& [name, e] : g_entries)
+        if (own_owner(e.owner)) {
+            e.x *= by.x;
+            e.y *= by.y;
+            e.dx *= by.x;
+            e.dy *= by.y;
+        }
+    for (auto& [name, s] : g_seen) {
+        if (s.window == nullptr || !own_owner(s.owner) || s.anchor_size.x <= 0)
+            continue;
+        s.gave_valid = s.echo = false;
+        ImGui::SetWindowPos(s.window, ImVec2(s.anchor.x * room(s.anchor_size.x, w), s.anchor.y * room(s.anchor_size.y, h)));
+        s.pos = s.anchor_pos = s.window->Pos;
+        if (Entry* e = entry_of(name); e != nullptr && !s.move) {
+            e->x = s.pos.x;
+            e->y = s.pos.y;
+        }
+    }
+}
+
 int before_begin(const char* name, const std::string& owner)
 {
     if (name == nullptr || GImGui == nullptr)
@@ -561,6 +712,8 @@ int before_begin(const char* name, const std::string& owner)
     s.frame = frame;
     ImGuiNextWindowData& next = g.NextWindowData;
     ImGuiWindow* window = ImGui::FindWindowByName(name);
+    if (window == nullptr && ownspace::on() && own_owner(s.owner))
+        settings_to_own(name);
     Entry* e = entry_of(name);
     const bool move = std::exchange(s.move, false);
 
@@ -587,7 +740,7 @@ int before_begin(const char* name, const std::string& owner)
     }
     if (e != nullptr && e->placed && (appearing || move) && !(addon_placed && s.pinned))
         ImGui::SetNextWindowPos(ImVec2(e->x, e->y), ImGuiCond_Always);
-    widen_clip(name, (e != nullptr ? e->scale : 1.0f) * (own_owner(s.owner) ? g_own_scale : 1.0f));
+    widen_clip(name, e != nullptr ? e->scale : 1.0f);
     return flags_of(e);
 }
 
@@ -625,7 +778,7 @@ void after_begin()
     if (!g_open.empty())
         close_segment(g_open.back());
     const Entry* e = entry_of(found->first);
-    const float scale = (e != nullptr ? e->scale : 1.0f) * (own_owner(s.owner) ? g_own_scale : 1.0f);
+    const float scale = e != nullptr ? e->scale : 1.0f;
     g_open.push_back({window, &s, ImGui::GetForegroundDrawList()->VtxBuffer.Size, ImGui::GetBackgroundDrawList()->VtxBuffer.Size, scale});
     // what's begun inside it (its drop-down lists, popups and tooltips) clipped as it is
     widen_viewport(scale);
@@ -665,6 +818,7 @@ void end_frame()
     if (GImGui == nullptr)
         return;
     restore_clip();
+    ownspace::end_frame();
     ImGuiContext& g = *GImGui;
     const int frame = g.FrameCount;
     // a window its addon didn't end (ImGui ends it at the frame's end): what it drew up to now
@@ -679,8 +833,12 @@ void end_frame()
             continue;
         s.pos = s.window->Pos;
         s.size = s.window->Size;
+        const bool own = own_owner(s.owner);
         Entry* e = entry_of(name);
-        if (e != nullptr && !s.move) { // (a move set after its Begin this frame happens at the next)
+        const float scale = e != nullptr ? e->scale : 1.0f;
+        if (own && !g_own_small)
+            note_anchor(s, scale);
+        if (e != nullptr && !s.move && !(own && g_own_small)) { // (a move set after its Begin this frame happens at the next)
             if (!same(ImVec2(e->x, e->y), s.pos)) {
                 e->x = s.pos.x;
                 e->y = s.pos.y;
@@ -693,18 +851,17 @@ void end_frame()
                 touch();
             }
         }
-        const float set_scale = e != nullptr ? e->scale : 1.0f;
-        const float scale = set_scale * (own_owner(s.owner) ? g_own_scale : 1.0f);
         if (scale != 1)
             g_scaled.push_back({s.window, s.pos, scale});
         Window w;
         w.name = name;
         w.owner = s.owner;
-        w.x = s.pos.x;
-        w.y = s.pos.y;
-        w.w = s.size.x * scale;
-        w.h = s.size.y * scale;
-        w.scale = set_scale;
+        const ImVec2 at = own ? from_own(s.pos) : s.pos, size = own ? from_own(s.size) : s.size;
+        w.x = at.x;
+        w.y = at.y;
+        w.w = size.x * scale;
+        w.h = size.y * scale;
+        w.scale = scale;
         w.shown = true;
         w.pinned = s.pinned;
         w.saved = e != nullptr;
@@ -728,10 +885,15 @@ void end_frame()
                     scale_list(window->DrawList, *s);
         for (const auto& [name, s] : g_seen)
             if (s.frame == frame && s.drawn_frame == frame)
-                if (const Scaled* scaled = scaled_of(s.window))
+                if (const Scaled* scaled = scaled_of(s.window)) {
+                    Scaled by = *scaled;
+                    if (own_owner(s.owner)) // (what an own addon drew there is on the game's pixels already: ownspace::Scope)
+                        by.origin = from_own(by.origin);
                     for (const Segment& segment : s.drawn)
-                        scale_vertices(segment.list, segment.from, segment.to, *scaled);
+                        scale_vertices(segment.list, segment.from, segment.to, by);
+                }
     }
+    ownspace::apply();
     // the Layout tab's outline, round the window as it's drawn
     if (g_highlight_frame >= frame - 1) {
         for (const std::vector<Window>* shown : {&g_shown, &g_objects_shown}) {
@@ -751,10 +913,10 @@ void end_frame()
 
 void visual_rect(const ImGuiWindow* window, float& x0, float& y0, float& x1, float& y1)
 {
-    const Scaled* s = scale_of_window(window);
-    if (s == nullptr)
+    const Place in = place_of(window);
+    if (in.scaled == nullptr && !in.own)
         return;
-    const ImVec2 a = drawn_at(*s, ImVec2(x0, y0)), b = drawn_at(*s, ImVec2(x1, y1));
+    const ImVec2 a = drawn_at(in, ImVec2(x0, y0)), b = drawn_at(in, ImVec2(x1, y1));
     x0 = a.x;
     y0 = a.y;
     x1 = b.x;
@@ -834,8 +996,9 @@ std::vector<Window> windows()
         Window w;
         w.name = name;
         w.owner = e.owner;
-        w.x = e.x;
-        w.y = e.y;
+        const ImVec2 at = own_owner(e.owner) ? from_own(ImVec2(e.x, e.y)) : ImVec2(e.x, e.y);
+        w.x = at.x;
+        w.y = at.y;
         w.scale = e.scale;
         w.pinned = !e.objects && !e.placed && (e.dx != 0 || e.dy != 0);
         w.saved = true;
@@ -889,8 +1052,10 @@ void set(const std::string& name, const float* x, const float* y, const float* s
     if (s != nullptr && !s->owner.empty())
         e.owner = s->owner;
     if (x != nullptr || y != nullptr) {
-        e.x = x != nullptr ? *x : e.x;
-        e.y = y != nullptr ? *y : e.y;
+        const ImVec2 to(x != nullptr ? *x : 0.0f, y != nullptr ? *y : 0.0f);
+        const ImVec2 at = own_owner(e.owner) ? to_own(to) : to; // (given in the game's pixels)
+        e.x = x != nullptr ? at.x : e.x;
+        e.y = y != nullptr ? at.y : e.y;
         e.placed = true;
         e.dx = e.dy = 0;
         if (s != nullptr)

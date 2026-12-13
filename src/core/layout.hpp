@@ -83,7 +83,7 @@ std::vector<ObjectMove> objects(const std::vector<ObjectGroup>& groups, int sour
 struct Window {
     std::string name;   // ImGui's, with any ## part
     std::string owner;  // as before_begin had it ("" if it hasn't been seen since the game started)
-    float x = 0, y = 0; // its top-left corner, in VanaCore's interface pixels (where it was last, if it isn't shown)
+    float x = 0, y = 0; // its top-left corner, in the game's pixels, ImGui's (where it was last, if it isn't shown)
     float w = 0, h = 0; // as it's drawn (its scale with it)
     float scale = 1;     // set here
     bool shown = false;  // drawn in the last frame
@@ -95,7 +95,7 @@ struct Window {
 
 // Every window drawn in the last frame, then each layout.json has that isn't.
 std::vector<Window> windows();
-// Window `name` moved to (x, y) and/or scaled (a null pointer: that one as it is). The move happens at its next Begin.
+// Window `name` moved to (x, y), in the game's pixels, and/or scaled (a null pointer: that one as it is). The move happens at its next Begin.
 void set(const std::string& name, const float* x, const float* y, const float* scale);
 // Window `name` locked (the mouse can't drag or resize it; its addon, Addons > Layout and the HUD Manager still move it)
 // and/or with no pointer events (the mouse goes through it and its child windows, to what's under it: the game, another
@@ -107,10 +107,14 @@ void reset(const std::string& name);
 // Window `name` outlined on the screen for this frame and the next (call it each frame).
 void highlight(const std::string& name);
 
-// Each frame, from gui::begin_frame: ImGui works in the game's pixels, and VanaCore's own windows (its addons', "vanacore/...",
-// and /vana stats' and graph's) are drawn at `scale` (the game's pixels to an interface pixel) on top of what's set for them,
-// so they keep their size in the interface's pixels.
+// Each frame, from gui::begin_frame: ImGui works in the game's pixels, and the windows VanaCore's C++ draws (/vana stats'
+// and graph's) are drawn at `scale` (the game's pixels to an interface pixel), so they keep their size in the
+// interface's pixels. Its addons' ("vanacore/...") are laid out in the interface's pixels whole (ownspace.hpp).
 void set_own_scale(float scale);
+// ... and the interface's size, which is the own addons' screen, with the game's, from ownspace::begin_frame. When it isn't
+// what it was (the game's window made bigger or smaller) their windows go where they were on the old one: one at the right
+// edge stays there. Not while the window is too small to be in use (minimized).
+void own_screen(float w, float h, float game_w, float game_h);
 
 // Who begins window `name` (ImGui's, with any ## part), as before_begin had it ("ashita/fancychat"): "" for one no addon
 // or plugin has begun (VanaCore's own its C++ draws, "VanaCore stats").

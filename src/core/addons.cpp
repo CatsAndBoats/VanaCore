@@ -52,6 +52,7 @@
 #include "lua_api.hpp"
 #include "lua_net.hpp"
 #include "compat/ashita/host.hpp"
+#include "ownspace.hpp"
 #include "packets.hpp"
 #include "packetwatch.hpp"
 #include "perf.hpp"
@@ -409,7 +410,12 @@ bool call(Addon& addon, int nargs, int nresults, std::string& error)
     ++g_depth;
     ++addon.busy;
     Fault fault;
-    const int status = guarded_pcall(L, nargs, nresults, base, fault);
+    int status;
+    {
+        // in ImGui's frame, VanaCore's own addons draw in its interface's pixels
+        const ownspace::Scope pixels(addon.context.flavour == lua_api::Flavour::VanaCore);
+        status = guarded_pcall(L, nargs, nresults, base, fault);
+    }
     --addon.busy;
     --g_depth;
     if (timed) {

@@ -154,9 +154,10 @@ function M.S(n)
 end
 local S = M.S
 
--- where ImGui places windows: the game's pixels (ImGui's DisplaySize), not the interface's (vana.ui.screen, the size
--- this window is laid out at). Returns their width and height, and the scale VanaCore's own windows are drawn at
--- there (layout.cpp's own scale): a window ww wide in the interface's pixels is ww * k wide on ImGui's screen.
+-- where ImGui places windows (its DisplaySize), and the scale there of this window, laid out in the interface's pixels
+-- (vana.ui.screen): a window ww wide is ww * k wide on ImGui's screen. The two are the same size, k 1, since VanaCore's
+-- addons draw in the interface's pixels (ownspace.cpp); up to 0.9.54 ImGui's was the game's, and k wasn't 1 once the game's
+-- window had been resized.
 function M.display(screen_w, screen_h)
     local ok, io = pcall(imgui.GetIO)
     local w, h = 0, 0

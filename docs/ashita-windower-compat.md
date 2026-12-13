@@ -80,7 +80,7 @@ Each frame is driven from VanaCore's `IDirect3DDevice8::Present` hook (`overlay.
      `PreRender`, their text and primitives, and `PostRender`;
    - then in VanaCore's interface pixels: VanaCore's label and FPS counter, ImGui's draw data
      (ImGui works in the game's pixels, as Ashita's does; its vertices and clip rectangles are
-     scaled here, and VanaCore's own ImGui windows drawn larger to keep their size), and addons'
+     scaled here; VanaCore's own addons draw in the interface's pixels, `ownspace.cpp`), and addons'
      text boxes and the `/vana` window.
 8. The real `Present`.
 

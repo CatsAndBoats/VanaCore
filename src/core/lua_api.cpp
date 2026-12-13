@@ -76,6 +76,7 @@
 #include "mcp.hpp"
 #include "outline.hpp"
 #include "overlay.hpp"
+#include "ownspace.hpp"
 #include "packets.hpp"
 #include "plugin_memory.hpp"
 #include "plugins.hpp"
@@ -3345,11 +3346,19 @@ int ipc_send(lua_State* L)
     return 1;
 }
 
+// Places and sizes of vana.layout are in the caller's pixels: a VanaCore addon's the interface's (vana.ui.screen), another's
+// ImGui's, the game's. This: the game's pixels to one of the caller's
+ownspace::View layout_view(lua_State* L)
+{
+    return context(L).flavour == Flavour::VanaCore ? ownspace::view() : ownspace::View{};
+}
+
 // vana.layout.windows(): addons' and plugins' ImGui windows (layout.hpp), those drawn in the last frame first, then the
 // ones config\layout.json has that aren't: each { name, owner ("ashita/partyfinder", "plugin/minimap"), x, y, w, h,
 // scale, shown, pinned (its addon places it every frame), saved, locked, no_pointer (vana.layout.flags) }
 int layout_windows(lua_State* L)
 {
+    const ownspace::View view = layout_view(L);
     const std::vector<layout::Window> windows = layout::windows();
     lua_createtable(L, static_cast<int>(windows.size()), 0);
     for (size_t i = 0; i < windows.size(); ++i) {
@@ -3357,10 +3366,10 @@ int layout_windows(lua_State* L)
         lua_createtable(L, 0, 12);
         set_string(L, "name", w.name);
         set_string(L, "owner", w.owner);
-        set_number(L, "x", w.x);
-        set_number(L, "y", w.y);
-        set_number(L, "w", w.w);
-        set_number(L, "h", w.h);
+        set_number(L, "x", w.x / view.x);
+        set_number(L, "y", w.y / view.y);
+        set_number(L, "w", w.w / view.x);
+        set_number(L, "h", w.h / view.y);
         set_number(L, "scale", w.scale);
         set_bool(L, "shown", w.shown);
         set_bool(L, "pinned", w.pinned);
@@ -3376,11 +3385,13 @@ int layout_windows(lua_State* L)
 int layout_set(lua_State* L)
 {
     const std::string name = luaL_checkstring(L, 1);
+    const ownspace::View view = layout_view(L);
+    const float to_game[3] = {view.x, view.y, 1.0f};
     float values[3];
     const float* given[3] = {};
     for (int i = 0; i < 3; ++i)
         if (lua_isnumber(L, i + 2)) {
-            values[i] = static_cast<float>(lua_tonumber(L, i + 2));
+            values[i] = static_cast<float>(lua_tonumber(L, i + 2)) * to_game[i];
             given[i] = &values[i];
         }
     layout::set(name, given[0], given[1], given[2]);
@@ -3428,8 +3439,12 @@ int layout_highlight(lua_State* L)
 int layout_outline(lua_State* L)
 {
     const std::string_view what = luaL_checkstring(L, 1);
-    outline::snap(static_cast<int>(luaL_optinteger(L, 2, 0)), std::strcmp(luaL_optstring(L, 4, "left"), "right") == 0);
-    outline::label(luaL_optstring(L, 3, ""));
+    const int snap = static_cast<int>(luaL_optinteger(L, 2, 0));
+    const char* label = luaL_optstring(L, 3, "");
+    const bool right = std::strcmp(luaL_optstring(L, 4, "left"), "right") == 0;
+    const ownspace::Suspend pixels; // (drawn in the game's; nothing from here on raises a Lua error)
+    outline::snap(snap, right);
+    outline::label(label);
     double x = -1, y = -1;
     const bool drawn = what == "buffs"    ? buffwin::outline(&x, &y)
                        : what == "chat"   ? chat::outline(0, &x, &y)
@@ -3462,15 +3477,19 @@ int layout_outline(lua_State* L)
 // arrow keys'. True if it was drawn, and the frame a move is let go where it went and where it was: x, y, from_x, from_y
 int layout_box(lua_State* L)
 {
-    const addonbox::Result r = addonbox::box(luaL_checkstring(L, 1), luaL_optstring(L, 2, ""),
-                                             static_cast<int>(luaL_optinteger(L, 3, 0)), lua_toboolean(L, 4) != 0);
+    const char* name = luaL_checkstring(L, 1);
+    const char* label = luaL_optstring(L, 2, "");
+    const int snap = static_cast<int>(luaL_optinteger(L, 3, 0));
+    const ownspace::View view = layout_view(L);
+    const ownspace::Suspend pixels; // (drawn in the game's)
+    const addonbox::Result r = addonbox::box(name, label, snap, lua_toboolean(L, 4) != 0);
     lua_pushboolean(L, r.drawn);
     if (!r.released)
         return 1;
-    lua_pushnumber(L, r.x);
-    lua_pushnumber(L, r.y);
-    lua_pushnumber(L, r.from_x);
-    lua_pushnumber(L, r.from_y);
+    lua_pushnumber(L, r.x / view.x);
+    lua_pushnumber(L, r.y / view.y);
+    lua_pushnumber(L, r.from_x / view.x);
+    lua_pushnumber(L, r.from_y / view.y);
     return 5;
 }
 
@@ -3546,6 +3565,7 @@ int layout_grid(lua_State* L)
     const unsigned lines = colour(luaL_optstring(L, 2, "#FFFFFF"), luaL_optnumber(L, 3, 0.25));
     const unsigned fill = lua_isstring(L, 4) ? colour(lua_tostring(L, 4), luaL_optnumber(L, 5, 0.3)) : 0;
     const unsigned centre = colour(luaL_optstring(L, 2, "#FFFFFF"), luaL_optnumber(L, 6, luaL_optnumber(L, 3, 0.25)));
+    const ownspace::Suspend game_pixels;
     outline::grid(pixels, lines, centre, fill);
     return 0;
 }

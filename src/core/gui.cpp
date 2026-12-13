@@ -25,6 +25,7 @@
 #include "layout.hpp"
 #include "mapwin.hpp"
 #include "log.hpp"
+#include "ownspace.hpp"
 
 // ImGui's failed checks (imconfig.h): logged once each, then ImGui carries on as Ashita's does.
 void vanacore_imgui_assert(const char* expression, const char* file, int line)
@@ -119,10 +120,16 @@ void set_ime_data(ImGuiContext* context, ImGuiViewport* viewport, ImGuiPlatformI
     RECT client{};
     const HWND window = static_cast<HWND>(viewport->PlatformHandleRaw);
     const ImVec2 size = context->IO.DisplaySize;
+    // the text box as it's drawn (an own addon's window, or a scaled one)
+    if (context->ActiveIdWindow != nullptr) {
+        ImVec2 end(data->InputPos.x, data->InputPos.y + data->InputLineHeight);
+        layout::visual_rect(context->ActiveIdWindow, scaled.InputPos.x, scaled.InputPos.y, end.x, end.y);
+        scaled.InputLineHeight = end.y - scaled.InputPos.y;
+    }
     if (window != nullptr && size.x > 0 && size.y > 0 && GetClientRect(window, &client)) {
         const float sx = static_cast<float>(client.right) / size.x, sy = static_cast<float>(client.bottom) / size.y;
-        scaled.InputPos = ImVec2(data->InputPos.x * sx, data->InputPos.y * sy);
-        scaled.InputLineHeight = data->InputLineHeight * sy;
+        scaled.InputPos = ImVec2(scaled.InputPos.x * sx, scaled.InputPos.y * sy);
+        scaled.InputLineHeight *= sy;
     }
     g_default_ime(context, viewport, &scaled);
 }
@@ -754,6 +761,8 @@ void begin_frame(void* device, HWND window, unsigned width, unsigned height, uns
     g_game_per_ui_x = game_per_ui_x;
     g_game_per_ui_y = game_per_ui_y;
     layout::set_own_scale(std::sqrt(game_per_ui_x * game_per_ui_y));
+    ownspace::begin_frame(static_cast<float>(width), static_cast<float>(height), static_cast<float>(game_width),
+                          static_cast<float>(game_height)); // VanaCore's addons: in the interface's pixels
     width = game_width;
     height = game_height;
     ImGuiIO& io = ImGui::GetIO();
@@ -804,6 +813,7 @@ void begin_frame(void* device, HWND window, unsigned width, unsigned height, uns
     }
     ImGui::NewFrame();
     layout::after_new_frame();
+    ownspace::after_new_frame();
     addonbox::after_new_frame(on_screen.x, on_screen.y); // over an addon's box (Addon View), its window doesn't have the mouse
     if (g_gamepad_frames > 0)
         --g_gamepad_frames;
