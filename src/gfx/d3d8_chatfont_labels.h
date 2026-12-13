@@ -12,12 +12,14 @@
  * as narrow as the game's on average but no narrower than CF_NARROWEST; what doesn't fit runs on past the button, as an
  * unsqueezed label in a font larger than the game's does ("Current Time"). The whole word made smaller to end where the game's
  * does instead, "Communication" stood about two thirds as tall as the labels around it (Okreya, 2026-11-09); at 85% wide, as
- * tall as "Current Time" (12 px capitals, 9 px x-height, measured live), it still read as small. The label's `n` letters
+ * tall as "Current Time" (12 px capitals, 9 px x-height, measured live), it still read as small. The Action Menu's ("Switch
+ * Target") at the font's own width always: labeltext.cpp draws them whole, these only as a picked one flashes. The label's `n` letters
  * in `order`, left to right */
 static void cf_unsqueeze(const uint16_t* order, uint32_t n)
 {
     CfGlyph* k = g_cf.kept;
-    if (n == 0 || k[order[0]].font != VANA_FONT_MAINMENU)
+    const int action = n > 0 && k[order[0]].font == VANA_FONT_ACTIONMENU;
+    if (n == 0 || (!action && k[order[0]].font != VANA_FONT_MAINMENU))
         return;
     int squeezed = 0;
     float across = 0.0f; /* (the game's letters' widths to their heights, added up) */
@@ -30,7 +32,7 @@ static void cf_unsqueeze(const uint16_t* order, uint32_t n)
     if (!squeezed)
         return;
     /* (every letter alike: the game's vary with its rounding) */
-    const float keep = g_cf.label_fixed ? 1.0f : fmaxf(across / (float)n, CF_NARROWEST);
+    const float keep = action || g_cf.label_fixed ? 1.0f : fmaxf(across / (float)n, CF_NARROWEST);
     for (uint32_t m = 0; m < n; ++m)
         k[order[m]].scale[0] = k[order[m]].scale[1] * keep;
 }

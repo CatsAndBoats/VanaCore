@@ -28,7 +28,8 @@ namespace {
 // windows are taken too (chatfont::main_menu_window: "menuwind" and "socialme", one list in VanaCore's, and the menus they open
 // in its place), their buttons' labels in mainmenu.font: laid one letter at a time from the game's, the same letter came out a
 // pixel different from one label to the next, "Bazaar" not quite like the rest (reported 2026-12-08: "is this glyph replacement
-// or true text replacement?").
+// or true text replacement?"). The Action Menu's (chatfont::action_menu_window: "playermo", its Magic and Abilities lists) too,
+// in action.font: its "Switch Target", squeezed by the game, stood narrow among the rest (reported 2026-12-13).
 constexpr const char* kWindows[] = {"conf", "cfilter ", "fxfilter", "textcol"};
 constexpr std::ptrdiff_t kLayoutName = 0x46; // a layout's name, 16 letters
 constexpr std::ptrdiff_t kRect = 0x3A;       // a window's left, top, right and bottom (shorts, the interface's units)
@@ -53,9 +54,12 @@ constexpr int kQuadsMost = 2048, kLettersMost = 768, kLabelsMost = 128, kDepthMo
 constexpr std::size_t kTextSize = 48; // a label's letters kept ("Furniture Camera Collision" is 26)
 constexpr int kSpace = 3;             // a gap this wide between a label's letters is a space (gamewin.cpp's)
 // ... and in a label the game squeezes to fit its button (its letters' quads narrower than their texels, "Communication" 7 units
-// for 9; the main menu's alone, mainmenu.font.fixed): its spaces are 2 ("Alter Ego Points", "Remove Member", "Edit Equip. Set":
-// ROM\119\51.DAT's labels, every gap of 2 in one a space)
+// for 9; the main menu's, with mainmenu.font.fixed, and the Action Menu's): its spaces are 2 ("Alter Ego Points", "Remove
+// Member", "Edit Equip. Set": ROM\119\51.DAT's labels, every gap of 2 in one a space)
 constexpr int kSqueezedSpace = 2;
+// ... and a gap this much wider than the label's letters' usual one (the middle of its gaps) is a space too, in a label of more
+// than kFewGaps: "Want to Buy"'s is 2 among -1s, and a squeezed "Looking for Friends"'s 1
+constexpr int kWiderSpace = 2, kFewGaps = 4;
 constexpr int kJoin = 8;             // ... and one wider than this another label on the line ("Min" and "Max")
 constexpr int kOverlap = 4;           // a letter may start this far left of the last's end (a "y" under the next letter)
 constexpr int kUnderMost = 4;         // a label's shadow copy stands no further than this right and down of it
@@ -67,14 +71,15 @@ struct Letter {
     short base;                     // what it stands on
     char c;                         // 0: not a label's letter, or not drawn a texel to a unit
     bool shadow;
-    bool squeezed; // drawn narrower than its texels (a main menu label the game squeezes)
+    bool squeezed; // drawn narrower than its texels (a main menu or Action Menu label the game squeezes)
     std::uint32_t tint; // A R G B
     short label;        // its label in the frame's, -1 none
 };
 enum State : std::uint8_t { kUndecided, kTaken, kLeft };
 struct Label {
     char text[kTextSize];
-    std::uint8_t n;                // its letters (and spaces)
+    std::int8_t gaps[kTextSize];   // each letter's from the one before it, units (space_words)
+    std::uint8_t n;                // its letters (and spaces, once space_words has put them in)
     short left, right, top, bottom, base;
     std::uint32_t tint;
     bool shadow, ok;               // ok: every letter of it known, and room for them
@@ -89,9 +94,9 @@ struct Label {
 struct Frame {
     const void* window;
     short rect[4];
-    bool button;  // bars in it: its labels are the buttons' (in a main menu window, the main menu's)
-    bool menu;    // a main menu window's
-    bool squeeze; // ... whose squeezed labels are taken too (mainmenu.font.fixed)
+    bool button;  // bars in it: its labels are its window's buttons' (buttons)
+    int buttons;  // its window's buttons' area (Now's)
+    bool squeeze; // its squeezed labels are taken too (the main menu's with mainmenu.font.fixed, the Action Menu's)
     float scale[3]; // its window's scale and the point it's about (Now's)
     Letter letters[kLettersMost];
     int count;
@@ -106,7 +111,7 @@ int g_depth = 0;
 struct Now {
     const void* window;
     short rect[4];
-    bool menu;      // a main menu window (chatfont::main_menu_window), not a Config window
+    int buttons;    // its buttons' labels' area: VANA_FONT_MAINMENU, VANA_FONT_ACTIONMENU, or VANA_FONT_BUTTONS (a Config window)
     float scale[3]; // its scale (hudwin's <id>.scale, mainmenu.scale; 1 none) and the point it's about
 };
 Now g_now = {};
@@ -115,7 +120,7 @@ struct Text {
     const void* window;
     int index;            // its window's place in the frame's windows (listtext::window_now; -1 none): what's drawn after it
     float scale[3];       // its window's scale and the point it's about (Frame's)
-    int area;             // VANA_FONT_BUTTONS, VANA_FONT_MAINMENU or VANA_FONT_TITLES
+    int area;             // VANA_FONT_BUTTONS, _MAINMENU, _ACTIONMENU or _TITLES
     int x, base;          // its pen's start and its baseline, the interface's units
     std::uint32_t colour; // as drawn: A R G B, FFh full
     short under_x, under_y;
@@ -232,18 +237,52 @@ int begin_label(Frame& f, const Letter& first)
 
 void add_letter(Label& label, const Letter& l)
 {
-    const auto push = [&label](char c) {
-        if (c == 0 || label.n + 1u >= kTextSize)
-            label.ok = false;
-        else
-            label.text[label.n++] = c;
-    };
+    if (l.c == 0 || label.n + 1u >= kTextSize) {
+        label.ok = false;
+    } else {
+        label.gaps[label.n] = static_cast<std::int8_t>(l.left - label.right); // (joined: -kOverlap to kJoin)
+        label.text[label.n++] = l.c;
+    }
     label.squeezed |= l.squeezed;
-    if (label.n > 0 && l.left - label.right >= (label.squeezed ? kSqueezedSpace : kSpace))
-        push(' ');
-    push(l.c);
     label.right = std::max(label.right, l.right);
     label.top = std::min(label.top, l.top), label.bottom = std::max(label.bottom, l.bottom);
+}
+
+bool small_letter(char c) { return c >= 'a' && c <= 'z'; }
+bool capital(char c) { return c >= 'A' && c <= 'Z'; }
+
+// Whether a word starts at `b`, `gap` after `a`: by the gap, or a capital after a small letter (the game leaves as little as no
+// gap there: "Blue Magic" 2, "Great Axe" 1, "Monster Knowledge" -1). `usual` the label's usual gap, 127 for too few to tell
+bool word_starts(char a, char b, int gap, int usual, bool squeezed)
+{
+    if (gap >= (squeezed ? kSqueezedSpace : kSpace) || (small_letter(a) && capital(b)))
+        return true;
+    return gap >= (squeezed ? 1 : kSqueezedSpace) && gap >= usual + kWiderSpace && a != '(' && b != ')';
+}
+
+// `label`'s words told apart, once all its letters are in it: a space put before each
+void space_words(Label& label)
+{
+    if (!label.ok || label.n < 2)
+        return;
+    const int count = label.n, gaps = count - 1;
+    std::int8_t sorted[kTextSize];
+    std::copy(label.gaps + 1, label.gaps + count, sorted);
+    std::sort(sorted, sorted + gaps);
+    const int usual = gaps >= kFewGaps ? sorted[gaps / 2] : 127;
+    char letters[kTextSize];
+    std::memcpy(letters, label.text, sizeof letters);
+    label.n = 1;
+    for (int i = 1; i < count; ++i) {
+        const bool space = word_starts(letters[i - 1], letters[i], label.gaps[i], usual, label.squeezed);
+        if (label.n + (space ? 2u : 1u) >= kTextSize) {
+            label.ok = false;
+            return;
+        }
+        if (space)
+            label.text[label.n++] = ' ';
+        label.text[label.n++] = letters[i];
+    }
 }
 
 // The frame's letters put together into labels: each pass's (the letters', then the shadow copies'), line by line, left to right
@@ -271,6 +310,8 @@ void group(Frame& f)
         l.label = static_cast<short>(current);
         last = &l;
     }
+    for (int i = 0; i < f.label_count; ++i)
+        space_words(f.labels[i]);
 }
 
 // Shadow copy `shadow` is label `main`'s: its letters, a little right and down of it
@@ -313,11 +354,9 @@ Letter* find(Frame& f, const char* quad)
 
 int area_of(const Frame& f)
 {
-    // (as d3d8_chatfont.h cf_what takes a label's letter: a button's in a main menu window the main menu's, any other the
-    // buttons', the rest the titles')
-    if (!f.button)
-        return VANA_FONT_TITLES;
-    return f.menu ? VANA_FONT_MAINMENU : VANA_FONT_BUTTONS;
+    // (as d3d8_chatfont.h cf_what takes a label's letter: a button's in a main menu window the main menu's, in the Action Menu's
+    // its own, any other the buttons', the rest the titles')
+    return f.button ? f.buttons : VANA_FONT_TITLES;
 }
 
 // Whether `label`, its shape drawn at x, y at a scale, is drawn whole: at the game's own size, its font True Font's, all of it
@@ -475,17 +514,19 @@ bool config_window(const char* layout)
     return false;
 }
 
-Window::Window(const void* window, const char* layout) : was_(g_now.window), was_menu_(g_now.menu)
+Window::Window(const void* window, const char* layout) : was_(g_now.window), was_buttons_(g_now.buttons)
 {
     std::memcpy(was_scale_, g_now.scale, sizeof was_scale_);
     std::memcpy(was_rect_, g_now.rect, sizeof was_rect_);
     g_now = {};
     if (window == nullptr || layout == nullptr || !chatfont::labels_on())
         return;
-    const bool menu = chatfont::main_menu_window(layout);
-    if (!(menu || config_window(layout)) || gameui::veiled(window) || !read_rect(window, g_now.rect))
+    const int buttons = chatfont::main_menu_window(layout)     ? VANA_FONT_MAINMENU
+                        : chatfont::action_menu_window(layout) ? VANA_FONT_ACTIONMENU
+                                                               : VANA_FONT_BUTTONS;
+    if ((buttons == VANA_FONT_BUTTONS && !config_window(layout)) || gameui::veiled(window) || !read_rect(window, g_now.rect))
         return;
-    g_now.window = window, g_now.menu = menu;
+    g_now.window = window, g_now.buttons = buttons;
     // (a window drawn at a scale of its own: its labels that many times their size about its point; read off the window and
     // its settings, as hudwin's Scaled reads it around the draw)
     double s = 1.0, ox = 0.0, oy = 0.0;
@@ -500,7 +541,7 @@ Window::~Window()
 {
     g_now.window = was_;
     std::memcpy(g_now.rect, was_rect_, sizeof was_rect_);
-    g_now.menu = was_menu_;
+    g_now.buttons = was_buttons_;
     std::memcpy(g_now.scale, was_scale_, sizeof was_scale_);
 }
 
@@ -511,7 +552,8 @@ Shape::Shape(const void* shape) : pushed_(false)
     Frame& f = g_frames[g_depth++];
     pushed_ = true;
     f.window = g_now.window, f.button = false, f.count = 0, f.label_count = 0, f.next = 0;
-    f.menu = g_now.menu, f.squeeze = g_now.menu && chatfont::label_fixed();
+    f.buttons = g_now.buttons;
+    f.squeeze = f.buttons == VANA_FONT_ACTIONMENU || (f.buttons == VANA_FONT_MAINMENU && chatfont::label_fixed());
     std::memcpy(f.scale, g_now.scale, sizeof f.scale);
     std::memcpy(f.rect, g_now.rect, sizeof f.rect);
     if (!collect(f, static_cast<const char*>(shape))) {
