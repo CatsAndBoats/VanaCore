@@ -2163,6 +2163,8 @@ TIPS.rows = {
         .. 'DirectX 9: the game as it is, through DirectX 9. Works with ReShade or DXVK.\n'
         .. 'DirectX 11: VanaCore\'s effects, without DLSS. Try it if DirectX 12 runs badly on your card.\n'
         .. 'DirectX 12: VanaCore\'s effects, DLSS and the fastest frames.',
+    ['graphics.effects.drawthread'] = 'Shares the drawing with a second CPU core. More FPS in crowds when your CPU is the limit.\n'
+        .. 'No change when your graphics card is. New: turn it off if anything looks wrong.',
     ['graphics.antialias'] = 'Smooths jagged edges in the 3D world. Menus and text stay sharp.\n'
         .. 'Off: no smoothing.\n'
         .. 'FXAA: smooths edges, costs very little.',
@@ -3735,6 +3737,15 @@ function M.display_rows()
                    subheader('Screen'),
                    kept(dropdown('Renderer', 'graphics', 'renderer', 'd3d8', { { 'd3d8', "DirectX 8 (game's)" }, { 'd3d9', 'DirectX 9' }, { 'd3d11', 'DirectX 11' }, { 'd3d12', 'DirectX 12' } }, true)),
                    renderer_alert(),
+                   -- DirectX 12's own (gfx_d3d12_rec.h), so there only while the game draws with it; not used while GPU crash data is logged
+                   (function (row)
+                       local function logged() return tonumber(vana.config.get('logging', 'gpu') or '') == 1 end
+                       row.show_if, row.lock_if = dx12, logged
+                       row.tip = function ()
+                           return logged() and TIPS.rows['graphics.effects.drawthread'] .. '\nLocked: GPU crash logging is on.' or nil
+                       end
+                       return row end)(
+                       toggle('Multithreaded drawing', FX, 'drawthread', false)),
                    dropdown('Mode', 'ffxi', 'mode', unset_mode, modes),
                    subheader('Resolution'),
                    -- shows the dragged window's size ([window] lastsize); a pick takes that out, so the window is
