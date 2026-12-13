@@ -688,6 +688,24 @@ void raise_own_windows()
         ImGui::BringWindowToDisplayFront(window);
 }
 
+// An open modal popup (the addon package prompt, a preset's dialog) last of all, with what's begun inside it, over every
+// other window: ImGui gives nothing else the mouse while it's up. raise_own_windows put VanaCore's windows and the picked
+// addon's over it, and where one of them covered it no click landed on either (reported 2026-12-13: VanaCam over the
+// update prompt).
+void raise_modal()
+{
+    ImGuiWindow* modal = ImGui::GetTopMostPopupModal();
+    if (modal == nullptr || !modal->Active)
+        return;
+    std::vector<ImGuiWindow*> front; // in the order they were
+    for (ImGuiWindow* window : GImGui->Windows)
+        if (window->Active && (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip)) == 0 &&
+            ImGui::IsWindowWithinBeginStackOf(window, modal))
+            front.push_back(window);
+    for (ImGuiWindow* window : front)
+        ImGui::BringWindowToDisplayFront(window);
+}
+
 } // namespace
 
 void install(const wchar_t* install_dir, const wchar_t* settings_ini)
@@ -800,6 +818,7 @@ void end_frame()
     layout::end_frame(); // addons' and plugins' windows drawn at their scale, and the Layout tab's outline
     addonbox::end_frame(); // the HUD Manager's Addon View: a box over each, in its window's draw list
     raise_own_windows();
+    raise_modal();
     ImGui::Render(); // (anything left open is closed first: recovery_log)
     g_in_frame = false;
     publish();
