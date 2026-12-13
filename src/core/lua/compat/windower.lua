@@ -20,6 +20,8 @@ math.mod = math.mod or math.fmod
 -- queue), not at the next frame: FindAll's search yields ~200 times. Up to a millisecond of each frame.
 vana.tasks.native_yield_soon(0.001)
 vana.tasks.native_yield_soon = nil
+local native_entry = vana.tasks.native_entry
+vana.tasks.native_entry = nil
 
 -- Tables whose missing entries raise "not supported yet" errors naming the call; but the names in `absent` read nil, as
 -- they do on Windower's own tables until something sets them (addons test for them: GearSwap's
@@ -142,17 +144,25 @@ local job_full_names = {
 local party_keys = { 'p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'a10', 'a11', 'a12', 'a13', 'a14', 'a15', 'a20', 'a21', 'a22',
                      'a23', 'a24', 'a25' }
 
+-- game.party(), read once each time VanaCore calls into the addon (a frame, or an event: the game doesn't run in between,
+-- so it can't have changed), and the local player's entity index in it. A read makes 18 members' tables, and an addon
+-- asks for the player many times a frame: it was 12% of Trust's time (issue #59). Not to be written to or handed out.
+local read_party, read_me, read_at = nil, nil, -1
+local function party_now()
+    local now = native_entry()
+    if now ~= read_at then
+        read_party, read_me, read_at = game.party(), nil, now
+        local me = read_party ~= nil and read_party.members[1] or nil
+        if me ~= nil and me.active and me.id ~= 0 and me.target_index ~= 0 and game.entity(me.target_index) ~= nil then
+            read_me = me.target_index
+        end
+    end
+    return read_party
+end
+
 -- The party slots (1-18) and the local player's entity index, or nil when not logged in.
 local function party_and_me()
-    local party = game.party()
-    if party == nil then
-        return nil
-    end
-    local me = party.members[1]
-    if not me.active or me.id == 0 or me.target_index == 0 or game.entity(me.target_index) == nil then
-        return party, nil
-    end
-    return party, me.target_index
+    return party_now(), read_me
 end
 
 local last_jobs = nil -- the jobs last read, for the moments the game reads none (zoning)
@@ -279,7 +289,7 @@ local mob_party, mob_members, mob_party_frame = nil, nil, -1
 local function party_this_frame()
     local now = vana.tasks.frame()
     if now ~= mob_party_frame then
-        mob_party, mob_members, mob_party_frame = game.party(), {}, now
+        mob_party, mob_members, mob_party_frame = party_now(), {}, now
         if mob_party ~= nil then
             for slot, member in ipairs(mob_party.members) do
                 if member.active and member.id ~= nil and mob_members[member.id] ~= 1 then
@@ -749,7 +759,7 @@ local function party_counts(party)
 end
 
 function windower.ffxi.get_party_info()
-    local party = game.party()
+    local party = party_now()
     if party == nil then
         return nil
     end
@@ -765,7 +775,7 @@ function windower.ffxi.get_party_info()
 end
 
 function windower.ffxi.get_party()
-    local party = game.party()
+    local party = party_now()
     if party == nil then
         return nil
     end
@@ -835,7 +845,7 @@ do
 end
 
 function windower.ffxi.get_info()
-    local party = game.party()
+    local party = party_now()
     local target = game.target()
     local language = vana.config.get('language', 'playonline') == '1' and 'Japanese' or 'English'
     local time, day, moon, moon_phase, weather, chat_open = world()
@@ -2043,14 +2053,14 @@ local function hear(name)
 end
 
 -- True once the addon has a mouse handler of its own (not the texts and images libraries' dragging): its windows take
--- clicks, so its primitives keep a press from the game (block_mouse, below with them).
-local function own_mouse()
+-- clicks, so its primitives keep a press from the game (block_mouse, below with them). Worked out as a mouse handler comes
+-- or goes: every primitive set asks, hundreds of times a frame.
+local own_mouse = false
+local function find_own_mouse()
+    own_mouse = false
     for _, handler in ipairs(handlers['mouse'] or {}) do
-        if not handler.drags then
-            return true
-        end
+        own_mouse = own_mouse or not handler.drags
     end
-    return false
 end
 local refresh_prims -- below: sets each primitive's block_mouse again
 
@@ -2068,8 +2078,11 @@ function windower.register_event(...)
         local source = name == 'mouse' and getinfo(fn, 'S').source:lower() or ''
         local drags = source:find('[\\/]libs[\\/]texts%.lua$') ~= nil or source:find('[\\/]libs[\\/]images%.lua$') ~= nil
         table.insert(handlers[name], { id = next_id, fn = fn, drags = drags })
-        if name == 'mouse' and not drags and refresh_prims ~= nil then
-            refresh_prims()
+        if name == 'mouse' then
+            find_own_mouse()
+            if not drags and refresh_prims ~= nil then
+                refresh_prims()
+            end
         end
         handler_names[next_id] = name
         ids[#ids + 1] = next_id
@@ -2095,6 +2108,9 @@ function windower.unregister_event(...)
                     table.remove(handlers[name], position)
                     break
                 end
+            end
+            if name == 'mouse' then
+                find_own_mouse()
             end
             handler_names[id] = nil
         end
@@ -3476,7 +3492,7 @@ local function show_prim(p)
         color = p.color, visible = p.visible and not empty,
         -- an addon whose windows take clicks (a mouse handler of its own): a press over its primitives is taken before the
         -- game sees it (VanaCore's mouse hook), so dragging its window doesn't drag in the game too
-        block_mouse = own_mouse(),
+        block_mouse = own_mouse,
     }
     if image then
         properties.file = p.texture

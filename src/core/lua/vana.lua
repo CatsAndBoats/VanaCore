@@ -93,10 +93,13 @@ end
 vana.on = vana.events.on
 vana.off = vana.events.off
 
+local entries = 0 -- the times VanaCore has called into the addon: a frame, or an event
+
 -- Runs each handler for `name` with `...`, then what's to run after them (whether the addon has any or not). An error
 -- in one is reported and the rest still run. Returns true if a handler returned true (for 'command': the command is
 -- handled).
 local function raise(name, ...)
+    entries = entries + 1
     local handled = false
     local list = handlers[name]
     if list ~= nil and #list > 0 then
@@ -291,6 +294,12 @@ function vana.tasks.native_yield_soon(seconds)
     yield_budget = tonumber(seconds)
 end
 
+-- For the Windower compat only (it takes it away): a number that changes each time VanaCore calls into the addon. What was
+-- read of the game stays as it was while the number does, since the game doesn't run in between.
+function vana.tasks.native_entry()
+    return entries
+end
+
 -- Functions that run first in every frame (lua/net.lua's: what the network threads finished). They must not raise.
 local pumps = {}
 
@@ -298,6 +307,7 @@ local pumps = {}
 -- tasks, then the 'present' event.
 local function frame()
     frame_count = frame_count + 1
+    entries = entries + 1
     for i = 1, #pumps do
         pumps[i]()
     end

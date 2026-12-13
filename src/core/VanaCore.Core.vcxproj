@@ -325,12 +325,14 @@ exit /b 0</Command>
   </ItemGroup>
   <!-- SQLite (third_party\sqlite, the amalgamation) and lsqlite3 (third_party\lsqlite3, its Lua binding), as they are:
        require 'sqlite3' for addons (Windower's Lua host has LuaSQLite3 built in; Trust keeps its settings in it), linked
-       in as LuaSocket is (lua_sqlite.cpp opens it) and not exported -->
+       in as LuaSocket is (lua_sqlite.cpp opens it) and not exported. SQLITE_DEFAULT_CACHE_SIZE: up to 8 MB of each
+       database kept in memory (2 is SQLite's own), or Trust's 7 MB of items is read from the file again for every
+       item it looks up by name, which it does each second (issue #59) -->
   <ItemGroup>
     <ClCompile Include="..\..\third_party\sqlite\sqlite3.c">
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>false</SDLCheck>
-      <PreprocessorDefinitions>SQLITE_DEFAULT_MEMSTATUS=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>SQLITE_DEFAULT_MEMSTATUS=0;SQLITE_DEFAULT_CACHE_SIZE=-8192;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="..\..\third_party\lsqlite3\lsqlite3.c">
       <WarningLevel>Level3</WarningLevel>
