@@ -829,6 +829,7 @@ extern float g_gfx_day_bright;
 void gfx_quads_counts(uint32_t* quads, uint32_t* draws);
 /* [graphics.effects] batch: the zone's draws of one mesh sent together (gfx_batch), 0 or 1; off until it's proven in play */
 extern int g_gfx_batch;
+extern int g_gfx_drawthread; /* [graphics.effects] drawthread: Direct3D 12's command lists recorded on a thread of their own (gfx_d3d12_rec.h) */
 /* [graphics.effects] refl_walkable: only the floors one can walk on reflect (floors.c walk_scene), 0 or 1; on by default */
 extern int g_gfx_refl_walkable;
 /* The occlusion test ([graphics] occl; core/occlusion.cpp, gfx_d3d12_occl.h): each piece of the zone's first slot as a box in

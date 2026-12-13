@@ -1748,12 +1748,13 @@ static int failed_lost(HRESULT hr, const char* where)
 static void helpers_check(void);
 #endif
 
+static int rec_drain(void); /* gfx_d3d12_rec.h */
 static void wait_fence(uint64_t v)
 {
     const uint64_t done = completed();
     if (done == UINT64_MAX) /* what a lost device's fences say */
-        gpu_lost("waiting for the graphics card", gpu_log_line);
-    if (done >= v)
+        rec_drain(), gpu_lost("waiting for the graphics card", gpu_log_line);
+    if (done >= v || !rec_drain()) /* (one not sent yet: sent first, gfx_d3d12_rec.h) */
         return;
     ID3D12Fence_SetEventOnCompletion(g_fence, v, g_fence_event);
 #ifdef VANACORE
@@ -1769,7 +1770,6 @@ static void wait_fence(uint64_t v)
 
 /* the command list being recorded, opened (and set up) if none is */
 static ID3D12GraphicsCommandList* list(void);
-
 static ID3D12Resource* make_buffer(uint64_t size, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES state);
 
 /* the GPU's timestamps for the profile: made the first time it's on */
@@ -1967,6 +1967,8 @@ static void ring_trim(Frame* f)
     f->ring_most = 0, f->ring_uses = 0;
 }
 
+#include "gfx_d3d12_rec.h" /* rec_frame, rec_open, rec_close: the list recorded on a thread of its own ([graphics.effects] drawthread) */
+
 static void frame_begin(void)
 {
     if (g_frame_open)
@@ -2018,6 +2020,7 @@ static void frame_begin(void)
         f->chunks[i].used = 0;
     f->cur = 0;
     collect();
+    rec_frame();
     g_frame_open = 1;
     g_dred_scope = GS_SCENE; /* a frame starts with the game's scene */
 }
@@ -2029,7 +2032,7 @@ static ID3D12GraphicsCommandList* list(void)
     if (g_list_open)
         return g_list;
     Frame* f = &g_frames[g_frame];
-    ID3D12GraphicsCommandList_Reset(g_list, f->alloc, NULL);
+    rec_open(f->alloc);
     ID3D12DescriptorHeap* heaps[2] = { g_srv.heap, g_samp.heap };
     ID3D12GraphicsCommandList_SetDescriptorHeaps(g_list, 2, heaps);
     ID3D12GraphicsCommandList_SetGraphicsRootSignature(g_list, g_root);
@@ -2073,14 +2076,17 @@ static void submit(int wait)
     seen_split();
     gpu_stamp(g_list, g_gs_scope, g_gap_part); /* from its end till the next list starts: the GPU between them */
     g_gap_part = GP_GAP;
-    ID3D12GraphicsCommandList_Close(g_list);
-    ID3D12CommandList* l = (ID3D12CommandList*)g_list;
-    /* the device lost: nothing sent to it (NVIDIA's driver crashes on a list sent after the loss, 10-25 s later);
-     * its fences say everything's done (UINT64_MAX), so the waits for this one return at once */
-    if (!g_lost_said)
+    if (!rec_send(g_fence_value + 1))
     {
-        ID3D12CommandQueue_ExecuteCommandLists(g_queue, 1, &l);
-        ID3D12CommandQueue_Signal(g_queue, g_fence, g_fence_value + 1);
+        ID3D12GraphicsCommandList_Close(g_list);
+        ID3D12CommandList* l = (ID3D12CommandList*)g_list;
+        /* the device lost: nothing sent to it (NVIDIA's driver crashes on a list sent after the loss, 10-25 s later);
+         * its fences say everything's done (UINT64_MAX), so the waits for this one return at once */
+        if (!g_lost_said)
+        {
+            ID3D12CommandQueue_ExecuteCommandLists(g_queue, 1, &l);
+            ID3D12CommandQueue_Signal(g_queue, g_fence, g_fence_value + 1);
+        }
     }
     g_frames[g_frame].fence = ++g_fence_value;
     if (g_dred)
@@ -17267,6 +17273,7 @@ static ULONG unmake_device(void)
         ID3D12Fence_Release(g_fence), g_fence = NULL;
     if (g_fence_event)
         CloseHandle(g_fence_event), g_fence_event = NULL;
+    rec_stop();
     if (g_list)
         ID3D12GraphicsCommandList_Release(g_list), g_list = NULL;
     for (int i = 0; i < FRAMES; ++i)
@@ -17369,6 +17376,7 @@ int gfx_shutdown(void)
     /* the GPU past everything (a lost device's fences read done at once), nothing in flight */
     if (g_list_open)
         submit(0);
+    rec_drain(); /* (a lost device's lists too, unsent) */
     if (!lost && g_queue && g_fence)
     {
         ID3D12CommandQueue_Signal(g_queue, g_fence, ++g_fence_value);

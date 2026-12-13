@@ -322,6 +322,7 @@ void gfx_draw_run(const GfxDraw* d)
         gfx_draw(d);
 }
 void gfx_kept_flush(void) { quads_flush(); }
+int g_gfx_drawthread; /* off by default ([graphics.effects] drawthread) */
 int g_gfx_batch = 1; /* on by default ([graphics.effects] batch) */
 int g_gfx_refl_walkable = 1; /* on by default ([graphics.effects] refl_walkable, floors.c) */
 GfxOccl g_gfx_occl = { 0 };
@@ -555,6 +556,25 @@ int gfx_sun_chars_now(void)
     return !(fabsf(c - 2.0f) < 0.5f); /* (NaN: everything casts) */
 }
 
+/* gfx_fx_set's for how the draws are sent, each on or off; 0 when the key is none of them */
+static int draws_set(const char* key, float v)
+{
+    static const struct { const char* key; int* on; int def; } SET[] = {
+        { "textbatch", &g_quads_on, 0 },
+        { "charbatch", &g_runs_on, 1 },         /* the characters' draws alike in a row sent as one (gfx_dispatch_runs.h) */
+        { "hudbatch", &g_hud_on, 1 },           /* a plugin's interface sent as few draws (gfx_dispatch_hud.h) */
+        { "batch", &g_gfx_batch, 1 },           /* the zone's draws of one mesh sent together (gfx_d3d12_batch.h): the next zone draw on */
+        { "drawthread", &g_gfx_drawthread, 0 }, /* the driver's recording on a thread of its own (gfx_d3d12_rec.h): the next frame on */
+    };
+    for (size_t i = 0; i < sizeof SET / sizeof SET[0]; ++i)
+        if (!strcmp(key, SET[i].key))
+        {
+            *SET[i].on = v == v ? v != 0.0f : SET[i].def;
+            return 1;
+        }
+    return 0;
+}
+
 void gfx_fx_set(const char* key, float v)
 {
     quads_flush();
@@ -602,14 +622,8 @@ void gfx_fx_set(const char* key, float v)
         g_gfx_indoor_light = v == v ? fminf(fmaxf(v, -1.0f), 1.0f) : -0.5f;
     else if (!strcmp(key, "ambient_force"))
         g_gfx_ambient_force = v == v ? fminf(fmaxf(v, 0.0f), 1.0f) : 0.0f;
-    else if (!strcmp(key, "textbatch"))
-        g_quads_on = v == v ? v != 0.0f : 0;
-    else if (!strcmp(key, "charbatch")) /* the characters' draws alike in a row sent as one (gfx_dispatch_runs.h) */
-        g_runs_on = v == v ? v != 0.0f : 1;
-    else if (!strcmp(key, "hudbatch")) /* a plugin's interface sent as few draws (gfx_dispatch_hud.h) */
-        g_hud_on = v == v ? v != 0.0f : 1;
-    else if (!strcmp(key, "batch")) /* the zone's draws of one mesh sent together (gfx_d3d12_batch.h): the next zone draw on */
-        g_gfx_batch = v == v ? v != 0.0f : 1;
+    else if (draws_set(key, v))
+        return;
     else if (!strcmp(key, "refl_walkable")) /* only the floors one can walk on reflect (floors.c) */
         g_gfx_refl_walkable = v == v ? v != 0.0f : 1;
     else if (!strcmp(key, "sun_zone_mesh")) /* the sun's shadows from the zone's own meshes (zonemesh.c) */
