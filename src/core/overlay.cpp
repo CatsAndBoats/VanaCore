@@ -72,6 +72,7 @@
 #include "texplain.hpp"
 #include "gearload.hpp"
 #include "bighead.hpp"
+#include "createload.hpp"
 #include "freezewatch.hpp"
 #include "backdrop.hpp"
 #include "gui.hpp"
@@ -1080,6 +1081,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         itemcount::on_frame();
         gearload::on_frame(); // gear parts that don't load, logged with [logging] extra=1
         bighead::on_frame(g_ini.c_str());
+        createload::on_frame(); // character creation's file loading: its allocator locked between its threads
         itemlist::on_frame();
         hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
         spelllist::on_frame();
