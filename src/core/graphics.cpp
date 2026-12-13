@@ -939,17 +939,19 @@ void apply_live(When when)
         log::write(L"Graphics: trusts.spawn=%ls isn't cast, always or never; cast", spawn.c_str());
     trusts::set(spawn_always ? trusts::Spawn::Always : spawn_never ? trusts::Spawn::Never : trusts::Spawn::Cast);
     // hide.players, hide.pets, hide.trusts: other players, their pets and their trusts left out; hide.owntrusts: your own
-    // party's trusts (others.cpp)
+    // party's trusts; hide.decorations: the Christmas decorations (others.cpp)
     {
         const unsigned hide = (flag(L"hide.players", false) ? others::kPlayers : 0u) | (flag(L"hide.pets", false) ? others::kPets : 0u) |
                               (flag(L"hide.trusts", false) ? others::kTrusts : 0u) |
-                              (flag(L"hide.owntrusts", false) ? others::kOwnTrusts : 0u);
+                              (flag(L"hide.owntrusts", false) ? others::kOwnTrusts : 0u) |
+                              (flag(L"hide.decorations", false) ? others::kDecorations : 0u);
         static unsigned said = 0;
         if (hide != said && when != When::Quiet)
-            log::write(L"Graphics: other players %ls, their pets %ls, their trusts %ls, your party's trusts %ls ([graphics] "
-                       L"hide.players, hide.pets, hide.trusts, hide.owntrusts)",
+            log::write(L"Graphics: other players %ls, their pets %ls, their trusts %ls, your party's trusts %ls, the Starlight "
+                       L"decorations %ls ([graphics] hide.players, hide.pets, hide.trusts, hide.owntrusts, hide.decorations)",
                        hide & others::kPlayers ? L"left out" : L"shown", hide & others::kPets ? L"left out" : L"shown",
-                       hide & others::kTrusts ? L"left out" : L"shown", hide & others::kOwnTrusts ? L"left out" : L"shown");
+                       hide & others::kTrusts ? L"left out" : L"shown", hide & others::kOwnTrusts ? L"left out" : L"shown",
+                       hide & others::kDecorations ? L"left out" : L"shown");
         said = hide;
         others::set(hide);
     }

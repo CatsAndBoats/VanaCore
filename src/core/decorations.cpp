@@ -20,6 +20,23 @@ constexpr char kBlank[] = "     ";
 constexpr std::uint16_t kFirstModel = 0x4D9, kLastModel = 0x4E0;
 constexpr float kLowered = 1.75f;
 
+// CatsEyeXI's own holiday event puts up more (its holiday_event script): the same kind of entity, named one space, on the
+// ground already. Nothing else it makes has these models, so they count in any zone: the New Year's pines, its trees, the
+// Starlight Celebration's and their lit kind, the dancing Tarutaru and each nation's holiday tree.
+struct Models {
+    std::uint16_t first, last;
+};
+constexpr Models kHoliday[] = {{734, 737},   {763, 768},   {1240, 1248}, {1273, 1275}, {1283, 1283},
+                               {1285, 1287}, {1304, 1305}, {1390, 1392}};
+
+bool holiday_model(std::uint16_t model)
+{
+    for (const Models& models : kHoliday)
+        if (model >= models.first && model <= models.last)
+            return true;
+    return false;
+}
+
 template <typename T>
 T at(const std::uint8_t* packet, std::size_t offset)
 {
@@ -40,25 +57,57 @@ bool decorated(unsigned zone)
     return zone == 230 || zone == 231 || bastok(zone) || (zone >= 238 && zone <= 241);
 }
 
+// Whether the name is there and only spaces
+bool blank_name(const std::uint8_t* packet, std::size_t length)
+{
+    std::size_t end = kName;
+    while (end < length && packet[end] == ' ')
+        ++end;
+    return end > kName && end < length && packet[end] == 0;
+}
+
+unsigned zone_of(const std::uint8_t* packet)
+{
+    return (at<std::uint32_t>(packet, kId) >> 12) & 0xFFF;
+}
+
+// One of the Starlight Celebration's
+bool starlight(const std::uint8_t* packet, std::size_t length)
+{
+    if (length < kName + sizeof(kBlank) || !decorated(zone_of(packet)) || at<std::uint16_t>(packet, kLook) != 0)
+        return false;
+    const auto model = at<std::uint16_t>(packet, kModel);
+    return model >= kFirstModel && model <= kLastModel && std::memcmp(packet + kName, kBlank, sizeof(kBlank)) == 0;
+}
+
+// One of CatsEyeXI's holiday event's
+bool holiday(const std::uint8_t* packet, std::size_t length)
+{
+    return length > kName && at<std::uint16_t>(packet, kLook) == 0 &&
+           holiday_model(at<std::uint16_t>(packet, kModel)) && blank_name(packet, length);
+}
+
 void on_entity(std::uint8_t* packet, std::size_t length)
 {
-    if (length < kName + sizeof(kBlank) || (packet[kSent] & kPosition) == 0 || (packet[kSent] & kGone) != 0)
+    if (!starlight(packet, length) || (packet[kSent] & kPosition) == 0 || (packet[kSent] & kGone) != 0)
         return;
-    const unsigned zone = (at<std::uint32_t>(packet, kId) >> 12) & 0xFFF;
-    const auto model = at<std::uint16_t>(packet, kModel);
     const auto flags = at<std::uint16_t>(packet, kFlags);
-    if (!decorated(zone) || (flags & kGroundFlag) != 0 || at<std::uint16_t>(packet, kLook) != 0 || model < kFirstModel ||
-        model > kLastModel || std::memcmp(packet + kName, kBlank, sizeof(kBlank)) != 0)
+    if ((flags & kGroundFlag) != 0)
         return;
     const auto kept = static_cast<std::uint16_t>(flags | kGroundFlag);
     std::memcpy(packet + kFlags, &kept, sizeof(kept));
-    if (bastok(zone)) {
+    if (bastok(zone_of(packet))) {
         const float height = at<float>(packet, kHeight) - kLowered;
         std::memcpy(packet + kHeight, &height, sizeof(height));
     }
 }
 
 } // namespace
+
+bool decoration(const std::uint8_t* packet, std::size_t length)
+{
+    return starlight(packet, length) || holiday(packet, length);
+}
 
 void on_received(std::uint8_t* buffer, std::size_t size)
 {

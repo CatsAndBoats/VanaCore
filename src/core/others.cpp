@@ -7,6 +7,7 @@
 #include <cstring>
 #include <vector>
 
+#include "decorations.hpp"
 #include "game.hpp"
 #include "log.hpp"
 #include "packets.hpp"
@@ -62,6 +63,7 @@ struct Seen {
     std::uint32_t owner = 0; // a pet's: its player's id, from the player's updates (which can come before the pet's)
     std::uint16_t pet = 0;   // a player's: its pet's index
     bool trust = false;
+    bool decoration = false; // a Christmas decoration, from the first update with its model and name
     bool party = false;      // a trust that's been in the party (some party lists the server sends leave trusts out)
     std::uint64_t maybe_mine = 0; // a trust that came as yours might: kept in till then, as the party list may come after it
     bool trades = false;     // a player who asked to trade: kept from then on
@@ -151,6 +153,8 @@ bool left_out(const Seen& seen, std::uint16_t index, unsigned hide)
         const bool own = seen.party || in_group(seen.id) || g_now < seen.maybe_mine;
         return (hide & (own ? kOwnTrusts : kTrusts)) != 0;
     }
+    if (seen.decoration)
+        return (hide & kDecorations) != 0;
     return (hide & kPets) != 0 && seen.owner != 0 && seen.owner != g_me && !in_group(seen.owner);
 }
 
@@ -223,7 +227,7 @@ void take_out(Seen& seen, std::uint16_t index)
     if (!g_logged) {
         g_logged = true;
         log::write(L"Others: updates about those hidden are left out from here on ([graphics] hide.players, hide.pets, "
-                   L"hide.trusts, hide.owntrusts)");
+                   L"hide.trusts, hide.owntrusts, hide.decorations)");
     }
 }
 
@@ -358,6 +362,7 @@ bool on_entity(const std::uint8_t* packet, std::size_t length, unsigned hide, Ro
         seen->trust = true;
         seen->party = seen->party || in_group(id);
     }
+    seen->decoration = seen->decoration || decorations::decoration(packet, length);
     keep(*seen, packet, length);
     return decide(*seen, index, hide, room);
 }
@@ -447,7 +452,7 @@ void settle(unsigned hide, Room& room)
 
 void set(unsigned hide)
 {
-    g_hide = hide & (kPlayers | kPets | kTrusts | kOwnTrusts);
+    g_hide = hide & (kPlayers | kPets | kTrusts | kOwnTrusts | kDecorations);
 }
 
 std::size_t on_received(std::uint8_t* buffer, std::size_t size, std::size_t room)

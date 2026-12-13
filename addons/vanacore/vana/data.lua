@@ -2291,6 +2291,7 @@ TIPS.rows = {
     ['graphics.hide.trusts'] = 'Trusts of players outside your party are never loaded or drawn.',
     ['graphics.hide.owntrusts'] = 'Your trusts and your party\'s are never loaded or drawn. They still fight.\n'
         .. 'They can\'t be targeted while hidden.',
+    ['graphics.hide.decorations'] = 'The trees, lights and other Christmas decorations in the towns are never loaded or drawn.',
     ['graphics.fog'] = 'Where the distance fog starts.\n'
         .. 'Match distance: moves farther out as you raise the draw distance.\n'
         .. 'Vanilla: stays where the game puts it, even when you see farther.\n'
@@ -4773,6 +4774,7 @@ local TABS = {
                 toggle('Hide other players\' pets', 'graphics', 'hide.pets', false),
                 toggle('Hide other players\' trusts', 'graphics', 'hide.trusts', false),
                 toggle('Hide your party\'s trusts', 'graphics', 'hide.owntrusts', false),
+                toggle('Hide Christmas decorations', 'graphics', 'hide.decorations', false),
                 -- (Fog is above the Advanced Settings group, which ends the panel: its rows run to the next heading)
                 subheader('Fog'),
                 distance_fog,

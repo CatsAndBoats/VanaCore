@@ -10,6 +10,11 @@
 // back. An update that has the flag (a server that's fixed) is left as it is.
 namespace vanacore::decorations {
 
+// Whether an entity's update (0x00E, `length` bytes) is about one of the decorations, the Starlight Celebration's or
+// CatsEyeXI's own holiday event's, by its model and blank name (one without them isn't known for
+// one). others.cpp leaves them out with it (hide.decorations).
+bool decoration(const std::uint8_t* packet, std::size_t length);
+
 // Each buffer the game receives, `size` bytes, its 28-byte header first: on the game's thread, before the plugins see its
 // packets. Changed in place.
 void on_received(std::uint8_t* buffer, std::size_t size);
