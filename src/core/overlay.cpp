@@ -49,6 +49,7 @@
 #include "clients.hpp"
 #include "configmenu.hpp"
 #include "gamesettings.hpp"
+#include "menusort.hpp"
 #include "singlemenu.hpp"
 #include "sliders.hpp"
 #include "soundslots.hpp"
@@ -1087,6 +1088,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         itemlist::on_frame();
         hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
         spelllist::on_frame();
+        menusort::on_frame(); // vana.sort.magic, vana.sort.abilities
         buttons::on_frame(); // [client] buttons.*: the menu buttons' style hooked, their nudge and flash written
         itemslot::on_frame();
         itemrarity::on_frame();

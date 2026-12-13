@@ -250,6 +250,9 @@ exit /b 0</Command>
     <ClCompile Include="lua_maxhp.cpp" />
     <ClCompile Include="maxhp_ask.cpp" />
     <ClCompile Include="lua_gamewin.cpp" />
+    <ClCompile Include="lua_sort.cpp" />
+    <ClCompile Include="sortorder.cpp" />
+    <ClCompile Include="menusort.cpp" />
     <ClCompile Include="lua_imgui.cpp" />
     <ClCompile Include="lua_net.cpp" />
     <ClCompile Include="net.cpp" />
@@ -585,6 +588,9 @@ exit /b 0</Command>
     <ClInclude Include="lua_maxhp.hpp" />
     <ClInclude Include="maxhp_ask.hpp" />
     <ClInclude Include="lua_gamewin.hpp" />
+    <ClInclude Include="lua_sort.hpp" />
+    <ClInclude Include="sortorder.hpp" />
+    <ClInclude Include="menusort.hpp" />
     <ClInclude Include="lua_imgui.hpp" />
     <ClInclude Include="lua_net.hpp" />
     <ClInclude Include="net.hpp" />
