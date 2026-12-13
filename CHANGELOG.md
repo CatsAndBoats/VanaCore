@@ -1,6 +1,24 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.54
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.55
+
+### Changed
+- Overlay: the window's title and the screenshots have a function of their own, out of present
+- /vana: Multithreaded drawing is now Enable Multi-Threading, under the window's Mode
+- Bazaar and search comments are in one font on every line, while you type and when you read them
+- Windower addons: a burst of packets from the server costs less, for a smaller hitch in a busy zone (issue #59)
+- /vana stats: the game's functions have the right names on retail's client
+- VanaCore's addons keep their windows and tooltips in place after the game's window is resized
+- Window title: the character's name is set at login and stays through zoning
+- Addon packages: a .vcaddon replaces the addon or plugin of its name whatever put it there
+- Hide Christmas decorations (/vana > Graphics > Draw distance): hide.decorations leaves them out
+- map.background and map.border: nothing is drawn while an addon hides the map
+
+### Fixed
+- Action Menu: its labels are whole True Font text, so Switch Target is no longer squashed
+- Windower addons: a player not in Monstrosity has no monster name, so battlemod shows names again (issue #66)
+
+## 0.9.54
 
 ### Changed
 - The install and update prompt stays in front of every addon's window: VanaCam could cover it, and no click landed there
