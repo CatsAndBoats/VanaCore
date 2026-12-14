@@ -1,6 +1,14 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.56
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.57
+
+### Changed
+- DirectX 12: each draw costs the processor less, with the same picture
+- vana.gamedata is retail's on retail; vana.game.item reads an item from the game's own files (#69)
+- Rain: Lens drops cost far less, with the same picture
+- Addon packages: VanaCam can be installed from VanaStore
+
+## 0.9.56
 
 ### Changed
 - Addons can sort the game's lists and main menu (vana.sort) (#67)
