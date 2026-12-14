@@ -104,7 +104,7 @@ static int point_per_vertex(const GfxVsKey* k)
 
 /* the vertex function's output: what the pixel function reads. water: a zone's water tile (GfxFsKey.water) also passes
  * on where the pixel stands in the world and in view space; pool (GfxFsKey.pool), where it stands in view space */
-static void emit_vout(Sb* b, const GfxVsKey* k, int water, int pool)
+static void emit_vout(Sb* b, const GfxVsKey* k, int water, int pool, int lens)
 {
     int ntex = k->ntex;
     const char* fl = k->flat ? "nointerpolation " : "";
@@ -124,6 +124,8 @@ static void emit_vout(Sb* b, const GfxVsKey* k, int water, int pool)
         sb_printf(b, "  float3 wp : WATP;\n  float3 wpe : WATE;\n");
     if (pool)
         sb_printf(b, "  float3 pp : POOLP;\n");
+    if (lens) /* the rain pass's: the cells round this one with a droplet on the lens, a bit each, and this cell (gfx_hlsl_rain.h) */
+        sb_printf(b, "  nointerpolation uint3 lens : LENS;\n");
     sb_printf(b, "  float fog : FOG;\n  float ez : EZ;\n%s};\n",
         k->clip ? "  float4 cd0 : SV_ClipDistance0;\n  float4 cd1 : SV_ClipDistance1;\n" : "");
 }
@@ -304,7 +306,7 @@ static void emit_lighting(Sb* b, const GfxVsKey* k, int pixel, int which)
             "  float4 lit_s = saturate(float4(cs.rgb * spc, cs.a));\n");
 }
 
-static void emit_ff_vs(Sb* b, const GfxVsKey* k, int water, int pool)
+static void emit_ff_vs(Sb* b, const GfxVsKey* k, int water, int pool, int lens)
 {
     emit_vs_signature(b, k);
     for (int r = 0; r < GFX_NREGS; ++r) /* unused registers are constants the compiler drops */
@@ -317,6 +319,8 @@ static void emit_ff_vs(Sb* b, const GfxVsKey* k, int water, int pool)
             "  o.pos = float4(ndc * w, v0.z * w, w);\n"
             "  float3 pe = float3(0, 0, w);\n"
             "  o.ez = w;\n");
+        if (lens) /* the cell of the lens the vertex's quad covers is in its colour (d3d8_rain.h rain_lens_grid) */
+            sb_printf(b, "  o.lens = rain_lens_cells(floor(v5.rg * 255.0 + 0.5));\n");
     }
     else
     {
@@ -1153,20 +1157,22 @@ char* gfx_hlsl_generate(const GfxVsKey* vk, const GfxFsKey* fk, const uint32_t* 
     /* the player light's pool (GfxFsKey.pool): a fixed-function draw's view-space position goes on to the pixel function */
     /* ... and the height fog's (GfxFsKey.hfog) */
     const int pool = (fk->pool || fk->hfog) && !vk->prog && !fk->prog && !vk->rhw;
-    emit_vout(&b, vk, water, pool);
+    /* VanaCore's rain pass (GfxFsKey.rain): its functions come before the vertex function, which looks for the lens's droplets */
+    const int rain = fk->rain && !fk->prog && !vk->prog && !depth_only(vk), lens = rain && fk->rain == 1 && vk->rhw;
+    emit_vout(&b, vk, water, pool, lens);
+    if (rain)
+        emit_rain_functions(&b), emit_rain_pass_functions(&b);
     if (vk->prog)
     {
         if (!gfx_hlsl_vs1(&b, vk, vs_tokens))
             goto fail;
     }
     else
-        emit_ff_vs(&b, vk, water, pool);
+        emit_ff_vs(&b, vk, water, pool, lens);
     if (water && !depth_only(vk)) /* the water's own functions, before the pixel function (gfx_hlsl_water.h) */
         emit_water_functions(&b);
     if (fk->wet && !fk->prog && pixel_lit(vk) && !depth_only(vk) && !vk->motion && fk->nmap < 4) /* the rain's (gfx_hlsl_rain.h) */
         emit_rain_functions(&b);
-    if (fk->rain && !fk->prog && !vk->prog && !depth_only(vk)) /* the rain pass's (gfx_hlsl_rain.h) */
-        emit_rain_functions(&b), emit_rain_pass_functions(&b);
     if (fk->sand && !fk->prog && !vk->prog && !depth_only(vk)) /* Living Sand's (gfx_hlsl_sand.h) */
         emit_sand_functions(&b, fk->sand);
     if (fk->prog)

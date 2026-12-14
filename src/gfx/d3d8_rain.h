@@ -671,6 +671,36 @@ static void rain_water_bind(GfxDraw* d)
     m[12] = g_cover.ox, m[13] = g_cover.oz, m[14] = 1.0f / (COVER_N * COVER_CELL);
 }
 
+/* the pass's draw laid out again as a grid over the same viewport, a quad for each cell of the lens's droplets (a cell is 0.085
+ * of the window's height, asp the window's shape: gfx_hlsl_rain.h emit_rain_lens), the cell in its corners' colour: the vertex
+ * function finds which cells have a droplet, and a pixel looks at those alone */
+#define LENS_CELL 0.085f
+#define LENS_NX 64 /* (a window 5.4 times as wide as it's high; past that the last column is a wide one, without droplets of its own) */
+#define LENS_NY 12
+typedef struct RainVert
+{
+    float p[4];
+    uint32_t cell; /* D3DCOLOR: the column in red, the row in green */
+} RainVert;
+static void rain_lens_grid(GfxDraw* d, const GfxScene* s, float asp)
+{
+    static RainVert v[LENS_NX * LENS_NY * 6];
+    const float x0 = (float)s->vp[0], y0 = (float)s->vp[1], w = (float)s->vp[2], h = (float)s->vp[3];
+    int nx = (int)ceilf(asp / LENS_CELL);
+    nx = nx < 1 ? 1 : nx > LENS_NX ? LENS_NX : nx;
+    uint32_t n = 0;
+    for (int j = 0; j < LENS_NY; ++j)
+        for (int i = 0; i < nx; ++i)
+        {
+            const float l = x0 + (float)i * LENS_CELL / asp * w, r = i + 1 == nx ? x0 + w : x0 + (float)(i + 1) * LENS_CELL / asp * w;
+            const float t = y0 + (float)j * LENS_CELL * h, b = j + 1 == LENS_NY ? y0 + h : y0 + (float)(j + 1) * LENS_CELL * h;
+            const float q[6][2] = { { l, t }, { r, t }, { r, b }, { l, t }, { r, b }, { l, b } };
+            for (int k = 0; k < 6; ++k)
+                v[n++] = (RainVert){ { q[k][0], q[k][1], 0.5f, 1.0f }, 0xFF000000u | (uint32_t)i << 16 | (uint32_t)j << 8 };
+        }
+    d->data[0] = v, d->size[0] = n * sizeof v[0], d->count = n / 3;
+}
+
 static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
 {
     /* the characters' wet look: the reflections on them, by the occlusion (gfx_d3d12.c fx_ssr), as wet as they are */
@@ -704,13 +734,15 @@ static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
     static GfxDraw d;
     memset(&d, 0, sizeof d);
     const float x0 = (float)s->vp[0], y0 = (float)s->vp[1], x1 = x0 + (float)s->vp[2], y1 = y0 + (float)s->vp[3];
-    static float v[6][4];
+    static RainVert v[6];
     const float q[6][2] = { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y0 }, { x1, y1 }, { x0, y1 } };
     for (int i = 0; i < 6; ++i)
-        v[i][0] = q[i][0], v[i][1] = q[i][1], v[i][2] = 0.5f, v[i][3] = 1.0f;
+        v[i] = (RainVert){ { q[i][0], q[i][1], 0.5f, 1.0f }, 0xFF000000u };
     d.vs.el[GFX_R_POSITION] = (GfxElem){ 1, 0, GFX_FLOAT4, 0 };
+    d.vs.el[GFX_R_DIFFUSE] = (GfxElem){ 1, 0, GFX_D3DCOLOR, 0 };
+    d.u.offset[GFX_R_DIFFUSE] = 16;
     d.vs.rhw = 1, d.vs.centered = 1;
-    d.u.stride[0] = 16;
+    d.u.stride[0] = sizeof v[0];
     d.data[0] = v, d.size[0] = sizeof v;
     d.prim = GFX_TRIANGLELIST, d.count = 2;
     for (int i = 0; i < 4; ++i)
@@ -751,6 +783,8 @@ static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
             lens = 0.0f;
     }
     lens_now += (lens - lens_now) * fminf(g_rain_dt * 1.5f, 1.0f); /* eases over about a second: the beads fade under a roof, come back out of it */
+    if (lens <= 0.0f && lens_now < 0.002f)
+        lens_now = 0.0f; /* (the ease never gets there: the last of them are gone to the eye) */
     d.u.texm[6][2] = lens_now;
     uint32_t dw, dh; /* the window's shape (byte 3): the scene's target is stretched over it, and the beads are round there */
     drawn_size(&dw, &dh);
@@ -759,7 +793,10 @@ static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
     m[13] = g_rain_set.view ? 4.0f + (float)g_rain_set.view : g_rain_set.force >= 2 ? (float)(g_rain_set.force - 1) : 0.0f;
     d.u.texm[6][12] = g_rain_set.reach; /* the rain's reach: the screen's layers lie past it */
     d.u.texm[6][13] = fminf(g_rain_set.range, g_rain_set.reach); /* ... and its splashes' (the Rain rings view) */
+    if (lens_now > 0.0f)
+        rain_lens_grid(&d, s, d.u.texm[6][3]);
     gfx_draw(&d);
+    d.data[0] = v, d.size[0] = sizeof v, d.count = 2; /* (the mask has no lens) */
     rain_mask_draw(&d, color, depth, w, h);
     /* the droplets off the characters, after the rain is laid: the pass's dt (rain_tick's), the wind as the shader leans the
      * streaks, the drops' grey as the shader lights them */

@@ -112,6 +112,46 @@ static void emit_wet(Sb* b, const GfxVsKey* vk)
 }
 
 /* --- the rain pass (GfxFsKey.rain, d3d8_rain.h rain_pass) ------------------------------------------------------------------ */
+/* The lens's cells (emit_rain_lens): cell k's droplet, everything about it that is the same at every pixel, and - for the vertex
+ * function (gfx_hlsl.c emit_ff_vs) - which of the 21 cells that can reach into cell gi have one, a bit each. Looked for at
+ * every pixel they were most of the pass (three quarters of it on the software renderer), for droplets on about a hundredth of
+ * the screen: a player's RTX 5050 laptop took 13 ms over the rain at 3072x3072 (2026-12-13) */
+static void emit_rain_lens_functions(Sb* b)
+{
+    sb_printf(b,
+        "struct LensBead { float h, n, per, age, hr, r, big, slide, edgew; float2 c0; };\n"
+        "LensBead rain_lens_bead(float2 k, float t, float asp) {\n"
+        "  LensBead o; float h = rain_hash(k + 31.7);\n"
+        "  float per = 6.0 + 8.0 * h;\n"
+        "  float cyc = t / per + h * 3.0; float n = floor(cyc); float age = (cyc - n) * per;\n"
+        "  o.c0 = (k + float2(0.2 + 0.6 * rain_hash(k + n * 0.41 + 5.0), 0.2 + 0.6 * rain_hash(k + n + 7.0))) * 0.085;\n"
+        "  float cd = length(o.c0 - float2(0.5 * asp, 0.5));\n"
+        "  o.edgew = smoothstep(0.17, 0.42, cd) * (0.5 + 1.2 * cd);\n"
+        "  float hr = rain_hash(k + n * 0.19 + 9.0);\n"
+        "  o.r = 0.0035 + 0.011 * hr * hr * hr + 0.003 * hr;\n"
+        "  o.big = step(0.0105, o.r);\n"
+        "  float ts = per * (0.25 + 0.3 * rain_hash(k + n * 0.29 + 3.0));\n"
+        "  float sl = o.big * max(age - ts, 0.0);\n"
+        "  o.slide = 0.03 * pow(sl, 1.7) * (0.6 + 0.4 * h);\n"
+        "  o.h = h; o.n = n; o.per = per; o.age = age; o.hr = hr;\n"
+        "  return o;\n"
+        "}\n"
+        "uint3 rain_lens_cells(float2 gi) {\n"
+        "  float t = u.texm[7][0][0], fall = u.texm[7][1][0], wet = u.texm[7][2][2];\n"
+        "  float lensk = u.texm[6][2][0], asp = u.texm[6][3][0];\n"
+        "  float lpres = max(saturate(fall), wet * wet * wet); uint bits = 0;\n"
+        "  if (lensk > 0.0 && lpres > 0.01)\n"
+        "    for (int i = 0; i < 21; ++i) {\n"
+        "      int y = i / 3 - 5; float2 k = gi + float2(i %% 3 - 1, y);\n"
+        "      LensBead o = rain_lens_bead(k, t, asp);\n"
+        "      if (rain_hash(k + o.n * 0.73 + 2.0) > lensk * lpres * 0.16 * o.edgew) continue;\n"
+        "      if (y < -1 && o.slide < 0.085 * float(-y - 1)) continue;\n"
+        "      bits |= 1u << uint(i);\n"
+        "    }\n"
+        "  return uint3(bits, uint2(gi));\n"
+        "}\n");
+}
+
 /* the pass's own functions: the scene's depth to a view z (the water's), the streaks at a point of a layer, the splashes'
  * bright hits alone (for the crowns) */
 static void emit_rain_pass_functions(Sb* b)
@@ -161,6 +201,7 @@ static void emit_rain_pass_functions(Sb* b)
         "  }\n"
         "  return r;\n"
         "}\n");
+    emit_rain_lens_functions(b);
 }
 
 /* The lens: droplets on the glass while the rain reaches the camera (none under a roof: texture matrix 6's byte 2 is rain.lens
@@ -185,23 +226,15 @@ static void emit_rain_lens(Sb* b, const char* ct, const char* cs)
         "    float sx = asp * u.vp.w / u.vp.z;\n"
         "    float2 g = float2((vin.pos.x - u.vp.x) * sx, vin.pos.y - u.vp.y) / u.vp.w;\n"
         "    float2 gtouv = u.vp.w / wsz / float2(sx, 1.0);\n"
-        "    float2 gi = floor(g / 0.085);\n"
+        "    float2 gi = float2(vin.lens.yz);\n"
         "    float3 lcol = col.rgb; float lw = 0.0;\n"
-        "    for (int y = -5; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {\n"
-        "      float2 k = gi + float2(x, y); float h = rain_hash(k + 31.7);\n"
-        "      float per = 6.0 + 8.0 * h;\n"
-        "      float cyc = t / per + h * 3.0; float n = floor(cyc); float age = (cyc - n) * per;\n"
-        "      float2 c0 = (k + float2(0.2 + 0.6 * rain_hash(k + n * 0.41 + 5.0), 0.2 + 0.6 * rain_hash(k + n + 7.0))) * 0.085;\n"
-        "      float cd = length(c0 - float2(0.5 * asp, 0.5));\n"
-        "      float edgew = smoothstep(0.17, 0.42, cd) * (0.5 + 1.2 * cd);\n"
-        "      if (rain_hash(k + n * 0.73 + 2.0) > lensk * lpres * 0.16 * edgew) continue;\n"
-        "      float hr = rain_hash(k + n * 0.19 + 9.0);\n"
-        "      float r = 0.0035 + 0.011 * hr * hr * hr + 0.003 * hr;\n"
-        "      float big = step(0.0105, r);\n"
-        "      float ts = per * (0.25 + 0.3 * rain_hash(k + n * 0.29 + 3.0));\n"
-        "      float sl = big * max(age - ts, 0.0);\n"
-        "      float slide = 0.03 * pow(sl, 1.7) * (0.6 + 0.4 * h);\n"
-        "      if (y < -1 && slide < 0.085 * float(-y - 1)) continue;\n"
+        /* the cells the vertex function found a droplet in (rain_lens_cells), and no others */
+        "    uint cells = vin.lens.x;\n"
+        "    [loop] while (cells != 0) {\n"
+        "      int bit = int(firstbitlow(cells)); cells &= cells - 1;\n"
+        "      float2 k = gi + float2(bit %% 3 - 1, bit / 3 - 5);\n"
+        "      LensBead o = rain_lens_bead(k, t, asp);\n"
+        "      float h = o.h, n = o.n, per = o.per, age = o.age, hr = o.hr, r = o.r, big = o.big, slide = o.slide; float2 c0 = o.c0;\n"
         "      float wob = 0.35 * r * sin(slide * 25.0 + h * 7.0);\n"
         "      float2 c = c0 + float2(wob, slide);\n"
         "      float endf = saturate((per - age) * (big > 0.5 ? 1.5 : 0.6));\n"
