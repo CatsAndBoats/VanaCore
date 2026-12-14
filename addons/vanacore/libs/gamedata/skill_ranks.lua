@@ -1,4 +1,4 @@
--- VanaCore game data: skill_ranks. Generated 2026-10-25 by CatsEyeXI's dats tools/gen_gamedata.py from sql/skill_ranks.sql (each job's rank in a skill, 0 for none): don't edit,
+-- VanaCore game data: skill_ranks. Generated 2026-12-14 by CatsEyeXI's dats tools/gen_gamedata.py from sql/skill_ranks.sql (each job's rank in a skill, 0 for none): don't edit,
 -- regenerate. vana.gamedata loads it (docs/addons/04-game-data.md).
 return {
 [1]={id=1,name="hand2hand",jobs={[1]=9,[2]=1,[6]=10,[13]=10,[18]=1,[19]=9}},
@@ -7,14 +7,14 @@ return {
 [4]={id=4,name="great sword",jobs={[1]=3,[7]=4,[8]=2,[22]=1}},
 [5]={id=5,name="axe",jobs={[1]=2,[8]=5,[9]=1,[11]=5,[22]=5}},
 [6]={id=6,name="great axe",jobs={[1]=1,[8]=5,[22]=4}},
-[7]={id=7,name="scythe",jobs={[1]=3,[4]=10,[8]=1,[9]=5}},
+[7]={id=7,name="scythe",jobs={[1]=3,[4]=6,[8]=1,[9]=5}},
 [8]={id=8,name="polearm",jobs={[1]=5,[7]=10,[12]=5,[14]=1}},
 [9]={id=9,name="katana",jobs={[13]=1}},
 [10]={id=10,name="great katana",jobs={[12]=1,[13]=8}},
-[11]={id=11,name="club",jobs={[1]=5,[2]=6,[3]=3,[4]=6,[5]=9,[6]=10,[7]=2,[8]=8,[9]=9,[10]=9,[11]=10,[12]=10,[13]=10,[14]=10,[15]=6,[16]=5,[18]=9,[20]=6,[21]=3,[22]=8}},
+[11]={id=11,name="club",jobs={[1]=5,[2]=6,[3]=3,[4]=6,[5]=9,[6]=10,[7]=2,[8]=8,[9]=9,[10]=9,[11]=10,[12]=10,[13]=10,[14]=10,[15]=6,[16]=5,[17]=10,[18]=9,[19]=10,[20]=6,[21]=3,[22]=8}},
 [12]={id=12,name="staff",jobs={[1]=4,[2]=4,[3]=6,[4]=5,[7]=2,[10]=6,[14]=5,[15]=4,[20]=6,[21]=6}},
 [25]={id=25,name="archery",jobs={[1]=9,[5]=9,[6]=8,[11]=1,[12]=6,[13]=10}},
-[26]={id=26,name="marksmanship",jobs={[1]=9,[6]=6,[8]=10,[11]=1,[13]=7,[17]=4}},
+[26]={id=26,name="marksmanship",jobs={[1]=9,[6]=6,[8]=10,[11]=1,[13]=7,[17]=2}},
 [27]={id=27,name="throwing",jobs={[1]=9,[2]=10,[3]=10,[4]=9,[5]=11,[6]=9,[10]=10,[11]=8,[12]=6,[13]=1,[17]=6,[18]=6,[19]=6,[20]=9}},
 [28]={id=28,name="guarding",jobs={[2]=2,[18]=5}},
 [29]={id=29,name="evasion",jobs={[1]=7,[2]=3,[3]=10,[4]=10,[5]=9,[6]=1,[7]=7,[8]=7,[9]=7,[10]=9,[11]=10,[12]=3,[13]=2,[14]=4,[15]=10,[16]=8,[17]=9,[18]=4,[19]=3,[20]=10,[21]=9,[22]=3}},

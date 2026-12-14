@@ -1,4 +1,4 @@
--- VanaCore game data: key_items. Generated 2026-10-25 by CatsEyeXI's dats tools/gen_gamedata.py from the key item table (ROM/175/35): don't edit,
+-- VanaCore game data: key_items. Generated 2026-12-14 by CatsEyeXI's dats tools/gen_gamedata.py from the key item table (ROM/175/35): don't edit,
 -- regenerate. vana.gamedata loads it (docs/addons/04-game-data.md).
 return {
 [0]={id=0,name="-Active Effects",plural="-Active Effects",description="",category=2},
@@ -2987,6 +2987,7 @@ return {
 [3108]={id=3108,name="♪Craklaw companion",plural="♪Craklaw companions",description="\nA register permitting the bearer to ride a cantankerous craklaw.",category=2},
 [3109]={id=3109,name="♪Alicorn companion",plural="♪Alicorn companions",description="\nA register permitting the bearer to ride a joyous alicorn.",category=2},
 [3110]={id=3110,name="♪Bubble Crab companion",plural="♪Bubble Crab companions",description="\nA register permitting the bearer to ride a boisterous bubble crab.",category=2},
+[3122]={id=3122,name="♪Gyokko",plural="♪Gyokko",description="\nBe careful...!",category=2},
 [3136]={id=3136,name="sheet of Shadow Lord tunes",plural="sheets of Shadow Lord tunes",description="\nSheet music that can be played on\nan orchestrion.\n\nMusic List:\nAwakening (FFRK version)",category=2},
 [3137]={id=3137,name="mystical canteen",plural="mystical canteens",description="\nA Goblin canteen filled with the essence of Phoenix's blessing.",category=2},
 [3138]={id=3138,name="Ygnas's insignia",plural="Ygnas's insignias",description="\nThis insignia in the shape of a leafkin permits the bearer to receive special services at the Order of Gorney. You can't help but wonder whether using a leafkin as part of an insignia was really a good idea.",category=3},

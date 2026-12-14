@@ -4,7 +4,8 @@
 @rem library knows built and parsed back; then the https adapter (socket.ssl.https over WinHTTP, in
 @rem src\core\lua\compat\ashita.lua), against real servers (needs a network); then how an addon's require finds
 @rem modules (the package.path code in src\core\lua_api.cpp, run against a made-up folder); then addons' settings
-@rem (vana.settings and vana.json, src\core\lua\settings.lua with src\core\lua\vana.lua, in build\obj\luatest\settings_test).
+@rem (vana.settings and vana.json, src\core\lua\settings.lua with src\core\lua\vana.lua, in build\obj\luatest\settings_test);
+@rem then vana.gamedata over the data in addons\vanacore\libs\gamedata, as CatsEyeXI and as retail.
 @rem
 @rem   run.cmd [Windower libs folder]   (default: build\Debug\addons\windower\libs, if it's there)
 @echo off
@@ -40,3 +41,5 @@ if defined LIBS (
 "%OUT%\luarun.exe" "%HERE%require_test.lua" "%ROOT%src\core\lua_api.cpp" "%ROOT%src\core\lua\compat\ashita.lua"
 
 "%OUT%\luarun.exe" "%HERE%settings_test.lua" "%ROOT%src\core\lua\vana.lua" "%ROOT%src\core\lua\settings.lua" "%OUT%\settings_test"
+
+"%OUT%\luarun.exe" "%HERE%gamedata_test.lua" "%ROOT%src\core\lua\vana.lua" "%ROOT%addons\vanacore\libs\gamedata"

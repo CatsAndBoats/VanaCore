@@ -1,4 +1,4 @@
--- VanaCore game data: mounts. Generated 2026-10-25 by CatsEyeXI's dats tools/gen_gamedata.py from the mount tables (ROM/351/84, ROM/351/85): don't edit,
+-- VanaCore game data: mounts. Generated 2026-12-14 by CatsEyeXI's dats tools/gen_gamedata.py from the mount tables (ROM/351/84, ROM/351/85): don't edit,
 -- regenerate. vana.gamedata loads it (docs/addons/04-game-data.md).
 return {
 [0]={id=0,name="Chocobo",key_item=86,description="Calls forth your personal chocobo."},
@@ -40,4 +40,5 @@ return {
 [36]={id=36,name="Craklaw",key_item=87,description="Calls forth a craklaw."},
 [37]={id=37,name="Alicorn",key_item=87,description="Calls forth an alicorn."},
 [38]={id=38,name="Bubble Crab",key_item=87,description="Calls forth a bubble crab."},
+[50]={id=50,name="Gyokko",key_item=87,description="Calls forth Gyokko."},
 }

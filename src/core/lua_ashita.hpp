@@ -10,4 +10,9 @@ namespace vanacore::lua_ashita {
 // [addons] ashita.interface and ashita.libs (lua_api::Context), for compat/ashita.lua.
 void push(lua_State* L, double ashita_interface, double ashita_libs);
 
+// vana.game.item(id): the item as this game's own files have it, a table of vana.gamedata.items' fields that are the client's,
+// or nil (compat/ashita/item_lua.cpp). Any server's, and any client's version. Like ashita.item, it costs a read of the DAT
+// the first time an id is asked for.
+int item(lua_State* L);
+
 } // namespace vanacore::lua_ashita
