@@ -352,9 +352,7 @@ std::vector<std::string> lines_of(const std::string& command)
     std::vector<std::string> lines;
     size_t start = 0;
     while (start <= command.size()) {
-        size_t end = command.find(';', start);
-        if (end == std::string::npos)
-            end = command.size();
+        const size_t end = chat::command_end(command, start);
         const std::string part = rest(std::string_view(command).substr(start, end - start), 0);
         // Windower's "block": the key is kept from the game, and nothing runs (Trust: bind up block)
         if (!part.empty() && part[0] != '#' && lower(part) != "block")

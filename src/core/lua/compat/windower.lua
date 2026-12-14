@@ -2654,8 +2654,36 @@ vana.events.on('present', function ()
     raise('postrender')
 end)
 
--- Splits a console command into arguments: spaces separate them, quotes keep them together.
+-- An auto-translate phrase is six bytes, FD <type> <language> <two of its number> FD, and any of its inner ones can be a
+-- space, a quote or a ; (item and phrase numbers are counted through). shield(text) writes them as letters, so splitting a
+-- command never cuts a phrase in two, and unshield puts them back.
+local function shield(text)
+    if not text:find('\253', 1, true) then
+        return text
+    end
+    return (text:gsub('\253(....)\253', function (inner)
+        return '\253' .. inner:gsub('.', function (c)
+            local b = c:byte()
+            return string.char(65 + bit.rshift(b, 4), 65 + bit.band(b, 15))
+        end) .. '\253'
+    end))
+end
+
+local function unshield(text)
+    if not text:find('\253', 1, true) then
+        return text
+    end
+    return (text:gsub('\253([A-P][A-P][A-P][A-P][A-P][A-P][A-P][A-P])\253', function (inner)
+        return '\253' .. inner:gsub('(.)(.)', function (high, low)
+            return string.char((high:byte() - 65) * 16 + low:byte() - 65)
+        end) .. '\253'
+    end))
+end
+
+-- Splits a console command into arguments: spaces separate them, quotes keep them together. An auto-translate phrase stays
+-- whole and as the game has it, as on Windower: the addon spells it out itself (windower.convert_auto_trans).
 local function arguments(text)
+    text = shield(text)
     local args = {}
     local at = 1
     while at <= #text do
@@ -2664,11 +2692,11 @@ local function arguments(text)
             at = at + 1
         elseif c == '"' or c == "'" then
             local close = text:find(c, at + 1, true) or (#text + 1)
-            args[#args + 1] = text:sub(at + 1, close - 1)
+            args[#args + 1] = unshield(text:sub(at + 1, close - 1))
             at = close + 1
         else
             local stop = text:find('%s', at) or (#text + 1)
-            args[#args + 1] = text:sub(at, stop - 1)
+            args[#args + 1] = unshield(text:sub(at, stop - 1))
             at = stop
         end
     end
@@ -2760,8 +2788,8 @@ end
 -- alias is a console command and /dismount the game's).
 function windower.send_command(command)
     local delay = 0
-    for whole in (tostring(command) .. ';'):gmatch('(.-);') do
-        whole = whole:match('^%s*@?%s*(.-)$')
+    for whole in (shield(tostring(command)) .. ';'):gmatch('(.-);') do
+        whole = unshield(whole):match('^%s*@?%s*(.-)$')
         local part = whole:match('^(.-)%s*$')
         local wait = part:match('^wait%s+([%d.]+)$')
         if wait ~= nil then
@@ -3139,8 +3167,17 @@ end
 windower.to_shift_jis = vana.encoding.to_shift_jis
 windower.from_shift_jis = vana.encoding.from_shift_jis
 
+-- convert_auto_trans(text): each auto-translate phrase in it as its words, without the game's brackets, from the game's own
+-- table; the rest of the text as it is. Windower hands addons a command or a line with its phrases as the game has them
+-- (FD ... FD), and the addon calls this to read them (Shortcuts' "/ {Dimidiation}", superwarp's "//hp {The Boyahda Tree}").
 function windower.convert_auto_trans(text)
-    return text
+    text = tostring(text)
+    if not text:find('\253', 1, true) then
+        return text
+    end
+    return (text:gsub('\253....\253', function (phrase)
+        return vana.ashita.parse_auto_translate(phrase, false)
+    end))
 end
 
 windower.play_sound = function (path) return vana.system.play_sound(remap(path)) end -- PlaySound opens it in winmm

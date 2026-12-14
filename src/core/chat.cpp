@@ -3156,11 +3156,27 @@ std::uintptr_t input_object()
     return manager;
 }
 
+namespace {
+
+// The chat manager's parser (thiscall on the manager: output, its size, the text, its length, brackets, 0)
+using Parse = int(__thiscall*)(void* manager, char* out, int out_size, const char* in, int in_length, int brackets, int zero);
+
+// The parser's length, or -1 if it faulted: it reads past its tables for a phrase that isn't in them (a made-up one in
+// another player's line), and an addon asking for its words would go down with it.
+int parse_guarded(Parse parse, void* manager, char* out, int out_size, const char* in, int in_length, int brackets)
+{
+    __try {
+        return parse(manager, out, out_size, in, in_length, brackets, 0);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return -1;
+    }
+}
+
+} // namespace
+
 std::string parse_auto_translate(std::string_view text, bool brackets)
 {
-    // The chat manager's parser (thiscall on the manager: output, its size, the text, its length, brackets, 0): reached
-    // through the call a caller of it makes (Ashita's chat.parseautotranslate.this pattern, the call 0x22 bytes on)
-    using Parse = int(__thiscall*)(void* manager, char* out, int out_size, const char* in, int in_length, int brackets, int zero);
+    // Reached through the call a caller of it makes (Ashita's chat.parseautotranslate.this pattern, the call 0x22 bytes on)
     static Parse parse = nullptr;
     static bool searched = false;
     if (!searched) {
@@ -3185,8 +3201,8 @@ std::string parse_auto_translate(std::string_view text, bool brackets)
         return std::string(text);
     std::string in(text);
     char out[2048] = {};
-    const int length = parse(reinterpret_cast<void*>(manager), out, static_cast<int>(sizeof out), in.c_str(),
-                             static_cast<int>(in.size()), brackets ? 1 : 0, 0);
+    const int length = parse_guarded(parse, reinterpret_cast<void*>(manager), out, static_cast<int>(sizeof out), in.c_str(),
+                                     static_cast<int>(in.size()), brackets ? 1 : 0);
     if (length < 0)
         return in;
     return std::string(out, strnlen(out, sizeof out));

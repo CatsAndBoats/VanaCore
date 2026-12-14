@@ -1068,8 +1068,10 @@ std::vector<std::string> words(std::string_view text)
         while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at])))
             ++at;
         size_t end = at;
-        while (end < text.size() && !std::isspace(static_cast<unsigned char>(text[end])))
-            ++end;
+        while (end < text.size() && !std::isspace(static_cast<unsigned char>(text[end]))) {
+            const size_t phrase = chat::phrase_length(text, end);
+            end += phrase != 0 ? phrase : 1;
+        }
         if (end > at)
             out.emplace_back(text.substr(at, end - at));
         at = end;
@@ -1682,9 +1684,7 @@ void run_script_string(const std::string& text, const std::vector<std::string>& 
     std::vector<std::string> lines;
     size_t start = 0;
     while (start <= text.size()) {
-        size_t end = text.find(';', start);
-        if (end == std::string::npos)
-            end = text.size();
+        const size_t end = chat::command_end(text, start);
         std::string part = text.substr(start, end - start);
         start = end + 1;
         const size_t first = part.find_first_not_of(" \t\r\n");

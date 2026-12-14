@@ -126,6 +126,23 @@ std::uint32_t input_state();
 // can't be found.
 std::string parse_auto_translate(std::string_view text, bool brackets);
 
+// The length of the auto-translate phrase at text[at] (six bytes, FD ... FD), 0 if there's none there. Any of the four
+// inside can be a space, a quote or a ;, so what splits a command line steps over a phrase whole.
+constexpr size_t phrase_length(std::string_view text, size_t at)
+{
+    return at + 6 <= text.size() && text[at] == '\xFD' && text[at + 5] == '\xFD' ? 6 : 0;
+}
+
+// Where the command in `text` from `from` ends: the next ; that isn't inside a phrase, or the text's end.
+constexpr size_t command_end(std::string_view text, size_t from)
+{
+    while (from < text.size() && text[from] != ';') {
+        const size_t phrase = phrase_length(text, from);
+        from += phrase != 0 ? phrase : 1;
+    }
+    return from;
+}
+
 // The game's chat manager object, whose chat line is at +0x7E30 (0 if it isn't found or made yet).
 std::uintptr_t input_object();
 // True while an addon shows the chat line its own way and the game's is kept off the screen by itself: fancychat's input

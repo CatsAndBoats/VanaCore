@@ -62,7 +62,7 @@ VanaCore's column: **yes** it does the real thing, **stub** it is there and does
 | Function | VanaCore | Notes |
 |---|---|---|
 | `add_to_chat(mode, text)` | yes | |
-| `convert_auto_trans(text)` | yes | |
+| `convert_auto_trans(text)` | yes | each phrase (`FD` … `FD`) as its words, no brackets, by the game's own table; commands and lines reach addons with the phrases as the game has them, and the addon calls this |
 | `copy_to_clipboard(text)` | yes | |
 | `create_dir(path)` | yes | |
 | `debug(...)` | stub | Windower's own debug log; VanaCore has no equivalent window |
