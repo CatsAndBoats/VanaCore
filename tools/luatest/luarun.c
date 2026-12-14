@@ -3,7 +3,11 @@
 #include "lauxlib.h"
 #include "lualib.h"
 
-/* Runs a Lua file with VanaCore's patched LuaJIT: luarun file.lua [args...] (arg[1..] as given). */
+int luaopen_socket_core(lua_State* L);
+int luaopen_mime_core(lua_State* L);
+
+/* Runs a Lua file with VanaCore's patched LuaJIT, LuaSocket's C half built in as in VanaCore.Core.dll:
+   luarun file.lua [args...] (arg[1..] as given). */
 int main(int argc, char** argv)
 {
     if (argc < 2) {
@@ -12,6 +16,13 @@ int main(int argc, char** argv)
     }
     lua_State* L = luaL_newstate();
     luaL_openlibs(L);
+    lua_getglobal(L, "package");
+    lua_getfield(L, -1, "preload");
+    lua_pushcfunction(L, luaopen_socket_core);
+    lua_setfield(L, -2, "socket.core");
+    lua_pushcfunction(L, luaopen_mime_core);
+    lua_setfield(L, -2, "mime.core");
+    lua_pop(L, 2);
     lua_newtable(L);
     for (int i = 1; i < argc; ++i) {
         lua_pushstring(L, argv[i]);

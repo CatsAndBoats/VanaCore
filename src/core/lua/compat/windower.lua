@@ -4112,15 +4112,7 @@ end
 -- require 'sqlite3': Windower's Lua host has LuaSQLite3 built in, and so has VanaCore (lua_sqlite.cpp, package.preload
 -- for every addon); it sets the global sqlite3 too, as lsqlite3 does.
 
--- require 'ssl.https': Windower carries LuaSec, whose ssl.dll can't load into VanaCore's LuaJIT, so it isn't here. The
--- module is, so an addon that requires it loads (Trust, for its update check), and each request comes back failed as one
--- that timed out does in Windower: nil and the reason. Not sent at all, so nothing waits on the network.
-package.preload['ssl.https'] = function ()
-    local function request()
-        return nil, 'HTTPS (LuaSec) is not in VanaCore'
-    end
-    return { request = request, PORT = 443, TIMEOUT = 60 }
-end
+-- require 'ssl.https' (LuaSec, which Windower carries): compat\https.lua, run before this for every addon.
 
 -------------------------------------------------------------------------------
 -- Checked when the addon loads: what it calls that VanaCore doesn't have

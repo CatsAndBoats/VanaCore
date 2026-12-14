@@ -508,7 +508,8 @@ Not there yet: the `d3d8` library (device access and D3DX texture loading throug
 resource manager from Lua. LuaSocket's C half (`socket.core`, `mime.core`, v3.1.0) is built in for
 every addon, under both kinds' `socket.lua` and `mime.lua`. LuaSec isn't: its `ssl.dll` has its own Lua
 built in and crashes a LuaJIT state, so VanaCore doesn't carry it and never looks in the mirrored
-`addons\ashita\libs` for it. `ssl.https` / `socket.ssl.https` are VanaCore's own over WinHTTP;
+`addons\ashita\libs` for it. `ssl.https` / `socket.ssl.https` are VanaCore's own over WinHTTP, for both kinds
+(`lua\compat\https.lua`, run for every addon before its kind's layer);
 `socket.ssl` / `ssl` load as a LuaSec whose `wrap`, `newcontext` and `loadcertificate` return nil and
 the reason (trustme loads; its login-campaign cipher fetch, which wraps its own socket, fails cleanly).
 

@@ -95,8 +95,11 @@ Also `windower.ffxi_path`, `pol_path`, `windower_path`, `addon_path`, and `_addo
 its parsed copy and what it shows, at Ashita's `[chat.inputtext]` offsets).
 
 Modules Windower's Lua host carries: `sqlite3` (LuaSQLite3) is built into VanaCore.Core.dll (`third_party\sqlite`,
-`third_party\lsqlite3`, `lua_sqlite.cpp`; Trust needs it to load). LuaSec's `ssl.https` is a module whose requests
-fail as a timed-out one does (its `ssl.dll` can't load into our LuaJIT).
+`third_party\lsqlite3`, `lua_sqlite.cpp`; Trust needs it to load). LuaSec's `ssl.https` is
+VanaCore's own over WinHTTP, the same one Ashita addons get (`src\core\lua\compat\https.lua`), since LuaSec's `ssl.dll`
+can't load into our LuaJIT: its requests, its `TIMEOUT` and the `ltn12` global it makes are as in Windower (Pricer uses
+that global and requires only `socket` and `ssl.https`). It checks certificates, which Windower's doesn't (`verify =
+"none"`), and a server that says nothing is given up on at WinHTTP's next 4-second step rather than to the second.
 
 There is **no `windower.net`**. The coverage report listed one for a year because `linker`'s default setting is the
 string `'http://windower.net/'`; `tools/windower_coverage.py` now strips string literals before looking for API
@@ -425,7 +428,8 @@ None of the 44: `get_item_augments`, `get_map_data` and `get_position`, the last
 (see [Findings](#findings)).
 
 Two stubs are deliberate: `windower.debug` (Windower's own debug log, which VanaCore has no window for) and
-`windower.console.visible` (there is no console window). LuaSec (`ssl.https`) answers every request as failed.
+`windower.console.visible` (there is no console window). LuaSec's TLS over an addon's
+own socket (`ssl.wrap`) returns nil and why; `ssl.https` works.
 
 Events VanaCore does not raise yet are listed in [`windower-coverage.md`](windower-coverage.md) and in the audit
 above.

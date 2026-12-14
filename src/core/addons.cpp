@@ -717,6 +717,10 @@ bool start(Addon& addon, const std::string& file, const std::string& source, std
     if (!call(addon, 2, 0, error))
         return false;
 
+    // lua/compat/https.lua: LuaSec's modules (ssl.https) for LuaSocket, over WinHTTP
+    if (!load_script(L, IDR_LUA_HTTPS, "@compat\\https.lua", error) || !call(addon, 0, 0, error))
+        return false;
+
     if (addon.context.flavour == Flavour::Ashita &&
         (!load_script(L, IDR_LUA_ASHITA, "@compat\\ashita.lua", error) || !call(addon, 0, 0, error)))
         return false;

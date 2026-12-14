@@ -34,10 +34,6 @@ A name starting with _ is usually one of Windower's native modules (a DLL beside
 | `_XICamera` | 1: XICamera |
 | `_XIPivot` | 1: XIPivot |
 | `sqlite3` | 1: InfoBar |
-| `ssl.config` | 1: whereisdi |
-| `ssl.context` | 1: whereisdi |
-| `ssl.core` | 1: whereisdi |
-| `ssl.x509` | 1: whereisdi |
 
 ## In Windower's definitions, lacking here, no addon above uses
 
@@ -382,7 +378,7 @@ Addons that read a field of that name anywhere (a rough guide: the name may be a
 - **invtracker**: event: linkshell change
 - **organizer**: stub: windower.debug
 - **respond**: event: chat message
-- **whereisdi**: event: chat message; require: ssl.config; require: ssl.context; require: ssl.core; require: ssl.x509
+- **whereisdi**: event: chat message
 - **XICamera**: require: _XICamera
 - **XIPivot**: require: _XIPivot
 

@@ -4,12 +4,13 @@
 
 // The Lua scripts, each with a zero byte after it: copies made by the project's LuaResources target in
 // $(IntDir)luares (found through the resource compiler's include path), from lua\vana.lua, lua\compat\ashita.lua,
-// lua\compat\windower.lua, lua\settings.lua and lua\net.lua
+// lua\compat\windower.lua, lua\settings.lua, lua\net.lua and lua\compat\https.lua
 IDR_LUA_VANA RCDATA "res_vana.lua"
 IDR_LUA_ASHITA RCDATA "res_ashita.lua"
 IDR_LUA_WINDOWER RCDATA "res_windower.lua"
 IDR_LUA_SETTINGS RCDATA "res_settings.lua"
 IDR_LUA_NET RCDATA "res_net.lua"
+IDR_LUA_HTTPS RCDATA "res_https.lua"
 
 // The game window's icon (overlay.cpp, set_icon): in the DLL, so it doesn't hang on which exe sits beside it
 // (VanaCoreApp.exe in the App's folder, none at all for retail)

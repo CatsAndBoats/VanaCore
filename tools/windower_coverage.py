@@ -38,9 +38,9 @@ EVENT = re.compile(r'(?:\bwindower\.|(?<![\w.:]))(?:raw_)?register_event\s*\(\s*
 REQUIRE = re.compile(r'\brequire\s*\(?\s*[\'"]([^\'"]+)[\'"](?!\s*\.\.)')  # not require('nms/' .. name)
 LOADLIB = re.compile(r'\bpackage\.loadlib\b')
 # modules a VanaCore Lua state has without a file: LuaJIT's, and the preloads (lua_api.cpp: socket.core, mime.core;
-# compat/windower.lua: pack)
+# compat/windower.lua: pack; compat/https.lua: LuaSec's, found before Windower's own ssl.lua in the libs folder)
 BUILT_IN = {'ffi', 'bit', 'jit', 'string', 'table', 'math', 'os', 'io', 'coroutine', 'debug', 'package',
-            'socket.core', 'mime.core', 'pack'}
+            'socket.core', 'mime.core', 'pack', 'ssl', 'ssl.https', 'ssl.core', 'ssl.context', 'ssl.x509', 'ssl.config'}
 
 
 def read(path):
