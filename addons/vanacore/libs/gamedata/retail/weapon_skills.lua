@@ -1,0 +1,23 @@
+-- VanaCore game data: weapon_skills, what's different on retail. Generated 2026-12-14 by CatsEyeXI's dats tools/gen_gamedata.py from sql/weapon_skills.sql, the command names (ROM/181/72, ROM/181/74): don't edit,
+-- regenerate. vana.gamedata loads it (docs/addons/04-game-data.md).
+return {
+[15]={skill_level=357},
+[17]={skill_level=100},
+[19]={skill_level=40},
+[60]={skill_level=357},
+[61]={skill_level=0,range=3,jobs={22}},
+[77]={skill_level=357},
+[93]={skill_level=357},
+[109]={skill_level=357,jobs={1,8,9}},
+[125]={skill_level=357},
+[141]={skill_level=357},
+[157]={skill_level=357},
+[174]={skill_level=357},
+[175]=false,
+[189]={jobs={2,7,15,21}},
+[191]={skill_level=357},
+[203]={skill_level=357},
+[221]={skill_level=357},
+[224]={skill_level=357},
+[226]={skill_level=357,jobs={1,5,7,8,12,16,17,22}},
+}

@@ -1,4 +1,4 @@
--- VanaCore game data: merits. Generated 2026-10-25 by CatsEyeXI's dats tools/gen_gamedata.py from sql/merits.sql: don't edit,
+-- VanaCore game data: merits. Generated 2026-12-14 by CatsEyeXI's dats tools/gen_gamedata.py from sql/merits.sql: don't edit,
 -- regenerate. vana.gamedata loads it (docs/addons/04-game-data.md).
 return {
 [64]={id=64,name="max_hp",display="Max Hp",upgrades=15,value=10,jobs=1048575,upgrade_id=0,category=0},
@@ -270,7 +270,7 @@ return {
 [3008]={id=3008,name="convergence",display="Convergence",upgrades=5,value=5,jobs=32768,upgrade_id=7,category=46},
 [3010]={id=3010,name="diffusion",display="Diffusion",upgrades=5,value=5,jobs=32768,upgrade_id=7,category=46},
 [3012]={id=3012,name="enchainment",display="Enchainment",upgrades=5,value=100,jobs=32768,upgrade_id=7,category=46},
-[3014]={id=3014,name="assimilation",display="Assimilation",upgrades=5,value=1,jobs=32768,upgrade_id=7,category=46},
+[3014]={id=3014,name="assimilation",display="Assimilation",upgrades=5,value=2,jobs=32768,upgrade_id=7,category=46},
 [3072]={id=3072,name="snake_eye",display="Snake Eye",upgrades=5,value=10,jobs=65536,upgrade_id=7,category=47},
 [3074]={id=3074,name="fold",display="Fold",upgrades=5,value=10,jobs=65536,upgrade_id=7,category=47},
 [3076]={id=3076,name="winning_streak",display="Winning Streak",upgrades=5,value=20,jobs=65536,upgrade_id=7,category=47},

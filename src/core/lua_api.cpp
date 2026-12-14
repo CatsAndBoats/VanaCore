@@ -2851,6 +2851,7 @@ void open_game(lua_State* L)
     set_function(L, "key_items", &game_key_items);
     set_function(L, "recasts", &game_recasts);
     set_function(L, "container", &game_container);
+    set_function(L, "item", &lua_ashita::item);
     set_function(L, "equipment", &game_equipment);
     set_function(L, "skills", &game_skills);
     set_function(L, "crafts", &game_crafts);

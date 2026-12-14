@@ -63,7 +63,8 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | `vana.gamedata.<table>[id] → row` | `spells`, `abilities`, `weapon_skills`, `status_effects`, `zones`, `items`, `key_items`, `titles`, `jobs`, `skills`, `elements`, `merits`, `job_points`, `traits`, `mounts`, `monster_families`, `augments`, `slots`, `skill_caps`, `skill_ranks`; loaded on first use |
 | `vana.gamedata.find(table, name) → id \| nil` | By name, case-insensitive (items by log name too) |
 | `vana.gamedata.all(table) → table` | Every part loaded, for `pairs()` (`items` is in parts) |
-| `vana.gamedata.tables() → { name = { rows, generated, part_size?, parts? } }` | What's shipped; a table kept in parts (`items`) has `part_size` and `parts` (`{ [part] = rows }`) |
+| `vana.gamedata.part(table, n) → table \| nil, why` | One part's rows, read each time and not kept |
+| `vana.gamedata.tables() → { name = { rows, generated, data, part_size?, parts? } }` | What's shipped; `data` is whose, `'retail'` on retail, else `'catseyexi'`; a table kept in parts (`items`) has `part_size` and `parts` (`{ [part] = rows }`) |
 | `vana.gamedata.item_stats(id[, extra] \| slot) → table \| nil, why` | An item's stats as the Equipment window counts them: `id`, `name`, `description`, `source` (`'server'`, `'description'`, `'unread'`), `mods` and `server` (`{ NAME = value }`), `latents`, `sets`, `augments` (given its extdata, or a container's slot), `stats` (each name's `label`, `unit`, `percent`, `highest`, `shown`), `data` (`generated`, `source`) |
 | `vana.game.party() → table` | `members[18]`, `leader`, `party_leaders[3]`, `party_counts[3]`. A member has `hp`, `mp`, `tp`, `hpp`, `mpp` and the maximums the game never says: `hp_max`, `hp_max_low`, `hp_max_high`, `hp_max_source` (`'self'`, `'full'`, `'estimate'`, `'none'`), and the same for `mp` ([Maximum HP and MP](04-game-data.md#maximum-hp-and-mp)) |
 | `vana.game.vitals(id) → table \| nil` | A party or alliance member's health by server id, also while they are in another zone: `id`, `party_slot`, `hp`, `hpp`, `mp`, `mpp`, `tp`, `hp_max`, `hp_max_low`, `hp_max_high`, `hp_max_source`, `mp_max`, `mp_max_low`, `mp_max_high`, `mp_max_source`. nil for anyone not in the party or alliance |
@@ -76,7 +77,7 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | `vana.game.set_target(index) → bool` | Target that entity |
 | `vana.game.world() → table` | `server_time`, `weather`, `chat_open` |
 | `vana.game.zoning() → bool` | Between zones |
-| `vana.game.server() → table` | `name` (the server's own name, from its lobby's world list: `'CatsEyeXI'`; `nil` until it has come), `host` (the address VanaCore was given for it, lower case; `nil` for PlayOnline as installed) |
+| `vana.game.server() → table` | `name` (the server's own name, from its lobby's world list: `'CatsEyeXI'`; `nil` until it has come), `host` (the address VanaCore was given for it, lower case; `nil` for PlayOnline as installed), `retail` (`true` for PlayOnline as installed) |
 | `vana.game.loading() → table?` | A zone (or the login's first zone) loading: `phase` (`server`, `zone`, `people`), `login`, `zone`, `previous`, `elapsed`, `ready`, `zone_files`, `zone_expected`, `people_files`, `people_expected`, `file`, `step` (`leaving`, `connecting`, `waiting`), `wait`, `answer`, `out_type`; nil when none is |
 | `vana.game.player_zone(listed) → zone` | The zone-in's zone until the party list has it |
 | `vana.game.zone_weathers(zone) → ids \| nil` | The weathers (0x057's ids, lowest first) the zone's model DAT has a sky and light for, the DAT the game loads (pivot's overlays too); nil if it can't be read |
@@ -85,6 +86,7 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | `vana.game.key_items() → bits` | 512 bytes; `nil` until sent |
 | `vana.game.recasts() → table` | `abilities[timer_id]`, `spells[spell_id]` in 1/60 s |
 | `vana.game.container(id) → table` | `capacity` (slot 0 included: 81 for an 80-slot bag), `[0..n] = { id, index, count, flags, price, extra }`; slot 0 is reserved (the gil, in the inventory) |
+| `vana.game.item(id) → table \| nil` | The item as this game's own files have it, on any server: `vana.gamedata.items`' fields that are the client's (`name`, `description`, `type`, `flags`, `level`, ...) |
 | `vana.game.equipment() → table` | `[0..15] = { container, index }` |
 
 ## `vana.chat` and text ([Chat and commands](05-chat-and-commands.md))

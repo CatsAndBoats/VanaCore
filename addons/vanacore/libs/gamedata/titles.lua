@@ -1,4 +1,4 @@
--- VanaCore game data: titles. Generated 2026-10-25 by CatsEyeXI's dats tools/gen_gamedata.py from the title table (ROM/180/78): don't edit,
+-- VanaCore game data: titles. Generated 2026-12-14 by CatsEyeXI's dats tools/gen_gamedata.py from the title table (ROM/180/78): don't edit,
 -- regenerate. vana.gamedata loads it (docs/addons/04-game-data.md).
 return {
 [1]={id=1,name="Fodderchief Flayer"},
@@ -1078,6 +1078,7 @@ return {
 [1075]={id=1075,name="Founder's Pride"},
 [1076]={id=1076,name="Master of All"},
 [1077]={id=1077,name="Eternal Master"},
+[1115]={id=1115,name="Randy Ruinator"},
 [1116]={id=1116,name="Raptor Wrangler"},
 [1117]={id=1117,name="Gardener for the Ages"},
 [1118]={id=1118,name="Lagoon Explorer"},

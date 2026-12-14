@@ -542,7 +542,8 @@ end
 -- from the game's DATs and CatsEyeXI's server by CatsEyeXI's dats repository (tools/gen_gamedata.py) into addons\vanacore\libs\gamedata.
 -- vana.gamedata.spells[id] loads spells.lua the first time it's asked for; a table in parts (items) loads the part
 -- an id is in. vana.gamedata.find(table, name) gives an id by name, vana.gamedata.all(table) the whole table (every
--- part loaded, so pairs() walks it all), vana.gamedata.tables() what's there. docs/addons/04-game-data.md.
+-- part loaded, so pairs() walks it all), vana.gamedata.tables() what's there. The files are CatsEyeXI's; on retail
+-- (vana.game.server().retail) retail\<table>.lua's changes are put over each as it loads. docs/addons/04-game-data.md.
 -------------------------------------------------------------------------------
 
 do
@@ -564,8 +565,63 @@ do
     local function entry(name)
         if manifest == nil then
             manifest = load_file('manifest') or { tables = {} }
+            local on_retail = vana.game.server().retail
+            for _, meta in pairs(manifest.tables) do
+                local retail = meta.retail
+                meta.data, meta.retail = 'catseyexi', nil
+                if on_retail and retail ~= nil then
+                    meta.data, meta.rows = 'retail', retail.rows
+                    meta.files, meta.parts, meta.changes = meta.parts, retail.parts, retail.changes
+                end
+            end
         end
         return manifest.tables[name]
+    end
+
+    -- retail's changes put over CatsEyeXI's rows: false for a row retail hasn't, a whole row for one only it has, else the
+    -- fields that differ and, in _without, the names of those to take out
+    local function put_over(rows, changes)
+        for id, change in pairs(changes) do
+            local row = rows[id]
+            if change == false then
+                rows[id] = nil
+            elseif row == nil then
+                rows[id] = change
+            else
+                for _, field in ipairs(change._without or {}) do
+                    row[field] = nil
+                end
+                change._without = nil
+                for field, value in pairs(change) do
+                    row[field] = value
+                end
+            end
+        end
+    end
+
+    -- A table's rows, or one part's, from its files: nil, why when they can't be read
+    local function load_rows(name, meta, part)
+        local file = part ~= nil and name .. '_' .. part or name
+        local rows, err = {}, nil
+        if part == nil or (meta.files or meta.parts)[part] ~= nil then
+            rows, err = load_file(file)
+            if rows == nil then
+                return nil, err
+            end
+        end
+        local changes = meta.changes
+        if type(changes) == 'table' then
+            changes = changes[part]
+        end
+        if changes ~= nil and changes ~= 0 then
+            local over
+            over, err = load_file('retail\\' .. file)
+            if over == nil then
+                return nil, err
+            end
+            put_over(rows, over)
+        end
+        return rows
     end
 
     local parted = {} -- name -> { parts = { [part] = true | false }, meta }
@@ -591,7 +647,7 @@ do
                         if state.parts[part] == nil then
                             state.parts[part] = false
                             if meta.parts[part] ~= nil then
-                                local loaded, err = load_file(name .. '_' .. part)
+                                local loaded, err = load_rows(name, meta, part)
                                 if loaded ~= nil then
                                     for k, v in pairs(loaded) do
                                         rawset(rows, k, v)
@@ -607,7 +663,7 @@ do
                 })
             else
                 local err
-                data, err = load_file(name)
+                data, err = load_rows(name, meta)
                 if data == nil then
                     if err ~= nil then
                         vana.log(('vana.gamedata.%s failed to load: %s'):format(name, tostring(err)))
@@ -635,7 +691,17 @@ do
         return data
     end
 
-    -- gamedata.tables(): { name = { rows, generated, part_size?, parts? } }
+    -- gamedata.part(name, part): the rows of one part of a table in parts, read from its file each time and not kept (for
+    -- an addon that wants little of each of the 25,000 items); nil, why when there's none
+    function gamedata.part(name, part)
+        local meta = entry(name)
+        if meta == nil or meta.parts == nil or meta.parts[part] == nil then
+            return nil, 'no such part'
+        end
+        return load_rows(name, meta, part)
+    end
+
+    -- gamedata.tables(): { name = { rows, generated, data = 'catseyexi' or 'retail', part_size?, parts? } }
     function gamedata.tables()
         entry('')
         return manifest.tables
