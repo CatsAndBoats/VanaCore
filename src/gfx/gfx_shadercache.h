@@ -1,12 +1,14 @@
-/* gfx_d3d12.c's compiled shaders kept on disk: where (shader_cache_init), read back (shader_cache_read) and written
- * (shader_cache_write), for compile(), and the build that skips reading them (g_compile_fresh_tid, Recompile shaders). An
- * include unit of gfx_d3d12.c, moved out for its length as gfx_d3d12_copies.h was: it uses that file's statics and is no
- * file of its own. */
+/* The compiled shaders kept on disk: where (shader_cache_init), read back (shader_cache_read) and written
+ * (shader_cache_write), for compile(), and the build that skips reading them (Recompile shaders: compile_ex's fresh,
+ * g_compile_fresh_tid). An include unit of gfx_d3d12.c and gfx_d3d11.c, each with statics of its own: it uses that file's
+ * fnv and g_failures and the SHADER_FLAGS defined before it (D3DCompile's), and is no file of its own. */
 #pragma once
 
 /* Compiled shaders kept on disk (FFXI_CACHE_DIR, or %LOCALAPPDATA%/FFXI, in shaders/): D3DCompile takes most of a second
  * for the scene effects' or a big pipeline's, and every launch made them again - the effects came on seconds into the
- * first zone, and a pipeline new to the session left its draws out for a frame or two. Each by a hash of its source,
+ * first zone, and a pipeline new to the session left its draws out for a frame or two. Wine's own compiler takes
+ * many minutes over the effects', and Direct3D 11, which is what draws there, kept none until 2026-12-14: every launch
+ * ran without the effects until they were compiled again. Each by a hash of its source,
  * entry point, target and flags; written to a file of its own, then renamed, so a reader never sees half of one. */
 static char g_shader_dir[900];
 
@@ -63,4 +65,40 @@ static void shader_cache_write(const char* path, ID3DBlob* code)
     CloseHandle(f);
     if (!ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING))
         DeleteFileA(tmp);
+}
+
+/* `fresh`: compiled by D3DCompile, not read back from the cache (Recompile shaders) */
+static ID3DBlob* compile_ex(const char* src, const char* entry, const char* target, int fresh)
+{
+    char cached[1024] = "";
+    if (g_shader_dir[0])
+    {
+        const UINT flags = SHADER_FLAGS;
+        uint64_t h = fnv(src, strlen(src));
+        h ^= fnv(entry, strlen(entry)) * 0x9E3779B97F4A7C15ull;
+        h ^= (fnv(target, strlen(target)) + flags) * 0xC2B2AE3D27D4EB4Full;
+        snprintf(cached, sizeof cached, "%s\\%016llx.dxbc", g_shader_dir, (unsigned long long)h);
+        ID3DBlob* b = fresh ? NULL : shader_cache_read(cached);
+        if (b)
+            return b;
+    }
+    ID3DBlob *code = NULL, *err = NULL;
+    HRESULT hr = D3DCompile(src, strlen(src), NULL, NULL, NULL, entry, target, SHADER_FLAGS, 0, &code, &err);
+    if (FAILED(hr))
+    {
+        InterlockedIncrement(&g_failures);
+        fprintf(stderr, "[recomp] gfx: HLSL compile failed (%s): %s\n%s\n", entry, err ? (const char*)ID3D10Blob_GetBufferPointer(err) : "?",
+            src);
+        code = NULL;
+    }
+    if (err)
+        ID3D10Blob_Release(err);
+    if (code && cached[0])
+        shader_cache_write(cached, code);
+    return code;
+}
+
+static ID3DBlob* compile(const char* src, const char* entry, const char* target)
+{
+    return compile_ex(src, entry, target, g_compile_fresh_tid == GetCurrentThreadId());
 }

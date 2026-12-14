@@ -3126,44 +3126,8 @@ static uint32_t* copy_tok(const uint32_t* t, uint32_t* n)
     return c;
 }
 
-#include "gfx_d3d12_shadercache.h" /* shader_cache_init, _read, _write: compiled shaders kept on disk, for compile() */
-
-/* `fresh`: compiled by D3DCompile, not read back from the cache (Recompile shaders) */
-static ID3DBlob* compile_ex(const char* src, const char* entry, const char* target, int fresh)
-{
-    char cached[1024] = "";
-    if (g_shader_dir[0])
-    {
-        const UINT flags = D3DCOMPILE_ENABLE_UNBOUNDED_DESCRIPTOR_TABLES | D3DCOMPILE_OPTIMIZATION_LEVEL3;
-        uint64_t h = fnv(src, strlen(src));
-        h ^= fnv(entry, strlen(entry)) * 0x9E3779B97F4A7C15ull;
-        h ^= (fnv(target, strlen(target)) + flags) * 0xC2B2AE3D27D4EB4Full;
-        snprintf(cached, sizeof cached, "%s\\%016llx.dxbc", g_shader_dir, (unsigned long long)h);
-        ID3DBlob* b = fresh ? NULL : shader_cache_read(cached);
-        if (b)
-            return b;
-    }
-    ID3DBlob *code = NULL, *err = NULL;
-    HRESULT hr = D3DCompile(src, strlen(src), NULL, NULL, NULL, entry, target,
-        D3DCOMPILE_ENABLE_UNBOUNDED_DESCRIPTOR_TABLES | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
-    if (FAILED(hr))
-    {
-        InterlockedIncrement(&g_failures);
-        fprintf(stderr, "[recomp] gfx: HLSL compile failed (%s): %s\n%s\n", entry, err ? (const char*)ID3D10Blob_GetBufferPointer(err) : "?",
-            src);
-        code = NULL;
-    }
-    if (err)
-        ID3D10Blob_Release(err);
-    if (code && cached[0])
-        shader_cache_write(cached, code);
-    return code;
-}
-
-static ID3DBlob* compile(const char* src, const char* entry, const char* target)
-{
-    return compile_ex(src, entry, target, g_compile_fresh_tid == GetCurrentThreadId());
-}
+#define SHADER_FLAGS (D3DCOMPILE_ENABLE_UNBOUNDED_DESCRIPTOR_TABLES | D3DCOMPILE_OPTIMIZATION_LEVEL3)
+#include "gfx_shadercache.h" /* compile, compile_ex: the compiled shaders kept on disk (shader_cache_init) */
 
 static Shaders* shaders(const LibKey* k, const uint32_t* vs, const uint32_t* ps)
 {

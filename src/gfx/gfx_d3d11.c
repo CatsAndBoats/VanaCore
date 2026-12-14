@@ -1187,21 +1187,8 @@ static uint32_t* copy_tok(const uint32_t* t, uint32_t* n)
     return c;
 }
 
-static ID3DBlob* compile(const char* src, const char* entry, const char* target)
-{
-    ID3DBlob *code = NULL, *err = NULL;
-    HRESULT hr = D3DCompile(src, strlen(src), NULL, NULL, NULL, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
-    if (FAILED(hr))
-    {
-        InterlockedIncrement(&g_failures);
-        fprintf(stderr, "[recomp] gfx: HLSL compile failed (%s): %s\n%s\n", entry, err ? (const char*)ID3D10Blob_GetBufferPointer(err) : "?",
-            src);
-        code = NULL;
-    }
-    if (err)
-        ID3D10Blob_Release(err);
-    return code;
-}
+#define SHADER_FLAGS D3DCOMPILE_OPTIMIZATION_LEVEL3
+#include "gfx_shadercache.h" /* compile, compile_ex: the compiled shaders kept on disk (shader_cache_init) */
 
 /* A pair the compiler made that Direct3D 11 wouldn't take (a translating driver's own limit: DXMT on a Mac, issue 35, where the
  * 3D scene stayed black and nothing said why): its draws are left out for good, so the first few are logged, from the pool's
@@ -3002,23 +2989,26 @@ static void fx_shader(GfxFxShader* s, const char* src, const char* entry, ID3DBl
     s->words = gfx_fx_words(entry), s->out = (void**)out;
 }
 
-/* ... compiled on gfx_fx_compile_all's threads */
+static volatile LONG g_fx_fresh; /* 1: the next fx_build compiles every shader, none from the disk (Recompile shaders) */
+
+/* ... compiled on gfx_fx_compile_all's threads: ctx not NULL for a fresh build */
+/* cppcheck-suppress constParameterCallback ; GfxFxCompile's ctx is a void* */
 static void* fx_compile_one(const char* src, const char* entry, const char* target, void* ctx)
 {
-    (void)ctx;
-    return compile(src, entry, target);
+    return compile_ex(src, entry, target, ctx != NULL);
 }
 
 /* the functions: on the thread pool the first time a scene asks (the game never waits for the
  * compiler), or in place for the tests */
 static void fx_build(void)
 {
+    const int fresh = InterlockedExchange(&g_fx_fresh, 0) != 0;
     gfx_fx_build_begin("d3d11");
     char* src = fx_source();
     if (!src)
         fprintf(stderr, "[recomp] gfx: the scene effects' HLSL isn't in the form Direct3D 11's registers were fitted to\n");
-    /* every shader first, side by side (each D3DCompile most of a second, and this back end keeps none on disk): the vertex
-     * shader, each pixel shader but FX_MIP's, then up_build's seven; then each made into Direct3D 11's */
+    /* every shader first, side by side (each D3DCompile most of a second where the disk has none, gfx_shadercache.h): the
+     * vertex shader, each pixel shader but FX_MIP's, then up_build's seven; then each made into Direct3D 11's */
     ID3DBlob *vs = NULL, *ps[FX_NPS] = { 0 }, *up[UP_SHADERS] = { 0 };
     GfxFxShader list[FX_NPS + UP_SHADERS + 1];
     int n = 0;
@@ -3032,7 +3022,7 @@ static void fx_build(void)
     }
     InterlockedExchange(&g_fx.step, 0);
     InterlockedExchange(&g_fx.steps, FX_NPS + UP_SHADERS);
-    gfx_fx_compile_all(list, n, fx_compile_one, NULL, &g_fx.step, &g_fx.at);
+    gfx_fx_compile_all(list, n, fx_compile_one, fresh ? (void*)&g_fx_fresh : NULL, &g_fx.step, &g_fx.at);
     int ok = vs && SUCCEEDED(ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(vs), ID3D10Blob_GetBufferSize(vs), NULL, &g_fx.vs));
     for (int i = 0; ok && i < FX_NPS; ++i)
         if (i != FX_MIP)
@@ -4393,6 +4383,7 @@ static void fx_rebuild_take(void)
     if (!InterlockedCompareExchange(&g_fx_rebuild, 0, 0) || InterlockedCompareExchange(&g_fx.state, 0, 0) == 1)
         return;
     InterlockedExchange(&g_fx_rebuild, 0);
+    InterlockedExchange(&g_fx_fresh, 1);
 #define LET_GO_PS(p) do { if (p) ID3D11PixelShader_Release(p), (p) = NULL; } while (0)
     if (g_fx.vs)
         ID3D11VertexShader_Release(g_fx.vs), g_fx.vs = NULL;
@@ -6442,6 +6433,7 @@ int gfx_init(void* window, int vsync)
     memset(&dd, 0, sizeof dd);
     dd.DepthFunc = D3D11_COMPARISON_ALWAYS;
     ID3D11Device_CreateDepthStencilState(g_dev, &dd, &g_depth_off);
+    shader_cache_init();
     g_present_vs = util_vs("present_vs");
     g_present_ps = util_ps("present_fs");
     g_layer_ps = util_ps("present_layer_fs");

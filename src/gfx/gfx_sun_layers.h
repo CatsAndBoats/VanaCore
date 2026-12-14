@@ -14,14 +14,14 @@ typedef struct
 } SunCtx;
 
 /* A layer being drawn into its back map a slice a frame, then swapped in. The cascade it's drawn through (fitted when its first
- * slice was), the frames of its first and latest slice, the slices drawn so far (0: none under way), their casters, the pipelines
- * left out, why it was begun, its map's size (the sharp map's), and what it was drawn for: the sun, the far map's reach and the
- * settings that change it */
+ * slice was), the frames of its first and latest slice, the slices drawn so far (0: none under way), their casters, the ones left
+ * out for their pipelines (building: of those, the ones still building, not failed), why it was begun, its map's size (the sharp
+ * map's), and what it was drawn for: the sun, the far map's reach and the settings that change it */
 typedef struct
 {
     SunCascade k;
     uint64_t began, last;
-    uint32_t step, drawn, skipped, why, size;
+    uint32_t step, drawn, skipped, building, why, size;
     uint32_t live, cached, nou; /* of drawn: this frame's casters, the cache's; left out for no room in the ring for its uniforms */
     float L[3], dfar, casters, soft, plants;
 } SunRoll;
@@ -41,14 +41,14 @@ static const SunWide WIDE_FAR = { &g_still, &g_roll_far, &g_fx.smaps, &g_fx.smap
 static const SunWide WIDE_MID = { &g_still_mid, &g_roll_mid, &g_fx.smapms, &g_fx.smapmsb, 2 };
 
 /* the frame's caster counters (g_fx.tr_*) before a layer's draw, and the draw's share of them added to the layer's after */
-static void roll_tally_begin(uint32_t b[4])
+static void roll_tally_begin(uint32_t b[5])
 {
-    b[0] = g_fx.tr_live, b[1] = g_fx.tr_cached, b[2] = g_fx.tr_skipped, b[3] = g_fx.tr_nou;
+    b[0] = g_fx.tr_live, b[1] = g_fx.tr_cached, b[2] = g_fx.tr_skipped, b[3] = g_fx.tr_nou, b[4] = g_fx.tr_building;
 }
-static void roll_tally_end(SunRoll* r, const uint32_t b[4])
+static void roll_tally_end(SunRoll* r, const uint32_t b[5])
 {
     r->live += g_fx.tr_live - b[0], r->cached += g_fx.tr_cached - b[1];
-    r->skipped += g_fx.tr_skipped - b[2], r->nou += g_fx.tr_nou - b[3];
+    r->skipped += g_fx.tr_skipped - b[2], r->nou += g_fx.tr_nou - b[3], r->building += g_fx.tr_building - b[4];
 }
 
 /* The reasons the layer can't go on serving the map while a new one is drawn: it isn't what the map was made from the frame
@@ -59,7 +59,7 @@ static void roll_tally_end(SunRoll* r, const uint32_t b[4])
 /* a layer's next slice into back, through the cascade k; 1 when it was the last */
 static int roll_slice(SunMap* back, const SunCtx* x, const SunCascade* k, SunRoll* r)
 {
-    uint32_t b[4];
+    uint32_t b[5];
     roll_tally_begin(b);
     g_sun_slice.n = SUN_SLICES, g_sun_slice.phase = r->step, g_sun_slice.keep = r->step > 0;
     r->drawn += sun_draw(back, x->s, x->invP, x->invV, k, 1, 0, SUN_STILL);
@@ -136,6 +136,14 @@ static void layer_holes_note(const SunRoll* r)
         memset(g_slice_mark, 0, g_slice_mark_n);
 }
 
+/* The frame a layer just made counts as drawn in: 0, to be drawn again next frame, while casters were left out of it for pipelines
+ * still building. One whose pipeline failed never comes: counted too, the layer was drawn again whole every frame for as long as
+ * that caster stood in its reach, until a restart */
+static uint64_t roll_serial(const SunRoll* r)
+{
+    return r->building ? 0 : r->began;
+}
+
 /* a wide layer made: the sun's, the settings' and the cascade it was drawn for are its SunStill's; swap, the back map it was drawn
  * into taking the place of the one the map is made from. The far map's alone goes to fx_stats and the holes watch */
 static void wide_commit(const SunWide* w, const SunCtx* x, SunRoll* r, int swap)
@@ -150,13 +158,13 @@ static void wide_commit(const SunWide* w, const SunCtx* x, SunRoll* r, int swap)
         const SunMap done = *w->back;
         *w->back = *w->layer, *w->layer = done;
     }
-    st->drawn = r->drawn, st->k = r->k, st->serial = r->skipped ? 0 : r->began, st->dfar = r->dfar;
+    st->drawn = r->drawn, st->k = r->k, st->serial = roll_serial(r), st->dfar = r->dfar;
     st->casters = r->casters, st->soft = r->soft, st->plants = r->plants;
     memcpy(st->L, r->L, sizeof st->L);
     if (w->which == 0)
     {
         g_sst.still_drawn++;
-        sun_layer_note(0, was, r->k.across, SUN_MAP, r->why, x->reach, x->to); /* (skipped: casters left out while their pipelines build, drawn again next frame) */
+        sun_layer_note(0, was, r->k.across, SUN_MAP, r->why, x->reach, x->to); /* (drawn again next frame while pipelines build: roll_serial) */
     }
     r->step = 0;
 }
@@ -175,7 +183,7 @@ static void wide_layer(const SunWide* w, const SunCtx* x, const SunCascade* k, f
     if (plan == 1)
     {
         roll_begin(r, k, x->L, reach, why);
-        uint32_t b[4];
+        uint32_t b[5];
         roll_tally_begin(b);
         r->drawn = sun_draw(w->layer, x->s, x->invP, x->invV, &r->k, 1, 0, SUN_STILL);
         roll_tally_end(r, b);
@@ -200,7 +208,7 @@ static void near_commit(const SunCtx* x, SunRoll* r, int swap)
         const SunMap done = g_fx.smapnsb;
         g_fx.smapnsb = g_fx.smapns, g_fx.smapns = done;
     }
-    g_still_near.k = r->k, g_still_near.serial = r->skipped ? 0 : r->began, g_still_near.size = r->size;
+    g_still_near.k = r->k, g_still_near.serial = roll_serial(r), g_still_near.size = r->size;
     g_still_near.casters = r->casters, g_still_near.soft = r->soft, g_still_near.plants = r->plants;
     memcpy(g_still_near.L, r->L, sizeof g_still_near.L);
     g_sst.near_drawn++;
@@ -227,7 +235,7 @@ static void near_layer(const SunCtx* x, const SunCascade* cnear, uint32_t size, 
     }
     if (plan == 1)
     {
-        uint32_t b[4];
+        uint32_t b[5];
         roll_tally_begin(b);
         r->drawn = sun_draw(&g_fx.smapns, x->s, x->invP, x->invV, &r->k, 1, 0, SUN_STILL);
         roll_tally_end(r, b);
