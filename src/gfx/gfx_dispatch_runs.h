@@ -24,6 +24,8 @@
  * kept, gfx_kept_flush), never for memory a draw brought with it. */
 #pragma once
 
+#include "gfx_bytes.h"
+
 #define RUN_MAX_INDICES (1u << 20) /* a kept draw's indices at most */
 
 #define RUN_SLOTS 8                 /* draws kept at once */
@@ -43,8 +45,8 @@ static Run g_run[RUN_SLOTS]; /* the kept draws, in the order their first came */
 static uint32_t g_run_n;     /* how many are kept, 0 none */
 static int g_run_free;       /* they're draws whose order doesn't show (run_free); 0 one alone, whose does */
 static uint32_t g_runs_kept, g_runs_sent; /* this frame's: draws kept, the draws they went out as */
-/* why a draw wasn't joined, counted since the start (read with a debugger; nothing prints them): no kept draw of its state,
- * one of its state but of another buffer or span, RUN_SLOTS kept already */
+/* why a draw wasn't joined, counted since the start (read with a debugger; nothing prints them): every kept draw of another
+ * state, one of another buffer or span, RUN_SLOTS kept already */
 static uint32_t g_runs_new, g_runs_apart, g_runs_full, g_runs_ordered; /* (... and draws kept whose order shows) */
 
 static void quads_flush(void);
@@ -90,13 +92,13 @@ static int run_free(const GfxDraw* d)
  * every binding and flag a draw carries, the caster pass's piece among them */
 static int run_same(const GfxDraw* a, const GfxDraw* b, uint32_t need)
 {
-    return a->cull == b->cull && !memcmp(a->tex, b->tex, offsetof(GfxDraw, data) - offsetof(GfxDraw, tex)) &&
-        !memcmp(&a->vs, &b->vs, sizeof a->vs) && !memcmp(&a->fs, &b->fs, sizeof a->fs) &&
+    return a->cull == b->cull && gfx_bytes_same(a->tex, b->tex, offsetof(GfxDraw, data) - offsetof(GfxDraw, tex)) &&
+        gfx_bytes_same(&a->vs, &b->vs, sizeof a->vs) && gfx_bytes_same(&a->fs, &b->fs, sizeof a->fs) &&
         !memcmp(&a->pipe, &b->pipe, sizeof a->pipe) && !memcmp(&a->depth, &b->depth, sizeof a->depth) &&
         a->vs_tokens == b->vs_tokens && a->ps_tokens == b->ps_tokens && !memcmp(a->buf, b->buf, sizeof a->buf) &&
         a->index_size == b->index_size && !memcmp(a->anchor, b->anchor, sizeof a->anchor) &&
-        a->text_alpha == b->text_alpha && !memcmp(&a->u, &b->u, offsetof(GfxU, vofs)) &&
-        !memcmp(a->u.pad0, b->u.pad0, need - offsetof(GfxU, pad0));
+        a->text_alpha == b->text_alpha && gfx_bytes_same(&a->u, &b->u, offsetof(GfxU, vofs)) &&
+        gfx_bytes_same(a->u.pad0, b->u.pad0, need - offsetof(GfxU, pad0));
 }
 
 /* where vertex 0 of stream s would be: the same in two draws from one buffer bound the same way (u.vofs is minus the
@@ -121,13 +123,12 @@ static int run_room(Run* r, uint32_t bytes)
     return 1;
 }
 
-/* d joined to the kept draw r: 1 done; 0 it isn't the same draw, -1 it is but from another buffer or span, or its indices
- * can't follow r's (nothing changed) */
+/* d joined to the kept draw r: 1 done; 0 it isn't the same draw, -1 it's from another buffer or span, or its indices can't
+ * follow r's (nothing changed). The buffers first: a mesh's other half is the same draw but for its buffer, every other draw of a
+ * character's, and was found out after its every byte had been compared */
 static int run_join(Run* r, const GfxDraw* d)
 {
     GfxDraw* k = &r->d;
-    if (!run_same(k, d, r->need))
-        return 0;
     if (r->nidx + 3 * d->count > RUN_MAX_INDICES)
         return -1;
     for (int s = 0; s < GFX_NSTREAMS; ++s)
@@ -143,6 +144,8 @@ static int run_join(Run* r, const GfxDraw* d)
         if (k->buf[s] && (int64_t)k->buf_off[s] + k->u.vofs * stride != (int64_t)d->buf_off[s] + d->u.vofs * stride)
             return -1;
     }
+    if (!run_same(k, d, r->need))
+        return 0;
     const uint32_t have = r->nidx * k->index_size, add = 3 * d->count * k->index_size;
     /* its indices right after the kept ones in the game's memory (and in the same static buffer, where the kept draw is drawn
      * from one): nothing is copied. Else both are copied and the draw is one with its indices brought along, as a draw from
@@ -228,7 +231,7 @@ static int run_take(const GfxDraw* d)
     /* (as build_draw fills it: the uniforms up to the ones the draw reads, gfx.h) */
     r->need = run_need(d);
     memcpy(&r->d, d, offsetof(GfxDraw, u) + r->need);
-    memcpy(r->d.tex, d->tex, sizeof(GfxDraw) - offsetof(GfxDraw, tex));
+    gfx_bytes_copy(r->d.tex, d->tex, sizeof(GfxDraw) - offsetof(GfxDraw, tex));
     r->n = 1, r->nidx = 3 * d->count, r->copied = 0;
     return 1;
 }

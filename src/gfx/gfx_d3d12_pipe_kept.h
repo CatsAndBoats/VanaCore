@@ -25,10 +25,10 @@ static PipeEntry* pipe_kept_find(const PipeKey* k)
     if (g_pipe_kept.gen != g_device_gen) /* the device torn down: the entries went with their map */
         memset(g_pipe_kept.e, 0, sizeof g_pipe_kept.e), g_pipe_kept.gen = g_device_gen;
     const int m = g_mout != 0, at = g_pipe_kept.last[m];
-    if (g_pipe_kept.e[m][at] && !memcmp(k, &g_pipe_kept.key[m][at], sizeof *k))
+    if (g_pipe_kept.e[m][at] && gfx_bytes_same(k, &g_pipe_kept.key[m][at], sizeof *k))
         return g_pipe_kept.e[m][at];
     for (int i = 0; i < PIPE_KEPT; ++i)
-        if (i != at && g_pipe_kept.e[m][i] && !memcmp(k, &g_pipe_kept.key[m][i], sizeof *k))
+        if (i != at && g_pipe_kept.e[m][i] && gfx_bytes_same(k, &g_pipe_kept.key[m][i], sizeof *k))
         {
             g_pipe_kept.last[m] = (uint8_t)i;
             return g_pipe_kept.e[m][i];

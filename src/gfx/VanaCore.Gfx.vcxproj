@@ -92,6 +92,7 @@
     <ClInclude Include="d3d8.h" />
     <ClInclude Include="d3d8_cap.h" />
     <ClInclude Include="d3d8_runs.h" />
+    <ClInclude Include="d3d8_build.h" />
     <ClInclude Include="d3d8_parts.h" />
     <ClInclude Include="d3d8_casters.h" />
     <ClInclude Include="d3d8_env.h" />
@@ -138,6 +139,7 @@
     <ClInclude Include="birds.h" />
     <ClInclude Include="sky.h" />
     <ClInclude Include="gfx.h" />
+    <ClInclude Include="gfx_bytes.h" />
     <ClInclude Include="gfx_backend.h" />
     <ClInclude Include="gfx_hlsl_water.h" />
     <ClInclude Include="gfx_hlsl_water_mirror.h" />

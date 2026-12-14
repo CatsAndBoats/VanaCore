@@ -58,7 +58,7 @@ static void night_light(GfxDraw* d)
         for (int c = 0; c < 3; ++c)
             d->u.light[i].ambient[c] *= ka, d->u.light[i].diffuse[c] *= k, d->u.light[i].specular[c] *= k;
     }
-    const float top = fmaxf(d->u.ambient[0], fmaxf(d->u.ambient[1], d->u.ambient[2]));
+    const float top = gfx_maxf(d->u.ambient[0], gfx_maxf(d->u.ambient[1], d->u.ambient[2]));
     if (top < least)
         for (int c = 0; c < 3; ++c)
             d->u.ambient[c] += least - top;

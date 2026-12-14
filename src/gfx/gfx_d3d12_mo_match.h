@@ -43,6 +43,39 @@ static uint64_t mo_hash(const void* p, size_t n, uint64_t h)
     return (uint64_t)c << 32 | a;
 }
 
+/* how far the one of n positions that moved the most went between b and a, squared: every vertex of every character, every frame,
+ * four at a time (a NaN left out, as a compare leaves it) */
+static float mo_most(const float* a, const float* b, uint32_t n)
+{
+    float most = 0.0f;
+    uint32_t i = 0;
+#ifdef GFX_BYTES_SSE
+    __m128 m = _mm_setzero_ps();
+    for (; i + 12 <= 3 * n; i += 12)
+    {
+        __m128 p = _mm_sub_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i));         /* x0 y0 z0 x1 */
+        __m128 q = _mm_sub_ps(_mm_loadu_ps(a + i + 4), _mm_loadu_ps(b + i + 4)); /* y1 z1 x2 y2 */
+        __m128 r = _mm_sub_ps(_mm_loadu_ps(a + i + 8), _mm_loadu_ps(b + i + 8)); /* z2 x3 y3 z3 */
+        p = _mm_mul_ps(p, p), q = _mm_mul_ps(q, q), r = _mm_mul_ps(r, r);
+        const __m128 yz = _mm_shuffle_ps(p, q, _MM_SHUFFLE(1, 0, 2, 1)), xy = _mm_shuffle_ps(q, r, _MM_SHUFFLE(2, 1, 3, 2));
+        const __m128 x = _mm_shuffle_ps(p, xy, _MM_SHUFFLE(2, 0, 3, 0)), y = _mm_shuffle_ps(yz, xy, _MM_SHUFFLE(3, 1, 2, 0));
+        const __m128 z = _mm_shuffle_ps(yz, r, _MM_SHUFFLE(3, 0, 3, 1));
+        m = _mm_max_ps(_mm_add_ps(_mm_add_ps(x, y), z), m);
+    }
+    float four[4];
+    _mm_storeu_ps(four, m);
+    for (int k = 0; k < 4; ++k)
+        most = four[k] > most ? four[k] : most;
+#endif
+    for (; i < 3 * n; i += 3)
+    {
+        const float dx = a[i] - b[i], dy = a[i + 1] - b[i + 1], dz = a[i + 2] - b[i + 2];
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        most = d2 > most ? d2 : most;
+    }
+    return most;
+}
+
 /* A frame's draws whose positions were kept (mo_draw), by kind, in the order they were drawn: each with four of its positions
  * (its first, last and two between), so a part's match (mo_nearest) reads these alone and not the frame's table */
 #define MO_KINDS 4096u /* kinds of draw a frame (a power of two); past that, a part goes unmatched (the mask's) */

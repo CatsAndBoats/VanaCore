@@ -213,17 +213,17 @@ float d3d8_inside(void)
  * cave or a city's rooms at the same setting (Josh, 2026-12-09), lit whole by the game's point light and its lamp light */
 static float indoor_level(void)
 {
-    return fmaxf(g_gfx_indoor_light - (g_moghouse ? 1.0f : 0.0f), -1.0f);
+    return gfx_maxf(g_gfx_indoor_light - (g_moghouse ? 1.0f : 0.0f), -1.0f);
 }
 
 float d3d8_indoor_bright(void)
 {
-    return 5.0f * fmaxf(indoor_level(), 0.0f) * g_inside;
+    return 5.0f * gfx_maxf(indoor_level(), 0.0f) * g_inside;
 }
 
 float d3d8_indoor_dark(void)
 {
-    return fmaxf(-indoor_level(), 0.0f) * g_inside;
+    return gfx_maxf(-indoor_level(), 0.0f) * g_inside;
 }
 
 /* [graphics.effects] night_bright: the night lit as the day is, by its light's strength: the moon's (the directional light the game

@@ -7,6 +7,8 @@
  * by its own footprint, and the wider maps leave out what a map inside them covers (gfx_sun_inner.h). */
 #pragma once
 
+#include "gfx_bytes.h"
+
 /* vertices looked at for a ball: spread evenly over the draw's, the last among them */
 #define BALL_SAMPLES 32
 
@@ -25,6 +27,44 @@ static float ball_scale(const float* m)
     }
     most = sqrtf(most);
     return gfx_finite(most) ? most : 0.0f;
+}
+
+/* the least and the greatest of the positions looked at for a ball: up to BALL_SAMPLES of the n at p, stride bytes apart, every
+ * step-th and the last. Compared in line: the CRT's fminf and fmaxf are calls MSVC doesn't inline, some 200 of them a draw and a
+ * crowd's 2,200 draws a frame, 1.7 ms of the render thread (Lower Jeuno, 2026-12-12). A NaN is left out, as theirs left it (minps and
+ * maxps give their second value when either is one) */
+static void ball_box(const uint8_t* p, uint32_t n, uint32_t stride, uint32_t step, float lo[3], float hi[3])
+{
+#ifdef GFX_BYTES_SSE
+    __m128 a = _mm_set1_ps(1e30f), b = _mm_set1_ps(-1e30f);
+#endif
+    for (uint32_t i = 0;; i += step)
+    {
+        const uint32_t v = i < n ? i : n - 1u;
+        const uint8_t* at = p + (size_t)v * stride;
+#ifdef GFX_BYTES_SSE
+        /* (12 bytes, no more: the last vertex may be the last of the game's memory) */
+        const __m128 q = _mm_movelh_ps(_mm_castsi128_ps(_mm_loadl_epi64((const __m128i*)at)), _mm_load_ss((const float*)(at + 8)));
+        a = _mm_min_ps(q, a), b = _mm_max_ps(q, b);
+#else
+        float q[3];
+        memcpy(q, at, sizeof q);
+        for (int j = 0; j < 3; ++j)
+        {
+            if (q[j] < lo[j])
+                lo[j] = q[j];
+            if (q[j] > hi[j])
+                hi[j] = q[j];
+        }
+#endif
+        if (v == n - 1u)
+            break;
+    }
+#ifdef GFX_BYTES_SSE
+    float t[4];
+    _mm_storeu_ps(t, a), memcpy(lo, t, 12);
+    _mm_storeu_ps(t, b), memcpy(hi, t, 12);
+#endif
 }
 
 /* The ball of a fixed-function draw's vertices (ball: its centre through the draw's own transform, clip space, as caster_at takes
@@ -46,23 +86,7 @@ static int draw_ball(const GfxDraw* d, float ball[4], float* radius)
         return 0;
     const uint32_t n = (bytes - (uint32_t)at - 12u) / stride + 1u, step = n > BALL_SAMPLES ? n / BALL_SAMPLES : 1u;
     float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
-    for (uint32_t i = 0;; i += step)
-    {
-        const uint32_t v = i < n ? i : n - 1u;
-        float q[3];
-        memcpy(q, p + (size_t)at + (size_t)v * stride, sizeof q);
-        /* compared in line: the CRT's fminf and fmaxf are calls MSVC doesn't inline, some 200 of them a draw and a crowd's
-         * 2,200 draws a frame, 1.7 ms of the render thread (Lower Jeuno, 2026-12-12). A NaN is left out, as theirs left it */
-        for (int j = 0; j < 3; ++j)
-        {
-            if (q[j] < lo[j])
-                lo[j] = q[j];
-            if (q[j] > hi[j])
-                hi[j] = q[j];
-        }
-        if (v == n - 1u)
-            break;
-    }
+    ball_box(p + at, n, stride, step, lo, hi);
     float o[3], r2 = 0.0f;
     for (int j = 0; j < 3; ++j)
         o[j] = 0.5f * (lo[j] + hi[j]), r2 += 0.25f * (hi[j] - lo[j]) * (hi[j] - lo[j]);

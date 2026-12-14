@@ -49,6 +49,7 @@
 #include "gfx_rename.h"
 #endif
 #include "gfx.h"
+#include "gfx_bytes.h"
 #include "gfx_hlsl.h"
 #include "gfx_shared.h"
 #include "gfx_d3d12_rt_hlsl.h" /* the ray-traced reflections' HLSL (FX_HLSL: RT_TRACE_HLSL, RT_SSR_HLSL, RT_BLUR_HLSL) */
@@ -2458,7 +2459,7 @@ static D3D12_GPU_VIRTUAL_ADDRESS buf_upload_at(GfxBuf* b, uint32_t off, const vo
     Alloc a = ring((size_t)size + 16, 16); /* the slack: a caster drawn from the copy (caster_bytes) reads a last element whole */
     if (!a.cpu)
         return 0;
-    memcpy(a.cpu, data, size);
+    gfx_bytes_upload(a.cpu, data, size);
     buf_state(b, D3D12_RESOURCE_STATE_COPY_DEST);
     ID3D12GraphicsCommandList_CopyBufferRegion(list(), b->slab->res, b->off + off, a.res, a.off, size);
     buf_state(b, BUF_READ);
@@ -3551,8 +3552,8 @@ static int wmask_usable(const GfxTex* ds);
 static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
 {
     PipeKey k;
-    memset(&k, 0, sizeof k);
-    k.lib.vs = d->vs, k.lib.fs = d->fs, k.pipe = d->pipe;
+    gfx_bytes_clear(&k, sizeof k);
+    gfx_bytes_copy(&k.lib.vs, &d->vs, sizeof k.lib.vs), gfx_bytes_copy(&k.lib.fs, &d->fs, sizeof k.lib.fs), k.pipe = d->pipe;
     k.color = (uint32_t)g_rt->dxfmt;
     k.dsv = ds ? (uint32_t)ds->dxfmt : (uint32_t)DXGI_FORMAT_UNKNOWN;
     if (ds)
@@ -3858,8 +3859,8 @@ static void sun_u_copy(void* to, const void* from, const Caster* c)
     }
     uint8_t* d = (uint8_t*)to;
     const uint8_t* s = (const uint8_t*)from;
-    memcpy(d, s, offsetof(GfxU, wvit)); /* wvp, wv */
-    memcpy(d + offsetof(GfxU, vp), s + offsetof(GfxU, vp), offsetof(GfxU, light) - offsetof(GfxU, vp));
+    gfx_bytes_copy(d, s, offsetof(GfxU, wvit)); /* wvp, wv */
+    gfx_bytes_copy(d + offsetof(GfxU, vp), s + offsetof(GfxU, vp), offsetof(GfxU, light) - offsetof(GfxU, vp));
     if (c->lib.vs.prog && c->need >= offsetof(GfxU, psc))
         memcpy(d + offsetof(GfxU, vsc), s + offsetof(GfxU, vsc), offsetof(GfxU, psc) - offsetof(GfxU, vsc));
 }
@@ -3904,7 +3905,7 @@ static D3D12_GPU_VIRTUAL_ADDRESS caster_bytes(const GfxBuf* b, uint32_t off, con
     Alloc a = ring((size_t)n + 16, 16); /* the slack: a last element read whole */
     if (!a.cpu)
         return 0;
-    memcpy(a.cpu, cpu, n);
+    gfx_bytes_upload(a.cpu, cpu, n);
     return a.gpu;
 }
 
@@ -3976,8 +3977,8 @@ static Caster* caster_new(const GfxDraw* d)
         g_casters = more, g_casters_cap = cap;
     }
     Caster* c = &g_casters[g_ncasters++];
-    memset(c, 0, sizeof *c);
-    c->lib.vs = d->vs, c->lib.fs = d->fs;
+    gfx_bytes_clear(c, sizeof *c);
+    gfx_bytes_copy(&c->lib.vs, &d->vs, sizeof c->lib.vs), gfx_bytes_copy(&c->lib.fs, &d->fs, sizeof c->lib.fs);
     c->vs = gfx_tokens_kept(d->vs.prog, 0, d->vs_tokens), c->ps = gfx_tokens_kept(d->fs.prog, 1, d->ps_tokens);
     c->fixed = caster_fixed(d), c->chr = d->is_char;
     c->cull = d->cull;
@@ -4334,7 +4335,7 @@ static void draw_encode(const GfxDraw* d)
     Alloc u = ring_part(need, sizeof(GfxU), D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
     if (!u.cpu)
         return;
-    memcpy(u.cpu, &d->u, need);
+    gfx_bytes_upload(u.cpu, &d->u, need);
     if (d->fs.nmap) /* the normal maps' strength and the parallax's depth (gfx_pom.h) */
         gfx_nmap_u((GfxU*)u.cpu, g_fxs.normalmap_strength, g_fxs.pom_depth);
     ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, ROOT_U, u.gpu);
@@ -4400,7 +4401,7 @@ static void draw_encode(const GfxDraw* d)
             Alloc v = ring(d->size[s] + 16, 16); /* the slack: a last element read whole */
             if (!v.cpu)
                 return;
-            memcpy(v.cpu, d->data[s], d->size[s]);
+            gfx_bytes_upload(v.cpu, d->data[s], d->size[s]);
             va = v.gpu;
             if (rec)
                 rec->fixed = 0;
@@ -4482,7 +4483,7 @@ static void draw_encode(const GfxDraw* d)
         Alloc a = ring((size_t)n * d->index_size, 16);
         if (!a.cpu)
             return;
-        memcpy(a.cpu, d->indices, (size_t)n * d->index_size);
+        gfx_bytes_upload(a.cpu, d->indices, (size_t)n * d->index_size);
         ibv.BufferLocation = a.gpu, ibv.SizeInBytes = n * d->index_size;
         ibv.Format = d->index_size == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
         set_index_buffer(&ibv);
@@ -4569,7 +4570,7 @@ static int caster_only_streams(const GfxDraw* d, Caster* rec)
             Alloc v = ring(d->size[s] + 16, 16);
             if (!v.cpu)
                 return 0;
-            memcpy(v.cpu, d->data[s], d->size[s]);
+            gfx_bytes_upload(v.cpu, d->data[s], d->size[s]);
             va = v.gpu, rec->fixed = 0;
         }
         rec->vb[s] = own ? own : va;
@@ -4600,7 +4601,7 @@ static int caster_only_indices(const GfxDraw* d, Caster* rec, uint32_t n)
         Alloc a = ring((size_t)n * d->index_size, 16);
         if (!a.cpu)
             return 0;
-        memcpy(a.cpu, d->indices, (size_t)n * d->index_size);
+        gfx_bytes_upload(a.cpu, d->indices, (size_t)n * d->index_size);
         rec->ibv.BufferLocation = a.gpu, rec->ibv.SizeInBytes = n * d->index_size;
         rec->ibv.Format = d->index_size == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
     }
@@ -4630,7 +4631,7 @@ static void caster_only(const GfxDraw* d)
     Alloc u = ring_part(need, sizeof(GfxU), D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
     if (!u.cpu)
         return;
-    memcpy(u.cpu, &d->u, need);
+    gfx_bytes_upload(u.cpu, &d->u, need);
     rec->ub = u.gpu, rec->need = (uint32_t)need, rec->topo = (uint8_t)topology(d->prim);
     rec->n = vertex_count(d->prim, d->count), rec->vstart = d->vertex_start;
     if (alpha_tested(&d->fs))
@@ -13630,13 +13631,7 @@ static void mo_draw(const GfxDraw* d)
     }
     if (found && prev)
     {
-        float most = 0.0f;
-        for (uint32_t i = 0; i < 3 * n; i += 3)
-        {
-            const float dx = pos[i] - prev[i], dy = pos[i + 1] - prev[i + 1], dz = pos[i + 2] - prev[i + 2];
-            const float d2 = dx * dx + dy * dy + dz * dz;
-            most = d2 > most ? d2 : most;
-        }
+        const float most = mo_most(pos, prev, n);
         found = most <= MO_JUMP * MO_JUMP;
         moving |= most > 0.0f;
     }
@@ -13693,7 +13688,7 @@ static void mo_draw(const GfxDraw* d)
         if (!a.cpu)
             return;
         if (prev)
-            memcpy(a.cpu, prev, pbytes);
+            gfx_bytes_upload(a.cpu, prev, pbytes);
         if (prog)
             memcpy((uint8_t*)a.cpu + pbytes, pcst, cbytes); /* the frame before's constants, after the positions (gfx_hlsl_vs1: sun_f.z) */
         va = a.gpu;

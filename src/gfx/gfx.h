@@ -360,6 +360,11 @@ static inline int gfx_finite(float x)
     return (b.u & 0x7F800000u) != 0x7F800000u;
 }
 
+/* fmaxf and fminf inline: each is a call into the CRT too, with two more inside it, and every draw had a dozen of them (issue #60).
+ * The same answers, a NaN left out as theirs leave it */
+static inline float gfx_maxf(float a, float b) { return a > b || b != b ? a : b; }
+static inline float gfx_minf(float a, float b) { return a < b || b != b ? a : b; }
+
 /* Texture Filtering ([graphics.effects] aniso: 0 the game's own, 1 trilinear, 2 to 16 anisotropic), laid over what the game
  * asked for on the world's solid textures (not the interface's, not the sky's or effects' - which write no depth: the sky's
  * clouds, mapped at steep angles near the horizon, flicker through an anisotropic filter as the camera turns), whatever filter

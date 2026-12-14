@@ -2996,15 +2996,18 @@ static void world_look(GfxDraw* d, const State* s)
     d->samp[0].max_level = 0, d->samp[0].lod_cap = 0;
 }
 
+#include "d3d8_build.h" /* draw_transforms, draw_lights, index_range: build_draw's, kept from the draw before where they're the same */
+
 static int build_draw(GfxDraw* d)
 {
     State* s = &g_dev.cur;
     const uint32_t* rs = s->rs;
     /* the keys and bindings, and the uniforms up to the lights; lights and shader constants are
-     * written where they are used (the back end uploads only those) */
-    memset(d, 0, offsetof(GfxDraw, u));
-    memset(&d->u, 0, offsetof(GfxU, light));
-    memset(d->tex, 0, sizeof(GfxDraw) - offsetof(GfxDraw, tex));
+     * written where they are used (the back end uploads only those), and so are the transforms, the
+     * material and the rest before params2, below, whatever the draw */
+    gfx_bytes_clear(d, offsetof(GfxDraw, u));
+    gfx_bytes_clear(d->u.params2, offsetof(GfxU, light) - offsetof(GfxU, params2));
+    gfx_bytes_clear(d->tex, sizeof(GfxDraw) - offsetof(GfxDraw, tex));
     /* the target's size as the game made it, not as drawn: [graphics] glow draws the game's 256x256 glow targets at up to
      * 2048, and the scene filter is for large targets only (scene_mips) */
     {
@@ -3087,14 +3090,7 @@ static int build_draw(GfxDraw* d)
         }
     }
 
-    /* transforms: WORLD is D3DTS_WORLDMATRIX(0), index 24 here */
-    float wv[16];
-    mat_mul(wv, s->xf[24], s->xf[2]);
-    mat_mul(d->u.wvp, wv, s->xf[3]);
-    memcpy(d->u.wv, wv, 64);
-    normal_matrix(d->u.wvit, wv);
-    for (int i = 0; i < 8; ++i)
-        memcpy(d->u.texm[i], s->xf[16 + i], 64);
+    draw_transforms(d, s);
 
     /* D3DMATERIAL8: Diffuse, Ambient, Specular, Emissive, Power */
     memcpy(d->u.mat_d, &s->mat[0], 16);
@@ -3129,36 +3125,7 @@ static int build_draw(GfxDraw* d)
             d->vs.src_diffuse = (uint8_t)rs[145], d->vs.src_specular = (uint8_t)rs[146];
             d->vs.src_ambient = (uint8_t)rs[147], d->vs.src_emissive = (uint8_t)rs[148];
         }
-        const float* view = s->xf[2];
-        int n = 0;
-        for (int i = 0; i < g_light_top && n < GFX_NLIGHTS; ++i)
-        {
-            const Light* l = &s->light[i];
-            uint32_t type = l->v[0];
-            if (!l->enabled || type < 1 || type > 3)
-                continue;
-            /* D3DLIGHT8: Type, Diffuse, Specular, Ambient, Position, Direction, Range, Falloff,
-             * Attenuation0..2, Theta, Phi */
-            float v[26];
-            memcpy(v, l->v, sizeof v);
-            GfxLight* gl = &d->u.light[n];
-            memcpy(gl->diffuse, &v[1], 16);
-            memcpy(gl->specular, &v[5], 16);
-            memcpy(gl->ambient, &v[9], 16);
-            xform(gl->pos, &v[13], 1.0f, view);
-            gl->pos[3] = v[19];
-            float dir[3];
-            xform(dir, &v[16], 0.0f, view);
-            float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-            float k = len > 0 ? (type == 3 ? -1.0f : 1.0f) / len : 0.0f; /* directional: toward the light */
-            gl->dir[0] = dir[0] * k, gl->dir[1] = dir[1] * k, gl->dir[2] = dir[2] * k, gl->dir[3] = v[20];
-            if (type == 3)
-                memcpy(g_sun_view, gl->dir, sizeof g_sun_view);
-            gl->att[0] = v[21], gl->att[1] = v[22], gl->att[2] = v[23];
-            gl->spot[0] = cosf(v[24] * 0.5f), gl->spot[1] = cosf(v[25] * 0.5f);
-            d->vs.light_type[n++] = (uint8_t)type;
-        }
-        d->vs.nlights = (uint8_t)n;
+        draw_lights(d, s);
     }
 
     if (rs[28]) /* FOGENABLE: table (pixel) fog, else vertex fog, else the vertices' specular alpha */
@@ -3350,18 +3317,6 @@ static int set_streams(GfxDraw* d, uint32_t first, uint32_t count, uint32_t up_d
         d->u.stride[st] = (int32_t)stride;
     }
     return 1;
-}
-
-static void index_range(uint32_t indices, uint32_t size, uint32_t n, uint32_t* lo, uint32_t* hi)
-{
-    uint32_t a = 0xFFFFFFFFu, b = 0;
-    for (uint32_t i = 0; i < n; ++i)
-    {
-        uint32_t v = size == 4 ? rd32(indices + 4 * i) : rd16(indices + 2 * i);
-        a = v < a ? v : a;
-        b = v > b ? v : b;
-    }
-    *lo = a, *hi = b;
 }
 
 /* --ui-aspect (user32_set_ui_aspect): FFXI lays its interface out in a fixed space and stretches it to the back
@@ -4274,21 +4229,22 @@ static void sun_vote(const State* s)
         const Light* l = &s->light[i];
         if (l->enabled && l->v[0] != 3)
         {
-            const float luma = 0.2126f * l->v[1] + 0.7152f * l->v[2] + 0.0722f * l->v[3];
+            const float luma = 0.2126f * u2f(l->v[1]) + 0.7152f * u2f(l->v[2]) + 0.0722f * u2f(l->v[3]);
             if (l->v[0] == 1.0f)
-                g_wf.points++, g_wf.point_luma = fmaxf(g_wf.point_luma, luma);
+                g_wf.points++, g_wf.point_luma = gfx_maxf(g_wf.point_luma, luma);
             else if (l->v[0] == 2.0f)
-                g_wf.spots++, g_wf.spot_luma = fmaxf(g_wf.spot_luma, luma);
+                g_wf.spots++, g_wf.spot_luma = gfx_maxf(g_wf.spot_luma, luma);
         }
         if (!l->enabled || l->v[0] != 3)
             continue;
-        float v[26];
-        memcpy(v, l->v, sizeof v);
-        float len = sqrtf(v[16] * v[16] + v[17] * v[17] + v[18] * v[18]);
+        float dir[3], color[4]; /* (D3DLIGHT8's Direction and Diffuse) */
+        memcpy(dir, &l->v[16], sizeof dir);
+        memcpy(color, &l->v[1], sizeof color);
+        float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
         if (!(len > 0.0f))
             continue;
-        const float w[3] = { -v[16] / len, -v[17] / len, -v[18] / len };
-        d3d8_sun_vote(w, &v[1], first ? 1.0f : 0.5f, g_scene.draws);
+        const float w[3] = { -dir[0] / len, -dir[1] / len, -dir[2] / len };
+        d3d8_sun_vote(w, color, first ? 1.0f : 0.5f, g_scene.draws);
         first = 0;
     }
 }
@@ -5772,7 +5728,7 @@ static void character_light(GfxDraw* d, uint32_t up_data)
      * until its brightest is at least that (its tint kept), as ambient_force does for everything lit (night_light) */
     /* The scale is the game's, not 0 to 1: the lit colour (ambient + lights, saturated) goes through MODULATE2X with the texture, so
      * 0.5 shows the texture as it is and 1 doubles it - a floor of 1 blew the characters out, washed. 1 here is 0.5 there, 2 is 1. */
-    const float want = 0.5f * g_char_floor, top = fmaxf(d->u.ambient[0], fmaxf(d->u.ambient[1], d->u.ambient[2]));
+    const float want = 0.5f * g_char_floor, top = gfx_maxf(d->u.ambient[0], gfx_maxf(d->u.ambient[1], d->u.ambient[2]));
     if (top < want)
         for (int c = 0; c < 3; ++c)
             d->u.ambient[c] += want - top;

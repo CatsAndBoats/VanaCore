@@ -185,16 +185,16 @@ static int batch_slot(const GfxDraw* d, int* blended)
 /* Two draws of a group: everything alike but the piece's own (its transforms, its anchor, the caster pass's piece) */
 static int batch_same(const GfxDraw* a, const GfxDraw* b, uint32_t need)
 {
-    return !memcmp(&a->vs, &b->vs, sizeof a->vs) && !memcmp(&a->fs, &b->fs, sizeof a->fs) &&
+    return gfx_bytes_same(&a->vs, &b->vs, sizeof a->vs) && gfx_bytes_same(&a->fs, &b->fs, sizeof a->fs) &&
         !memcmp(&a->pipe, &b->pipe, sizeof a->pipe) && !memcmp(&a->depth, &b->depth, sizeof a->depth) &&
-        !memcmp(a->tex, b->tex, sizeof a->tex) && !memcmp(a->samp, b->samp, sizeof a->samp) &&
+        !memcmp(a->tex, b->tex, sizeof a->tex) && gfx_bytes_same(a->samp, b->samp, sizeof a->samp) &&
         !memcmp(a->buf, b->buf, sizeof a->buf) && !memcmp(a->buf_off, b->buf_off, sizeof a->buf_off) &&
         !memcmp(a->size, b->size, sizeof a->size) && !memcmp(a->cpu, b->cpu, sizeof a->cpu) &&
         !memcmp(a->cpu_size, b->cpu_size, sizeof a->cpu_size) && !memcmp(a->vp, b->vp, sizeof a->vp) &&
         a->prim == b->prim && a->count == b->count && a->indices == b->indices && a->index_size == b->index_size &&
         a->ibuf == b->ibuf && a->ibuf_off == b->ibuf_off && a->vertex_start == b->vertex_start && a->cull == b->cull &&
         a->stencil_ref == b->stencil_ref && a->small_rt == b->small_rt && a->zbias == b->zbias &&
-        !memcmp(a->u.texm, b->u.texm, need - offsetof(GfxU, texm));
+        gfx_bytes_same(a->u.texm, b->u.texm, need - offsetof(GfxU, texm));
 }
 
 static uint32_t batch_hash(const GfxDraw* d)
