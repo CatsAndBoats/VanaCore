@@ -2147,6 +2147,9 @@ TIPS.rows = {
     ['discord.app'] = 'The game your Discord profile shows you playing, with its logo. Custom: your own Discord application.',
     ['discord.app.id'] = 'Your Discord application\'s ID (General Information in the Discord Developer Portal). Its art named "logo" is shown.',
     -- Client: Developer
+    ['client.doubleslash'] = '//name and /name are different commands, as in Windower and Ashita.\n'
+        .. '/alias //dismount /dismount then runs only for //dismount, and its /dismount is the game\'s.\n'
+        .. 'Off: /name and //name are the same alias.',
     ['logging.enabled'] = 'Writes VanaCore\'s log file. Useful when reporting a bug.',
     ['logging.crashdumps'] = 'What a crash leaves behind for debugging.\n'
         .. 'Off: one line in the log.\n'
@@ -4407,6 +4410,10 @@ local TABS = {
                 end),
                 { kind = 'action', label = 'Reload settings', text = 'Reload settings', action = 'reload_settings',
                   tip = 'Takes the settings file up now: what was changed in it since by something else' },
+                -- [client] doubleslash (src/core/aliases.cpp): //name and /name are aliases of their own, as in Windower
+                -- and Ashita, so /alias //dismount /dismount doesn't run itself (on by default, asked for, 2026-12-14)
+                subheader('Commands'),
+                toggle('Allow // commands', 'client', 'doubleslash', true),
                 -- VanaCore.exe's console ([client] attached / autoclose, src/launcher/main.cpp): kept open with the game's
                 -- log, and whether it then waits for a key when the game ends (it closes by itself once the game is up
                 -- otherwise, so autoclose locks while attached is off)

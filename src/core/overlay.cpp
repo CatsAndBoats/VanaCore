@@ -14,6 +14,7 @@
 #include "abtest.hpp"
 #include "zoneload.hpp"
 #include "addons.hpp"
+#include "aliases.hpp"
 #include "alliancelist.hpp"
 #include "castbar.hpp"
 #include "priority.hpp"
@@ -1378,6 +1379,7 @@ void check_settings()
     input::reload(g_ini.c_str());
     binds::reload(g_ini.c_str());
     commands::reload(g_ini.c_str());
+    aliases::reload(g_ini.c_str()); // [client] doubleslash
     addons::reload(g_ini.c_str());
     console::reload(g_ini.c_str()); // [client] console
     plugins::reload(g_ini.c_str());
