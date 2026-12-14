@@ -113,7 +113,10 @@ constexpr int kStatusY = 16, kUnderStatusY = 208;
 // under the Status window as it is now (kStatus)
 constexpr int kUnderStatusGap = kUnderStatusY - kStatusY - 190;
 constexpr int kContentW = kDesignW - kItemsX, kContentH = kDesignH - kItemsY;
-constexpr const char* kOwnPlaced[] = {"menu    targetwi", "menu    casttime"};
+// the auto-translate list (Tab): its calc (FUN_1018de60) puts it at the text being typed and then resizes it there, every
+// frame, so it's never moved between the two: it'd never get to its size (42 wide for 102 with Menu Content moved)
+constexpr char kPhraseList[] = "menu    fep     ";
+constexpr const char* kOwnPlaced[] = {"menu    targetwi", "menu    casttime", kPhraseList}; // never Menu Content's
 using SetResource = void(__fastcall*)(char* window, void* edx, char* layout);
 using PlaceFrame = void(__fastcall*)(char* part, void* edx, int x, int y, int scaled);
 
@@ -1549,6 +1552,8 @@ void locate(const void* window, int& x, int& y)
         return;
     __try {
         auto* w = static_cast<char*>(const_cast<void*>(window));
+        if (named(w, kPhraseList))
+            return;
         const int left = at<short>(w, kWinFrame), top = at<short>(w, kWinFrame + 2);
         // the EXP window (kStatus): its handler puts it back where it was made every frame; it goes where its element
         // says instead, under the Status window or at its X and Y (place puts it there before each draw as well)
