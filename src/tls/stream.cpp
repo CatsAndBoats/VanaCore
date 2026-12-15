@@ -179,7 +179,9 @@ int Stream::write(const char* data, size_t size, size_t& sent)
 {
     sent = 0;
     const std::lock_guard<std::mutex> hold(library::lock());
-    const int result = mbedtls_ssl_write(&state_->ssl, reinterpret_cast<const unsigned char*>(data), size);
+    int result = mbedtls_ssl_write(&state_->ssl, reinterpret_cast<const unsigned char*>(data), size);
+    if (result == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) // TLS 1.3's ticket, held back by a read (bundled.cpp)
+        result = mbedtls_ssl_write(&state_->ssl, reinterpret_cast<const unsigned char*>(data), size);
     if (result < 0)
         return outcome(result);
     sent = static_cast<size_t>(result);

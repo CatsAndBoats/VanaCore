@@ -191,6 +191,8 @@ bool Bundled::write(const char* data, size_t size)
         const std::lock_guard<std::mutex> hold(library_lock());
         while (size > 0) {
             const int written = mbedtls_ssl_write(&state_->ssl, reinterpret_cast<const unsigned char*>(data), size);
+            if (written == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)
+                continue; // a ticket held back by a read (decrypt): handled by this call, which wrote nothing
             if (written <= 0)
                 return false;
             data += written;
@@ -200,22 +202,38 @@ bool Bundled::write(const char* data, size_t size)
     return send_out();
 }
 
-// Decrypts what's been received into `text`: Mbed TLS's last result, MBEDTLS_ERR_SSL_WANT_READ once it's all taken
+// Decrypts what's been received into `text`: Mbed TLS's last result, MBEDTLS_ERR_SSL_WANT_READ once it's all taken.
+// A TLS 1.3 session ticket takes Mbed TLS two calls: the first reads it and says WANT_READ with the ticket held back,
+// the next handles it (MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET). So WANT_READ is "all taken" only from a call that
+// took nothing from `in` and holds nothing back; stopping at the first left the ticket for write() to fail on, and what
+// came after it unread in `in` with nothing to wake the relay (issue 76).
 int Bundled::decrypt(std::string& text)
 {
+    bool idle = false; // the last call said WANT_READ and took nothing: at most one such call in a row
     for (;;) {
+        const size_t left = state_->in.size() - state_->in_at;
         unsigned char chunk[16384];
         int result;
+        bool held;
         {
             const std::lock_guard<std::mutex> hold(library_lock());
             result = mbedtls_ssl_read(&state_->ssl, chunk, sizeof(chunk));
+            held = mbedtls_ssl_check_pending(&state_->ssl) != 0;
         }
         if (!state_->out.empty() && !send_out()) // its answers to the server's messages (a key update)
             return MBEDTLS_ERR_SSL_CONN_EOF;
-        if (result > 0)
+        if (result > 0) {
             text.append(reinterpret_cast<const char*>(chunk), static_cast<size_t>(result));
-        else if (result != MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)
+        } else if (result == MBEDTLS_ERR_SSL_WANT_READ) {
+            const bool took = state_->in.size() - state_->in_at != left;
+            if (!took && (!held || idle))
+                return result;
+            idle = !took; // took nothing yet holds something: a ticket that came in the record before
+            continue;
+        } else if (result != MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
             return result;
+        }
+        idle = false;
     }
 }
 
