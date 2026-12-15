@@ -104,6 +104,7 @@ exit /b 0</Command>
     <ClCompile Include="autologin.cpp" />
     <ClCompile Include="titlesnow.cpp" />
     <ClCompile Include="chatpages.cpp" />
+    <ClCompile Include="gameontop.cpp" />
     <ClCompile Include="helpbar.cpp" />
     <ClCompile Include="backdrop.cpp" />
     <ClCompile Include="buffwin.cpp" />
@@ -439,6 +440,7 @@ exit /b 0</Command>
     <ClInclude Include="autologin.hpp" />
     <ClInclude Include="titlesnow.hpp" />
     <ClInclude Include="chatpages.hpp" />
+    <ClInclude Include="gameontop.hpp" />
     <ClInclude Include="helpbar.hpp" />
     <ClInclude Include="backdrop.hpp" />
     <ClInclude Include="buffwin.hpp" />

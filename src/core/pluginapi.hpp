@@ -15,7 +15,7 @@ namespace vanacore::pluginapi {
 // name as its file spells it.
 void release(const std::string& display);
 
-// chat.cpp's find_over, each frame: where the plugins that asked (game_on_top, game_on_top_areas) have their drawing, in the
+// gameontop.cpp's find, each frame: where the plugins that asked (game_on_top, game_on_top_areas) have their drawing, in the
 // game's pixels: `chat_kept` those the game's chat logs don't go over (VANACORE_ON_TOP_NOT_CHAT_LOG), `others` the rest.
 void over(std::vector<RECT>& chat_kept, std::vector<RECT>& others);
 

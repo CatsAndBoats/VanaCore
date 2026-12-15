@@ -35,6 +35,7 @@
 #include "compat/ashita/xiuiplus.hpp"
 #include "hudwin.hpp"
 #include "gametext.hpp"
+#include "gameontop.hpp"
 #include "gameui.hpp"
 #include "gamewin.hpp"
 #include "helpbar.hpp"
@@ -1309,17 +1310,6 @@ constexpr char kFreeSlide[] =
     "__vanacore_slide, __vanacore_slide_game = nil, nil\n"
     "return 1";
 
-// fancychat's windows (ChatBG, ChatTabs and the second chat's, InputBar), then those of the addons that ask
-// (vana.ui.game_on_top), as the last ImGui frame drew them, in the interface's units: a game window drawn over one goes on
-// top. g_over_fancy: fancychat's (the game's chat windows, which it stands for and keeps closed, don't go over those).
-constexpr int kMostOver = 16;
-int g_over[kMostOver][4] = {};
-bool g_over_fancy[kMostOver] = {};
-int g_over_count = 0;
-constexpr int kOverSaid = 16;
-short g_over_said[kOverSaid][4] = {}; // the windows raised so far, logged (the first 16 places)
-int g_over_said_count = 0;
-
 // Twice a second, with the ask: fancychat's SetTargetPosX held or given back
 void hold_slide(bool on)
 {
@@ -1339,70 +1329,6 @@ void hold_slide(bool on)
         g_slide_held = false;
         log::write(L"Chat: fancychat slides its chat out of the game's windows' way again");
     }
-}
-
-// VanaCore's own windows (/vana, the HUD Manager) as the last ImGui frame drew them, in the interface's units: a game window
-// that meets one stays under it (raise_over_chat), as they're over every addon's window
-int g_own[kMostOver][4] = {};
-int g_own_count = 0;
-
-// `r` (the game's pixels) in the interface's units, `width` x `height` the game's screen; false if they can't be told
-bool units_of(const RECT& r, unsigned width, unsigned height, int* out)
-{
-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    if (!uispace::to_units(static_cast<float>(r.left), static_cast<float>(r.top), width, height, x0, y0) ||
-        !uispace::to_units(static_cast<float>(r.right), static_cast<float>(r.bottom), width, height, x1, y1))
-        return false;
-    out[0] = static_cast<int>(std::floor(x0)), out[1] = static_cast<int>(std::floor(y0));
-    out[2] = static_cast<int>(std::ceil(x1)), out[3] = static_cast<int>(std::ceil(y1));
-    return true;
-}
-
-// `windows` (the game's pixels) as places to lay game windows over, in the interface's units
-void add_over(const std::vector<RECT>& windows, bool fancy)
-{
-    unsigned width = 0, height = 0;
-    ui::game_screen(width, height);
-    for (const RECT& r : windows) {
-        if (g_over_count >= kMostOver || !units_of(r, width, height, g_over[g_over_count]))
-            continue;
-        g_over_fancy[g_over_count++] = fancy;
-    }
-}
-
-// Each frame: where fancychat's windows and those of the addons that ask are (menus.ontop, vana.ui.game_on_top)
-void find_over()
-{
-    g_over_count = 0;
-    if (!g_raise_over)
-        return;
-    // the HUD Manager's boxes are up: the game's windows stay where the game drew them. A window laid over everything went
-    // over its own box too (an open HP gauge, the Spell info box beside the Magic list: the box the size of the window, so
-    // none showed, reported 2026-10-31 with YunaUI's vana.ui.game_on_top)
-    if (outline::showing())
-        return;
-    static std::vector<RECT> windows;
-    windows.clear();
-    gui::shown_windows("FancyChat_Chat", windows); // FancyChat_ChatBG_<name>, ChatTabs_, ChatBG2_, ChatTabs2_
-    gui::shown_windows("FancyChat_InputBar", windows);
-    static std::vector<RECT> plugins_plain;
-    plugins_plain.clear();
-    pluginapi::over(windows, plugins_plain); // plugins' (VanaCore's plugin API: game_on_top, game_on_top_areas)
-    add_over(windows, true);
-    windows.clear();
-    gui::shown_windows_of(raise::game_on_top_owners(), windows);
-    add_over(windows, false);
-    add_over(plugins_plain, false);
-    g_own_count = 0;
-    if (g_over_count == 0)
-        return;
-    windows.clear();
-    gui::own_windows(windows);
-    unsigned width = 0, height = 0;
-    ui::game_screen(width, height);
-    for (const RECT& r : windows)
-        if (g_own_count < kMostOver && units_of(r, width, height, g_own[g_own_count]))
-            ++g_own_count;
 }
 
 // The window `ctrl` as drawn (its rect, interface units); `chat`: it's one of the chat windows fancychat stands for (and
@@ -1444,36 +1370,13 @@ bool over_rect(const void* ctrl, short* rect, bool& chat)
     }
 }
 
-void raise_over_chat(const void* ctrl)
+// A game window just drawn: laid over everything if it meets an addon's window that asks (gameontop.cpp)
+void raise_over(const void* ctrl)
 {
     short rect[4] = {};
     bool chat = false;
-    if (!over_rect(ctrl, rect, chat))
-        return;
-    // VanaCore's own windows are over every addon's and over the game's: one that meets /vana or the HUD Manager stays under
-    // them, where the game drew it (laid over everything, it covered the panel, its Move widget and the box it outlines)
-    for (int i = 0; i < g_own_count; ++i) {
-        const int* own = g_own[i];
-        if (rect[0] < own[2] && own[0] < rect[2] && rect[1] < own[3] && own[1] < rect[3])
-            return;
-    }
-    for (int i = 0; i < g_over_count; ++i) {
-        const int* over = g_over[i];
-        if (chat && g_over_fancy[i])
-            continue;
-        if (rect[0] < over[2] && over[0] < rect[2] && rect[1] < over[3] && over[1] < rect[3]) {
-            raise::add(rect);
-            bool said = false;
-            for (int j = 0; j < g_over_said_count && !said; ++j)
-                said = std::memcmp(g_over_said[j], rect, sizeof rect) == 0;
-            if (!said && g_over_said_count < kOverSaid) {
-                std::memcpy(g_over_said[g_over_said_count++], rect, sizeof rect);
-                log::write(L"Chat: a game window at %d,%d-%d,%d goes over %hs ([client] menus.ontop)", rect[0], rect[1], rect[2],
-                           rect[3], g_over_fancy[i] ? "fancychat's chat" : "an addon's window (vana.ui.game_on_top)");
-            }
-            return;
-        }
-    }
+    if (over_rect(ctrl, rect, chat))
+        gameontop::window(rect, chat);
 }
 
 // A window ctrl_draw_hook leaves out of the draw (its <id>.hide, an empty item details box, an addon's hide...) that's
@@ -1569,8 +1472,8 @@ void __fastcall ctrl_draw_hook(void* ctrl, void* edx)
     buffwin::leave_window(buff_outer);
     itemslot::leave_window(outer);
     phraselist::on_draw(ctrl); // the auto-translate list: where it was drawn, to lay it over addons' drawing
-    if (g_over_count > 0)
-        raise_over_chat(ctrl); // a game window over fancychat's chat: the same (menus.ontop)
+    if (gameontop::any())
+        raise_over(ctrl); // a game window over fancychat's chat or an addon's that asks (menus.ontop, vana.ui.game_on_top)
 }
 
 // Windows the game stands over the chat (an NPC's selection menu and the like): the layout's 0x1015e4c0 puts such a window's
@@ -2817,7 +2720,7 @@ void on_frame()
     if (g_input_was_hidden && !hidden_now)
         place_input(!g_input_move);
     g_input_was_hidden = hidden_now;
-    find_over();
+    gameontop::find(g_raise_over);
     if (g_input_move && !input_hidden())
         place_input(false); // it's made again at the game's place each time it opens (hidden, the draw hook keeps it off the screen)
     keep_line_room();

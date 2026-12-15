@@ -5,7 +5,7 @@
 
 // The game's windows laid over everything drawn after the game (addons' fonts, sprites and ImGui windows, VanaCore's own):
 // the auto-translate list (phraselist.cpp) and the windows over fancychat's chat and over the ImGui windows of addons that
-// ask (vana.ui.game_on_top; chat.cpp). Each frame a window is wanted on top, its pixels as the game drew them are copied at the game's scene end on
+// ask (vana.ui.game_on_top; gameontop.cpp). Each frame a window is wanted on top, its pixels as the game drew them are copied at the game's scene end on
 // the back buffer, before plugins and addons draw there (graphics::raise_take, or a copy of the back buffer's with Windows'
 // Direct3D 8 or 9), and laid back at Present after VanaCore's own drawing. The mouse over them is the game's: ImGui's
 // windows under them don't take it (gui::set_covered). Everything here runs on the game's thread.
