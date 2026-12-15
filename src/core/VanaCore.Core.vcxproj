@@ -142,6 +142,7 @@ exit /b 0</Command>
     <ClCompile Include="equipstats.cpp" />
     <ClCompile Include="entityhp.cpp" />
     <ClCompile Include="equipdesc.cpp" />
+    <ClCompile Include="equipaug.cpp" />
     <ClCompile Include="chat.cpp" />
     <ClCompile Include="chattabs.cpp" />
     <ClCompile Include="chatfont.cpp" />
@@ -494,6 +495,8 @@ exit /b 0</Command>
     <ClInclude Include="entityhp.hpp" />
     <ClInclude Include="entityhp_track.h" />
     <ClInclude Include="equipdesc.hpp" />
+    <ClInclude Include="equipaug.hpp" />
+    <ClInclude Include="equipstats_augments.h" />
     <ClInclude Include="equipstats_check.h" />
     <ClInclude Include="equipstats_dump.h" />
     <ClInclude Include="equipstats_sets.h" />

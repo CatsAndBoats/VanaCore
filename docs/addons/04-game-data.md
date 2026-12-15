@@ -678,7 +678,7 @@ server's). `vana.gamedata.items[id].mods` is the server's as the items tables we
 | `server` | `{ NAME = value }`: the server's alone (`equip_mods.json`), to compare |
 | `latents` | `{ { mod, value, condition, param }, ... }`: `condition` is the server's `LATENT` (`latent_effect.h`), `param` its parameter. Left out when it has none |
 | `sets` | Each gear set it's in: `{ items, least, most, bonuses }`. `items` the set's item ids; `bonuses` `{ NAME = { for least pieces, least + 1, ... } }`, up to `most`. Left out when it's in none |
-| `augments` | Given its extdata: `{ NAME = value }`, its augments' modifiers as the server works them out (a charged item's extdata isn't augments: `{}`) |
+| `augments` | Given its extdata: `{ NAME = value }`, its augments' modifiers, read as the game's own item help reads the extdata: ordinary augments as the server works them out; ranked gear's (Odyssey's, the +2 and +3 job necks: kind 3 with flag `0x80`) from the game's own table at the item's rank, a slot not open at that rank and a pet's line left out; `{}` for a charged item and for any other layout |
 | `stats` | Each `NAME` above: `{ label, unit, percent, highest, shown }`. `value / unit` is the number shown (Haste: 100 = 1%); `percent` shown with %; `highest` only the highest worn counts, not the sum; `shown = false` for one the Equipment window doesn't show (DEF, HP, MP, STR to CHR, elemental magic evasion, added effects), labelled by its name |
 | `data` | `{ generated, source }`: when `equip_mods.json` was made, from which server and modules commits |
 

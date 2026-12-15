@@ -2,9 +2,9 @@
 // Equipment window's stats worked out again into the log, each step of them: the data read, what latent effects are
 // tested against, each equipped item (its id, its name and where its modifiers come from: the server's data, or its
 // description over them where CatsEyeXI has changed the item since), each of its modifiers, latent effects (on or off)
-// and augments (the extdata's id, n and multiplier, as the server works them out), the sets on, then each stat's sum in
-// the server's units and as the window shows it. For a report such as "Skillchain damage +600%" (the unit was 1, the
-// server's is 100).
+// and augments (the extdata's id, n and multiplier, as the server works them out; ranked gear's lines from the game's
+// table), the sets on, then each stat's sum in the server's units and as the window shows it. For a report such as
+// "Skillchain damage +600%" (the unit was 1, the server's is 100).
 
 constexpr const char* kSlotNames[kSlots] = {"main", "sub", "range", "ammo", "head", "body", "hands", "legs",
                                             "feet", "neck", "waist", "ear1", "ear2", "ring1", "ring2", "back"};
@@ -64,6 +64,32 @@ void dump_latents(const ashita::ItemSlot& item, int slot, const World& world, st
     }
 }
 
+// ranked_sums, each line said (the help's own text for it, from the "augments" string table)
+void dump_ranked(const ashita::ItemSlot& item, std::vector<int>& sums)
+{
+    equipaug::Line lines[equipaug::kMaxLines];
+    const int count = equipaug::ranked_lines(g_ranked, item.extra, lines);
+    const char* missing = g_ranked.empty() ? ": the game's table wasn't read, nothing counted"
+                                           : ": not in the game's table (ROM\\118\\114.DAT), nothing counted";
+    dump_line("    ranked: rank %d, selector %d%s", equipaug::rank(item.extra), equipaug::selector(item.extra),
+              count >= 0 ? "" : missing);
+    for (int i = 0; i < count; ++i) {
+        const equipaug::Line& line = lines[i];
+        const char* text = ashita::resource_string("augments", line.text, 2);
+        int stat = 0, value = 0;
+        if (line.kind == equipaug::Line::kInactive) {
+            dump_line("    slot %d: not open at this rank", line.slot + 1);
+        } else if (ranked_mod(line, stat, value)) {
+            dump_line("    slot %d: \"%s\" %d: %s", line.slot + 1, text != nullptr ? text : "?", line.value,
+                      dump_value(stat, value).c_str());
+            add_mod(sums, stat, value);
+        } else {
+            dump_line("    slot %d: \"%s\" (%d) %d: %s", line.slot + 1, text != nullptr ? text : "?", line.text, line.value,
+                      line.kind == equipaug::Line::kPet ? "a pet's" : "nothing the window shows");
+        }
+    }
+}
+
 // augment_sums, each step said
 void dump_augments(const ashita::ItemSlot& item, std::vector<int>& sums)
 {
@@ -71,6 +97,13 @@ void dump_augments(const ashita::ItemSlot& item, std::vector<int>& sums)
         dump_line("    a charged item: its extdata isn't augments");
         return;
     }
+    const equipaug::Format format = equipaug::format(item.extra);
+    if (format == equipaug::Format::kRanked)
+        dump_ranked(item, sums);
+    if (format == equipaug::Format::kOther)
+        dump_line("    extdata kind %d, flags %02X: augments of a layout the window doesn't read", item.extra[0], item.extra[1]);
+    if (format != equipaug::Format::kOrdinary)
+        return;
     for (int i = 0; i < 4; ++i) {
         const auto word = value_at<std::uint16_t>(item.extra + 2 + i * 2);
         if (word == 0)

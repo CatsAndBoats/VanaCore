@@ -24,6 +24,8 @@
 #include "../gfx/vanacore_gfx.h"
 #include "chatfont.hpp"
 #include "compat/ashita/host.hpp"
+#include "dats.hpp"
+#include "equipaug.hpp"
 #include "equipdesc.hpp"
 #include "compat/windower/objects.hpp"
 #include "game.hpp"
@@ -390,6 +392,7 @@ void read_descriptions(const json::Value& v, const StatIndex& index)
 
 std::size_t read_sets(const json::Value& v, const StatIndex& index); // how many (equipstats_sets.h)
 void add_unshown(const json::Value& v, StatIndex& index);             // (equipstats_lua.h)
+void read_ranked(const StatIndex& index);                            // (equipstats_augments.h)
 
 void read_data()
 {
@@ -417,6 +420,7 @@ void read_data()
         for (const json::Value& id : charged->array)
             g_charged.insert(static_cast<std::uint16_t>(id.number));
     read_descriptions(v, index);
+    read_ranked(index);
     const std::size_t sets = read_sets(v, index);
     read_families(v, index);
     log::write(L"Equipment stats: %u stats (%u families), %u items', %u items' latent and %u augments' modifiers, %u words, %u "
@@ -674,25 +678,7 @@ const std::vector<Mod>& item_mods(std::uint16_t id)
     return resolved[id] = std::move(mods);
 }
 
-// Each augment's modifiers as the server works them out ((value > 0 ? value + n : value - n) * multiplier, in 16 bits;
-// items/item_equipment.cpp SetAugmentMod) from the 11-bit id and 5-bit n in the extdata's words at +2, +4, +6, +8 (an
-// item that isn't charged)
-void augment_sums(std::vector<int>& sums, std::uint16_t id, const std::uint8_t* extra)
-{
-    if (g_charged.count(id) != 0)
-        return;
-    for (int i = 0; i < 4; ++i) {
-        const auto word = value_at<std::uint16_t>(extra + 2 + i * 2);
-        const auto found = word != 0 ? g_augments.find(static_cast<std::uint16_t>(word & 0x7FF)) : g_augments.end();
-        if (found == g_augments.end())
-            continue;
-        const int n = word >> 11;
-        for (const AugmentMod& mod : found->second) {
-            const int base = mod.value > 0 ? mod.value + n : mod.value - n;
-            add_mod(sums, mod.stat, static_cast<std::int16_t>(base * std::max<int>(mod.multiplier, 1)));
-        }
-    }
-}
+#include "equipstats_augments.h"
 
 // An item's modifiers (item_mods), its latent ones that are on, and its augments'
 void item_sums(std::vector<int>& sums, const ashita::ItemSlot& item, int slot, const World& world)

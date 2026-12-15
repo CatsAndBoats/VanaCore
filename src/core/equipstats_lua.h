@@ -140,7 +140,8 @@ void push_sets(lua_State* L, std::uint16_t id, std::vector<bool>& named)
     lua_setfield(L, -2, "sets");
 }
 
-// "augments": the extdata's augments' modifiers as the server works them out (augment_sums), { NAME = value }
+// "augments": the extdata's augments' modifiers (augment_sums: ordinary ones as the server works them out, ranked gear's
+// from the game's own table), { NAME = value }
 void push_augments(lua_State* L, std::uint16_t id, const std::uint8_t* extra, std::vector<bool>& named)
 {
     std::vector<int> sums(g_stats.size(), 0);
