@@ -1,6 +1,12 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.58
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.59
+
+### Changed
+- Water: Arrapago Reef keeps the game's own water for now
+- Water: no more half-second freezes when a pond comes into view next to grass or rain (Arrapago Reef)
+
+## 0.9.58
 
 ### Changed
 - VanaCore App 0.1.20
