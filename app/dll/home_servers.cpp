@@ -343,7 +343,7 @@ void Home::load_servers()
     }
     if (std::none_of(retail.accounts.begin(), retail.accounts.end(), [](const Account& a) { return same(a.file, L"vanacore.ini"); }))
         retail.accounts.insert(retail.accounts.begin(), Account{L"Default", L"", L"vanacore.ini"});
-    // each one's PlayOnline slot (its own file's), and those AUTO START starts ([app.autostart] <n>=<file>)
+    // each one's PlayOnline slot (its own file's), and those Multi-Account starts ([app.autostart] <n>=<file>)
     std::vector<std::wstring> autos;
     for (const std::wstring& key : keys_of(app_ini_, L"app.autostart"))
         autos.push_back(trimmed(ini_get(L"app.autostart", key.c_str())));
@@ -355,6 +355,11 @@ void Home::load_servers()
     for (std::size_t i = 0; i < retail.accounts.size(); ++i)
         if (same(retail.accounts[i].user, profile))
             retail.account = static_cast<int>(i);
+    // Multi-Account picked ([app] multi, 1 or 0; only offered with two profiles or more): never picked or not, two profiles
+    // or more with Multi Start on (AUTO START's, before it was Multi-Account)
+    const std::wstring many = trimmed(ini_get(L"app", L"multi"));
+    retail.multi = many.empty() ? std::count_if(retail.accounts.begin(), retail.accounts.end(), [](const Account& a) { return a.autostart; }) >= 2
+                                : many == L"1";
     servers_.push_back(retail);
     std::vector<std::wstring> ids;
     std::vector<std::wstring> old; // (the App 0.1.5 test build's host|user|version|password lines: made into folders)
@@ -445,7 +450,7 @@ void Home::save_servers()
 
 // Its server.ini as it is now (its icon by its file's name when the file's in its folder); Retail's profiles in
 // [app.profiles] (its keys taken out one by one: the section's notes stay), [app] profile the one picked, [app.autostart] the
-// files of those with Auto Start on
+// files of those with Multi Start on ([app] multi is pick_multi's)
 void Home::save_server(const Server& s)
 {
     if (s.retail()) {
@@ -1102,17 +1107,20 @@ void Home::page_accounts(const D2D1_RECT_F& r)
         const float name_room = profiles ? 200 : buttons - 12 - nx;
         canvas_.text(canvas_.fit(s.accounts[i].user, ui::Font::Body, name_room, false), ui::Font::Body, nx, cy - 1,
                      ui::rgb(picked || over ? ui::pal::white : ui::pal::text2));
-        if (profiles) { // its settings file, then its Auto Start switch before the buttons
+        if (profiles) { // its settings file, then (two profiles or more) its Multi Start switch before the buttons
             const Account& p = s.accounts[i];
-            const std::wstring label = L"Auto Start";
-            const float lw = canvas_.text_width(label, ui::Font::Small), sx = buttons - 14 - lw - 36;
+            const std::wstring label = L"Multi Start";
+            const bool several = count >= 2;
+            const float lw = canvas_.text_width(label, ui::Font::Small), sx = several ? buttons - 14 - lw - 36 : buttons;
             const bool lit = hover_ == id + 5;
             canvas_.text(canvas_.fit(p.file, ui::Font::Small, sx - 16 - (nx + 212), true), ui::Font::Small, nx + 212, cy, ui::rgb(ui::pal::faint));
-            canvas_.toggle(sx, cy, p.autostart, lit);
-            canvas_.text(label, ui::Font::Small, sx + 36, cy, ui::rgb(p.autostart || lit ? ui::pal::white : ui::pal::dim));
-            hits_.add(id + 5, D2D1::RectF(sx - 4, cy - 12, sx + 36 + lw + 4, cy + 12));
-            tip(id + 5, p.slot.empty() ? L"AUTO START starts it too (no PlayOnline slot: PlayOnline asks which member)"
-                                       : L"AUTO START starts it too, logged in to PlayOnline slot " + p.slot);
+            if (several) {
+                canvas_.toggle(sx, cy, p.autostart, lit);
+                canvas_.text(label, ui::Font::Small, sx + 36, cy, ui::rgb(p.autostart || lit ? ui::pal::white : ui::pal::dim));
+                hits_.add(id + 5, D2D1::RectF(sx - 4, cy - 12, sx + 36 + lw + 4, cy + 12));
+                tip(id + 5, p.slot.empty() ? L"Multi-Account (beside START) starts it too (no PlayOnline slot: PlayOnline asks which member)"
+                                           : L"Multi-Account (beside START) starts it too, logged in to PlayOnline slot " + p.slot);
+            }
         }
         hits_.add(id, D2D1::RectF(r.left - 6, cy - row / 2, buttons - 4, cy + row / 2));
         // a profile's desktop shortcut and duplicate, then edit, delete (not vanacore.ini's)
@@ -1506,9 +1514,11 @@ bool Home::press_servers(int hit)
             field_ = s.retail() ? kFieldUser : kFieldPassword;
         } else if (part == 3) {
             make_shortcut(i);
-        } else if (part == 5 && s.retail()) { // its Auto Start switch
+        } else if (part == 5 && s.retail()) { // its Multi Start switch: the second one on picks Multi-Account
             s.accounts[i].autostart = !s.accounts[i].autostart;
             save_server(s);
+            if (s.accounts[i].autostart && auto_list().size() >= 2)
+                pick_multi(true);
         } else if (part == 4 && s.retail()) { // a profile's copy: its settings file copied, "<name> copy", under it (not picked)
             const Account p = s.accounts[i];
             const std::wstring file = free_profile_file(dir_, s.accounts);
@@ -1516,7 +1526,7 @@ bool Home::press_servers(int hit)
                 note_ = L"Couldn't copy " + p.file;
                 return true;
             }
-            s.accounts.insert(s.accounts.begin() + i + 1, {free_name(s.accounts, p.user + L" copy", -1), L"", file, p.slot}); // (Auto Start off)
+            s.accounts.insert(s.accounts.begin() + i + 1, {free_name(s.accounts, p.user + L" copy", -1), L"", file, p.slot}); // (Multi Start off)
             if (s.account > i)
                 ++s.account;
             save_server(s);

@@ -23,7 +23,6 @@ namespace {
 constexpr float kW = 720, kH = 540, kRailW = 68, kHead = 64, kBar = 86, kGap = 12, kPlayW = 140, kPlayH = 42;
 constexpr float kRailTop = 60, kRailRow = 44, kRailBottom = kH - 12; // the rail's servers, a row each
 constexpr float kCloseX = 7.5f;                                           // the close X's size (either side of its middle)
-constexpr float kAutoW = 150, kAutoSep = 12; // AUTO START's width, the room either side of the line before it
 constexpr std::uint32_t kVersionColour = 0xF3DE9C; // the head's version: a light yellow
 constexpr std::uint32_t kNewColour = 0xFFD84A;     // a tab's NEW: a bright yellow
 constexpr wchar_t kClass[] = L"VanaCoreApp.Home";
@@ -322,49 +321,42 @@ void Home::draw_head()
     tip(kRailApp, L"VanaCore settings and logs");
 }
 
-// The glass bar under the page: the server's account (Retail's profile) and START side by side in its middle; on Retail, AUTO
-// START after them, a short line between
+// The glass bar under the page: the server's account (Retail's profile, or Multi-Account) and START side by side in its
+// middle. With Multi-Account picked, START (n) starts the n profiles with Multi Start on (home_autostart.cpp); with none on
+// it's dimmed, and pressed opens the Profiles tab to switch some on.
 void Home::draw_footer()
 {
     const float top = kH - kBar, bottom = kH - kGap, left = kRailW + kGap, w = kW - kRailW - 2 * kGap;
     float mid = (top + bottom) / 2;
     if (draw_update(left, w, bottom, mid)) // (VanaCore being updated: its line and bar in their place, home_update.cpp)
         return;
-    if (draw_auto(left, w, mid)) // (AUTO START starting its profiles: which, and how far along, home_autostart.cpp)
+    if (draw_auto(left, w, mid)) // (Multi-Account starting its profiles: which, and how far along, home_autostart.cpp)
         return;
     const Server& s = current();
     const float gap = 10;
-    const bool autos = s.retail();
-    const std::wstring autostart = L"AUTO START";
-    const float aw = autos ? std::max(kAutoW, canvas_.text_width(autostart, ui::Font::Status) + 40) : 0, sep = autos ? 2 * kAutoSep : 0;
-    const std::wstring name = s.accounts.empty() ? L"NO ACCOUNT" : upper(s.accounts[s.account].user);
-    const float pw = std::min(220.0f, std::max(150.0f, canvas_.text_width(name, ui::Font::Status) + 64));
-    float x = left + (w - pw - gap - kPlayW - sep - aw) / 2;
+    const bool many = multi();
+    const std::size_t count = many ? auto_list().size() : 0;
+    const std::wstring name = many ? L"MULTI-ACCOUNT" : s.accounts.empty() ? L"NO ACCOUNT" : upper(s.accounts[s.account].user);
+    const std::wstring start = many ? L"START (" + std::to_wstring(count) + L")" : L"START";
+    const float sw = std::max(kPlayW, canvas_.text_width(start, ui::Font::Play) + 40);
+    // (a profile's name cut at 220 wide; MULTI-ACCOUNT whole, as wide as it needs within the bar)
+    const float tw = canvas_.text_width(name, ui::Font::Status) + 68;
+    const float pw = many ? std::min(w - gap - sw - 48, std::max(150.0f, tw)) : std::min(220.0f, std::max(150.0f, tw - 4));
+    float x = left + (w - pw - gap - sw) / 2;
     const D2D1_RECT_F p = draw_picker(x, pw, mid, name, kAccount, menu_);
     tip(kAccount, s.retail() ? L"Pick a profile" : s.accounts.empty() ? L"Add the account you log in with" : L"Pick an account");
     x = p.right + gap;
-    const D2D1_RECT_F play = D2D1::RectF(x, mid - kPlayH / 2, x + kPlayW, mid + kPlayH / 2);
-    const bool on = can_play();
+    const D2D1_RECT_F play = D2D1::RectF(x, mid - kPlayH / 2, x + sw, mid + kPlayH / 2);
+    const bool there = many ? can_auto_start() : can_play(), on = there && (!many || count > 0);
     const float t = !on || hover_ != kPlay ? 0.0f : pressed_ == kPlay ? 1.0f : 0.6f;
-    canvas_.button(play, L"START", ui::Button::Play, t, on, 0, ui::Font::Play);
-    if (on)
-        hits_.add(kPlay, play);
-    if (!autos)
-        return;
-    const float lx = std::round(play.right + kAutoSep) + 0.5f; // (a hairline, on a pixel)
-    canvas_.line(lx, mid - 13, lx, mid + 13, ui::rgb(ui::pal::white, 0.22f));
-    // dimmed with no profile on the list: pressed, it opens the Profiles tab to switch some on
-    const D2D1_RECT_F a = D2D1::RectF(play.right + sep, play.top, play.right + sep + aw, play.bottom);
-    const std::size_t count = auto_list().size();
-    const bool there = can_auto_start(), ready = there && count > 0;
-    const float ta = !ready || hover_ != kAutoStart ? 0.0f : pressed_ == kAutoStart ? 1.0f : 0.6f;
-    canvas_.button(a, autostart, ui::Button::Orange, ta, ready, 0, ui::Font::Status);
+    canvas_.button(play, start, ui::Button::Play, t, on, 0, ui::Font::Play);
     if (!there)
         return;
-    hits_.add(kAutoStart, a);
-    tip(kAutoStart, count == 0 ? L"Switch on Auto Start for profiles on the Profiles tab"
-                    : count == 1 ? L"Starts the one profile with Auto Start on"
-                                 : L"Starts the " + std::to_wstring(count) + L" profiles with Auto Start on, each in its own PlayOnline");
+    hits_.add(kPlay, play);
+    if (many)
+        tip(kPlay, count == 0   ? L"Switch on Multi Start for profiles on the Profiles tab"
+                   : count == 1 ? L"Starts the one profile with Multi Start on"
+                                : L"Starts the " + std::to_wstring(count) + L" profiles with Multi Start on, each in its own PlayOnline");
 }
 
 // The glass bar's account button `w` wide from `left`: dark glass, the account in START's lettering (cut to fit), a caret; its
@@ -387,8 +379,8 @@ D2D1_RECT_F Home::draw_picker(float left, float w, float mid, std::wstring name,
     return r;
 }
 
-// The account pick-list above the account button: the server's accounts (six at most, the one in use ticked), then Manage
-// accounts
+// The account pick-list above the account button: on Retail with two profiles or more, Multi-Account first (a line under
+// it); the server's accounts (six at most, the one in use ticked), then Manage accounts
 void Home::draw_menu()
 {
     const Server& s = current();
@@ -397,8 +389,9 @@ void Home::draw_menu()
     for (const auto& [id, r] : hits_.list)
         if (id == kAccount)
             button = r;
+    const bool offer = s.retail() && s.accounts.size() >= 2, many = multi();
     const int shown = std::min<int>(static_cast<int>(s.accounts.size()), 6);
-    const float w = std::max(button.right - button.left, 220.0f), h = row * (shown + 1) + 10;
+    const float w = std::max(button.right - button.left, 220.0f), h = row * (shown + 1 + (offer ? 1 : 0)) + 10;
     const D2D1_RECT_F m = D2D1::RectF(button.left, button.top - 8 - h, button.left + w, button.top - 8);
     for (int i = 6; i >= 1; --i) {
         const float g = static_cast<float>(i);
@@ -407,8 +400,21 @@ void Home::draw_menu()
     canvas_.fill(m.left, m.top, w, h, 6, ui::rgb(0x0B0E18, 0.98f));
     canvas_.outline(m.left, m.top, w, h, 6, ui::rgb(ui::pal::white, 0.14f));
     float y = m.top + 5;
+    if (offer) { // Multi-Account: every profile with Multi Start on, at once (their count beside it, dim)
+        const bool over = hover_ == kMenuMulti;
+        if (over)
+            canvas_.fill(m.left + 4, y, w - 8, row, 4, ui::rgb(ui::pal::white, 0.08f));
+        canvas_.glyph(many ? ui::icon::check : ui::icon::circle, ui::Font::Icon, m.left + 22, y + row / 2,
+                      ui::rgb(many ? ui::pal::teal : ui::pal::faint));
+        const std::wstring label = L"Multi-Account", n = L"(" + std::to_wstring(auto_list().size()) + L")";
+        canvas_.text(label, ui::Font::Body, m.left + 40, y + row / 2 - 1, ui::rgb(many || over ? ui::pal::white : ui::pal::text2));
+        canvas_.text(n, ui::Font::Body, m.left + 46 + canvas_.text_width(label, ui::Font::Body), y + row / 2 - 1, ui::rgb(ui::pal::dim));
+        hits_.add(kMenuMulti, D2D1::RectF(m.left + 4, y, m.right - 4, y + row));
+        y += row;
+        canvas_.line(m.left + 10, y + 0.5f, m.right - 10, y + 0.5f, ui::rgb(ui::pal::white, 0.08f));
+    }
     for (int i = 0; i < shown; ++i, y += row) {
-        const bool over = hover_ == kMenu + i, picked = i == s.account;
+        const bool over = hover_ == kMenu + i, picked = !many && i == s.account;
         if (over)
             canvas_.fill(m.left + 4, y, w - 8, row, 4, ui::rgb(ui::pal::white, 0.08f));
         canvas_.glyph(picked ? ui::icon::check : ui::icon::circle, ui::Font::Icon, m.left + 22, y + row / 2,
@@ -528,7 +534,7 @@ void Home::draw_tabs(float x, float y)
 
 void Home::press(int hit)
 {
-    if (auto_.running && hit != kClose) // (AUTO START starting its profiles: the App waits for it; its X shuts it)
+    if (auto_.running && hit != kClose) // (Multi-Account starting its profiles: the App waits for it; its X shuts it)
         return;
     if (drop_ >= 0) { // a click anywhere with a drop-down open: it shuts (a pick in its list kept)
         if (hit >= kDropItem)
@@ -551,7 +557,10 @@ void Home::press(int hit)
     }
     if (menu_ && hit != kAccount) { // a click anywhere with the pick-list open: it shuts (and does what it was on)
         menu_ = false;
-        if (hit >= kMenu && hit < kMenuManage) {
+        if (hit == kMenuMulti) {
+            pick_multi(true);
+        } else if (hit >= kMenu && hit < kMenuMulti) {
+            pick_multi(false);
             use_account(hit - kMenu);
         } else if (hit == kMenuManage) {
             view_ = kServerView;
@@ -566,7 +575,17 @@ void Home::press(int hit)
         DestroyWindow(window_);
         return;
     }
-    if (hit == kPlay) {
+    if (hit == kPlay && multi()) { // START (n): every profile with Multi Start on (home_autostart.cpp)
+        if (!can_auto_start() || updating() || migration_->running)
+            return;
+        if (auto_list().empty()) { // (none on yet: the Profiles tab, where their switches are)
+            view_ = kServerView;
+            tab_ = kAccounts;
+            note_ = L"Switch on Multi Start for the profiles Multi-Account starts";
+        } else if (!start_auto()) {
+            return; // (all started: the App's shut)
+        }
+    } else if (hit == kPlay) {
         if (!can_play() || updating() || migration_->running)
             return;
         error_.clear();
@@ -576,16 +595,6 @@ void Home::press(int hit)
         }
         view_ = kServerView;
         tab_ = kErrors;
-    } else if (hit == kAutoStart) {
-        if (!can_auto_start() || updating() || migration_->running)
-            return;
-        if (auto_list().empty()) { // (none on yet: the Profiles tab, where their switches are)
-            view_ = kServerView;
-            tab_ = kAccounts;
-            note_ = L"Switch on Auto Start for the profiles AUTO START starts";
-        } else if (!start_auto()) {
-            return; // (all started: the App's shut)
-        }
     } else if (hit == kAccount) {
         if (current().accounts.empty()) { // (none yet: the Accounts tab, its form open)
             view_ = kServerView;
@@ -831,7 +840,7 @@ LRESULT Home::handle(UINT message, WPARAM wparam, LPARAM lparam)
             render();
             return 0;
         }
-        if (wparam == kAutoTimer) { // (AUTO START's next move; false: the App's shut)
+        if (wparam == kAutoTimer) { // (Multi-Account's next move; false: the App's shut)
             if (auto_step())
                 render();
             return 0;

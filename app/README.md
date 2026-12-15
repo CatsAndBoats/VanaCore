@@ -94,13 +94,15 @@ have a desktop shortcut. A profile's PlayOnline slot (`[client] retail.slot` in 
 PlayOnline's list, with the slot's password and, for an account with two-step login, its One-Time Password key (what its
 authenticator app was set up with: VanaCore makes the six digits), both typed in the profile's form and kept in Windows
 Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot <n>/otp`), never in a file; the form's Open
-Instructions opens the player's guide to the key, [docs/one-time-password.md](../docs/one-time-password.md). A profile's Auto Start switch puts its file in `[app.autostart]` (`<n>=<file>`), and AUTO START
-(orange, after START on Retail) starts every one of those as START would, each its own PlayOnline logging in to its PlayOnline
-slot: one after another, the next 2 seconds (Settings' Auto Start delay: `[app] autostart.gap=<seconds>`, 1 to 120) after the one before has its
-`pol.exe` running (or its VanaCore.exe has ended), so each one's administrator prompt comes up on its own and the
-PlayOnlines boot apart; each logs in by itself meanwhile. Each PlayOnline is watched for 10 seconds after it comes up: one
-that has gone by then (PlayOnline can shut itself as it starts, with no window and no message) is started again after the
-rest, once. The App shuts once the last has been watched, or shows on its Errors tab which didn't start. The gear at the rail's foot is VanaCore's own Settings (written to every server's and profile's
+Instructions opens the player's guide to the key, [docs/one-time-password.md](../docs/one-time-password.md). With two profiles or more, each has a Multi Start switch, which puts its file in `[app.autostart]` (`<n>=<file>`), and the
+profile list beside START has Multi-Account at its top (`[app] multi=1` while it's picked, `0` once a profile is; switching
+a second profile's Multi Start on picks it, as does an App that finds two or more on and no `multi` yet): START then reads START (n) and
+starts every profile with Multi Start on as START would, each its own PlayOnline logging in to its PlayOnline slot: one after
+another, the next 2 seconds (Settings' Multi-Account delay: `[app] autostart.gap=<seconds>`, 1 to 120) after the one before
+has its `pol.exe` running (or its VanaCore.exe has ended), so each one's administrator prompt comes up on its own and the
+PlayOnlines boot apart; each logs in by itself meanwhile. With one profile there's no Multi-Account: START starts it once.
+Each profile is started once a run, never again (a second PlayOnline on a member that's still logged in logs the first
+out). The App shuts once the last one's PlayOnline is up, or shows on its Errors tab which didn't start. The gear at the rail's foot is VanaCore's own Settings (written to every server's and profile's
 settings file) and Logs.
 
 A private server lives in `servers\<id>\`:

@@ -3,10 +3,10 @@
 // and each private server the player added (its icon, else its initials), and + to add one. Right of it, the server picked:
 // its name and line (VanaCore's own settings, the gear, beside the close X), its tabs (Overview, Accounts, Addons, Pivot,
 // Graphics; Errors, red, when something's wrong) and their page, and under the page a glass bar floating like it: the account
-// (a private server's) and START, and on Retail AUTO START beside it.
+// (a private server's; Retail's profile, or Multi-Account with two or more) and START.
 // The pages: home_pages.cpp (Overview, Graphics, Pivot), home_servers.cpp (the servers, Accounts, Add a server: Directory,
 // From an install, By hand), home_addons.cpp, home_settings.cpp and home_profiles.cpp (VanaCore's Settings and Logs; Errors),
-// home_bundled.cpp (the bundled addons, on the Addons tab), home_autostart.cpp (AUTO START: the Auto Start profiles at once).
+// home_bundled.cpp (the bundled addons, on the Addons tab), home_autostart.cpp (Multi-Account: the Multi Start profiles at once).
 
 #include <windows.h>
 
@@ -57,7 +57,6 @@ private:
         kAccount,    // the glass bar's account button
         kRailAdd,    // the rail's +
         kRailApp,    // the head's gear: VanaCore's own settings
-        kAutoStart,  // the glass bar's AUTO START (Retail): every profile with Auto Start on (home_autostart.cpp)
         kTab = 10,   // + the server's Tab
         kAddTab = 18, // + the Add a server tab (kDirectory, kInstall, kByHand)
         kAppTab = 21, // + VanaCore's tab (AppTab)
@@ -86,11 +85,12 @@ private:
         kFormCancel,
         kFormDelete,
         kFormField, // + the field (Field)
-        kMenu = 80, // the account pick-list: + the account; kMenuManage its last row
+        kMenu = 80, // the account pick-list: + the account; kMenuMulti its first row (Retail, two profiles or more), kMenuManage its last
+        kMenuMulti = 98,
         kMenuManage = 99,
         kRow = 100,
         kAccountRow = 1000, // the Accounts (Retail: Profiles) tab's rows: + row * kAccountParts + part (0 pick, 1 edit, 2 delete,
-                            // 3 shortcut, 4 duplicate, 5 a profile's Auto Start switch)
+                            // 3 shortcut, 4 duplicate, 5 a profile's Multi Start switch)
         kDrop = 5000,       // the drop-downs: + the drop-down
         kSetting = 5300,    // the Settings tab's rows: + the row
         kDirRow = 5400,     // the Directory's Add buttons: + the listing
@@ -145,8 +145,8 @@ private:
     };
     // A private server's account: its name, its password sealed for this Windows user (DPAPI, as hex). Retail's are its
     // profiles (PlayOnline does the login): a name and a settings file of its own (`file`, in VanaCore's folder: vanacore.ini,
-    // vanacore.profile-<n>.ini), its PlayOnline member slot as its file has it ([client] retail.slot, "" none), and whether AUTO
-    // START starts it ([app.autostart] lists their files)
+    // vanacore.profile-<n>.ini), its PlayOnline member slot as its file has it ([client] retail.slot, "" none), and whether
+    // Multi-Account starts it, its Multi Start switch ([app.autostart] lists their files)
     struct Account {
         std::wstring user, sealed, file;
         std::wstring slot;
@@ -160,6 +160,7 @@ private:
         bool own = false;
         std::vector<Account> accounts;
         int account = 0;
+        bool multi = false; // Retail: Multi-Account picked ([app] multi=1; `account` stays the one whose settings the tabs show)
         std::uint32_t colour = 0x3E5CB3, ink = 0xFFFFFF; // its initials' tile (no icon)
         bool retail() const { return id.empty(); }
     };
@@ -369,16 +370,13 @@ private:
     bool press_settings(int hit);
     std::vector<Choice> font_choices() const;
 
-    // home_autostart.cpp: AUTO START, beside START on Retail: every profile with Auto Start on started, one after another, the
-    // App shut after the last. A run: the profiles (their names and files as it began), the next to start, the VanaCore.exe last
-    // started till it's done (and the pol.exe there were before it), when the last one began or was done with, what didn't
-    // start. A profile whose PlayOnline went as it started is put at the queue's end, to start once more
+    // home_autostart.cpp: Multi-Account, picked beside START on Retail (two profiles or more): START (n) starts every profile
+    // with Multi Start on, one after another, each once, the App shut after the last. A run: the profiles (their names and
+    // files as it began), the next to start, the VanaCore.exe last started till it's done (and the pol.exe there were before
+    // it), when the last one began or was done with, what didn't start
     struct AutoRun {
         struct Item {
             std::wstring user, file;
-            unsigned long pol = 0; // its PlayOnline while it's watched (0: not up yet, or watched long enough)
-            ULONGLONG up = 0;      // when that came up
-            bool again = false;    // its second go
         };
         std::vector<Item> queue;
         std::size_t next = 0;
@@ -391,15 +389,15 @@ private:
         std::wstring failed;  // a line each
         bool running = false;
     };
-    std::vector<int> auto_list() const; // Retail's profiles with Auto Start on
+    std::vector<int> auto_list() const; // Retail's profiles with Multi Start on
+    bool multi() const;                 // Retail picked, and Multi-Account (it has two profiles or more)
+    void pick_multi(bool on);           // Multi-Account picked, or not ([app] multi)
     bool can_auto_start() const;
     int auto_gap() const; // seconds from one's PlayOnline coming up to the next being started ([app] autostart.gap)
     static constexpr int kAutoGapUnset = 2, kAutoGapMost = 120;
     bool start_auto(); // (false: the App's shut)
     bool auto_step();
     bool auto_waiting(ULONGLONG now);
-    bool auto_watch(ULONGLONG now);
-    void auto_gone(std::size_t index);
     bool draw_auto(float x, float w, float mid);
     static constexpr UINT_PTR kAutoTimer = 3; // (home.cpp's kTipTimer is 1, kMarqueeTimer 2)
     static constexpr UINT kAutoTick = 250;    // ms between looks at the VanaCore.exe last started
@@ -416,7 +414,7 @@ private:
     std::wstring game_;                // VanaCore.exe beside the app, "" when it isn't there
     std::wstring vanacore_;            // its version (VanaCore.Core.dll's ProductVersion), "" when it has none
     std::wstring error_;               // what went wrong starting it (the Errors tab says)
-    AutoRun auto_;                     // AUTO START's run
+    AutoRun auto_;                     // Multi-Account's run
     std::shared_ptr<Update> update_ = std::make_shared<Update>(); // (shared with its threads, which may outlive the window)
     std::shared_ptr<Bundled> bundled_ = std::make_shared<Bundled>();
     std::shared_ptr<News> news_ = std::make_shared<News>();

@@ -581,7 +581,7 @@ std::vector<Home::Choice> Home::choices(int d) const
         return slot_choices();
     if (d == kVanaCoreVersion)
         return vanacore_choices();
-    if (d == kAutoGap) { // (AUTO START's gap; one the file has that isn't listed too)
+    if (d == kAutoGap) { // (Multi-Account's gap; one the file has that isn't listed too)
         const int now = auto_gap();
         bool listed = false;
         for (const int seconds : {1, 2, 3, 5, 10, 15, 20, 30, 45, 60}) {
