@@ -1,6 +1,22 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.57
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.58
+
+### Changed
+- VanaCore App 0.1.20
+- VanaCore App: Multi-Account in the profile list beside START, so several profiles start one at a time, each once (issue #71)
+- Effects: every character gets the scene effects with the game's character shadows on, not only the one it drew first (issue #70)
+- DirectX 11: the effects' compiled shaders are kept on disk, so they come on sooner after the first launch
+- Windower addons: HTTPS works, so Pricer reads FFXIAH's prices (issue #72)
+- Auto-translate list: the right size in the macro editor with Menu Content moved
+- Windower addons: auto-translate phrases work in commands and macros
+
+### Fixed
+- Water: no sea to the horizon in caves and dungeons, so the bottom of Gusgen Mines is no longer flooded
+- DirectX 11: sun shadows cost far less in zones full of trees, so FPS no longer halves when they come on
+- Aliases: //name and /name are different commands, so /alias //dismount /dismount doesn't run itself
+
+## 0.9.57
 
 ### Changed
 - DirectX 12: each draw costs the processor less, with the same picture
