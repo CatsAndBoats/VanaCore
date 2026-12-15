@@ -619,10 +619,21 @@ const ImGuiWindow* popup_root(const ImGuiWindow* window)
     return window->RootWindowPopupTree != nullptr ? window->RootWindowPopupTree : window;
 }
 
+// VanaCore's own: "VanaCore..." or an id of "##vana_..." / "###vana" (the /vana window, the HUD Manager, key binds, their
+// popups). Not any id starting "##vana": VanaMaps' minimap ("##vanamaps_bare") was taken for one of VanaCore's, so the game's
+// main menu stayed under it (VanaCore's own windows keep game windows under them) and it was raised over other addons'
+// windows (reported 2026-12-15).
 bool own_window(const ImGuiWindow* window)
 {
     const std::string_view name = popup_root(window)->Name;
-    return name.rfind("VanaCore", 0) == 0 || name.find("##vana") != std::string_view::npos;
+    if (name.rfind("VanaCore", 0) == 0)
+        return true;
+    for (std::size_t at = name.find("##vana"); at != std::string_view::npos; at = name.find("##vana", at + 1)) {
+        const std::size_t after = at + 6;
+        if (after == name.size() || name[after] == '_')
+            return true;
+    }
+    return false;
 }
 
 // The window a window belongs to for the order: a popup's opener. A popup begun outside its window's Begin/End (most
@@ -1133,9 +1144,7 @@ void own_windows(std::vector<RECT>& out)
         if (!was_shown || window->Hidden || window->Name == nullptr ||
             (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip)) != 0)
             continue;
-        const ImGuiWindow* root = window->RootWindowPopupTree != nullptr ? window->RootWindowPopupTree : window;
-        const std::string_view name = root->Name;
-        if (name.rfind("VanaCore", 0) != 0 && name.find("##vana") == std::string_view::npos)
+        if (!own_window(window))
             continue;
         ImRect r = window->Rect();
         layout::visual_rect(window, r.Min.x, r.Min.y, r.Max.x, r.Max.y); // as it's drawn (Addons > Layout's scale)
