@@ -4595,6 +4595,39 @@ static int g_addon_scene;
 
 void d3d8_addon_scene(int on) { g_addon_scene += on ? 1 : (g_addon_scene > 0 ? -1 : 0); } /* (nested: an addon's own scene in a handler) */
 
+/* The game's own character shadow laid on the ground (Config > Shadows): after a character, the ground under it drawn again
+ * (position, colour and one texture, unlit), multiplying onto the world (source blend ZERO, destination INVSRCCOLOR) either
+ * the character's picture from a render target of the game's or a round shadow from an ordinary texture - Normal drew both in
+ * one frame, the player's picture and the NPCs' round ones (East Ronfaure, 2026-12-15) - blended, writing no depth, unfogged
+ * and through the world's camera, as the effects over it are. Taken for the first of them, it ended the world's scene at the
+ * shadow of whichever character the game drew first, and every character and piece of the zone drawn after it went without
+ * the effects, which character changing with the camera's angle (a player's report, issue #70, 2026-12-14). In the scene the
+ * effects go over it as over the ground it darkens, fogged with it: it lies on the ground's depth. Told by its blend: it only
+ * darkens what's there, and the frame had no other draw blended so; the game's effects add or blend over the world */
+static int game_shadow_laid(const GfxDraw* d)
+{
+    return !d->vs.rhw && d->pipe.blend && d->pipe.src == 1 /* D3DBLEND_ZERO */ && d->pipe.dst == 4 /* D3DBLEND_INVSRCCOLOR */ &&
+           !d->vs.lighting && !d->fs.prog;
+}
+
+/* A 3D draw into the world's scene, blended and writing no depth (scene_note): the first effect over the world, which ends the
+ * scene. Not the game's own character shadow (game_shadow_laid) */
+static int scene_effect_ends(const GfxDraw* d, uint32_t nverts)
+{
+    if (game_shadow_laid(d))
+        return 0;
+    const int round_camera = g_dev.cur.xf[2][12] == 0.0f && g_dev.cur.xf[2][13] == 0.0f && g_dev.cur.xf[2][14] == 0.0f;
+    /* ... or an effect's own model near the camera, added (Hu'Xzoi's door glow), once most of the world is drawn (a character,
+     * or 60% of the draws the last frames took: scene_far_along): the game's effect order put it before the first particle
+     * some frames and after it others, and the height fog went over it only when it came before - it flickered */
+    int own_model = 0;
+#ifdef VANACORE
+    uint32_t before;
+    own_model = round_camera && d->pipe.dst == 2 && d->pipe.op == 1 && camera_near() && scene_far_along(&before);
+#endif
+    return effects_after_sky() && round_camera ? (camera_effect(d) || own_model) && !sky_sheet(d, nverts) : !d->fs.fog && !d->vs.fog_vertex;
+}
+
 static void scene_note(GfxDraw* d, uint32_t nverts)
 {
     d->caster = 0;
@@ -4656,22 +4689,11 @@ static void scene_note(GfxDraw* d, uint32_t nverts)
          * blended and unfogged too, but drawn round the camera (a view with no translation): ended at them, the effects
          * ran before the sun was drawn and the god rays had none to start from (from XI on Anything,
          * rubymatrix/xi-on-anything da004ab). The game's own effects are drawn round the camera too: one of them ends the
-         * scene, fogged or not (camera_effect). [graphics] effects.aftersky=0 ends them at the sky again. */
-        else if (!g_addon_scene && !d->vs.rhw && c == g_scene.rt && d->depth.zenable && !d->depth.zwrite && d->pipe.blend)
-        {
-            const int round_camera = g_dev.cur.xf[2][12] == 0.0f && g_dev.cur.xf[2][13] == 0.0f && g_dev.cur.xf[2][14] == 0.0f;
-            /* ... or an effect's own model near the camera, added (Hu'Xzoi's door glow), once most of the world is drawn
-             * (a character, or 60% of the draws the last frames took: scene_far_along): the game's effect order put it
-             * before the first particle some frames and after it others, and the height fog went over it only when it
-             * came before - it flickered */
-            int own_model = 0;
-#ifdef VANACORE
-            uint32_t before;
-            own_model = round_camera && d->pipe.dst == 2 && d->pipe.op == 1 && camera_near() && scene_far_along(&before);
-#endif
-            if (effects_after_sky() && round_camera ? (camera_effect(d) || own_model) && !sky_sheet(d, nverts) : !d->fs.fog && !d->vs.fog_vertex)
-                scene_finish("effects");
-        }
+         * scene, fogged or not (camera_effect). [graphics] effects.aftersky=0 ends them at the sky again. Not the game's own
+         * character shadow, unfogged too (scene_effect_ends, game_shadow_laid). */
+        else if (!g_addon_scene && !d->vs.rhw && c == g_scene.rt && d->depth.zenable && !d->depth.zwrite && d->pipe.blend &&
+                 scene_effect_ends(d, nverts))
+            scene_finish("effects");
     }
     if (c == g_scene.rt && g_scene.draws && !g_scene.done && (d->vs.rhw || !d->depth.zenable))
         g_scene.st_over++, g_scene.st_over_rhw += d->vs.rhw;
