@@ -17,6 +17,12 @@ const char* raw_command(const char* line)
     line += kLength;
     while (*line == ' ' || *line == '\t')
         ++line;
+    // "/raw help" is VanaCore's list of /raw's options (cmdhelp.cpp), not "help" sent to the game
+    size_t length = std::strlen(line);
+    while (length > 0 && (line[length - 1] == ' ' || line[length - 1] == '\t'))
+        --length;
+    if ((length == 4 && _strnicmp(line, "help", 4) == 0) || (length == 1 && *line == '?'))
+        return nullptr;
     return *line != '\0' ? line : nullptr;
 }
 

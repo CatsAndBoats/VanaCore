@@ -2077,7 +2077,8 @@ TIPS.rows = {
         .. 'Off: only the movement controls do, as in the game.',
     ['client.fps.max'] = 'The most frames per second the game will draw.\n'
         .. 'Above 60, and Unlocked (no limit: V-Sync holds it to your screen), keep the game at its normal speed while Smooth above 60 FPS is on (Game Options > Settings).\n'
-        .. 'It counts the frames before frame generation: 60 FPS with 2x shows 120.',
+        .. 'It counts the frames before frame generation: 60 FPS with 2x shows 120.\n'
+        .. '/vana fps sets it from the chat line or a key bind (/vana fps 120, /vana fps uncapped).',
     ['client.fps.cutscene'] = 'The most frames per second during a cutscene, in place of Max FPS (back to it when the cutscene ends).\n'
         .. 'Unlocked: no limit, so cutscenes play faster. Also applies while you talk to an NPC. /vana fps cutscene sets any rate.',
     ['client.fps.background'] = 'The frame rate while another window is in front.\n'
@@ -2114,7 +2115,8 @@ TIPS.rows = {
     ['client.font.size'] = 'How big the counter\'s and the VanaCore label\'s text is.',
     ['client.font.outline'] = 'A dark edge round the text so it is easier to read.',
     -- Client: VanaCore
-    ['screenshots.overlays'] = 'Includes VanaCore\'s text and windows in screenshots. Needs a restart.',
+    ['screenshots.overlays'] = 'Includes VanaCore\'s text and windows in screenshots. Needs a restart.\n'
+        .. '/screenshot hide takes one without them and /screenshot show one with them, whatever this says.',
     ['screenshots.clipboard'] = 'Each screenshot is also put on the clipboard, ready to paste into Discord or an image editor. '
         .. 'The chat log says so.',
     ['client.attached'] = "VanaCore's console window (the one that starts the game) stays open while you play, showing VanaCore's log.\n"
@@ -2150,7 +2152,8 @@ TIPS.rows = {
     ['client.doubleslash'] = '//name and /name are different commands, as in Windower and Ashita.\n'
         .. '/alias //dismount /dismount then runs only for //dismount, and its /dismount is the game\'s.\n'
         .. 'Off: /name and //name are the same alias.',
-    ['logging.enabled'] = 'Writes VanaCore\'s log file. Useful when reporting a bug.',
+    ['logging.enabled'] = 'Writes VanaCore\'s log file. Useful when reporting a bug.\n'
+        .. '/vana logs turns it off and on (/vana logs on, /vana logs off).',
     ['logging.crashdumps'] = 'What a crash leaves behind for debugging.\n'
         .. 'Off: one line in the log.\n'
         .. 'Normal: a full report in the log and a 15-40 MB .dmp file. Enough for a bug report.\n'
@@ -2203,7 +2206,7 @@ TIPS.rows = {
         .. 'Cinematic: a stronger, film-like look.\n'
         .. 'Default: NVIDIA\'s standard look.',
     ['graphics.dlss5'] = 'NVIDIA\'s AI look for the picture, on top of DLSS. Needs an RTX 40 or 50 and NVIDIA\'s DLSS 5 file '
-        .. 'in the dlss folder.',
+        .. 'in the dlss folder.\n/vana dlss5 turns it off and on (/vana dlss5 on, /vana dlss5 off).',
     ['graphics.effects.dlss5_preset'] = 'Which DLSS 5 model runs.\n'
         .. 'Default: the normal one.\n'
         .. 'Model 1 to 4: other models to try.',
@@ -2584,7 +2587,7 @@ TIPS.rows = {
     ['graphics.grass.density'] = 'How thickly the grass grows: 100% is the most. More costs frame rate and video memory.',
     ['graphics.grass.ring.spacing'] = 'How dense the grass stays further away. Three rings round you, at this share of the Range, twice it and three times it: full density inside the first, then medium, then lower past the third. Higher keeps denser grass further out, and costs more frame rate.',
     ['graphics.grass.rings.show'] = 'Draws the grass rings round you: 1 green, 2 yellow, 3 orange, where tufts shrink blue, the range red.',
-    ['graphics.grass.freecam'] = 'While /freecam is on, grass grows round the camera instead of your character.',
+    ['graphics.grass.freecam'] = 'While /freecam is on, grass grows round the camera instead of your character. /freecam help lists its options.',
     ['graphics.grass.log'] = 'Writes why ground gets grass or not to logs\\vanacore.log, and the textures it finds to logs\\grass.',
     ['graphics.grass.slope'] = 'The steepest slope grass grows on, in degrees. Steeper ground stays bare.',
     ['graphics.grass.dry'] = "Grows grass on yellow, dry grass ground too (East Sarutabaruta's), not only green. Outdoors only.",
@@ -3374,7 +3377,11 @@ end
 -- The panel titles the same way: header or sub-panel text -> text.
 TIPS.panels = {
     -- (none for Graphics > Display: Nameplates' Display sub-panel would take it too)
-    ['Toggles'] = 'Every effect as one switch: green is on, red is off. Turn them on one at a time to show what each adds.',
+    ['Toggles'] = 'Every effect as one switch: green is on, red is off. Turn them on one at a time to show what each adds.\n'
+        .. '/vana toggle <name> switches one from a key bind or a macro (/vana toggle shadows); /vana toggle lists the names.',
+    ['Screenshots'] = '/screenshot saves one from the chat line, a key bind or a macro; /screenshot help lists the rest.',
+    ['Loading Screen'] = '/loadscreen preview shows it as a zone change would.',
+    ['Gamepads'] = '/gamepad opens this page; /gamepad test opens the Gamepad Test window.',
     ['DLSS / FSR'] = 'DLSS (NVIDIA, an RTX card) or FSR (AMD, any DirectX 12 card): draws smaller, then scales up for more FPS. One or the other.',
     ['DLSS'] = 'NVIDIA\'s upscaler: draws smaller, then scales up for more FPS. Needs an RTX card and DirectX 12.',
     ['DLSS 5'] = 'NVIDIA\'s AI look for the picture, on top of DLSS. Needs an RTX 40 or 50 and NVIDIA\'s DLSS 5 file in the dlss folder.',
@@ -3548,6 +3555,9 @@ local function commands_rows()
         else
             local row = toggle('/' .. c[1] .. ' - ' .. c[2], 'commands', c[1], true)
             row.tip = c[3]
+            if not c[3]:find(' help', 1, true) then -- (/vana's says it already)
+                row.tip = row.tip .. '\n' .. (c[1] == 'lua' and '//' or '/') .. c[1] .. ' help lists everything it takes.'
+            end
             if c.kept then
                 -- VanaCore needs it (commands.cpp's kKept ignores a key for it): shown on, locked, and no key to reset
                 row.get, row.lock_if, row.keep = function () return true end, function () return true end, true

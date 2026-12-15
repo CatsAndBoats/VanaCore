@@ -6403,6 +6403,8 @@ local function print_commands(command, unknown)
         { ' abtest <setting>=<a>,<b>', 'compare two values\' FPS' },
         { ' telemetry [on|off]', 'clocks, temperatures and power to a CSV' },
         { ' logs [on|off]', 'VanaCore\'s log file' },
+        { ' dlss5 [on|off]', 'DLSS 5, off or on' },
+        { ' trace <addon> [seconds]|off|list', 'log what an addon does, to find why it doesn\'t work' },
         { ' window help', 'move and size the game window' },
         { ' grass capture|list|reload', 'Mass Grass plant library' },
         { ' lua <code>', 'run a line of Lua' },

@@ -150,6 +150,7 @@ exit /b 0</Command>
     <ClCompile Include="chatline.cpp" />
     <ClCompile Include="chattext.cpp" />
     <ClCompile Include="clipboard.cpp" />
+    <ClCompile Include="cmdhelp.cpp" />
     <ClCompile Include="commands.cpp" />
     <ClCompile Include="configmenu.cpp" />
     <ClCompile Include="gamesettings.cpp" />
@@ -518,6 +519,7 @@ exit /b 0</Command>
     <ClInclude Include="json.hpp" />
     <ClInclude Include="disasm.hpp" />
     <ClInclude Include="clipboard.hpp" />
+    <ClInclude Include="cmdhelp.hpp" />
     <ClInclude Include="commands.hpp" />
     <ClInclude Include="configmenu.hpp" />
     <ClInclude Include="gamesettings.hpp" />

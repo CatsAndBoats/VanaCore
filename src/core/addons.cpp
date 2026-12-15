@@ -46,6 +46,7 @@
 #include "camera.hpp"
 #include "chat.hpp"
 #include "clipboard.hpp"
+#include "cmdhelp.hpp"
 #include "commands.hpp"
 #include "console.hpp"
 #include "craftlog.hpp"
@@ -2317,6 +2318,9 @@ bool on_command(const std::string& line, int mode, bool injected)
         ++start;
     const std::string_view text = std::string_view(line).substr(start);
     g_command_injected = injected;
+    // /<command> help: the command's options in the chat log (cmdhelp.cpp), before /alias takes "help" for a name
+    if (cmdhelp::command(text, [](std::string_view addon) { return addon == "vanacam" ? has_vanacam() : find(addon) != nullptr; }))
+        return true;
     // Ashita's /alias, also from inside an addon's call (a LuAshitacast profile's ParseCommand as it loads)
     if (aliases::command(text)) {
         addon_trace::command_line(line, mode, injected, "/alias");
