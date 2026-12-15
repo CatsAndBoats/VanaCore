@@ -27,11 +27,11 @@ check(type(ltn12) == 'table' and type(ltn12.sink.table) == 'function', 'ssl.http
 check(type(https.tcp) == 'function' and type(https.request) == 'function', 'the module has tcp and request')
 check(require('ssl.https') == https, 'ssl.https is the same module')
 
--- LuaSec itself is VanaCore's stand-in: its ssl.dll must never load (trustme requires 'socket.ssl' as it loads)
+-- LuaSec itself is VanaCore's: its ssl.dll must never load (trustme requires 'socket.ssl' as it loads). Its ssl.wrap is
+-- wrap_test.lua's.
 local ssl = require('socket.ssl')
 check(require('ssl') == ssl, 'ssl is the same module as socket.ssl')
-local wrapped, reason = ssl.wrap({}, {})
-check(wrapped == nil and type(reason) == 'string', 'ssl.wrap returns nil and the reason')
+check(type(ssl.wrap) == 'function' and type(ssl.newcontext) == 'function', 'ssl has wrap and newcontext')
 check(not pcall(require, 'ssl.core'), "ssl.core (ssl.dll's) doesn't load")
 
 -- what socket.http does, step by step

@@ -100,6 +100,10 @@ VanaCore's own over WinHTTP, the same one Ashita addons get (`src\core\lua\compa
 can't load into our LuaJIT: its requests, its `TIMEOUT` and the `ltn12` global it makes are as in Windower (Pricer uses
 that global and requires only `socket` and `ssl.https`). It checks certificates, which Windower's doesn't (`verify =
 "none"`), and a server that says nothing is given up on at WinHTTP's next 4-second step rather than to the second.
+LuaSec's `ssl.wrap` (TLS on the addon's own socket: AutoPricer) is VanaCore's too, over the Mbed TLS built in
+(`src\core\lua_tls.cpp`), with LuaSec 1.0.2's methods and answers (`wantread`, `closed`, `want()`'s `read`); it checks
+no certificate, so `verify = 'peer'` is refused with the reason (`tools\luatest\wrap_test.lua` holds it to Windower's
+`ssl.dll`).
 
 There is **no `windower.net`**. The coverage report listed one for a year because `linker`'s default setting is the
 string `'http://windower.net/'`; `tools/windower_coverage.py` now strips string literals before looking for API
@@ -428,8 +432,9 @@ None of the 44: `get_item_augments`, `get_map_data` and `get_position`, the last
 (see [Findings](#findings)).
 
 Two stubs are deliberate: `windower.debug` (Windower's own debug log, which VanaCore has no window for) and
-`windower.console.visible` (there is no console window). LuaSec's TLS over an addon's
-own socket (`ssl.wrap`) returns nil and why; `ssl.https` works.
+`windower.console.visible` (there is no console window). LuaSec's certificate checks on an
+addon's own socket (`ssl.wrap` with `verify = 'peer'`, `getpeercertificate`) return nil and why; `ssl.wrap` without
+them and `ssl.https` work.
 
 Events VanaCore does not raise yet are listed in [`windower-coverage.md`](windower-coverage.md) and in the audit
 above.

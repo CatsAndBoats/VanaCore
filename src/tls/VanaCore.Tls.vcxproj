@@ -1,6 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!-- The TLS library (static): Mbed TLS 4.2.0 as it comes (third_party\mbedtls, its default settings) and VanaCore's use
-     of it (bundled.cpp): TLS 1.3 for a Windows whose own TLS has none (src\shared\vanacore\tls_bundled.hpp). Linked into
+     of it: TLS 1.3 for a Windows whose own TLS has none (bundled.cpp, src\shared\vanacore\tls_bundled.hpp), and TLS on
+     an addon's own socket for LuaSec's ssl.wrap (stream.cpp, src\shared\vanacore\tls_stream.hpp). Linked into
      VanaCore.exe and VanaCore.Core. -->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
@@ -56,6 +57,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="bundled.cpp">
+      <WarningLevel>Level4</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="stream.cpp">
       <WarningLevel>Level4</WarningLevel>
       <SDLCheck>true</SDLCheck>
     </ClCompile>
@@ -179,6 +184,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\vanacore\tls_bundled.hpp" />
+    <ClInclude Include="..\shared\vanacore\tls_stream.hpp" />
+    <ClInclude Include="library.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

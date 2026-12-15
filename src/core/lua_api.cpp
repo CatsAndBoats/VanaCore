@@ -65,7 +65,7 @@
 #include "lua_ashita.hpp"
 #include "lua_entity.hpp"
 #include "lua_maxhp.hpp"
-#include "lua_sqlite.hpp"
+#include "lua_preload.hpp"
 #include "luacore.hpp"
 #include "zoneload.hpp"
 #include "lua_gamewin.hpp"
@@ -94,8 +94,6 @@
 #include "zoneweather.hpp"
 
 // LuaSocket's C half (third_party\luasocket), built in
-extern "C" int luaopen_socket_core(lua_State* L);
-extern "C" int luaopen_mime_core(lua_State* L);
 
 #pragma comment(lib, "winmm.lib") // PlaySound
 
@@ -3785,16 +3783,8 @@ void open(lua_State* L, Context& context)
     }
     set_string(L, "path", path);
     set_string(L, "cpath", cpath);
-    // LuaSocket's C half, built in (its Lua half is the addon's kind's libraries' socket.lua, mime.lua, socket\*.lua)
-    lua_getfield(L, -1, "preload");
-    lua_pushcfunction(L, &luaopen_socket_core);
-    lua_setfield(L, -2, "socket.core");
-    lua_pushcfunction(L, &luaopen_mime_core);
-    lua_setfield(L, -2, "mime.core");
-    // SQLite (lsqlite3), built in: Windower's Lua host has it (lua_sqlite.hpp)
-    lua_pushcfunction(L, &lua_sqlite::open);
-    lua_setfield(L, -2, "sqlite3");
-    lua_pop(L, 2);
+    lua_preload::builtins(L); // socket.core, mime.core, sqlite3, vanacore.tls
+    lua_pop(L, 1);
 
     // Folders go to Lua without a trailing backslash.
     const auto folder = [](const std::string& path) { return path.substr(0, path.size() - 1); };

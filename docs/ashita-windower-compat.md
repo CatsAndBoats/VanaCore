@@ -510,8 +510,11 @@ every addon, under both kinds' `socket.lua` and `mime.lua`. LuaSec isn't: its `s
 built in and crashes a LuaJIT state, so VanaCore doesn't carry it and never looks in the mirrored
 `addons\ashita\libs` for it. `ssl.https` / `socket.ssl.https` are VanaCore's own over WinHTTP, for both kinds
 (`lua\compat\https.lua`, run for every addon before its kind's layer);
-`socket.ssl` / `ssl` load as a LuaSec whose `wrap`, `newcontext` and `loadcertificate` return nil and
-the reason (trustme loads; its login-campaign cipher fetch, which wraps its own socket, fails cleanly).
+`socket.ssl` / `ssl` are a LuaSec whose `wrap` puts TLS 1.2 or 1.3 on an addon's own socket through the Mbed TLS
+built into VanaCore (`lua_tls.cpp`), with LuaSec 1.0.2's connection methods over LuaSocket's own buffer and timeouts
+(AutoPricer's lookups). It doesn't check the server's certificate, so a context asking for that (`verify = 'peer'`:
+XIHDUI's updater, chronicle), a client certificate or server mode gets nil and the reason, and
+`getpeercertificate` gives none.
 
 ### 5.4 Windower addons (`lua/compat/windower.lua`)
 
@@ -1206,7 +1209,7 @@ thread they made the whole PC lag while the game was loading.
 - **Ashita addons**:
   - the `d3d8` library;
   - font objects;
-  - LuaSec's TLS over an addon's own socket (`ssl.wrap`);
+  - LuaSec's certificate checks on an addon's own socket (`ssl.wrap` with `verify = 'peer'`, `getpeercertificate`);
   - the inventory and resources from Lua.
 - **Windower plugins**: `IncomingText`/`OutgoingText`, `AddItem`/`RemoveItem`, and the three buff
   timers.

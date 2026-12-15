@@ -1,5 +1,6 @@
 --[[
-https for LuaSocket: LuaSec's modules ('ssl.https', 'ssl'), which Ashita and Windower both carry, over Windows' WinHTTP.
+https for LuaSocket: LuaSec's modules ('ssl.https', 'ssl'), which Ashita and Windower both carry: ssl.https over Windows'
+WinHTTP, and ssl.wrap (TLS on an addon's own socket) over the Mbed TLS built into VanaCore (at the end).
 
 LuaSec's ssl.dll is built for the Lua each of them has, and can't run in VanaCore's LuaJIT (ventures failed to load on
 'ssl.core' not found; trustme crashed the game). So the connection object LuaSocket's socket.http drives is made here, and
@@ -14,7 +15,8 @@ own may run compat\ashita.lua by itself (YunaUI). Nothing is made until an addon
 --]]
 
 -- Kept before the addon runs: an addon's libraries may replace them (Windower's tables.lua has its own table.concat).
-local require, pcall, error, type, tonumber, setmetatable = require, pcall, error, type, tonumber, setmetatable
+local require, pcall, error, type, tonumber, tostring = require, pcall, error, type, tonumber, tostring
+local setmetatable, getmetatable, ipairs = setmetatable, getmetatable, ipairs
 local find, match, gmatch, gsub, sub, byte, lower, char, format =
     string.find, string.match, string.gmatch, string.gsub, string.sub, string.byte, string.lower, string.char, string.format
 local concat, floor, min, max = table.concat, math.floor, math.min, math.max
@@ -331,16 +333,92 @@ end
 preload['ssl.https'] = load_https
 preload['socket.ssl.https'] = load_https
 
--- LuaSec itself ('ssl', and the C modules its ssl.lua asks for): VanaCore has no TLS over an addon's own socket, so these
--- are a LuaSec whose calls say so: the addon loads (trustme requires 'socket.ssl' as it loads), an https request works as
--- above, and a socket it wraps itself gets an error it can handle.
+-- LuaSec itself ('ssl', Ashita's 'socket.ssl'): ssl.wrap puts TLS 1.2 or 1.3 on an addon's own LuaSocket socket, through
+-- the Mbed TLS built into VanaCore ('vanacore.tls', src\core\lua_tls.cpp), and gives back LuaSec 1.0.2's connection
+-- (dohandshake, send, receive, settimeout, sni, ...). A client only, and the server's certificate isn't checked: a context
+-- asking for that (verify 'peer'), with a key or certificate of the addon's own, or for server mode is refused with the
+-- reason, as LuaSec refuses one it can't make. LuaSec's C modules aren't here: its own ssl.lua, required by path, is told so.
 do
-    local reason = 'TLS over an addon\'s own socket isn\'t available in VanaCore (ssl.https and https through socket.http are)'
-    local function unavailable() return nil, reason end
-    local ssl = { _VERSION = '1.0.2', wrap = unavailable, newcontext = unavailable, loadcertificate = unavailable }
+    local config = {
+        protocols = { tlsv1_2 = true, tlsv1_3 = true },
+        algorithms = { ec = true },
+        capabilities = { alpn = true },
+        options = {},
+    }
+    -- protocol -> the oldest and newest TLS offered (12: 1.2, 13: 1.3). Nothing older than 1.2 is here, and a server
+    -- that takes 1.0 takes 1.2 now, so the older names offer what 'any' does.
+    local PROTOCOLS = { any = { 12, 13 }, sslv23 = { 12, 13 }, tlsv1 = { 12, 13 }, tlsv1_1 = { 12, 13 },
+        tlsv1_2 = { 12, 12 }, tlsv1_3 = { 13, 13 } }
+    local VERIFY = { none = true, peer = false, client_once = false, fail_if_no_peer_cert = false }
+    local context_meta = { __tostring = function () return 'SSL context' end }
+
+    -- ALPN's protocols as a list: LuaSec takes a table of names, or a string already in the wire's form (each name after
+    -- its length byte); a string that isn't is taken as one name
+    local function alpn_list(alpn)
+        if type(alpn) == 'table' then return alpn end
+        if type(alpn) ~= 'string' or alpn == '' then return nil end
+        local list, at = {}, 1
+        while at <= #alpn do
+            local length = byte(alpn, at)
+            if length == 0 or at + length > #alpn then return { alpn } end
+            list[#list + 1] = sub(alpn, at + 1, at + length)
+            at = at + length + 1
+        end
+        return list
+    end
+
+    local function newcontext(cfg)
+        -- as LuaSec's: the protocol, then the mode (each an error if it isn't a string, as its C functions raise)
+        if type(cfg.protocol) ~= 'string' then
+            error(format('bad argument #1 to \'create\' (string expected, got %s)', type(cfg.protocol)), 2)
+        end
+        local versions = PROTOCOLS[cfg.protocol]
+        if not versions then return nil, format('invalid protocol (%s)', cfg.protocol) end
+        if type(cfg.mode) ~= 'string' then
+            error(format('bad argument #2 to \'setmode\' (string expected, got %s)', type(cfg.mode)), 2)
+        end
+        if cfg.mode ~= 'client' then
+            return nil, cfg.mode == 'server' and 'server mode isn\'t available in VanaCore (ssl.wrap is a client\'s)'
+                or 'invalid mode'
+        end
+        local verify = type(cfg.verify) == 'string' and { cfg.verify } or cfg.verify or {}
+        for _, name in ipairs(verify) do
+            if VERIFY[name] == nil then return nil, format('invalid verify option (%s)', tostring(name)) end
+            if not VERIFY[name] then
+                return nil, 'checking the server\'s certificate (verify \'' .. name .. '\') isn\'t available in VanaCore'
+            end
+        end
+        if cfg.key or cfg.certificate then
+            return nil, 'a key or certificate of the addon\'s own isn\'t available in VanaCore'
+        end
+        return setmetatable({ min = versions[1], max = versions[2], alpn = alpn_list(cfg.alpn) }, context_meta)
+    end
+
+    local core
+    local function wrap(sock, cfg)
+        local ctx, msg = cfg, nil
+        if getmetatable(cfg) ~= context_meta then
+            ctx, msg = newcontext(cfg)
+            if not ctx then return nil, msg end
+        end
+        core = core or require('vanacore.tls')
+        local s, why = core.create(ctx, sock:getfd())
+        if not s then return nil, why end
+        sock:setfd(core.SOCKET_INVALID)
+        return s
+    end
+
+    local function loadcertificate()
+        return nil, 'certificates aren\'t available in VanaCore'
+    end
+
+    local ssl = { _VERSION = '1.0.2', _COPYRIGHT = 'LuaSec 1.0.2 as VanaCore has it (TLS through Mbed TLS)', config = config,
+        newcontext = newcontext, wrap = wrap, loadcertificate = loadcertificate }
     local function load_ssl() return ssl end
     preload['ssl'] = load_ssl
     preload['socket.ssl'] = load_ssl
+    preload['ssl.config'] = function () return config end
+    local reason = 'LuaSec\'s own C modules aren\'t in VanaCore: require \'ssl\' (ssl.wrap works)'
     local function refuse() error(reason, 2) end
-    preload['ssl.core'], preload['ssl.context'], preload['ssl.x509'], preload['ssl.config'] = refuse, refuse, refuse, refuse
+    preload['ssl.core'], preload['ssl.context'], preload['ssl.x509'] = refuse, refuse, refuse
 end

@@ -2,9 +2,10 @@
 
 #include <vanacore/tls_bundled.hpp>
 
+#include "library.hpp"
+
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
-#include <psa/crypto.h>
 
 #include <cstdio>
 #include <cstring>
@@ -18,19 +19,15 @@ namespace vanacore::tls {
 
 namespace {
 
-// Mbed TLS is built without its threading layer, so every call into it holds this lock. None of them waits on the
-// network: records go through State's buffers, and the socket is read and written outside the lock.
+// Records go through State's buffers, and the socket is read and written outside the lock (library.hpp).
 std::mutex& library_lock()
 {
-    static std::mutex lock;
-    return lock;
+    return library::lock();
 }
 
 std::wstring code_text(int code)
 {
-    wchar_t text[32];
-    swprintf_s(text, L"Mbed TLS -0x%04X", static_cast<unsigned>(-code));
-    return text;
+    return library::code_text(code);
 }
 
 std::string narrow(const std::wstring& text)
@@ -131,7 +128,7 @@ std::unique_ptr<Bundled> Bundled::handshake(SOCKET socket, const std::wstring& h
     state->socket = socket;
     {
         const std::lock_guard<std::mutex> hold(library_lock());
-        static const psa_status_t started = psa_crypto_init();
+        const psa_status_t started = library::start();
         if (started != PSA_SUCCESS) {
             error = L"the built-in TLS wouldn't start (PSA " + std::to_wstring(started) + L")";
             return nullptr;

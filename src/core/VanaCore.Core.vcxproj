@@ -347,6 +347,8 @@ exit /b 0</Command>
       <PreprocessorDefinitions>LSQLITE_VERSION="0.9.6";_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="lua_sqlite.cpp" />
+    <ClCompile Include="lua_tls.cpp" />
+    <ClCompile Include="lua_preload.cpp" />
     <ClCompile Include="luacore.cpp" />
   </ItemGroup>
   <!-- AsmJit (third_party\asmjit, its x86 assembler only) and AsmTK (third_party\asmtk, AsmJit's text parser), as they
@@ -586,6 +588,8 @@ exit /b 0</Command>
     <ClInclude Include="damagetext_life.h" />
     <ClInclude Include="log.hpp" />
     <ClInclude Include="lua_api.hpp" />
+    <ClInclude Include="lua_tls.hpp" />
+    <ClInclude Include="lua_preload.hpp" />
     <ClInclude Include="lua_ashita.hpp" />
     <ClInclude Include="lua_entity.hpp" />
     <ClInclude Include="lua_fields.hpp" />
