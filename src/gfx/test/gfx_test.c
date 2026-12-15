@@ -1933,6 +1933,69 @@ static void test_scene_sun_sharp(void)
     gfx_fx_set("temporal", 0.85f);
 }
 
+/* The maps made from their still layers (sun_far_hold, sun_near_hold), kept through every frame here, give the shadows the maps
+ * drawn whole give: the zone's post's stays, and a character's goes with it the frame it moves (from the left of the post to its
+ * right at the sixth frame). Each frame against the same scene drawn whole first */
+static void sun_layers_scene(GfxBuf* b, float x, float hold, uint32_t out[3])
+{
+    const float beyond[3] = { 0, 0.5f, 1 };
+    float floor[4][3] = { { -8, -3, 30 }, { 8, -3, 30 }, { -8, -3, 0.6f }, { 8, -3, 0.6f } };
+    float pole[4][3] = { { x, 0, 10 }, { x + 1, 0, 10 }, { x, -3, 10 }, { x + 1, -3, 10 } };
+    fx_only("sun", 1.0f);
+    gfx_fx_set("sun_casters", 0.0f);
+    gfx_fx_set("temporal", 0.0f);
+    gfx_fx_set("sun_far_hold", hold);
+    gfx_fx_set("sun_near_hold", hold * 40.0f);
+    gfx_fx_set("sun_fade", 0.0f); /* (what the tests before kept, out of view now, gone at once) */
+    scene_begin(1, 0xFF000000u);
+    scene_quad(floor, 0xFFFFFFFFu);
+    scene_quad(pole, 0xFFFFFFFFu);
+    GfxDraw d;
+    defaults(&d);
+    memcpy(d.u.wvp, g_sproj, 64);
+    d.u.vp[2] = d.u.vp[3] = SS;
+    memcpy(d.vp, SVP, sizeof SVP);
+    d.vs.el[0] = (GfxElem){ 1, 0, GFX_FLOAT3, 0 };
+    d.u.stride[0] = 12;
+    d.fs.st[0] = (GfxStage){ 2, 3, 1, 1, 2, 3, 1, 1, 1, 0, 0, 2 };
+    d.depth.zenable = 1, d.depth.zwrite = 1, d.depth.zfunc = 4;
+    d.caster = 1;
+    d.buf[0] = b, d.size[0] = 48;
+    d.prim = GFX_TRIANGLESTRIP, d.count = 2;
+    gfx_draw(&d);
+    scene_end(beyond, 0);
+    /* (on row 91 the floor is some 7 units off: the post's shadow at 64, the character's at 32 or 95) */
+    out[0] = spx(64, 91, 0), out[1] = spx(32, 91, 0), out[2] = spx(95, 91, 0);
+    gfx_present(NULL);
+}
+
+static void test_scene_sun_layers(void)
+{
+    float post[4][3] = { { -1, 0, -10 }, { 1, 0, -10 }, { -1, -3, -10 }, { 1, -3, -10 } };
+    GfxBuf* b = gfx_buf_create(sizeof post);
+    gfx_buf_upload(b, post, sizeof post);
+    uint32_t whole[2][3], got[3];
+    sun_layers_scene(b, -4.0f, 0.0f, whole[0]);
+    sun_layers_scene(b, 3.0f, 0.0f, whole[1]);
+    CHECK(whole[0][1] + 40 < whole[1][1] && whole[1][2] + 40 < whole[0][2],
+        "sun layers: drawn whole, the character's shadow left %u then %u, right %u then %u (want it to move)", whole[0][1], whole[1][1],
+        whole[0][2], whole[1][2]);
+    for (int frame = 0; frame < 12; ++frame)
+    {
+        const uint32_t* want = whole[frame >= 6];
+        sun_layers_scene(b, frame < 6 ? -4.0f : 3.0f, 15.0f, got);
+        for (int i = 0; i < 3; ++i)
+            CHECK((got[i] <= 160) == (want[i] <= 160), "sun layers (frame %d): the floor %s %u, drawn whole %u (want both shaded or both lit)", frame,
+                i == 0 ? "behind the post" : i == 1 ? "left" : "right", got[i], want[i]);
+    }
+    gfx_fx_set("sun_far_hold", 0.0f);
+    gfx_fx_set("sun_near_hold", 0.0f);
+    gfx_fx_set("sun_casters", 1.0f);
+    gfx_fx_set("sun_fade", 1.0f);
+    gfx_fx_set("temporal", 0.85f);
+    gfx_buf_destroy(b);
+}
+
 /* The middle map (sun_mid, gfx_sun_mid.h): with the sharp map off and the far map spread over 150 units (texels of 7 cm and
  * more), a pole 0.1 wide 10 units off casts a dark, thin shadow with the middle map out to 40 (texels of some 2 cm), and no
  * lighter one than without it. Hard edges and none of the blurs, so only the maps' texels decide. Direct3D 12's alone */
@@ -2405,6 +2468,7 @@ static void test_scene_effects(void)
     test_scene_sun_dusk();
     test_scene_sun_hold();
     test_scene_sun_cache();
+    test_scene_sun_layers();
     test_scene_sun_rewritten();
     test_scene_sun_snapshot();
     test_scene_sun_snapshot_parts();

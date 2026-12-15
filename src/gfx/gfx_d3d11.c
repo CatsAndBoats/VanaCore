@@ -237,6 +237,7 @@ typedef struct FxSettings
                        * 12, 8, then 6; 1 on, 0 all of them everywhere */
     float sun_ring_spacing; /* ... how far apart the rings are, world units */
     float sun_detail; /* the near map's texels across, 512-8192 (sun_size) */
+    float sun_far_hold, sun_near_hold; /* frames the far and sharp maps' still layers are kept (gfx_d3d11_sunlayers.h), 0 none */
     float sun_fade;   /* seconds the zone's shadows the cache lets go of take to fade (cache_let_go); 0 at once */
     float sun_handoff; /* the share of the sharp map's half-width over which it fades into the far one (gfx_d3d12.c's) */
     float normalmap, normalmap_strength, normalmap_view; GFX_POM_FX_FIELDS /* texture packs' normal maps and parallax (gfx_pom.h) */
@@ -1774,6 +1775,7 @@ typedef struct Caster
     uint8_t textured;              /* for the water's mirror, which draws it again in colour (gfx_d3d11_mirror.h) */
     float clip0[4];                /* its first vertex's clip-space position: where it stands (sun_cache_update) */
     float ball[4], ball_r;         /* a moving one's bounds (has_ball, draw_ball): its centre in clip space, its radius in world units */
+    uint8_t mover;                 /* a fixed one that's moving, a door or a lift: drawn with the moving casters (cache_moves) */
     uint8_t has_ball, ball_map;    /* (ball_map: the innermost map that drew it, the Debug view's 38: gfx_sun_ball_show.h) */
 } Caster;
 #include "gfx_sun_ball.h" /* draw_ball: a moving caster's bounds, which the sun's maps cull it by (sun_ball_out) */
@@ -2541,7 +2543,7 @@ typedef struct FxU
         lpos[GFX_POINT_LIGHTS][4], lcolr[GFX_POINT_LIGHTS][4], lsha[GFX_POINT_LIGHTS][4], // cppcheck-suppress unusedStructMember ; Direct3D 12's point lights: 0 here
         llc2[4], lchar[GFX_LAMP_CHARS][4], llc3[4], lsm[10][4], // cppcheck-suppress unusedStructMember ; their layer and characters: 0 here
         snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], snowfade[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's settling snow (gfx_d3d12_snow_hlsl.h): 0 here
-        smap3[4], smapn3[4], smapm3[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's maps' squares in their still layers (sun_square): 0 here, the maps drawn whole
+        smap3[4], smapn3[4], smapm3[4], /* the maps' own squares in their still layers (sun_square); smapm3 and their w Direct3D 12's: 0 here */
         smapc[4], smapl[4]; // cppcheck-suppress unusedStructMember ; Direct3D 12's characters' shadows' own softness (sun_soft_movers): 0 here, no layers to tell them by
 } FxU;
 
@@ -2635,6 +2637,7 @@ static struct
     uint64_t hist_serial; /* the frame it was written (0: none) */
     float prev_view[16], prev_proj[16], prev_cam[3];
     SunMap smap, smapn;   /* the sun's shadow maps: far, near */
+    SunMap smaps, smapns; /* ... their still layers (gfx_d3d11_sunlayers.h) */
     /* toward the sun in the world, as the last lit draw gave it, and the frame it was seen */
     float sunw[3];
     uint64_t sunw_seen;
@@ -2754,6 +2757,8 @@ static const struct
     { "sun_ring_spacing", offsetof(FxSettings, sun_ring_spacing), 15.0f },
     { "sun_detail", offsetof(FxSettings, sun_detail), 4096.0f },
     { "sun_fade", offsetof(FxSettings, sun_fade), 15.0f },
+    { "sun_far_hold", offsetof(FxSettings, sun_far_hold), 3.0f }, /* (both gfx_d3d12.c's) */
+    { "sun_near_hold", offsetof(FxSettings, sun_near_hold), 30.0f },
     { "debug",offsetof(FxSettings, debug), 0.0f },
     { "outline", offsetof(FxSettings, outline), 0.0f },
     { "outline_width", offsetof(FxSettings, outline_width), 1.0f },
@@ -3239,15 +3244,18 @@ typedef struct Cached
     float cam[3];         /* ... and where it was */
     float at[3];          /* where it stands (caster_at), when has_at */
     uint8_t has_at;
-    uint32_t next;        /* the next entry of its key (a copy of the same mesh), index + 1 */
+    uint32_t next;        /* the next entry of its key's cell (a copy of the same mesh), index + 1 */
+    int32_t cell[3];      /* ... the cell it's chained in (gfx_d3d11_suncells.h) */
     uint64_t seen, ring_serial;
     uint64_t fade_ns;     /* when it was let go of (cache_let_go): fading since; 0 not */
+    float rest[3];        /* where it stood when it last moved, and the frame it did (cache_moves; 0 never) */
+    uint64_t moved;
     uint32_t ring_u, ring_gen; /* u in the uniforms' ring, once written this frame, and the ring's generation then */
 } Cached;
 
 static Cached* g_cache;
 static uint32_t g_ncache, g_cache_cap;
-static Map g_cache_map; /* CacheKey -> index + 1 */
+static Map g_cache_map; /* a key and a cell (CellKey) -> the first entry chained there, index + 1 */
 static float g_cache_cam[3];
 
 /* How long what's out of view is kept: SUN_CACHE_FRAMES after it was last seen - but for as long as the
@@ -3447,8 +3455,21 @@ static struct
         culled;
     uint64_t own; /* casters from buffers the game rewrites, read as drawn from the ring (GFX_CASTER_COPY_MOST) */
     uint64_t fading; /* kept casters drawn fading (cache_let_go) */
+    uint64_t far_drawn, near_drawn; /* the still layers drawn again (gfx_d3d11_sunlayers.h) */
     uint64_t since;
 } g_sst;
+
+/* What the still layers (gfx_d3d11_sunlayers.h) are drawn again for, besides their age: the last frame the cache took in something
+ * new near the camera, and which of its entries are moving (cache_moves), as a sum that changes when one starts or stops */
+static uint64_t g_zone_new;
+static uint32_t g_zone_moving;
+
+static void zone_new(const float* at)
+{
+    const float dx = at[0] - g_cache_cam[0], dy = at[1] - g_cache_cam[1], dz = at[2] - g_cache_cam[2];
+    if (dx * dx + dy * dy + dz * dz < 140.0f * 140.0f) /* (what could reach the sharp map: SUN_REACH past it) */
+        g_zone_new = g_serial;
+}
 
 static void fx_stats(void)
 {
@@ -3465,11 +3486,12 @@ static void fx_stats(void)
                     "%.0f of them the cache can keep; %.0f from buffers the game rewrites, read as drawn); the cache holds %u, %.0f "
                     "drawn into the maps; %.0f left out past the maps' sides; copies held %u, %.0f drawn; "
                     "%llu copies made, %llu refused (%llu without the vertices, %llu for room), %llu dropped as seen gone; the cache %llu let go of; "
-                    "%.0f drawn fading\n",
+                    "%.0f drawn fading; the far map's still layer drawn %llu times in %llu frames, the sharp map's %llu\n",
         g_sst.casters / f, g_sst.fixed / f, g_sst.placed / f, g_sst.placed_fixed / f, g_sst.own / f, g_ncache, g_sst.cache_drawn / f,
         g_sst.culled / f, g_nsnaps, g_sst.copies_drawn / f, (unsigned long long)g_sst.made,
         (unsigned long long)(g_sst.refused_cpu + g_sst.refused_room), (unsigned long long)g_sst.refused_cpu,
-        (unsigned long long)g_sst.refused_room, (unsigned long long)g_sst.stale, (unsigned long long)g_sst.gone, g_sst.fading / f);
+        (unsigned long long)g_sst.refused_room, (unsigned long long)g_sst.stale, (unsigned long long)g_sst.gone, g_sst.fading / f,
+        (unsigned long long)g_sst.far_drawn, (unsigned long long)g_sst.frames, (unsigned long long)g_sst.near_drawn);
     memset(&g_sst, 0, sizeof g_sst);
     g_sst.since = now;
 }
@@ -3523,6 +3545,7 @@ static void snap_note(const GfxDraw* d, Caster* rec)
             return;
         }
         g_sst.made++;
+        zone_new(d->anchor);
         if (!sp)
         {
             if (g_nsnaps == g_snaps_cap)
@@ -3596,81 +3619,7 @@ static int snap_stale(const Snap* sp, const GfxScene* s, const float* cam)
     return in_plain_view(sp->at, s);
 }
 
-static void cache_key(CacheKey* k, const Caster* c)
-{
-    memset(k, 0, sizeof *k);
-    memcpy(k->buf, c->buf, sizeof k->buf);
-    memcpy(k->base, c->base, sizeof k->base);
-    k->ioff = c->ioff, k->n = c->n, k->vstart = c->vstart, k->lib = c->lib;
-}
-
-/* The zone's copies of one mesh - FFXI draws a zone's trees of a kind from one buffer, each placed by its
- * vertex shader's constants - share a key: they're told apart by where each stands (its first vertex, run
- * through its function on the CPU: gfx_draw_clip0, taken back to the world through that frame's camera).
- * The entries of a key are chained from the one the map holds (Cached.next). */
-static int caster_at(const Caster* c, const float* clip_world, float at[3])
-{
-    if (!c->has_clip0)
-        return 0;
-    float w[4];
-    for (int j = 0; j < 4; ++j)
-        w[j] = c->clip0[0] * clip_world[j] + c->clip0[1] * clip_world[4 + j] + c->clip0[2] * clip_world[8 + j] + c->clip0[3] * clip_world[12 + j];
-    if (!(fabsf(w[3]) > 1e-20f))
-        return 0;
-    for (int j = 0; j < 3; ++j)
-        at[j] = w[j] / w[3];
-    return gfx_finite(at[0]) && gfx_finite(at[1]) && gfx_finite(at[2]);
-}
-
-/* the entry of the chain from head for a caster standing at pos (NULL: not known): the nearest within a unit
- * not yet brought up to date this frame, else the one at the very place that was (the same drawn again) */
-static Cached* cache_find(uintptr_t head, const float* pos)
-{
-    Cached *best = NULL, *again = NULL;
-    float bd = 1.0f;
-    for (uintptr_t i = head; i; i = g_cache[i - 1].next)
-    {
-        Cached* ce = &g_cache[i - 1];
-        if (!pos || !ce->has_at)
-        {
-            if (!pos && !ce->has_at)
-                return ce;
-            continue;
-        }
-        const float dx = ce->at[0] - pos[0], dy = ce->at[1] - pos[1], dz = ce->at[2] - pos[2];
-        const float d = dx * dx + dy * dy + dz * dz;
-        if (ce->seen != g_serial)
-        {
-            if (d < bd)
-                bd = d, best = ce;
-        }
-        else if (d < 1e-4f && !again)
-            again = ce;
-    }
-    return best ? best : again;
-}
-
-/* entry i onto its key's chain */
-static void cache_link(const CacheKey* k, uint32_t i)
-{
-    const uintptr_t head = (uintptr_t)map_get(&g_cache_map, k, sizeof *k);
-    if (!head)
-    {
-        g_cache[i].next = 0;
-        map_put(&g_cache_map, k, sizeof *k, (void*)(uintptr_t)(i + 1));
-    }
-    else
-        g_cache[i].next = g_cache[head - 1].next, g_cache[head - 1].next = i + 1;
-}
-
-static void cache_map_free(void)
-{
-    for (uint32_t i = 0; i < g_cache_map.cap; ++i)
-        if (g_cache_map.e[i].hash)
-            free(g_cache_map.e[i].key);
-    free(g_cache_map.e);
-    memset(&g_cache_map, 0, sizeof g_cache_map);
-}
+#include "gfx_d3d11_suncells.h" /* cache_key, caster_at, cache_find, cache_link: the cache's entries by key and cell */
 
 /* a buffer or texture gone, or given new contents: this frame's casters and the cache's that draw
  * from it are drawn no more (the cache takes such a caster again when it is next drawn as it is) */
@@ -3721,12 +3670,31 @@ static void sun_cache_trim(int all)
     }
 }
 
+/* Entry ce, standing at pos this frame, is moving: a door or a lift, the zone's as the rest is, but placed anew each frame as it
+ * goes. 1 from its first step until CACHE_STILL frames after its last; a step is this far from where it last stood still, more
+ * than its place wobbles by (worked back through the camera, and farther off the more). Past 60 units, steps of a few frames don't
+ * show. Told by its first vertex: one that turns about that vertex isn't told */
+#define CACHE_STILL 30
+static int cache_moves(Cached* ce, const float* pos, const float* cam)
+{
+    const float cx = pos[0] - cam[0], cy = pos[1] - cam[1], cz = pos[2] - cam[2], far2 = cx * cx + cy * cy + cz * cz;
+    const float dx = pos[0] - ce->rest[0], dy = pos[1] - ce->rest[1], dz = pos[2] - ce->rest[2];
+    const float step = 0.02f + 0.004f * sqrtf(far2);
+    if (dx * dx + dy * dy + dz * dz > step * step)
+    {
+        memcpy(ce->rest, pos, 12);
+        if (far2 < 60.0f * 60.0f)
+            ce->moved = g_serial;
+    }
+    return ce->moved && ce->moved + CACHE_STILL > g_serial;
+}
+
 /* this frame's fixed casters into the cache (new ones added, seen ones brought up to date), and what the
  * cache holds that stands in plain view but the game didn't draw dropped: it moved, or went (another LOD
  * of it is drawn, or the game draws it no more) */
 static void sun_cache_update(const GfxScene* s, const float* clip_world, const float* cam)
 {
-    g_fade_now = gfx_now_ns();
+    g_fade_now = gfx_now_ns(), g_zone_moving = 0;
     float dx = cam[0] - g_cache_cam[0], dy = cam[1] - g_cache_cam[1], dz = cam[2] - g_cache_cam[2];
     if (dx * dx + dy * dy + dz * dz > 50.0f * 50.0f)
     {
@@ -3745,14 +3713,14 @@ static void sun_cache_update(const GfxScene* s, const float* clip_world, const f
         return; /* characters alone cast: nothing of the zone's to keep */
     for (uint32_t i = 0; i < g_ncasters; ++i)
     {
-        const Caster* c = &g_casters[i];
+        Caster* c = &g_casters[i];
         if (!c->fixed || c->dead)
             continue;
         CacheKey k;
         cache_key(&k, c);
         float pos[3];
         const int has_at = caster_at(c, clip_world, pos);
-        Cached* ce = cache_find((uintptr_t)map_get(&g_cache_map, &k, sizeof k), has_at ? pos : NULL);
+        Cached* ce = cache_find(&k, has_at ? pos : NULL);
         if (!ce)
         {
             if (g_ncache == g_cache_cap)
@@ -3763,8 +3731,16 @@ static void sun_cache_update(const GfxScene* s, const float* clip_world, const f
             ce = &g_cache[g_ncache++];
             memset(ce, 0, sizeof *ce);
             ce->u = (GfxU*)malloc(sizeof(GfxU));
+            ce->has_at = (uint8_t)has_at;
+            if (has_at)
+                memcpy(ce->at, pos, 12), memcpy(ce->rest, pos, 12), zone_new(pos);
+            else
+                g_zone_new = g_serial;
             cache_link(&k, g_ncache - 1);
         }
+        c->mover = has_at && cache_moves(ce, pos, cam);
+        if (c->mover)
+            g_zone_moving += ((uint32_t)(ce - g_cache) + 1u) * 2654435761u;
         /* as drawn this frame: live again if something it drew from had gone, and the same buffer now
          * holds what the game draws */
         ce->c = *c;
@@ -3780,7 +3756,7 @@ static void sun_cache_update(const GfxScene* s, const float* clip_world, const f
         ce->seen = g_serial, ce->ring_serial = 0, ce->fade_ns = 0;
         ce->has_at = (uint8_t)has_at;
         if (has_at)
-            memcpy(ce->at, pos, 12);
+            memcpy(ce->at, pos, 12), cache_follow(&k, (uint32_t)(ce - g_cache));
     }
     /* in plain view but not drawn, or no longer kept: let go of (fading, sun_fade), and dropped once faded */
     for (uint32_t i = 0; i < g_ncache; ++i)
@@ -3809,11 +3785,15 @@ typedef struct SunCascade
     float S[16];    /* the world to the map */
     float lmat[16]; /* view space to the map: x, y -1..1, z 0..1 */
     float texel, bias, soft, slope, range, across;
+    float c[3];     /* the sphere's centre */
     float ox, oy;   /* the world's texel at the map's pixel (x, y) is (x + ox, oy - y): a fading caster's pattern (sun_f) */
 } SunCascade;
 
-/* kf: the far map's cascade, fitting the sharp one (NULL: fitting the far one) */
-static void sun_fit(const GfxScene* s, const float* invV, const float* L, float t0, float t1, uint32_t size, const SunCascade* kf,
+/* the far map's cascade, as it's drawn, while the sharp one is fitted (NULL: fitting the far one) */
+static const SunCascade* g_sun_far;
+
+/* grow: the sphere's radius times this (1: the slice's own; the sharp map's still layer takes a margin round it) */
+static void sun_fit(const GfxScene* s, const float* invV, const float* L, float t0, float t1, uint32_t size, float grow,
     SunCascade* k)
 {
     float hand = s->proj[11] < 0.0f ? -1.0f : 1.0f, p[8][3], c[3] = { 0, 0, 0 };
@@ -3830,7 +3810,7 @@ static void sun_fit(const GfxScene* s, const float* invV, const float* L, float 
         float dx = p[i][0] - c[0], dy = p[i][1] - c[1], dz = p[i][2] - c[2];
         R = fmaxf(R, sqrtf(dx * dx + dy * dy + dz * dz));
     }
-    R = ceilf(R); /* whole units: the texel's size holds still */
+    R = ceilf(R * grow); /* whole units: the texel's size holds still */
     /* the sun's axes: f the way its light goes, r and u across */
     float f[3] = { -L[0], -L[1], -L[2] }, up[3] = { 0, 1, 0 };
     if (fabsf(f[1]) > 0.9f)
@@ -3846,8 +3826,8 @@ static void sun_fit(const GfxScene* s, const float* invV, const float* L, float 
     /* casters stand up to 200 units sunward of the sphere (a cliff over the camera); the sharp map's as far sunward as the far
      * map's, so it never lacks one the far map has (Delkfutt's Tower on Qufim Island, 2026-12-07: gfx_d3d12.c's sun_fit) */
     float back = 200.0f, z0 = cz - R - back;
-    if (kf)
-        z0 = fminf(z0, -kf->S[14] * kf->range), back = cz - R - z0;
+    if (g_sun_far)
+        z0 = fminf(z0, -g_sun_far->S[14] * g_sun_far->range), back = cz - R - z0;
     float range = 2.0f * R + back;
     float S[16] = {
         r[0] / R, u[0] / R, f[0] / range, 0,
@@ -3855,7 +3835,7 @@ static void sun_fit(const GfxScene* s, const float* invV, const float* L, float 
         r[2] / R, u[2] / R, f[2] / range, 0,
         -cx / R, -cy / R, -z0 / range, 1,
     };
-    memcpy(k->S, S, sizeof S);
+    memcpy(k->S, S, sizeof S), memcpy(k->c, c, sizeof c);
     mat_mul(k->lmat, invV, S);
     k->texel = tx, k->bias = 0.03f / range, k->range = range, k->across = 2.0f * R;
     /* the penumbra's radius grows by sun_soft for each unit from the caster: in the map's width
@@ -3954,7 +3934,7 @@ static int beyond_map(const SunCascade* k, const float at[3])
 /* The sharp map's cascade while the far map is drawn (sun_map; NULL none), and where its fading edge starts (sun_look's
  * u.smapm2.z): what moves inside it is looked for there alone (as gfx_d3d12.c's gfx_sun_inner.h, which has the why) */
 static const SunCascade* g_sun_inner;
-static float g_sun_inner_start;
+static float g_sun_inner_start, g_sun_inner_sq[3]; /* (sq: this frame's slice in that cascade, sun_square's) */
 static const float* g_sun_light = NULL; /* (sun_map's light, toward the sun) */
 
 /* a moving caster with its ball (draw_ball) left out of map k: past its sides, or (g_sun_inner) its square and its shadow, to the
@@ -3981,21 +3961,43 @@ static int sun_ball_out(const Caster* c, const SunCascade* k, const float* clip_
         m[j] = at[0] * in->S[j] + at[1] * in->S[4 + j] + at[2] * in->S[8 + j] + in->S[12 + j];
     m[2] *= in->range;
     const float r = c->ball_r, run = 2.0f * r / fmaxf(L[1], 0.29f) + SUN_INNER_DROP, pen = 1.0f + fmaxf(g_fxs.sun_soft, 0.0f) * run;
-    const float es = fmaxf(fabsf(m[0]), fabsf(m[1])) + (r + pen) / (0.5f * in->across);
+    const float* sq = g_sun_inner_sq;
+    const float es = fmaxf(fabsf(m[0] - sq[0]), fabsf(m[1] - sq[1])) / sq[2] + (r + pen) / (0.5f * in->across * sq[2]);
     return es <= g_sun_inner_start && m[2] - r >= 0.0f && m[2] + r + run < in->range;
 }
 
-/* the casters into one cascade's map: this frame's, and the zone's kept from before (cache); chars 1, this frame's
- * characters alone (as gfx_d3d12.c's) */
-static uint32_t sun_draw(SunMap* m, const GfxScene* s, const float* invP, const float* invV, const SunCascade* k, int cache,
-    int chars)
+/* which casters sun_draw draws: all of them; the zone's alone, for a still layer (the cache's, its copies, this frame's from buffers
+ * the game keeps or sways objects through); or the moving ones alone, over what the map holds, not cleared first */
+enum { SUN_ALL = 0, SUN_STILL = 1, SUN_MOVING = 2 };
+
+/* this frame's caster cs left out of cascade k's map by sun_draw (its arguments) */
+static int live_left_out(const Caster* cs, const SunCascade* k, const float* clip_world, int part)
 {
+    /* sun_casters 1: characters alone cast - the zone's shadows are baked into its colours already, and the game tints them for
+     * the hour and the weather; 2: the zone alone (the game's own shadows stay under characters) */
+    if (cs->dead || (g_fxs.sun_casters == 1.0f && cs->fixed) || (g_fxs.sun_casters == 2.0f && !cs->fixed))
+        return 1;
+    const int still = !cs->mover && (cs->fixed || cs->own);
+    if ((part == SUN_STILL && !still) || (part == SUN_MOVING && still))
+        return 1;
+    float at[3];
+    if ((!caster_at(cs, clip_world, at) || !beyond_map(k, at)) && !sun_ball_out(cs, k, clip_world, g_sun_light))
+        return 0;
+    g_sst.culled++;
+    return 1;
+}
+
+/* the casters into one cascade's map: this frame's, and the zone's kept from before; part, which of them (SUN_ALL ...) */
+static uint32_t sun_draw(SunMap* m, const GfxScene* s, const float* invP, const float* invV, const SunCascade* k, int part)
+{
+    const int cache = part != SUN_MOVING;
     float clip_world[16], M[16];
     mat_mul(clip_world, invP, invV);
     mat_mul(M, clip_world, k->S); /* the camera's clip space -> the map */
     ID3D11ShaderResourceView* none[10] = { 0 };
     ID3D11DeviceContext_PSSetShaderResources(g_ctx, 0, 10, none); /* the map may still be bound for reading */
-    ID3D11DeviceContext_ClearDepthStencilView(g_ctx, m->dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+    if (part != SUN_MOVING)
+        ID3D11DeviceContext_ClearDepthStencilView(g_ctx, m->dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
     ID3D11DeviceContext_OMSetRenderTargets(g_ctx, 0, NULL, m->dsv);
     D3D11_VIEWPORT v = { 0, 0, (float)m->size, (float)m->size, 0, 1 };
     ID3D11DeviceContext_RSSetViewports(g_ctx, 1, &v);
@@ -4020,17 +4022,8 @@ static uint32_t sun_draw(SunMap* m, const GfxScene* s, const float* invP, const 
         if (i < g_ncasters)
         {
             cs = &g_casters[i];
-            /* sun_casters 1: characters alone cast - the zone's shadows are baked into its colours
-             * already, and the game tints them for the hour and the weather; 2: the zone alone (the
-             * game's own shadows stay under characters) */
-            if (cs->dead || ((chars || g_fxs.sun_casters == 1.0f) && cs->fixed) || (!chars && g_fxs.sun_casters == 2.0f && !cs->fixed))
+            if (live_left_out(cs, k, clip_world, part))
                 continue;
-            float at[3];
-            if ((caster_at(cs, clip_world, at) && beyond_map(k, at)) || sun_ball_out(cs, k, clip_world, g_sun_light))
-            {
-                g_sst.culled++;
-                continue;
-            }
             ball_drawn(cs);
         }
         else
@@ -4173,6 +4166,7 @@ static uint32_t sun_draw(SunMap* m, const GfxScene* s, const float* invP, const 
     return drawn;
 }
 
+#include "gfx_d3d11_sunlayers.h" /* sun_maps_draw: both maps drawn, each from its still layer while that's good */
 #include "gfx_d3d11_smooth.h" /* vn_replay: the scene's own smooth normals for the sun's shading (sun_smooth) */
 #include "gfx_d3d11_mirror.h" /* gfx_scene_mirror: the world mirrored in the water ([graphics] water.mirror) */
 
@@ -5479,38 +5473,10 @@ static int sun_map(const GfxScene* s, const float* L, FxU* u)
                 reach);
     }
     float dnear = fminf(reach, dfar);
-    SunCascade cfar, cnear;
-    sun_fit(s, invV, L, 0.5f, dfar, SUN_MAP, NULL, &cfar);
-    if (!sun_target(&g_fx.smap, SUN_MAP))
-        return 0;
-    /* the sharp map fitted first: the far map leaves out what moves inside it (sun_ball_out) */
-    const uint32_t nsize = sun_size(g_fxs.sun_detail);
-    const int sharp = dnear >= 2.0f && sun_target(&g_fx.smapn, nsize);
-    if (sharp)
-        sun_fit(s, invV, L, 0.5f, dnear, nsize, &cfar, &cnear);
-    g_sun_light = L, g_sun_inner = sharp ? &cnear : NULL;
-    g_sun_inner_start = 0.95f - fminf(fmaxf(g_fxs.sun_handoff, 0.05f), 0.9f);
-    g_ball_which = BALL_FAR;
-    uint32_t drawn = sun_draw(&g_fx.smap, s, invP, invV, &cfar, 1, 0);
-    g_sun_inner = NULL, g_ball_which = BALL_NONE;
-    memcpy(u->lmat, cfar.lmat, 64);
-    u->smap[1] = cfar.texel, u->smap[2] = cfar.bias, u->smap[3] = cfar.soft;
-    u->smap2[0] = cfar.slope, u->smap2[3] = cfar.range;
-    u->smapn2[1] = 0.0f;
-    g_fx.st_near_r = 0.0f;
-    if (sharp)
-    {
-        g_ball_which = BALL_SHARP;
-        drawn += sun_draw(&g_fx.smapn, s, invP, invV, &cnear, 1, 0);
-        g_ball_which = BALL_NONE;
-        memcpy(u->lmatn, cnear.lmat, 64);
-        u->smapn[0] = cnear.texel, u->smapn[1] = cnear.bias, u->smapn[2] = cnear.soft, u->smapn[3] = cnear.slope;
-        u->smapn2[0] = cnear.range, u->smapn2[1] = 1.0f, u->smapm2[2] = 0.95f - fminf(fmaxf(g_fxs.sun_handoff, 0.05f), 0.9f);
-        g_fx.st_near_r = 0.5f * cnear.across;
-    }
-    g_fx.st_across = cfar.across;
+    const SunCtx cx = { s, invP, invV, L, dfar, dnear };
+    const uint32_t drawn = sun_maps_draw(&cx, u);
     g_fx.st_cached = g_ncache;
-    g_fx.st_far_r = 0.5f * cfar.across, g_fx.st_reach = dnear, g_fx.st_to = to;
+    g_fx.st_far_r = 0.5f * g_fx.st_across, g_fx.st_reach = dnear, g_fx.st_to = to;
     ball_show_take(g_casters, g_ncasters, invP);
     return drawn != 0;
 }

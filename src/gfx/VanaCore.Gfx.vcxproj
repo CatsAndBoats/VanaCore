@@ -146,6 +146,8 @@
     <ClInclude Include="gfx_d3d11_backdrop.h" />
     <ClInclude Include="gfx_d3d11_glow.h" />
     <ClInclude Include="gfx_d3d11_mirror.h" />
+    <ClInclude Include="gfx_d3d11_sunlayers.h" />
+    <ClInclude Include="gfx_d3d11_suncells.h" />
     <ClInclude Include="gfx_d3d11_smooth.h" />
     <ClInclude Include="gfx_d3d12_batch.h" />
     <ClInclude Include="gfx_dispatch_runs.h" />

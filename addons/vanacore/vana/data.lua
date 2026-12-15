@@ -4888,7 +4888,7 @@ local TABS = {
                     return sub
                 end)(),
                 slider('Hold far shadows (frames)', FX, 'sun_far_hold', 3, 0, 15, 1, '%d'),
-                needs_dx12(slider('Hold near shadows (frames)', FX, 'sun_near_hold', 30, 0, 600, 10, '%d')),
+                slider('Hold near shadows (frames)', FX, 'sun_near_hold', 30, 0, 600, 10, '%d'),
                 needs_dx12(toggle('Spread redraws over 4 frames', FX, 'sun_roll', false)),
                 -- (Day & Night till 2026-11-07, when it was named Lighting and put under Shadows)
                 header('Lighting'),
