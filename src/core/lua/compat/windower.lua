@@ -244,15 +244,17 @@ local login_missed = vana.loaded_after_login == true
 local login_hidden = login_missed
 
 -- Logged in: the player is there and has a job (the game reads job 0 for a moment at login and while zoning: a job last
--- read stands for it, and without one the player isn't there yet, as Windower has it)
+-- read stands for it, and without one the player isn't there yet, as Windower has it). The job is the player structure's
+-- or the party's member 1's, whichever has it first: at a login either can, and 'login' is raised from the party's (poll),
+-- so an addon that sets itself up at login only if this says so (WideScanTool) did nothing when the party had it first
+-- (issue #75).
 local function logged_in()
     local party, me = party_and_me()
     if me == nil then
         return false
     end
     local stats = game.player()
-    local job = stats ~= nil and stats.main_job or party.members[1].main_job
-    return (job or 0) ~= 0 or last_jobs ~= nil
+    return (stats ~= nil and stats.main_job or 0) ~= 0 or (party.members[1].main_job or 0) ~= 0 or last_jobs ~= nil
 end
 
 -- Where the game keeps its entities (the array of their pointers) and its auto-follow structure (what Ashita's
