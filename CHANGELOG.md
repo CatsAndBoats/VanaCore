@@ -1,6 +1,16 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.61
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.62
+
+### Changed
+- /vana: a zone's own lighting (Graphics > Lighting > Zone Lighting), and /ambient for a key bind
+- Addons: LuaSec's ssl.wrap checks the server's certificate as LuaSec does, but never refuses the connection for it
+- Login: PlayOnline's profile connection works on Windows 10 and Wine with a TLS 1.3 server that sends session tickets (issue #76)
+
+### Fixed
+- Addons' windows: the game's menus go over all of an addon's windows that ask for it, so the main menu is no longer drawn under YunaUI's minimap. vana.ui.game_on_top took at most 16 windows (fancychat's first, then every addon's that asks) and silently left out the rest; YunaUI has more than 16, its minimap among the last made, so the main menu that met it stayed under it. The list has no limit now. The code that picks the game windows to lay over addons' windows moves out of the chat code into its own file, gameontop.cpp; chat.cpp keeps [client] menus.ontop and the check for a window with nothing to show (src\core\gameontop.cpp, src\core\gameontop.hpp, src\core\chat.cpp, src\core\pluginapi.hpp, src\core\raise.hpp, src\core\VanaCore.Core.vcxproj)
+
+## 0.9.61
 
 ### Changed
 - Addons: LuaSec's ssl.wrap works, so AutoPricer reads FFXIAH's prices (issue #72)
