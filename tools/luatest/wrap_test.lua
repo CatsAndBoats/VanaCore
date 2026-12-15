@@ -4,6 +4,8 @@
 --   luarun wrap_test.lua <https.lua> <libs folder>      (addons\vanacore\libs\ashita, ...\libs\windower\libs)
 -- With '-' for https.lua it checks LuaSec itself instead (in a Lua 5.1 that loads Windower's ssl.dll, its LuaCore.dll, with
 -- Windower's addons\libs as the folder): what's checked there is what LuaSec does, but for VanaCore's refusals.
+-- Certificates: checked against the CA file LUARUN_CA names (run.cmd writes Windows' root certificates there, as XIHDUI
+-- does), and VanaCore's log line for one that fails goes to the file LUARUN_LOG names (luarun_tls.cpp).
 local vanacore = arg[1] ~= '-'
 package.path = arg[2] .. '\\?.lua'
 if vanacore then
@@ -197,13 +199,125 @@ check(ssl.newcontext({ mode = 'client', protocol = 'bogus' }) == nil, 'an unknow
 local made, ctx = pcall(ssl.newcontext, { protocol = 'any' })
 check(not made or ctx == nil, 'no mode is refused (LuaSec raises an error)')
 
+part('certificates')
+-- The server's certificates (LuaSec's objects) and how they're checked against the CA files given
+local function handshake(params)
+    local conn = assert(ssl.wrap(connected(), params))
+    conn:sni(HOST)
+    conn:settimeout(10)
+    return conn, conn:dohandshake()
+end
+local function cn(name)
+    for _, part in ipairs(name) do
+        if part.name == 'commonName' then return part.value end
+    end
+end
+local function same_name(a, b)
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i].oid ~= b[i].oid or a[i].value ~= b[i].value then return false end
+    end
+    return true
+end
+local x509 = require('ssl.x509')
+local chain
+do
+    local conn, done = handshake(CFG)
+    check(done == true, 'handshake for the certificates')
+    local cert = conn:getpeercertificate()
+    chain = conn:getpeerchain()
+    check(tostring(cert):find('^X509 certificate: ') ~= nil, 'tostring: ' .. tostring(cert))
+    check(type(chain) == 'table' and #chain >= 2 and chain[1] ~= cert, 'getpeerchain: the chain, new objects: ' .. tostring(chain and #chain))
+    check(conn:getpeercertificate(#chain):pem() == chain[#chain]:pem() and conn:getpeercertificate(#chain + 1) == nil, 'getpeercertificate(n)')
+    local none, nwhy = conn:getpeercertificate(0)
+    check(none == nil and nwhy == 'invalid certificate index', 'getpeercertificate(0): ' .. tostring(nwhy))
+    local subject = cert:subject()
+    check(subject[1] and subject[1].oid and subject[1].name and subject[1].value, 'subject: { oid, name, value } each')
+    local names = cert:extensions()['2.5.29.17']
+    check(names and names.name == 'X509v3 Subject Alternative Name', 'extensions: the alternative names')
+    local listed = false
+    for _, name in ipairs(names and names.dNSName or {}) do listed = listed or name == HOST end
+    check(listed, 'its dNSName names list ' .. HOST)
+    for i = 1, #chain - 1 do
+        check(same_name(chain[i]:issuer(), chain[i + 1]:subject()), 'certificate ' .. i .. ' was issued by the next')
+    end
+    check(#cert:digest() == 40 and cert:digest() == cert:digest('sha1') and #cert:digest('sha256') == 64 and #cert:digest('sha512') == 128, 'digest: sha1, sha256, sha512 in hex')
+    local md5, mwhy = cert:digest('md5')
+    check(md5 == nil and mwhy == 'digest algorithm not supported (md5)', 'digest md5: ' .. tostring(mwhy))
+    check(cert:notbefore():find('^%u%l%l [ %d]%d %d%d:%d%d:%d%d %d%d%d%d GMT$') ~= nil, 'notbefore: ' .. cert:notbefore())
+    check(cert:notafter():find('^%u%l%l [ %d]%d %d%d:%d%d:%d%d %d%d%d%d GMT$') ~= nil, 'notafter: ' .. cert:notafter())
+    check(cert:validat(os.time()) == true and cert:validat(0) == false, 'validat')
+    check(cert:serial():find('^%x+$') ~= nil and cert:serial() == cert:serial():upper(), 'serial: ' .. cert:serial())
+    check(type(cert:getsignaturename()) == 'string' and cert:getsignaturename() ~= 'UNDEF', 'getsignaturename: ' .. tostring(cert:getsignaturename()))
+    local key, kind, bits = cert:pubkey()
+    check(key:find('^%-%-%-%-%-BEGIN PUBLIC KEY%-%-%-%-%-\n') ~= nil and (kind == 'EC' or kind == 'RSA') and bits >= 256, 'pubkey: ' .. tostring(kind) .. ' ' .. tostring(bits))
+    check(cert:setencode('utf8') == true and cert:setencode('ai5') == true and cert:setencode('bogus') == false, 'setencode')
+    local loaded = x509.load(cert:pem())
+    check(loaded and loaded:digest('sha256') == cert:digest('sha256'), 'x509.load of its pem is the same certificate')
+    check(x509.load('not a certificate') == nil and require('ssl').loadcertificate == x509.load, 'x509.load of nothing: nil')
+    check(conn:getpeerverification() == false, 'verify none, no CA file: it doesn\'t check out')
+    conn:close()
+    check(cn(cert:subject()) ~= nil or cert:subject()[1] ~= nil, 'a certificate outlives its connection')
+    local after, awhy = conn:getpeercertificate()
+    check(after == nil and awhy == 'closed', 'getpeercertificate after close: ' .. tostring(awhy))
+    local verified, vwhy = conn:getpeerverification()
+    check(verified == false and vwhy == 'closed', 'getpeerverification after close: ' .. tostring(vwhy))
+end
+do -- issued: a CA certificate that isn't self-signed ends no chain, as OpenSSL has it
+    local ok, why = chain[2]:issued(chain[1])
+    check(ok == nil and why == 'unable to get issuer certificate', 'an intermediate:issued(its certificate): ' .. tostring(why))
+    ok, why = chain[1]:issued(chain[1])
+    check(ok == nil and why == 'unable to get local issuer certificate', 'a certificate:issued(itself): ' .. tostring(why))
+    check(not pcall(chain[2].issued, chain[2], chain[1], 'x'), 'issued with a string: an error')
+end
+local temp = (os.getenv('TEMP') or '.') .. '\\wrap_test_ca.pem'
+do -- a CA file holding the server's intermediate alone: OpenSSL looks on for its issuer, in the CA file only
+    local file = assert(io.open(temp, 'wb'))
+    file:write(chain[2]:pem())
+    file:close()
+    local conn, done = handshake({ mode = 'client', protocol = 'any', verify = 'peer', cafile = temp, verifyext = 'lsec_continue' })
+    local verified, reasons = conn:getpeerverification()
+    check(done == true and verified == false and type(reasons) == 'table' and reasons[2] and reasons[2][1] == 'unable to get issuer certificate', 'lsec_continue: the reasons by depth')
+    conn:close()
+    conn = handshake({ mode = 'client', protocol = 'any', verify = 'none', cafile = temp })
+    verified, reasons = conn:getpeerverification()
+    check(verified == false and reasons == 'unable to get issuer certificate', 'verify none: the reason: ' .. tostring(reasons))
+    conn:close()
+    os.remove(temp)
+end
+local roots = os.getenv('LUARUN_CA')
+if roots then -- Windows' root certificates, as XIHDUI gives them
+    local conn, done = handshake({ mode = 'client', protocol = 'any', verify = { 'peer', 'fail_if_no_peer_cert' }, cafile = roots, options = 'all' })
+    local verified, why = conn:getpeerverification()
+    if verified == false and why == 'unable to get local issuer certificate' then
+        io.write('-- skipped: Windows hasn\'t the root certificate ', HOST, '\'s chain needs\n')
+    else
+        check(done == true and verified == true, 'checked against the root certificates: ' .. tostring(why))
+    end
+    conn:close()
+end
+do -- verify peer and a certificate that doesn't check out: LuaSec refuses the connection, VanaCore carries on and logs
+    local log = os.getenv('LUARUN_LOG')
+    if log then os.remove(log) end
+    local conn, done, why = handshake({ mode = 'client', protocol = 'any', verify = 'peer' })
+    if vanacore then
+        check(done == true, 'verify peer, no CA file: the connection carries on: ' .. tostring(why))
+        local verified, vwhy = conn:getpeerverification()
+        check(verified == false and vwhy == 'unable to get local issuer certificate', 'and says why: ' .. tostring(vwhy))
+        local file = log and io.open(log, 'rb')
+        local text = file and file:read('*a') or ''
+        if file then file:close() end
+        check(log == nil or text:find(HOST .. '\'s certificate didn\'t check out (unable to get local issuer certificate)', 1, true) ~= nil, 'the log has a line: ' .. text)
+    else
+        check(done == false and why == 'certificate verify failed', 'verify peer, no CA file: refused: ' .. tostring(why))
+    end
+    conn:close()
+end
+
 part('refusals')
 -- What VanaCore refuses, and LuaSec's own C modules
 if vanacore then
     local tcp = connected()
-    local none, why = ssl.wrap(tcp, { mode = 'client', protocol = 'any', verify = { 'peer', 'fail_if_no_peer_cert' }, cafile = 'x' })
-    check(none == nil and why:find('verify \'peer\'', 1, true) ~= nil, 'verify peer is refused, saying so: ' .. tostring(why))
-    check(tcp:getfd() >= 0, 'a refused wrap leaves the socket the addon\'s')
     local server, swhy = ssl.wrap(tcp, { mode = 'server', protocol = 'any' })
     check(server == nil and swhy:find('server', 1, true) ~= nil, 'server mode is refused: ' .. tostring(swhy))
     check(ssl.wrap(tcp, { mode = 'client', protocol = 'any', key = 'k.pem', certificate = 'c.pem' }) == nil, 'a client certificate is refused')

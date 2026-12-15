@@ -2,11 +2,16 @@
 
 #include <vanacore/tls_stream.hpp> // winsock2.h first
 
+#include "log.hpp"
+#include "lua_x509.hpp"
+
 #include <lua.hpp>
 #include <ws2tcpip.h>
 
+#include <atomic>
 #include <memory>
 #include <string>
+#include <vector>
 
 #pragma warning(push)
 #pragma warning(disable : 4068) // LuaSocket's #pragma GCC visibility
@@ -36,8 +41,28 @@ struct Connection {
     t_timeout tm;
     Stream* stream; // owned; null once closed
     State state;
-    int last; // the Stream result behind kTls
+    int last;          // the Stream result behind kTls
+    bool verify_peer;  // the addon asked for the server's certificate to be checked (verify 'peer')
+    bool keep_going;   // ... and for its connection to go on whatever the check found (verifyext 'lsec_continue')
+    bool list_reasons; // getpeerverification lists the reasons by depth (verifyext 'lsec_continue' or 'lsec_ignore_purpose')
 };
+
+// A check failing when an addon asked for one: LuaSec (OpenSSL) refuses the connection at the handshake, VanaCore lets
+// it carry on (an addon that asks getpeerverification still learns), and says so in its log. A few lines a session.
+void log_unchecked(Stream& stream)
+{
+    static std::atomic<int> lines{0};
+    constexpr int kMostLines = 20;
+    const int line = ++lines;
+    if (line > kMostLines)
+        return;
+    const std::string host = stream.host().empty() ? "the server" : stream.host();
+    const std::string problem = stream.ca_problem().empty() ? "" : "; " + stream.ca_problem();
+    log::write(L"ssl.wrap: %hs's certificate didn't check out (%hs%hs). The addon asked for it to be checked (verify "
+               L"'peer'), which LuaSec would refuse the connection for; VanaCore lets it carry on.%hs",
+               host.c_str(), stream.certificate_reason().c_str(), problem.c_str(),
+               line == kMostLines ? " (no more of these lines this session)" : "");
+}
 
 Connection* check(lua_State* L)
 {
@@ -122,8 +147,11 @@ int meth_dohandshake(lua_State* L)
         bool again = true;
         while (again)
             err = settle(c, c->stream->handshake(), &c->tm, again);
-        if (err == IO_DONE)
+        if (err == IO_DONE && c->state != State::Connected) {
             c->state = State::Connected;
+            if (c->verify_peer && !c->keep_going && !c->stream->certificate_check().empty())
+                log_unchecked(*c->stream);
+        }
     }
     if (err == IO_DONE) {
         lua_pushboolean(L, 1);
@@ -213,14 +241,95 @@ int meth_getsniname(lua_State* L)
     return 1;
 }
 
-// LuaSec's says whether the server's certificate checked out against the CA files given: none is checked here
+// Whether the server's certificate checked out against the CA certificates given: true, or false and OpenSSL's reason
+// (with lsec_continue or lsec_ignore_purpose, its reasons by depth: { [depth + 1] = { reason, ... } }), as LuaSec's
 int meth_getpeerverification(lua_State* L)
 {
     const Connection* c = check(L);
+    if (c->state != State::Connected || c->stream == nullptr) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "closed");
+        return 2;
+    }
+    const std::vector<tls::Failure>& failures = c->stream->certificate_check();
+    if (failures.empty()) {
+        lua_pushboolean(L, 1);
+        return 1;
+    }
     lua_pushboolean(L, 0);
-    lua_pushstring(L, c->state == State::Connected ? "certificate not checked: VanaCore doesn't check certificates"
-                                                   : "closed");
+    if (c->list_reasons) {
+        lua_newtable(L);
+        for (const tls::Failure& failure : failures) {
+            lua_createtable(L, static_cast<int>(failure.reasons.size()), 0);
+            int i = 0;
+            for (const std::string& reason : failure.reasons) {
+                lua_pushlstring(L, reason.data(), reason.size());
+                lua_rawseti(L, -2, ++i);
+            }
+            lua_rawseti(L, -2, failure.depth + 1);
+        }
+    } else {
+        const std::string reason = c->stream->certificate_reason();
+        lua_pushlstring(L, reason.data(), reason.size());
+    }
     return 2;
+}
+
+// The server's certificates as it sent them: getpeercertificate(n) the nth (1, its own, by default), getpeerchain()
+// all of them. nil and "closed" before the handshake or after close.
+bool push_peer(lua_State* L, const Connection* c, std::vector<std::string>& chain)
+{
+    if (c->state != State::Connected || c->stream == nullptr) {
+        lua_pushnil(L);
+        lua_pushstring(L, "closed");
+        return false;
+    }
+    chain = c->stream->peer_certificates();
+    return true;
+}
+
+void push_certificate(lua_State* L, const std::string& der)
+{
+    std::shared_ptr<const tls::Certificate> cert =
+        tls::Certificate::from_der(reinterpret_cast<const unsigned char*>(der.data()), der.size());
+    if (cert)
+        lua_x509::push(L, std::move(cert));
+    else
+        lua_pushnil(L);
+}
+
+int meth_getpeercertificate(lua_State* L)
+{
+    const Connection* c = check(L);
+    const lua_Integer n = luaL_optinteger(L, 2, 1);
+    std::vector<std::string> chain;
+    if (!push_peer(L, c, chain))
+        return 2;
+    if (n < 1) {
+        lua_pushnil(L);
+        lua_pushstring(L, "invalid certificate index");
+        return 2;
+    }
+    if (static_cast<size_t>(n) > chain.size())
+        lua_pushnil(L);
+    else
+        push_certificate(L, chain[static_cast<size_t>(n) - 1]);
+    return 1;
+}
+
+int meth_getpeerchain(lua_State* L)
+{
+    const Connection* c = check(L);
+    std::vector<std::string> chain;
+    if (!push_peer(L, c, chain))
+        return 2;
+    lua_createtable(L, static_cast<int>(chain.size()), 0);
+    int i = 0;
+    for (const std::string& der : chain) {
+        push_certificate(L, der);
+        lua_rawseti(L, -2, ++i);
+    }
+    return 1;
 }
 
 int meth_info(lua_State* L)
@@ -249,7 +358,7 @@ int meth_info(lua_State* L)
     return 1;
 }
 
-// LuaSec's certificate and key methods (an upvalue names it): nil and why
+// LuaSec's methods VanaCore hasn't (an upvalue names it): nil and why
 int not_here(lua_State* L)
 {
     check(L);
@@ -295,7 +404,8 @@ void register_connection(lua_State* L)
     const luaL_Reg methods[] = {
         {"close", meth_close},           {"dirty", meth_dirty},
         {"dohandshake", meth_dohandshake}, {"getalpn", meth_getalpn},
-        {"getfd", meth_getfd},           {"getpeerverification", meth_getpeerverification},
+        {"getfd", meth_getfd},           {"getpeercertificate", meth_getpeercertificate},
+        {"getpeerchain", meth_getpeerchain}, {"getpeerverification", meth_getpeerverification},
         {"getsniname", meth_getsniname}, {"getstats", meth_getstats},
         {"info", meth_info},             {"receive", meth_receive},
         {"send", meth_send},             {"setstats", meth_setstats},
@@ -304,9 +414,9 @@ void register_connection(lua_State* L)
     };
     for (const luaL_Reg& method : methods)
         set_function(L, method.name, method.func);
-    for (const char* name : {"getpeercertificate", "getpeerchain", "getlocalcertificate", "getlocalchain", "getfinished",
-                             "getpeerfinished", "exportkeyingmaterial", "setdane", "settlsa"}) {
-        lua_pushfstring(L, "%s isn't available in VanaCore (it checks no certificates)", name);
+    for (const char* name : {"getlocalcertificate", "getlocalchain", "getfinished", "getpeerfinished",
+                             "exportkeyingmaterial", "setdane", "settlsa"}) {
+        lua_pushfstring(L, "%s isn't available in VanaCore", name);
         lua_pushcclosure(L, not_here, 1);
         lua_setfield(L, -2, name);
     }
@@ -325,7 +435,26 @@ int optional_number(lua_State* L, int table, const char* name, int otherwise)
     return value;
 }
 
-// create(settings, fd): settings as compat\https.lua's newcontext makes them ({ min = 12, max = 13, alpn = { ... } });
+bool optional_flag(lua_State* L, int table, const char* name)
+{
+    lua_getfield(L, table, name);
+    const bool value = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    return value;
+}
+
+std::string optional_string(lua_State* L, int table, const char* name)
+{
+    lua_getfield(L, table, name);
+    size_t size = 0;
+    const char* text = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &size) : nullptr;
+    std::string value = text != nullptr ? std::string(text, size) : std::string();
+    lua_pop(L, 1);
+    return value;
+}
+
+// create(settings, fd): settings as compat\https.lua's newcontext makes them ({ min = 12, max = 13, alpn = { ... },
+// verify = true, keep_going = , list_reasons = , ignore_purpose = , ca = <PEM>, capath = , ca_problem = });
 // the connection takes the socket `fd` (ssl.wrap then takes it from the LuaSocket socket). nil and why if it can't.
 int create(lua_State* L)
 {
@@ -340,6 +469,13 @@ int create(lua_State* L)
     Stream::Options options;
     options.min_version = optional_number(L, 1, "min", 12);
     options.max_version = optional_number(L, 1, "max", 13);
+    options.ca = optional_string(L, 1, "ca");
+    options.ca_dir = optional_string(L, 1, "capath");
+    options.ca_problem = optional_string(L, 1, "ca_problem");
+    options.ignore_purpose = optional_flag(L, 1, "ignore_purpose");
+    const bool verify_peer = optional_flag(L, 1, "verify");
+    const bool keep_going = optional_flag(L, 1, "keep_going");
+    const bool list_reasons = optional_flag(L, 1, "list_reasons");
     lua_getfield(L, 1, "alpn");
     if (lua_istable(L, -1)) {
         for (int i = 1;; ++i) {
@@ -372,6 +508,9 @@ int create(lua_State* L)
     c->stream = stream.release();
     c->state = State::New;
     c->last = Stream::Done;
+    c->verify_peer = verify_peer;
+    c->keep_going = keep_going;
+    c->list_reasons = list_reasons;
     io_init(&c->io, &io_send, &io_recv, &io_error, c);
     timeout_init(&c->tm, -1, -1);
     buffer_init(&c->buf, &c->io, &c->tm);
@@ -383,8 +522,10 @@ int create(lua_State* L)
 int open(lua_State* L)
 {
     register_connection(L);
-    lua_createtable(L, 0, 2);
+    lua_x509::open(L);
+    lua_createtable(L, 0, 3);
     set_function(L, "create", create);
+    set_function(L, "x509_load", lua_x509::load); // ssl.x509.load
     lua_pushnumber(L, static_cast<lua_Number>(SOCKET_INVALID));
     lua_setfield(L, -2, "SOCKET_INVALID");
     return 1;

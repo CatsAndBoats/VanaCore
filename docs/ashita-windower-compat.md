@@ -512,9 +512,15 @@ built in and crashes a LuaJIT state, so VanaCore doesn't carry it and never look
 (`lua\compat\https.lua`, run for every addon before its kind's layer);
 `socket.ssl` / `ssl` are a LuaSec whose `wrap` puts TLS 1.2 or 1.3 on an addon's own socket through the Mbed TLS
 built into VanaCore (`lua_tls.cpp`), with LuaSec 1.0.2's connection methods over LuaSocket's own buffer and timeouts
-(AutoPricer's lookups). It doesn't check the server's certificate, so a context asking for that (`verify = 'peer'`:
-XIHDUI's updater, chronicle), a client certificate or server mode gets nil and the reason, and
-`getpeercertificate` gives none.
+(AutoPricer's lookups), and LuaSec's certificate objects (`getpeercertificate`, `getpeerchain`, `ssl.x509`:
+`lua_x509.cpp` over `src\tls\cert.cpp`). The server's certificate is checked as LuaSec's OpenSSL 1.1.1 checks it, against
+the addon's `cafile` and `capath` (XIHDUI's updater, chronicle): the dates, the chain to a self-signed certificate
+given, that it's meant for a TLS server; not its names, which LuaSec leaves to the addon. `getpeerverification` says
+what it found, as LuaSec does (`verifyext` `lsec_continue`: the reasons by depth). One that fails never stops the
+connection, though, where LuaSec stops it at the handshake for `verify = 'peer'`: the connection goes on and VanaCore's
+log has a line (`ssl.wrap: <host>'s certificate didn't check out (<reason>)`, 20 a session at most). A CA file that
+can't be read doesn't stop the context either (LuaSec's `newcontext` refuses it): its servers just don't check out. A
+client certificate or server mode gets nil and the reason.
 
 ### 5.4 Windower addons (`lua/compat/windower.lua`)
 
@@ -1209,7 +1215,6 @@ thread they made the whole PC lag while the game was loading.
 - **Ashita addons**:
   - the `d3d8` library;
   - font objects;
-  - LuaSec's certificate checks on an addon's own socket (`ssl.wrap` with `verify = 'peer'`, `getpeercertificate`);
   - the inventory and resources from Lua.
 - **Windower plugins**: `IncomingText`/`OutgoingText`, `AddItem`/`RemoveItem`, and the three buff
   timers.

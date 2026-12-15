@@ -101,9 +101,12 @@ can't load into our LuaJIT: its requests, its `TIMEOUT` and the `ltn12` global i
 that global and requires only `socket` and `ssl.https`). It checks certificates, which Windower's doesn't (`verify =
 "none"`), and a server that says nothing is given up on at WinHTTP's next 4-second step rather than to the second.
 LuaSec's `ssl.wrap` (TLS on the addon's own socket: AutoPricer) is VanaCore's too, over the Mbed TLS built in
-(`src\core\lua_tls.cpp`), with LuaSec 1.0.2's methods and answers (`wantread`, `closed`, `want()`'s `read`); it checks
-no certificate, so `verify = 'peer'` is refused with the reason (`tools\luatest\wrap_test.lua` holds it to Windower's
-`ssl.dll`).
+(`src\core\lua_tls.cpp`), with LuaSec 1.0.2's methods and answers (`wantread`, `closed`, `want()`'s `read`) and its
+certificate objects (`getpeercertificate`, `getpeerchain`, `ssl.x509.load`: `src\core\lua_x509.cpp`). The server's
+certificate is checked against the addon's `cafile` and `capath` as Windower's OpenSSL 1.1.1 checks it, and
+`getpeerverification` gives what Windower's would; but one that fails with `verify = 'peer'` doesn't stop the
+connection as it does in Windower: it goes on, and VanaCore's log has a line saying so. `tools\luatest\wrap_test.lua`
+holds all of it to Windower's `ssl.dll`.
 
 There is **no `windower.net`**. The coverage report listed one for a year because `linker`'s default setting is the
 string `'http://windower.net/'`; `tools/windower_coverage.py` now strips string literals before looking for API
@@ -432,9 +435,9 @@ None of the 44: `get_item_augments`, `get_map_data` and `get_position`, the last
 (see [Findings](#findings)).
 
 Two stubs are deliberate: `windower.debug` (Windower's own debug log, which VanaCore has no window for) and
-`windower.console.visible` (there is no console window). LuaSec's certificate checks on an
-addon's own socket (`ssl.wrap` with `verify = 'peer'`, `getpeercertificate`) return nil and why; `ssl.wrap` without
-them and `ssl.https` work.
+`windower.console.visible` (there is no console window). LuaSec's `ssl.wrap` checks certificates as Windower's does
+but never refuses a connection for one: `verify = 'peer'` with a certificate that fails goes on, with a line in the
+log.
 
 Events VanaCore does not raise yet are listed in [`windower-coverage.md`](windower-coverage.md) and in the audit
 above.

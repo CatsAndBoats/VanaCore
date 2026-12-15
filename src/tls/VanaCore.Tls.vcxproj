@@ -1,8 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!-- The TLS library (static): Mbed TLS 4.2.0 as it comes (third_party\mbedtls, its default settings) and VanaCore's use
      of it: TLS 1.3 for a Windows whose own TLS has none (bundled.cpp, src\shared\vanacore\tls_bundled.hpp), and TLS on
-     an addon's own socket for LuaSec's ssl.wrap (stream.cpp, src\shared\vanacore\tls_stream.hpp). Linked into
-     VanaCore.exe and VanaCore.Core. -->
+     an addon's own socket for LuaSec's ssl.wrap (stream.cpp, src\shared\vanacore\tls_stream.hpp), with LuaSec's
+     certificates and their checks (cert.cpp, src\shared\vanacore\tls_cert.hpp). Linked into VanaCore.exe and
+     VanaCore.Core. -->
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -61,6 +62,10 @@
       <SDLCheck>true</SDLCheck>
     </ClCompile>
     <ClCompile Include="stream.cpp">
+      <WarningLevel>Level4</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="cert.cpp">
       <WarningLevel>Level4</WarningLevel>
       <SDLCheck>true</SDLCheck>
     </ClCompile>
@@ -185,7 +190,9 @@
   <ItemGroup>
     <ClInclude Include="..\shared\vanacore\tls_bundled.hpp" />
     <ClInclude Include="..\shared\vanacore\tls_stream.hpp" />
+    <ClInclude Include="..\shared\vanacore\tls_cert.hpp" />
     <ClInclude Include="library.hpp" />
+    <ClInclude Include="verify.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

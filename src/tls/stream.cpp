@@ -3,15 +3,58 @@
 #include <vanacore/tls_stream.hpp>
 
 #include "library.hpp"
+#include "verify.hpp"
 
 #include <mbedtls/error.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/ssl_ciphersuites.h>
 
+#include <algorithm>
+#include <functional>
 #include <mutex>
+#include <utility>
 
 namespace vanacore::tls {
+
+namespace {
+
+// CA certificates read for streams to check servers against (an addon's cafile and capath)
+struct Anchors {
+    mbedtls_x509_crt chain{};
+    int count = 0;
+    Anchors() { mbedtls_x509_crt_init(&chain); }
+    ~Anchors() { mbedtls_x509_crt_free(&chain); }
+    Anchors(const Anchors&) = delete;
+    Anchors& operator=(const Anchors&) = delete;
+};
+
+// The CA certificates `ca` (PEM) and the folder `dir` hold, under library::lock(). An addon gives the same each time it
+// connects and a bundle of a hundred and more takes a while to read, so the last few read are kept (for good: freeing
+// them as the game closes could meet Mbed TLS already gone).
+std::shared_ptr<Anchors> anchors_for(const std::string& ca, const std::string& dir)
+{
+    static auto* kept = new std::vector<std::pair<std::string, std::shared_ptr<Anchors>>>();
+    const std::string key = std::to_string(std::hash<std::string>{}(ca)) + ":" + std::to_string(ca.size()) + "|" + dir;
+    for (auto it = kept->begin(); it != kept->end(); ++it) {
+        if (it->first == key) {
+            std::rotate(kept->begin(), it, it + 1);
+            return kept->front().second;
+        }
+    }
+    auto anchors = std::make_shared<Anchors>();
+    if (!ca.empty())
+        verify::add_certificates(anchors->chain, ca);
+    if (!dir.empty())
+        mbedtls_x509_crt_parse_path(&anchors->chain, dir.c_str()); // what it can read
+    anchors->count = verify::count(anchors->chain);
+    kept->insert(kept->begin(), {key, anchors});
+    if (kept->size() > 4)
+        kept->pop_back();
+    return anchors;
+}
+
+} // namespace
 
 struct Stream::State {
     SOCKET socket = INVALID_SOCKET;
@@ -21,6 +64,12 @@ struct Stream::State {
     std::vector<const char*> alpn_list; // alpn's, null-ended, as Mbed TLS keeps it
     int wsa = 0;                        // Windows' code for the socket's last failure
     bool connected = false;
+    std::string host;
+    std::shared_ptr<Anchors> anchors; // null for none
+    std::string ca_problem;
+    bool ignore_purpose = false;
+    bool checked = false; // failures made
+    std::vector<Failure> failures;
 
     State()
     {
@@ -78,6 +127,16 @@ struct Stream::State {
         result = mbedtls_ssl_setup(&ssl, &config);
         if (result == 0)
             mbedtls_ssl_set_bio(&ssl, this, &State::send, &State::receive, nullptr);
+        ignore_purpose = options.ignore_purpose;
+        ca_problem = options.ca_problem;
+        if (!options.ca.empty() || !options.ca_dir.empty()) {
+            anchors = anchors_for(options.ca, options.ca_dir);
+            if (anchors->count == 0) {
+                if (ca_problem.empty())
+                    ca_problem = "none of the CA certificates given could be read";
+                anchors.reset();
+            }
+        }
         return result;
     }
 };
@@ -142,8 +201,8 @@ int Stream::outcome(int code)
 void Stream::set_host(const std::string& host)
 {
     const std::lock_guard<std::mutex> hold(library::lock());
-    if (!state_->connected)
-        mbedtls_ssl_set_hostname(&state_->ssl, host.c_str());
+    if (!state_->connected && mbedtls_ssl_set_hostname(&state_->ssl, host.c_str()) == 0)
+        state_->host = host;
 }
 
 int Stream::handshake()
@@ -233,6 +292,47 @@ std::string Stream::alpn() const
     const std::lock_guard<std::mutex> hold(library::lock());
     const char* name = mbedtls_ssl_get_alpn_protocol(&state_->ssl);
     return name != nullptr ? name : "";
+}
+
+const std::string& Stream::host() const
+{
+    return state_->host;
+}
+
+std::vector<std::string> Stream::peer_certificates() const
+{
+    std::vector<std::string> chain;
+    const std::lock_guard<std::mutex> hold(library::lock());
+    for (const mbedtls_x509_crt* crt = mbedtls_ssl_get_peer_cert(&state_->ssl); crt != nullptr; crt = crt->next)
+        if (crt->raw.p != nullptr)
+            chain.emplace_back(reinterpret_cast<const char*>(crt->raw.p), crt->raw.len);
+    return chain;
+}
+
+const std::vector<Failure>& Stream::certificate_check()
+{
+    const std::lock_guard<std::mutex> hold(library::lock());
+    if (!state_->checked && state_->connected) {
+        state_->checked = true;
+        // Mbed TLS's check takes the chain as one it may change; it doesn't
+        auto* peer = const_cast<mbedtls_x509_crt*>(mbedtls_ssl_get_peer_cert(&state_->ssl));
+        if (peer != nullptr) // none: OpenSSL has nothing to fault either
+            state_->failures = verify::check(*peer, state_->anchors ? &state_->anchors->chain : nullptr, true,
+                                             state_->ignore_purpose);
+    }
+    return state_->failures;
+}
+
+std::string Stream::certificate_reason()
+{
+    const std::vector<Failure>& failures = certificate_check();
+    const std::lock_guard<std::mutex> hold(library::lock());
+    return verify::first_reason(failures);
+}
+
+const std::string& Stream::ca_problem() const
+{
+    return state_->ca_problem;
 }
 
 int Stream::socket_error() const

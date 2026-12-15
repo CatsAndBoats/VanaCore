@@ -3,7 +3,8 @@
 @rem src\core\lua\compat\windower.lua), byte for byte, and, given Windower's libraries, every packet its packets
 @rem library knows built and parsed back; then https (LuaSec's ssl.https over WinHTTP, src\core\lua\compat\https.lua)
 @rem with Ashita's LuaSocket and with Windower's, against real servers (needs a network); then LuaSec's ssl.wrap (TLS on the
-@rem addon's own socket, src\core\lua_tls.cpp over build\obj\VanaCore.Tls\Release), the same way; then how an addon's require finds
+@rem addon's own socket, src\core\lua_tls.cpp over build\obj\VanaCore.Tls\Release) and its certificates
+@rem (src\core\lua_x509.cpp), the same way; then how an addon's require finds
 @rem modules (the package.path code in src\core\lua_api.cpp, run against a made-up folder); then addons' settings
 @rem (vana.settings and vana.json, src\core\lua\settings.lua with src\core\lua\vana.lua, in build\obj\luatest\settings_test);
 @rem then vana.gamedata over the data in addons\vanacore\libs\gamedata, as CatsEyeXI and as retail.
@@ -38,7 +39,7 @@ set "LUASOCKET=%ROOT%third_party\luasocket\src"
 set "SOCKET="
 for %%f in (auxiliar buffer compat except inet io luasocket mime options select tcp timeout udp wsocket) do call set "SOCKET=%%SOCKET%% "%%LUASOCKET%%\%%f.c""
 if not exist "%OUT%\luarun" mkdir "%OUT%\luarun"
-cl /nologo /MT /O1 /EHsc /std:c++20 /DLUASOCKET_API= /D_WINSOCK_DEPRECATED_NO_WARNINGS /D_CRT_SECURE_NO_WARNINGS /I "%LUAJIT%\src" /I "%LUASOCKET%" /I "%ROOT%src\shared" "%HERE%luarun.c" "%HERE%luarun_tls.cpp" "%ROOT%src\core\lua_tls.cpp" %SOCKET% /Fo"%OUT%\luarun\\" /link "%LUAJIT%\lua51.lib" "%TLS%\VanaCore.Tls.lib" ws2_32.lib bcrypt.lib /OUT:"%OUT%\luarun.exe" >nul || exit /b 1
+cl /nologo /MT /O1 /EHsc /std:c++20 /DLUASOCKET_API= /D_WINSOCK_DEPRECATED_NO_WARNINGS /D_CRT_SECURE_NO_WARNINGS /I "%LUAJIT%\src" /I "%LUASOCKET%" /I "%ROOT%src\shared" "%HERE%luarun.c" "%HERE%luarun_tls.cpp" "%ROOT%src\core\lua_tls.cpp" "%ROOT%src\core\lua_x509.cpp" %SOCKET% /Fo"%OUT%\luarun\\" /link "%LUAJIT%\lua51.lib" "%TLS%\VanaCore.Tls.lib" ws2_32.lib bcrypt.lib /OUT:"%OUT%\luarun.exe" >nul || exit /b 1
 
 if defined LIBS (
     "%OUT%\luarun.exe" "%HERE%pack_test.lua" "%ROOT%src\core\lua\compat\windower.lua" "%LIBS%"
@@ -49,6 +50,10 @@ if defined LIBS (
 "%OUT%\luarun.exe" "%HERE%https_test.lua" "%ROOT%src\core\lua\compat\https.lua" "%ROOT%addons\vanacore\libs\ashita"
 "%OUT%\luarun.exe" "%HERE%https_test.lua" "%ROOT%src\core\lua\compat\https.lua" "%ROOT%addons\vanacore\libs\windower\libs"
 
+rem wrap_test checks certificates against Windows' root certificates (as XIHDUI gives them), and reads VanaCore's log line
+set "LUARUN_CA=%OUT%\roots.pem"
+set "LUARUN_LOG=%OUT%\wrap_test.log"
+powershell -NoProfile -Command "$pem = Get-ChildItem Cert:\LocalMachine\Root | ForEach-Object { '-----BEGIN CERTIFICATE-----' + [char]10 + [Convert]::ToBase64String($_.RawData, 'InsertLineBreaks') + [char]10 + '-----END CERTIFICATE-----' + [char]10 }; [IO.File]::WriteAllText($env:LUARUN_CA, ($pem -join ''))" || set "LUARUN_CA="
 "%OUT%\luarun.exe" "%HERE%wrap_test.lua" "%ROOT%src\core\lua\compat\https.lua" "%ROOT%addons\vanacore\libs\ashita"
 "%OUT%\luarun.exe" "%HERE%wrap_test.lua" "%ROOT%src\core\lua\compat\https.lua" "%ROOT%addons\vanacore\libs\windower\libs"
 

@@ -349,6 +349,7 @@ exit /b 0</Command>
     </ClCompile>
     <ClCompile Include="lua_sqlite.cpp" />
     <ClCompile Include="lua_tls.cpp" />
+    <ClCompile Include="lua_x509.cpp" />
     <ClCompile Include="lua_preload.cpp" />
     <ClCompile Include="luacore.cpp" />
   </ItemGroup>
@@ -591,6 +592,7 @@ exit /b 0</Command>
     <ClInclude Include="log.hpp" />
     <ClInclude Include="lua_api.hpp" />
     <ClInclude Include="lua_tls.hpp" />
+    <ClInclude Include="lua_x509.hpp" />
     <ClInclude Include="lua_preload.hpp" />
     <ClInclude Include="lua_ashita.hpp" />
     <ClInclude Include="lua_entity.hpp" />
