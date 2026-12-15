@@ -1,6 +1,11 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.59
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.60
+
+### Changed
+- Equipment Stats: ranked augments (Nyame, Knight's Beads +2) counted the way the game shows them (issue #74)
+
+## 0.9.59
 
 ### Changed
 - Water: Arrapago Reef keeps the game's own water for now
