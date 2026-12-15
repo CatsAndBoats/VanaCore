@@ -215,7 +215,13 @@ vana.events.on('command', function (e)
         local kept = tonumber(vana.config.get('vana', KEPT) or '')
         set_level(level() > 0 and level() or (kept ~= nil and kept > 0 and kept or 0.5))
     else
-        print('/ambient toggles the ambient light. /ambient on, /ambient off, or /ambient 50 for 50%.')
+        -- /ambient help (or a word it doesn't take): its commands, as /vana help lists /vana's
+        local c = '\30\6/ambient'
+        print(table.concat({ '\30\81[\30\6VanaCore\30\81]\30\1 /ambient commands:',
+                             '  ' .. c .. '\30\1 - turn the ambient light off, or back on at its last level',
+                             '  ' .. c .. ' on\30\1 / ' .. c .. ' off\30\1 - turn it on or off',
+                             '  ' .. c .. ' <0-100>\30\1 - set its strength in percent (/ambient 50)',
+                             '  ' .. c .. ' help\30\1 - this list' }, '\n'))
     end
     return true
 end, 'zonelight_ambient')

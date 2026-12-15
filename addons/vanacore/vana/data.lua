@@ -2429,7 +2429,8 @@ TIPS.rows = {
     ['graphics.effects.rays_length'] = 'How long the beams are.',
     -- Lighting (was Day & Night)
     ['graphics.effects.ambient_force'] = 'The least light anything gets, day and night, indoors and out, so nothing is too dark to see. 0 is off. '
-        .. 'Higher lifts the darkest places; 1 lights everything fully, with no shading. As Windower\'s game_forceambientlight.',
+        .. 'Higher lifts the darkest places; 1 lights everything fully, with no shading. As Windower\'s game_forceambientlight.\n'
+        .. '/ambient turns it off and on (a key bind can run it); /ambient 50 sets 50%; /ambient help lists the rest.',
     ['graphics.effects.night'] = 'How dark the night gets outdoors. 2 is the darkest: little but the lamps and your own light left.',
     ['graphics.effects.night_moon'] = 'How far the night picture turns a cool moonlit blue. Lamps, fires and spells keep their colour.',
     ['graphics.effects.night_bright'] = 'How strongly the moon lights what faces it, as the sun does by day. Its shadows come with it.',
