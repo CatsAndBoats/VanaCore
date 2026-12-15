@@ -276,6 +276,8 @@ frame, on the game's thread.
 | `vana.config.game(name) → text \| nil` | A game setting as the ini hands it to the game |
 | `vana.config.reload() → bool` | Take the file up now |
 | `vana.config.info() → { upstream, changed, file }` | |
+| `vana.config.hold(section, key, value) → bool` | Set it in the game's copy alone, kept there till `release` |
+| `vana.config.release() → count` | Every held key back as the file has it |
 
 ## `vana.binds` and input ([Input](09-input.md))
 

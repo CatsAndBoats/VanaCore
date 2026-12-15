@@ -88,10 +88,17 @@ std::map<std::wstring, const ini::Value*> index(const std::vector<ini::Value>& v
     return result;
 }
 
-// `values` without the keys that live in the copy only (ini::session_only: the debug views)
+// The keys that live in the copy only: the debug views (ini::session_only), and the keys held there (ini::hold: a zone's
+// own lighting)
+bool copy_only(const ini::Value& value)
+{
+    return ini::session_only(value.section, value.key) || ini::held(value.section, value.key);
+}
+
+// `values` without the keys that live in the copy only
 std::vector<ini::Value> saved(std::vector<ini::Value> values)
 {
-    std::erase_if(values, [](const ini::Value& value) { return ini::session_only(value.section, value.key); });
+    std::erase_if(values, copy_only);
     return values;
 }
 
@@ -132,13 +139,13 @@ bool look()
 bool take_up()
 {
     ini::save(true); // the game's own changes into the file first, so taking it up keeps them
-    // the copy's own debug views (ini::session_only) stay as they are; the file's are never taken
+    // the copy's own debug views and held keys stay as they are; the file's are never taken
     std::vector<ini::Value> file, copy;
     if (!exists(g_file) || !ini::load(g_file, file) || !ini::load(g_copy, copy))
         return false;
     file = saved(std::move(file));
     for (const ini::Value& value : copy)
-        if (ini::session_only(value.section, value.key))
+        if (copy_only(value))
             file.push_back(value);
     return ini::store(g_copy, file);
 }

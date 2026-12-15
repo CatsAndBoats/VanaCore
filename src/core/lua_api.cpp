@@ -64,6 +64,7 @@
 #include "log.hpp"
 #include "lua_ashita.hpp"
 #include "lua_entity.hpp"
+#include "lua_confighold.hpp"
 #include "lua_maxhp.hpp"
 #include "lua_preload.hpp"
 #include "luacore.hpp"
@@ -3864,6 +3865,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "game", &config_game);
     set_function(L, "reload", &config_reload);
     set_function(L, "info", &config_info);
+    lua_confighold::add(L); // hold, release
     lua_setfield(L, -2, "config");
 
     lua_newtable(L);

@@ -120,6 +120,7 @@ load_module('characters') -- Client > Characters' list: every character logged i
 load_module('partypreview') -- Party / Alliance's Preview: made-up members in the party and alliance lists
 load_module('relief') -- Stone Relief's textures: the Mods page's Textures line, and VanaStore's Downloads when they're missing
 load_module('zonename') -- the zone's name in the middle of the screen when you zone in (Mods > Zones > Zone Name)
+load_module('zonelight') -- a zone's own lighting (Graphics > Lighting's Zone Lighting), and /ambient
 do -- /vana2: a look at a redesigned window (vana2.lua, drawn with made-up values); one that fails to load never takes /vana with it
     local ok, err = pcall(load_module, 'vana2')
     if not ok then
@@ -2433,6 +2434,9 @@ local function draw_action(row, id, right, cy, enabled, alpha)
     local asking = row.confirm ~= nil and armed ~= nil and armed[1] == (row.action or row.text) and clock() < armed[2]
     local label = asking and row.confirm or row.text
     local w = M.button_width(label, row.icon)
+    -- row.also (read once: a row's may come and go, Zone Lighting's Reset Zone): its width, so row.value goes left of both
+    local also = row.also
+    local also_w = also ~= nil and M.button_width(also.text, also.icon) + S(8) or 0
     -- row.value: what the button set (a picked file's name) left of it, with an x that clears it (row.clear)
     if row.value ~= nil then
         local dl = imgui.GetWindowDrawList()
@@ -2442,7 +2446,7 @@ local function draw_action(row, id, right, cy, enabled, alpha)
             value = value:sub(1, 29) .. '...'
         end
         local tw = M.measure(value ~= '' and value or 'None', fonts.text, BODY)
-        local tx = right - w - S(12) - tw
+        local tx = right - w - also_w - S(12) - tw
         M.text_mid(dl, tx, cy, value ~= '' and value or 'None', value ~= '' and P.text2 or P.faint, fonts.text, BODY, alpha)
         if value ~= '' and row.clear ~= nil then
             local gone, hov = M.icon_button(id .. '.clear', tx - S(14), cy, 'close', 11, P.rose, P.faint, enabled)
@@ -2458,10 +2462,8 @@ local function draw_action(row, id, right, cy, enabled, alpha)
         end
     end
     -- row.also: a second button, left of this one ({ text, icon, action }: Zone Name's Show beside Preview)
-    if row.also ~= nil then
-        local also = row.also
-        local also_w = M.button_width(also.text, also.icon)
-        if M.button(id .. '.also', right - w - S(8) - also_w, cy, also.text, also.icon, 'ghost', enabled, alpha)
+    if also ~= nil then
+        if M.button(id .. '.also', right - w - also_w, cy, also.text, also.icon, 'ghost', enabled, alpha)
             and also.action ~= nil and M[also.action] ~= nil then
             pcall(M[also.action])
         end

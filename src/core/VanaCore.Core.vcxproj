@@ -250,6 +250,7 @@ exit /b 0</Command>
     <ClCompile Include="lua_api.cpp" />
     <ClCompile Include="lua_ashita.cpp" />
     <ClCompile Include="lua_entity.cpp" />
+    <ClCompile Include="lua_confighold.cpp" />
     <ClCompile Include="lua_maxhp.cpp" />
     <ClCompile Include="maxhp_ask.cpp" />
     <ClCompile Include="lua_gamewin.cpp" />
@@ -597,6 +598,7 @@ exit /b 0</Command>
     <ClInclude Include="lua_ashita.hpp" />
     <ClInclude Include="lua_entity.hpp" />
     <ClInclude Include="lua_fields.hpp" />
+    <ClInclude Include="lua_confighold.hpp" />
     <ClInclude Include="lua_maxhp.hpp" />
     <ClInclude Include="maxhp_ask.hpp" />
     <ClInclude Include="lua_gamewin.hpp" />

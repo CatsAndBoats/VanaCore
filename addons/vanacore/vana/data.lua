@@ -3519,6 +3519,8 @@ local COMMANDS = {
     { 'api', 'The API Explorer', 'Loads the API Explorer addon and shows its window, when it isn\'t loaded.\n'
                                  .. 'Once loaded, /api shows or hides it (the addon\'s own /api).' },
     { 'apiexplorer', 'The API Explorer', 'As /api.' },
+    { 'ambient', 'Toggle the ambient light', '/ambient turns Ambient Light Strength off, or back on at the level it had.\n'
+                                             .. '/ambient on, /ambient off, or a level: /ambient 50 for 50%.' },
     { sub = 'Always on' },
     { 'vana', 'The VanaCore window', 'Opens and closes this window. /vana help lists what else it takes.', kept = true },
     { 'addon', 'Load and unload addons', '/addon load, unload, reload and list.', kept = true },
@@ -4892,6 +4894,10 @@ local TABS = {
                 needs_dx12(toggle('Spread redraws over 4 frames', FX, 'sun_roll', false)),
                 -- (Day & Night till 2026-11-07, when it was named Lighting and put under Shadows)
                 header('Lighting'),
+                -- the Lighting settings kept for the zone you're in, and put back each time you come (zonelight.lua: a row
+                -- added to Lighting goes in its KEYS too)
+                M.zonelight_row(),
+                M.zonelight_switch_row(),
                 -- the least ambient light everything the game lights has, day and night, indoors and out (gfx/d3d8_night.h):
                 -- Windower's game_forceambientlight, Ashita's /ambient; 1 lights everything full. At the top (2026-11-07)
                 -- no heading and no switch (2026-11-24): above 0 is on, 0 is off. A Force ambient light switched off before

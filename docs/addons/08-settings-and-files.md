@@ -231,6 +231,8 @@ vana.config.set(section, key, value)       -- writes it (value as text; nil remo
 vana.config.game(name)                     -- the game's own setting as the ini hands it to the game ('0001', 'padmode000'), or nil
 vana.config.reload()                       -- takes the file up now (below); true if it was
 vana.config.info()                         -- { upstream, changed, file }
+vana.config.hold(section, key, value)      -- sets it in the game's copy alone, and keeps it there (below); true if held
+vana.config.release()                      -- every held key back as the file has it; how many there were
 ```
 
 Every key is optional: what the file hasn't is VanaCore's default, so `get` returns `nil` for a default. The `[client]`,
@@ -242,5 +244,10 @@ Graphics settings apply at once after `vana.graphics.reload()`. A change made to
 editor, the launcher) isn't taken up by the running game unless `[client] ini.upstream=1` is set, `vana.config.reload()`
 is called, or the game restarts; `vana.config.info().changed` is true while the file holds something the game hasn't
 taken up, and `.file` names the file (the launcher gives each account its own, `vanacore.<hash>.ini`).
+
+**Holding a setting.** `hold` sets a key in the copy alone (value `nil`: the default), never in the file, and from then on
+a `set` of that key goes to the copy alone too, until `release` puts every held key back as the file has it. The
+/vana window holds a zone's own lighting this way (Graphics > Lighting > Zone Lighting), so the file keeps the main settings.
+`hold` returns false, holding nothing, when the game reads the file itself (no copy).
 
 `vana.config` is for VanaCore's settings. Your own settings belong in `vana.settings`.

@@ -66,6 +66,13 @@ bool load(const std::wstring& path, std::vector<Value>& values);
 // there is). False if it couldn't be written.
 bool store(const std::wstring& path, const std::vector<Value>& values, bool create = false);
 
+// Keys held in the session copy: hold writes `changes` to the copy alone, and set() then writes those keys to the copy
+// alone too, never to the file, until release puts each back as the file has it (all of them; how many there were). A
+// zone's own lighting (vana\zonelight.lua): the file keeps the main settings. False, nothing held, without a copy.
+bool hold(const std::vector<Change>& changes);
+int release();
+bool held(const std::wstring& section, const std::wstring& key);
+
 // Deletes the copy and forgets it, after the changes still to be saved are. For the end of the game.
 void drop_copy();
 

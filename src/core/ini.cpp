@@ -21,6 +21,9 @@ std::mutex g_mutex; // one write at a time (the game's thread, and the /vana win
 std::wstring g_copy, g_file;
 bool g_plain = false;
 
+// The keys held in the copy (hold): lowered "section\nkey" -> the section and key as given
+std::unordered_map<std::wstring, std::pair<std::wstring, std::wstring>> g_held;
+
 // Set when the last file call failed because another program (or the other client) had the file: set() tries again
 thread_local bool t_busy = false;
 
@@ -534,6 +537,11 @@ constexpr ULONGLONG kSaveAfter = 3000;
 std::vector<Change> g_pending;
 ULONGLONG g_save_at = 0;
 
+std::wstring held_id(const std::wstring& section, const std::wstring& key)
+{
+    return lowered(section) + L'\n' + lowered(key);
+}
+
 void queue(Change change)
 {
     for (Change& pending : g_pending)
@@ -602,7 +610,7 @@ bool set(const std::wstring& path, const std::vector<Change>& asked)
         return false;
     if (exists(g_file)) {
         for (Change& change : changes)
-            if (!session_only(change.section, change.key))
+            if (!session_only(change.section, change.key) && !g_held.contains(held_id(change.section, change.key)))
                 queue(std::move(change));
         g_save_at = GetTickCount64() + kSaveAfter;
     }
@@ -633,6 +641,53 @@ void bind(const std::wstring& copy, const std::wstring& file, bool plain)
     std::lock_guard lock(g_mutex);
     g_copy = copy, g_file = file, g_plain = plain;
     g_pending.clear();
+    g_held.clear();
+}
+
+bool hold(const std::vector<Change>& asked)
+{
+    std::lock_guard lock(g_mutex);
+    if (g_copy.empty())
+        return false;
+    std::vector<Change> changes;
+    for (const Change& change : asked) {
+        if (change.section.empty() || change.key.empty())
+            continue;
+        g_held.emplace(held_id(change.section, change.key), std::make_pair(change.section, change.key));
+        changes.push_back({change.section, change.key, change.gone ? std::wstring() : bare(change.value), change.gone});
+    }
+    return changes.empty() || set_keys(g_copy, changes, true, false);
+}
+
+int release()
+{
+    std::lock_guard lock(g_mutex);
+    if (g_held.empty() || g_copy.empty())
+        return 0;
+    save_pending(true); // the file as the game has it, before its values are read back
+    std::vector<Value> file;
+    std::unordered_map<std::wstring, const Value*> by_id;
+    if (load(g_file, file))
+        for (const Value& value : file)
+            by_id.emplace(held_id(value.section, value.key), &value);
+    std::vector<Change> changes;
+    for (const auto& [id, names] : g_held) {
+        const auto found = by_id.find(id);
+        if (found != by_id.end())
+            changes.push_back({names.first, names.second, bare(found->second->value), false});
+        else
+            changes.push_back({names.first, names.second, std::wstring(), true});
+    }
+    const int count = static_cast<int>(g_held.size());
+    g_held.clear();
+    set_keys(g_copy, changes, true, false);
+    return count;
+}
+
+bool held(const std::wstring& section, const std::wstring& key)
+{
+    std::lock_guard lock(g_mutex);
+    return g_held.contains(held_id(section, key));
 }
 
 bool load(const std::wstring& path, std::vector<Value>& values)
@@ -723,6 +778,7 @@ void drop_copy()
     written();
     g_copy.clear(), g_file.clear();
     g_pending.clear();
+    g_held.clear();
 }
 
 void on_write(void (*callback)())
