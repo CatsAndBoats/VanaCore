@@ -2007,7 +2007,7 @@ typedef struct FTri /* a floor's triangle in the world: a corner (x, z), its edg
 typedef struct FTile
 {
     int32_t tx, tz;
-    uint32_t used; /* the scene it was last looked at in, + 1 (0: not laid) */
+    uint64_t used; /* when it was last looked up (gf.tick; 0: not laid) */
     FTri* tri;
     uint32_t* list; /* cell c's triangles: list[cell[c] .. cell[c + 1]) */
     uint32_t cell[FLOOR_CELLS * FLOOR_CELLS + 1];
@@ -2025,6 +2025,11 @@ static struct
     int32_t x0, z0, nx, nz;
     uint32_t *bfirst, *bidx;
     FTile tile[FLOOR_TILES];
+    uint64_t tick; /* counts the squares looked up: the one looked up longest ago goes (FTile.used). Not the scene: within one
+                    * frame every square had the same stamp, and once all 64 had been looked up in it each square missing took
+                    * the same slot, laid again at every lookup that alternated between two such (a pond's flood beside the
+                    * grass and the rain: thousands of squares laid in one frame, half a second, Arrapago Reef) */
+    FTile* last;   /* the square looked up last */
     uint32_t wait_from; /* the scene the zone changed in (FLOOR_WAIT) */
     uint32_t wet;       /* the triangles of the footsteps' water (terrain 8, 9): none, and no sheet of the zone's can be water */
     uint8_t* bwet;      /* by square as bfirst: 1 where a placement with the footsteps' water reaches */
@@ -2203,7 +2208,7 @@ static void floor_lay(FTile* t, int32_t tx, int32_t tz)
 {
     free(t->tri), free(t->list);
     memset(t, 0, sizeof *t);
-    t->tx = tx, t->tz = tz, t->used = g.scene + 1;
+    t->tx = tx, t->tz = tz, t->used = ++gf.tick;
     const int32_t bx = tx - gf.x0, bz = tz - gf.z0;
     if (bx < 0 || bz < 0 || bx >= gf.nx || bz >= gf.nz)
         return;
@@ -2283,20 +2288,25 @@ static void floor_lay(FTile* t, int32_t tx, int32_t tz)
 /* square (tx, tz) of the world's floors, laid now if it isn't */
 static const FTile* floor_tile(int32_t tx, int32_t tz)
 {
+    if (gf.last && gf.last->used && gf.last->tx == tx && gf.last->tz == tz)
+    {
+        gf.last->used = ++gf.tick;
+        return gf.last;
+    }
     FTile* t = NULL;
     for (int i = 0; i < FLOOR_TILES; ++i)
     {
         FTile* s = &gf.tile[i];
         if (s->used && s->tx == tx && s->tz == tz)
         {
-            s->used = g.scene + 1;
-            return s;
+            s->used = ++gf.tick;
+            return gf.last = s;
         }
         if (!t || s->used < t->used)
             t = s;
     }
     floor_lay(t, tx, tz);
-    return t;
+    return gf.last = t;
 }
 
 int grass_floor_tops(int tx, int tz, float* top)

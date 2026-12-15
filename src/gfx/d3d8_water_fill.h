@@ -35,6 +35,13 @@ typedef struct FillGrid
     uint8_t* m;
     float* dp;       /* each made cell's depth */
     float* fl;       /* each cell's floor (fill_floor): how far under the level the nearest one at its points is, the least */
+    float* pd;       /* ... and at each of its FILL_PT points (5 a cell), the nearest floor's height under the level and its terrain
+                      * (pt; -1 none within reach): looked up once a cell, for fill_floor and fill_wet both */
+    int8_t* pt;
+    uint32_t box[4]; /* fill_pass: the cells not open (the sheet, seeds, water made, others' floods) lie in x box[0]..box[2], z
+                      * box[1]..box[3]; a pass looks one cell round it, not the whole grid (a big sheet's grid is 512 cells a
+                      * side, and a pond's flood 100 passes over it) */
+    int boxed;
     float x0, z0, y; /* its first cell's corner in the world, and the level */
     uint32_t nx, nz;
     float tag; /* added to its cells' depths: BAKE_FILL_TAG for a sheet's holes (bake_fill), 0 for a flooded pond's */
@@ -99,6 +106,7 @@ static int bake_flooded(const float lo[3], const float hi[3])
 static int fill_grid(const WaterBake* b, float y, uint32_t reach, FillGrid* g)
 {
     g->x0 = floorf(b->lo[0]) - (float)reach, g->z0 = floorf(b->lo[2]) - (float)reach, g->y = y, g->tag = 0.0f, g->pond = 0;
+    g->boxed = 0;
     g->nx = (uint32_t)(b->hi[0] - g->x0) + reach + 2, g->nz = (uint32_t)(b->hi[2] - g->z0) + reach + 2;
     if ((uint64_t)g->nx * g->nz > FILL_MOST)
         return 0;
@@ -106,33 +114,38 @@ static int fill_grid(const WaterBake* b, float y, uint32_t reach, FillGrid* g)
     g->m = (uint8_t*)calloc(n, 1);
     g->dp = (float*)calloc(n, sizeof(float));
     g->fl = (float*)malloc(n * sizeof(float));
-    if (g->m && g->dp && g->fl)
+    g->pd = (float*)malloc(n * 5 * sizeof(float));
+    g->pt = (int8_t*)malloc(n * 5);
+    if (g->m && g->dp && g->fl && g->pd && g->pt)
     {
         for (size_t i = 0; i < n; ++i)
             g->fl[i] = FILL_UNSEEN;
         return 1;
     }
-    free(g->m), free(g->dp), free(g->fl);
+    free(g->m), free(g->dp), free(g->fl), free(g->pd), free(g->pt);
     return 0;
 }
 
 static void fill_free(FillGrid* g)
 {
-    free(g->m), free(g->dp), free(g->fl);
+    free(g->m), free(g->dp), free(g->fl), free(g->pd), free(g->pt);
 }
 
 /* the cell's floor: of the nearest floors to the level at its middle and corners, how far under it the highest lies (FILL_NOFLOOR
- * with none within reach); looked for once */
-static float fill_floor(FillGrid* g, uint32_t ix, uint32_t iz)
+ * with none within reach); looked for once, each point's floor kept for fill_wet (pd, pt) */
+static float fill_floor(const FillGrid* g, uint32_t ix, uint32_t iz)
 {
-    float* f = &g->fl[(size_t)iz * g->nx + ix];
+    const size_t i = (size_t)iz * g->nx + ix;
+    float* f = &g->fl[i];
     if (*f == FILL_UNSEEN)
     {
         float least = FILL_NOFLOOR;
         for (int k = 0; k < 5; ++k)
         {
             float p[3] = { g->x0 + (float)ix + FILL_PT[k][0], g->y, g->z0 + (float)iz + FILL_PT[k][1] }, d;
-            if (grass_floor_near(p, g->pond ? FILL_POND_DOWN : 12.0f, &d) >= 0)
+            const int tk = grass_floor_near(p, g->pond ? FILL_POND_DOWN : 12.0f, &d);
+            g->pt[i * 5 + (size_t)k] = (int8_t)tk, g->pd[i * 5 + (size_t)k] = d;
+            if (tk >= 0)
                 least = fminf(least, d);
         }
         *f = least;
@@ -181,12 +194,14 @@ static float fill_wet(const FillGrid* g, uint32_t ix, uint32_t iz, int strict)
 {
     int wet = 0;
     float deep = 0.0f;
+    const size_t i = (size_t)iz * g->nx + ix;
+    fill_floor(g, ix, iz); /* its points' floors (pd, pt) */
     for (int k = 0; k < 5; ++k)
     {
-        float p[3] = { g->x0 + (float)ix + FILL_PT[k][0], g->y, g->z0 + (float)iz + FILL_PT[k][1] }, d;
         /* (a pond's floors looked for deeper: Lake Mechieume's bed lies 13 yalms down in places, past the 12 the rest ask
          * within, and its deepest water was square holes in the lake) */
-        const int tk = grass_floor_near(p, g->pond ? FILL_POND_DOWN : 12.0f, &d);
+        const int tk = g->pt[i * 5 + (size_t)k];
+        const float d = g->pd[i * 5 + (size_t)k];
         /* a flood's cell hanging over the ground beside a fall, or over the river below it: a point of it over ground deeper than
          * a shelf, or another water's surface a fall's height down. Any one wet point made the cell water, and the cells along
          * the lip and down the banks beside it were a stair of water in the air (East Sarutabaruta, G-8) */
@@ -246,6 +261,13 @@ static int fill_runs(WaterBake* b, const FillGrid* g, float sign)
     return 1;
 }
 
+/* box (x0, z0, x1, z1) grown to take cell (ix, iz) */
+static void fill_box(uint32_t box[4], uint32_t ix, uint32_t iz)
+{
+    box[0] = ix < box[0] ? ix : box[0], box[1] = iz < box[1] ? iz : box[1];
+    box[2] = ix > box[2] ? ix : box[2], box[3] = iz > box[3] ? iz : box[3];
+}
+
 /* One pass over the grid: an open cell next to water (the sheet, a cell filled in an earlier pass, another flood's) - or,
  * strict, a seed - wet by the rule is made water (2 + pass), its depth kept for fill_runs; a pond's surface's seed is water
  * whatever the collision has under it (the sheet is the pond). Strict, one that isn't is FILL_NOT (the shelves' passes look
@@ -253,8 +275,20 @@ static int fill_runs(WaterBake* b, const FillGrid* g, float sign)
 static uint32_t fill_pass(FillGrid* g, int pass, int strict)
 {
     uint32_t made = 0;
-    for (uint32_t iz = 1; iz + 1 < g->nz; ++iz)
-        for (uint32_t ix = 1; ix + 1 < g->nx; ++ix)
+    if (!g->boxed) /* the cells not open, once: after that only the cells made grow it */
+    {
+        g->box[0] = g->box[1] = UINT32_MAX, g->box[2] = g->box[3] = 0, g->boxed = 1;
+        for (uint32_t iz = 0; iz < g->nz; ++iz)
+            for (uint32_t ix = 0; ix < g->nx; ++ix)
+                if (g->m[(size_t)iz * g->nx + ix])
+                    fill_box(g->box, ix, iz);
+    }
+    if (g->box[0] > g->box[2])
+        return 0; /* nothing to grow from */
+    const uint32_t x0 = g->box[0] > 1 ? g->box[0] - 1 : 1, z0 = g->box[1] > 1 ? g->box[1] - 1 : 1;
+    const uint32_t x1 = g->box[2] + 2 < g->nx ? g->box[2] + 1 : g->nx - 2, z1 = g->box[3] + 2 < g->nz ? g->box[3] + 1 : g->nz - 2;
+    for (uint32_t iz = z0; iz <= z1; ++iz)
+        for (uint32_t ix = x0; ix <= x1; ++ix)
         {
             const size_t i = (size_t)iz * g->nx + ix;
             uint8_t* c = &g->m[i];
@@ -276,6 +310,7 @@ static uint32_t fill_pass(FillGrid* g, int pass, int strict)
                 continue;
             }
             g->dp[i] = dp, *c = (uint8_t)(2 + pass), ++made;
+            fill_box(g->box, ix, iz);
         }
     return made;
 }
