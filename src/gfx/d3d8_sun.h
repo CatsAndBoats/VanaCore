@@ -19,6 +19,9 @@ float d3d8_night(void);
 /* Indoors, 0 to 1 ([graphics.effects] indoor_bright and indoor_dark: d3d8_night.h night_light): a Mog House, a zone lit by a fixed
  * light alone (its DAT, or its sun not moving with the clock for 10 seconds), as the last d3d8_sun_pick eased it */
 float d3d8_inside(void);
+/* 1 in a zone its DAT says is lit by a fixed light alone (d3d8_set_fixed_light): a cave, a dungeon, a room, with no sky and so no
+ * horizon (d3d8_water_level.h sea_level) */
+int d3d8_fixed_light(void);
 /* indoor_light as it is here, either way (1 lower in a Mog House): brighter, 0 to 5, and darker, 0 to 1, each x d3d8_inside */
 float d3d8_indoor_bright(void);
 float d3d8_indoor_dark(void);

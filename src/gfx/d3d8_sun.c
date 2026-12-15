@@ -72,6 +72,11 @@ void d3d8_set_fixed_light(int on)
     g_fixed_light = on;
 }
 
+int d3d8_fixed_light(void)
+{
+    return g_fixed_light;
+}
+
 static volatile int g_warping; /* d3d8_set_warping: a home point's teleport under way (GfxScene.warping) */
 
 void d3d8_set_warping(int on)

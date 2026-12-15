@@ -121,11 +121,17 @@ static int sea_dry_ok(float y)
     return g_dry.level_ok;
 }
 
+static int g_water_ship; /* a ferry's zone (below, SEA_SHIP_LEAST) */
+
 /* The sea's level for the sheet drawn on to the horizon: the tiles' or chunks' at the rim once SEA_LEAST are seen (sea_note),
  * else the shore's, where the zone has water floors at its rim and no sea of its own (Valkurm Dunes: the sea is painted on the
  * sky's dome, the beach's wet sand is shallow water to the footsteps). 0: none */
 static int sea_level(float* y)
 {
+    /* a zone lit by a fixed light alone (a cave, a dungeon: its DAT) has no sky and no horizon: Gusgen Mines' pools at its rim were
+     * the shore's level, and the sheet flooded the mine's bottom floors under it (2026-12-15). A ferry's zone has its sea whatever */
+    if (d3d8_fixed_light() && !g_water_ship)
+        return 0;
     if (g_sea.n >= SEA_LEAST)
         return *y = g_sea.y, sea_dry_ok(g_sea.y);
     if (sea_zone() && g_wfloor.rim_n >= SEA_RIM_LEAST)
@@ -143,7 +149,6 @@ static int sea_level(float* y)
  * level sheets round the boat, 274 and 658 yalms across (2026-11-21), and nothing past them: the water model's level sheets
  * SEA_SHIP_LEAST across or more are the sea's there, and VanaCore's sea plane goes on to the horizon from them */
 #define SEA_SHIP_LEAST 200.0f
-static int g_water_ship;
 /* The zones VanaCore's water is never drawn in (d3d8_set_water_zones_off: data\water_zones.json's "water": false), the game's own
  * left as with water=0 (g_water_zone_off); the zone the player is in, -1 before the first */
 #define WATER_OFF_MOST 1024
