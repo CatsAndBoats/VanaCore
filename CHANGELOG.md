@@ -1,6 +1,17 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.60
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.61
+
+### Changed
+- Addons: LuaSec's ssl.wrap works, so AutoPricer reads FFXIAH's prices (issue #72)
+
+### Fixed
+- Windower addons: get_info().logged_in is true at the login event, so WideScanTool sets itself up again (issue #75)
+
+### Misc
+- README: JMelt173 in Special Thanks, for in-depth bug reports and feature requests
+
+## 0.9.60
 
 ### Changed
 - Equipment Stats: ranked augments (Nyame, Knight's Beads +2) counted the way the game shows them (issue #74)
