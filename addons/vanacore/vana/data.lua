@@ -2369,7 +2369,7 @@ TIPS.rows = {
         .. 'Higher is smoother and steadier but trails behind things that move.\n'
         .. 'Lower is crisper and grainier. 0 shades each frame on its own.',
     -- Reflections
-    ['graphics.effects.refl'] = 'How strong and how wet reflections look, 1 to 10. Low is a soft sheen seen at low angles. High is a dark, sharp mirror.',
+    ['graphics.effects.refl'] = 'How strong and how wet reflections look, 1 to 25. Low is a soft sheen seen at low angles. High is a dark, sharp mirror.',
     ['graphics.effects.refl_rough'] = 'How blurry the reflections are, 0 to 10.',
     ['graphics.effects.refl_dist'] = 'How far from the ground a reflected thing can be, in world units. Farther things fade out of the reflection.',
     ['graphics.effects.refl_range'] = 'How far from the camera the ground reflects in full, in world units. Past it the reflection fades out, and is gone a fifth further on: 100 fades out by 120. 0 is no limit.',
@@ -5027,9 +5027,11 @@ local TABS = {
                     end
                     return row
                 end)(),
-                -- Strength 1 to 10 as 0.2 to 2.0 in vanacore.ini (shown = kept * 5), Roughness 0 to 10 as 0 to 1.0 (* 10), Surface
+                -- Strength 1 to 25 as 0.08 to 2.0 in vanacore.ini (shown = kept * 12.5: finer steps than the 1 to 10 it was, asked
+                -- for 2026-12-16; vanacore.ini keeps the same strength, so a saved one looks as it did: 1.2, the old 6, shows as 15;
+                -- its default 12.5 is refl 1.0, the effect's `on`), Roughness 0 to 10 as 0 to 1.0 (* 10), Surface
                 -- Depth 0 to 20 as 0 to 2.0 (shown = kept * 10: the 2 is its 0.2 default; finer steps, asked for 2026-11-27), Lift 1 to 10 as 0 to 0.5 (shown = kept * 18 + 1)
-                trimmed(shown_as(slider('Strength', FX, 'refl', 5, 1, 10, 1, '%d'), 5)),
+                trimmed(shown_as(slider('Strength', FX, 'refl', 12.5, 1, 25, 1, '%d'), 12.5)),
                 -- the ray's steps (16 to 128) and the blur's taps: more is cleaner and costs more
                 -- (4 is an ini edit, as the occlusion's)
                 choice('Quality', FX, 'refl_quality', '2', { { '0', 'Low' }, { '1', 'Medium' }, { '2', 'High' }, { '3', 'Max' } }),
@@ -7993,7 +7995,7 @@ local function reset_rows(rows, switches)
     end
     -- an effect off by default (its strength's default 0: reflections, the cel look) has its strength's slider set to the
     -- slider's own default, not taken out: taken out, it was 0 again and the effect went off with it. That default is the
-    -- effect's `on` (Reflections' Strength 5, Depth of Field's Blur 12), so the slider's own reset writes the same: at 0, it
+    -- effect's `on` (Reflections' Strength 12.5, Depth of Field's Blur 12), so the slider's own reset writes the same: at 0, it
     -- turned the effect off where the panel's Reset kept it on (2026-11-27)
     local off_by_default = {}
     for _, row in ipairs(rows) do
@@ -8011,7 +8013,7 @@ local function reset_rows(rows, switches)
         if not enabled or (tonumber(vana.config.get(row.section, row.key) or '') or 0) <= 0 then
             return false
         end
-        -- (the slider's default is a shown one: Strength's 5 is refl 1.0. Written as it was, refl 5 showed as 25, held at 10)
+        -- (the slider's default is a shown one: Strength's 12.5 is refl 1.0. Written as it was, refl 12.5 was past the top)
         local value = head.on
         if row.default > 0 then
             value = row.to_kept and row.to_kept(row.default) or row.default
