@@ -39,7 +39,7 @@ static void stop(void) { x87sse_close(conv); }
 
 `x87sse_close` takes the jumps back. The copies stay in memory, because a thread may still be in one. They don't need the host DLL any more. If a thread can't be suspended at that moment the jumps stay, and the copies go on working; to be sure, turn everything off with `x87sse_enable_list` first and look at each function's `on`.
 
-`x87sse_state_ok` tells whether the calling thread's FPU and SSE are set as the converted code needs. Call it now and then on the module's floating-point thread.
+`x87sse_state_ok` tells whether the calling thread's FPU and SSE are set as the converted code needs, with every SSE exception masked. Call it now and then on the module's floating-point thread.
 
 `x87sse_get` and `x87sse_find` tell what became of a function: its copy, the reason if it has none (`why`), and how many x87 instructions are left in the copy and what for (`left`).
 
@@ -48,6 +48,8 @@ The API isn't thread-safe: call it from one thread at a time. Only `x87sse_origi
 ### Hooks and pattern searches in the same process
 
 A function called from a copy sees a return address in the copy. Code that compares return addresses with places in the module has to ask `x87sse_original_address(conv, _ReturnAddress())` first, which gives the matching address in the module, or the address itself when it isn't in a copy.
+
+A host that writes to the module calls `x87sse_release` with the place first. The functions with any of those bytes in their code go back to the original for good. So the host's bytes don't land in a jump, and take effect at once. It is also the call for code the host has found and may hook, with `starts` at 1: it then concerns only functions whose first five bytes, where the jump is, are in the range.
 
 A converted function starts with a jump, so a search for its first bytes fails. `x87sse_original_bytes` copies a part of the module as it would be without these jumps, with everyone else's patches. Search in that, or before the conversion.
 
@@ -129,5 +131,4 @@ Only the converter is here, not its tests, which need Visual Studio 2022 and Pyt
 - The patterns it knows for compares, jump tables and the C runtime's float-to-integer helper are those of Visual C++ 6 and later.
 - Functions without a reference anywhere in the module are left alone.
 - If something patches a converted function that others call directly at the very moment they are in it, one value of the caller may be lost.
-- The copies use up to 16 bytes below esp for a moment, where they move a value between SSE and the x87 (at bridges, returns and kept values). Something that suspends a thread, looks at it and lets it go on does no harm. Something that makes a suspended thread run other code, or pushes onto its stack, has to leave those bytes alone, or a value may be lost; the original code seldom needs that care.
 - A debugger or profiler shows the copies as code without a module.

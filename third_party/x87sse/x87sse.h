@@ -96,6 +96,12 @@ uint32_t x87sse_enable_list(x87sse*, const uint32_t* rvas, uint32_t n, int on);
    it), or that relies on a read-only constant that changed; returns how many. Call it now and then. */
 uint32_t x87sse_check(x87sse*);
 
+/* Before the host writes to [at, at + n) in the module, or has read code there that it may hook: the functions with any of these
+   bytes in their code go back to the original for good, at once, not at the next x87sse_check. starts 1: only those whose first
+   five bytes, where the jump is, are among them. 1 when none of them is on any more, 0 when a thread couldn't be stopped or is in
+   the jump: call again. Costs a few microseconds where no function is concerned. */
+int x87sse_release(x87sse*, const void* at, size_t n, int starts);
+
 /* p itself, unless it lies in a copy: then the place in the module it stands for. For code that compares return
    addresses with places in the module: what is called from a copy returns to the copy. Takes a fraction of a
    microsecond, from any thread, but not while functions are being converted. */
@@ -106,7 +112,7 @@ uint8_t* x87sse_original_address(x87sse*, const void* p);
 void x87sse_original_bytes(x87sse*, const void* from, void* to, size_t n);
 
 /* 1 if the calling thread's FPU and SSE are set as the converted code needs: the precision pc24 says, rounding to
-   nearest in both, denormals kept. Call it now and then on the thread that runs the module. */
+   nearest in both, denormals kept, every SSE exception masked. Call it now and then on the thread that runs the module. */
 int x87sse_state_ok(x87sse*);
 
 /* All off, then everything is freed but the converted code and its constants, because a thread may still be in it.

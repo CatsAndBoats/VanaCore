@@ -15,6 +15,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
+#include "x87.hpp"
 
 // Ported from xiperf (github.com/xirefined/xiperf, src/glare.c, vblock.c, texpool.c and sbguard.c; Copyright (c) 2026
 // xirefined, MIT License: THIRD_PARTY_NOTICES.md). The state-block guard and the texture pool share one AddRef/Release
@@ -564,6 +565,7 @@ bool looks_like_return(std::uint32_t value)
 // 2 the game's code, 1 code that passes the call on (VanaCore's own, a loader's layer), 0 any other
 int code_kind(std::uint32_t address)
 {
+    address = x87::caller(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(address))); // (a converted copy's is the game's)
     static std::uint32_t cached[16] = {};
     static std::uint8_t kinds[16] = {};
     if (address - g_game_lo < g_game_hi - g_game_lo)

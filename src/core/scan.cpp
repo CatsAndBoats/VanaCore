@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "sigs.hpp"
+#include "x87.hpp"
 
 namespace vanacore::scan {
 namespace {
@@ -72,6 +73,20 @@ const BYTE* search(const BYTE* begin, const BYTE* end, const std::vector<int>& b
     return nullptr;
 }
 
+// search() in the code as it is without the converter's jumps ([client] cpu.x87). What's found may be hooked or patched: the
+// converter keeps out of it
+const BYTE* search_code(const BYTE* begin, const BYTE* end, const std::vector<int>& bytes, unsigned& count)
+{
+    std::vector<BYTE> copy;
+    const BYTE* const code = x87::as_it_was(begin, static_cast<size_t>(end - begin), copy);
+    const BYTE* const at = search(code, code + (end - begin), bytes, count);
+    if (at == nullptr)
+        return nullptr;
+    const BYTE* const found = begin + (at - code);
+    x87::found(reinterpret_cast<std::uintptr_t>(found), bytes.size());
+    return found;
+}
+
 bool readable(const MEMORY_BASIC_INFORMATION& info)
 {
     constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
@@ -90,7 +105,7 @@ std::uintptr_t find_in(HMODULE module, const std::vector<int>& bytes)
             continue;
         const BYTE* begin = base + section->VirtualAddress;
         unsigned count = 0;
-        if (const BYTE* found = search(begin, begin + section->Misc.VirtualSize, bytes, count))
+        if (const BYTE* found = search_code(begin, begin + section->Misc.VirtualSize, bytes, count))
             return reinterpret_cast<std::uintptr_t>(found);
     }
     return 0;
@@ -120,7 +135,7 @@ std::uintptr_t find_range(std::uintptr_t begin, std::size_t size, const std::vec
         }
         if (run_end > end)
             run_end = end;
-        if (const BYTE* found = search(reinterpret_cast<const BYTE*>(at), reinterpret_cast<const BYTE*>(run_end), bytes, count))
+        if (const BYTE* found = search_code(reinterpret_cast<const BYTE*>(at), reinterpret_cast<const BYTE*>(run_end), bytes, count))
             return reinterpret_cast<std::uintptr_t>(found);
         at = run_end;
     }

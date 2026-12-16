@@ -329,7 +329,7 @@ SOFTWARE.
 
 ## x87sse
 
-x87sse by xirefined, in `third_party/x87sse`, built into VanaCore.Core.dll: the game's x87 code turned into SSE2 in memory (`[client] cpu.x87`). Licensed under the MIT License.
+Source: written for VanaCore by xirefined; it has no repository of its own. `third_party/x87sse`, built into VanaCore.Core.dll: the game's x87 code turned into SSE2 in memory (`[client] cpu.x87`). Licensed under the MIT License.
 
 ```
 MIT License

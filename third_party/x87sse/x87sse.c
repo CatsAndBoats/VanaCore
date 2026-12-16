@@ -86,6 +86,7 @@ typedef struct fn {
     u8 patchable;
     u8 clob;                 /* xmm registers it and its callees may change */
     u8 busy, tried, elig;
+    u8 held;                 /* the host has it back: never on again (x87sse_release) */
     u8 other;                /* may run in a thread that isn't the one the FPU was set up on */
     u8 cw;                   /* CW_ flags: what it does to the FPU's control word */
     u32 when, seen;          /* order of analysis */
@@ -1910,7 +1911,6 @@ static int is_f(emitter* e, int p) { return FAST(e) && p <= 24; } /* held as a f
 /* SSE encodings: pfx 0 for none */
 static void sse_rr(emitter* e, int pfx, int op, int reg, int rm) { if (pfx) b1(e, pfx); b1(e, 0x0F); b1(e, op); b1(e, 0xC0 | reg << 3 | rm); }
 static void sse_rk(emitter* e, int pfx, int op, int reg, const void* k) { if (pfx) b1(e, pfx); b1(e, 0x0F); b1(e, op); b1(e, reg << 3 | 5); abs32(e, k); }
-static void sse_rt(emitter* e, int pfx, int op, int reg, int disp) { if (pfx) b1(e, pfx); b1(e, 0x0F); b1(e, op); b1(e, 0x44 | reg << 3); b1(e, 0x24); b1(e, disp & 255); } /* [esp+disp8] */
 static void sse_rm(emitter* e, int pfx, int op, int reg, const ins* i) { /* i's memory operand */
     const u8* s = tx(e->x, i->off); u32 k;
     for (k = 0; k + 1 < (u32)i->ob + 1; k++) if (s[k] != 0x66 && s[k] != 0xF2 && s[k] != 0xF3) b1(e, s[k]);
@@ -1919,6 +1919,14 @@ static void sse_rm(emitter* e, int pfx, int op, int reg, const ins* i) { /* i's 
     b1(e, (i->modrm & 0xC7) | reg << 3);
     bn(e, s + i->mb + 1, (u32)(i->len - i->mb - 1));
 }
+/* A value goes between SSE and the x87 through memory: room for it is made on the stack and given back with lea, which leaves the
+   flags alone, so nothing is ever written below esp. In between only [esp] is used: an operand of the original's may be esp's too */
+static void room(emitter* e, int n) { b1(e, 0x8D); b1(e, 0x64); b1(e, 0x24); b1(e, n & 255); } /* lea esp, [esp + n] */
+static void x87_top(emitter* e, int op, int ext) { b1(e, op); b1(e, 0x04 | ext << 3); b1(e, 0x24); } /* an x87 instruction on [esp]: ext 0 fld, 3 fstp with D9, DD */
+static void sse_top(emitter* e, int pfx, int op, int reg) { if (pfx) b1(e, pfx); b1(e, 0x0F); b1(e, op); b1(e, 0x04 | reg << 3); b1(e, 0x24); } /* [esp] */
+static void give(emitter* e, int f, int r) { room(e, -8); sse_top(e, f ? 0xF3 : 0xF2, 0x11, r); x87_top(e, f ? 0xD9 : 0xDD, 0); room(e, 8); } /* r pushed on the x87 stack */
+static void take(emitter* e, int f, int r) { room(e, -8); x87_top(e, f ? 0xD9 : 0xDD, 3); sse_top(e, f ? 0xF3 : 0xF2, 0x10, r); room(e, 8); } /* ... and popped into r */
+
 static void mov_rr(emitter* e, int d, int s) { if (d != s) sse_rr(e, 0, 0x28, d, s); } /* movaps */
 
 static int slot_reg(emitter* e, int reg) { int k; for (k = 0; k < e->s.n; k++) if (e->s.loc[k] == reg) return k; return -1; }
@@ -1957,8 +1965,7 @@ static int alloc(emitter* e) { /* a free register, locked until the instruction 
 static void to_f(emitter* e, int slot, int why) {
     int r = e->s.loc[slot], f = is_f(e, e->s.p[slot]);
     if (r < 0) return;
-    sse_rt(e, f ? 0xF3 : 0xF2, 0x11, r, -8);
-    b1(e, f ? 0xD9 : 0xDD); b1(e, 0x44); b1(e, 0x24); b1(e, 0xF8); count(e, why);
+    give(e, f, r); count(e, why);
     e->s.loc[slot] = -1; e->s.f[e->s.nf++] = (u8)slot;
 }
 static void to_x(emitter* e, int slot, int why) {
@@ -1967,9 +1974,8 @@ static void to_x(emitter* e, int slot, int why) {
     if (e->s.p[slot] > 53) { e->err = "a wide value where a double is needed"; return; }
     r = alloc(e);
     fxch(e, pos_of(e, slot), why);
-    b1(e, f ? 0xD9 : 0xDD); b1(e, 0x5C); b1(e, 0x24); b1(e, 0xF8); count(e, why);
+    take(e, f, r); count(e, why);
     e->s.nf--;
-    sse_rt(e, f ? 0xF3 : 0xF2, 0x10, r, -8);
     e->s.loc[slot] = (signed char)r;
 }
 static void to_x2(emitter* e, int a, int b, int why) { /* the upper one first, which saves an fxch */
@@ -2046,22 +2052,18 @@ static void write_slow(emitter* e) {
         for (j = 0; j < 2; j++) if (s->at[j]) { u32 d = at - s->at[j] - 4; memcpy(e->b.p + s->at[j], &d, 4); }
         if (s->popf) b1(e, 0x9D);
         if (s->kind < 2) {
-            sse_rt(e, 0xF2, 0x11, s->l, -8);
-            b1(e, 0xDD); b1(e, 0x44); b1(e, 0x24); b1(e, 0xF8); count(e, X87SSE_LEFT_RARE);
+            give(e, 0, s->l); count(e, X87SSE_LEFT_RARE);
             if (s->kind == 1) { b1(e, 0xD9); b1(e, 0xFA); count(e, X87SSE_LEFT_RARE); }
             else {
                 int op = s->aop & ~1; /* the operands are already in order */
                 if (s->aop == 1) op = 1;
                 if (s->mem) { const u8* o = tx(e->x, i->off); bn(e, o, i->ob); b1(e, 0xDC); b1(e, (i->modrm & 0xC7) | op << 3); bn(e, o + i->mb + 1, (u32)(i->len - i->mb - 1)); }
-                else { sse_rt(e, 0xF2, 0x11, s->r, -16); b1(e, 0xDC); b1(e, 0x44 | op << 3); b1(e, 0x24); b1(e, 0xF0); }
+                else { room(e, -8); sse_top(e, 0xF2, 0x11, s->r); x87_top(e, 0xDC, op); room(e, 8); }
                 count(e, X87SSE_LEFT_RARE);
             }
-            if (FAST(e)) { b1(e, 0xD9); b1(e, 0x5C); b1(e, 0x24); b1(e, 0xF8); sse_rt(e, 0xF3, 0x10, s->res, -8); }
-            else { b1(e, 0xDD); b1(e, 0x5C); b1(e, 0x24); b1(e, 0xF8); sse_rt(e, 0xF2, 0x10, s->res, -8); }
-            count(e, X87SSE_LEFT_RARE);
+            take(e, FAST(e), s->res); count(e, X87SSE_LEFT_RARE);
         } else { /* __ftol of something out of an int's range */
-            sse_rt(e, s->aop ? 0xF3 : 0xF2, 0x11, s->l, -8);
-            b1(e, s->aop ? 0xD9 : 0xDD); b1(e, 0x44); b1(e, 0x24); b1(e, 0xF8); count(e, X87SSE_LEFT_RARE);
+            give(e, s->aop, s->l); count(e, X87SSE_LEFT_RARE);
             b1(e, 0xE8); b4(e, 0);
             if (!grow(e->x, (void**)&e->rel, &e->caprel, e->nrel + 1, sizeof(rel))) { e->err = "out of memory"; return; }
             e->rel[e->nrel].at = here(e) - 4; e->rel[e->nrel++].abs = (u32)(size_t)e->x->base + (u32)i->target;
@@ -2139,13 +2141,13 @@ static void arith_native(emitter* e, const ins* i) {
     pr = res_bits(e->x, i->aop, s->p[D], s->p[S]);
     if (s->loc[D] == -1 && s->loc[S] >= 0) { /* D op m64 */
         fxch(e, pos_of(e, D), why);
-        sse_rt(e, is_f(e, s->p[S]) ? 0xF3 : 0xF2, 0x11, s->loc[S], -8);
-        b1(e, is_f(e, s->p[S]) ? 0xD8 : 0xDC); b1(e, 0x44 | i->aop << 3); b1(e, 0x24); b1(e, 0xF8); count(e, why);
+        room(e, -8); sse_top(e, is_f(e, s->p[S]) ? 0xF3 : 0xF2, 0x11, s->loc[S]);
+        x87_top(e, is_f(e, s->p[S]) ? 0xD8 : 0xDC, i->aop); room(e, 8); count(e, why);
         if (i->pop) s->loc[S] = -2;
     } else if (s->loc[S] == -1 && s->loc[D] >= 0 && i->pop) { /* the same the other way round, in S's place */
         fxch(e, pos_of(e, S), why);
-        sse_rt(e, is_f(e, s->p[D]) ? 0xF3 : 0xF2, 0x11, s->loc[D], -8);
-        b1(e, is_f(e, s->p[D]) ? 0xD8 : 0xDC); b1(e, 0x44 | (i->aop < 4 ? i->aop : i->aop ^ 1) << 3); b1(e, 0x24); b1(e, 0xF8); count(e, why);
+        room(e, -8); sse_top(e, is_f(e, s->p[D]) ? 0xF3 : 0xF2, 0x11, s->loc[D]);
+        x87_top(e, is_f(e, s->p[D]) ? 0xD8 : 0xDC, i->aop < 4 ? i->aop : i->aop ^ 1); room(e, 8); count(e, why);
         s->f[s->nf - 1] = (u8)D; s->loc[D] = -1; s->loc[S] = -2;
     } else {
         to_f(e, S, why); to_f(e, D, why);
@@ -2551,14 +2553,14 @@ static void write_others(emitter* e) { /* the second way of each direct call: th
         for (j = 0; j < o.s.n; j++) if (o.s.loc[j] >= 0) {
             int f = is_f(e, o.s.p[j]);
             r = o.s.loc[j]; order[n++] = j;
-            sse_rt(e, f ? 0xF3 : 0xF2, 0x11, r, -8); b1(e, f ? 0xD9 : 0xDD); b1(e, 0x44); b1(e, 0x24); b1(e, 0xF8); count(e, X87SSE_LEFT_RARE);
+            give(e, f, r); count(e, X87SSE_LEFT_RARE);
         }
         call_abs(e, 0xE8, (u32)(size_t)e->x->base + e->x->f[o.callee].pub.rva);
         mark(e, o.after, 0);
-        if (o.net) { int f = is_f(e, o.resp); b1(e, f ? 0xD9 : 0xDD); b1(e, 0x5C); b1(e, 0x24); b1(e, 0xF8); sse_rt(e, f ? 0xF3 : 0xF2, 0x10, 0, -8); count(e, X87SSE_LEFT_RARE); }
+        if (o.net) { take(e, is_f(e, o.resp), 0); count(e, X87SSE_LEFT_RARE); }
         while (n) {
             int f; j = order[--n]; f = is_f(e, o.s.p[j]);
-            b1(e, f ? 0xD9 : 0xDD); b1(e, 0x5C); b1(e, 0x24); b1(e, 0xF8); sse_rt(e, f ? 0xF3 : 0xF2, 0x10, o.s.loc[j], -8); count(e, X87SSE_LEFT_RARE);
+            take(e, f, o.s.loc[j]); count(e, X87SSE_LEFT_RARE);
         }
         b1(e, 0xE9); b4(e, o.back - here(e) - 4);
         d = at; e->ot[k].s.n = 0; e->ot[k].back = d; /* from now on: where the second way starts */
@@ -2631,9 +2633,11 @@ static void emit_free(emitter* e) {
 
 /* Counts an entry with a value on the x87 stack: fxam says whether st0 is empty. Flags are free at an entry; no register is. */
 static void write_strays(emitter* e) {
-    static const u8 test[] = { 0xD9, 0xE5, 0xDD, 0x7C, 0x24, 0xF0,             /* fxam; fnstsw [esp-16] */
-                               0x66, 0x81, 0x64, 0x24, 0xF0, 0x00, 0x45,       /* and word [esp-16], 4500h */
-                               0x66, 0x81, 0x7C, 0x24, 0xF0, 0x00, 0x41,       /* cmp word [esp-16], 4100h: empty */
+    static const u8 test[] = { 0x8D, 0x64, 0x24, 0xFC,                         /* lea esp, [esp-4] */
+                               0xD9, 0xE5, 0xDD, 0x3C, 0x24,                   /* fxam; fnstsw [esp] */
+                               0x66, 0x81, 0x24, 0x24, 0x00, 0x45,             /* and word [esp], 4500h */
+                               0x66, 0x81, 0x3C, 0x24, 0x00, 0x41,             /* cmp word [esp], 4100h: empty */
+                               0x8D, 0x64, 0x24, 0x04,                         /* lea esp, [esp+4] */
                                0x74, 0x16 };                                  /* je past the rest */
     bn(e, test, sizeof test);
     b1(e, 0xF0); b1(e, 0xFF); b1(e, 0x05); abs32(e, e->strays);                  /* lock inc [0] */
@@ -2923,7 +2927,7 @@ static u32 sse_csr(void) {
 }
 static int state_is(int pc24) {
     u32 w = fpu_cw(), m = sse_csr();
-    return (w & 0x300) == (pc24 ? 0u : 0x200u) && !(w & 0xC00) && !(m & 0xE040); /* precision, rounding; flush to zero, rounding, denormals are zero */
+    return (w & 0x300) == (pc24 ? 0u : 0x200u) && !(w & 0xC00) && !(m & 0xE040) && (m & 0x1F80) == 0x1F80; /* precision, rounding; flush to zero, rounding, denormals are zero; every exception masked */
 }
 int x87sse_state_ok(x87sse* x) { return x ? state_is(x->o.pc24) : 0; }
 
@@ -3122,6 +3126,7 @@ static u32 switch_many(x87sse* x, const i32* which, u32 n, int on) {
         if (!f || !f->pub.code) continue;
         if (f->pub.on == !!on) { done++; continue; }
         our_jmp(f, b);
+        if (on && f->held) { f->pub.why = "given back to the host"; continue; }
         if (on && changed(x, f)) { f->pub.why = "its code changed since it was read"; continue; }
         if (!on && memcmp(f->pub.entry, b, 5)) { f->pub.on = 0; continue; } /* someone else's patch is there now: theirs to take back */
         todo[m++] = which[i];
@@ -3201,6 +3206,34 @@ uint32_t x87sse_check(x87sse* x) {
     for (i = 0; i < n; i++) if (!x->f[w[i]].pub.on) x->f[w[i]].pub.why = "something else changed its code";
     xfree(x, w);
     return n;
+}
+
+static int touches(const x87sse* x, const fn* f, u32 a, u32 n, int starts) { /* is any of a .. a+n in its code, or its first five bytes? */
+    u32 k;
+    if (starts) return a < f->pub.rva + 5 && f->pub.rva < a + n;
+    for (k = 0; k < f->nrng; k++) if (a < f->rng[k].b && f->rng[k].a < a + n) return 1;
+    (void)x;
+    return 0;
+}
+int x87sse_release(x87sse* x, const void* at, size_t n, int starts) {
+    u32 i, a, m = 0; i32* w; int clear = 1;
+    if (!x || !n || (const u8*)at + n <= x->base || (const u8*)at >= x->base + x->image) return 1;
+    a = (u32)((const u8*)at - x->base);
+    if ((const u8*)at < x->base) { n -= (size_t)(x->base - (const u8*)at); a = 0; }
+    if (n > x->image - a) n = x->image - a;
+    for (i = 0; i < x->nlist; i++) { /* usually none: no memory, no stop */
+        fn* f = &x->f[x->list[i]];
+        if (!touches(x, f, a, (u32)n, starts)) continue;
+        f->held = 1; m += f->pub.on;
+    }
+    if (!m) return 1;
+    w = (i32*)xalloc(x, m * 4);
+    if (!w) return 0;
+    for (m = i = 0; i < x->nlist; i++) if (x->f[x->list[i]].pub.on && touches(x, &x->f[x->list[i]], a, (u32)n, starts)) w[m++] = (i32)x->list[i];
+    switch_many(x, w, m, 0);
+    for (i = 0; i < m; i++) { fn* f = &x->f[w[i]]; if (f->pub.on) clear = 0; else f->pub.why = "given back to the host"; }
+    xfree(x, w);
+    return clear;
 }
 
 uint8_t* x87sse_original_address(x87sse* x, const void* p) {

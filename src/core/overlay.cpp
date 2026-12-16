@@ -1321,7 +1321,6 @@ void check_settings()
         return;
     g_ini_time = time;
     g_reloaded = now;
-    x87::pause(); // what a setting turns on may look for the game's code or patch it
     // [logging] enabled changed (the /vana window's switch, /vana logs, a hand edit): on or off now, not at the next start
     log::set_enabled(GetPrivateProfileIntW(L"logging", L"enabled", 1, g_ini.c_str()) != 0);
     log::set_extra(GetPrivateProfileIntW(L"logging", L"extra", 0, g_ini.c_str()) != 0);

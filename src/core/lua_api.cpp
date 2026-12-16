@@ -93,6 +93,7 @@
 #include "window.hpp"
 #include "winimage.hpp"
 #include "zoneweather.hpp"
+#include "x87.hpp"
 
 // LuaSocket's C half (third_party\luasocket), built in
 
@@ -177,6 +178,7 @@ bool write_memory(std::uintptr_t address, const void* data, size_t size)
 {
     if (size == 0)
         return true;
+    x87::release(reinterpret_cast<const void*>(address), size); // (the game's code: its own, not a converted copy's jump)
     MEMORY_BASIC_INFORMATION info{};
     if (VirtualQuery(reinterpret_cast<const void*>(address), &info, sizeof(info)) == 0 || info.State != MEM_COMMIT)
         return false;
