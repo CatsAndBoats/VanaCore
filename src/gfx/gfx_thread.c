@@ -33,7 +33,8 @@
  *   (gfx_thread_sync first).
  *
  * Only the thread that presents (the game's) writes the ring. A call from any other thread (FFXI's loader making a buffer)
- * goes straight to the back end, as it always has; one from the thread itself (the back end calling gfx_* in turn) too.
+ * goes straight to the back end, as it always has, made while the thread stands (gfx_thread_other.h); one from the thread
+ * itself (the back end calling gfx_* in turn) too.
  * Direct3D 12 only: Direct3D 11's FSR steps its jitter its own way. vanacore.log says every 10 s how far ahead the game's
  * thread was, how long it waited and what for. */
 #include "gfx_thread.h"
@@ -326,6 +327,8 @@ static int queued(uint32_t op, const void* args, uint32_t bytes)
     return 0;
 }
 
+#include "gfx_thread_other.h" /* other_stand, other_drain, other_turn_on; gfx_thread_other_in, gfx_thread_other_out */
+
 /* --- static buffers read in place --------------------------------------------------------------------------------------- */
 
 static uint32_t stamp_slot(const GfxBuf* b) { return (uint32_t)(((uintptr_t)b >> 4) * 2654435761u) & (STAMPS - 1); }
@@ -352,6 +355,8 @@ static void stamp(GfxBuf* b, uint32_t pos)
 /* gfx.h: before a static buffer's memory is written or freed */
 void gfx_thread_buf_wait(const GfxBuf* b)
 {
+    if (b && !fe_here())
+        other_drain();
     if (!b || !fe_here())
         return;
     uint32_t i = stamp_slot(b);
@@ -390,7 +395,10 @@ static void ext_note(const void* at)
 __declspec(noinline) void gfx_thread_sync(void)
 {
     if (!fe_here())
+    {
+        other_drain();
         return;
+    }
     if (g_done != (LONG)P.w)
         ext_note(_ReturnAddress());
     drain(W_EXTERNAL);
@@ -471,6 +479,7 @@ static void th_draw(const GfxDraw* d)
 {
     if (!fe_here())
     {
+        other_drain(); /* (an other thread's: the game's quads it sends on, gfx_dispatch.c, go after the draws queued before them) */
         g_real->draw(d);
         return;
     }
@@ -714,6 +723,8 @@ static DWORD WINAPI thread_main(void* arg)
     uint64_t busy_at = 0;
     for (;;)
     {
+        if (g_other_want)
+            other_stand(r);
         const uint32_t w = (uint32_t)g_pw;
         if (r == w)
         {
@@ -723,12 +734,12 @@ static DWORD WINAPI thread_main(void* arg)
             if (g_fe_waiting)
                 SetEvent(g_progress);
             int spin = 0;
-            while (spin++ < SPINS && (uint32_t)g_pw == r)
+            while (spin++ < SPINS && (uint32_t)g_pw == r && !g_other_want)
                 _mm_pause();
-            if ((uint32_t)g_pw != r)
+            if ((uint32_t)g_pw != r || g_other_want)
                 continue;
             InterlockedExchange(&g_sleeping, 1);
-            if ((uint32_t)g_pw == r)
+            if ((uint32_t)g_pw == r && !g_other_want)
                 WaitForSingleObject(g_wake, INFINITE);
             g_sleeping = 0;
             continue;
@@ -766,7 +777,7 @@ static int start(void)
     P.shadow = (GfxDraw*)calloc(DRAW_SLOTS, sizeof(GfxDraw));
     g_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_progress = CreateEventW(NULL, FALSE, FALSE, NULL);
-    if (g_ring && g_copy && P.shadow && g_wake && g_progress)
+    if (g_ring && g_copy && P.shadow && g_wake && g_progress && other_start())
         g_thread = CreateThread(NULL, 2 * 1024 * 1024, thread_main, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (g_thread)
         return 1;
@@ -786,7 +797,8 @@ static int start(void)
  * places, once each. Diagnostic: the log only, a few compares a call */
 void gfx_thread_owner_check(void)
 {
-    if (!g_on || t_thread || ((uint32_t)g_done == (uint32_t)g_pw && GetCurrentThreadId() == g_fe_tid))
+    if (!g_on || t_thread || ((uint32_t)g_done == (uint32_t)g_pw && GetCurrentThreadId() == g_fe_tid) ||
+        GetCurrentThreadId() == g_other_tid) /* (an other thread's call with the thread standing: gfx_thread_other.h) */
         return;
     void* at[6] = { 0 };
     const USHORT n = RtlCaptureStackBackTrace(1, 6, at, NULL);
@@ -873,7 +885,7 @@ const GfxBackend* gfx_thread_switch(const GfxBackend* real)
         memset(P.fresh, 1, sizeof P.fresh);
         P.frame = real->frame(), P.jit_frame = 0;
         pub_here();
-        g_on = 1;
+        other_turn_on();
         rt_log("[recomp] gfx: gfxthread: the back end's calls are made on a thread of their own ([graphics.effects] gfxthread, "
                "frames_ahead=%d)\n", g_ahead);
     }
@@ -927,6 +939,8 @@ static GfxBuf* th_buf_create(uint32_t size)
 static void th_buf_destroy(GfxBuf* b)
 {
     AGen a = { { b } };
+    if (!fe_here())
+        other_drain();
     if (!fe_here() || !queued(OP_BUF_DESTROY, &a, sizeof a))
         g_real->buf_destroy(b);
 }
@@ -956,6 +970,7 @@ static void th_tex_destroy(GfxTex* t)
 {
     if (!fe_here())
     {
+        other_drain(); /* (an other thread's: the draws queued before its call read it) */
         g_real->tex_destroy(t);
         return;
     }

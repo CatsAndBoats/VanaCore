@@ -14,6 +14,7 @@
 #endif
 #include <windows.h>
 
+#include <intrin.h> /* __readfsdword: native_dispatch's thread */
 #include <malloc.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -302,6 +303,7 @@ typedef struct Stub
     Shim fn;       /* NULL: the fallback */
     int nargs;     /* what the fallback pops */
     int told;      /* the fallback was logged */
+    int d3d;       /* a Direct3D 8 method (not one of user32's) */
 } Stub;
 
 #define STUB_BYTES 10
@@ -329,6 +331,7 @@ static void fallback(Guest* g, Stub* s)
 static CRITICAL_SECTION g_lock;
 static volatile LONG g_multithreaded;
 static uint32_t g_create_device = ~0u; /* IDirect3D8::CreateDevice's stub */
+static DWORD g_device_tid;             /* the thread that made the device: the game's */
 
 /* Called from the stubs through dispatch(): edx:eax = the stack pointer to return with, the result */
 static unsigned __int64 __cdecl native_dispatch(uint32_t index, uint32_t esp)
@@ -337,18 +340,29 @@ static unsigned __int64 __cdecl native_dispatch(uint32_t index, uint32_t esp)
     memset(&g, 0, sizeof g);
     g.esp = esp;
     Stub* s = &g_stubs[index];
+    const DWORD tid = __readfsdword(0x24); /* (GetCurrentThreadId's, from the thread's own block: every call comes through here) */
+    if (index == g_create_device && !g_device_tid)
+        g_device_tid = tid;
     if (index == g_create_device && (rd32(esp + 4u + 4u * 4u) & 4u) && !g_multithreaded)
     {
         rt_log("Direct3D 8: the device is multithreaded; its calls are serialized\n");
         InterlockedExchange(&g_multithreaded, 1);
     }
+    /* Another thread's (FFXI's loader, its first seconds): made with [graphics.effects] gfxthread's thread standing
+     * (gfx_thread_other.h). FFXI keeps it apart from the game's own: none of its 17,000 calls a start comes while the game's
+     * thread is inside one (measured, 2026-12) */
+    const int other = s->d3d && g_device_tid && tid != g_device_tid;
     int locked = g_multithreaded != 0;
     if (locked)
         EnterCriticalSection(&g_lock);
+    if (other)
+        gfx_thread_other_in();
     if (s->fn)
         s->fn(&g);
     else
         fallback(&g, s);
+    if (other)
+        gfx_thread_other_out();
     if (locked)
         LeaveCriticalSection(&g_lock);
     return ((unsigned __int64)g.esp << 32) | g.eax;
@@ -388,6 +402,7 @@ uint32_t thunk_for(const char* dll, const char* name)
     uint32_t i = g_nstubs++;
     Stub* s = &g_stubs[i];
     snprintf(s->name, sizeof s->name, "%s", name);
+    s->d3d = !strncmp(name, "IDirect3D", 9);
     if (!strcmp(name, "IDirect3D8::CreateDevice"))
         g_create_device = i;
     for (uint32_t k = 0; k < g_nshims; ++k)
