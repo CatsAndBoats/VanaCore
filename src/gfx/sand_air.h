@@ -314,12 +314,19 @@ static void air_grit_spawn(float dt)
     }
 }
 
-/* how much of the storm's wall stands on the horizon upwind (outdoors, where there's sand): rising over some 10 s as a dust or
- * sand storm comes, sinking as it goes; a dust storm's is some 6 tenths the height of a sand storm's */
+/* a zone whose sand is a shore, with the sea round it: Valkurm Dunes (103). The storm's wall stands on a ring round the zone's
+ * sand (sand.c), out over the sea there, and its haze lies over the water: neither is drawn, the dust blowing past is */
+static int sand_shore(void)
+{
+    return g.zone == 103;
+}
+
+/* how much of the storm's wall stands on the horizon upwind (outdoors, where there's sand, not a shore): rising over some 10 s
+ * as a dust or sand storm comes, sinking as it goes; a dust storm's is some 6 tenths the height of a sand storm's */
 static float storm_amount(float dt)
 {
     float now = g_air.storm;
-    const int on = g.indoors <= 0.5f && g.set.drift > 0.0f && (g.weather == 8 || g.weather == 9);
+    const int on = g.indoors <= 0.5f && g.set.drift > 0.0f && (g.weather == 8 || g.weather == 9) && !sand_shore();
     const float k = fminf(dt / 4.0f, 1.0f);
     now += ((on ? 1.0f : 0.0f) - now) * k;
     if (on)
@@ -557,10 +564,11 @@ static void heat_rects(const GfxScene* s, float* m3)
             m3[k * 4 + j] = k < n ? best[k][j] : 0.0f;
 }
 
-/* the desert's haze: as hot as the place, more in a dust or sand storm, less by night (the sun's own colour fades with it) */
+/* the desert's haze: as hot as the place, more in a dust or sand storm (not on a shore), less by night (the sun's own colour
+ * fades with it) */
 static float haze_amount(const GfxScene* s, const SandEnv* env)
 {
-    const float storm = env->weather == 8 ? 0.6f : env->weather == 9 ? 1.2f : 0.0f;
+    const float storm = sand_shore() ? 0.0f : env->weather == 8 ? 0.6f : env->weather == 9 ? 1.2f : 0.0f;
     const float place = g.zone == 114 || g.zone == 125 || g.zone == 128 || g.zone == 247 ? 1.0f : g.zone == 113 ? 0.6f : 0.0f;
     return g.set.haze * fmaxf(place, storm > 0.0f ? 0.5f : 0.0f) * (1.0f + storm) * (1.0f - 0.6f * saturatef(s->night)) *
         (1.0f - saturatef(env->indoors + s->inside));
