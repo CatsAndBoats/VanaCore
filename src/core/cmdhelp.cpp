@@ -20,7 +20,7 @@ struct Line {
 // answers it, without which it isn't there to help with. `unless`: an addon that answers it in VanaCore's place, with its
 // own help (VanaCam's /photo help). `doubled`: only as //name (Windower's //lua).
 struct Entry {
-    const char* names;
+    const char* names = nullptr;
     std::vector<Line> lines;
     const char* addon = nullptr;
     const char* unless = nullptr;

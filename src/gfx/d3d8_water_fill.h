@@ -155,7 +155,7 @@ static float fill_floor(const FillGrid* g, uint32_t ix, uint32_t iz)
 
 /* the cell (ix, iz) may be made water from its neighbour j (the cell's index in m): its floor not FILL_STEP or more under the
  * neighbour's (either without a floor: may) */
-static int fill_step(FillGrid* g, uint32_t ix, uint32_t iz, size_t j)
+static int fill_step(const FillGrid* g, uint32_t ix, uint32_t iz, size_t j)
 {
     const float a = fill_floor(g, ix, iz), b = fill_floor(g, (uint32_t)(j % g->nx), (uint32_t)(j / g->nx));
     return a >= FILL_NOFLOOR || b >= FILL_NOFLOOR || a - b <= FILL_STEP;
