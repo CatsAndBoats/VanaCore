@@ -8,12 +8,14 @@
  * copy, the vertices' upload - is the same for four vertices as for thousands. Every other call flushes what
  * is kept first, so the back end sees the draws it would have seen, in their order. */
 #include "gfx_backend.h"
+#include "gfx_thread.h"
 #include "zonemesh.h" /* g_gfx_zone_mesh: [graphics.effects] sun_zone_mesh */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-static const GfxBackend* g_backend = &gfx12_backend;
+static const GfxBackend* g_chosen = &gfx12_backend; /* gfx_select's */
+static const GfxBackend* g_backend = &gfx12_backend; /* ... or the thread's in front of it ([graphics.effects] gfxthread) */
 
 /* --- small screen-space quads kept for one draw ---------------------------------------------------------- */
 #define QUAD_MAX 4096     /* quads in one draw */
@@ -212,10 +214,11 @@ static int g_sh_sent_ok; /* (the shadows' hours, below: what the back end was la
 
 void gfx_select(int d3d11)
 {
-    g_backend = d3d11 ? &gfx11_backend : &gfx12_backend;
+    g_chosen = d3d11 ? &gfx11_backend : &gfx12_backend;
+    g_backend = g_backend == &gfx_thread_backend ? gfx_thread_switch(g_chosen) : g_chosen; /* (a back end not chosen let go of) */
     g_sh_sent_ok = 0; /* handed to the new one at the next scene */
 }
-int gfx_selected_d3d11(void) { return g_backend == &gfx11_backend; }
+int gfx_selected_d3d11(void) { return g_chosen == &gfx11_backend; }
 
 int gfx_init(void* window, int vsync)
 {
@@ -261,7 +264,8 @@ void gfx_tex_upload_rect(GfxTex* t, uint32_t face, uint32_t level, uint32_t x, u
     uint32_t pitch)
 {
     quads_flush();
-    g_backend->tex_upload_rect(t, face, level, x, y, w, h, src, pitch);
+    gfx_thread_upload_rect(); /* (made here on the chosen back end, the thread idle: gfx_thread.h) */
+    g_chosen->tex_upload_rect(t, face, level, x, y, w, h, src, pitch);
 }
 void gfx_tex_read(GfxTex* t, uint32_t face, uint32_t level, void* dst, uint32_t pitch)
 {
@@ -277,7 +281,9 @@ void gfx_copy(GfxTex* src, uint32_t sface, uint32_t slevel, uint32_t sx, uint32_
     uint32_t dlevel, uint32_t dx, uint32_t dy)
 {
     quads_flush();
-    g_backend->copy(src, sface, slevel, sx, sy, w, h, dst, dface, dlevel, dx, dy);
+    const GfxThreadCopy c = { src, dst, sface, slevel, sx, sy, w, h, dface, dlevel, dx, dy };
+    if (!gfx_thread_copy(&c)) /* (queued with the thread on; else made here on the chosen back end, the thread idle) */
+        g_chosen->copy(src, sface, slevel, sx, sy, w, h, dst, dface, dlevel, dx, dy);
 }
 void gfx_set_targets(GfxTex* color, uint32_t face, uint32_t level, GfxTex* depth)
 {
@@ -329,6 +335,7 @@ GfxOccl g_gfx_occl = { 0 };
 void gfx_occl_boxes(const float* boxes, uint32_t count)
 {
     GfxOccl* o = &g_gfx_occl;
+    gfx_thread_sync(); /* (the occlusion pass reads the boxes) */
     if (count > GFX_OCCL_MAX)
         count = GFX_OCCL_MAX;
     free(o->boxes), free(o->result);
@@ -356,7 +363,8 @@ void gfx_batch(int open)
 void gfx_scene_done(GfxTex* color, const GfxScene* s)
 {
     quads_flush();
-    gfx_player_pool_forget(); /* the back end's composite keeps it again if it lays one */
+    if (g_backend == g_chosen) /* (the thread forgets it in the scene's turn) */
+        gfx_player_pool_forget(); /* the back end's composite keeps it again if it lays one */
     g_backend->scene_done(color, s);
 }
 void gfx_scene_world_depth(GfxTex* depth)
@@ -622,7 +630,7 @@ void gfx_fx_set(const char* key, float v)
         g_gfx_indoor_light = v == v ? fminf(fmaxf(v, -1.0f), 1.0f) : -0.5f;
     else if (!strcmp(key, "ambient_force"))
         g_gfx_ambient_force = v == v ? fminf(fmaxf(v, 0.0f), 1.0f) : 0.0f;
-    else if (draws_set(key, v))
+    else if (draws_set(key, v) || gfx_thread_set(key, v))
         return;
     else if (!strcmp(key, "refl_walkable")) /* only the floors one can walk on reflect (floors.c) */
         g_gfx_refl_walkable = v == v ? v != 0.0f : 1;
@@ -646,6 +654,7 @@ void gfx_present(GfxTex* backbuffer)
     hud_frame();
     g_target_known = 0;
     g_backend->present(backbuffer);
+    g_backend = gfx_thread_switch(g_chosen); /* ([graphics.effects] gfxthread taken up between frames) */
 }
 void gfx_present_layer(GfxTex* layer)
 {

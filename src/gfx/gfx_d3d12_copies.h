@@ -75,3 +75,33 @@ int gfx_scene_snapshot2(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy
 {
     return snap_take(color, &g_snap2_color, &g_snap2_depth, colour_copy, depth_copy, w, h);
 }
+/* gfx_thread.c's, on the game's thread: the bytes of src gfx_tex_upload reads for a whole level at pitch, as gfx_tex_upload_rect
+ * reads them (the last row to its end, not the pitch's), 0 for none; from what a texture is made with, which doesn't change */
+uint32_t gfx12_tex_upload_bytes(const GfxTex* t, uint32_t level, uint32_t pitch)
+{
+    if (!t || level >= t->levels || t->use == GFX_USE_DEPTH)
+        return 0;
+    uint32_t w, h, pw, ph;
+    level_size(t, level, &w, &h);
+    uint32_t rows = t->block ? (h + 3) / 4 : h, cols = t->block ? (w + 3) / 4 : w;
+    if (t->block)
+    {
+        phys_size(t, level, &pw, &ph);
+        cols = cols < (pw + 3) / 4 ? cols : (pw + 3) / 4, rows = rows < (ph + 3) / 4 ? rows : (ph + 3) / 4;
+    }
+    const uint32_t row = t->conv ? cols * 2 : t->block ? cols * t->block : cols * t->texel; /* (16-bit ones read as they are) */
+    return rows ? pitch * (rows - 1) + row : 0;
+}
+
+/* gfx_thread.c's, on its thread, before a snapshot (which 0 the first pair, 1 the second) it answered for with the pair it had:
+ * 1 when snap_take would take its copies into the pair it keeps for color, making none again and letting none go */
+int gfx12_snap_stable(int which, const GfxTex* color)
+{
+    const GfxTex* kc = which ? g_snap2_color : g_snap_color;
+    const GfxTex* kd = which ? g_snap2_depth : g_snap_depth;
+    const GfxTex* depth = color ? color->depth_seen : NULL;
+    return g_dev && kc && kd && depth && color->type == GFX_TEX_2D && color->use == GFX_USE_RT && depth->use == GFX_USE_DEPTH &&
+        depth->type == GFX_TEX_2D && depth->w == color->w && depth->h == color->h && depth->srv >= 0 && kc->w == color->w &&
+        kc->h == color->h && kc->dxfmt == color->dxfmt && kd->w == depth->w && kd->h == depth->h && kd->dxfmt == depth->dxfmt &&
+        kc->srv >= 0 && kd->srv >= 0;
+}

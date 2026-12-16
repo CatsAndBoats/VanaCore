@@ -52,6 +52,7 @@ static struct
 
 static void zm_free(void)
 {
+    gfx_thread_sync(); /* (the back end reads them in a scene still queued: [graphics.effects] gfxthread) */
     gfx_scene_rt_geometry(NULL, 0, 0, 1, 0, NULL, 0); /* (the ray-traced reflections' tree was built from them: let go of it and its textures first) */
     gfx_buf_destroy(zm.pos);
     gfx_buf_destroy(zm.cut);

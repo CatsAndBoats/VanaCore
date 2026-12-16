@@ -596,15 +596,43 @@ static struct
 {
     GfxTex* tex;
     uint64_t serial, asked;
+    /* copies made again (the scene's target another size or format) let go SKY_COPY_KEEP frames on, not at once: with
+     * [graphics.effects] gfxthread the game's thread is handed the copy as the back end's last Present left it, up to
+     * frames_ahead frames late, and draws the water with it (a copy let go at once was a texture freed under a draw: the GPU
+     * hung a few seconds after the scene's size changed) */
+    GfxTex* old[4];
+    uint64_t old_serial[4];
 } g_skyc;
+#define SKY_COPY_KEEP 12
+
+/* the copies made again let go: those SKY_COPY_KEEP frames old, or all */
+static void sky_copy_reap(int all)
+{
+    for (int i = 0; i < 4; ++i)
+        if (g_skyc.old[i] && (all || g_serial > g_skyc.old_serial[i] + SKY_COPY_KEEP))
+            gfx_tex_destroy(g_skyc.old[i]), g_skyc.old[i] = NULL;
+}
+
+static void sky_copy_retire(GfxTex* t)
+{
+    int at = 0;
+    for (int i = 0; i < 4; ++i)
+        if (!g_skyc.old[i] || g_skyc.old_serial[i] < g_skyc.old_serial[at])
+            at = i;
+    if (g_skyc.old[at] && g_skyc.old[at] != t) /* (four made again in SKY_COPY_KEEP frames: the oldest goes) */
+        gfx_tex_destroy(g_skyc.old[at]);
+    g_skyc.old[at] = t, g_skyc.old_serial[at] = g_serial;
+}
 
 static void sky_copy_take(void)
 {
     if (!g_skyc.asked || g_serial > g_skyc.asked + SKY_COPY_FOR)
         return;
+    sky_copy_reap(0);
     if (!g_skyc.tex || g_skyc.tex->w != g_rt->w || g_skyc.tex->h != g_rt->h || g_skyc.tex->dxfmt != g_rt->dxfmt)
     {
-        gfx_tex_destroy(g_skyc.tex);
+        if (g_skyc.tex)
+            sky_copy_retire(g_skyc.tex);
         g_skyc.tex = gfx_tex_create(GFX_TEX_2D, g_rt->fmt, g_rt->w, g_rt->h, 1, GFX_USE_SAMPLE);
     }
     if (!g_skyc.tex || g_skyc.tex->srv < 0)
@@ -615,6 +643,7 @@ static void sky_copy_take(void)
 
 GfxTex* gfx_sky_copy(int want)
 {
+    sky_copy_reap(0);
     if (want)
         g_skyc.asked = g_serial;
     return g_skyc.tex && g_skyc.serial && g_skyc.serial + 1 >= g_serial ? g_skyc.tex : NULL;

@@ -180,6 +180,31 @@ static void mirror_casters(ID3D12GraphicsCommandList* l, const float* clip_world
     }
 }
 
+/* the mirror's size for color and the scene's viewport at scale (gfx_thread.c's too, on the game's thread: a texture's size is
+ * set when it's made) */
+void gfx12_mirror_size(const GfxTex* color, const GfxScene* s, float scale, uint32_t* w, uint32_t* h)
+{
+    float vw = (float)s->vp[2], vh = (float)s->vp[3];
+    if (vw < 16 || vh < 16 || vw > color->w || vh > color->h)
+        vw = (float)color->w, vh = (float)color->h;
+    scale = scale < 0.125f ? 0.125f : scale > 1.0f ? 1.0f : scale;
+    *w = (uint32_t)(vw * scale + 0.5f) < 64 ? 64 : (uint32_t)(vw * scale + 0.5f);
+    *h = (uint32_t)(vh * scale + 0.5f) < 64 ? 64 : (uint32_t)(vh * scale + 0.5f);
+}
+
+/* gfx_thread.c's, on its thread, before a mirror it answered for with the target the last one gave: 1 when gfx_scene_mirror would
+ * draw into that target as it is (none made again for another size or depth) */
+int gfx12_mirror_stable(const GfxTex* color, const GfxScene* s, float scale)
+{
+    uint32_t w, h;
+    if (!color || !s || !g_mir.color || !g_mir.depth)
+        return 0;
+    gfx12_mirror_size(color, s, scale, &w, &h);
+    const GfxTex* sd = color->depth_seen;
+    return g_mir.color->w == w && g_mir.color->h == h && g_mir.depth->w == w && g_mir.depth->h == h &&
+        g_mir.depth->fmt == (sd && sd->use == GFX_USE_DEPTH ? sd->fmt : F_D24S8);
+}
+
 GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, float scale, float reach)
 {
     const int kept = mirror_wanted(); /* the casters drawn so far this frame have their textures */
@@ -192,12 +217,8 @@ GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, fl
     float M[16], clip_world[16], cam[3];
     if (!mirror_matrix(M, clip_world, cam, s, level) || !(level - cam[1] > 0.05f)) /* (not from under the surface) */
         return NULL;
-    float vw = (float)s->vp[2], vh = (float)s->vp[3];
-    if (vw < 16 || vh < 16 || vw > color->w || vh > color->h)
-        vw = (float)color->w, vh = (float)color->h;
-    scale = scale < 0.125f ? 0.125f : scale > 1.0f ? 1.0f : scale;
-    const uint32_t w = (uint32_t)(vw * scale + 0.5f) < 64 ? 64 : (uint32_t)(vw * scale + 0.5f);
-    const uint32_t h = (uint32_t)(vh * scale + 0.5f) < 64 ? 64 : (uint32_t)(vh * scale + 0.5f);
+    uint32_t w, h;
+    gfx12_mirror_size(color, s, scale, &w, &h);
     const GfxTex* sd = color->depth_seen;
     if (!mirror_targets(w, h, sd && sd->use == GFX_USE_DEPTH ? sd->fmt : F_D24S8))
         return NULL;

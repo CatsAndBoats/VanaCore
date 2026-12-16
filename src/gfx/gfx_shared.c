@@ -1,6 +1,7 @@
 /* gfx_shared.h: what both back ends' scene effects do the same way. */
 #define COBJMACROS
 #include "gfx_shared.h"
+#include "gfx_thread.h" /* (the lights from the game's thread queued in order with its draws, [graphics.effects] gfxthread) */
 
 #include <windows.h>
 #include <dxgi.h>
@@ -68,6 +69,8 @@ void gfx_spell_lights_want(int on)
 
 void gfx_spell_light_add(const float p[3])
 {
+    if (gfx_thread_light(0, p, 3, 0.0f, 0.0f))
+        return;
     if (!g_slight_want)
         return;
     /* the place it belongs to: the nearest within SPELL_LIGHT_MERGE of it */
@@ -232,6 +235,7 @@ float gfx_lamp_link_set(float clock, float weather, float in)
 
 void gfx_zone_lights_set(const float* lights, unsigned count, const float* places, unsigned nplaces)
 {
+    gfx_thread_sync(); /* (VanaCore's, once a Vana'diel minute: the back end reads them) */
     g_zone_nlights = lights ? (count < ZONE_LIGHTS_MOST ? count : ZONE_LIGHTS_MOST) : 0;
     g_zone_nplaces = places ? (nplaces < ZONE_PLACES_MOST ? nplaces : ZONE_PLACES_MOST) : 0;
     if (g_zone_nlights)
@@ -254,6 +258,7 @@ void gfx_zone_lights_set(const float* lights, unsigned count, const float* place
 
 void gfx_placed_lights_set(const float* lights, unsigned count)
 {
+    gfx_thread_sync();
     g_placed_n = lights ? (count < GFX_PLACED_LIGHTS ? count : GFX_PLACED_LIGHTS) : 0;
     if (g_placed_n)
         memcpy(g_placed, lights, g_placed_n * sizeof g_placed[0]);
@@ -485,6 +490,8 @@ static int lamp_flame_new(const float place[3], float height)
 
 void gfx_lamp_light_add(const float p[3], float far2, float radius)
 {
+    if (gfx_thread_light(1, p, 3, far2, radius))
+        return;
     (void)far2;
     if (!g_lamp_want)
         return;
@@ -516,6 +523,7 @@ void gfx_lamp_light_add(const float p[3], float far2, float radius)
 
 unsigned gfx_lamp_flames(float* out, unsigned most)
 {
+    gfx_thread_sync(); /* (every 5 s: the back end writes them) */
     unsigned n = 0;
     for (unsigned f = 0; f < g_nflames && n < most; ++f)
         if (g_flame[f].drawn >= 1.0f)
@@ -525,6 +533,7 @@ unsigned gfx_lamp_flames(float* out, unsigned most)
 
 void gfx_lamp_flames_hours(int lit)
 {
+    gfx_thread_sync();
     /* (the hours changed: every flame starts again from them, lit or not till drawn or undrawn in view) */
     if ((lit != 0) != g_lamp_night)
         for (unsigned f = 0; f < g_nflames; ++f)
@@ -534,6 +543,7 @@ void gfx_lamp_flames_hours(int lit)
 
 void gfx_lamp_flames_seed(const float* xyz, unsigned count)
 {
+    gfx_thread_sync();
     for (unsigned i = 0; i < count; ++i)
     {
         const float* p = xyz + 4 * i;
@@ -668,6 +678,8 @@ unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], cons
 
 void gfx_lamp_chars_set(const float* xyzr, unsigned count)
 {
+    if (gfx_thread_light(2, xyzr, count * 4u, 0.0f, 0.0f))
+        return;
     unsigned n = 0;
     for (unsigned i = 0; i < count && n < 256; ++i)
         if (xyzr[i * 4 + 3] >= 0.0f || xyzr[i * 4 + 3] == -2.0f) /* (under 0: a fixture; -2 one that may have a body) */
@@ -750,6 +762,9 @@ void gfx_height_fog_keep(const float fogc[4], const float fogp[4], const float u
 
 int gfx_height_fog(float m[16])
 {
+    int r;
+    if (gfx_thread_pool(1, m, &r)) /* (the game's thread: what the back end had at the last present) */
+        return r;
     if (!(g_hfog[3] > 0.0f))
         return 0;
     memcpy(m, g_hfog, sizeof g_hfog);
@@ -758,6 +773,9 @@ int gfx_height_fog(float m[16])
 
 int gfx_player_pool(float m[16])
 {
+    int r;
+    if (gfx_thread_pool(0, m, &r))
+        return r;
     if (g_pool[3] <= 0.0f)
         return 0;
     memcpy(m, g_pool, sizeof g_pool);
@@ -1098,7 +1116,7 @@ void gfx_card_remember(uint32_t low, int32_t high, uint32_t vendor, uint32_t dev
 
 int gfx_card_known(void) { return g_card.known; }
 
-void gfx_card_forget(void) { g_card.known = 0; }
+void gfx_card_forget(void) { gfx_thread_sync(), g_card.known = 0; }
 
 void* gfx_card_find(void* factory)
 {

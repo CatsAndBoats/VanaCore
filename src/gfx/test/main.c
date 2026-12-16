@@ -67,6 +67,12 @@ int main(int argc, char** argv)
         vanacore_gfx_fx_set("drawthread", 0.0f);
         printf("VanaCore.GfxTest: the driver's recording on this thread\n");
     }
+    for (int i = 1; i < argc; ++i)
+        if (!strcmp(argv[i], "gfxthread")) /* the back end's calls made on a thread of their own, from the first Present (gfx_thread.c) */
+        {
+            vanacore_gfx_fx_set("gfxthread", 1.0f);
+            printf("VanaCore.GfxTest: the back end on a thread of its own\n");
+        }
     if (argc > 1 && !strcmp(argv[1], "framegen"))
         return framegen();
     const int d3d8_only = argc > 1 && !strcmp(argv[1], "d3d8");

@@ -74,6 +74,7 @@
     <ClCompile Include="gfx_d3d11.c" />
     <ClCompile Include="gfx_d3d12.c" />
     <ClCompile Include="gfx_dispatch.c" />
+    <ClCompile Include="gfx_thread.c" />
     <ClCompile Include="gfx_hlsl.c" />
     <ClCompile Include="gfx_hlsl_shaders.c" />
     <ClCompile Include="floors.c" />
@@ -181,6 +182,8 @@
     <ClInclude Include="gfx_d3d12_elight.h" />
     <ClInclude Include="gfx_d3d12_pipe_kept.h" />
     <ClInclude Include="gfx_d3d12_rec.h" />
+    <ClInclude Include="gfx_thread.h" />
+    <ClInclude Include="gfx_thread_kept.h" />
     <ClInclude Include="gfx_gear.h" />
     <ClInclude Include="gfx_d3d12_gear.h" />
     <ClInclude Include="gfx_d3d12_gear_hlsl.h" />

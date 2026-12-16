@@ -1340,6 +1340,7 @@ typedef struct DrawNote
     const char* what;                 /* NOTE_DRAW's: whose (a string that lives on) */
     uint8_t kind, scope, prim, flags; /* NOTE_*; the pass (GS_*, GS_N: the frame onto the window); the game's GFX_*; DN_* */
     uint32_t count, start;            /* the vertices (or indices) drawn, from */
+    uint32_t pieces;                  /* the game's: a batch's pieces (gfx_d3d12_batch.h), each its count; 1 a lone draw */
     uint32_t vbytes;                  /* the game's: stream 0's bytes from where the draw reads it */
     uint32_t tw, th, tfmt;            /* stage 0's texture (the game's) */
     uint32_t rw, rh, rfmt;            /* the target */
@@ -1493,8 +1494,11 @@ static void note_say(GpuLine out, const char* head, const DrawNote* n)
         snprintf(tex, sizeof tex, ", texture %ux%u format %u", n->tw, n->th, n->tfmt);
     if (n->rw)
         snprintf(onto, sizeof onto, n->rfmt ? ", onto %ux%u format %u" : ", onto %ux%u", n->rw, n->rh, n->rfmt);
-    gpu_say(out, "GPU:   %s %s: %u %s%s%s%s", head, n->what ? n->what : "?", n->count,
-        n->flags & DN_INDEXED ? "indices" : "vertices", what, tex, onto);
+    char pieces[32] = "";
+    if (n->pieces > 1)
+        snprintf(pieces, sizeof pieces, " in each of %u pieces", n->pieces);
+    gpu_say(out, "GPU:   %s %s: %u %s%s%s%s%s", head, n->what ? n->what : "?", n->count,
+        n->flags & DN_INDEXED ? "indices" : "vertices", pieces, what, tex, onto);
 }
 
 static UINT node_marks(const D3D12_AUTO_BREADCRUMB_NODE1* node)
@@ -1599,8 +1603,8 @@ static void breadcrumbs_report(const D3D12_AUTO_BREADCRUMB_NODE1* n, GpuLine out
         const UINT done = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
         if (done >= count)
             continue; /* finished: not where it stopped */
-        if (++unfinished > 3)
-            continue;
+        if (++unfinished > 3 && done == 0)
+            continue; /* (one partly done is said however far down: where a queue stopped, past others not started) */
         const wchar_t* name = n->pCommandListDebugNameW ? n->pCommandListDebugNameW : L"(unnamed)";
         const wchar_t* queue = n->pCommandQueueDebugNameW ? n->pCommandQueueDebugNameW : L"(unnamed)";
         gpu_say(out, "GPU: command list %ls on queue %ls: %u of its %u operations done%s", name, queue, done, count,
@@ -1635,6 +1639,7 @@ static void breadcrumbs_report(const D3D12_AUTO_BREADCRUMB_NODE1* n, GpuLine out
  * these would take the place of. */
 int vanacore_gfx_dred_notes_test(void (*out)(const char* line), int after)
 {
+    gfx_thread_sync(); /* (core's call, made with the back end idle: [graphics.effects] gfxthread) */
     if (g_dred || after < 0 || after > 8)
         return 0;
     const uint32_t sent_was = g_notes_sent;
@@ -1798,6 +1803,7 @@ static void prof_queries(void)
 #ifdef VANACORE
 void vanacore_gfx_record(int on)
 {
+    gfx_thread_sync();
     if (gfx_selected_d3d11())
     {
         /* no frame profile here, but the flicker watch: a recording, or [graphics] profile (FFXI_PROFILE) */
@@ -1817,8 +1823,12 @@ void vanacore_gfx_record(int on)
     g_frame_stats_ok = 0;
 }
 
+int gfx_thread_frame_stats(VanaGfxFrame* out, int* ret); /* (gfx_thread.c: the last Present's, on the game's thread with gfxthread on) */
 int vanacore_gfx_frame_stats(VanaGfxFrame* out)
 {
+    int r;
+    if (gfx_thread_frame_stats(out, &r))
+        return r;
     if (!gfx_profiling || !g_frame_stats_ok || gfx_selected_d3d11())
         return 0;
     *out = g_frame_stats;
@@ -1839,6 +1849,7 @@ typedef char gpu_features_match_the_header[CF_N == VANA_GPU_FEATURES ? 1 : -1];
 
 int vanacore_gfx_scopes(VanaGfxScopes* out)
 {
+    gfx_thread_sync();
     if (!gfx_profiling || gfx_selected_d3d11() || !g_scope_frames)
         return 0;
     memset(out, 0, sizeof *out);
@@ -1876,6 +1887,7 @@ int vanacore_gfx_scopes(VanaGfxScopes* out)
 
 void vanacore_gfx_measure(void)
 {
+    gfx_thread_sync();
     if (g_serial >= g_meas.until) /* again after a while: from nothing */
         memset(&g_meas, 0, sizeof g_meas);
     g_meas.until = g_serial + 30;
@@ -2027,8 +2039,10 @@ static void frame_begin(void)
 }
 
 /* the command list being recorded, opened (and set up) if none is */
+void gfx_thread_owner_check(void); /* (gfx_thread.c: with [graphics.effects] gfxthread on, a use from the wrong thread logged) */
 static ID3D12GraphicsCommandList* list(void)
 {
+    gfx_thread_owner_check();
     frame_begin();
     if (g_list_open)
         return g_list;
@@ -2072,6 +2086,7 @@ static void seen_split(void); /* gfx_d3d12_seen.h: the query open on this list e
 /* executes what is recorded; the frame stays open (its ring is still in use) */
 static void submit(int wait)
 {
+    gfx_thread_owner_check();
     if (!g_list_open)
         return;
     seen_split();
@@ -4147,7 +4162,7 @@ static void game_note(ID3D12GraphicsCommandList* l, const GfxDraw* d, uint32_t n
                                 : g_mout ? "the game's (again, into the motion target)" : "the game's", n);
     if (!dn)
         return;
-    dn->prim = (uint8_t)d->prim, dn->start = indexed ? 0 : d->vertex_start;
+    dn->prim = (uint8_t)d->prim, dn->start = indexed ? 0 : d->vertex_start, dn->pieces = d->ninst ? d->ninst : 1;
     dn->flags = (uint8_t)((indexed ? DN_INDEXED : 0) | (d->vs.rhw ? DN_RHW : 0) | (d->vs.prog ? DN_VS : 0) |
         (d->fs.prog ? DN_PS : 0) | (g_nout ? DN_DETAIL : 0));
     dn->vbytes = d->buf[0] ? d->buf[0]->size - d->buf_off[0] : d->size[0];
@@ -13823,23 +13838,33 @@ void gfx_dlss_set(int quality, const wchar_t* helper, const wchar_t* log)
         wcsncpy(g_dlss.log, log, MAX_PATH - 1);
 }
 
-int gfx_dlss_jitter(float ndc[2])
+/* Halton (2, 3), as many steps as DLSS wants: 8 times the area scale; FSR's the same, of the scale it's drawn at (ceil(8 * n^2),
+ * n the output's width over the render's). 0 while there's no step. gfx_thread.c asks it once a frame and works the step out on
+ * the game's thread, sending it with the frame (gfx12_jitter_set) */
+int gfx12_jitter_params(uint32_t* phases, uint32_t* w, uint32_t* h)
 {
+    *w = g_dlss.in_w, *h = g_dlss.in_h, *phases = 8;
     if (g_dlss.quality < 0 || g_dlss.failed || fsr1_wanted() || !g_dlss.sh || g_dlss.sh->state != VANA_DLSS_READY || !g_dlss.in_w ||
         g_dlss.sh->made != g_dlss.sh->generation)
         return 0;
+    float k = dlss_factor(g_dlss.quality);
+    uint32_t n = (uint32_t)(8.0f / (k * k) + 0.5f);
+    if (g_dlss.upscaler == VANA_UPSCALER_FSR && g_dlss.out_w)
+        k = (float)g_dlss.in_w / (float)g_dlss.out_w, n = (uint32_t)ceilf(8.0f / (k * k) - 0.001f);
+    *phases = n < 8 ? 8 : n;
+    return 1;
+}
+void gfx12_jitter_set(const float jit[2]) { g_dlss.jit[0] = jit[0], g_dlss.jit[1] = jit[1], g_dlss.jit_serial = g_serial; }
+void gfx12_tex_level_size(const GfxTex* t, uint32_t level, uint32_t* w, uint32_t* h) { level_size(t, level, w, h); }
+
+int gfx_dlss_jitter(float ndc[2])
+{
+    uint32_t phases, w, h;
+    if (!gfx12_jitter_params(&phases, &w, &h))
+        return 0;
     if (g_dlss.jit_serial != g_serial)
     {
-        /* Halton (2, 3), as many steps as DLSS wants: 8 times the area scale; FSR's the same, of the scale it's drawn at
-         * (ceil(8 * n^2), n the output's width over the render's) */
-        float k = dlss_factor(g_dlss.quality);
-        uint32_t phases = (uint32_t)(8.0f / (k * k) + 0.5f);
-        if (g_dlss.upscaler == VANA_UPSCALER_FSR && g_dlss.out_w)
-        {
-            k = (float)g_dlss.in_w / (float)g_dlss.out_w;
-            phases = (uint32_t)ceilf(8.0f / (k * k) - 0.001f);
-        }
-        uint32_t i = g_dlss.n++ % (phases < 8 ? 8 : phases) + 1;
+        uint32_t i = g_dlss.n++ % phases + 1;
         g_dlss.jit[0] = halton(i, 2) - 0.5f, g_dlss.jit[1] = halton(i, 3) - 0.5f;
         g_dlss.jit_serial = g_serial;
     }
@@ -13885,6 +13910,7 @@ int gfx_dlss_state(char* message, int size)
 #ifdef VANACORE
 int vanacore_gfx_dlss_times(VanaGfxDlssTimes* out)
 {
+    gfx_thread_sync();
     const VanaDlssShared* sh = g_dlss.sh;
     if (!sh || !sh->gpu_timed || g_dlss.quality < 0 || g_dlss.failed)
         return 0;
@@ -13896,6 +13922,7 @@ int vanacore_gfx_dlss_times(VanaGfxDlssTimes* out)
 
 int vanacore_gfx_dlss_supported(char* why, int size)
 {
+    gfx_thread_sync();
     const char* text = gfx_selected_d3d11() || !g_dev ? "needs DirectX 12"
                        : !dlss_card(0)                ? "needs an NVIDIA RTX 20 series card or later"
                                                       : "";
@@ -13906,6 +13933,7 @@ int vanacore_gfx_dlss_supported(char* why, int size)
 
 int vanacore_gfx_dlss5_supported(char* why, int size)
 {
+    gfx_thread_sync();
     char text[200] = "";
     if (gfx_selected_d3d11() || !g_dev)
         snprintf(text, sizeof text, "needs DirectX 12");
@@ -13931,6 +13959,7 @@ int vanacore_gfx_dlss5_supported(char* why, int size)
 
 void vanacore_gfx_set_upscaler(int upscaler, float sharpness, int version)
 {
+    gfx_thread_sync();
     upscaler = upscaler == VANA_UPSCALER_FSR ? VANA_UPSCALER_FSR : VANA_UPSCALER_DLSS;
     if (upscaler != g_dlss.upscaler)
     {
@@ -13951,6 +13980,7 @@ void vanacore_gfx_set_upscaler(int upscaler, float sharpness, int version)
 
 int vanacore_gfx_fsr_supported(char* why, int size)
 {
+    gfx_thread_sync();
     if (gfx_selected_d3d11())
         return gfx11_fsr_supported(why, size); /* FSR on Direct3D 11 (gfx_d3d11.c) */
     const VanaDlssShared* sh = g_dlss.sh;
@@ -14417,6 +14447,7 @@ static void wd_take(void)
  * or this one's */
 int vanacore_gfx_sun_balls(float* out, int max)
 {
+    gfx_thread_sync();
     return gfx_selected_d3d11() ? gfx11_sun_balls(out, max) : ball_show_read(out, max);
 }
 
@@ -14424,6 +14455,7 @@ int vanacore_gfx_sun_balls(float* out, int max)
  * 0, and why, with no helper running here to ask (DLSS and FSR off, not started yet, given up; Direct3D 11) */
 int vanacore_gfx_dlss_crash_test(int kind, char* why, int size)
 {
+    gfx_thread_sync();
     const char* no = NULL;
     if (!g_dev)
         no = "needs DirectX 12";
@@ -14443,6 +14475,7 @@ int vanacore_gfx_dlss_crash_test(int kind, char* why, int size)
 
 int vanacore_gfx_helper_lost(char* why, int size)
 {
+    gfx_thread_sync();
     if (why && size > 0)
         snprintf(why, size, "%s", g_helper_lost_why);
     return g_helper_lost;
@@ -15652,6 +15685,7 @@ int gfx_dlss_framegen_state(char* message, int size)
 
 void vanacore_gfx_set_framegen_kind(int kind)
 {
+    gfx_thread_sync();
     kind = kind == VANA_FG_FSR ? VANA_FG_FSR : VANA_FG_DLSS;
     if (kind != g_fg.kind)
     {
@@ -17355,7 +17389,7 @@ int gfx_shutdown(void)
     gfx_tex_destroy(g_snap_color), gfx_tex_destroy(g_snap_depth), gfx_tex_destroy(g_snap2_color), gfx_tex_destroy(g_snap2_depth), g_snap_color = g_snap_depth = g_snap2_color = g_snap2_depth = NULL;
     shot_release();
     mirror_release();
-    gfx_tex_destroy(g_skyc.tex), g_skyc.tex = NULL, g_skyc.serial = 0; /* (the water's sky: gfx_d3d12_sky.h) */
+    gfx_tex_destroy(g_skyc.tex), g_skyc.tex = NULL, g_skyc.serial = 0, sky_copy_reap(1); /* (the water's sky: gfx_d3d12_sky.h) */
     mfx_release();
     g_fx.glow_kept_serial = 0;
     g_fx.floors_id = g_fx.floors_depth = NULL, g_fx.floors_state = 0;

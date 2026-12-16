@@ -461,6 +461,11 @@ void gfx_draw(const GfxDraw* d);
  * a kept draw reads is written again (d3d8.c Buffer_Lock). */
 void gfx_draw_run(const GfxDraw* d);
 void gfx_kept_flush(void);
+/* [graphics.effects] gfxthread (gfx_thread.c): the back end's calls made on a thread of their own. What the front end does about it,
+ * no-ops while it's off: gfx_thread_buf_wait before a static buffer's memory is written or freed (the queued draws read it where it
+ * is), gfx_thread_sync before anything else they point at goes (a shader's tokens) or VanaCore changes what the back end reads */
+void gfx_thread_buf_wait(const GfxBuf* b);
+void gfx_thread_sync(void);
 /* The game draws its zone (1, FFXiMain's zone draw begins: core/zonebatch.cpp) and has drawn it (0). Between them, with
  * [graphics.effects] batch on, the back end keeps the zone's draws and sends those of one mesh, texture and state together,
  * one draw for all of their pieces (gfx_d3d12_batch.h); Direct3D 11 draws them as they come. */

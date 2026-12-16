@@ -334,6 +334,7 @@ static void obj_destroy(Obj* o)
     scene_forget(o->gpu);
     water_kept_drop(o->gpu, o->gbuf);
     gfx_tex_destroy(o->gpu);
+    gfx_thread_buf_wait(o->gbuf); /* (its memory read by a draw still queued) */
     gfx_buf_destroy(o->gbuf);
     if (o->mem)
         gheap_free(o->mem);
@@ -2586,6 +2587,7 @@ static void IDirect3DDevice8_DeleteVertexShader(Guest* g)
     Shader* s = vs_of(ARG(1));
     if (!s)
         RET(D3DERR_INVALIDCALL, 2);
+    gfx_thread_sync(); /* (the draws still queued read its tokens) */
     free(s->decl);
     free(s->func);
     memset(s, 0, sizeof *s);
@@ -2703,6 +2705,7 @@ static void IDirect3DDevice8_DeletePixelShader(Guest* g)
     uint32_t i = ARG(1) - 1;
     if (!ARG(1) || i >= g_dev.nps || !g_dev.ps[i].func)
         RET(D3DERR_INVALIDCALL, 2);
+    gfx_thread_sync();
     free(g_dev.ps[i].func);
     memset(&g_dev.ps[i], 0, sizeof(Shader));
     if (g_dev.cur.ps == ARG(1))
@@ -6405,8 +6408,8 @@ static void Buffer_Lock(Guest* g)
         wr32(ARG(3), 0);
         RET(E_OUTOFMEMORY, 5);
     }
-    if (!(ARG(4) & LOCK_READONLY))
-        b->gbuf_dirty = 1, gfx_kept_flush(); /* (a draw kept from this memory is sent as it was: gfx_draw_run) */
+    if (!(ARG(4) & LOCK_READONLY)) /* (a draw kept from this memory is sent as it was: gfx_draw_run; one queued has been made) */
+        gfx_kept_flush(), b->gbuf_dirty = 1, gfx_thread_buf_wait(b->gbuf); /* (what's kept sent first: its draws read it too) */
     wr32(ARG(3), mem + ARG(1));
     RET(D3D_OK, 5);
 }
