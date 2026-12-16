@@ -2146,7 +2146,8 @@ void draw()
             }
             if (ImGui::BeginTabItem("Game code (sampled)")) {
                 if (!g_sampled_seen) {
-                    ImGui::TextWrapped(g_hold ? "Paused: turn Pause off, and the samples come in at the next look."
+                    ImGui::TextWrapped(!sampler::possible() ? "The game's code isn't sampled on a Mac: the rest of the recording is."
+                                       : g_hold ? "Paused: turn Pause off, and the samples come in at the next look."
                                               : "Sampling... the first results come in at the next look.");
                 } else {
                     const std::string length = minutes(recording_seconds(g_recording));

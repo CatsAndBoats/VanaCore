@@ -648,10 +648,36 @@ void install(const wchar_t* install_dir)
     g_data_dir += L"addons\\vanacore\\vana\\data\\";
 }
 
+// Suspending a thread on a Mac (Wine under Rosetta) can change the x87 state it goes on with: between two of the game's
+// instructions an ordinary number then compares as not a number, and the game's search of an animation curve's keys
+// runs on to a null pointer (FFXiMain.dll+0x54661, +0x548CC), seconds into a recording.
+bool possible()
+{
+    static const bool mac = [] {
+        using HostVersion = void(__cdecl*)(const char**, const char**);
+        const auto host = reinterpret_cast<HostVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_host_version"));
+        const char* system = nullptr;
+        const char* release = nullptr;
+        if (host != nullptr)
+            host(&system, &release);
+        return system != nullptr && std::strcmp(system, "Darwin") == 0;
+    }();
+    return !mac;
+}
+
 bool start()
 {
     if (g_run.load())
         return true;
+    if (!possible()) { // (a recording without samples: running() is true until stop())
+        g_head = 0;
+        g_read = 0;
+        g_all = {};
+        g_slow = {};
+        g_run = true;
+        log::write(L"Sampler: off on a Mac, where suspending the game's thread can crash it: the recording has no samples");
+        return true;
+    }
     load_tables();
     // where FFXiMain.dll's code is, for telling a return address from any other number on the stack
     g_code.clear();

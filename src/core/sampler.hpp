@@ -32,6 +32,9 @@ bool start();
 void stop();
 bool running();
 
+// False on a Mac: a recording there has no samples (see start), and everything else it has.
+bool possible();
+
 // A frame, by QueryPerformanceCounter: when it started and ended
 struct Span {
     long long start = 0, end = 0;
