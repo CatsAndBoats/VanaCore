@@ -292,6 +292,10 @@ What to expect:
 - The game window is pasted back as a rectangle, over *everything* in it, other addons' windows included, and its
   corners show the game's picture behind, not your window. Give it only the windows that need it. VanaCore's own panels
   (/vana, the HUD Manager) stay over the game's windows: one that meets a panel is left where it is.
+- The player's `[client] menus.ontop.feather` (Game Options > Menus > Fade addons near menus, 0-64 pixels, default 0)
+  fades your windows into the game window over that many pixels in from its edge instead of cutting them there, with
+  VanaCore's renderer (`renderer=d3d12` or `d3d11`). The cut follows the player's `window.corners` (rounded or cut
+  corners) where the menus have them.
 - A window that covers the screen (a full-screen overlay) puts every game window over everything. Use it on the windows
   that sit where the game's go.
 - Your windows' places are the last frame's, so a window being dragged is a frame behind.

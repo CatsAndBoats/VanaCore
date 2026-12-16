@@ -317,6 +317,10 @@ void d3d8_ui_split(void);
 #define D3D8_RAISE_MOST 8
 void d3d8_raise_take(int x, int y, int w, int h);
 void d3d8_raise_put(void);
+/* [client] menus.ontop.feather: put's cut out of the layer fades over this many of its pixels outward from each place, 0 to
+ * D3D8_RAISE_FEATHER_MOST (0: a hard edge). Any thread; taken at the next put. */
+#define D3D8_RAISE_FEATHER_MOST 64
+void d3d8_raise_feather(int px);
 /* In full screen, the size the back buffer is drawn at with [graphics] resolution=game ([ffxi] resolution.game's, live;
  * stretched over the screen); 0 x 0 for the game's own resolution. resolution=window draws at the window's. */
 void d3d8_set_render_size(uint32_t w, uint32_t h);

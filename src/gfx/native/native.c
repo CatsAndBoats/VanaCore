@@ -998,6 +998,7 @@ int vanacore_gfx_scene_shot(uint32_t* w, uint32_t* h, uint32_t* d3dfmt, void* pi
 
 void vanacore_gfx_raise_take(int x, int y, int w, int h) { d3d8_raise_take(x, y, w, h); }
 void vanacore_gfx_raise_put(void) { d3d8_raise_put(); }
+void vanacore_gfx_raise_feather(int px) { d3d8_raise_feather(px); }
 
 void vanacore_gfx_set_render_size(uint32_t w, uint32_t h) { d3d8_set_render_size(w, h); }
 void vanacore_gfx_set_drawlog(const char* path) { d3d8_set_drawlog(path); }

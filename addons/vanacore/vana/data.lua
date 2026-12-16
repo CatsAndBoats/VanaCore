@@ -3036,6 +3036,8 @@ TIPS.rows = {
         .. 'Off: the game\'s own.',
     ['client.menus.ontop'] = 'The game\'s windows (menus, the action menu, the macro bar, item details, shops) are drawn over fancychat\'s chat, and over the windows of any addon that asks. With fancychat\'s "Prevent obstructing FFXI UI" on, the chat also stays where it is.\n'
         .. 'Off: fancychat draws over them, or slides out of their way, as it does in Ashita.',
+    ['client.menus.ontop.feather'] = 'Where a game window goes over an addon\'s window (Menus over fancychat), the addon\'s window fades into it over this many pixels in from its edge, instead of stopping at a straight edge. The fade follows the windows\' corners (Windows > Corners).\n'
+        .. '0: a straight edge. Needs VanaCore\'s Direct3D 12 or 11 renderer. Plugins\' drawing keeps the straight edge.',
     ['client.items.rows'] = 'How many rows the Items list, the auction house\'s Sell list and the Mog House lists (View House) show before they scroll.',
     ['client.auction.rows'] = 'How many rows the auction house\'s item list shows before it scrolls.',
     ['client.shop.rows'] = 'How many rows a shop\'s list (buying or selling) shows before it scrolls.',
@@ -7045,6 +7047,7 @@ local TABS = {
                 slider('Currency list rows', 'client', 'currencies.rows', 8, 8, 30, 1, '%d'),
                 subheader('Behaviour'),
                 toggle('Menus over fancychat', 'client', 'menus.ontop', true),
+                slider('Fade addons near menus', 'client', 'menus.ontop.feather', 0, 0, 64, 1, '%d px'),
                 toggle('Mouse picks a row only when it moves', 'client', 'menu.hovermove', true),
                 toggle('Ignore the mouse in menus', 'client', 'menu.nomouse', false),
                 toggle('Always auto-sort inventory', 'client', 'items.autosort', true),

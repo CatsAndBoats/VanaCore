@@ -1711,6 +1711,8 @@ void chatlog_refresh()
             place_input(true); // back where the game puts it
         g_input_move = input;
         g_menus_ontop = GetPrivateProfileIntW(L"client", L"menus.ontop", 1, g_chatlog_ini.c_str()) != 0;
+        // the fade round those windows' places in the addons' windows, the screen's pixels (VanaCore's Direct3D 8's alone)
+        vanacore_gfx_raise_feather(static_cast<int>(number(L"menus.ontop.feather", 0, 0, 64)));
         g_hide_for_xiui = GetPrivateProfileIntW(L"client", L"xiuiplus.hidechat", 1, g_chatlog_ini.c_str()) != 0;
         const bool hide = on(L"input.hide");
         if (g_input_hide && !hide && !g_input_hide_addon)

@@ -3504,6 +3504,101 @@ typedef struct
 } Raised;
 static Raised g_raised[D3D8_RAISE_MOST];
 
+/* [client] menus.ontop.feather: the interface layer's pixels the cut fades over, inward from each window's edge (0: a hard
+ * edge). The addons' windows a game window goes over fade into it instead of stopping at a straight line. Only the interface
+ * layer's (ImGui: the addons' windows, fancychat's chat): the copies laid back into the back buffer keep their edges, so
+ * what's drawn into the game's picture (plugins' objects) still stops at the window's place */
+static int g_raise_feather;
+
+void d3d8_raise_feather(int px) { g_raise_feather = px < 0 ? 0 : px > D3D8_RAISE_FEATHER_MOST ? D3D8_RAISE_FEATHER_MOST : px; }
+
+/* The cut shaped as the game's windows are, and faded: drawn as (ZERO, INVSRCALPHA) into the layer (bound), which,
+ * premultiplied, keeps 1 - cover of what's there, its alpha with its colour. Each rect (the layer's pixels) in the windows'
+ * shape ([client] window.corners where the menus have them: d3d8_window_corners, its size in the game's pixels, sx and sy the
+ * layer's pixels in one of them): its edge no cover, the same shape the feather in all cover, the ring between them faded and
+ * what's inside cleared. Round or cut corners get a pixel's fade at least, so the arcs come out smooth. */
+typedef struct
+{
+    float p[4];
+    uint32_t c;
+} RaiseVert;
+
+#define RAISE_ARC 17 /* a corner's points at most (16 segments) */
+
+/* The shape's outline inset by d onto p, clockwise from the top left corner's left end: segs + 1 points a corner, on the
+ * ellipse (rx, ry) about the corner's centre less d (none left: a square corner, d in from both edges). The count */
+static int raise_outline(const float* r, float rx, float ry, int segs, float d, float (*p)[2])
+{
+    int m = 0;
+    const float ex = rx > d ? rx : d, ey = ry > d ? ry : d;                       /* the centre's distance in from the edges */
+    const float ax = rx > d ? rx - d : 0.0f, ay = ry > d ? ry - d : 0.0f;         /* the radii left */
+    for (int k = 0; k < 4; ++k)
+    {
+        const float cx = k == 0 || k == 3 ? r[0] + ex : r[2] - ex, cy = k < 2 ? r[1] + ey : r[3] - ey;
+        for (int i = 0; i <= segs; ++i)
+        {
+            const float t = 1.5707964f * ((float)(k + 2) + (segs ? (float)i / (float)segs : 0.0f));
+            p[m][0] = cx + ax * cosf(t), p[m][1] = cy + ay * sinf(t), ++m;
+        }
+    }
+    return m;
+}
+
+static RaiseVert raise_vert(const float* p, uint32_t cover) { return (RaiseVert){ { p[0], p[1], 0.5f, 1.0f }, cover }; }
+
+static void raise_cut_draw(const float* rects, uint32_t n, float sx, float sy, const uint32_t vp[6])
+{
+    static RaiseVert v[D3D8_RAISE_MOST * 4 * RAISE_ARC * 9];
+    static float outer[4 * RAISE_ARC][2], inner[4 * RAISE_ARC][2];
+    static GfxDraw d;
+    float size = 0.0f;
+    const int shape = d3d8_window_corners(&size);
+    uint32_t nv = 0;
+    for (uint32_t k = 0; k < n; ++k)
+    {
+        const float* r = &rects[k * 4];
+        const float w = r[2] - r[0], h = r[3] - r[1];
+        if (!(w > 0.0f && h > 0.0f))
+            continue;
+        const float rx = shape ? fminf(size * sx, w * 0.5f) : 0.0f, ry = shape ? fminf(size * sy, h * 0.5f) : 0.0f;
+        float f = (float)g_raise_feather;
+        f = fminf(shape && f < 1.0f ? 1.0f : f, fminf(w, h) * 0.5f);
+        const int arc = (int)(fmaxf(rx, ry) * 0.4f) + 2;
+        const int segs = shape == 1 ? 1 : shape == 2 ? (arc < 3 ? 3 : arc > RAISE_ARC - 1 ? RAISE_ARC - 1 : arc) : 0;
+        const int m = raise_outline(r, rx, ry, segs, 0.0f, outer);
+        raise_outline(r, rx, ry, segs, f, inner);
+        for (int i = 0; i < m; ++i) /* the ring: the edge's points none, the inset's all */
+        {
+            const int j = (i + 1) % m;
+            const RaiseVert a = raise_vert(outer[i], 0), b = raise_vert(outer[j], 0);
+            const RaiseVert c = raise_vert(inner[j], 0xFF000000u), e = raise_vert(inner[i], 0xFF000000u);
+            v[nv++] = a, v[nv++] = b, v[nv++] = c, v[nv++] = a, v[nv++] = c, v[nv++] = e;
+        }
+        for (int i = 1; i + 1 < m; ++i) /* inside it (convex): a fan, all cover */
+            v[nv++] = raise_vert(inner[0], 0xFF000000u), v[nv++] = raise_vert(inner[i], 0xFF000000u),
+            v[nv++] = raise_vert(inner[i + 1], 0xFF000000u);
+    }
+    if (!nv)
+        return;
+    memset(&d, 0, sizeof d);
+    d.vs.el[GFX_R_POSITION] = (GfxElem){ 1, 0, GFX_FLOAT4, 0 };
+    d.vs.el[GFX_R_DIFFUSE] = (GfxElem){ 1, 0, GFX_D3DCOLOR, 0 };
+    d.u.offset[GFX_R_DIFFUSE] = (int32_t)offsetof(RaiseVert, c);
+    d.u.stride[0] = (int32_t)sizeof(RaiseVert);
+    d.vs.rhw = 1, d.vs.centered = 1;
+    d.data[0] = v, d.size[0] = nv * (uint32_t)sizeof(RaiseVert);
+    d.prim = GFX_TRIANGLELIST, d.count = nv / 3;
+    d.fs.nstages = 1;
+    d.fs.st[0] = (GfxStage){ 2 /* SELECTARG1 */, 0 /* DIFFUSE */, 0, 1, 2 /* SELECTARG1 */, 0 /* DIFFUSE */, 0, 1, 1, 0, 0, 2 };
+    for (int i = 0; i < 4; ++i)
+        d.u.vp[i] = (float)vp[i], d.u.mat_d[i] = d.u.tfactor[i] = 1.0f;
+    memcpy(d.vp, vp, sizeof d.vp);
+    d.pipe.write_mask = 0xF;
+    d.pipe.blend = 1, d.pipe.src = 1 /* ZERO */, d.pipe.dst = 6 /* INVSRCALPHA */, d.pipe.op = 1 /* ADD */, d.pipe.over = 0;
+    d.cull = 1 /* NONE */, d.fill = 3 /* SOLID */;
+    gfx_draw(&d);
+}
+
 void d3d8_raise_take(int x, int y, int w, int h)
 {
     if (g_raise_taken >= D3D8_RAISE_MOST)
@@ -3554,6 +3649,7 @@ void d3d8_raise_put(void)
     surface_grown(bb, &kx, &ky);
     const double pw = bb->width * kx, ph = bb->height * ky;
     int32_t rects[D3D8_RAISE_MOST * 4];
+    float shaped[D3D8_RAISE_MOST * 4]; /* the same, unrounded: raise_cut_draw's */
     uint32_t cut = 0;
     for (int i = 0; i < taken; ++i)
     {
@@ -3562,17 +3658,27 @@ void d3d8_raise_put(void)
             continue;
         const uint32_t gx = raised->at[0], gy = raised->at[1], gw = raised->at[2], gh = raised->at[3];
         gfx_copy(raised->tex, 0, 0, 0, 0, gw, gh, dst, face, level, gx, gy);
+        float* exact = &shaped[cut * 4];
+        exact[0] = (float)(gx * g_ui_w / pw), exact[1] = (float)(gy * g_ui_h / ph);
+        exact[2] = (float)((gx + gw) * g_ui_w / pw), exact[3] = (float)((gy + gh) * g_ui_h / ph);
         int32_t* rect = &rects[cut++ * 4];
-        rect[0] = (int32_t)floor(gx * g_ui_w / pw), rect[1] = (int32_t)floor(gy * g_ui_h / ph);
-        rect[2] = (int32_t)ceil((gx + gw) * g_ui_w / pw), rect[3] = (int32_t)ceil((gy + gh) * g_ui_h / ph);
+        rect[0] = (int32_t)floor(exact[0]), rect[1] = (int32_t)floor(exact[1]);
+        rect[2] = (int32_t)ceil(exact[2]), rect[3] = (int32_t)ceil(exact[3]);
     }
     if (!cut)
         return;
     const uint32_t vp[6] = { 0, 0, g_ui_w, g_ui_h, 0, f2u(1.0f) };
+    const int shape = g_raise_feather > 0 || d3d8_window_corners(NULL);
     GfxTex* layers[2] = { g_ui_layer && g_ui_drawn ? g_ui_layer : NULL, g_ui_split && g_ui_drawn2 ? g_ui_layer2 : NULL };
     for (int i = 0; i < 2; ++i)
         if (layers[i])
-            gfx_set_targets(layers[i], 0, 0, NULL), gfx_clear(cut, rects, 1, 0x00000000u, 1.0f, 0, vp);
+        {
+            gfx_set_targets(layers[i], 0, 0, NULL);
+            if (shape) /* faded, or in the windows' shape: drawn */
+                raise_cut_draw(shaped, cut, (float)g_ui_w / (float)bb->width, (float)g_ui_h / (float)bb->height, vp);
+            else
+                gfx_clear(cut, rects, 1, 0x00000000u, 1.0f, 0, vp);
+        }
     if (layers[0] || layers[1])
         apply_targets();
 }

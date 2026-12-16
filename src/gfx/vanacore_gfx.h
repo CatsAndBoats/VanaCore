@@ -1081,6 +1081,9 @@ int vanacore_gfx_scene_shot(uint32_t* w, uint32_t* h, uint32_t* d3dfmt, void* pi
  * this frame. */
 void vanacore_gfx_raise_take(int x, int y, int w, int h);
 void vanacore_gfx_raise_put(void);
+/* [client] menus.ontop.feather: put's cut out of VanaCore's interface layer fades over this many of the screen's pixels
+ * outward from each window's place, 0 to 64 (0: a hard edge). Any thread. */
+void vanacore_gfx_raise_feather(int px);
 
 /* In the full-screen modes, the size the frame is drawn at with [graphics] resolution=game ([ffxi] resolution.game's,
  * which changes while the game runs: the frame stretched over the screen); 0 x 0 for the game's own resolution. */
