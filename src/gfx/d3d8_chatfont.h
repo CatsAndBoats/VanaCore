@@ -332,31 +332,28 @@ static int cf_whole(int f) { return f == VANA_FONT_TRADE || (f >= VANA_FONT_GIL 
  * own: every letter in them, their amounts' big letters and their labels' too, cf_what). The Equipment window's text is its
  * slot names' font, VANA_FONT_EQUIP (the names themselves are "menu2fon" letters, cf_equip_font); the stats under it the
  * stats' (equipstats.cpp's area round them) */
-static int cf_area(void)
+static int cf_area_of(int area, int lists)
 {
-    if (g_cf.lists)
+    if (lists)
         return VANA_FONT_LISTS; /* (a window given Menu Lists: its text alone, its labels its area's, cf_what) */
-    return g_cf.area == VANA_FONT_ITEMS || g_cf.area == VANA_FONT_HELP || g_cf.area == VANA_FONT_INPUT || g_cf.area == VANA_FONT_PHRASES ||
-                   g_cf.area == VANA_FONT_TIPS || g_cf.area == VANA_FONT_EQUIP || g_cf.area == VANA_FONT_BUFFS || g_cf.area == VANA_FONT_TARGET ||
-                   cf_whole(g_cf.area)
-               ? g_cf.area
+    return area == VANA_FONT_ITEMS || area == VANA_FONT_HELP || area == VANA_FONT_INPUT || area == VANA_FONT_PHRASES ||
+                   area == VANA_FONT_TIPS || area == VANA_FONT_EQUIP || area == VANA_FONT_BUFFS || area == VANA_FONT_TARGET ||
+                   cf_whole(area)
+               ? area
                : VANA_FONT_MENUS;
 }
+static int cf_area(void) { return cf_area_of(g_cf.area, g_cf.lists); }
 
 /* The font for the name plates' big letters and the labels' letters drawn now: the party list's or the alliance lists' while
  * their window is drawn (their names and numbers are those letters, not the font sheet's), else -1 (the Status area's, the
  * buttons' or the titles') */
 static int cf_list_area(void) { return g_cf.area == VANA_FONT_PARTY || g_cf.area == VANA_FONT_ALLIANCE ? g_cf.area : -1; }
 
-int d3d8_text_area(int area)
-{
-    const int was = g_cf.area | (g_cf.lists ? VANA_TEXT_LISTS : 0); /* (as it was: the party list's isn't cf_area's) */
-    g_cf.area = area & ~VANA_TEXT_LISTS;
-    g_cf.lists = (area & VANA_TEXT_LISTS) != 0;
-    return was;
-}
+void d3d8_text_area(int area) { g_cf.area = area & ~VANA_TEXT_LISTS, g_cf.lists = (area & VANA_TEXT_LISTS) != 0; }
 
-int d3d8_text_area_now(void) { return g_cl.on ? VANA_FONT_INPUT : cf_area(); } /* (as cf_what has it: the chat line's picture's letters its own) */
+/* the font of the text drawn with that area (as d3d8_text_area is given it), line 1 while the chat line's picture is (as cf_what
+ * has it: its letters are its own). It goes by its arguments alone: native.c asks it on the game's thread */
+int d3d8_text_area_font(int area, int line) { return line ? VANA_FONT_INPUT : cf_area_of(area & ~VANA_TEXT_LISTS, (area & VANA_TEXT_LISTS) != 0); }
 
 void d3d8_clip_now(uint32_t xywh[4]) { memcpy(xywh, g_dev.cur.vp, 4 * sizeof *xywh); } /* (the game's pixels: SetViewport's) */
 

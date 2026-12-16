@@ -312,6 +312,7 @@ typedef struct Stub
 #define STUB_BYTES 10
 #define MAX_STUBS 1024
 static Stub g_stubs[MAX_STUBS];
+_Static_assert(FE_METHODS == MAX_STUBS, "d3d8_fe.h keeps something for every stub");
 static uint32_t g_nstubs;
 static uint8_t* g_code; /* MAX_STUBS * STUB_BYTES of executable memory */
 
@@ -445,7 +446,11 @@ static float g_ui_aspect;
 static uint32_t g_made_w, g_made_h; /* user32_set_window_size: the size the window was made at, 0 none */
 int (*user32_ui_hit)(float fx, float fy);
 static int g_mouse_raw = 1;
-static float g_mouse_fx, g_mouse_fy;
+/* where the game was given the cursor, as the front end is told in turn with the game's draws: those it made from the last one are
+ * drawn by it (d3d8.c ui_is_cursor), though the mouse has moved since ([graphics.effects] fethread) */
+static struct { int raw; float fx, fy; } g_mouse_drawn = { 1, 0.0f, 0.0f };
+static void mouse_drawn(int raw, uint32_t fx, uint32_t fy) { g_mouse_drawn.raw = raw, g_mouse_drawn.fx = bitsf(fx), g_mouse_drawn.fy = bitsf(fy); }
+static void mouse_raw(int raw) { g_mouse_drawn.raw = raw; }
 
 static int client(uint32_t hwnd, int* w, int* h)
 {
@@ -543,9 +548,9 @@ float user32_ui_squeeze_y(uint32_t hwnd)
     return s < 1.0f ? s : 1.0f;
 }
 
-int user32_mouse_raw(void) { return g_mouse_raw; }
+int user32_mouse_raw(void) { return g_mouse_drawn.raw; }
 
-void user32_mouse_given(float* fx, float* fy) { *fx = g_mouse_fx, *fy = g_mouse_fy; }
+void user32_mouse_given(float* fx, float* fy) { *fx = g_mouse_drawn.fx, *fy = g_mouse_drawn.fy; }
 
 /* As upstream's ui_unsqueeze_x (user32.c): over the interface (where d3d8.c drew it last frame) the
  * cursor goes to the game as the x the game drew there before its draws were squeezed toward the
@@ -557,6 +562,8 @@ void user32_unsqueeze(uint32_t hwnd, int* x, int* y, int held)
     float s = user32_ui_squeeze(hwnd), t = user32_ui_squeeze_y(hwnd);
     if ((s >= 1.0f && t >= 1.0f) || !client(hwnd, &w, &h) || w <= 0 || h <= 0)
     {
+        if (!g_mouse_raw)
+            IN_TURN(mouse_raw, 1u);
         g_mouse_raw = 1;
         return;
     }
@@ -572,8 +579,7 @@ void user32_unsqueeze(uint32_t hwnd, int* x, int* y, int held)
         float c = (float)h * 0.5f, gy = c + ((float)*y - c) / t;
         *y = gy < 0 ? 0 : gy > (float)(h - 1) ? h - 1 : (int)(gy + 0.5f);
     }
-    g_mouse_fx = ((float)*x + 0.5f) / (float)w;
-    g_mouse_fy = ((float)*y + 0.5f) / (float)h;
+    IN_TURN(mouse_drawn, (uint32_t)g_mouse_raw, fbits(((float)*x + 0.5f) / (float)w), fbits(((float)*y + 0.5f) / (float)h));
 }
 
 int user32_unsqueeze_x(uint32_t hwnd, int x, int y, int held)
@@ -652,15 +658,14 @@ void vanacore_gfx_set_ui_aspect(float aspect) { d3d8_fe_sync(); user32_set_ui_as
 
 void vanacore_gfx_set_window_size(uint32_t w, uint32_t h) { /* (the window's, not the front end's) */ user32_set_window_size(w, h); }
 
+/* (the mouse's: from the grid the front end published at its last Present, so no wait for it) */
 int vanacore_gfx_unsqueeze_x(void* window, int x, int y, int held)
 {
-    d3d8_fe_sync();
     return user32_unsqueeze_x((uint32_t)(uintptr_t)window, x, y, held);
 }
 
 void vanacore_gfx_unsqueeze(void* window, int* x, int* y, int held)
 {
-    d3d8_fe_sync();
     user32_unsqueeze((uint32_t)(uintptr_t)window, x, y, held);
 }
 
@@ -1034,7 +1039,13 @@ void vanacore_gfx_button_drawing(int on) { IN_TURN(d3d8_button_drawing, (uint32_
 void vanacore_gfx_clock_drawing(int on) { IN_TURN(d3d8_clock_drawing, (uint32_t)on); }
 void vanacore_gfx_game_letters(int on) { IN_TURN(d3d8_game_letters, (uint32_t)on); }
 uint32_t vanacore_gfx_wanted_glyphs(int which, uint16_t* codes, uint32_t most) { d3d8_fe_sync(); return d3d8_wanted_glyphs(which, codes, most); }
-void vanacore_gfx_label_word(int what, int shadow, uint32_t code, const float* box) { d3d8_fe_sync(); d3d8_label_word(what, shadow, code, box); }
+static void q_label_word(const uint32_t* a, const void* blob) { d3d8_label_word((int)a[0], (int)a[1], a[2], (const float*)blob); }
+void vanacore_gfx_label_word(int what, int shadow, uint32_t code, const float* box)
+{
+    const uint32_t a[3] = { (uint32_t)what, (uint32_t)shadow, code };
+    if (!d3d8_fe_queue(q_label_word, a, 3, box, box ? 16u : 0u))
+        d3d8_fe_sync(), d3d8_label_word(what, shadow, code, box);
+}
 void vanacore_gfx_set_macrobar(uint32_t color, int prefix) { IN_TURN(d3d8_set_macrobar, color, (uint32_t)prefix); }
 void vanacore_gfx_label_fixed(int on) { IN_TURN(d3d8_label_fixed, (uint32_t)on); }
 void vanacore_gfx_hide_letters(int which, int on) { IN_TURN(d3d8_hide_letters, (uint32_t)which, (uint32_t)on); }
@@ -1046,15 +1057,26 @@ int vanacore_gfx_chat_scale(float* sx, float* sy) { return d3d8_chat_scale(sx, s
 void vanacore_gfx_set_interface_target(uint32_t texture, int known) { IN_TURN(d3d8_set_interface_target, texture, (uint32_t)known); }
 /* (queued in turn with the game's Direct3D 8 calls while the front end is on its thread: d3d8_fe_queue) */
 void vanacore_gfx_letter_draw(int on, int code, int x, int y, float sx, float sy) { IN_TURN(d3d8_letter_draw, (uint32_t)on, (uint32_t)code, (uint32_t)x, (uint32_t)y, fbits(sx), fbits(sy)); }
-void vanacore_gfx_input_line(int on) { IN_TURN(d3d8_input_line, (uint32_t)on); }
+static int g_text_area, g_text_line; /* the area and the chat line's picture as last set here: asked of these, with no wait for the front end */
+void vanacore_gfx_input_line(int on) { g_text_line = on != 0; IN_TURN(d3d8_input_line, (uint32_t)on); }
 void vanacore_gfx_set_input_line(const VanaLinePicture* line) { d3d8_fe_sync(); d3d8_set_input_line(line); }
 void vanacore_gfx_drop_draws(int on) { IN_TURN(d3d8_drop_draws, (uint32_t)on); }
 void vanacore_gfx_addon_scene(int on) { IN_TURN(d3d8_addon_scene, (uint32_t)on); }
 void vanacore_gfx_chat_font_debug(int on) { IN_TURN(d3d8_chat_font_debug, (uint32_t)on); }
 void vanacore_gfx_chat_font_report(char* text, unsigned size) { d3d8_fe_sync(); d3d8_chat_font_report(text, size); }
-int vanacore_gfx_text_area(int area) { d3d8_fe_sync(); return d3d8_text_area(area); }
-int vanacore_gfx_text_area_now(void) { d3d8_fe_sync(); return d3d8_text_area_now(); }
-void vanacore_gfx_clip_now(uint32_t xywh[4]) { d3d8_fe_sync(); d3d8_clip_now(xywh); }
+int vanacore_gfx_text_area(int area)
+{
+    const int was = g_text_area;
+    g_text_area = area;
+    IN_TURN(d3d8_text_area, (uint32_t)area);
+    return was;
+}
+int vanacore_gfx_text_area_now(void) { return d3d8_text_area_font(g_text_area, g_text_line); }
+void vanacore_gfx_clip_now(uint32_t xywh[4])
+{
+    if (!d3d8_fe_viewport(xywh))
+        d3d8_fe_sync(), d3d8_clip_now(xywh);
+}
 void vanacore_gfx_set_tip_parts(const VanaTipPart* parts) { d3d8_fe_sync(); d3d8_set_tip_parts(parts); }
 float vanacore_gfx_tips_extra(void) { d3d8_fe_sync(); return d3d8_tips_extra(); }
 float vanacore_gfx_tips_width(float left, float top, float right, float bottom) { d3d8_fe_sync(); return d3d8_tips_width(left, top, right, bottom); }
@@ -1101,9 +1123,16 @@ int vanacore_gfx_plugin_wheel_over(int x, int y) { d3d8_fe_sync(); return d3d8_p
 
 void vanacore_gfx_set_mover(int slot, float ax, float ay, float scale) { IN_TURN(d3d8_set_mover, (uint32_t)slot, fbits(ax), fbits(ay), fbits(scale)); }
 
-int vanacore_gfx_mover_box(int slot, float* box) { d3d8_fe_sync(); return d3d8_mover_box(slot, box); }
-void vanacore_gfx_set_mover_parts(int slot, int count, const float* parts) { d3d8_fe_sync(); d3d8_set_mover_parts(slot, count, parts); }
-int vanacore_gfx_mover_part_box(int slot, int part, float* box) { d3d8_fe_sync(); return d3d8_mover_part_box(slot, part, box); }
+int vanacore_gfx_mover_box(int slot, float* box) { return d3d8_mover_box(slot, box); } /* (the last finished frame's, published at its Present: no wait for the front end) */
+static void q_mover_parts(const uint32_t* a, const void* blob) { d3d8_set_mover_parts((int)a[0], blob ? (int)a[1] : 0, (const float*)blob); }
+void vanacore_gfx_set_mover_parts(int slot, int count, const float* parts)
+{
+    const uint32_t a[2] = { (uint32_t)slot, (uint32_t)count };
+    const int none = count <= 0 || !parts;
+    if (!d3d8_fe_queue(q_mover_parts, a, 2, none ? NULL : parts, none ? 0u : 32u * (uint32_t)count))
+        d3d8_fe_sync(), d3d8_set_mover_parts(slot, none ? 0 : count, parts);
+}
+int vanacore_gfx_mover_part_box(int slot, int part, float* box) { return d3d8_mover_part_box(slot, part, box); } /* (the same) */
 
 int vanacore_gfx_ui_layer(uint32_t* w, uint32_t* h, void* pixels, uint32_t pitch) { d3d8_fe_sync(); return d3d8_ui_layer(w, h, pixels, pitch); }
 void vanacore_gfx_scene_shot_want(int on) { IN_TURN(gfx_scene_shot_want, (uint32_t)on); }

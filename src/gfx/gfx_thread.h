@@ -20,6 +20,9 @@ int gfx_frames_ahead(void);
 void gfx_present_made(void);
 long gfx_presents_made(void);
 int gfx_presents_wait(long count, uint32_t ms);
+/* everything sent to the thread made, for a call on a thread that's neither the game's nor the front end's (d3d8_fe.h's gate, which
+ * keeps those two out meanwhile) */
+void gfx_thread_rest(void);
 
 /* gfx_shared.c's lights the draws add (kind 0 a spell's place, 1 a lamp's with a and b its far2 and radius, 2 the characters'
  * places, n floats): queued with the draws, 1 when it was (the call is made on the thread, in its turn) */

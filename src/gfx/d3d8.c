@@ -278,6 +278,7 @@ static GfxTex* g_grass_depth;
 
 static uint32_t obj_release(uint32_t p);
 static int fe_destroy_later(const Obj* o); /* d3d8_fe.h */
+static int fe_here(void);                  /* ... this is the front end's thread */
 #ifdef VANACORE
 static void private_free_all(uint32_t guest);
 #endif
@@ -285,7 +286,8 @@ static void private_free_all(uint32_t guest);
 static void obj_destroy(Obj* o)
 {
 #ifdef VANACORE
-    private_free_all(o->guest);
+    if (!fe_here()) /* (fe_destroy_later has: the private data is the game's thread's) */
+        private_free_all(o->guest);
 #endif
     if (o->guest == g_scene_obj)
         g_scene_obj = 0;
@@ -350,7 +352,6 @@ static uint32_t obj_release(uint32_t p)
 }
 
 /* a pointer the device or a state block holds: references the new one, releases the old */
-static int fe_here(void); /* d3d8_fe.h: this is the front end's thread */
 static void bind(uint32_t* slot, uint32_t p)
 {
     if (*slot == p)
@@ -2146,21 +2147,20 @@ static void IDirect3DDevice8_DeleteStateBlock(Guest* g)
     RET(D3D_OK, 2);
 }
 
-/* CreateStateBlock(Type, pToken): D3DSBT_ALL 1, PIXELSTATE 2, VERTEXSTATE 3. The pixel and vertex
+/* A state block of the type (D3DSBT_ALL 1, PIXELSTATE 2, VERTEXSTATE 3) holding cur; NULL without the memory. The pixel and vertex
  * sets here are the categories, not D3D's exact render-state lists: rendering state that would be
  * captured by one or the other is captured by both. */
-static void IDirect3DDevice8_CreateStateBlock(Guest* g)
+static Block* block_made(const State* cur, uint32_t type)
 {
-    uint32_t type = ARG(1);
-    if (type < 1 || type > 3 || g_dev.rec)
-        RET(D3DERR_INVALIDCALL, 3);
     Block* b = (Block*)calloc(1, sizeof(Block));
+    if (!b)
+        return NULL;
     /* state_copy stops at the high-water marks (g_xf_top, g_light_top, g_vsc_top): past them the block
      * starts as the device is (identity transforms, lights off, zero constants), so one applied after
      * the game first sets such an entry puts its default back, not zeros */
-    memcpy(b->s.xf, g_dev.cur.xf, sizeof b->s.xf);
-    memcpy(b->s.light, g_dev.cur.light, sizeof b->s.light);
-    memcpy(b->s.vsc, g_dev.cur.vsc, sizeof b->s.vsc);
+    memcpy(b->s.xf, cur->xf, sizeof b->s.xf);
+    memcpy(b->s.light, cur->light, sizeof b->s.light);
+    memcpy(b->s.vsc, cur->vsc, sizeof b->s.vsc);
     Mask* m = &b->m;
     memset(m->rs, 1, sizeof m->rs);
     memset(m->tss, 1, sizeof m->tss);
@@ -2184,7 +2184,19 @@ static void IDirect3DDevice8_CreateStateBlock(Guest* g)
         memset(m->stream, 1, sizeof m->stream);
         m->vp = m->mat = m->ib = 1;
     }
-    state_copy(&b->s, &g_dev.cur, m);
+    state_copy(&b->s, cur, m);
+    return b;
+}
+
+/* CreateStateBlock(Type, pToken) */
+static void IDirect3DDevice8_CreateStateBlock(Guest* g)
+{
+    uint32_t type = ARG(1);
+    if (type < 1 || type > 3 || g_dev.rec)
+        RET(D3DERR_INVALIDCALL, 3);
+    Block* b = block_made(&g_dev.cur, type);
+    if (!b)
+        RET(E_OUTOFMEMORY, 3);
     wr32(ARG(2), block_token(b));
     RET(D3D_OK, 3);
 }
@@ -3352,12 +3364,14 @@ static int g_ui_nbars;
 
 /* Where the interface was drawn, on a coarse grid over the screen: this frame's, and the last
  * finished one's, which user32 asks (user32_ui_hit) to tell the interface from the world under the
- * mouse. g_ui_composited: the menu target is on the screen this frame, so what goes over it after
- * is the game's cursor. */
+ * mouse: on the game's thread, whatever the front end's is drawing meanwhile ([graphics.effects] fethread), so a third one is kept
+ * and a finished grid isn't written again for a frame after the next has taken its place. g_ui_composited: the menu
+ * target is on the screen this frame, so what goes over it after is the game's cursor. */
 #define UI_GW 128
 #define UI_GH 64
-static uint8_t g_ui_grid[2][UI_GH][UI_GW];
+static uint8_t g_ui_grid[3][UI_GH][UI_GW];
 static int g_ui_cur, g_ui_composited;
+static volatile long g_ui_done = 2; /* the last finished one */
 #ifdef VANACORE
 /* 0 while VanaCore and its plugins draw their own screen-space things: left where they're drawn */
 static int g_squeeze = 1;
@@ -3386,9 +3400,11 @@ int d3d8_ui_squeezed(uint32_t w, uint32_t h)
 #define MOVERS 32
 static struct
 {
-    float now[4], last[4]; /* x0, y0, x1, y1 */
-    int drawn_now, drawn_last;
+    float now[4], last[2][4]; /* x0, y0, x1, y1 */
+    int drawn_now, drawn_last[2];
 } g_movers[MOVERS];
+static volatile long g_movers_done; /* which of the lasts is the last finished frame's: VanaCore asks them on the game's thread, whatever the
+                                     * front end's is drawing (movers_present fills the other one, then turns this) */
 static int g_mover = -1;
 static float g_mover_ax, g_mover_ay, g_mover_scale = 1.0f;
 
@@ -3401,9 +3417,10 @@ void d3d8_set_mover(int slot, float ax, float ay, float scale)
 
 int d3d8_mover_box(int slot, float* box)
 {
-    if (slot < 0 || slot >= MOVERS || !g_movers[slot].drawn_last)
+    const long done = g_movers_done;
+    if (slot < 0 || slot >= MOVERS || !g_movers[slot].drawn_last[done])
         return 0;
-    memcpy(box, g_movers[slot].last, sizeof g_movers[slot].last);
+    memcpy(box, g_movers[slot].last[done], sizeof g_movers[slot].last[done]);
     return 1;
 }
 
@@ -3825,7 +3842,7 @@ void d3d8_set_background(uint32_t w, uint32_t h)
 static int ui_hit(float fx, float fy)
 {
     int x = (int)(fx * UI_GW), y = (int)(fy * UI_GH);
-    return x >= 0 && x < UI_GW && y >= 0 && y < UI_GH && g_ui_grid[g_ui_cur ^ 1][y][x];
+    return x >= 0 && x < UI_GW && y >= 0 && y < UI_GH && g_ui_grid[g_ui_done][y][x];
 }
 
 /* a box of the screen (0..1 across and down) the interface covers */
@@ -3842,7 +3859,8 @@ static void ui_present(void)
 {
     g_ui_nbars = 0;
     g_ui_composited = 0;
-    g_ui_cur ^= 1;
+    _InterlockedExchange(&g_ui_done, g_ui_cur);
+    g_ui_cur = (g_ui_cur + 1) % 3;
     memset(g_ui_grid[g_ui_cur], 0, sizeof g_ui_grid[0]);
     user32_ui_hit = ui_hit;
 #ifdef VANACORE

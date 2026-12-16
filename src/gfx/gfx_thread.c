@@ -412,11 +412,28 @@ static void ext_note(const void* at)
 /* gfx.h: everything queued made (a shader's tokens about to be freed; VanaCore setting what the back end reads) */
 __declspec(noinline) void gfx_thread_sync(void)
 {
+    if (!g_on && GetCurrentThreadId() == d3d8_game_thread())
+        d3d8_fe_finish(); /* (no thread of the back end's, but the front end's may be calling it: [graphics.effects] fethread alone) */
     if (!fe_here())
         return;
     if (g_done != (LONG)P.w)
         ext_note(_ReturnAddress());
     drain(W_EXTERNAL);
+}
+
+/* d3d8_fe.h's: everything published made, for a call the game makes on a third thread. Nobody writes the ring meanwhile (that
+ * thread is in the front end's gate), and the producer's own counts aren't touched here */
+void gfx_thread_rest(void)
+{
+    if (!g_on || t_thread)
+        return;
+    kick();
+    // cppcheck-suppress knownConditionTrueFalse ; the thread moves g_done on meanwhile
+    for (int spin = 0; !reached(&g_done, (uint32_t)g_pw); ++spin)
+        if (spin < SPINS)
+            _mm_pause();
+        else
+            Sleep(0);
 }
 
 /* --- draws ---------------------------------------------------------------------------------------------------------------- */

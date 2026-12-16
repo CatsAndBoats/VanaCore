@@ -17,7 +17,10 @@
  * VanaCore's own calls (native.c's vanacore_gfx_*) are the same: in turn (IN_TURN, d3d8_fe_queue), or waited for (d3d8_fe_sync).
  * A new one starts with d3d8_fe_sync(), unless it answers nothing (IN_TURN) or only reads a number or two that the front end sets.
  *
- * Who has what while it's on ("the game's thread" is any that holds native.c's lock: FFXI's loader makes calls too):
+ * FFXI calls Direct3D from a second thread too, as it loads (textures, buffers), on a device not made for that. Such a call is kept
+ * apart from the game's by a gate (fe_gate_in) and then made like one of them, so "the game's thread" below is whichever is in it.
+ *
+ * Who has what while it's on:
  * - g_dev, the state the draws are made from, and everything the methods and the hooks keep: this thread. The game's touches it
  *   only after fe_drain.
  * - g_fe.st, a copy of the device's state as of the last call recorded: the game's thread. Its getters read it, and state blocks
@@ -68,7 +71,7 @@
 #define FE_TELL_BYTES (64u << 10)
 #define FE_MAXARGS 12
 #define FE_BIG (FE_RING / 4) /* a record larger than this isn't queued: the thread is waited for and the call made here */
-#define FE_METHODS 1024
+#define FE_WAITERS 40 /* the most of VanaCore's own functions the log keeps apart */
 #define FE_PRESENT_MS 250 /* a Present that never comes: the game goes on */
 /* RET's, from the functions that answer whether they made the call (fe_make) */
 #define FE_RET(v, n) do { g->eax = (uint32_t)(v); g->esp += 4u + 4u * (n); return 1; } while (0)
@@ -142,7 +145,7 @@ enum
     FEM_NONE, FEM_RS, FEM_TSS, FEM_TEX, FEM_STREAM, FEM_INDICES, FEM_LIGHT, FEM_LIGHTEN, FEM_VS, FEM_PS, FEM_XF, FEM_MULXF,
     FEM_MAT, FEM_VP, FEM_VSC, FEM_PSC, FEM_RT, FEM_APPLY, FEM_DRAW, FEM_DIP, FEM_UP, FEM_IUP, FEM_CLEAR, FEM_SCENE,
     FEM_GET_XF, FEM_GET_STREAM, FEM_GET_TEX, FEM_GET_RS, FEM_GET_TSS, FEM_GET_INDICES, FEM_GET_VP, FEM_GET_RT, FEM_GET_DS,
-    FEM_GET_MAT, FEM_GET_VS, FEM_GET_PS, FEM_GET_LIGHTEN
+    FEM_GET_MAT, FEM_GET_VS, FEM_GET_PS, FEM_GET_LIGHT, FEM_GET_LIGHTEN
 };
 
 static const struct
@@ -187,11 +190,15 @@ static const struct
     { "IDirect3DDevice8::GetMaterial", FEK_GET, FEM_GET_MAT, 2 },
     { "IDirect3DDevice8::GetVertexShader", FEK_GET, FEM_GET_VS, 2 },
     { "IDirect3DDevice8::GetPixelShader", FEK_GET, FEM_GET_PS, 2 },
+    { "IDirect3DDevice8::GetLight", FEK_GET, FEM_GET_LIGHT, 3 },
     { "IDirect3DDevice8::GetLightEnable", FEK_GET, FEM_GET_LIGHTEN, 3 },
     { "IDirect3DDevice8::TestCooperativeLevel", FEK_RUN, FEM_NONE, 1 },
     { "IDirect3DDevice8::GetAvailableTextureMem", FEK_RUN, FEM_NONE, 1 },
     { "IDirect3DDevice8::GetBackBuffer", FEK_RUN, FEM_NONE, 4 },
     { "IDirect3DDevice8::GetDirect3D", FEK_RUN, FEM_NONE, 2 },
+    { "IDirect3DDevice8::GetDeviceCaps", FEK_RUN, FEM_NONE, 2 },
+    { "IDirect3D8::GetDeviceCaps", FEK_RUN, FEM_NONE, 4 },
+    { "IDirect3D8::CheckDeviceFormat", FEK_RUN, FEM_NONE, 7 },
     { "IDirect3DTexture8::GetSurfaceLevel", FEK_RUN, FEM_NONE, 3 },
     { "IDirect3DTexture8::GetLevelDesc", FEK_RUN, FEM_NONE, 3 },
     { "IDirect3DTexture8::GetLevelCount", FEK_RUN, FEM_NONE, 1 },
@@ -202,9 +209,14 @@ static const struct
     { "IDirect3DVertexBuffer8::GetDesc", FEK_RUN, FEM_NONE, 2 },
     { "IDirect3DIndexBuffer8::GetDesc", FEK_RUN, FEM_NONE, 2 },
     /* what never changes of a resource (its kind, the device, how many levels), what the game's thread alone sets (the priority,
-     * the LOD) and references, which are the game's thread's: an addon that hooks SetTexture asks some of these of every
-     * texture the game binds (GetType alone 1,000-5,800 a frame, 3-28 ms waited for the thread). Private data waits still:
-     * the thread frees it with the resource (obj_destroy) */
+     * the LOD), private data (let go of on the game's thread too: fe_destroy_later) and references, which are the game's
+     * thread's: an addon that hooks SetTexture asks some of these of every texture the game binds (GetType alone 1,000-5,800 a
+     * frame, 3-28 ms waited for the thread) */
+    { "IDirect3DTexture8::GetPrivateData", FEK_RUN, FEM_NONE, 4 },
+    { "IDirect3DCubeTexture8::GetPrivateData", FEK_RUN, FEM_NONE, 4 },
+    { "IDirect3DVertexBuffer8::GetPrivateData", FEK_RUN, FEM_NONE, 4 },
+    { "IDirect3DIndexBuffer8::GetPrivateData", FEK_RUN, FEM_NONE, 4 },
+    { "IDirect3DSurface8::GetPrivateData", FEK_RUN, FEM_NONE, 4 },
     { "IDirect3DTexture8::QueryInterface", FEK_RUN, FEM_NONE, 3 },
     { "IDirect3DTexture8::GetDevice", FEK_RUN, FEM_NONE, 2 },
     { "IDirect3DTexture8::GetType", FEK_RUN, FEM_NONE, 1 },
@@ -244,7 +256,7 @@ static const struct
     { "IDirect3DSurface8::UnlockRect", FEK_SUNLOCK, FEM_NONE, 1 },
 };
 
-static struct
+static struct Fe
 {
     uint8_t* ring;
     HANDLE thread, work, room;
@@ -254,6 +266,7 @@ static struct
     volatile LONG64 done;   /* the thread's: made to here */
     volatile LONG asleep, waiting, quit;
     int on;
+    int gone; /* the thread ended without being asked to (fe_wait_done): never started again */
     DWORD tid, game; /* the thread's id, and the game's it was started from */
     uint32_t untold;
     uint64_t told_at;
@@ -265,10 +278,16 @@ static struct
     /* for the log */
     uint64_t syncs, sync_ns, written, writes, logged_at, frames, log_t;
     uint32_t sync_by[FE_METHODS];
+    struct { const char* by; uint32_t n; uint64_t ns; } own[FE_WAITERS]; /* ... VanaCore's own calls that waited (d3d8_fe_sync) */
+    uint32_t others, other_by[FE_METHODS]; /* ... and the calls that came on another thread than the game's (fe_other) */
+    int other_said;
     int stale; /* a call of VanaCore's was made on the game's thread (d3d8_fe_sync): the copy of the state to take again */
     int probe_sky; /* the sky's occlusion probe was drawn (DrawPrimitiveUP's test, from the copy of the state): its read next */
     LONG presents; /* the game's Presents, in the back end's count (fe_hold) */
 } g_fe;
+/* (fe_ld64 reads these whole only where they're aligned) */
+_Static_assert(__alignof(struct Fe) % 8 == 0 && offsetof(struct Fe, ready) % 8 == 0 && offsetof(struct Fe, done) % 8 == 0,
+               "g_fe's positions are aligned to 8 bytes");
 
 /* a 64-bit position read or written whole without a locked instruction (an aligned 8-byte SSE load or store is atomic on
  * x86, and x86 keeps loads in order with loads and stores with stores): InterlockedCompareExchange64 is a locked cmpxchg8b in
@@ -292,8 +311,88 @@ static uint64_t fe_now(void)
     return (uint64_t)((double)c.QuadPart * 1e9 / (double)f.QuadPart);
 }
 
+/* The thread is gone without having been asked to end: the process is closing (Windows ends the other threads first, and what's let
+ * go of after that still makes calls). What's queued is lost, and the calls are made where they come from here on. Nothing is
+ * logged: the thread may have held the log's lock */
+static void fe_lost(void)
+{
+    g_fe.on = 0, g_fe.tid = 0, g_fe.gone = 1;
+    InterlockedExchange64(&g_fe.done, (LONG64)g_fe.at);
+}
+
+/* a wait's turn round: 1 when there's nothing to wait for any more, the thread gone (fe_lost called) */
+static int fe_wait_turn(int spin)
+{
+    if (spin < FE_SPINS)
+        _mm_pause();
+    else if (spin < FE_SPINS + 200 || g_fe.quit) /* (quit: fe_stop is ending the thread: that's no loss) */
+        Sleep(0);
+    else if (WaitForSingleObject(g_fe.thread, 1) == WAIT_OBJECT_0)
+    {
+        fe_lost();
+        return 1;
+    }
+    return 0;
+}
+
+/* --- the gate: one thread at a time among those that make calls --- */
+static struct
+{
+    volatile LONG busy;  /* the game's thread is in a call: how deep. Only it writes this */
+    volatile LONG wants; /* another is in one, or waits for the game's to be out of its */
+    CRITICAL_SECTION other; /* one of the others at a time */
+    int made, depth;        /* ... and how deep in it that one is */
+} g_gate;
+
+static int fe_game(void) { return __readfsdword(0x24) == g_fe.game; }
+
+/* The game's thread comes through here for each of its 38,000 calls a frame, the other only as it loads, so the cost is all the
+ * other's: the game's writes that it's in and then looks whether another wants in, with no locked instruction between the two, and
+ * the other, once it has said that it does, has Windows empty every processor's store buffer (FlushProcessWriteBuffers) before it
+ * looks whether the game's is in. Whichever was first, one of them sees the other */
+static void fe_gate_in(void)
+{
+    if (fe_game())
+    {
+        for (;;)
+        {
+            g_gate.busy = g_gate.busy + 1;
+            _ReadWriteBarrier();
+            if (!g_gate.wants || g_gate.busy > 1)
+                return;
+            g_gate.busy = 0;
+            for (int spin = 0; g_gate.wants; ++spin)
+                if (fe_wait_turn(spin))
+                    g_gate.wants = 0; /* (the process is closing, and the other thread ended in here) */
+        }
+    }
+    EnterCriticalSection(&g_gate.other);
+    if (g_gate.depth++)
+        return;
+    InterlockedExchange(&g_gate.wants, 1);
+    FlushProcessWriteBuffers();
+    for (int spin = 0; g_gate.busy && !fe_wait_turn(spin); ++spin)
+        ;
+}
+
+static void fe_gate_out(void)
+{
+    _ReadWriteBarrier(); /* (what was written inside is seen before this: x86 keeps stores in order) */
+    if (fe_game())
+    {
+        g_gate.busy = g_gate.busy - 1;
+        return;
+    }
+    if (!--g_gate.depth)
+        g_gate.wants = 0;
+    LeaveCriticalSection(&g_gate.other);
+}
+
+/* waits until the thread has made everything up to `to`: for as long as it takes while it runs, as going on without it would
+ * have two threads in the same state, but no longer than it lives */
 static void fe_wait_done(uint64_t to)
 {
+    const HANDLE either[2] = { g_fe.room, g_fe.thread };
     for (int spin = 0; fe_ld64(&g_fe.done) < to; ++spin)
     {
         if (spin < FE_SPINS)
@@ -302,9 +401,14 @@ static void fe_wait_done(uint64_t to)
             continue;
         }
         InterlockedExchange(&g_fe.waiting, 1);
-        if ((uint64_t)InterlockedCompareExchange64(&g_fe.done, 0, 0) < to)
-            WaitForSingleObject(g_fe.room, 1);
+        const int gone = (uint64_t)InterlockedCompareExchange64(&g_fe.done, 0, 0) < to &&
+            WaitForMultipleObjects(2, either, FALSE, 1) == WAIT_OBJECT_0 + 1;
         InterlockedExchange(&g_fe.waiting, 0);
+        if (gone)
+        {
+            fe_lost();
+            return;
+        }
     }
 }
 
@@ -507,8 +611,13 @@ static int fe_destroy_later(const Obj* o)
 {
     if (!g_fe.on || fe_here())
         return 0;
+    fe_gate_in();
+    private_free_all(o->guest); /* (here, where it's asked for: GetPrivateData needn't wait then) */
+    for (uint32_t i = 0; i < o->nsubs; ++i)
+        private_free_all(o->subs[i]); /* (its surfaces go with it) */
     *(uint32_t*)fe_put(FE_DESTROY, 4) = o->guest;
     fe_sent();
+    fe_gate_out();
     return 1;
 }
 
@@ -813,6 +922,11 @@ static void fe_get(uint32_t what, Guest* g, uint32_t nargs)
     case FEM_GET_MAT: memcpy(ARGP(1), s->mat, 68); break;
     case FEM_GET_VS: wr32(ARG(1), s->vs); break;
     case FEM_GET_PS: wr32(ARG(1), s->ps); break;
+    case FEM_GET_LIGHT:
+        if (ARG(1) >= MAX_LIGHTS)
+            RET(D3DERR_INVALIDCALL, 3);
+        memcpy(ARGP(2), s->light[ARG(1)].v, 104);
+        break;
     case FEM_GET_LIGHTEN:
         if (ARG(1) >= MAX_LIGHTS)
             RET(D3DERR_INVALIDCALL, 3);
@@ -829,11 +943,13 @@ static int fe_start(void)
         g_fe.ring = (uint8_t*)VirtualAlloc(NULL, FE_RING, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!g_fe.work)
         g_fe.work = CreateEventW(NULL, FALSE, FALSE, NULL), g_fe.room = CreateEventW(NULL, FALSE, FALSE, NULL);
-    if (!g_fe.ring || !g_fe.work || !g_fe.room || g_dev.rec)
+    if (!g_fe.ring || !g_fe.work || !g_fe.room || g_dev.rec || g_fe.gone)
         return 0;
     g_fe.at = 0, g_fe.seen = 0, g_fe.ready = 0, g_fe.done = 0, g_fe.quit = 0, g_fe.asleep = 0, g_fe.waiting = 0, g_fe.untold = 0, g_fe.told_at = 0;
     g_fe.logged_at = 0;
     g_fe.presents = gfx_presents_made(), g_fe.game = GetCurrentThreadId();
+    if (!g_gate.made)
+        InitializeCriticalSection(&g_gate.other), g_gate.made = 1;
     fe_take_state();
     /* the dynamic buffers' memory as the thread's copy to start from (one written once and drawn for long is drawn from it) */
     for (uint32_t i = 1; i < g_nobjs; ++i)
@@ -869,6 +985,45 @@ static void fe_stop(void)
     rt_log("[recomp] d3d8: fethread: off: the game's Direct3D 8 calls are made on its own thread again\n");
 }
 
+/* the methods counted most in by, how often a frame each; the counts start again */
+static void fe_log_methods(char* out, size_t size, uint32_t* by)
+{
+    int at = 0;
+    out[0] = 0;
+    for (int k = 0; k < 6; ++k)
+    {
+        uint32_t best = 0, bi = 0;
+        for (uint32_t i = 0; i < FE_METHODS; ++i)
+            if (by[i] > best)
+                best = by[i], bi = i;
+        if (!best)
+            break;
+        at += snprintf(out + at, size - (size_t)at, "%s%s %.1f", k ? ", " : "", native_stub_name(bi), (double)best / g_fe.frames);
+        by[bi] = 0;
+    }
+    memset(by, 0, FE_METHODS * sizeof *by);
+}
+
+/* ... and of VanaCore's own functions, by the time they took: how often a frame, and the milliseconds a frame */
+static void fe_log_own(char* out, size_t size)
+{
+    int at = 0;
+    out[0] = 0;
+    for (int k = 0; k < 6; ++k)
+    {
+        int best = -1;
+        for (int i = 0; i < FE_WAITERS; ++i)
+            if (g_fe.own[i].n && (best < 0 || g_fe.own[i].ns > g_fe.own[best].ns))
+                best = i;
+        if (best < 0)
+            break;
+        at += snprintf(out + at, size - (size_t)at, "%s%s %.2f %.3f ms", k ? ", " : "; VanaCore's: ", g_fe.own[best].by,
+            (double)g_fe.own[best].n / g_fe.frames, (double)g_fe.own[best].ns / 1e6 / g_fe.frames);
+        g_fe.own[best].n = 0;
+    }
+    memset(g_fe.own, 0, sizeof g_fe.own);
+}
+
 static void fe_log(void)
 {
     const uint64_t t = fe_now();
@@ -877,25 +1032,19 @@ static void fe_log(void)
         g_fe.log_t = t;
     if (t - g_fe.log_t < 10000000000ull)
         return;
-    char top[512];
-    int at = 0;
-    top[0] = 0;
-    for (int k = 0; k < 6; ++k)
-    {
-        uint32_t best = 0, bi = 0;
-        for (uint32_t i = 0; i < FE_METHODS; ++i)
-            if (g_fe.sync_by[i] > best)
-                best = g_fe.sync_by[i], bi = i;
-        if (!best)
-            break;
-        at += snprintf(top + at, sizeof top - (size_t)at, "%s%s %.1f", k ? ", " : "", native_stub_name(bi), (double)best / g_fe.frames);
-        g_fe.sync_by[bi] = 0;
-    }
+    char methods[384], own[512];
+    fe_log_methods(methods, sizeof methods, g_fe.sync_by);
+    fe_log_own(own, sizeof own);
     rt_log("[recomp] d3d8: fethread: %.2f MB queued a frame (%.2f MB of it %.0f buffers' unlocks); the game's thread waited for it %.1f "
-           "times a frame, %.3f ms a frame (%s)\n", (double)(g_fe.at - g_fe.logged_at) / 1048576.0 / g_fe.frames,
+           "times a frame, %.3f ms a frame (%s%s)\n", (double)(g_fe.at - g_fe.logged_at) / 1048576.0 / g_fe.frames,
         (double)g_fe.written / 1048576.0 / g_fe.frames, (double)g_fe.writes / g_fe.frames, (double)g_fe.syncs / g_fe.frames,
-        (double)g_fe.sync_ns / 1e6 / g_fe.frames, top);
-    memset(g_fe.sync_by, 0, sizeof g_fe.sync_by);
+        (double)g_fe.sync_ns / 1e6 / g_fe.frames, methods, own);
+    if (g_fe.others)
+    {
+        fe_log_methods(methods, sizeof methods, g_fe.other_by);
+        rt_log("[recomp] d3d8: fethread: %.1f calls a frame came on another thread than the game's (%s)\n", (double)g_fe.others / g_fe.frames, methods);
+        g_fe.others = 0;
+    }
     g_fe.syncs = g_fe.sync_ns = g_fe.written = g_fe.writes = 0, g_fe.frames = 0, g_fe.log_t = t, g_fe.logged_at = g_fe.at;
 }
 
@@ -964,7 +1113,8 @@ static int fe_lock(Guest* g)
         fe_sent();
     }
     else if (b->handed && !(flags & (LOCK_NOOVERWRITE | LOCK_READONLY)))
-        fe_drain(); /* (a plain lock may write over what a queued draw reads: the block is the thread's too) */
+        fe_drain(), gfx_kept_flush(); /* (a plain lock may write over what a queued draw reads, or one kept to be joined: the block is
+                                       * the thread's too) */
     b->fe_locked = 1, b->fe_ro = (flags & LOCK_READONLY) != 0;
     b->fe_off = ARG(1), b->fe_size = ARG(2) && ARG(2) <= b->size - ARG(1) ? ARG(2) : b->size - ARG(1);
     wr32(ARG(3), b->mem + ARG(1));
@@ -1054,34 +1204,9 @@ static int fe_new_block(Guest* g)
     const uint32_t type = ARG(1);
     if (type < 1 || type > 3 || g_dev.nblocks >= BLOCKS_KEPT)
         return 0;
-    Block* b = (Block*)calloc(1, sizeof(Block));
+    Block* b = block_made(&g_fe.st, type); /* (its bindings counted here) */
     if (!b)
         return 0;
-    const State* cur = &g_fe.st;
-    memcpy(b->s.xf, cur->xf, sizeof b->s.xf);
-    memcpy(b->s.light, cur->light, sizeof b->s.light);
-    memcpy(b->s.vsc, cur->vsc, sizeof b->s.vsc);
-    Mask* m = &b->m;
-    memset(m->rs, 1, sizeof m->rs);
-    memset(m->tss, 1, sizeof m->tss);
-    if (type == 1 || type == 2)
-        m->ps = 1, memset(m->psc, 1, sizeof m->psc);
-    if (type == 1 || type == 3)
-    {
-        m->vs = 1;
-        memset(m->vsc, 1, sizeof m->vsc);
-        memset(m->light, 1, sizeof m->light);
-        memset(m->lighten, 1, sizeof m->lighten);
-    }
-    if (type == 1)
-    {
-        memset(m->tex, 1, sizeof m->tex);
-        memset(m->xf, 1, sizeof m->xf);
-        memset(m->clip, 1, sizeof m->clip);
-        memset(m->stream, 1, sizeof m->stream);
-        m->vp = m->mat = m->ib = 1;
-    }
-    state_copy(&b->s, cur, m); /* (its bindings counted here) */
     wr32(ARG(2), block_token(b));
     FE_RET(D3D_OK, 3);
 }
@@ -1190,6 +1315,41 @@ static int fe_make(uint32_t index, int kind, Shim fn, Guest* g)
     }
 }
 
+/* a call on another thread than the game's, in the gate: the first one logged as it comes, and how many of which every 10 s */
+static void fe_other(uint32_t index)
+{
+    g_fe.others++, g_fe.other_by[index]++;
+    if (g_fe.other_said)
+        return;
+    g_fe.other_said = 1;
+    rt_log("[recomp] d3d8: fethread: calls come on another thread too (the first %s, thread %lu; the game's is %lu): kept apart\n",
+        native_stub_name(index), __readfsdword(0x24), g_fe.game);
+}
+
+/* d3d8_fe_call's, in the gate, the thread on */
+static void fe_call(uint32_t index, int kind, Shim fn, Guest* g)
+{
+    const int other = !fe_game();
+    if (other)
+        fe_other(index);
+    if (g_fe.stale) /* VanaCore's own call into the front end was made here since: the copy of the state taken again */
+    {
+        fe_drain();
+        fe_take_state();
+        g_fe.stale = 0;
+    }
+    if (fe_make(index, kind, fn, g))
+        return;
+    const uint64_t t0 = fe_now();
+    fe_drain();
+    if (other)
+        gfx_thread_rest(); /* (the back end takes calls from the game's thread and this one: not from a third while its own is at work) */
+    fn(g); /* (the thread idle: the device's state is the game's) */
+    fe_take_state();
+    if (!other)
+        g_fe.syncs++, g_fe.sync_ns += fe_now() - t0, g_fe.sync_by[index]++;
+}
+
 /* native.c's, for each Direct3D 8 call: 1 when it's made here (recorded, answered, or waited for and made), 0 for the caller
  * to make it as without the thread */
 int d3d8_fe_call(uint32_t index, Shim fn, Guest* g)
@@ -1209,39 +1369,38 @@ int d3d8_fe_call(uint32_t index, Shim fn, Guest* g)
         fe_start();
         return 1;
     }
-    if (g_fe.stale) /* VanaCore's own call into the front end was made here since: the copy of the state taken again */
-    {
-        fe_drain();
-        fe_take_state();
-        g_fe.stale = 0;
-    }
-    if (fe_make(index, kind, fn, g))
-        return 1;
-    const uint64_t t0 = fe_now();
-    fe_drain();
-    fn(g); /* (the thread idle: the device's state is the game's) */
-    fe_take_state();
-    g_fe.syncs++, g_fe.sync_ns += fe_now() - t0, g_fe.sync_by[index]++;
-    return 1;
+    fe_gate_in();
+    const int on = g_fe.on; /* (the game's may have ended the thread while this one waited) */
+    if (on)
+        fe_call(index, kind, fn, g);
+    fe_gate_out();
+    return on;
 }
 
 /* --- d3d8_fethread.h's -------------------------------------------------------------------------------------------------- */
-void d3d8_fe_finish(void)
+void d3d8_fe_finish_for(const char* by)
 {
-    if (!g_fe.on || fe_here() || fe_ld64(&g_fe.done) == g_fe.at)
+    if (!g_fe.on || fe_here() || (fe_game() && fe_ld64(&g_fe.done) == g_fe.at))
         return;
     native_d3d8_lock();
+    fe_gate_in();
     const uint64_t t0 = fe_now();
     fe_drain();
-    g_fe.syncs++, g_fe.sync_ns += fe_now() - t0;
+    const uint64_t ns = fe_now() - t0;
+    g_fe.syncs++, g_fe.sync_ns += ns;
+    int i = 0;
+    while (i < FE_WAITERS - 1 && g_fe.own[i].by && g_fe.own[i].by != by)
+        ++i;
+    g_fe.own[i].by = by, g_fe.own[i].n++, g_fe.own[i].ns += ns; /* (the last for all that come after it) */
+    fe_gate_out();
     native_d3d8_unlock();
 }
 
-void d3d8_fe_sync(void)
+void d3d8_fe_sync_for(const char* by)
 {
     if (!g_fe.on || fe_here())
         return;
-    d3d8_fe_finish();
+    d3d8_fe_finish_for(by);
     g_fe.stale = 1; /* (the call it's for may change the device's state: the copy taken again at the game's next call) */
 }
 
@@ -1250,6 +1409,7 @@ int d3d8_fe_queue(void (*fn)(const uint32_t* a, const void* blob), const uint32_
     if (!g_fe.on || fe_here() || n > FE_WORDS || (blob && bytes > FE_BIG))
         return 0;
     native_d3d8_lock();
+    fe_gate_in();
     FeFn* f = (FeFn*)fe_put(FE_FN, (uint32_t)sizeof(FeFn) + (blob ? bytes : 0));
     f->fn = fn, f->plain = NULL, f->blob = blob != NULL;
     memset(f->a, 0, sizeof f->a);
@@ -1258,6 +1418,7 @@ int d3d8_fe_queue(void (*fn)(const uint32_t* a, const void* blob), const uint32_
     if (blob && bytes)
         memcpy(f + 1, blob, bytes);
     fe_sent();
+    fe_gate_out();
     native_d3d8_unlock();
     return 1;
 }
@@ -1273,11 +1434,21 @@ void d3d8_fe_turn(void* fn, const uint32_t* words, uint32_t n)
         return;
     }
     native_d3d8_lock();
+    fe_gate_in();
     FeFn* f = (FeFn*)fe_put(FE_FN, (uint32_t)sizeof(FeFn));
     f->fn = NULL, f->plain = (FePlain)fn, f->blob = 0;
     memcpy(f->a, a, sizeof f->a);
     fe_sent();
+    fe_gate_out();
     native_d3d8_unlock();
+}
+
+int d3d8_fe_viewport(uint32_t xywh[4])
+{
+    if (!g_fe.on || g_fe.stale || !fe_game())
+        return 0;
+    memcpy(xywh, g_fe.st.vp, 4 * sizeof *xywh);
+    return 1;
 }
 
 int d3d8_fe_here(void) { return fe_here(); }
