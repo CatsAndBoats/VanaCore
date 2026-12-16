@@ -6667,7 +6667,8 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * grew brighter the darker it was set (Crawlers' Nest, 2026-12-01: 75 to 124 of 255) */
     /* ... and with the surfaces' own colour (input 10, alb_replay): the light times that colour, as a light lights a surface, where
      * a surface was drawn into it, a quarter of it so Lamp Lights' 2 lights a room as 0.5 did with this (lit against the real colour, 2
-     * blew a Mog House out to flat orange: Josh, 2026-12-09); elsewhere (the sky, what's blended, the grass) as above */
+     * blew a Mog House out to flat orange: Josh, 2026-12-09); elsewhere (the sky, what's blended, the grass: lit where its blades
+     * are, fx_lamp) as above */
     "  if (u.llc2.w > 0.0) {\n"
     "    float3 lw = light_layer(rp, dist);\n"
     "    float4 al = u.llc2.x > 0.0 ? texel(10, int2(rp)) : float4(0.0, 0.0, 0.0, 0.0);\n"

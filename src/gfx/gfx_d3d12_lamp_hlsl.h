@@ -15,8 +15,10 @@
  *   the screen too, and is the same from any camera. With no tree (a zone not read yet) the depth is marched instead.
  * The light is a disc (u.lsha.x its radius), the ray to one of 16 points on it by the texel's place in a 4 x 4 block; fx_lampb
  * averages whole blocks, so each texel has all 16: a penumbra that widens with the distance from what casts it, with no grain.
- * The grass casts nothing and is no surface of its own: VanaCore's is left out (input 9 is the depth before it) and takes the
- * ground's light, the game's is passed by (g_nocut). Each blade in the wind took a shadow and threw one (Crawlers' Nest, 2026-12-01).
+ * The grass casts nothing: VanaCore's is left out of the world the light's normals, rays and march read (input 9 is the depth
+ * before it), the game's is passed by (g_nocut). Each blade in the wind took a shadow and threw one (Crawlers' Nest, 2026-12-01).
+ * A texel VanaCore's grass covers (input 1, the depth with it, differs: lamp_grass) is lit where the blade is, facing every way:
+ * taking what was behind it, a lamp-lit wall showed through the tall blades in front of it (2026-12-16).
  *
  * fx_lampb: a 4 x 4 block's average along the surface, twice (fdir: -2..1, then -1..2, which centres it); with sharp shadows (no
  * disc) only over what is within a tenth of a unit, so a grate's bars stay bars. */
@@ -198,9 +200,15 @@
     "  W = dot(W, P) > 0.0 ? -W : W;\n" \
     "  return dot(W, N.xyz) < 0.95 && dot(W, N.xyz) > 0.5 ? float4(W, 1.0) : N;\n" \
     "}\n" \
+    /* lamp_grass: whether VanaCore's grass covers the scene pixel px (input 1, the depth with it, isn't input 9, the depth before \
+     * it; the two are the same one with no grass this scene) */ \
+    "bool lamp_grass(float2 px) { return texel(1, int2(px)).r != texel(9, int2(px)).r && view_z(texel(1, int2(px)).r) != 0.0; }\n" \
     "float4 fx_lamp(FO i) : SV_Target {\n" \
     "  float2 px = ll_px(i.pos.xy);\n" \
-    "  float z = view_z(texel(9, int2(px)).r);\n" \
+    /* (a blade is lit where it stands, facing every way (no normal: pl_lit's face 1) and its own shadow-free surface: its rays \
+      * and march go through the world without the grass, so no blade shades another) */ \
+    "  bool gr = lamp_grass(px);\n" \
+    "  float z = view_z(gr ? texel(1, int2(px)).r : texel(9, int2(px)).r);\n" \
     "  if (z == 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n" \
     "  float dist = z * u.hand.x;\n" \
     /* By how far the surface is ([graphics.effects] elight_lamp_sharp; lamp_layer's steps, each half the size of the next each  \
@@ -245,8 +253,8 @@
     "    }\n" \
     "  }\n" \
     "  if ((r0 | r1 | r2) == 0u) return float4(0.0, 0.0, 0.0, -dist);\n" \
-    "  float4 N = lamp_normal(px, P);\n" \
-    "  bool chr = u.llc2.z > 0.0 && texel(10, int2(px)).r > 0.5;\n" \
+    "  float4 N = gr ? float4(0.0, 0.0, 0.0, 0.0) : lamp_normal(px, P);\n" \
+    "  bool chr = !gr && u.llc2.z > 0.0 && texel(10, int2(px)).r > 0.5;\n" \
     /* which way the surface faces for the light: a normal map's normal, else the model's own smooth one, where either leans no \
      * more than its polygon could; the depth's is one per polygon, and lit by it Crawlers' Nest's rocks were flat faces with \
      * hard edges (2026-12-01). lift: how far the smooth surface lies over the polygon (zn_draw) */ \
@@ -334,7 +342,7 @@
     "  float wr = u.llc3.x <= 0.0 ? 0.1 : 1e5;\n" \
     "  float2 px = ll_px(i.pos.xy);\n" \
     "  float3 P = view_pos(px, c.a * u.hand.x);\n" \
-    "  float4 N = normal_depth(9, px, P);\n" \
+    "  float4 N = lamp_grass(px) ? float4(0.0, 0.0, 0.0, 0.0) : normal_depth(9, px, P);\n" /* (a blade's: none, by the depth) */ \
     "  float tol = 0.04 + 0.006 * c.a, ws = 1e-4;\n" \
     "  float3 sum = c.rgb * ws;\n" \
     "  [loop] for (int n = 0; n < 16; ++n) {\n" \
