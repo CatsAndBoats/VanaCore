@@ -18,6 +18,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "shutdown.hpp"
+#include "x87.hpp"
 
 namespace vanacore::crash {
 namespace {
@@ -87,8 +88,20 @@ PVOID CALLBACK no_function_table(HANDLE, DWORD64)
     return nullptr; // no symbols: frames are followed through EBP
 }
 
+// An address in code, named; a place in a converted copy of the game's code ([client] cpu.x87), which is in no module, as
+// the place in FFXiMain.dll it was made from.
+std::wstring describe_code(const void* address)
+{
+    const std::uintptr_t original = x87::caller(address);
+    if (original == reinterpret_cast<std::uintptr_t>(address))
+        return describe_address(address);
+    return describe_address(reinterpret_cast<const void*>(original)) + L" (its SSE2 copy)";
+}
+
 bool is_code(ULONG_PTR address)
 {
+    if (x87::caller(reinterpret_cast<const void*>(address)) != address)
+        return true;
     MEMORY_BASIC_INFORMATION info{};
     return VirtualQuery(reinterpret_cast<const void*>(address), &info, sizeof(info)) != 0 &&
            info.State == MEM_COMMIT && info.Type == MEM_IMAGE &&
@@ -162,7 +175,7 @@ void report(const EXCEPTION_POINTERS& exception, DWORD thread_id)
             if (frame.AddrPC.Offset == 0)
                 break;
             line += L" #" + std::to_wstring(count) + L" " +
-                    describe_address(reinterpret_cast<const void*>(static_cast<ULONG_PTR>(frame.AddrPC.Offset)));
+                    describe_code(reinterpret_cast<const void*>(static_cast<ULONG_PTR>(frame.AddrPC.Offset)));
             if ((count + 1) % 8 == 0) {
                 log::write_from_crash(L"CRASH: stack%ls", line.c_str());
                 line.clear();
@@ -187,7 +200,7 @@ void report(const EXCEPTION_POINTERS& exception, DWORD thread_id)
         const ULONG_PTR value = *reinterpret_cast<const ULONG_PTR*>(at);
         if (!is_code(value))
             continue;
-        found += L" [esp+" + std::to_wstring(at - c.Esp) + L"] " + describe_address(reinterpret_cast<const void*>(value));
+        found += L" [esp+" + std::to_wstring(at - c.Esp) + L"] " + describe_code(reinterpret_cast<const void*>(value));
         if (++hits % 8 == 0) {
             log::write_from_crash(L"CRASH: code on the stack%ls", found.c_str());
             found.clear();
@@ -248,7 +261,7 @@ LONG WINAPI on_crash(EXCEPTION_POINTERS* info)
     freezewatch::stop(); // no frames while the report is written
     const EXCEPTION_RECORD& record = *info->ExceptionRecord;
     const wchar_t* name = describe_status(record.ExceptionCode);
-    const std::wstring where = describe_address(record.ExceptionAddress);
+    const std::wstring where = describe_code(record.ExceptionAddress);
     // the game quitting (/shutdown): its own teardown faults, every time - noted, not reported
     const ULONGLONG asked = g_shutdown_at.load();
     if (asked != 0 && GetTickCount64() - asked < kShutdownWindow) {

@@ -15,6 +15,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
+#include "x87.hpp"
 
 namespace vanacore::soundmix {
 namespace {
@@ -141,7 +142,7 @@ bool among(const std::uintptr_t (&returns)[N], std::uintptr_t from)
 
 int __fastcall ui_hook(void* self, void*, int pan, int volume)
 {
-    const auto from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    const auto from = x87::caller(_ReturnAddress());
     const int ui = g_ui.load(std::memory_order_relaxed);
     if (g_enabled.load(std::memory_order_relaxed)) {
         if (among(g_loop_starts, from))
@@ -194,7 +195,7 @@ int __fastcall request_hook(void* self, void*, void* params, int volume)
 {
     if (!g_enabled.load(std::memory_order_relaxed))
         return g_request(self, params, volume);
-    const auto from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    const auto from = x87::caller(_ReturnAddress());
     const Kind kind = from == g_kept_return || from == g_event_return ? kind_of(self) : kUnknown;
     volume = scaled(volume, share_of(kind));
     const int token = g_request(self, params, volume);
@@ -245,7 +246,7 @@ __declspec(naked) void ramp_hook()
 
 int __cdecl volume_hook(int sound, int volume, int time)
 {
-    const auto from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    const auto from = x87::caller(_ReturnAddress());
     if (g_enabled.load(std::memory_order_relaxed) && sound > 0) {
         if (from == g_volume_return)
             volume = scaled(volume, share_of(tracked_kind(sound)));
