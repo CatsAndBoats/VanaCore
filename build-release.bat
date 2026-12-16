@@ -19,6 +19,8 @@ rem                                     beside it: a player may not have it inst
 rem   vanacore.example.ini              the launcher makes vanacore.ini from it
 rem   scripts\boot.txt                  the default (the launcher never replaces a player's)
 rem   addons\                           VanaCore's own addons (Ashita's are mirrored in by the launcher)
+rem   plugins\mods\                     Ashita plugins VanaCore ships and loads itself, each switched in /vana's Mods page
+rem                                     (portfix.dll: voetre's portfix, built from vekien/vana-portfix; see its README.md)
 rem   plugins\vanacore\                 Ashita plugins a distribution ships with VanaCore, loaded before plugins\ashita's:
 rem                                     whatever is in plugins\vanacore here (not in the repository; see its README.md)
 rem   fonts\                            Material Symbols, and fonts\imgui\ (ImGui's); not fonts\game\
@@ -135,10 +137,15 @@ copy /y "%ROOT%THIRD_PARTY_NOTICES.md" "%STAGE%\" >nul || exit /b 1
 copy /y "%DLSS%\LICENSE.txt" "%STAGE%\licenses\LICENSE-NVIDIA-DLSS.txt" >nul || exit /b 1
 copy /y "%FSR%\license.md" "%STAGE%\licenses\LICENSE-AMD-FSR-SDK.md" >nul || exit /b 1
 copy /y "%ROOT%third_party\ashita-sdk\LICENSE-*.md" "%STAGE%\licenses\" >nul || exit /b 1
+copy /y "%ROOT%plugins\mods\LICENSE-portfix.txt" "%STAGE%\licenses\" >nul || exit /b 1
 copy /y "%ROOT%vanacore.example.ini" "%STAGE%\" >nul || exit /b 1
 copy /y "%ROOT%scripts\boot.txt" "%STAGE%\scripts\" >nul || exit /b 1
 robocopy "%ROOT%addons" "%STAGE%\addons" /E /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 exit /b 1
+rem Ashita plugins VanaCore ships and loads itself (/vana > Mods): in the repository, part of the release
+robocopy "%ROOT%plugins\mods" "%STAGE%\plugins\mods" /E /XF README.md /NFL /NDL /NJH /NJS /NP >nul
+if errorlevel 8 exit /b 1
+if not exist "%STAGE%\plugins\mods\portfix.dll" (echo plugins\mods\portfix.dll is missing & exit /b 1)
 rem Ashita plugins a distribution ships with VanaCore: VanaCore loads them from plugins\vanacore before plugins\ashita,
 rem and the launcher's Ashita mirror never touches that folder. Only what's there besides the folder's README.
 robocopy "%ROOT%plugins\vanacore" "%STAGE%\plugins\vanacore" /E /XF README.md /NFL /NDL /NJH /NJS /NP >nul

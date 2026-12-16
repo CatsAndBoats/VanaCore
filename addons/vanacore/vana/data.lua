@@ -2540,6 +2540,20 @@ TIPS.rows = {
     ['graphics.birds.range'] = 'How far from you, in yalms, the birds are fully seen. They fade in from farther out and fade out as they leave.',
     ['graphics.birds.circling'] = 'Birds of prey come too, circling high over you for a while.',
     ['graphics.birds.night'] = 'Birds fly at night too. Off, they keep to the day.',
+    ['graphics.portfix.water'] = 'Water the PC draws black or flat is drawn as on the PS2.\n'
+        .. 'Off while the Water Shader is on.',
+    ['graphics.portfix.halo'] = 'The glow round summons and trusts as on the PS2: smooth, not in steps.\n'
+        .. 'Off on DirectX 12 and 11 unless Trust and avatar glow is 256 (game).',
+    ['graphics.portfix.halomax'] = 'Keeps that glow from spreading far past a summon seen from a distance.',
+    ['graphics.portfix.shine'] = 'Metal and weapons shine as on the PS2.\n'
+        .. 'Off while Shiny Gear is on (DirectX 12).',
+    ['graphics.portfix.buttons'] = 'Menu buttons without the dark rim round their edges.',
+    ['graphics.portfix.disint'] = 'The disintegrate effect the PC leaves out, as in the Throne Room cutscene.',
+    ['graphics.portfix.aura'] = 'Summons and others with an aura lit as on the PS2.',
+    ['graphics.portfix.depth'] = 'Summons\' glows and other effects in front of or behind the model as on the PS2.',
+    ['graphics.portfix.night'] = 'No moonlight at night in the zones where the PS2 has none.',
+    ['graphics.portfix.mouse'] = 'portfix\'s fix for where the mouse points in the menus, in a window.\n'
+        .. 'VanaCore does this already. On, portfix\'s takes its place.',
     ['graphics.weather.snow.settle'] = 'The snow that falls settles: a coat builds up on rocks, roofs and ledges and on players (not NPCs or monsters) out in the open, and thaws once it stops. None under roofs. DirectX 12.',
     ['graphics.weather.snow.zones'] = 'The snow lies only in zones that have snow or blizzards of their own, whatever the weather.',
     ['graphics.weather.snow.in.snow'] = 'The snow settles while it snows.',
@@ -3431,6 +3445,7 @@ TIPS.panels = {
     ['Mass Grass'] = 'Adds lots of grass and flowers on the ground. West Ronfaure so far.',
     ['Snow Trails'] = 'Footprints in the snow where characters walk. Shading only: the ground is not dug.',
     ['Mass Birds'] = 'Flocks of birds cross the sky from time to time: gulls, geese, birds of prey and now and then a swarm. None indoors.',
+    ['Portfix'] = 'voetre\'s fixes for graphics the PC port draws wrong, as on the PS2.',
     ['True Sky'] = 'Moving clouds in place of the game\'s, as many and as dark as the weather makes them. DirectX 12.',
     ['Stone Relief (WIP)'] = 'Real depth in paved streets, kerbs where paving changes, and no seams between floor pieces. Its textures are a download from VanaStore; they show after a restart.',
     ['Colour grade'] = 'Changes the picture\'s colours and light, like a photo filter. On DirectX 12 it is applied last, over every other effect and after DLSS or FSR.',
@@ -5472,6 +5487,23 @@ local TABS = {
                 needs_dx(slider('Heat shimmer', 'graphics', 'sand.shimmer', 1, 0, 2, 0.05)),
                 needs_dx(slider('Wet sand', 'graphics', 'sand.wet', 1, 0, 2, 0.05)),
                 needs_dx(toggle('High quality (parallax)', 'graphics', 'sand.quality', true)),
+                -- Portfix (src/core/portfix.cpp): voetre's portfix (github.com/voetre/portfix, MIT), an Ashita plugin VanaCore ships
+                -- (plugins\mods\portfix.dll) and loads, each fix as its row says ([graphics] portfix, on by default; any renderer)
+                { kind = 'header', text = 'Portfix', section = 'graphics', key = 'portfix',
+                  switch = { get = function () return tonumber(vana.config.get('graphics', 'portfix') or '1') ~= 0 end,
+                             set = function (on) vana.config.set('graphics', 'portfix', on and '1' or '0') end } },
+                { kind = 'action', label = 'By voetre', text = 'GitHub', release = true,
+                  run = function () vana.system.open_url('https://github.com/voetre/portfix') end },
+                toggle('Black water', 'graphics', 'portfix.water', true),
+                toggle('Summon halos', 'graphics', 'portfix.halo', true),
+                toggle('Halo cap', 'graphics', 'portfix.halomax', false),
+                toggle('Metal shine', 'graphics', 'portfix.shine', true),
+                toggle('Menu button rims', 'graphics', 'portfix.buttons', true),
+                toggle('Disintegrate', 'graphics', 'portfix.disint', true),
+                toggle('Summon lighting', 'graphics', 'portfix.aura', true),
+                toggle('Effect depth', 'graphics', 'portfix.depth', true),
+                toggle('Night lighting', 'graphics', 'portfix.night', true),
+                toggle('Menu mouse in a window', 'graphics', 'portfix.mouse', false),
                 -- Mass Birds (src/gfx/birds.c, src/core/birds_assets.cpp): flocks of the game's own bird (Eastern Adoulin's gull, read
                 -- from the player's files) crossing the sky round you from time to time ([graphics] birds, off by default)
                 needs_dx({ kind = 'header', text = 'Mass Birds', section = 'graphics', key = 'birds',

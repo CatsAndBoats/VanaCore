@@ -112,6 +112,16 @@ bool as_expected(std::uintptr_t found)
     return true;
 }
 
+// The plugin `target` is in shares the call: VanaCore's portfix (Mods > Portfix, vekien/vana-portfix), which calls on
+// whatever the call held and keeps its DLL loaded once it has taken it (its SkinUse)
+bool shared(std::uintptr_t target)
+{
+    HMODULE module = nullptr;
+    return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                              reinterpret_cast<LPCWSTR>(target), &module) &&
+           GetProcAddress(module, "portfix_set") != nullptr;
+}
+
 void patch()
 {
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
@@ -131,8 +141,11 @@ void patch()
     const std::uintptr_t target = next + offset;
     const auto at = static_cast<unsigned>(found + kCallAt - reinterpret_cast<std::uintptr_t>(game));
     if (scan::find(target, kDispatcherSize, kDispatcher) != target) { // a plugin's: it may go away with the plugin
-        log::write(L"Skinning: another program has the game's skinning call (+0x%X): [client] cpu.skin does nothing", at);
-        return;
+        if (!shared(target)) {
+            log::write(L"Skinning: another program has the game's skinning call (+0x%X): [client] cpu.skin does nothing", at);
+            return;
+        }
+        log::write(L"Skinning: portfix has the game's skinning call (+0x%X): cpu.skin calls it in the dispatcher's place", at);
     }
     g_skin = reinterpret_cast<Skin>(target);
     const auto mine = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(&skin) - next);

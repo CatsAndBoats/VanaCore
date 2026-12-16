@@ -2,7 +2,7 @@
 
 VanaCore itself is Copyright (C) 2026 Vekien, under the GNU General Public License v3 or later with additional permissions: `LICENSE` and `LICENSING.md` (`LICENSE.txt` and `LICENSING.md` in a VanaCore download), which also say which licence covers which file.
 
-VanaCore.Core.dll, the DLSS helper in `dlss\` beside it, and the files VanaCore ships with them (`addons\`, `fonts\`, `dlss\`) include the following. Each notice below is reproduced as its authors ship it; the full license texts are in `licenses\` and beside the files they cover.
+VanaCore.Core.dll, the DLSS helper in `dlss\` beside it, and the files VanaCore ships with them (`addons\`, `fonts\`, `dlss\`, `plugins\mods\`) include the following. Each notice below is reproduced as its authors ship it; the full license texts are in `licenses\` and beside the files they cover.
 
 ## xi-on-mac (FFXI on Mac) and XI on Anything
 
@@ -100,6 +100,34 @@ Additional credit: xiperf by xirefined (https://github.com/xirefined/xiperf), pe
 MIT License
 
 Copyright (c) 2026 xirefined
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## portfix
+
+portfix by voetre (https://github.com/voetre/portfix), fixes for graphics the PC port of FINAL FANTASY XI draws wrong, licensed under the MIT License. VanaCore ships it as `plugins\mods\portfix.dll`, an Ashita plugin built from VanaCore's fork of it (https://github.com/vekien/vana-portfix: portfix 1.5.2, its GitHub release check left out, its settings taken from VanaCore, and the game's skinning call shared with VanaCore's `[client] cpu.skin`), and loads it as the /vana window's Mods > Portfix says (`src/core/portfix.cpp`, VanaCore's own). Proposed in VanaCore issue #65. Its license (also `plugins\mods\LICENSE-portfix.txt` and `licenses\LICENSE-portfix.txt`):
+
+```
+MIT License
+
+Copyright (c) 2026 voetre
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

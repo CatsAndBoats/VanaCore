@@ -45,6 +45,9 @@ bool sun_shadows();
 // the overlay says so at the start.
 bool switched_to_d3d11();
 
+// True once the game has VanaCore's Direct3D 8 on Direct3D 12 (not 11)
+bool d3d12_running();
+
 // The /vana window's Render visual ([graphics.effects] debug) as the renderer has it while its scene effects run: the
 // part of them it shows alone in place of the picture (1 occlusion, 2 fog, 3 bloom, 4 god rays, 5 shadows, 6 ink lines,
 // 7 depth of field, 8 bounce light, 9 glow effects lighting, 10 zone lines), for the overlay to say so; 0 none.

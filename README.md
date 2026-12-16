@@ -80,6 +80,7 @@ Enix.
 - **GM icons:** Ramtough and Ark
 - **Action, Ambient and Interface Sounds Volume:** Settra
 - **Smooth timing above 60 FPS:** [SQLCommit](https://github.com/SQLCommit), whose [TrueFPS](https://github.com/SQLCommit/TrueFPS) (MIT) is its engine
+- **Portfix (Mods):** [voetre](https://github.com/voetre), whose [portfix](https://github.com/voetre/portfix) (MIT) it is
 - **Special thanks:**
   - [RubyMatrix](https://github.com/rubymatrix), whose [xi-on-anything](https://github.com/rubymatrix/xi-on-anything) is
     where VanaCore's Direct3D 12 renderer and effects began

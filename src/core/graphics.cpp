@@ -1644,6 +1644,11 @@ bool switched_to_d3d11()
     return g_d3d11_for_12;
 }
 
+bool d3d12_running()
+{
+    return g_active && !g_d3d11;
+}
+
 int render_visual()
 {
     return g_active && g_effects ? g_render_visual : 0;

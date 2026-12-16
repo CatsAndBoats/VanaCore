@@ -69,6 +69,7 @@ version must replace them.
 | `src/gfx/gfx_d3d11.c`, `d3d8_sun.c`, `gfx_shared.c`, `src/core/water.cpp`, `discord.cpp`, `uiscale.cpp`, `configmenu.cpp`, `loader.cpp` | Parts ported from XI on Anything (xi-on-mac's successor), MIT, Copyright (c) 2026 Joshua Tyree, with his permission (`THIRD_PARTY_NOTICES.md` lists them); the rest of each file GPL-3.0-or-later |
 | `fx_easu` and `fx_rcas` in `src/gfx/gfx_d3d12.c` | Ported from AMD's FidelityFX Super Resolution 1.0 (EASU and RCAS), MIT, Copyright (c) 2021 Advanced Micro Devices, Inc. |
 | `src/core/framepacing.cpp` | Reimplements FrameFix's timing fixes (MIT, Copyright (c) 2026 rockerudon); GPL-3.0-or-later |
+| `plugins/mods/portfix.dll` | MIT, Copyright (c) 2026 voetre: portfix, built from VanaCore's fork of it (https://github.com/vekien/vana-portfix, MIT) |
 | `addons/vanacore/libs/ashita/`, `ashita-4.16/`, `ashita-4.30/` | GPL-3.0-or-later, Copyright (c) Ashita Development Team, unmodified; a few files MIT (`addons/vanacore/libs/NOTICE.md`) |
 | `third_party/luajit/` | MIT (LuaJIT, Lua, dlmalloc's public domain), with VanaCore's changes (`third_party/luajit-vanacore.patch`) |
 | `third_party/luasocket/` | MIT |
