@@ -34,9 +34,13 @@
  *
  * Only the thread that presents (the game's) writes the ring. A call from any other thread (FFXI's loader making a buffer)
  * goes straight to the back end, as it always has; one from the thread itself (the back end calling gfx_* in turn) too.
+ * With the front end on a thread of its own as well ([graphics.effects] fethread, d3d8_fe.h), that one presents and writes the
+ * ring, and "the game's thread" below is it; the game's own writes it only in the calls it waited for that thread to make,
+ * so there's one writer at a time still (fe_here).
  * Direct3D 12 only: Direct3D 11's FSR steps its jitter its own way. vanacore.log says every 10 s how far ahead the game's
  * thread was, how long it waited and what for. */
 #include "gfx_thread.h"
+#include "d3d8_fethread.h" /* d3d8_fe_here, d3d8_fe_finish: the front end on its own thread too */
 #include "gfx_bytes.h"
 #include "gfx_shared.h"
 #include "vanacore_gfx.h" /* VanaGfxFrame: the frame's stats, published (gfx_thread_frame_stats) */
@@ -202,8 +206,27 @@ static uint64_t now_ns(void)
     return (uint64_t)((double)c.QuadPart * 1e9 / (double)f.QuadPart);
 }
 
-/* the game's thread, while the calls go to the thread (else the call is made as it always was) */
-static int fe_here(void) { return g_on && !t_thread && GetCurrentThreadId() == g_fe_tid; }
+/* the game's thread, while the calls go to the thread (else the call is made as it always was). With the front end on a thread
+ * of its own, that one, or the game's once that one has made all it was sent */
+static int fe_here(void)
+{
+    if (!g_on || t_thread)
+        return 0;
+    if (d3d8_fe_here())
+        return 1;
+    if (GetCurrentThreadId() != g_fe_tid)
+        return 0;
+    d3d8_fe_finish();
+    return 1;
+}
+
+/* ... for a call that only asks what's published (g_pub): the same two threads, with no wait for the front end's. VanaCore's core asks
+ * some every frame on the game's thread while that one draws (DLSS's state, what's still starting). Numbers are read as they
+ * are; more than one at once under g_pub_lock, as pub_take writes it */
+static int fe_asks(void)
+{
+    return g_on && !t_thread && (GetCurrentThreadId() == g_fe_tid || d3d8_fe_here());
+}
 
 /* until *v has reached target (positions and counts run on and wrap: compared by their difference) */
 static int reached(const volatile LONG* v, uint32_t target) { return (int32_t)((uint32_t)*v - target) >= 0; }
@@ -585,9 +608,9 @@ static void pub_here(void)
 
 static void pub_take(void)
 {
-    AcquireSRWLockShared(&g_pub_lock);
+    AcquireSRWLockExclusive(&g_pub_lock); /* (g_pub may be asked for on the game's thread meanwhile: fe_asks) */
     g_pub = g_pub_back;
-    ReleaseSRWLockShared(&g_pub_lock);
+    ReleaseSRWLockExclusive(&g_pub_lock);
 }
 
 /* --- the thread ---------------------------------------------------------------------------------------------------------- */
@@ -597,6 +620,7 @@ static void run_present(const Rec* r)
     const AGen* a = (const AGen*)(r + 1);
     const uint64_t t0 = now_ns();
     g_real->present((GfxTex*)a->p[0]);
+    gfx_present_made();
     InterlockedExchangeAdd(&g_present_us, (LONG)((now_ns() - t0) / 1000u));
     Pub p;
     pub_make(&p);
@@ -786,7 +810,7 @@ static int start(void)
  * places, once each. Diagnostic: the log only, a few compares a call */
 void gfx_thread_owner_check(void)
 {
-    if (!g_on || t_thread || ((uint32_t)g_done == (uint32_t)g_pw && GetCurrentThreadId() == g_fe_tid))
+    if (!g_on || t_thread || ((uint32_t)g_done == (uint32_t)g_pw && (GetCurrentThreadId() == g_fe_tid || d3d8_fe_here())))
         return;
     void* at[6] = { 0 };
     const USHORT n = RtlCaptureStackBackTrace(1, 6, at, NULL);
@@ -851,6 +875,8 @@ int gfx_thread_set(const char* key, float v)
     return 1;
 }
 
+int gfx_frames_ahead(void) { return g_ahead; }
+
 const GfxBackend* gfx_thread_switch(const GfxBackend* real)
 {
     if (g_on && (!g_want || real != g_real))
@@ -869,7 +895,7 @@ const GfxBackend* gfx_thread_switch(const GfxBackend* real)
                 rt_log("[recomp] gfx: gfxthread: its thread couldn't be made: the game's does the work, as without it\n");
             return real;
         }
-        g_real = real, g_fe_tid = GetCurrentThreadId();
+        g_real = real, g_fe_tid = d3d8_game_thread();
         memset(P.fresh, 1, sizeof P.fresh);
         P.frame = real->frame(), P.jit_frame = 0;
         pub_here();
@@ -1090,7 +1116,7 @@ static void th_scene_floors(GfxTex* id, GfxTex* depth, int state)
     if (!fe_here() || !queued(OP_FLOORS, &a, sizeof a))
         g_real->scene_floors(id, depth, state);
 }
-static int th_scene_floors_wanted(void) { return fe_here() ? g_pub.floors : g_real->scene_floors_wanted(); }
+static int th_scene_floors_wanted(void) { return fe_asks() ? g_pub.floors : g_real->scene_floors_wanted(); }
 static void th_scene_rt_geometry(const void* data, uint32_t bytes, uint32_t node_bytes, int scene, uint32_t attr_at,
     GfxTex* const* tex, uint32_t ntex)
 {
@@ -1105,7 +1131,7 @@ static void th_scene_rain_mask(GfxTex* mask, float wet, float reflect, float pud
     if (!fe_here() || !queued(OP_RAIN, &a, sizeof a))
         g_real->scene_rain_mask(mask, wet, reflect, puddles);
 }
-static int th_scene_rain_mask_wanted(void) { return fe_here() ? g_pub.rain : g_real->scene_rain_mask_wanted(); }
+static int th_scene_rain_mask_wanted(void) { return fe_asks() ? g_pub.rain : g_real->scene_rain_mask_wanted(); }
 static void th_scene_snow(float world, float chars, GfxTex* shelter, const float* at, const float* ents)
 {
     const uint32_t extra = (13u + 4u * GFX_SNOW_ENTS) * 4u;
@@ -1133,7 +1159,7 @@ static int th_scene_snow_prints(GfxTex* prints, GfxTex* paths, const float* at)
 }
 static float th_seek_reach(float* stretch)
 {
-    if (!fe_here())
+    if (!fe_asks())
         return g_real->seek_reach(stretch);
     if (stretch)
         *stretch = g_pub.stretch;
@@ -1226,13 +1252,21 @@ static int th_dlss_jitter(float* ndc)
     ndc[1] = -2.0f * P.jit[1] / (float)g_pub.jit_h;
     return 1;
 }
+/* a state published and its words */
+static int pub_message(char* to, int size, const char* message, const int* state)
+{
+    AcquireSRWLockShared(&g_pub_lock);
+    if (to && size > 0)
+        snprintf(to, size, "%s", message);
+    const int st = *state;
+    ReleaseSRWLockShared(&g_pub_lock);
+    return st;
+}
 static int th_dlss_state(char* message, int size)
 {
-    if (!fe_here())
+    if (!fe_asks())
         return g_real->dlss_state(message, size);
-    if (message && size > 0)
-        snprintf(message, size, "%s", g_pub.dlss_msg);
-    return g_pub.dlss_st;
+    return pub_message(message, size, g_pub.dlss_msg, &g_pub.dlss_st);
 }
 static void th_dlss_framegen(int count)
 {
@@ -1242,13 +1276,11 @@ static void th_dlss_framegen(int count)
 }
 static int th_dlss_framegen_state(char* message, int size)
 {
-    if (!fe_here())
+    if (!fe_asks())
         return g_real->dlss_framegen_state(message, size);
-    if (message && size > 0)
-        snprintf(message, size, "%s", g_pub.fg_msg);
-    return g_pub.fg_st;
+    return pub_message(message, size, g_pub.fg_msg, &g_pub.fg_st);
 }
-static unsigned th_waiting(void) { return fe_here() ? g_pub.waiting : g_real->waiting(); }
+static unsigned th_waiting(void) { return fe_asks() ? g_pub.waiting : g_real->waiting(); }
 static int th_wait_progress(unsigned bit, unsigned* done, unsigned* total)
 {
     SYNC(W_WAIT_INFO, wait_progress(bit, done, total));
@@ -1296,6 +1328,7 @@ static void th_present(GfxTex* backbuffer)
     if (!fe_here() || !queued(OP_PRESENT, &a, sizeof a))
     {
         g_real->present(backbuffer);
+        gfx_present_made();
         if (fe_here()) /* (made here, the thread idle: the frame's bytes are free) */
             g_free = (LONG)P.w, P.frame = g_real->frame(), pub_here();
         return;
@@ -1365,7 +1398,7 @@ static void th_set_sync_pipelines(int on)
         drain(W_SYNC_PIPES);
     g_real->set_sync_pipelines(on);
 }
-static uint32_t th_failures(void) { return fe_here() ? g_pub.failures : g_real->failures(); }
+static uint32_t th_failures(void) { return fe_asks() ? g_pub.failures : g_real->failures(); }
 static int th_lost(void) { return g_real->lost(); } /* (a flag the back end sets: read as it is now, from any thread) */
 static int th_shutdown(void)
 {
@@ -1408,19 +1441,23 @@ int gfx_thread_light(int kind, const float* p, uint32_t n, float a, float b)
 
 int gfx_thread_frame_stats(VanaGfxFrame* out, int* ret)
 {
-    if (!fe_here())
+    if (!fe_asks())
         return 0;
+    AcquireSRWLockShared(&g_pub_lock);
     if ((*ret = g_pub.stats_ok) != 0)
         *out = g_pub.stats;
+    ReleaseSRWLockShared(&g_pub_lock);
     return 1;
 }
 
 int gfx_thread_pool(int which, float m[16], int* ret)
 {
-    if (!fe_here())
+    if (!fe_asks())
         return 0;
+    AcquireSRWLockShared(&g_pub_lock);
     *ret = g_pub.pool_ok[which];
     if (*ret)
         memcpy(m, g_pub.pool[which], 16 * sizeof(float));
+    ReleaseSRWLockShared(&g_pub_lock);
     return 1;
 }

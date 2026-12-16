@@ -73,6 +73,11 @@ int main(int argc, char** argv)
             vanacore_gfx_fx_set("gfxthread", 1.0f);
             printf("VanaCore.GfxTest: the back end on a thread of its own\n");
         }
+        else if (!strcmp(argv[i], "fethread")) /* the Direct3D 8 calls made on a thread of their own, from the first Present (d3d8_fe.h) */
+        {
+            vanacore_gfx_fx_set("fethread", 1.0f);
+            printf("VanaCore.GfxTest: the front end on a thread of its own\n");
+        }
     if (argc > 1 && !strcmp(argv[1], "framegen"))
         return framegen();
     const int d3d8_only = argc > 1 && !strcmp(argv[1], "d3d8");

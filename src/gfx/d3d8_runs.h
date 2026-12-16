@@ -17,9 +17,9 @@
 /* bytes at p, all inside buffer b's own memory */
 static int run_inside(const void* p, uint32_t bytes, const Obj* b)
 {
-    if (!p || !b || !b->mem || bytes > b->size)
+    if (!p || !b || !buf_mem(b) || bytes > b->size)
         return 0;
-    const uint8_t* m = (const uint8_t*)GUEST_PTR(b->mem);
+    const uint8_t* m = (const uint8_t*)GUEST_PTR(buf_mem(b));
     return (const uint8_t*)p >= m && (const uint8_t*)p + bytes <= m + b->size;
 }
 

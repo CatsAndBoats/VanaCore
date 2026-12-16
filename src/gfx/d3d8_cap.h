@@ -107,9 +107,9 @@ static void cap_draw(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t first, 
     {
         uint32_t st = d->vs.el[GFX_R_POSITION].stream;
         const Obj* b = obj(g_dev.cur.stream[st]);
-        if (!b || !b->mem)
+        if (!b || !buf_mem(b))
             return;
-        base = b->mem, stride = g_dev.cur.stride[st], size = b->size;
+        base = buf_mem(b), stride = g_dev.cur.stride[st], size = b->size;
     }
     float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
     for (uint32_t i = 0; i < n; ++i)
