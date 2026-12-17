@@ -27,8 +27,6 @@ share stays open source too.
 
 ## Retail & Private Servers
 
-> In active testing
-
 <p align="center">
   <a href="https://github.com/CatsAndBoats/VanaCore/releases/latest/download/VanaCoreInstaller.exe"><img src="assets/download_retail.png" alt="Download the VanaCore Launcher" width="280"></a>
 </p>
