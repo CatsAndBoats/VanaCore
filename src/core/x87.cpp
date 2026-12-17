@@ -17,14 +17,13 @@ namespace {
 constexpr unsigned kFirstFrame = 240; // VanaCore's own patches are in by then
 constexpr unsigned kSecond = 60;      // frames, about
 constexpr ULONGLONG kPauseMs = 500;
-constexpr std::size_t kPatchMost = 512; // a longer range made writable isn't a patch: a plugin's whole section at once
+constexpr std::size_t kPatchMost = 512; // a longer range made writable isn't one patch: a page, or the whole section at once
 
 // The game's thread only
 int g_want = -1;         // [client] cpu.x87, -1 not read
 int g_mode = 0;          // the mode g_converter was made for
 bool g_changed = false;  // g_want isn't applied yet
 bool g_start = false;    // the copies are to be put to use at the next frame
-bool g_running = false;  // some copy is in use
 bool g_bad_state = false; // the FPU's or SSE's mode was wrong when last looked at
 ULONGLONG g_resume = 0;  // paused until then, 0 not paused
 unsigned g_frames = 0;
@@ -41,6 +40,8 @@ struct Inside {
     ~Inside() { g_inside = was; }
 };
 x87sse* g_converter = nullptr;
+std::atomic<bool> g_running{false}; // some copy is in use
+std::atomic<bool> g_asked{false};   // another thread took them all off (off_for_patches): on_frame's to wait
 
 struct Place {
     std::uintptr_t address;
@@ -76,11 +77,15 @@ void __cdecl line(const char* text, void*)
 using VirtualProtect_t = BOOL(WINAPI*)(LPVOID, SIZE_T, DWORD, PDWORD);
 VirtualProtect_t g_protect = nullptr;
 
+void off_for_patches(const void* address, std::size_t size);
+
 BOOL WINAPI protect(LPVOID address, SIZE_T size, DWORD access, PDWORD old)
 {
     constexpr DWORD kWritable = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
     if ((access & kWritable) != 0 && size <= kPatchMost)
         release(address, size);
+    else if ((access & kWritable) != 0)
+        off_for_patches(address, size);
     return g_protect(address, size, access, old);
 }
 
@@ -96,16 +101,51 @@ bool stop()
 {
     const Inside inside;
     x87sse_enable_list(g_converter, nullptr, 0, 0);
-    g_running = false;
-    for (std::uint32_t i = 0; i < x87sse_count(g_converter) && !g_running; ++i)
-        g_running = x87sse_get(g_converter, i)->on != 0;
-    return !g_running;
+    bool on = false;
+    for (std::uint32_t i = 0; i < x87sse_count(g_converter) && !on; ++i)
+        on = x87sse_get(g_converter, i)->on != 0;
+    g_running = on;
+    return !on;
+}
+
+// A page of the game's code, or all of it, is about to be made writable: where it's patched isn't known, so all of it is the
+// game's own at once, and the copies wait as in pause. What was patched by then stays the game's (x87sse_check). Any thread.
+void off_for_patches(const void* address, std::size_t size)
+{
+    const auto from = reinterpret_cast<std::uintptr_t>(address);
+    if (g_lookup.load(std::memory_order_acquire) == nullptr || !in_game(from, size) || g_inside == GetCurrentThreadId())
+        return;
+    for (int i = 0; i < 100; ++i) { // (as in release)
+        {
+            const Inside inside;
+            bool converted = false; // (not the game's data, whose pages are nobody's business here)
+            for (std::uint32_t k = 0; g_converter != nullptr && k < x87sse_count(g_converter) && !converted; ++k) {
+                const auto* const f = x87sse_get(g_converter, k);
+                const auto entry = reinterpret_cast<std::uintptr_t>(f->entry);
+                converted = f->code != nullptr && entry < from + size && entry + 5 > from;
+            }
+            if (!converted)
+                return;
+            g_asked = true; // (first: a start waiting for the lock sees it)
+            if (!g_running)
+                return;
+            if (stop()) {
+                log::write(L"x87: off for a moment: %u bytes of the game's code are made writable, at FFXiMain.dll+0x%X",
+                           static_cast<unsigned>(size), static_cast<unsigned>(from - g_game));
+                return;
+            }
+        }
+        Sleep(i < 50 ? 0 : 1);
+    }
+    log::write(L"x87: the converted code couldn't all be taken back before the game's is made writable");
 }
 
 // The copies in use, if the thread is set as they need
 void start()
 {
     const Inside inside;
+    if (g_asked)
+        return; // (taken off since this frame's look: at the next one it waits)
     g_start = false;
     if (!x87sse_state_ok(g_converter)) {
         if (!g_bad_state)
@@ -236,6 +276,8 @@ void on_frame(const wchar_t* ini)
         g_changed = false;
     if (g_converter == nullptr)
         return;
+    if (g_asked.exchange(false))
+        g_resume = GetTickCount64() + kPauseMs;
     if (g_resume != 0 && GetTickCount64() >= g_resume) {
         g_resume = 0;
         g_start = g_want != 0;

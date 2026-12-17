@@ -10,7 +10,8 @@
 //
 // A converted function starts with a jump to its copy, so whatever looks for the game's code, hooks it or patches it goes
 // through here: scan::find searches the code without those jumps (as_it_was) and says what it found (found), and what is
-// about to be written to is the game's own again (release). All of it costs one comparison with the setting off.
+// about to be written to is the game's own again (release). With the setting off each costs one comparison, but for found:
+// that one takes a lock and looks through the places found before, once for each search that finds something.
 namespace vanacore::x87 {
 
 // [client] cpu.x87 read again whenever vanacore.ini changes

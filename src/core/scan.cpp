@@ -1,5 +1,6 @@
 #include "scan.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -73,18 +74,27 @@ const BYTE* search(const BYTE* begin, const BYTE* end, const std::vector<int>& b
     return nullptr;
 }
 
-// search() in the code as it is without the converter's jumps ([client] cpu.x87). What's found may be hooked or patched: the
-// converter keeps out of it
+// search() in the code as it is without the converter's jumps ([client] cpu.x87), a piece at a time: where there are jumps a
+// piece is copied, and the range may be all of the game's DLL. What's found may be hooked or patched: the converter keeps out
+// of it
 const BYTE* search_code(const BYTE* begin, const BYTE* end, const std::vector<int>& bytes, unsigned& count)
 {
+    constexpr size_t kPiece = 0x10000;
     std::vector<BYTE> copy;
-    const BYTE* const code = x87::as_it_was(begin, static_cast<size_t>(end - begin), copy);
-    const BYTE* const at = search(code, code + (end - begin), bytes, count);
-    if (at == nullptr)
-        return nullptr;
-    const BYTE* const found = begin + (at - code);
-    x87::found(reinterpret_cast<std::uintptr_t>(found), bytes.size());
-    return found;
+    const auto size = static_cast<size_t>(end - begin);
+    for (size_t from = 0; size - from >= bytes.size(); from += kPiece) {
+        // (the matches that start in this piece: it reads on into the next for the rest of one)
+        const size_t length = std::min(kPiece + bytes.size() - 1, size - from);
+        const BYTE* const code = x87::as_it_was(begin + from, length, copy);
+        if (const BYTE* const at = search(code, code + length, bytes, count)) {
+            const BYTE* const found = begin + from + (at - code);
+            x87::found(reinterpret_cast<std::uintptr_t>(found), bytes.size());
+            return found;
+        }
+        if (size - from <= kPiece)
+            break;
+    }
+    return nullptr;
 }
 
 bool readable(const MEMORY_BASIC_INFORMATION& info)
