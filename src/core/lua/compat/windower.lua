@@ -2357,8 +2357,10 @@ local function poll()
         if zone ~= was.zone then
             raise('zone change', zone, was.zone)
         end
-        if main_job ~= was.main_job or sub_job ~= was.sub_job or main_job_level ~= was.main_job_level
-            or sub_job_level ~= was.sub_job_level then
+        -- Only a different main or sub job, as LuaCore.dll: a level changing on the same jobs is 'level up' or
+        -- 'level down', and addons that reload on 'job change' (Sage asks Sage Desktop for the job's profile again,
+        -- GearSwap its file) mustn't at every level, level sync or capped area
+        if main_job ~= was.main_job or sub_job ~= was.sub_job then
             raise('job change', main_job, main_job_level, sub_job, sub_job_level)
         end
         if target ~= was.target then
