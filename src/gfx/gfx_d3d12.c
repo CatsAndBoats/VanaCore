@@ -5895,53 +5895,90 @@ static const char FX_HLSL_1[] =
      * drifting up its middle from that height, twinkling; lines, dots and sparkles zlc.w times their size. With glow (zlp.y) a
      * halo round each; all fading out with distance. Each is hidden behind what the scene has nearer (its
      * depth); a dot, a sparkle or a stretch of line whose own place, and a unit above it, are behind the scene isn't
-     * drawn at all, nor its halo (the box runs on into the walls either side of a passage). With zlp.w, they fade out over that
-     * many units toward where they stop: the box's ends, or the scene (zl_ends: four steps of it looked at each
-     * way along the box's width; a step counts only where the scene is just in front of it, zl_stopped: something
-     * nearer the eye that hides a stretch of open air doesn't end the line) */
+     * drawn, nor its halo (the box runs on into the walls either side of a passage), and one partly behind it is dimmed by as
+     * much. With zlp.w, they fade out over that many units toward where they stop: the box's ends, or the scene (zl_ends: four
+     * steps of it looked at each way along the box's width; a step counts only where the scene is just in front of it,
+     * zl_stopped: something nearer the eye that hides a stretch of open air doesn't end the line).
+     * Every such test reads the depth between its four nearest texels and gives a share, never a yes or no from the one
+     * texel a point falls in: as the camera moves, a point slides across them, and over a step in the depth (an edge, a
+     * blade of grass, a walking character's legs) a yes or no flipped from frame to frame, a whole dot and its halo blinking
+     * on and off, the line's ends jumping a quarter of their fade at a time. Still, nothing changes, so it never showed */
     "float zl_hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\n"
-    "bool zl_seen(float3 V) {\n"
-    "  float rd = V.z * u.hand.x;\n"
+    /* V's place on the screen (q, in pixels) and its distance along the view (rd); false behind the eye */
+    "bool zl_px(float3 V, out float2 q, out float rd) {\n"
+    "  rd = V.z * u.hand.x;\n"
+    "  q = float2(0.0, 0.0);\n"
     "  if (rd <= 0.0) return false;\n"
     "  float2 ndc = float2(V.x * u.proj.x + V.z * u.proj.z, V.y * u.proj.y + V.z * u.proj.w) / rd;\n"
-    "  float2 q = u.vp.xy + float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * u.vp.zw;\n"
-    "  if (any(q < u.vp.xy) || any(q >= u.vp.xy + u.vp.zw)) return true;\n"
-    "  float sd = view_z(texel(2, int2(q)).r) * u.hand.x;\n"
-    "  return sd <= 0.0 || rd < sd + max(0.1, 0.01 * rd);\n"
+    "  q = u.vp.xy + float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * u.vp.zw;\n"
+    "  return true;\n"
+    "}\n"
+    "bool zl_off(float2 q) { return any(q < u.vp.xy) || any(q >= u.vp.xy + u.vp.zw); }\n"
+    /* one texel's test of a point rd along the view: margin 0, the point seen (the scene there no nearer); else the scene just
+     * in front of it, within margin */
+    "float zl_test(int2 p, float rd, float margin) {\n"
+    "  p = clamp(p, int2(u.vp.xy), int2(u.vp.xy + u.vp.zw) - 1);\n"
+    "  float sd = view_z(texel(2, p).r) * u.hand.x, tol = max(0.1, 0.01 * rd);\n"
+    "  if (margin <= 0.0) return sd <= 0.0 || rd < sd + tol ? 1.0 : 0.0;\n"
+    "  return sd > 0.0 && rd >= sd + tol && rd - sd < margin ? 1.0 : 0.0;\n"
+    "}\n"
+    /* the test between the four texels round q, by how near each is */
+    "float zl_tap(float2 q, float rd, float margin) {\n"
+    "  float2 f = q - 0.5, w = frac(f);\n"
+    "  int2 i = int2(floor(f));\n"
+    "  return lerp(lerp(zl_test(i, rd, margin), zl_test(i + int2(1, 0), rd, margin), w.x),\n"
+    "              lerp(zl_test(i + int2(0, 1), rd, margin), zl_test(i + int2(1, 1), rd, margin), w.x), w.y);\n"
+    "}\n"
+    /* how much of V is seen: over a square h pixels either way (a dot's own size; 0 the point alone) */
+    "float zl_seen(float3 V, float h) {\n"
+    "  float2 q;\n"
+    "  float rd;\n"
+    "  if (!zl_px(V, q, rd)) return 0.0;\n"
+    "  if (zl_off(q)) return 1.0;\n"
+    "  if (h <= 0.0) return zl_tap(q, rd, 0.0);\n"
+    "  return 0.25 * (zl_tap(q + float2(-h, -h), rd, 0.0) + zl_tap(q + float2(h, -h), rd, 0.0) +\n"
+    "                 zl_tap(q + float2(-h, h), rd, 0.0) + zl_tap(q + float2(h, h), rd, 0.0));\n"
     "}\n"
     /* a point the scene has just in front of it (a wall the line runs into), not one a nearer thing hides: a rail
      * or a post between the eye and a stretch of open air is no end of the line. margin: how far in front of the
      * point the scene may be and still count (a line running into a wall seen at a slant has its face that much
-     * nearer along the ray) */
-    "bool zl_stopped(float3 V, float margin) {\n"
-    "  float rd = V.z * u.hand.x;\n"
-    "  if (rd <= 0.0) return false;\n"
-    "  float2 ndc = float2(V.x * u.proj.x + V.z * u.proj.z, V.y * u.proj.y + V.z * u.proj.w) / rd;\n"
-    "  float2 q = u.vp.xy + float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * u.vp.zw;\n"
-    "  if (any(q < u.vp.xy) || any(q >= u.vp.xy + u.vp.zw)) return false;\n"
-    "  float sd = view_z(texel(2, int2(q)).r) * u.hand.x;\n"
-    "  return sd > 0.0 && rd >= sd + max(0.1, 0.01 * rd) && rd - sd < margin;\n"
+     * nearer along the ray). How much it is so */
+    "float zl_stopped(float3 V, float margin) {\n"
+    "  float2 q;\n"
+    "  float rd;\n"
+    "  if (!zl_px(V, q, rd) || zl_off(q)) return 0.0;\n"
+    "  return zl_tap(q, rd, margin);\n"
     "}\n"
+    /* a step stopped only partly takes the room partly toward it, and one comes in as the room reaches it: no jump */
     "float zl_ends(float3 P, float3 X, float s, float hx) {\n"
     "  float fade = u.zlp.w;\n"
     "  if (fade <= 0.0) return 1.0;\n"
     "  float room = hx - abs(s), st = fade / 4.0;\n"
     "  [loop] for (int k = 1; k <= 4; ++k) {\n"
-    "    float o = st * k, m = 0.5 + 1.5 * o;\n"
-    "    if (o < room && (zl_stopped(P + X * o, m) || zl_stopped(P - X * o, m))) room = o - 0.5 * st;\n"
+    "    float o = st * k, m = 0.5 + 1.5 * o, g = saturate((room - o) / (0.5 * st));\n"
+    "    if (g <= 0.0) continue;\n"
+    "    float f = max(zl_stopped(P + X * o, m), zl_stopped(P - X * o, m));\n"
+    "    room = lerp(room, min(room, o - 0.5 * st), f * g);\n"
     "  }\n"
     "  return saturate(room / fade);\n"
     "}\n"
     /* a point in a wall, not one a ledge or a step in front hides: the scene hides it and a unit above it too (seen from
-     * below a stair's top, a dot just behind it is half shown, and its pixels are cut one by one) */
-    "bool zl_shown(float3 P) { return zl_seen(P) || zl_seen(P + u.up.xyz); }\n"
-    /* how far the ray through the pixel passes from P (1e9: P behind the eye, or in a wall); k: how much of it the scene
-     * at the pixel leaves, from how far behind P the scene is there (half where it's level with it, faded over a stretch
-     * growing with distance: a hard cut flickers row by row where the line runs just over the ground seen at a slant) */
+     * below a stair's top, a dot just behind it is half shown, and its pixels are cut one by one). How much of it is
+     * shown, over a square h pixels either way */
+    "float zl_shown(float3 P, float h) {\n"
+    "  float a = zl_seen(P, h);\n"
+    "  return a >= 1.0 ? 1.0 : max(a, zl_seen(P + u.up.xyz, h));\n"
+    "}\n"
+    /* a mark r units across at P, as pixels either way for zl_shown (its pixel's size pw a unit away) */
+    "float zl_span(float r, float3 P, float pw) { return clamp(0.5 * r / max(pw * length(P), 1e-6), 0.5, 6.0); }\n"
+    /* how far the ray through the pixel passes from P (1e9: P behind the eye); k: how much of it the scene at the pixel
+     * leaves, from how far behind P the scene is there (half where it's level with it, faded over a stretch growing with
+     * distance: a hard cut flickers row by row where the line runs just over the ground seen at a slant). Whether P is in
+     * a wall (zl_shown) is the caller's, once the pixel is near enough to it to take any of it */
     "float zl_point(float3 D, float a, float3 P, float tmax, out float t, out float k) {\n"
     "  t = dot(P, D) / a;\n"
     "  k = 0.0;\n"
-    "  if (t <= 0.0 || !zl_shown(P)) return 1e9;\n"
+    "  if (t <= 0.0) return 1e9;\n"
     "  float len = sqrt(a), soft = max(0.25, 0.015 * t * len);\n"
     "  k = saturate(0.5 + (tmax - t) * len / soft);\n"
     "  return k > 0.0 ? length(D * t - P) : 1e9;\n"
@@ -6017,6 +6054,8 @@ static const char FX_HLSL_1[] =
     "        float core = 1.0 - smoothstep(0.5 * w, w, d);\n"
     "        float halo = glow ? 0.6 * exp(-d / max(0.3, 4.0 * pw * dist)) : 0.0;\n"
     "        if (core + halo < 0.002) continue;\n"
+    "        vis *= zl_shown(P0 + ax.xyz * s, zl_span(w, P0 + ax.xyz * s, pw));\n"
+    "        if (vis <= 0.0) continue;\n"
     "        float ends = zl_ends(P0 + ax.xyz * s, ax.xyz, s, ax.w) * vis;\n"
     "        emit = max(emit, (core + halo) * ends * far_);\n"
     "        hot = max(hot, core * ends * far_);\n"
@@ -6034,6 +6073,8 @@ static const char FX_HLSL_1[] =
     "          float core = exp(-dd * dd / (r * r));\n"
     "          float halo = glow ? 0.4 * exp(-dd / (3.0 * r)) : 0.0;\n"
     "          if (core + halo < 0.002) continue;\n"
+    "          vis *= zl_shown(P0 + ax.xyz * sd, zl_span(r, P0 + ax.xyz * sd, pw));\n"
+    "          if (vis <= 0.0) continue;\n"
     "          float ends = zl_ends(P0 + ax.xyz * sd, ax.xyz, sd, ax.w) * vis;\n"
     "          float ff = saturate((u.zlc.y - td * len) / (0.25 * u.zlc.y));\n"
     "          best = max(best, (core + halo) * pulse * ends * ff);\n"
@@ -6062,9 +6103,13 @@ static const char FX_HLSL_1[] =
     "          float flare = exp(-abs(dp.x) / (0.35 * r)) * exp(-abs(dp.y) / (4.0 * r)) + exp(-abs(dp.y) / (0.35 * r)) * exp(-abs(dp.x) / (4.0 * r));\n"
     "          float halo = glow ? 0.35 * exp(-d / (3.0 * r)) : 0.0;\n"
     "          float inside = (1.0 - smoothstep(ax.w - S, ax.w, abs(at.x))) * saturate(1.0 - max(at.y - base, 0.0) / h) * step(-0.3, at.y - base);\n"
-    "          if (inside <= 0.0 || !zl_shown(C + ax.xyz * at.x + u.up.xyz * at.y)) continue;\n"
+    "          if (inside <= 0.0) continue;\n"
     "          float lit = (core + 0.5 * flare + halo) * tw * inside;\n"
     "          if (lit < 0.002) continue;\n"
+    "          float3 A = C + ax.xyz * at.x + u.up.xyz * at.y;\n"
+    "          float sh = zl_shown(A, zl_span(r, A, pw));\n"
+    "          if (sh <= 0.0) continue;\n"
+    "          lit *= sh, inside *= sh;\n"
     "          float ends = zl_ends(C + ax.xyz * at.x + u.up.xyz * at.y, ax.xyz, at.x, ax.w);\n"
     "          best = max(best, lit * ends);\n"
     "          core_best = max(core_best, core * tw * inside * ends);\n"
@@ -6246,7 +6291,7 @@ static const char FX_HLSL_1[] =
     "  float t = dot(P, D) / a2;\n"
     "  float pw = 2.0 / (u.proj.y * u.vp.w);\n"
     "  if (t <= 0.0 || length(D * t - P) > 3.0 * pw * t * len) return c * 0.4;\n"
-    "  return float3(t >= tmax ? 1.0 : 0.0, zl_seen(P) ? 0.0 : 1.0, 0.25);\n"
+    "  return float3(t >= tmax ? 1.0 : 0.0, zl_seen(P, 0.0) >= 0.5 ? 0.0 : 1.0, 0.25);\n"
     "}\n"
     /* VanaCore's rings of light on the ground (vanacore_gfx_set_ground_marks: an addon's marks under targets, its waymarks),
      * the light they add: at each ring (u.gm, three float4s) the pixel's place in the scene (its depth) is taken against the
@@ -6622,7 +6667,8 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * grew brighter the darker it was set (Crawlers' Nest, 2026-12-01: 75 to 124 of 255) */
     /* ... and with the surfaces' own colour (input 10, alb_replay): the light times that colour, as a light lights a surface, where
      * a surface was drawn into it, a quarter of it so Lamp Lights' 2 lights a room as 0.5 did with this (lit against the real colour, 2
-     * blew a Mog House out to flat orange: Josh, 2026-12-09); elsewhere (the sky, what's blended, the grass) as above */
+     * blew a Mog House out to flat orange: Josh, 2026-12-09); elsewhere (the sky, what's blended, the grass: lit where its blades
+     * are, fx_lamp) as above */
     "  if (u.llc2.w > 0.0) {\n"
     "    float3 lw = light_layer(rp, dist);\n"
     "    float4 al = u.llc2.x > 0.0 ? texel(10, int2(rp)) : float4(0.0, 0.0, 0.0, 0.0);\n"

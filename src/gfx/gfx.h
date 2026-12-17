@@ -466,6 +466,10 @@ void gfx_kept_flush(void);
  * is), gfx_thread_sync before anything else they point at goes (a shader's tokens) or VanaCore changes what the back end reads */
 void gfx_thread_buf_wait(const GfxBuf* b);
 void gfx_thread_sync(void);
+/* ... and native.c, round a Direct3D 8 call on another thread than the game's (FFXI's loader): made while the thread stands, once
+ * it has made what was queued before it (gfx_thread_other.h) */
+void gfx_thread_other_in(void);
+void gfx_thread_other_out(void);
 /* The game draws its zone (1, FFXiMain's zone draw begins: core/zonebatch.cpp) and has drawn it (0). Between them, with
  * [graphics.effects] batch on, the back end keeps the zone's draws and sends those of one mesh, texture and state together,
  * one draw for all of their pieces (gfx_d3d12_batch.h); Direct3D 11 draws them as they come. */

@@ -187,6 +187,7 @@
     <ClInclude Include="gfx_d3d12_rec.h" />
     <ClInclude Include="gfx_thread.h" />
     <ClInclude Include="gfx_thread_kept.h" />
+    <ClInclude Include="gfx_thread_other.h" />
     <ClInclude Include="gfx_gear.h" />
     <ClInclude Include="gfx_d3d12_gear.h" />
     <ClInclude Include="gfx_d3d12_gear_hlsl.h" />

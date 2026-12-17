@@ -42,11 +42,17 @@ static int lamp_layer(FxU* u, GfxTex* depth, FxTex* cols, unsigned casts)
     /* (u->llc3.x, the widest light's disc, pl_upload's: each light's as soft as the sun's shadows, pl_set) */
     if (u->llc2[2] > 0.0f)
         fx_state(&g_fx.cmask, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    /* the world's depth before VanaCore's grass (input 9: the grass casts nothing, and is no surface the light's normals or its
+     * march read) and the depth with it (input 1; the same one with no grass this scene): a texel the grass covers is lit where
+     * its blade is (fx_lamp). It took the light of what was behind it, and a lamp-lit wall showed through the tall blades in front
+     * of it, in the shape of its light (Josh, 2026-12-16) */
+    GfxTex* with = depth;
     if (g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial && g_fx.wdepth->srv >= 0) /* (before the grass) */
         depth = g_fx.wdepth;
     tex_state(depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    tex_state(with, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     lamp_maps(u);
-    int32_t in[12] = { -1, -1, -1, -1, -1, -1, -1, -1, cols->srv, depth->srv, u->llc2[2] > 0.0f ? g_fx.cmask.srv : -1,
+    int32_t in[12] = { -1, with->srv, -1, -1, -1, -1, -1, -1, cols->srv, depth->srv, u->llc2[2] > 0.0f ? g_fx.cmask.srv : -1,
         u->lsm[0][0] > 0.0f ? g_fx.lampm.srv : -1 };
     /* By how far from the camera the surface is ([graphics.effects] elight_lamp_sharp, in world units; 0: every texel worked
      * out, as before): as fine as the screen up to that far, and beyond laid between the texels of a step at half the size
