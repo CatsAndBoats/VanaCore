@@ -25,12 +25,16 @@ the **/vana** window.
 VanaCore is fully open source under the [GPL v3](LICENSE): free to use, study, change and share, as long as what you
 share stays open source too.
 
-## Retail
+## Retail & Private Servers
 
 > In active testing
 
 <p align="center">
-  <a href="https://github.com/CatsAndBoats/VanaCore/releases/latest/download/VanaCoreInstaller.exe"><img src="assets/download_retail.png" alt="Download the Retail Installer" width="280"></a>
+  <a href="https://github.com/CatsAndBoats/VanaCore/releases/latest/download/VanaCoreInstaller.exe"><img src="assets/download_retail.png" alt="Download the VanaCore Launcher" width="280"></a>
+</p>
+
+<p align="center">
+  <img src="assets/launcher_preview.png" alt="The VanaCore Launcher with a retail profile and a private server profile" width="900">
 </p>
 
 ## Core Features

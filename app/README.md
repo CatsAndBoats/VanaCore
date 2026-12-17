@@ -1,5 +1,9 @@
 # VanaCore App
 
+<p align="center">
+  <img src="../assets/launcher_preview.png" alt="The VanaCore Launcher with a retail profile and a private server profile" width="900">
+</p>
+
 A Windows app for starting VanaCore, in two signed files:
 
 - **VanaCoreApp.exe**: the splash, the update check (to come), then loads VanaCoreApp.dll. Kept small and changed rarely,
