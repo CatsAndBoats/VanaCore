@@ -93,6 +93,7 @@
     <ClInclude Include="d3d8.h" />
     <ClInclude Include="d3d8_cap.h" />
     <ClInclude Include="d3d8_runs.h" />
+    <ClInclude Include="d3d8_block_made.h" />
     <ClInclude Include="d3d8_objs.h" />
     <ClInclude Include="d3d8_build.h" />
     <ClInclude Include="d3d8_fe.h" />
