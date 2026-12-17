@@ -855,7 +855,7 @@ local function draw_text(lines, open, w)
             local value, changed = M.switch('##xihdui.disabletruefont', x + w - S(12 + M.SW_W), cy, on, true)
             if changed then vana.config.set('client', 'xihdui.disabletruefont', value and '1' or '0') end
             imgui.SetCursorScreenPos({ x, cy + S(14) })
-            imgui.TextWrapped(value and (open.on and 'True Font is disabled while xihdui is loaded.' or 'Loading xihdui temporarily disables True Font.') or 'True Font follows your font settings.')
+            imgui.TextWrapped(value and (open.on and 'True Font and the nameplate layout are paused while xihdui is loaded.' or 'Loading xihdui pauses True Font and the nameplate layout.') or 'True Font and nameplates follow your settings.')
         end
     end
     imgui.PushTextWrapPos(w - S(12))

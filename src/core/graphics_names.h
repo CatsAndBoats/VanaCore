@@ -51,12 +51,16 @@ static void read_names(When when)
     g_names.distance = number(L"nameplates.distance", 100.0f, 0.0f, 100.0f) / 100.0f;
     g_names.order = flag(L"nameplates.order", true);
     g_names.blink = flag(L"nameplates.blink", true); // 0: the target's name doesn't pulse
-    g_names.pearl_x = number(L"nameplates.pearl.x", 38.0f, -100.0f, 100.0f);
-    g_names.pearl_y = number(L"nameplates.pearl.y", -1.0f, -100.0f, 100.0f);
-    g_names.pearl_size = number(L"nameplates.pearl.size", 0.45f, 0.1f, 2.0f);
+    // nameplates=stretched with the game's letters leaves names as the game draws them: the icons' and the stars' settings
+    // are the game's too (0 moves, 1x sizes, 100% spacing) unless they're set
+    const bool game_look = stretched && _wcsicmp(read(L"graphics", L"nameplates.font", L"game").c_str(), L"sharp") != 0;
+    const auto ours = [game_look](float value, float game) { return game_look ? game : value; };
+    g_names.pearl_x = number(L"nameplates.pearl.x", ours(38.0f, 0.0f), -100.0f, 100.0f);
+    g_names.pearl_y = number(L"nameplates.pearl.y", ours(-1.0f, 0.0f), -100.0f, 100.0f);
+    g_names.pearl_size = number(L"nameplates.pearl.size", ours(0.45f, 1.0f), 0.1f, 2.0f);
     // the bazaar bag from where and how big the pearl's settings make it
-    g_names.bazaar_x = number(L"nameplates.bazaar.x", 4.0f, -100.0f, 100.0f);
-    g_names.bazaar_y = number(L"nameplates.bazaar.y", -7.0f, -100.0f, 100.0f);
+    g_names.bazaar_x = number(L"nameplates.bazaar.x", ours(4.0f, 0.0f), -100.0f, 100.0f);
+    g_names.bazaar_y = number(L"nameplates.bazaar.y", ours(-7.0f, 0.0f), -100.0f, 100.0f);
     g_names.bazaar_size = number(L"nameplates.bazaar.size", 1.0f, 0.25f, 4.0f);
     // nameplates.pearl.shape=auto | 16:9 | 4:3 | 1:1 | game | <w:h>: the pearl's, the bag's and the stars' width over their height on the screen, the same in any window (auto, -1: the shape their art is drawn for, measured from the DAT; game: as the game draws them, stretching with the window)
     const std::wstring pearl_shape = read(L"graphics", L"nameplates.pearl.shape", L"auto");
@@ -73,10 +77,10 @@ static void read_names(When when)
     g_names.plate_y = number(L"nameplates.plate.y", 0.0f, -100.0f, 100.0f);
     g_names.name_x = number(L"nameplates.name.x", 0.0f, -100.0f, 100.0f);
     g_names.name_y = number(L"nameplates.name.y", 0.0f, -100.0f, 100.0f);
-    g_names.stars_x = number(L"nameplates.stars.x", 1.0f, -100.0f, 100.0f);
-    g_names.stars_y = number(L"nameplates.stars.y", 20.0f, -100.0f, 100.0f);
-    g_names.stars_spacing = number(L"nameplates.stars.spacing", 40.0f, 0.0f, 200.0f) / 100.0f; // percent of the game's
-    g_names.stars_size = number(L"nameplates.stars.size", 0.65f, 0.25f, 3.0f);
+    g_names.stars_x = number(L"nameplates.stars.x", ours(1.0f, 0.0f), -100.0f, 100.0f);
+    g_names.stars_y = number(L"nameplates.stars.y", ours(20.0f, 0.0f), -100.0f, 100.0f);
+    g_names.stars_spacing = number(L"nameplates.stars.spacing", ours(40.0f, 100.0f), 0.0f, 200.0f) / 100.0f; // percent of the game's
+    g_names.stars_size = number(L"nameplates.stars.size", ours(0.65f, 1.0f), 0.25f, 3.0f);
     g_names.players = colour(L"nameplates.color.players");
     g_names.npcs = colour(L"nameplates.color.npcs");
     g_names.monsters = colour(L"nameplates.color.monsters");

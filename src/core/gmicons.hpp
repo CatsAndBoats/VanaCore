@@ -25,6 +25,9 @@ struct Name {
 
 // The glyph the game is setting the next letter's texture for
 void note(unsigned code);
+// Whether that glyph is the GM icon of a name with a pick: its picture is drawn in its place (nameplates.cpp places and
+// sizes it by the pearl's settings first, as nameplates.gm.size, .x and .y are from there)
+bool picture();
 
 // How it's drawn (nameplates.gm.size, .x, .y): times the game's icon's height, and moved by x and y of the game's pixels
 struct Look {

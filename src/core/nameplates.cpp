@@ -28,6 +28,7 @@
 #include "trusts.hpp"
 #include "widgets.hpp"
 #include "window.hpp"
+#include "xihdui.hpp"
 
 namespace vanacore::nameplates {
 namespace {
@@ -285,6 +286,10 @@ bool g_sharp_ready = false;
 enum class Part { name, icon, line };
 Part g_part = Part::name;         // the quad the game draws next is of this
 unsigned g_icon_glyph = 0;        // ... and it's this icon's (kPearl, kBazaar, ...), not the space after it (0)
+// The name's icon is the pearl, the bazaar bag or a staff GM picture (gmicons::picture): it and the space after it are
+// sized and placed by nameplates.pearl.* (.bazaar.* for the bag). Any other icon (a new adventurer's ?, a mentor's, the
+// game's GM icon, ...) stays the game's size, where the game puts it.
+bool g_pearl_icon = false;
 bool g_text_seen = false;         // the name's first letter past its icons has come
 bool g_in_line = false;           // the line under a name is being drawn
 // Where each name was last drawn, by its target's index (see name_anchor)
@@ -790,8 +795,9 @@ void draw_text(void* renderer, const LetterVertex* letter)
 }
 
 // How far, in the game's pixels, the quad of `part` is moved from where the game draws it: nameplates.plate for all of
-// them, then its part's; the name's letters and its icon left of centre by half the icon's and the space's width with
-// nameplates.center (the game centres those with the letters).
+// them, then its part's (the icon's by nameplates.pearl only when it's the pearl, the bag or a GM picture); the name's
+// letters and its icon left of centre by half the icon's and the space's width with nameplates.center (the game centres
+// those with the letters).
 void plate_shift(Part part, float& dx, float& dy)
 {
     const float s = g_plate_size;
@@ -803,11 +809,13 @@ void plate_shift(Part part, float& dx, float& dy)
         return;
     }
     if (part == Part::icon) {
-        const bool bag = g_icon_glyph == kBazaar; // nameplates.bazaar.x/.y: the bag from where the pearl's put it
-        // .x closes the gap to the name as 16:9 has it (g_fix 0.75); a wider window's shape fix narrows the gap but not
-        // the icon, so the move narrows by the square (38 is 21 at 2.39:1), or the name's letters cover the icon
-        dx += (g_names.pearl_x + (bag ? g_names.bazaar_x : 0.0f)) * s * std::min(1.0f, g_fix * g_fix * 16.0f / 9.0f);
-        dy += (g_names.pearl_y + (bag ? g_names.bazaar_y : 0.0f)) * s;
+        if (g_pearl_icon) {
+            const bool bag = g_icon_glyph == kBazaar; // nameplates.bazaar.x/.y: the bag from where the pearl's put it
+            // .x closes the gap to the name as 16:9 has it (g_fix 0.75); a wider window's shape fix narrows the gap but
+            // not the icon, so the move narrows by the square (38 is 21 at 2.39:1), or the name's letters cover the icon
+            dx += (g_names.pearl_x + (bag ? g_names.bazaar_x : 0.0f)) * s * std::min(1.0f, g_fix * g_fix * 16.0f / 9.0f);
+            dy += (g_names.pearl_y + (bag ? g_names.bazaar_y : 0.0f)) * s;
+        }
     } else {
         dx += g_names.name_x * s;
         dy += g_names.name_y * s;
@@ -875,9 +883,10 @@ const void* plate_moved(LetterVertex (&moved)[4], unsigned prim, unsigned count,
         return vertices;
     float dx = 0.0f, dy = 0.0f;
     plate_shift(g_part, dx, dy);
-    // nameplates.pearl.size (times .bazaar.size for the bag) and .shape: the icon's corners scaled about its middle
+    // nameplates.pearl.size (times .bazaar.size for the bag), the pearl's, the bag's and a GM picture's alone, and .shape,
+    // every icon's: the icon's corners scaled about its middle
     const float size = g_names.pearl_size * (g_icon_glyph == kBazaar ? g_names.bazaar_size : 1.0f);
-    const bool grow = g_part == Part::icon && size != 1.0f;
+    const bool grow = g_part == Part::icon && g_pearl_icon && size != 1.0f;
     const bool shape = g_icon_glyph != 0 && g_names.pearl_shape > 0.0f;
     if (dx == 0.0f && dy == 0.0f && !grow && !shape)
         return vertices;
@@ -944,6 +953,9 @@ bool __fastcall material(void* font, void* edx, unsigned code, std::uint32_t* co
     }
     g_icon_glyph = g_part == Part::icon && c >= 0x80 ? c : 0;
     gmicons::note(c);
+    // (the space after the icon keeps the icon's: it moves with it)
+    if (g_icon_glyph != 0)
+        g_pearl_icon = g_icon_glyph == kPearl || g_icon_glyph == kBazaar || gmicons::picture();
     if (g_sharp.on && g_sharp.calls++ == g_sharp.box && g_sharp.picture != nullptr)
         g_sharp.drawing = true;
     return g_material(font, edx, code, colour, tint);
@@ -1308,6 +1320,7 @@ void __fastcall draw_name(void* actor, void* edx, std::uint32_t at, std::uint32_
     const std::uint32_t drawn = g_names.size != 1.0f ? scaled(size) : size;
     // nameplates.plate, .name, .pearl, .center: its quads moved at this size, while the game draws it
     g_text_seen = false;
+    g_pearl_icon = false;
     g_in_line = false;
     std::memcpy(&g_plate_size, &drawn, sizeof g_plate_size);
     struct Active {
@@ -1719,6 +1732,26 @@ void hold_or_release(bool draws)
         plugins::release("nameplate");
 }
 
+// While xihdui is loaded (with [client] xihdui.disabletruefont, as True Font steps aside): `names` with every part of the
+// plate where and as big as the game draws it, as nameplates=stretched with the game's settings has them. xihdui lays out
+// a name with its icon from the game's draws, so both must come where the game puts them. A staff GM picture stays.
+const Names& yielded(const Names& names)
+{
+    if (!xihdui::yielding)
+        return names;
+    static Names game;
+    game = names;
+    game.centre = false;
+    game.pearl_x = game.pearl_y = 0.0f;
+    game.bazaar_x = game.bazaar_y = 0.0f;
+    game.plate_x = game.plate_y = game.name_x = game.name_y = 0.0f;
+    game.stars_x = game.stars_y = 0.0f;
+    game.pearl_size = game.bazaar_size = game.stars_spacing = game.stars_size = 1.0f;
+    game.star_style = StarStyle::game;
+    game.pearl_shape = 0.0f;
+    return game;
+}
+
 } // namespace
 
 void hold_plugin(bool fix, bool spaced, const Names& names)
@@ -1726,15 +1759,17 @@ void hold_plugin(bool fix, bool spaced, const Names& names)
     hold_or_release(fix || spaced || names.sharp || moves(names));
 }
 
-void apply(bool fix_wanted, bool spaced, float gap, float shape, const Names& names)
+void apply(bool fix_wanted, bool spaced, float gap, float shape, const Names& wanted)
 {
     g_hide_all = hideui::hidden_by_player() || gameui::hidden("nameplates");
+    // xihdui loaded: the names as nameplates=stretched leaves them, every part where the game puts it
+    const Names& names = yielded(wanted);
     // sharp letters are VanaCore's text: the game's letters' spacing doesn't come into it. Its shape does, for what the
     // game still draws: the pearl and the bag keep the one shape in any window (and with the game's letters), and the
     // space after them the one width
     const bool sharp = names.sharp;
-    const bool fix = fix_wanted;
-    const bool spacing = spaced && !sharp;
+    const bool fix = fix_wanted && !xihdui::yielding;
+    const bool spacing = spaced && !sharp && !xihdui::yielding;
     // the parts are moved at the letters' draw, which is found the way sharp's is
     // (nameplates.pearl.shape=auto, < 0: the shape the icons' art is drawn for, measured when it's first wanted)
     const bool shaping = fix || spacing || sharp;

@@ -376,6 +376,11 @@ void note(unsigned code)
     g_code = code & 0xFF;
 }
 
+bool picture()
+{
+    return g_pick >= 0 && g_code == g_glyph;
+}
+
 bool draw(void* renderer, DrawFn draw, unsigned prim, unsigned count, const void* vertices, unsigned stride, const Look& look)
 {
     if (g_pick < 0 || g_code != g_glyph || draw == nullptr || prim != d3d8::kTriangleStrip || count != 2 ||

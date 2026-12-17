@@ -114,6 +114,13 @@ local function header(text) return { kind = 'header', text = text } end
 -- A slider that takes any number typed into its value box, beyond the slider's ends (the slider then shows its end); `low` and
 -- `high`, when given, are as far as the setting itself goes (what VanaCore reads from vanacore.ini)
 local function free(row, low, high) row.free = true; row.low = low; row.high = high; return row end
+-- A nameplate icon or star setting's default, `ours`, or the game's (`game`) with nameplates=stretched and the game's
+-- letters, as VanaCore reads it (graphics_names.h)
+function M.plate_default(ours, game)
+    local mode = (vana.config.get('graphics', 'nameplates') or ''):lower()
+    local stretched = mode == 'stretched' or mode == 'game' or mode == 'off'
+    return (stretched and (vana.config.get('graphics', 'nameplates.font') or ''):lower() ~= 'sharp') and game or ours
+end
 -- A slider with more of its track for its low values (draw.lua M.slider's curve: the power its value goes up by along it), and
 -- that track longer than the rest, `wide` across with its value
 function M.curved(row, curve, wide) row.curve = curve; row.wide = wide; return row end
@@ -7561,19 +7568,19 @@ local TABS = {
                                  free(slider('Y', 'graphics', 'nameplates.plate.y', 0, -100, 100, 1, '%+.0f'), -100, 100) }),
                 pair('Name', nil, { free(slider('X', 'graphics', 'nameplates.name.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
                                  free(slider('Y', 'graphics', 'nameplates.name.y', 0, -100, 100, 1, '%+.0f'), -100, 100) }),
-                pair('Pearl', nil, { free(slider('X', 'graphics', 'nameplates.pearl.x', 38, -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.pearl.y', -1, -100, 100, 1, '%+.0f'), -100, 100) }),
-                free(slider('Pearl size', 'graphics', 'nameplates.pearl.size', 0.45, 0.1, 2, 0.05, '%.2fx'), 0.1, 2),
-                pair('Bazaar bag', nil, { free(slider('X', 'graphics', 'nameplates.bazaar.x', 4, -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.bazaar.y', -7, -100, 100, 1, '%+.0f'), -100, 100) }),
+                pair('Pearl', nil, { free(slider('X', 'graphics', 'nameplates.pearl.x', M.plate_default(38, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                                 free(slider('Y', 'graphics', 'nameplates.pearl.y', M.plate_default(-1, 0), -100, 100, 1, '%+.0f'), -100, 100) }),
+                free(slider('Pearl size', 'graphics', 'nameplates.pearl.size', M.plate_default(0.45, 1), 0.1, 2, 0.05, '%.2fx'), 0.1, 2),
+                pair('Bazaar bag', nil, { free(slider('X', 'graphics', 'nameplates.bazaar.x', M.plate_default(4, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                                 free(slider('Y', 'graphics', 'nameplates.bazaar.y', M.plate_default(-7, 0), -100, 100, 1, '%+.0f'), -100, 100) }),
                 free(slider('Bazaar bag size', 'graphics', 'nameplates.bazaar.size', 1, 0.25, 4, 0.05, '%.2fx'), 0.25, 4),
                 pair('GM icon', nil, { free(slider('X', 'graphics', 'nameplates.gm.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
                                  free(slider('Y', 'graphics', 'nameplates.gm.y', -2, -100, 100, 1, '%+.0f'), -100, 100) }),
                 free(slider('GM icon size', 'graphics', 'nameplates.gm.size', 1.25, 0.5, 3, 0.05, '%.2fx'), 0.5, 3),
-                pair('Stars', nil, { free(slider('X', 'graphics', 'nameplates.stars.x', 1, -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.stars.y', 20, -100, 100, 1, '%+.0f'), -100, 100) }),
-                free(slider('Star spacing', 'graphics', 'nameplates.stars.spacing', 40, 0, 150, 5, '%d%%'), 0, 200),
-                free(slider('Star size', 'graphics', 'nameplates.stars.size', 0.65, 0.25, 2, 0.05, '%.2fx'), 0.25, 3),
+                pair('Stars', nil, { free(slider('X', 'graphics', 'nameplates.stars.x', M.plate_default(1, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                                 free(slider('Y', 'graphics', 'nameplates.stars.y', M.plate_default(20, 0), -100, 100, 1, '%+.0f'), -100, 100) }),
+                free(slider('Star spacing', 'graphics', 'nameplates.stars.spacing', M.plate_default(40, 100), 0, 150, 5, '%d%%'), 0, 200),
+                free(slider('Star size', 'graphics', 'nameplates.stars.size', M.plate_default(0.65, 1), 0.25, 2, 0.05, '%.2fx'), 0.25, 3),
                 -- (every icon of the game's by a name and the stars under it, not the pearl's alone: nameplates.cpp icon_across,
                 -- nameplates_stars.h stars_across, still pearl.shape's key)
                 choice('Nameplate icon ratio', 'graphics', 'nameplates.pearl.shape', 'auto', { { 'auto', 'Auto' }, { '16:9', '16:9' }, { '4:3', '4:3' }, { '1:1', '1:1' }, { 'game', "Game's" } }),
