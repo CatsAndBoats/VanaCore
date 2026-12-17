@@ -436,15 +436,8 @@ void put_away(std::uint8_t* item, std::size_t size)
 // "button:<label>", the player's), or -1
 int made_named(const char* extra)
 {
-    const auto lower = [](std::string text) {
-        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    };
     for (std::size_t i = 0; i < g_made.size(); ++i) {
-        const menubuttons::Button& button = g_made[i];
-        const std::string name = button.command.empty() ? "addon:" + lower(button.key.substr(button.key.find('/') + 1))
-                                                        : "button:" + lower(button.label);
-        if (name == extra)
+        if (menubuttons::sort_name(g_made[i]) == extra)
             return static_cast<int>(i);
     }
     return -1;

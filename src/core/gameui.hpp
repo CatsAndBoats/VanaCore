@@ -165,7 +165,8 @@ int item_id(const std::string& menu, const std::string& name);
 // handler. A choice of one of the Action Menu's buttons (menubuttons.cpp) is run and stays; otherwise queues
 // 'gameui_trigger' to each addon whose trigger matches.
 bool dispatch(const void* window, int event, int item);
-// The hook put in now, if it isn't (menubuttons.cpp, while the Action Menu has buttons of the player's or addons')
-void watch_input();
+// The hook put in now, if it isn't (menubuttons.cpp, while the Action Menu has buttons of the player's or addons'): whether
+// it's in
+bool watch_input();
 
 } // namespace vanacore::gameui

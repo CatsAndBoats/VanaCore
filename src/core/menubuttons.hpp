@@ -14,12 +14,14 @@
 // command (or the addon's function) at the next frame and closes the menu, as choosing one of the game's that opens a
 // window of its own does.
 //   The main menu's are singlemenu.cpp's: its rebuilt layout gets them after its items (the game's two pages kept as they
-// are when the one list isn't on: page 1 a button taller for each). The Action Menu's are here, made the same way as
-// configmenu.cpp puts VanaCore in the Config list: "menu    playermo"'s layout rebuilt with them after its ten items,
-// the window a button taller for each, its frame a sprite of VanaCore's own made as the game's ("menu    frames" 166),
-// and put on the menu manager's list in place of the game's while the menu is shut. A choice of one is caught at the
-// menus' input dispatch (gameui.cpp's hook). Each button's label is a sprite of the game's button and menu font
-// (menufont.hpp), drawn and lit by the game's own code as its buttons are; its help line says what it runs.
+// are when the one list isn't on: page 1 a button taller for each). The Action Menu's are here: the game makes that
+// menu's rows from a list of the commands that apply now, so ours go on the end of that list (four places in the game's
+// code ask here: the list made, a row's label, the help line, the frame for the count; menubuttons.cpp's kBuildEnd notes),
+// 13 rows at most in all, and "menu    playermo"'s layout is rebuilt with rows 11 to 13 after its ten items and put on
+// the menu manager's list in place of the game's while the menu is shut, with frames for 11 to 13 rows made as the
+// game's ("menu    framesus" 166). A choice of one is caught at the menus' input dispatch (gameui.cpp's hook). Each
+// button's label is a sprite of the game's button and menu font (menufont.hpp), drawn and lit by the game's own code as
+// its buttons are; its help line says what it runs.
 namespace vanacore::menubuttons {
 
 enum class Menu { main, action };
@@ -46,6 +48,10 @@ void reload(const wchar_t* ini);
 const std::vector<Button>& buttons(Menu menu);
 unsigned version(Menu menu);
 
+// The name an addon's order (vana.sort.menu, vana.sort.action) gives the button: "addon:<name>" (that addon's) or
+// "button:<label>" (the player's), lowercase
+std::string sort_name(const Button& button);
+
 // A button chosen (one of those a menu was made with): its command run, or its addon told, at the next frame
 void chosen(Menu menu, const Button& button);
 
@@ -70,7 +76,7 @@ constexpr std::size_t kBlockSize = 0x40, kBlockLinks = 0x15;
 void put_block(std::uint8_t* to, int id, int x, int y, int sprite, const char* sheet);
 
 // The help line of each button in `made` (those the window's layout was made with) in the window (a window of the menu
-// manager's), its items `first` on: set on their parts as the game's are, and shown again when the cursor is on one
+// manager's: the main menu's, singlemenu.cpp), its items `first` on: set on their parts as the game's are, and shown again when the cursor is on one
 // already. Each frame the window is up.
 void help_lines(char* window, Menu menu, const std::vector<Button>& made, int first);
 

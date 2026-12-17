@@ -16,6 +16,8 @@
 #include "configmenu.hpp"
 #include "log.hpp"
 #include "menufont.hpp"
+#include "scan.hpp"
+#include "sortorder.hpp"
 
 namespace vanacore::menubuttons {
 namespace {
@@ -179,7 +181,7 @@ std::vector<Placed> set_letters(const std::string& label, bool* whole = nullptr)
 constexpr std::ptrdiff_t kWindows = 0, kLayouts = 0x1C, kNodeNext = 0, kNodeItem = 0x10, kNodeSkip = 0x14;
 constexpr std::ptrdiff_t kLayoutParse = 8, kLayoutName = 0x46, kSheetName = 0x24;
 constexpr std::ptrdiff_t kWindowLayout = 4, kWindowHandler = 0xC, kWindowCursor = 0x4C, kPartHasHelp = 0x4A, kPartHelp = 0x4C;
-constexpr int kNodesMost = 65536, kInputSlot = 6, kSelect = 5, kCancel = 6;
+constexpr int kNodesMost = 65536, kInputSlot = 6, kPressLeft = 3, kSelect = 5, kCancel = 6;
 using Input = void(__thiscall*)(void* handler, int event, int item);
 
 // "menu    playermo" (ROM\119\51.DAT, read 2026-12-17): a window 112 x 168 whose frame is "menu    frames" sprite 166 (the
@@ -198,9 +200,42 @@ constexpr std::size_t kPayloadMost = 0x1000;
 constexpr int kItemHeight = 16, kGameItemsMost = 16;
 constexpr int kWindowWidth = 112, kActionWellX = 23, kActionWellY = 7, kActionWellHeight = 15, kActionLabelHeight = 15;
 
+// The Action Menu's commands aren't its layout's items: its handler (FFXiMain.dll's, read 2026-12-17) makes a list of
+// those that apply now (to you, a monster, a player: Attack, Check, Trade ...) each time it's updated, the ids of a table
+// of the game's below 0x1C at +0x1C (13 at most), their count at +0x53, and the window's rows (+0x58) as many; it draws
+// each id's label sprite into the row of its place, sets the window's frame from a layout of the count's
+// ("menu    actionm1" to "actiom10": 16 taller a row, the bottom where it was) and the help line from the table. Ours are
+// put on the end of that list as ids kOurId on (so a row is a place in it: rows 11 to 13 are our layout's items), and
+// the four places the game looks an id up in its table, or a frame by the count, ask here first:
+//   - the list made (the builder's end, before the window's rows are set from the count: mov eax,[ebp+8]; pop edi;
+//     test eax,eax become a call to build_end): ours added, and the whole put in an addon's order (vana.sort.action);
+//   - a row's label sprite (the draw's call of the handler's sprite of an id): ours from our sheet;
+//   - the help line (the update's call for the text of the cursor's id): ours from g_help;
+//   - the frame's name (add eax,<the names> after the count's shl 5): a table of ours, the game's ten and ours for 11 to
+//     13 (layouts "menu    vcactm11" to 13, made from "actiom10" with our sheet's frames).
+// A choice of ours, and a press left on it (the game's would call the table's function for the id), are caught at the
+// menus' input dispatch (dispatch, from gameui.cpp's hook): no id of ours reaches the game's table but the help line's
+// lookup, which reads a word of the game's data after it and is passed over. Nothing is added unless all of it is in.
+constexpr char kBuildEnd[] = "8A 45 53 46 3C 0D 72 ?? 8B 45 08 5F 85 C0 5E 74 ?? 66 0F B6 4D 53 66 89 48 58";
+constexpr std::ptrdiff_t kBuildEndAt = 8; // the 6 bytes replaced: mov eax,[ebp+8] / pop edi / test eax,eax
+constexpr char kDrawLabel[] = "66 8B 55 00 8B CE 52 E8 ?? ?? ?? ?? 3B C3 74 ?? 0F BF 4C 24 10 3B CF";
+constexpr std::ptrdiff_t kDrawLabelAt = 7; // call <the handler's sprite of an id> (__thiscall, ret 4: the id, 16 bits)
+constexpr char kHelpLine[] = "6A 00 57 6A 0E E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 83 C4 08 50 E8 ?? ?? ?? ?? C6 46 52 00";
+constexpr std::ptrdiff_t kHelpLineAt = 5; // call <a text of the game's> (__cdecl: 0xE, its number), esi the handler
+constexpr char kFrameNames[] = "25 FF 00 00 00 48 79 02 33 C0 C1 E0 05 05 ?? ?? ?? ?? 50 E8";
+constexpr std::ptrdiff_t kFrameNamesAt = 14; // the names' address: 32 bytes each, the layout's name first
+constexpr std::ptrdiff_t kHandlerWindow = 8, kListIds = 0x1C, kListCount = 0x53;
+constexpr int kListMost = 13, kGameFrames = 10, kFramesMost = kListMost - kGameFrames, kOurId = 0x40;
+// A sheet on the sheets' list: its sprites (an array of pointers) at +0x20, their count at +0x3C
+constexpr std::ptrdiff_t kSheetSprites = 0x20, kSheetSpriteCount = 0x3C;
+constexpr char kFrameFrom[17] = "menu    actiom10";
+constexpr int kFrameFromHeight = 168, kFrameNameSize = 32, kFrameLayoutMost = 0x100;
+
+// Our sheet's sprites: the frames for 11 to 13 rows, then each button's label
 constexpr char kActionSheet[17] = "menu    vcaction";
+constexpr int kFirstLabel = kFramesMost;
 constexpr std::size_t kSheetMost = 16 + 1 + 3 * 16 + 2 + kMost * (1 + 2 * (2 + 2 * kButtonWidth / 3) * kPartSize) +
-                                   1 + (1 + 2 * (kGameItemsMost + kMost)) * kPartSize;
+                                   kFramesMost * (1 + (1 + 2 * kListMost) * kPartSize);
 
 struct Action {
     bool failed = false;
@@ -208,10 +243,21 @@ struct Action {
     char* added_at = nullptr; // the layout object the game made of ours
     bool sheet_in = false;
     bool waiting_said = false;
-    int game_items = 0;        // the game's items (10): ours are game_items + 1 on
+    bool patched = false;      // the four places in the game's code ask here
+    int frames = 0;            // our frame layouts on the manager's list (rows 11 on: as many more as there are)
+    int game_items = 0;        // the game's items (10)
+    void** sprites = nullptr;  // our sheet's, while it's on the sheets' list
+    int sprite_count = 0;
     std::vector<Button> made;  // the buttons it was put in with
 };
 Action g_action;
+
+using GameLabel = void*(__thiscall*)(void* handler, int id);
+using GameText = const char*(__cdecl*)(int kind, int number);
+GameLabel g_game_label = nullptr;
+GameText g_game_text = nullptr;
+char g_frame_names[kListMost][kFrameNameSize] = {};
+alignas(16) std::uint8_t g_frame_layouts[kFramesMost][kFrameLayoutMost];
 alignas(16) std::uint8_t g_layout[kPayloadMost];
 alignas(16) std::uint8_t g_original[kPayloadMost];
 std::size_t g_original_size = 0;
@@ -266,15 +312,21 @@ char* window_of(char* manager, const char* layout)
     return nullptr;
 }
 
-bool sheet_listed(char* sheets)
+// Our sheet on the sheets' list, or nullptr
+char* find_sheet(char* sheets)
 {
     int nodes = 0;
     for (char* node = at<char*>(sheets, 0); node != nullptr && nodes < kNodesMost; node = at<char*>(node, kNodeNext), ++nodes) {
-        const char* sheet = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
+        char* sheet = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
         if (sheet != nullptr && std::memcmp(sheet + kSheetName, kActionSheet, 16) == 0)
-            return true;
+            return sheet;
     }
-    return false;
+    return nullptr;
+}
+
+bool sheet_listed(char* sheets)
+{
+    return find_sheet(sheets) != nullptr;
 }
 
 void hand(configmenu::Menus::Payload function, void* list, const void* payload)
@@ -338,17 +390,14 @@ int read_game(const std::uint8_t* p, std::size_t room, Blocks& blocks, const wch
     return blocks.total + static_cast<std::size_t>(kMost) * kBlockSize <= kPayloadMost ? count : 0;
 }
 
-// Ours: every block as the game's, the window a button taller for each of the buttons and its frame our sheet's sprite 0;
-// the buttons after the last item, linked round between it and the first, each its label (our sprites 1 on) and no texts
+// Ours: every block as the game's, and rows for the list's places after its items (rows 11 to 13: the window's frame is the
+// count's, from the frame layouts), linked round between its last item and the first, each a label (our sprites
+// kFirstLabel on) and no texts. The handler draws each row's label over them.
 std::size_t make_layout(const std::uint8_t* game, const Blocks& blocks, int count, int buttons)
 {
     std::memset(g_layout, 0, sizeof g_layout);
     std::memcpy(g_layout, game, blocks.total);
     g_layout[kCountAt] = static_cast<std::uint8_t>(count + buttons);
-    std::uint8_t* window = g_layout + blocks.at[0];
-    set16(window + kBlockHeight, get16(window + kBlockHeight) + buttons * kItemHeight);
-    set16(window + kSprites + kSpriteNumber, 0);
-    std::memcpy(window + kSprites + kSpriteSheet, kActionSheet, 16);
     const int last_id = count + buttons;
     std::uint8_t* first = g_layout + blocks.at[1];
     std::uint8_t* last = g_layout + blocks.at[count];
@@ -357,7 +406,7 @@ std::size_t make_layout(const std::uint8_t* game, const Blocks& blocks, int coun
     for (int i = 0; i < buttons; ++i) {
         const int id = count + 1 + i;
         std::uint8_t* block = g_layout + blocks.total + static_cast<std::size_t>(i) * kBlockSize;
-        put_block(block, id, get16(first + kBlockX), get16(first + kBlockY) + (id - 1) * kItemHeight, 1 + i, kActionSheet);
+        put_block(block, id, get16(first + kBlockX), get16(first + kBlockY) + (id - 1) * kItemHeight, kFirstLabel + i, kActionSheet);
         const auto before = static_cast<std::uint8_t>(id - 1), after = static_cast<std::uint8_t>(id == last_id ? 1 : id + 1);
         const std::uint8_t links[6] = {before, after, before, after, static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(id)};
         std::memcpy(block + kItemLinks, links, sizeof links);
@@ -365,23 +414,288 @@ std::size_t make_layout(const std::uint8_t* game, const Blocks& blocks, int coun
     return blocks.total + static_cast<std::size_t>(buttons) * kBlockSize;
 }
 
-// Our sheet: its name, the images its parts use, its sprites (0 the frame for every item, then each button's label)
-bool make_sheet(int count, int window_height, const std::vector<Button>& buttons)
+// Our sheet: its name, the images its parts use, its sprites (the frames for 11 to 13 rows as the game's for 10, "menu
+// framesus" 166, 16 taller a row; then each button's label)
+bool make_sheet(const std::vector<Button>& buttons)
 {
     std::vector<std::uint8_t> out(kActionSheet, kActionSheet + 16);
     out.push_back(static_cast<std::uint8_t>(std::size(kImages)));
     for (const char* image : kImages)
         out.insert(out.end(), image, image + 16);
-    const std::size_t sprites = 1 + buttons.size();
+    const std::size_t sprites = kFirstLabel + buttons.size();
     out.push_back(static_cast<std::uint8_t>(sprites));
     out.push_back(static_cast<std::uint8_t>(sprites >> 8));
-    put_frame(out, kWindowWidth, window_height, count + static_cast<int>(buttons.size()), {kActionWellX, kActionWellY, kActionWellHeight});
+    for (int rows = kGameFrames + 1; rows <= kListMost; ++rows)
+        put_frame(out, kWindowWidth, kFrameFromHeight + (rows - kGameFrames) * kItemHeight, rows,
+                  {kActionWellX, kActionWellY, kActionWellHeight});
     for (const Button& button : buttons)
         put_label(out, button, kActionLabelHeight);
     if (out.size() > sizeof g_sheet)
         return false;
     std::memcpy(g_sheet, out.data(), out.size());
     return true;
+}
+
+// ---- help lines ----
+
+constexpr std::size_t kHelpMost = 96;
+char g_help[kMenus][kMost][kHelpMost] = {}; // the game keeps a pointer to an item's line: these stay where they are
+
+void help_text(const Button& button, char (&out)[kHelpMost])
+{
+    char text[kHelpMost];
+    if (!button.command.empty())
+        std::snprintf(text, sizeof text, "Runs %s.", button.command.c_str());
+    else
+        std::snprintf(text, sizeof text, "From the %s addon.", button.display.c_str());
+    if (std::strcmp(text, out) != 0)
+        std::memcpy(out, text, sizeof out);
+}
+
+// ---- the game's list of commands (kBuildEnd's notes) ----
+
+// The handler's window, when it's one made from our layout; else nullptr
+char* our_window(char* handler)
+{
+    char* window = handler != nullptr ? at<char*>(handler, kHandlerWindow) : nullptr;
+    return window != nullptr && g_action.added_at != nullptr && at<char*>(window, kWindowLayout) == g_action.added_at ? window : nullptr;
+}
+
+// The button at place `place` (1 on) of the handler's list, or -1 for one of the game's (or none)
+int our_button(char* handler, int place)
+{
+    if (handler == nullptr || place < 1 || place > at<std::uint8_t>(handler, kListCount))
+        return -1;
+    const int n = at<short>(handler, kListIds + (place - 1) * 2) - kOurId;
+    return n >= 0 && n < static_cast<int>(g_action.made.size()) ? n : -1;
+}
+
+// The list in an addon's order (vana.sort.action, sortorder.hpp's Action): each id by the place its command has in the
+// order, ours by theirs (those it doesn't name after the rest), what it hides left out (unless that's every one), what
+// there are no rows for left off the end. `ids` the list, `count` its length, `most` the rows.
+int put_in_order(short* ids, int count, int most, const sortorder::Action& order)
+{
+    constexpr int kAfter = 0x1000; // ranks for what the order doesn't name: after the rest, in the list's order
+    int rank_of[sortorder::kActionItems + 1], made_rank[kMost];
+    std::fill(std::begin(rank_of), std::end(rank_of), kAfter);
+    std::fill(std::begin(made_rank), std::end(made_rank), kAfter);
+    for (int r = 0; r < static_cast<int>(order.order.size()) && order.order[static_cast<std::size_t>(r)] != 0; ++r) {
+        const int number = order.order[static_cast<std::size_t>(r)];
+        if (number <= sortorder::kActionItems) {
+            rank_of[number] = r;
+            continue;
+        }
+        const char* name = order.extras[static_cast<std::size_t>(number - sortorder::kActionItems - 1)].data();
+        for (std::size_t i = 0; i < g_action.made.size() && i < kMost; ++i)
+            made_rank[i] = sort_name(g_action.made[i]) == name ? r : made_rank[i];
+    }
+    struct Entry {
+        int rank;
+        short id;
+    };
+    Entry entries[kListMost];
+    int kept = 0, game = 0;
+    for (int i = 0; i < count && i < kListMost; ++i) {
+        const int id = ids[i], n = id - kOurId;
+        const int number = id >= 0 && id < static_cast<int>(std::size(sortorder::kActionOf)) ? sortorder::kActionOf[id] : 0;
+        const bool ours = n >= 0 && n < kMost;
+        game += ours ? 0 : 1;
+        if (!ours && number != 0 && order.hidden[static_cast<std::size_t>(number)])
+            continue;
+        const int rank = ours ? made_rank[n] : number != 0 ? rank_of[number] : kAfter;
+        entries[kept++] = {rank * kListMost + i, ids[i]};
+    }
+    if (std::none_of(entries, entries + kept, [](const Entry& e) { return e.id < kOurId; }) && game > 0)
+        return count; // every one of the game's hidden: the game's list as it is
+    std::sort(entries, entries + kept, [](const Entry& a, const Entry& b) { return a.rank < b.rank; });
+    kept = std::min(kept, most);
+    for (int i = 0; i < kept; ++i)
+        ids[i] = entries[i].id;
+    return kept;
+}
+
+// The list just made, before the window's rows are set from its count: ours on its end (when the window is made from our
+// layout), as many as there are rows for, and the whole put in an addon's order when there's one
+void __stdcall built(char* handler)
+{
+    const configmenu::Menus* menus = configmenu::menus();
+    const char* window = handler != nullptr ? at<char*>(handler, kHandlerWindow) : nullptr;
+    if (!g_action.patched || menus == nullptr || window == nullptr)
+        return;
+    const bool ours = our_window(handler) != nullptr;
+    const int most = ours ? kGameFrames + g_action.frames : kGameFrames;
+    auto* ids = &at<short>(handler, kListIds);
+    int count = at<std::uint8_t>(handler, kListCount);
+    if (ours) {
+        char* sheet = find_sheet(menus->sheets);
+        g_action.sprites = sheet != nullptr ? at<void**>(sheet, kSheetSprites) : nullptr;
+        g_action.sprite_count = sheet != nullptr ? at<int>(sheet, kSheetSpriteCount) : 0;
+        for (std::size_t i = 0; i < g_action.made.size() && i < kMost && count < kListMost; ++i, ++count)
+            ids[count] = static_cast<short>(kOurId + i);
+    }
+    const sortorder::Action* order = sortorder::action();
+    if (order != nullptr)
+        count = put_in_order(ids, count, most, *order);
+    at<std::uint8_t>(handler, kListCount) = static_cast<std::uint8_t>(std::min(count, most));
+}
+
+// In place of the builder's mov eax,[ebp+8] / pop edi / test eax,eax: built first (ebp the handler), then those, the
+// game's edi popped from under the return into it
+__declspec(naked) void build_end()
+{
+    __asm {
+        pushad
+        push ebp
+        call built
+        popad
+        mov eax, dword ptr [ebp + 8]
+        pop ecx
+        pop edi
+        test eax, eax
+        jmp ecx
+    }
+}
+
+// A row's label sprite (the draw's call, __thiscall on the handler: the id, 16 bits): ours from our sheet, the game's
+// from its own
+void* __fastcall label_sprite(char* handler, int, int id)
+{
+    const int n = static_cast<short>(id) - kOurId;
+    if (n < 0 || our_window(handler) == nullptr)
+        return g_game_label(handler, id);
+    const int sprite = kFirstLabel + n;
+    const bool have = n < static_cast<int>(g_action.made.size()) && g_action.sprites != nullptr && sprite < g_action.sprite_count;
+    return have ? g_action.sprites[sprite] : nullptr; // none: the row isn't drawn, as the game's id without a sprite
+}
+
+// The help line's text for the cursor's row: ours, or nullptr for the game's
+const char* __stdcall help_of(char* handler)
+{
+    char* window = our_window(handler);
+    const int n = window != nullptr ? our_button(handler, at<short>(window, kWindowCursor)) : -1;
+    return n >= 0 && n < kMost ? g_help[index_of(Menu::action)][n] : nullptr;
+}
+
+// In place of the update's call for a text of the game's (__cdecl: 0xE, its number; esi the handler)
+__declspec(naked) void help_line()
+{
+    __asm {
+        push esi
+        call help_of
+        test eax, eax
+        jz game
+        ret
+    game:
+        jmp dword ptr [g_game_text]
+    }
+}
+
+bool write_code(std::uintptr_t to, const void* bytes, std::size_t size)
+{
+    DWORD protect = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(to), size, PAGE_EXECUTE_READWRITE, &protect))
+        return false;
+    std::memcpy(reinterpret_cast<void*>(to), bytes, size);
+    VirtualProtect(reinterpret_cast<void*>(to), size, protect, &protect);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(to), size);
+    return true;
+}
+
+// The code at `site` made a call of `to`, `size` bytes (5, then nops)
+bool call_at(std::uintptr_t site, const void* to, std::size_t size = 5)
+{
+    std::uint8_t code[8] = {0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+    const auto rel = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(to) - (site + 5));
+    std::memcpy(code + 1, &rel, sizeof rel);
+    return size >= 5 && size <= sizeof code && write_code(site, code, size);
+}
+
+// What the call at `site` calls
+std::uintptr_t called_by(std::uintptr_t site)
+{
+    std::int32_t rel = 0;
+    std::memcpy(&rel, reinterpret_cast<const void*>(site + 1), sizeof rel);
+    return site + 5 + static_cast<std::uintptr_t>(rel);
+}
+
+// The four places in the game's code asking here, once, and the menus' input dispatch hooked (a choice of ours, a press
+// left on one): false if any of it isn't there (another client's code), and nothing of ours goes in the list
+bool patch_in()
+{
+    if (g_action.patched)
+        return true;
+    const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
+    if (game == nullptr || !gameui::watch_input())
+        return false;
+    const std::uintptr_t build = scan::find(game, kBuildEnd), label = scan::find(game, kDrawLabel);
+    const std::uintptr_t text = scan::find(game, kHelpLine), frames = scan::find(game, kFrameNames);
+    if (build == 0 || label == 0 || text == 0 || frames == 0)
+        return false;
+    const char* names = *reinterpret_cast<const char* const*>(frames + kFrameNamesAt);
+    std::memcpy(g_frame_names, names, static_cast<std::size_t>(kGameFrames) * kFrameNameSize);
+    for (int i = 0; i < kFramesMost; ++i)
+        std::snprintf(g_frame_names[kGameFrames + i], kFrameNameSize, "menu    vcactm%d", kGameFrames + 1 + i);
+    g_game_label = reinterpret_cast<GameLabel>(called_by(label + kDrawLabelAt));
+    g_game_text = reinterpret_cast<GameText>(called_by(text + kHelpLineAt));
+    const char* table = g_frame_names[0];
+    // each as the game's until the last (the list's end) is in: built adds nothing before
+    g_action.patched = write_code(frames + kFrameNamesAt, &table, sizeof table) && call_at(label + kDrawLabelAt, &label_sprite) &&
+                       call_at(text + kHelpLineAt, &help_line) && call_at(build + kBuildEndAt, &build_end, 6);
+    if (g_action.patched)
+        log::write(L"Menu buttons: the Action Menu's list of commands takes VanaCore's (FFXiMain.dll+0x%X, +0x%X, +0x%X, +0x%X)",
+                   static_cast<unsigned>(build + kBuildEndAt - reinterpret_cast<std::uintptr_t>(game)),
+                   static_cast<unsigned>(label + kDrawLabelAt - reinterpret_cast<std::uintptr_t>(game)),
+                   static_cast<unsigned>(text + kHelpLineAt - reinterpret_cast<std::uintptr_t>(game)),
+                   static_cast<unsigned>(frames + kFrameNamesAt - reinterpret_cast<std::uintptr_t>(game)));
+    return g_action.patched;
+}
+
+// The first layout of a name on the manager's list, or nullptr
+char* layout_named(char* manager, const char* name)
+{
+    int nodes = 0;
+    for (char* node = at<char*>(manager, kLayouts); node != nullptr && nodes < kNodesMost; node = at<char*>(node, kNodeNext), ++nodes) {
+        char* layout = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
+        if (layout != nullptr && std::memcmp(layout + kLayoutName, name, 16) == 0)
+            return layout;
+    }
+    return nullptr;
+}
+
+// Our frame layouts for 11 to 13 rows, made from the game's for 10 (each 16 taller a row and its bottom where it was, its
+// frame our sheet's): those not on the manager's list put on, and left there (nothing else has their names).
+// g_action.frames: how many are on, in order
+void frames_in(const configmenu::Menus& menus)
+{
+    g_action.frames = 0;
+    char* from = layout_named(menus.manager, kFrameFrom);
+    const std::uint8_t* game = from != nullptr ? parsed_from(from) : nullptr;
+    if (game == nullptr || std::memcmp(game, kFrameFrom, 16) != 0 || game[0x10] != 1 || game[kCountAt] != 0)
+        return;
+    const std::size_t size = static_cast<std::size_t>(get16(game + kHeader));
+    if (size < kSprites + kSpriteSize || kHeader + size > kFrameLayoutMost || game[kHeader + kWindowSprites] < 1 ||
+        get16(game + kHeader + kBlockHeight) != kFrameFromHeight)
+        return;
+    for (int i = 0; i < kFramesMost; ++i) {
+        std::uint8_t* ours = g_frame_layouts[i];
+        const char* name = g_frame_names[kGameFrames + i];
+        if (layout_named(menus.manager, name) == nullptr) {
+            std::memset(ours, 0, kFrameLayoutMost);
+            std::memcpy(ours, game, kHeader + size);
+            std::memcpy(ours, name, 16);
+            std::uint8_t* window = ours + kHeader;
+            const int taller = (i + 1) * kItemHeight;
+            set16(window + kBlockY, get16(window + kBlockY) - taller);
+            set16(window + kBlockHeight, kFrameFromHeight + taller);
+            set16(window + kSprites + kSpriteNumber, i);
+            std::memcpy(window + kSprites + kSpriteSheet, kActionSheet, 16);
+            hand(menus.layout_add, menus.manager, ours);
+        }
+        char* listed = layout_named(menus.manager, name);
+        if (listed == nullptr || parsed_from(listed) != ours)
+            return;
+        g_action.frames = i + 1;
+    }
 }
 
 void put_in(const configmenu::Menus& menus, const Found& found)
@@ -418,9 +732,17 @@ void put_in(const configmenu::Menus& menus, const Found& found)
         std::memcpy(g_original, from, blocks.total);
         g_original_size = blocks.total;
     }
+    if (count != kGameFrames) {
+        give_up(L"its count of items");
+        return;
+    }
+    if (!patch_in()) {
+        give_up(L"its list of commands");
+        return;
+    }
     const std::vector<Button>& buttons = g_buttons[index_of(Menu::action)];
-    make_layout(g_original, blocks, count, static_cast<int>(buttons.size()));
-    if (!make_sheet(count, get16(g_layout + blocks.at[0] + kBlockHeight), buttons)) {
+    make_layout(g_original, blocks, count, std::min(static_cast<int>(buttons.size()), kFramesMost));
+    if (!make_sheet(buttons)) {
         give_up(L"VanaCore's sheet is too big");
         return;
     }
@@ -431,6 +753,7 @@ void put_in(const configmenu::Menus& menus, const Found& found)
         give_up(L"VanaCore's sheet wasn't taken");
         return;
     }
+    frames_in(menus);
     hand(menus.layout_remove, menus.manager, kActionName); // the game's: the first of the name
     if (find_layouts(menus.manager).first == nullptr)
         hand(menus.layout_add, menus.manager, g_layout);
@@ -448,7 +771,10 @@ void put_in(const configmenu::Menus& menus, const Found& found)
     g_action.game_items = count;
     g_action.made = buttons;
     g_action.waiting_said = false;
-    log::write(L"Menu buttons: %d buttons put in the game's Action Menu", static_cast<int>(buttons.size()));
+    for (std::size_t i = 0; i < buttons.size() && static_cast<int>(i) < kMost; ++i)
+        help_text(buttons[i], g_help[index_of(Menu::action)][i]);
+    log::write(L"Menu buttons: %d buttons put in the game's Action Menu (rows after its commands, %d at most in all)",
+               static_cast<int>(buttons.size()), kGameFrames + g_action.frames);
 }
 
 void take_out(const configmenu::Menus& menus, const Found& found)
@@ -466,6 +792,7 @@ void take_out(const configmenu::Menus& menus, const Found& found)
     g_action.sheet_in = false;
     g_action.added = false;
     g_action.added_at = nullptr;
+    g_action.sprites = nullptr;
     g_action.made.clear();
     log::write(L"Menu buttons: the game's Action Menu put back as it was (its buttons changed, or there are none)");
 }
@@ -480,6 +807,7 @@ void action_look()
         // the game let its menus go (logging out, a reload), ours with them: put in again when they're back
         g_action.added = false;
         g_action.added_at = nullptr;
+        g_action.sprites = nullptr;
         log::write(L"Menu buttons: the game's menus were let go; the Action Menu's buttons go back in when they're loaded");
     }
     if (found.ours == nullptr && g_action.sheet_in && window_of(menus->manager, g_action.added_at) == nullptr) {
@@ -491,22 +819,6 @@ void action_look()
         put_in(*menus, found);
     else if (found.ours != nullptr && (wanted.empty() || !same(wanted, g_action.made)))
         take_out(*menus, found); // put in again with the new ones at the next look; waits while the menu is open
-}
-
-// ---- help lines ----
-
-constexpr std::size_t kHelpMost = 96;
-char g_help[kMenus][kMost][kHelpMost] = {}; // the game keeps a pointer to an item's line: these stay where they are
-
-void help_text(const Button& button, char (&out)[kHelpMost])
-{
-    char text[kHelpMost];
-    if (!button.command.empty())
-        std::snprintf(text, sizeof text, "Runs %s.", button.command.c_str());
-    else
-        std::snprintf(text, sizeof text, "From the %s addon.", button.display.c_str());
-    if (std::strcmp(text, out) != 0)
-        std::memcpy(out, text, sizeof out);
 }
 
 } // namespace
@@ -537,6 +849,13 @@ void reload(const wchar_t* ini)
         g_own[m] = utf8;
     }
     g_next = 0; // taken up at the next frame
+}
+
+std::string sort_name(const Button& button)
+{
+    std::string name = button.command.empty() ? "addon:" + button.key.substr(button.key.find('/') + 1) : "button:" + button.label;
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return name;
 }
 
 const std::vector<Button>& buttons(Menu menu)
@@ -633,11 +952,6 @@ void help_lines(char* window, Menu menu, const std::vector<Button>& made, int fi
 
 void on_frame()
 {
-    if (g_action.added_at != nullptr) {
-        const configmenu::Menus* menus = configmenu::menus();
-        if (menus != nullptr)
-            help_lines(window_of(menus->manager, g_action.added_at), Menu::action, g_action.made, g_action.game_items + 1);
-    }
     const ULONGLONG now = GetTickCount64();
     if (now < g_next)
         return;
@@ -647,24 +961,30 @@ void on_frame()
         gameui::watch_input(); // the menus' input dispatch hooked, for a choice of one of the Action Menu's
     if (!g_action.failed && (!g_buttons[index_of(Menu::action)].empty() || g_action.added || g_action.sheet_in))
         action_look();
+    // an addon's order for the Action Menu (vana.sort.action): the list's places asking here, buttons or none
+    // (the input hook first: patch_in needs it, and its not being in yet is no reason to give up)
+    if (!g_action.failed && !g_action.patched && sortorder::action() != nullptr && configmenu::menus() != nullptr &&
+        gameui::watch_input() && !patch_in())
+        give_up(L"its list of commands");
 }
 
 bool dispatch(const void* window, int event, int item)
 {
-    if (g_action.added_at == nullptr || event != kSelect || window == nullptr)
+    if (g_action.added_at == nullptr || window == nullptr || (event != kSelect && event != kPressLeft))
         return false;
     char* ctrl = const_cast<char*>(static_cast<const char*>(window));
     if (at<char*>(ctrl, kWindowLayout) != g_action.added_at)
         return false;
-    const int index = item - g_action.game_items - 1;
-    if (index < 0 || index >= static_cast<int>(g_action.made.size()))
-        return false;
-    chosen(Menu::action, g_action.made[static_cast<std::size_t>(index)]);
-    // the menu closed, as the player's cancel closes it
     char* handler = at<char*>(ctrl, kWindowHandler);
-    if (handler != nullptr)
+    const int n = our_button(handler, item);
+    if (n < 0)
+        return false;
+    if (event == kSelect) {
+        chosen(Menu::action, g_action.made[static_cast<std::size_t>(n)]);
+        // the menu closed, as the player's cancel closes it
         reinterpret_cast<Input>(at<void**>(handler, 0)[kInputSlot])(handler, kCancel, item);
-    return true;
+    }
+    return true; // a press left on ours: the game's would call its table's function for the id, which it hasn't
 }
 
 bool wants_dispatch()

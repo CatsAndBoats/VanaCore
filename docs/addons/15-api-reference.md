@@ -191,9 +191,11 @@ Elements: `chat_log`, `chat_input`, `party_list`, `alliance_lists`, `target_wind
 | `vana.sort.magic(order) → true \| false, why` | The Magic lists, Trusts included, in your order: `{ [spell id] = rank }` |
 | `vana.sort.abilities(order) → true \| false, why` | The Abilities lists: a weapon skill by its id, a job ability or pet command by its id + 512, a trait by its id + 1536 |
 | `vana.sort.menu(order[, options]) → true \| false, why` | The main menu as one list, its buttons in the order of `order` (names); `options.hide`: those left out |
-| `vana.sort.menu_items() → names` | The main menu's 24 buttons' names, in the game's order |
+| `vana.sort.menu_items() → names, added` | The main menu's 24 buttons' names, in the game's order, and the buttons added to it now (`{ id, name }`) |
+| `vana.sort.action(order[, options]) → true \| false, why` | The Action Menu's commands in the order of `order` (names, and `'button:<label>'`, `'addon:<name>'` for those added to it); `options.hide`: those left out |
+| `vana.sort.action_items() → names, added` | The Action Menu's 22 commands' names, in the game's order, and the buttons added to it now (`{ id, name }`) |
 | `vana.sort.now() → boolean` | The bag, Magic or Abilities list that's open put in its order there and then. `true` when one was open |
-| `vana.sort.held(list) → string \| nil` | The addon whose order the list (`'items'`, `'magic'`, `'abilities'` or `'menu'`) is in |
+| `vana.sort.held(list) → string \| nil` | The addon whose order the list (`'items'`, `'magic'`, `'abilities'`, `'menu'` or `'action'`) is in |
 
 ## `vana.world` ([Widgets](18-widgets.md))
 

@@ -8,11 +8,13 @@
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <vector>
 #include <utility>
 
 #include "gameui.hpp"
 #include "itemlist.hpp"
 #include "lua_api.hpp"
+#include "menubuttons.hpp"
 #include "menusort.hpp"
 #include "sortorder.hpp"
 
@@ -103,90 +105,133 @@ template <sortorder::List list> int ranked(lua_State* L)
     return answer(L, held, holder);
 }
 
-// The button named at the top of the stack, 1 to 24
-int button_at_top(lua_State* L)
+// The lists of buttons: the main menu's and the Action Menu's (sortorder.hpp), their names and the game's order
+struct Kind {
+    const char* function;  // vana.sort.<function>
+    const char* what;      // "main menu"
+    const char* const* names;
+    const int* game_order; // numbers, 1 on
+    int items;
+};
+constexpr int kActionGame[sortorder::kActionItems] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22};
+constexpr Kind kMenu = {"menu", "main menu", kButtons, kGameOrder, sortorder::kMenuItems};
+constexpr Kind kAction = {"action", "Action Menu", sortorder::kActionNames, kActionGame, sortorder::kActionItems};
+
+// The button named at the top of the stack, 1 on
+int button_at_top(lua_State* L, const Kind& kind)
 {
     const char* name = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
-    const auto* found = std::find_if(std::begin(kButtons), std::end(kButtons), [&](const char* b) { return std::strcmp(b, name) == 0; });
-    if (found == std::end(kButtons))
-        return luaL_error(L, "vana.sort.menu: '%s' isn't a main menu button (vana.sort.menu_items() lists them)", name);
-    return static_cast<int>(found - std::begin(kButtons)) + 1;
+    for (int i = 0; i < kind.items; ++i) {
+        if (std::strcmp(kind.names[i], name) == 0)
+            return i + 1;
+    }
+    return luaL_error(L, "vana.sort.%s: '%s' isn't a%s %s button (vana.sort.%s_items() lists them)", kind.function, name,
+                      kind.what[0] == 'A' ? "n" : "", kind.what, kind.function);
 }
 
 // An added button's name at the top of the stack ("addon:<name>", "button:<label>"; sortorder.hpp's Menu), lowercase, into
-// menu's next extra: its number in the order, or 0 when it isn't one (or there's no room for more)
-int extra_at_top(lua_State* L, sortorder::Menu& menu, int& extras)
+// the order's next extra: its number in the order, or 0 when it isn't one (or there's no room for more)
+template <typename Order> int extra_at_top(lua_State* L, Order& order, int& extras)
 {
     const char* name = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
     const bool addon = std::strncmp(name, "addon:", 6) == 0, button = std::strncmp(name, "button:", 7) == 0;
     if ((!addon && !button) || extras == sortorder::kMenuExtras || std::strlen(name) >= sortorder::kExtraName)
         return 0;
-    char* to = menu.extras[static_cast<std::size_t>(extras)].data();
+    char* to = order.extras[static_cast<std::size_t>(extras)].data();
     for (std::size_t i = 0; name[i] != '\0'; ++i)
         to[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(name[i])));
-    return sortorder::kMenuItems + 1 + extras++;
+    return Order::kItems + 1 + extras++;
+}
+
+// options.hide, the buttons it names hidden in `order`
+template <typename Order> void hide_at(lua_State* L, int index, Order& order, const Kind& kind)
+{
+    if (lua_isnoneornil(L, index))
+        return;
+    luaL_checktype(L, index, LUA_TTABLE);
+    lua_getfield(L, index, "hide");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_istable(L, -1))
+            luaL_error(L, "vana.sort.%s: options.hide must be a list of buttons", kind.function);
+        for (int i = 1, n = static_cast<int>(lua_objlen(L, -1)); i <= n; ++i, lua_pop(L, 1)) {
+            lua_rawgeti(L, -1, i);
+            order.hidden[static_cast<std::size_t>(button_at_top(L, kind))] = true;
+        }
+    }
+    lua_pop(L, 1);
 }
 
 // sort.menu(order[, {hide = {...}}]): the main menu one list, its buttons in this order, with "addon:<name>" or
-// "button:<label>" placing an added button among them; sort.menu(nil): let go
-int menu(lua_State* L)
+// "button:<label>" placing an added button among them; sort.menu(nil): let go. sort.action(...): the Action Menu's
+// commands, the same way (what it shows of them: those that apply to the target).
+template <typename Order, const Kind& kind> int buttons(lua_State* L)
 {
     const lua_api::Context& c = lua_api::context(L);
+    const std::string key = gameui::key(c.source, c.name);
+    constexpr bool is_menu = &kind == &kMenu;
     if (lua_isnoneornil(L, 1)) {
-        sortorder::free_menu(gameui::key(c.source, c.name));
+        if constexpr (is_menu)
+            sortorder::free_menu(key);
+        else
+            sortorder::free_action(key);
         return answer(L, true, "");
     }
     luaL_checktype(L, 1, LUA_TTABLE);
-    sortorder::Menu menu; // (nothing to let go of: an error can be raised past it)
-    bool named[sortorder::kMenuItems + sortorder::kMenuExtras + 1] = {};
+    Order order; // (nothing to let go of: an error can be raised past it)
+    bool named[Order::kItems + sortorder::kMenuExtras + 1] = {};
     std::size_t count = 0;
     int extras = 0;
     const auto add = [&](int number) {
         if (!named[number])
-            menu.order[count++] = static_cast<std::uint8_t>(number);
+            order.order[count++] = static_cast<std::uint8_t>(number);
         named[number] = true;
     };
     for (int i = 1, n = static_cast<int>(lua_objlen(L, 1)); i <= n; ++i, lua_pop(L, 1)) {
         lua_rawgeti(L, 1, i);
-        const int extra = extra_at_top(L, menu, extras);
-        add(extra != 0 ? extra : button_at_top(L));
+        const int extra = extra_at_top(L, order, extras);
+        add(extra != 0 ? extra : button_at_top(L, kind));
     }
-    for (const int number : kGameOrder) // what wasn't named after, in the game's order
-        add(number);
-    if (!lua_isnoneornil(L, 2)) {
-        luaL_checktype(L, 2, LUA_TTABLE);
-        lua_getfield(L, 2, "hide");
-        if (!lua_isnil(L, -1)) {
-            if (!lua_istable(L, -1))
-                return luaL_error(L, "vana.sort.menu: options.hide must be a list of buttons");
-            for (int i = 1, n = static_cast<int>(lua_objlen(L, -1)); i <= n; ++i, lua_pop(L, 1)) {
-                lua_rawgeti(L, -1, i);
-                menu.hidden[static_cast<std::size_t>(button_at_top(L))] = true;
-            }
-        }
-        lua_pop(L, 1);
-    }
-    if (menu.shown() == 0)
-        return luaL_error(L, "vana.sort.menu: one button at least must stay");
+    for (int i = 0; i < kind.items; ++i) // what wasn't named after, in the game's order
+        add(kind.game_order[i]);
+    hide_at(L, 2, order, kind);
+    if (order.shown() == 0)
+        return luaL_error(L, "vana.sort.%s: one button at least must stay", kind.function);
     char holder[96] = {};
     bool held = false;
     {
         std::string by;
-        held = sortorder::hold_menu(gameui::key(c.source, c.name), c.name, menu, by);
+        if constexpr (is_menu)
+            held = sortorder::hold_menu(key, c.name, order, by);
+        else
+            held = sortorder::hold_action(key, c.name, order, by);
         std::snprintf(holder, sizeof holder, "%s", by.c_str());
     }
     return answer(L, held, holder);
 }
 
-// sort.menu_items(): the buttons' names, in the game's order
-int menu_items(lua_State* L)
+// sort.menu_items(): the buttons' names, in the game's order, and a second list: the buttons added to the menu now, the
+// player's and addons' ({id = 'button:<label>' or 'addon:<name>', name = its label}). sort.action_items(): the Action
+// Menu's, the same way.
+template <const Kind& kind> int items(lua_State* L)
 {
-    lua_createtable(L, sortorder::kMenuItems, 0);
-    for (int i = 0; i < sortorder::kMenuItems; ++i) {
-        lua_pushstring(L, kButtons[kGameOrder[i] - 1]);
+    lua_createtable(L, kind.items, 0);
+    for (int i = 0; i < kind.items; ++i) {
+        lua_pushstring(L, kind.names[kind.game_order[i] - 1]);
         lua_rawseti(L, -2, i + 1);
     }
-    return 1;
+    const std::vector<menubuttons::Button>& added =
+        menubuttons::buttons(&kind == &kMenu ? menubuttons::Menu::main : menubuttons::Menu::action);
+    lua_createtable(L, static_cast<int>(added.size()), 0);
+    for (std::size_t i = 0; i < added.size(); ++i) {
+        lua_createtable(L, 0, 2);
+        const std::string id = menubuttons::sort_name(added[i]);
+        lua_pushlstring(L, id.data(), id.size());
+        lua_setfield(L, -2, "id");
+        lua_pushlstring(L, added[i].label.data(), added[i].label.size());
+        lua_setfield(L, -2, "name");
+        lua_rawseti(L, -2, static_cast<int>(i) + 1);
+    }
+    return 2;
 }
 
 // sort.now(): the lists open now put in their order, without being opened again. True when one was open.
@@ -202,11 +247,12 @@ int held(lua_State* L)
 {
     const char* list = luaL_checkstring(L, 1);
     const auto* found = std::find_if(std::begin(kRanked), std::end(kRanked), [&](const Ranked& r) { return std::strcmp(r.name, list) == 0; });
-    const bool is_menu = std::strcmp(list, "menu") == 0;
-    if (found == std::end(kRanked) && !is_menu)
-        return luaL_error(L, "vana.sort.held: the list must be 'items', 'magic', 'abilities' or 'menu'");
-    const std::string holder =
-        is_menu ? sortorder::menu_holder() : sortorder::holder(static_cast<sortorder::List>(found - std::begin(kRanked)));
+    const bool is_menu = std::strcmp(list, "menu") == 0, is_action = std::strcmp(list, "action") == 0;
+    if (found == std::end(kRanked) && !is_menu && !is_action)
+        return luaL_error(L, "vana.sort.held: the list must be 'items', 'magic', 'abilities', 'menu' or 'action'");
+    const std::string holder = is_menu     ? sortorder::menu_holder()
+                               : is_action ? sortorder::action_holder()
+                                           : sortorder::holder(static_cast<sortorder::List>(found - std::begin(kRanked)));
     if (holder.empty())
         lua_pushnil(L);
     else
@@ -221,8 +267,10 @@ void open(lua_State* L)
     constexpr luaL_Reg kFunctions[] = {{"items", &ranked<sortorder::List::items>},
                                        {"magic", &ranked<sortorder::List::magic>},
                                        {"abilities", &ranked<sortorder::List::abilities>},
-                                       {"menu", &menu},
-                                       {"menu_items", &menu_items},
+                                       {"menu", &buttons<sortorder::Menu, kMenu>},
+                                       {"menu_items", &items<kMenu>},
+                                       {"action", &buttons<sortorder::Action, kAction>},
+                                       {"action_items", &items<kAction>},
                                        {"held", &held},
                                        {"now", &now}};
     lua_newtable(L);
@@ -230,7 +278,7 @@ void open(lua_State* L)
         lua_pushcfunction(L, f.func);
         lua_setfield(L, -2, f.name);
     }
-    lua_pushinteger(L, sortorder::kMenuExtras); // how many added buttons sort.menu places (none before it took them)
+    lua_pushinteger(L, sortorder::kMenuExtras); // how many added buttons sort.menu and sort.action place (none before)
     lua_setfield(L, -2, "menu_extras");
     lua_setfield(L, -2, "sort");
 }

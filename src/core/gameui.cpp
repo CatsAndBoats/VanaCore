@@ -710,9 +710,10 @@ void install_hook()
 
 } // namespace
 
-void watch_input()
+bool watch_input()
 {
     install_hook();
+    return g_hooked;
 }
 
 int trigger(const std::string& key, const std::vector<std::string>& menus, int event, const std::vector<int>& items, bool swallow)

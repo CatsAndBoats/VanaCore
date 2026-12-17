@@ -58,13 +58,12 @@ template <typename T> struct Holders {
 
 Holders<Order> g_lists[] = {{L"the item lists", {}}, {L"the Magic lists", {}}, {L"the Abilities lists", {}}};
 Holders<Menu> g_menu{L"the main menu", {}};
+Holders<Action> g_action{L"the Action Menu", {}};
 unsigned g_menu_version = 0;
 
 Holders<Order>& of(List list) { return g_lists[static_cast<int>(list)]; }
 
 } // namespace
-
-int Menu::shown() const { return kMenuItems - static_cast<int>(std::count(hidden.begin() + 1, hidden.end(), true)); }
 
 bool hold(List list, const std::string& key, const std::string& name, Order order, std::string& holder)
 {
@@ -87,17 +86,27 @@ void free_menu(const std::string& key)
         ++g_menu_version;
 }
 
+bool hold_action(const std::string& key, const std::string& name, const Action& action, std::string& holder)
+{
+    return g_action.hold(key, name, action, holder);
+}
+
+void free_action(const std::string& key) { g_action.free(key); }
+
 const Order* order(List list) { return of(list).in_force(); }
 const Menu* menu() { return g_menu.in_force(); }
+const Action* action() { return g_action.in_force(); }
 unsigned menu_version() { return g_menu_version; }
 std::string holder(List list) { return of(list).holder(); }
 std::string menu_holder() { return g_menu.holder(); }
+std::string action_holder() { return g_action.holder(); }
 
 void release(const std::string& key)
 {
     for (auto& list : g_lists)
         list.free(key);
     free_menu(key);
+    free_action(key);
 }
 
 } // namespace vanacore::sortorder

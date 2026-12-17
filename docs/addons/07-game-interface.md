@@ -172,8 +172,10 @@ letters, digits and spaces, as many as fit on the button: 11 to 14, by the lette
 own buttons there (`[client] mainmenu.add` and `action.add`, /vana: Game Options > Menus > Custom Buttons; docs/reference.md) come
 first; each menu takes 8 buttons in all, and the rest aren't shown. Choosing one closes the menu and runs `fn()` on the
 next frame. The main menu's go on page 1, which grows for them, or after page 2's items when it's one list
-(`[client] singlemenu`, or an addon's `vana.sort.menu`); the Action Menu grows upward for them. Each menu is rebuilt
-with them while it's shut, so a button added while it's open shows the next time it opens.
+(`[client] singlemenu`, or an addon's `vana.sort.menu`). In the Action Menu they go after the commands the game shows
+there at the time (which change with what you target), and it grows upward for them, up to 13 rows in all: what doesn't
+fit isn't shown on that target. Each menu is rebuilt with them while it's shut, so a button added while it's open shows
+the next time it opens.
 
 ### `party_menu.find_member`
 

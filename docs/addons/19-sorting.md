@@ -1,7 +1,8 @@
 # 19. Sorting the game's lists
 
-`vana.sort`: the order the game's own lists are in, set by an addon. Four of them: the bags, the Magic lists (Trusts are
-spells to the game, so they're in there), the Abilities lists, and the main menu's buttons, which can be hidden too.
+`vana.sort`: the order the game's own lists are in, set by an addon. Five of them: the bags, the Magic lists (Trusts are
+spells to the game, so they're in there), the Abilities lists, and the main menu's and Action Menu's buttons, which can be
+hidden too.
 
 ```lua
 -- crystals first, then everything else as the game has it
@@ -94,11 +95,38 @@ vana.gameui.add('main_menu', 'VanaSort', open_window)
 vana.sort.menu({ 'addon:vanasort', 'items', 'magic' }) -- VanaSort's button first
 ```
 
+VanaCore's Addons button (VanaStore) can't be named: it stays under Config wherever Config goes, and after the game's
+buttons when Config is hidden.
+
 ## `vana.sort.menu_items()`
 
 The 24 buttons' names, in the game's order: `status`, `equipment`, `magic`, `items`, `synthesis`, `abilities`, `party`,
 `trade`, `search`, `linkshell`, `region_info`, `map`, `missions`, `quests`, `key_items`, `view_house`, `set_bazaar`,
-`macro_palette`, `config`, `help_desk`, `current_time`, `communication`, `shut_down`, `log_out`.
+`macro_palette`, `config`, `help_desk`, `current_time`, `communication`, `shut_down`, `log_out`. A second list is the
+buttons added to the menu now, each `{ id = 'button:<label>' or 'addon:<name>', name = <its label> }`, as
+`vana.sort.action_items()` has.
+
+## `vana.sort.action(order[, options])`
+
+The Action Menu's commands, top to bottom, by name, as `vana.sort.menu`: those not named go after, in the game's order,
+and `hide` leaves some out. The menu only ever shows the commands that apply to what you target (Attack on a monster,
+Trade and Invite on a player, Dig on a chocobo), so the order is the order those come in, whichever they are. If what's
+hidden would leave none of the game's on a target, that target's menu is the game's as it is.
+
+```lua
+vana.sort.action({ 'check', 'attack', 'magic', 'abilities' }, { hide = { 'treasure_pool' } })
+```
+
+The buttons added to the Action Menu (an addon's, `vana.gameui.add('action_menu', ...)`; the player's, `[client]
+action.add`) are placed with `'addon:<name>'` and `'button:<label>'`, as the main menu's. The menu holds 13 rows: what's
+left after them on a target isn't shown there. It takes a new order at once, even while it's open.
+
+## `vana.sort.action_items()`
+
+The 22 commands' names, in the game's order: `attack`, `chat`, `talk` (a fellow), `dig`, `magic`, `abilities`, `trust`,
+`items`, `disengage`, `call_for_help`, `trade`, `invite`, `dismiss` (a fellow), `treasure_pool`, `fish`, `search`, `rook`,
+`release` (a trust), `dismount`, `sprint`, `join_party`, `check`. A second list is the buttons added to the menu now, each
+`{ id = 'button:<label>' or 'addon:<name>', name = <its label> }`, for a window that lets the player place them.
 
 ## `vana.sort.now()`
 
@@ -108,6 +136,7 @@ on its row. The main menu takes a new order by itself, once it's closed.
 
 ## `vana.sort.held(list)`
 
-The name of the addon whose order the list is in, or `nil`. `list` is `'items'`, `'magic'`, `'abilities'` or `'menu'`.
+The name of the addon whose order the list is in, or `nil`. `list` is `'items'`, `'magic'`, `'abilities'`, `'menu'` or
+`'action'`.
 
 `vana.sort` is `nil` in a VanaCore without it: check for it before you use it.
