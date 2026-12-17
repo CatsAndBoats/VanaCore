@@ -129,7 +129,9 @@ static int sea_own(const float lo[3], const float hi[3]);            /* below: a
 void d3d8_set_water(const WaterSettings* s)
 {
     g_water_set = *s;
-    g_water_mode = s->enabled && !g_water_zone_off ? 1 : 0;
+    g_water_mode = s->enabled && s->style && !g_water_zone_off ? 1 : 0;
+    /* Water Style Game (style 0): the game's own water, reflecting by the scene effects (gfx_shared.h gfx_set_water_refl) */
+    gfx_set_water_refl(s->enabled && !s->style ? s->mirror : 0.0f, s->mirror_reach, s->mirror_waves);
     g_water_turn[0] = cosf(s->direction * 0.01745329252f), g_water_turn[1] = sinf(s->direction * 0.01745329252f);
 }
 

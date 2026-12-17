@@ -229,9 +229,9 @@
      * and the tilt, which changes with the view's angle, swam the reflection like jelly as the camera moved up and down) */ \
     "    Rt = reflect(-V, normalize(Nf + (Nb - N)));\n" \
     "    dw = Rt.x * m0.xyz + Rt.y * m1.xyz + Rt.z * m2.xyz;\n" \
-    /* (the walk goes 100 units at least, to tell a far wall from the sky; what it shows reaches refl_dist: g_rtl) */ \
-    "    float rtmax = max(u.refl.w, 100.0);\n" \
-    "    g_rtl = u.refl.w < rtmax ? u.refl.w : 1e30;\n" \
+    /* (the walk goes 100 units at least, to tell a far wall from the sky; what it shows reaches refl_dist, or the water's reach: g_rrange, g_rtl) */ \
+    "    float rtmax = max(g_rrange, 100.0);\n" \
+    "    g_rtl = g_rrange < rtmax ? g_rrange : 1e30;\n" \
     /* (the meshes' tree starts the ray off the floor it leaves: ground laid over ground, a path or a drain's rim a hand above the \
      * pavement, is a surface the ray meets at once from beneath, a dark band that isn't there) */ \
     "    g_rts = float4(upn.x * m0.xyz + upn.y * m1.xyz + upn.z * m2.xyz, rti.x == 2u ? max(0.03 * dist + 0.05, 0.4) : 0.0);\n" \
@@ -295,7 +295,7 @@
     "      if (th > 0.0 && !nearer) {\n" \
     "        float lm = luma;\n" /* (fx_ssr's own: luma_at(px, true).x) */ \
     "        rthit = true;\n" \
-    "        rtw = 1.0 - smoothstep(0.5 * u.refl.w, u.refl.w, th);\n" \
+    "        rtw = 1.0 - smoothstep(0.5 * g_rrange, g_rrange, th);\n" \
     "        rtc = lerp(c.rgb, float3(lm, lm, lm), 0.5) * 0.8;\n" \
     /* the meshes' tree: the surface's own texture, by its vertices' colours (the zone's baked light) and the light the floor has here */ \
     "        if (rti.x == 2u && rtw > 0.0) {\n" \

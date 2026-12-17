@@ -8,6 +8,9 @@ static void read_water(When when)
     // 0.5 teal, 1 green) or water.tint (#RRGGBB: the shallows' colour), water.shallowness (the lighter shallow colour), water.turbulence, water.direction (degrees), water.glint.size
     VanaWater water{};
     water.enabled = flag(L"water", false) ? 1 : 0;
+    // water.style (Water Style): 1 Custom, VanaCore's own water (the default); 0 Game, the game's own water left as it is and
+    // given the scene effects' reflections (Direct3D 12: ray-traced with Reflections' Method at Ray Tracing), water.mirror strong
+    water.style = number(L"water.style", 1.0f, 0.0f, 1.0f) >= 0.5f ? 1 : 0;
     water.waves = number(L"water.waves", 1.0f, 0.0f, 4.0f);
     water.speed = number(L"water.speed", 1.0f, 0.0f, 5.0f);
     water.size = number(L"water.size", 1.0f, 0.25f, 4.0f);
@@ -46,7 +49,7 @@ static void read_water(When when)
     water.horizon = flag(L"water.horizon", false) ? 1 : 0; // experimental: the sea drawn on past the zone's edge to the horizon
     // the zone's floors: the sheets are told by the footsteps' water (grass_floor_near, water.detect=2); the sea to the horizon needs
     // the floors' box to tell the sea's tiles (at the zone's rim) from a marsh's, whatever water.detect is (d3d8_water.h sea_note)
-    g_water_floors = water.enabled != 0 && (water.detect >= 2 || water.horizon != 0 || water.sea != 0);
+    g_water_floors = water.enabled != 0 && water.style != 0 && (water.detect >= 2 || water.horizon != 0 || water.sea != 0);
     water.falls = number(L"water.falls", 1.0f, 0.0f, 3.0f);    // a waterfall's churn and foam on the water it lands in
     water.caustics = number(L"water.caustics", 1.0f, 0.0f, 3.0f); // the rippling light on the bed in shallow water
     water.relief = number(L"water.relief", 1.0f, 0.0f, 3.0f);     // the wavelets lit as slopes, the refraction with them
@@ -67,10 +70,13 @@ static void read_water(When when)
                                          L"(water.detect=2)"
                                        : L"Graphics: the water is the flat tiles found by their shape (water.detect=0)");
     said_detect = water.detect;
-    static bool said = false;
-    if ((water.enabled != 0) != said && when != When::Quiet)
-        log::write(water.enabled ? L"Graphics: VanaCore's water on (water)" : L"Graphics: the game's water (water=0)");
-    said = water.enabled != 0;
+    static int said = 0; // 0 the game's water, 1 VanaCore's, 2 the game's reflecting
+    const int look = !water.enabled ? 0 : water.style ? 1 : 2;
+    if (look != said && when != When::Quiet)
+        log::write(look == 1   ? L"Graphics: VanaCore's water on (water)"
+                   : look == 2 ? L"Graphics: the game's water with reflections (water, water.style=0)"
+                              : L"Graphics: the game's water (water=0)");
+    said = look;
     water::read_zones(g_dir); // the zones it's off in (data\water_zones.json), before the settings take the zone's mode
     vanacore_gfx_set_water(&water);
 }

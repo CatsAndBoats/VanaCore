@@ -67,12 +67,13 @@
 
 /* fx_ssr, past the floor test: the model's own smooth normal (smooth_at) for the floor's reflection and the sun's glint, as the
  * gloss above takes it. By the depth's, the polygons' faces, each face caught the glint on its own, hard-edged triangles down a
- * hill (Mount Zhayolm, 2026-11-30). Not one far off the face: a normal averaged round a corner.
+ * hill (Mount Zhayolm, 2026-11-30). Not one far off the face: a normal averaged round a corner. Not on the game's water
+ * (wat, gfx_d3d12_water_hlsl.h): its surface is level, whatever the sheet or the bed under it is drawn as.
  * GLINT_GROUND: what the glint's ray toward the sun met is ground itself, facing up. Such a ray asks for a wall or a gate in the
  * way; along a hill under a low sun it met the hill's own polygons, a dark stippled facet in the glint. What ground shades ground
  * the shadow maps have */
 #define FLOOR_NORMAL_HLSL \
-    "  float4 Ns = chr ? float4(0.0, 0.0, 0.0, 0.0) : smooth_at(px, P);\n" \
+    "  float4 Ns = chr || wat ? float4(0.0, 0.0, 0.0, 0.0) : smooth_at(px, P);\n" \
     "  if (Ns.w > 0.0) {\n" \
     "    if (dot(Ns.xyz, N) < 0.0) Ns.xyz = -Ns.xyz;\n" \
     "    N = normalize(lerp(N, Ns.xyz, smoothstep(0.75, 0.88, dot(Ns.xyz, N)))); NoV = saturate(dot(N, V));\n" \

@@ -60,6 +60,7 @@
 #include "gfx_d3d12_snow_hlsl.h" /* the settling snow in the composite (FX_HLSL: SNOW_U_HLSL, SNOW_PROTO_HLSL, SNOW_COAT_HLSL, SNOW_REFL_HLSL, and SNOW_FUNCS_HLSL in its last part) */
 #include "gfx_d3d12_gear_hlsl.h" /* shiny gear's gloss and reflection (FX_HLSL: GEAR_HLSL, fx_gear, fx_gearr, fx_gearb) */
 #include "gfx_d3d12_wet_hlsl.h" /* the rain's wet gloss (FX_HLSL: WET_FACTORS_HLSL, FLOOR_NORMAL_HLSL, WET_LAYER_HLSL, WET_GLOSS_HLSL) */
+#include "gfx_d3d12_water_hlsl.h" /* Water Style Game: the game's water in the reflections (FX_HLSL: WATER_U_HLSL, WATER_SSR_HLSL, WATER_AMT_HLSL) */
 #ifdef VANACORE
 #include "../dlss/dlss_ipc.h"
 #endif
@@ -650,6 +651,9 @@ typedef struct FxSettings
                        * from the sun (zn_draw); 0 by the polygons, as the maps have them */
 } FxSettings;
 static FxSettings g_fxs;
+/* the reflections' pass wanted: for the floors (refl) or the game's water (Water Style Game: gfx_d3d12_water_hlsl.h) */
+static int water_reflects(void) { return gfx_water_refl()[0] > 0.0f; }
+static int refl_wanted(void) { return g_fxs.refl > 0.0f || water_reflects(); }
 static GfxTex* g_rts; /* every color target (depth_seen) */
 static ID3D12PipelineState* g_present_cas_pso;
 #ifdef VANACORE
@@ -5007,6 +5011,7 @@ static const char FX_HLSL_1[] =
     "  float4 smapm3; // sun_look's fading edge goes by it. z 0: the map's own square (Direct3D 11's, a map drawn whole)\n"
     "  float4 smapc;  // characters' shadows (sun_soft_movers): x their penumbra over the zone's, y 1 for hard edges\n"
     "  float4 smapl;  // ... told by the sharp, middle and far maps' still layers: heap slot + 1, 0 none (sun_look)\n"
+    WATER_U_HLSL
     "};\n"
     "cbuffer CU : register(b0) { FxU u; };\n"
     "cbuffer FB : register(b1) { uint4 fti[2]; uint4 fsi[2]; };\n"
@@ -6719,7 +6724,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * last sky pixel the ray was over), z 1, w 1 for a surface and 2 for the sky; w 0 for a miss. tt: how far along it was. */
     RT_TRACE_HLSL /* (gfx_d3d12_rt_hlsl.h: bvh_trace, tri_tex) */
     /* (g_rstop: how far it is to look, RT_RAY_HLSL: the step past it is the last, so a hit just short of it is still found) */
-    "static float g_rstop = 1e30;\n"
+    "static float g_rstop = 1e30;\n" WATER_FUNCS_HLSL
     "float4 refl_trace(float3 P, float3 R, float dist, float k, float tmax, int NS, out float tt) {\n"
     "  float t0 = 0.03 * dist + 0.05;\n"
     "  float t_lo = t0, last_sky = 0.0;\n"
@@ -6832,10 +6837,11 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  float NoV = saturate(dot(N, V));\n"
     "  float flat_ = smoothstep(0.6, 0.85, dot(N, u.up.xyz));\n"
     "  float4 c = texel(1, int2(px));\n"
+    WATER_SSR_HLSL /* (gfx_d3d12_water_hlsl.h: wat, the game's water with Water Style Game) */
     /* the rain's wet look on the characters (u.rays.w: the wetness times rain.sheen, d3d8_rain.h; input 10 the characters' mask,
      * u.aoc.w) and on the zone's walls (wz): no reflection, a gloss laid by fx_refl; here only its factors
      * (gfx_d3d12_wet_hlsl.h), the occlusion their mask: what's open wet, a crease or an arm's inside dry */
-    "  bool chr = u.rays.w > 0.0 && u.aoc.w > 0.0 && texel(10, int2(px)).r > 0.5;\n"
+    "  bool chr = !wat && u.rays.w > 0.0 && u.aoc.w > 0.0 && texel(10, int2(px)).r > 0.5;\n"
     "  if (chr) flat_ = u.ao.y > 0.0 ? smoothstep(0.3, 0.9, ao_at(2, i.uv, dist).x) : 1.0;\n"
     WET_FACTORS_HLSL
     /* the zone's floors' layer (floors.c, input 7). Its red (u.refl3.w bits 2 on: the ground's kind, the floors' depth input 8):
@@ -6852,8 +6858,8 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * keeps the edge, and there's no haze round a character the ring would otherwise take out */
     /* (... nor anything off the floor's own plane: ring_tap. A narrow strip of floor, a wall's top, and a steep one, a stair's ramp,
      * take none by the layer itself: floors.c walk_narrow, walk_fade (its green, by the slope)) */
-    "  float mw = 1.0, slope = 1.0, reach = u.aor.y > 0.0 ? 1.0 - smoothstep(u.aor.y, 1.2 * u.aor.y, dist) : 1.0;\n  if (reach <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n  flat_ *= reach;\n" /* (refl_range: a floor reflects in full as far as it, fading out over a fifth more - 100 to 120 - and none past that: no ray is sent there) */
-    "  if (!chr && (rw >> 2) != 0) {\n"
+    "  float mw = 1.0, slope = 1.0, reach = !wat && u.aor.y > 0.0 ? 1.0 - smoothstep(u.aor.y, 1.2 * u.aor.y, dist) : 1.0;\n  if (reach <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n  flat_ *= reach;\n" /* (refl_range: a floor reflects in full as far as it, fading out over a fifth more - 100 to 120 - and none past that: no ray is sent there) */
+    "  if (!chr && !wat && ((rw >> 2) & 1023) != 0) {\n"
     /* (a pixel the layer hides, floor_ok's y 2, is what the floor at its own level round it is: a wider ring, its taps at that level alone) */
     "    float2 fc = floor_ok(int2(px), rw);\n"
     "    float a = fc.x; bool hid = fc.y > 1.5;\n"
@@ -6882,7 +6888,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  }\n"
     /* green ground (grass, moss): no reflection or glint on it, by the colour there (the pixel's and four round it: by the one
      * alone, a rock's few green texels were specks of bare floor that flickered) */
-    "  if (!chr && (rw & 1) != 0) {\n"
+    "  if (!chr && !wat && (rw & 1) != 0) {\n"
     "    int gs = max(int(u.vp.w / 200.0), 2);\n"
     "    float3 gc = c.rgb + texel(1, int2(px) + int2(gs, 0)).rgb + texel(1, int2(px) - int2(gs, 0)).rgb + texel(1, int2(px) + int2(0, gs)).rgb + texel(1, int2(px) - int2(0, gs)).rgb;\n"
     "    gc *= 0.2; float gr = gc.g / max(gc.r, 0.02), gb = gc.g / max(gc.b, 0.02);\n"
@@ -6910,7 +6916,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * which rain.puddles cuts at a level, more of the ground wet the higher it is - and none between them. rain.reflect how
      * strong. The floor's own gloss and bump: a wet patch is the floor's reflection, no sharper */
     "  float rwet = 0.0, rough_ = u.refl.z * (u.refl.y < 0.5 ? lerp(1.8, 1.0, 2.0 * u.refl.y) : lerp(1.0, 0.5, 2.0 * u.refl.y - 1.0));\n"
-    "  if (u.rain.w > 0.0) {\n"
+    "  if (!wat && u.rain.w > 0.0) {\n"
     "    float4 rnm = RAIN_AT(px);\n"
     "    float cut = 0.78 - 0.24 * u.rain.z;\n"
     /* faded out from 25 to 35 yalms: out there the ground's low detail made the shine blotches on the hills */
@@ -6922,6 +6928,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  }\n"
     /* the slope's fade on what shows, once the strength is in: a share of a high strength is a whole mirror still, and the fade
      * ended in an edge */
+    WATER_AMT_HLSL
     "  amt = saturate(amt) * slope;\n"
     /* Render visual 30 (/vana debug's Puddles): the wet patches alone, for fx_refl to show in red */
     "  if (int(u.grade.w) == 30) return float4(rwet, 0.0, 0.0, 1.0);\n"
@@ -6933,7 +6940,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * Eased off across a shadow's edge (the sun's light differing between the taps), where what's left of the edge after
      * luma_at would still read as a ridge */
     "  float3 Nb = N;\n"
-    "  float bump = u.elight2.y * bump_fade(P, dist);\n"
+    "  float bump = wat ? 0.5 * u.wref.z : u.elight2.y * bump_fade(P, dist);\n"
     "  if (bump > 0.0) {\n"
     "    float s = max(floor(u.vp.z / u.size.z + 0.5), 1.0);\n"
     "    float2 br = luma_at(px + float2(s, 0.0), false), bl = luma_at(px - float2(s, 0.0), false);\n"
@@ -6948,12 +6955,12 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "    float3 t = (0.8 * bump) * (((lr - ll) / m) * tx + ((lu - ld) / m) * ty);\n"
     "    t /= max(1.0, length(t) / 0.5);\n"
     "    Nb = normalize(N - t);\n"
-    "    if (u.rtx.y < 0.5) amt *= 1.0 - saturate(bump) * 0.6 * saturate(2.0 * (m - bc.x) / m);\n" /* (traced: refl_relief's, after the layer) */
+    "    if (!wat && u.rtx.y < 0.5) amt *= 1.0 - saturate(bump) * 0.6 * saturate(2.0 * (m - bc.x) / m);\n" /* (traced: refl_relief's, after the layer) */
     "  }\n"
     "  float3 R = reflect(-V, Nb);\n"
     /* a ray that leaves the floor low, tilted up (refl_lift): its rise above the floor's plane at least about the lift, eased
      * in so a steeper one is hardly changed */
-    "  if (u.bounce.w > 0.0) {\n"
+    "  if (!wat && u.bounce.w > 0.0) {\n"
     "    float rn = dot(R, N);\n"
     "    R = normalize(R + N * (sqrt(rn * rn + u.bounce.w * u.bounce.w) - rn));\n"
     "  }\n"
@@ -6967,7 +6974,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     RT_RAY_HLSL /* (gfx_d3d12_rt_hlsl.h: the ray traced through the zone's tree: th, ht, hb) */
     "  float tt = 0.0;\n"
     "  float4 h = float4(0.0, 0.0, 0.0, 0.0);\n"
-    "  if (amt > 0.003) h = refl_trace(P, R, dist, k, u.refl.w, ns, tt);\n"
+    "  if (amt > 0.003) h = refl_trace(P, R, dist, k, g_rrange, ns, tt);\n"
     /* a surface or the sky only: a ray that left the picture or went behind something (w 3) has nothing to show and the floor
      * shows no reflection there. Its last pixel stood in for it once, and every floor pixel under a pillar or by the screen's
      * side took the same pixel, stretched into streaks down the floor */
@@ -6985,7 +6992,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "    float sf = smoothstep(0.0, 0.1, min(e.x, 1.0 - e.x));\n"
     "    float ef = h.w < 1.5 ? smoothstep(0.0, 0.1, min(e.y, 1.0 - e.y)) : 1.0;\n"
     "    conf *= sf * ef;\n"
-    "    if (h.w < 1.5) conf *= 1.0 - smoothstep(0.5 * u.refl.w, u.refl.w, tt);\n"
+    "    if (h.w < 1.5) conf *= 1.0 - smoothstep(0.5 * g_rrange, g_rrange, tt);\n"
     /* blurred more the farther the thing reflected is from the floor it shows on (a glossy cone) */
     "    float rr = rough_ * saturate(tt / (dist + tt)) * 0.05 * u.vp.w;\n"
     "    if (h.w > 2.5) rr = max(rr, 0.03 * u.vp.w);\n"
@@ -7041,7 +7048,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * (sun_dusk), so a wall or gate that blocks the real, lower sun but not the held one leaves the floor 'lit' in them. A
      * ray from the floor toward the sun, through the depth buffer, that meets a surface blocks the glint */
     /* (only where the glint would show: not in a shadow, which has taken it already, nor where it is under a 1024th) */
-    "    float gl = spec * vis * u.sunsh.w * smoothstep(0.0, 0.15, dot(u.sun.xyz, u.up.xyz)) * flat_ * slope * u.refl.x * u.refl2.y * lerp(0.4, 1.0, wet) * 2.0;\n"
+    "    float gl = spec * vis * u.sunsh.w * smoothstep(0.0, 0.15, dot(u.sun.xyz, u.up.xyz)) * flat_ * slope * (wat ? u.wref.x : u.refl.x) * u.refl2.y * lerp(0.4, 1.0, wet) * 2.0;\n"
     "    if (spec > 1e-4 && gl > 1.0 / 1024.0) {\n"
     "      float tts;\n"
     /* (half the steps: it only asks whether something blocks the sun) */
@@ -7275,7 +7282,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  }\n"
     "  float dist = z * u.hand.x;\n"
     "  float3 o = c.rgb;\n"
-    "  if (u.refl.x > 0.0) {\n"
+    "  if (u.refl.x > 0.0 || u.wref.x > 0.0) {\n"
     WET_LAYER_HLSL /* (gfx_d3d12_wet_hlsl.h: L, the layer here; wchr, wzr: a character's or wall's wet gloss; Pz, nz) */
     /* Render visual 12: the reflections' layer as laid over (its colour, twice), 13 its weight, 14 the layer's texel as fx_ssr
      * left it (the floor test's parts) */
@@ -8069,7 +8076,8 @@ typedef struct FxU
         llc2[4], lchar[GFX_LAMP_CHARS][4], llc3[4], lsm[10][4], // cppcheck-suppress unusedStructMember ; their layer and characters (lsm: LAMP_TILES / 4)
         snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], snowfade[4], /* the settling snow (snow_coat_u, gfx_d3d12_snow_hlsl.h) */
         smap3[4], smapn3[4], smapm3[4], /* the far, sharp and middle maps' own squares in their still layers (sun_square) */
-        smapc[4], smapl[4]; /* the characters' shadows' softness (sun_soft_movers), the layers that tell them (sun_tell_layers) */
+        smapc[4], smapl[4], /* the characters' shadows' softness (sun_soft_movers), the layers that tell them (sun_tell_layers) */
+        wref[4], wup[4]; /* Water Style Game (gfx_d3d12_water_hlsl.h): the game's water's reflection, the world's up this frame */
 } FxU;
 static void mfx_late_in(int32_t* in, FxU* u); /* (gfx_d3d12_rtfx.h) */
 
@@ -16030,7 +16038,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         const uint32_t gw = (uint32_t)ceilf(vw / gdiv), gh = (uint32_t)ceilf(vh / gdiv);
         u.bounce[0] = (float)gw, u.bounce[1] = (float)gh;
         u.refl2[0] = REFL_STEPS[rq];
-        u.rtx[0] = g_fxs.refl_rt >= 2.0f ? floorf(fminf(fmaxf(g_fxs.refl_rt_blur, 0.0f) + 8.0f * fmaxf(1.0f - 2.0f * u.refl[1], 0.0f), 24.0f) + 0.5f) : 0.0f, u.rtx[1] = g_fxs.refl_rt >= 2.0f ? 1.0f : 0.0f; /* (drier, softer; y: traced) */
+        u.rtx[0] = g_fxs.refl_rt >= 2.0f ? floorf(fminf(fmaxf(g_fxs.refl_rt_blur, 0.0f) + 8.0f * fmaxf(1.0f - 2.0f * rt_blur_wet(u.refl[1]), 0.0f), 24.0f) + 0.5f) : 0.0f, u.rtx[1] = g_fxs.refl_rt >= 2.0f ? 1.0f : 0.0f; /* (drier, softer; y: traced) */
         for (int k = 0; k < 4; ++k) u.rbf[k] = k < 3 ? s->focus[0] * s->view[k] + s->focus[1] * s->view[4 + k] + s->focus[2] * s->view[8 + k] + s->view[12 + k] : s->focus[3] != 0.0f ? fmaxf(g_fxs.refl_bump_near, 0.0f) : 0.0f;
         u.refl2[1] = g_fxs.refl_sun, u.refl2[2] = g_fxs.gi * gi_by_clock(s);
         /* ... the reflections' pattern turning from frame to frame only where DLSS gathers the frames (else it would shimmer);
@@ -16048,15 +16056,17 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         {
             const int fm = (int)g_fxs.refl_floors;
             const int fresh = g_fx.floors_serial == g_serial && g_fx.floors_id && g_fx.floors_id->srv >= 0;
-            const int layer = fm >= 1 && fresh && g_fx.floors_state == 1 && g_fx.floors_depth && g_fx.floors_depth->srv >= 0;
+            const int water = water_reflects(); /* (the layer for the game's water too: floors_kinds, gfx_d3d12_water_hlsl.h) */
+            const int layer = fm + water >= 1 && fresh && g_fx.floors_state == 1 && g_fx.floors_depth && g_fx.floors_depth->srv >= 0;
             const int grass = g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial && g_fx.wdepth->srv >= 0;
-            const int kinds = !layer ? 0 : fm == 1 ? 32 | 64 : fm == 2 ? 32 | 64 | 128 : 32 | 64 | 128 | 1;
+            const int kinds = floors_kinds(fm, layer);
             u.refl3[3] = 1.0f + (grass ? 2.0f : 0.0f) + 4.0f * (float)kinds;
             /* the floors asked for and not read yet (a zone just entered, reflections just turned on): no reflections until they
              * are, not a moment of them on every ground */
             if (fm >= 1 && !layer && !(g_fx.floors_serial == g_serial && g_fx.floors_state == 2))
                 u.refl[0] = 0.0f;
-            refl_fade(u.refl); /* (eased in) */
+            const float fade = refl_fade(u.refl); /* (eased in) */
+            water_refl_u(&u, layer, fade);
             gfx_watch_value("reflections: floors layer ready", (float)layer);
             gfx_watch_value("reflections: strength", u.refl[0]);
             gfx_watch_value("grass: drawn before the scene's depth", (float)grass);
@@ -16145,6 +16155,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             fx_ease(g_fx.up, up, 3, 0.2f);
             normalize3(g_fx.up);
             memcpy(u.up, g_fx.up, 12);
+            memcpy(u.wup, up, 12); /* (this frame's, uneased: the game's water's mirror, gfx_d3d12_water_hlsl.h) */
             u.up[3] = g_fxs.fog_falloff * fmaxf(g_fxs.fog_floor, 0.0f); /* the fog's floor (up.w): falloff x fog_floor */
             gfx_player_pool_keep(u.plight, u.plight2, u.up); /* for the world's draws after the effects (d3d8_casters.h late_pool) */
             memcpy(u.fogc, g_fx.fogc, 12);
@@ -16601,7 +16612,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
              * across (fx_gi: its samples from the occlusion's depth levels and its colours from a copy of the scene at its size,
              * blended with the frame before where the temporal pass runs), then both laid over the scene at its size (fx_refl),
              * the layers' texels weighted by how near their distance is to each pixel's */
-            const int ssr = u.refl[0] > 0.0f, gi = u.refl2[2] > 0.0f;
+            const int ssr = fmaxf(u.refl[0], u.wref[0]) > 0.0f, gi = u.refl2[2] > 0.0f; /* (the floors' or the game's water's) */
             /* ray-traced reflections (refl_rt 2) are worked out in a layer of 25 to 100% of the size each way (refl_rt_res; half by
              * default): a ray in each pixel through the zone's tree was 8 ms a frame at 3440x1440 (2026-11-26), and what they show is
              * soft; the composite reads it by the nearest depth of its texels (lay_at), against the depth level nearest its size */

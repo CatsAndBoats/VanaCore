@@ -549,6 +549,9 @@ typedef struct VanaWater
      * how far what's mirrored reaches in yalms (water.mirror.reach, 0 all) and how far the waves push it about (water.mirror.waves) */
     float mirror, mirror_scale, mirror_reach, mirror_waves;
     int tris; /* 1: the water's triangles, each a flat colour, its edges over them ([graphics.effects] debug=34) */
+    /* water.style (Water Style): 1 VanaCore's own water (Custom, the default), 0 the game's own water, reflecting (Game: the
+     * scene effects' reflections, Direct3D 12's; strength, reach and ripples by water.mirror, .reach and .waves) */
+    int style;
 } VanaWater;
 void vanacore_gfx_set_water(const VanaWater* settings);
 /* The zones (the game's zone ids) VanaCore's water is never drawn in, the game's own left there as with water off; copied, and

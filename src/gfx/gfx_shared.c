@@ -271,6 +271,13 @@ void gfx_placed_lights_set(const float* lights, unsigned count)
 
 int gfx_placed_shadows_wanted(void) { return g_placed_shadows; }
 
+static float g_water_refl[3]; /* gfx_set_water_refl's (gfx_shared.h) */
+void gfx_set_water_refl(float strength, float reach, float ripples)
+{
+    g_water_refl[0] = strength > 0.0f ? strength : 0.0f, g_water_refl[1] = reach, g_water_refl[2] = ripples;
+}
+const float* gfx_water_refl(void) { return g_water_refl; }
+
 const float* gfx_placed_light(unsigned id)
 {
     return id >= GFX_PLACED_ID && id - GFX_PLACED_ID < g_placed_n ? g_placed[id - GFX_PLACED_ID] : NULL;

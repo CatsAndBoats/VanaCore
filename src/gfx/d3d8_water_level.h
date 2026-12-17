@@ -162,7 +162,7 @@ static void water_set_zone(int zone)
     g_water_zone_off = 0;
     for (unsigned i = 0; i < g_water_off_n && !g_water_zone_off; ++i)
         g_water_zone_off = g_water_off[i] == zone;
-    g_water_mode = g_water_set.enabled && !g_water_zone_off ? 1 : 0;
+    g_water_mode = g_water_set.enabled && g_water_set.style && !g_water_zone_off ? 1 : 0;
 }
 
 void d3d8_set_water_zones_off(const uint16_t* zones, unsigned n)

@@ -181,7 +181,7 @@ static void sky_map_pass(const FxU* u, int32_t depth_srv, const FxTex* sky, cons
 static void sky_colour_pass(FxU* u, int32_t depth_srv, int32_t* comp_in, const GfxScene* s)
 {
     const int fogsky = g_fxs.fog_mode == 1.0f && g_fxs.fog > 0.0f;
-    const int rtsky = g_fxs.refl_rt >= 2.0f && g_fxs.refl > 0.0f;
+    const int rtsky = g_fxs.refl_rt >= 2.0f && refl_wanted();
     g_rt_sky = 0, g_skymap_ok = 0, u->rtx[2] = 0.0f;
     if (!(fogsky || rtsky) || !g_fx.skycol_pso || !fx_tex(&g_fx.sky[0], DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1) || !fx_tex(&g_fx.sky[1], DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1))
         return;

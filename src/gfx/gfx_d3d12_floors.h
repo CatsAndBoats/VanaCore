@@ -144,6 +144,32 @@ static int rain_reflects(void)
     return g_fxs.refl > 0.0f && g_fx.rain_mask && g_fx.rain_wet > 0.0f && g_fx.rain_reflect > 0.0f && g_serial - g_fx.rain_serial <= 1;
 }
 
+/* Water Style Game's uniforms (gfx_d3d12_water_hlsl.h): u.wref from gfx_water_refl while the floors' layer is bound (`on`), eased
+ * in as the floors' reflections are (`fade`, refl_fade); u.wup is set with u.up */
+static void water_refl_u(FxU* u, int on, float fade)
+{
+    const float* w = gfx_water_refl();
+    u->wref[0] = on ? w[0] * fade : 0.0f;
+    u->wref[1] = w[1] > 0.0f ? fmaxf(w[1], 10.0f) : 1000.0f; /* (0: as far as a ray goes) */
+    u->wref[2] = fminf(fmaxf(w[2], 0.0f), 4.0f), u->wref[3] = 0.0f;
+}
+
+/* the floors' kinds that reflect (fx_ssr's u.refl3.w >> 2) by refl_floors (`fm`) while the layer is bound: 1 stone and metal,
+ * 2 with wood, 3 with objects too; bit 10 for the game's water (Water Style Game: gfx_d3d12_water_hlsl.h) */
+static int floors_kinds(int fm, int layer)
+{
+    if (!layer)
+        return 0;
+    const int floors = fm < 1 ? 0 : fm == 1 ? 32 | 64 : fm == 2 ? 32 | 64 | 128 : 32 | 64 | 128 | 1;
+    return floors | (water_reflects() ? 1 << 10 : 0);
+}
+
+/* the wetness the traced reflections' blur goes by (u.rtx.x): the floors' (u.refl.y), or a middling one for the game's water alone */
+static float rt_blur_wet(float wet)
+{
+    return g_fxs.refl > 0.0f ? wet : 0.5f;
+}
+
 int gfx_scene_floors_wanted(void)
 {
     if (!g_dev || g_fxs.fx == 0.0f)
@@ -153,9 +179,9 @@ int gfx_scene_floors_wanted(void)
     const int lamps = (((g_fxs.elight_lamp > 0.0f || g_fxs.player_light > 0.0f) && !(g_fxs.sun <= 0.0f)) ||
                        (g_fxs.elight_spell > 0.0f && g_fxs.elight_spell_block > 0.0f)) ? 6 : 0;
     const int gear = gear_wanted() && g_fxs.gear_reflect > 0.0f ? 6 : 0; /* ... and shiny gear's reflection (gfx_d3d12_gear.h) */
-    if (!(g_fxs.refl > 0.0f))
+    if (!refl_wanted()) /* (the floors' reflections, or the game's water's: Water Style Game) */
         return lamps | gear;
     /* bit 1: the floors' layer (refl_floors); bit 2: the zone's collision for the ray-traced reflections (refl_rt); bit 4: the zone's meshes for them (refl_rt 2: zonemesh.c);
      * bit 8: the game's effects mirrored into them (refl_rt_fx: mfx_wanted), which alone read how wide each blended draw is (d3d8.c fx_wide) */
-    return (g_fxs.refl_floors >= 1.0f ? 1 : 0) | (g_fxs.refl_rt > 0.0f ? 2 : 0) | (g_fxs.refl_rt >= 2.0f ? 4 : 0) | (mfx_wanted() ? 8 : 0) | lamps | gear;
+    return (g_fxs.refl_floors >= 1.0f || water_reflects() ? 1 : 0) | (g_fxs.refl_rt > 0.0f ? 2 : 0) | (g_fxs.refl_rt >= 2.0f ? 4 : 0) | (mfx_wanted() ? 8 : 0) | lamps | gear;
 }

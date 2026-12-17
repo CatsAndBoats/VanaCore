@@ -225,6 +225,7 @@ typedef struct WaterSettings
      * 0 all of it), and how far the waves push it about (water.mirror.waves) */
     float mirror, mirror_scale, mirror_reach, mirror_waves;
     int tris; /* 1: the triangles debug view ([graphics.effects] debug=34, d3d8_water_tris.h) */
+    int style; /* water.style: 1 VanaCore's own water, 0 the game's, reflecting (d3d8_set_water: gfx_set_water_refl) */
 } WaterSettings;
 void d3d8_set_water(const WaterSettings* settings);
 void d3d8_set_water_zones_off(const uint16_t* zones, unsigned n);

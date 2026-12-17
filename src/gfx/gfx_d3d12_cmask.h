@@ -15,7 +15,7 @@ static float g_fx_snow;
  * (gfx_d3d12_rt_hlsl.h hchr; by its height above the floor alone, everyone's reflection was cut off at the knees) */
 static int cmask_in_ssr(float rain)
 {
-    return rain > 0.0f || (g_fxs.refl > 0.0f && g_fxs.refl_rt >= 2.0f);
+    return rain > 0.0f || (refl_wanted() && g_fxs.refl_rt >= 2.0f);
 }
 
 /* Whether the composite takes the characters' mask as its input 10: Render visual 19, the rain's sheen on them, and the settling

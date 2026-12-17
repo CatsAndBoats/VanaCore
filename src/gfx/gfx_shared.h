@@ -198,6 +198,11 @@ void gfx_zone_lights_set(const float* lights, unsigned count, const float* place
 void gfx_placed_lights_set(const float* lights, unsigned count);
 const float* gfx_placed_light(unsigned id);
 int gfx_placed_shadows_wanted(void);
+/* Water Style Game ([graphics] water.style 0 with water on, d3d8_water.h d3d8_set_water): the game's own water reflects by the
+ * scene effects' reflections (Direct3D 12's fx_ssr, gfx_d3d12_water_hlsl.h). gfx_water_refl: its strength (water.mirror; 0 none),
+ * how far it reflects in yalms (water.mirror.reach; 0 as far as the reflections reach) and its ripples (water.mirror.waves) */
+void gfx_set_water_refl(float strength, float reach, float ripples);
+const float* gfx_water_refl(void);
 /* A placed flame entry ([11] 2: lights.json's "flame") within GFX_PLACED_FLAME of the flame light at `at` (the world's) across the
  * ground, the nearest: its tint (rgb, 1 1 1 when it has no colour) and its intensity times the flame's (w). Returns its entry, NULL if none. */
 #define GFX_PLACED_FLAME 3.0f

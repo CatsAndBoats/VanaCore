@@ -171,6 +171,7 @@
     <ClInclude Include="gfx_d3d12_snow_hlsl.h" />
     <ClInclude Include="gfx_d3d12_snowprints_hlsl.h" />
     <ClInclude Include="gfx_d3d12_wet_hlsl.h" />
+    <ClInclude Include="gfx_d3d12_water_hlsl.h" />
     <ClInclude Include="gfx_d3d12_copies.h" />
     <ClInclude Include="gfx_d3d12_measure.h" />
     <ClInclude Include="gfx_d3d12_mirror.h" />

@@ -947,6 +947,13 @@ local function needs_dx(row)
     return row
 end
 
+-- A row of VanaCore's own water (Water Shader's Water Style at Custom, [graphics] water.style 1): locked at Game, where the
+-- game's water is drawn and these do nothing
+local function custom_water(row)
+    row.lock_if = function () return tonumber(vana.config.get('graphics', 'water.style') or '') == 0 end
+    return row
+end
+
 -- DLSS is Direct3D 12's alone (DirectX 11 has the effects above, not this): drawing with any other renderer, the rows of
 -- its panel (needs_dx12) are drawn half there and do nothing (still settable), and a red bar (dx12_alert) at the top of the panel says so; a
 -- row that shows nothing under DirectX 12.
@@ -2592,7 +2599,8 @@ TIPS.rows = {
     ['graphics.water.reflection'] = 'How much of the sky shows in the water.',
     ['graphics.water.glint'] = 'The sparkle of the sun and moon on the water.',
     ['graphics.water.glint.size'] = 'How big the sparkles are.',
-    ['graphics.water.mirror'] = 'How strongly the world around the water is mirrored in it: the shore, trees, walls and cliffs. 0 is off. Needs the water pass.',
+    ['graphics.water.mirror'] = 'How strongly the world around the water is mirrored in it: the shore, trees, walls and cliffs. 0 is off. Custom needs the water pass.',
+    ['graphics.water.style'] = 'Custom: VanaCore\'s own water. Game: the game\'s own water, with the world and the sky mirrored in it (DirectX 12).',
     ['graphics.water.mirror.scale'] = 'How sharp the mirrored world is: its size as a share of the picture. Lower is softer and faster.',
     ['graphics.water.mirror.reach'] = 'How far from the camera things are still mirrored, in yalms. 0 mirrors everything drawn. Lower is faster.',
     ['graphics.water.mirror.waves'] = 'How much the waves break up the mirrored world. 0 is a still mirror.',
@@ -5246,21 +5254,25 @@ local TABS = {
                                 switch = { get = function () return tonumber(vana.config.get('graphics', 'water') or '') == 1 end,
                                            set = function (on) vana.config.set('graphics', 'water', on and '1' or '0') end } })),
                 callout('Extremely beta', 'Being heavily tested and debugged right now. What you see is not the final look.', 'danger'),
-                note("VanaCore's own water in place of the game's: the zone's flat water tiles (Bastok Markets'), the game's level water models (the sea) and, with Find water at All, the ponds and streams in the zone's own meshes, wherever your footsteps say there's water. Waterfalls stay the game's. Off, the game's water is drawn."),
-                needs_dx(choice('Find water', 'graphics', 'water.detect', '2', { { '0', 'Tiles' }, { '1', 'Water models' }, { '2', 'All' } })),
+                note("Custom is VanaCore's own water in place of the game's: the zone's flat water tiles (Bastok Markets'), the game's level water models (the sea) and, with Find water at All, the ponds and streams in the zone's own meshes, wherever your footsteps say there's water. Waterfalls stay the game's. Game keeps the game's own water and mirrors the world and the sky in it (DirectX 12). Off, the game's water is drawn."),
+                -- Water Style (water.style): Custom, VanaCore's own water (the rows below); Game, the game's own water given the
+                -- reflections (Direct3D 12's: gfx_d3d12_water_hlsl.h), as strong as World mirror, reaching Mirror reach, rippled by
+                -- Mirror ripple; the rows of VanaCore's own water locked (custom_water)
+                needs_dx(choice('Water Style', 'graphics', 'water.style', '1', { { '0', 'Game' }, { '1', 'Custom' } })),
+                custom_water(needs_dx(choice('Find water', 'graphics', 'water.detect', '2', { { '0', 'Tiles' }, { '1', 'Water models' }, { '2', 'All' } }))),
                 subheader('Depth'),
-                needs_dx(toggle('Water pass', 'graphics', 'water.pass', true)),
-                needs_dx(toggle('Sea to the horizon (experimental)', 'graphics', 'water.horizon', false)),
-                needs_dx(toggle('VanaCore sea', 'graphics', 'water.sea', true)),
-                needs_dx(toggle('Shadows on the water', 'graphics', 'water.shadows', false)),
+                custom_water(needs_dx(toggle('Water pass', 'graphics', 'water.pass', true))),
+                custom_water(needs_dx(toggle('Sea to the horizon (experimental)', 'graphics', 'water.horizon', false))),
+                custom_water(needs_dx(toggle('VanaCore sea', 'graphics', 'water.sea', true))),
+                custom_water(needs_dx(toggle('Shadows on the water', 'graphics', 'water.shadows', false))),
                 note("The water drawn after the rest of the world, over it: the bed shows through where the water is shallow, its own colour takes over as it deepens, and the shore gets a soft edge and a line of foam. Off, the water is a solid sheet, as before."),
-                needs_dx(slider('See-through depth', 'graphics', 'water.depth', 4, 0.5, 20, 0.5, '%.1f')),
-                needs_dx(slider('Refraction', 'graphics', 'water.refraction', 1, 0, 3, 0.05)),
-                needs_dx(slider('Shore width', 'graphics', 'water.shore', 0.5, 0, 3, 0.05)),
-                needs_dx(slider('Foam', 'graphics', 'water.foam', 1, 0, 3, 0.05)),
-                needs_dx(slider('Waterfalls', 'graphics', 'water.falls', 1, 0, 3, 0.05)),
-                needs_dx(slider('Caustics', 'graphics', 'water.caustics', 1, 0, 3, 0.05)),
-                needs_dx(slider('Relief', 'graphics', 'water.relief', 1, 0, 3, 0.05)),
+                custom_water(needs_dx(slider('See-through depth', 'graphics', 'water.depth', 4, 0.5, 20, 0.5, '%.1f'))),
+                custom_water(needs_dx(slider('Refraction', 'graphics', 'water.refraction', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Shore width', 'graphics', 'water.shore', 0.5, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Foam', 'graphics', 'water.foam', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Waterfalls', 'graphics', 'water.falls', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Caustics', 'graphics', 'water.caustics', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Relief', 'graphics', 'water.relief', 1, 0, 3, 0.05))),
                 -- VanaCore's rain (src/gfx/d3d8_rain.h, gfx_hlsl_rain.h): while the weather is rain
                 subheader('Rain'),
                 needs_dx(toggle('Rain', 'graphics', 'rain', true)),
@@ -5269,7 +5281,7 @@ local TABS = {
                 needs_dx(slider('Splashes', 'graphics', 'rain.splash', 1, 0, 3, 0.05)),
                 needs_dx(slider('Splash Range', 'graphics', 'rain.range', 48, 8, 500, 1, '%.0f yalms')),
                 needs_dx(slider('Rain Range', 'graphics', 'rain.far', 150, 52, 500, 1, '%.0f yalms')),
-                needs_dx(slider('Rings on water', 'graphics', 'rain.water', 1, 0, 3, 0.05)),
+                custom_water(needs_dx(slider('Rings on water', 'graphics', 'rain.water', 1, 0, 3, 0.05))),
                 needs_dx(slider('Spatter size', 'graphics', 'rain.spatter', 1, 0, 3, 0.05)),
                 needs_dx(toggle('Shelter', 'graphics', 'rain.shelter', true)),
                 needs_dx(toggle('Rain in thunder', 'graphics', 'rain.thunder', true)),
@@ -5287,26 +5299,26 @@ local TABS = {
                 needs_dx(slider('Reflections', 'graphics', 'rain.reflect', 1, 0, 2, 0.05)),
                 needs_dx(slider('Puddles', 'graphics', 'rain.puddles', 1, 0, 2, 0.05)),
                 subheader('Colour'),
-                needs_dx(colour_pick('Water colour', 'graphics', 'water.tint', '#0F3D42')),
+                custom_water(needs_dx(colour_pick('Water colour', 'graphics', 'water.tint', '#0F3D42'))),
                 note("A picked colour is the water as it looks in the shallows, the deep a darker one of it, and replaces the blue to green slider. \"Game's\" means no colour is picked."),
-                needs_dx(slider('Blue to green', 'graphics', 'water.colour', 0.5, 0, 1, 0.02)),
-                needs_dx(slider('Brightness', 'graphics', 'water.brightness', 1, 0.2, 3, 0.05)),
-                needs_dx(slider('Shallowness', 'graphics', 'water.shallowness', 1, 0, 2, 0.05)),
+                custom_water(needs_dx(slider('Blue to green', 'graphics', 'water.colour', 0.5, 0, 1, 0.02))),
+                custom_water(needs_dx(slider('Brightness', 'graphics', 'water.brightness', 1, 0.2, 3, 0.05))),
+                custom_water(needs_dx(slider('Shallowness', 'graphics', 'water.shallowness', 1, 0, 2, 0.05))),
                 subheader('Waves'),
-                needs_dx(slider('Turbulence', 'graphics', 'water.turbulence', 1, 0, 4, 0.05)),
-                needs_dx(slider('Height', 'graphics', 'water.waves', 1, 0, 3, 0.05)),
-                needs_dx(slider('Speed', 'graphics', 'water.speed', 1, 0, 3, 0.05)),
-                needs_dx(slider('Size', 'graphics', 'water.size', 1, 0.25, 4, 0.05)),
-                needs_dx(slider('Direction', 'graphics', 'water.direction', 0, 0, 360, 5, '%d\194\176')),
-                needs_dx(slider('Ripples', 'graphics', 'water.ripples', 1, 0, 3, 0.05)),
-                needs_dx(slider('Ripple size', 'graphics', 'water.ripple.size', 1, 0.25, 4, 0.05)),
+                custom_water(needs_dx(slider('Turbulence', 'graphics', 'water.turbulence', 1, 0, 4, 0.05))),
+                custom_water(needs_dx(slider('Height', 'graphics', 'water.waves', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Speed', 'graphics', 'water.speed', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Size', 'graphics', 'water.size', 1, 0.25, 4, 0.05))),
+                custom_water(needs_dx(slider('Direction', 'graphics', 'water.direction', 0, 0, 360, 5, '%d\194\176'))),
+                custom_water(needs_dx(slider('Ripples', 'graphics', 'water.ripples', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Ripple size', 'graphics', 'water.ripple.size', 1, 0.25, 4, 0.05))),
                 subheader('Reflections'),
-                needs_dx(slider('Sky reflection', 'graphics', 'water.reflection', 1, 0, 2, 0.05)),
-                needs_dx(slider('Sun and moon glint', 'graphics', 'water.glint', 1, 0, 3, 0.05)),
-                needs_dx(slider('Glint size', 'graphics', 'water.glint.size', 1, 0.2, 4, 0.05)),
+                custom_water(needs_dx(slider('Sky reflection', 'graphics', 'water.reflection', 1, 0, 2, 0.05))),
+                custom_water(needs_dx(slider('Sun and moon glint', 'graphics', 'water.glint', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Glint size', 'graphics', 'water.glint.size', 1, 0.2, 4, 0.05))),
                 needs_dx(slider('World mirror', 'graphics', 'water.mirror', 1, 0, 2, 0.05)),
-                note("The shore, trees, walls and cliffs mirrored in the water, upside down and broken up by the waves, and the sky as it is (clouds, a dusk's colours), where the water showed two sky colours alone. One level of water at a time: the lake, pond or sea nearest the camera. 0 is off. Needs the water pass."),
-                needs_dx(slider('Mirror detail', 'graphics', 'water.mirror.scale', 0.5, 0.25, 1, 0.05)),
+                note("The shore, trees, walls and cliffs mirrored in the water, upside down and broken up by the waves, and the sky as it is (clouds, a dusk's colours), where the water showed two sky colours alone. Custom mirrors one level of water at a time, the lake, pond or sea nearest the camera, and needs the water pass. Game mirrors all deep water, ray traced with Reflections' Method at Ray Tracing. 0 is off."),
+                custom_water(needs_dx(slider('Mirror detail', 'graphics', 'water.mirror.scale', 0.5, 0.25, 1, 0.05))),
                 needs_dx(slider('Mirror reach', 'graphics', 'water.mirror.reach', 300, 0, 2000, 10, '%d')),
                 needs_dx(slider('Mirror ripple', 'graphics', 'water.mirror.waves', 1, 0, 4, 0.05)),
                 -- VanaCore's weathers other than rain (src/gfx/d3d8_weather.h): particles in the air round the camera in the server's

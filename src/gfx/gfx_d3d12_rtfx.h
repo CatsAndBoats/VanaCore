@@ -69,7 +69,7 @@ static uint32_t g_mfx_wide; /* the draws too wide for the layer (fx_wide) left o
  * back (strength 0 with the setting on: a zone just entered, its floors not read yet) and from a new zone's tree. They came on
  * whole in one frame, the sky suddenly laid over the floors seconds after a zone change (2026-11-30). */
 #define REFL_FADE_NS 10000000000ull
-static void refl_fade(float* refl)
+static float refl_fade(float* refl) /* returns the share it eased them to, for the game's water's (water_refl_u) */
 {
     static uint64_t since;
     static const void* tree;
@@ -78,17 +78,18 @@ static void refl_fade(float* refl)
     if (held || (const void*)g_rtx.bvh[1] != tree)
         tree = g_rtx.bvh[1], since = 0;
     if (held)
-        return;
+        return 1.0f;
     if (!since)
         since = now;
     const float t = (float)((double)(now - since) / (double)REFL_FADE_NS);
     const float k = t >= 1.0f ? 1.0f : t * t * (3.0f - 2.0f * t);
     refl[0] *= k, refl[1] *= k;
+    return k;
 }
 
 static int mfx_wanted(void)
 {
-    return g_dev && g_fxs.fx != 0.0f && g_fxs.refl > 0.0f && g_fxs.refl_rt >= 2.0f && g_fxs.refl_rt_fx > 0.0f;
+    return g_dev && g_fxs.fx != 0.0f && refl_wanted() && g_fxs.refl_rt >= 2.0f && g_fxs.refl_rt_fx > 0.0f;
 }
 
 static void mfx_release(void)

@@ -76,7 +76,8 @@ Wanted wanted(const wchar_t* ini)
     for (int i = 0; i < kCount; ++i)
         w.fix[i] = flag(ini, kFixes[i].key, kFixes[i].on);
     const bool vana = graphics::active();
-    if (vana && GetPrivateProfileIntW(L"graphics", L"water", 0, ini) == 1)
+    if (vana && GetPrivateProfileIntW(L"graphics", L"water", 0, ini) == 1 && // (Water Style Game draws the game's water)
+        GetPrivateProfileIntW(L"graphics", L"water.style", 1, ini) != 0)
         w.fix[kWater] = false;
     if (vana && read(ini, L"graphics", L"glow", L"custom") != L"256")
         w.fix[kHalo] = false;
