@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cwctype>
+#include <random>
+#include <string>
 #include <tuple>
 
 namespace vcapp::ui {
@@ -222,11 +224,19 @@ void Canvas::load_icons(HMODULE module)
     release(f5);
 }
 
-// The logo PNG and the background picture (none: logo() puts VanaCore's colours there, backdrop() draws nothing)
+// The logo PNG and the background picture, one of the module's BACKDROP<n> (res\\themes.rc) picked at random each start
+// (none: logo() puts VanaCore's colours there, backdrop() draws nothing)
 void Canvas::load_images(HMODULE module)
 {
     load_image(module, L"LOGO", logo_img_);
-    load_image(module, L"BACKDROP", backdrop_img_);
+    int themes = 0;
+    while (FindResourceW(module, (L"BACKDROP" + std::to_wstring(themes + 1)).c_str(), MAKEINTRESOURCEW(10)) != nullptr) // RT_RCDATA
+        ++themes;
+    if (themes > 0) {
+        std::random_device seed;
+        const int pick = std::uniform_int_distribution<int>(1, themes)(seed);
+        load_image(module, (L"BACKDROP" + std::to_wstring(pick)).c_str(), backdrop_img_);
+    }
     if (!backdrop_img_.pixels.empty())
         frosted_img_.pixels = frost(backdrop_img_.pixels, backdrop_img_.w, backdrop_img_.h, 4, 4, frosted_img_.w, frosted_img_.h);
 }

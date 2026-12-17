@@ -11,7 +11,7 @@
 ; down). Installing over an install updates it, in its folder: the player's scripts\boot.txt, vanacore.ini, profiles,
 ; config\ and logs\ are never touched, and uninstalling leaves them too.
 ;
-; Dark, on the App's backdrop (background.png: app\res\background.jpg past its border lines, darkened), the logo in the corner.
+; Dark, on the App's backdrop (background.png: app\res\themes\1.jpg past its border lines, darkened), the logo in the corner.
 
 #ifndef Version
   #define Version "0.0.0"

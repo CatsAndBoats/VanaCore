@@ -194,4 +194,4 @@ comment, without the addons and plugins it loads already, and is first kept as `
 | `exe/` | VanaCoreApp.exe: `main.cpp` (start, update check, loading the DLL), `splash.cpp` |
 | `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the addon updates) |
 | `shared/` | `app_api.h` (exe and DLL), `ui.cpp` (the .vcaddon card's look, compiled into both), `version.h` |
-| `res/` | VanaCore's icon and logo |
+| `res/` | VanaCore's icon and logo, and `themes\` (the backgrounds, one picked at random each start: `make_themes.py` makes them and `themes.rc` from `assets\appthemes`, so a picture added there is in after running it and rebuilding) |

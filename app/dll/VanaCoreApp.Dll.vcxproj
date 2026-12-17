@@ -80,7 +80,8 @@
     <None Include="exports.def" />
     <None Include="..\res\logo.png" />
     <None Include="..\res\pol.png" />
-    <None Include="..\res\background.jpg" />
+    <None Include="..\res\themes.rc" />
+    <None Include="..\res\make_themes.py" />
     <None Include="..\res\symbols.ttf" />
     <None Include="..\res\ptserif_bold.ttf" />
     <None Include="..\res\ptserif_OFL.txt" />

@@ -1,10 +1,11 @@
-// VanaCoreApp.dll's resources: the logo and the background its views draw, and its version (what signing and Explorer's
-// Details show). background.jpg is assets\appbg.png at 1280x720 (two pixels a DIP of the 640x360 Home), JPEG 90.
+// VanaCoreApp.dll's resources: the logo and the backgrounds its views draw, and its version (what signing and Explorer's
+// Details show). The backgrounds are res\themes.rc's BACKDROP<n>: assets\appthemes at 1280x720 (two pixels a DIP of the
+// 640x360 Home), JPEG 90, by res\make_themes.py; one is picked at random each start.
 #include <windows.h>
 #include "version.h"
 
 LOGO RCDATA "..\\res\\logo.png"
-BACKDROP RCDATA "..\\res\\background.jpg"
+#include "..\\res\\themes.rc"
 // the icons: Material Symbols Outlined (Apache 2.0) cut to the ones the app draws (res\make_symbols.py)
 SYMBOLS RCDATA "..\\res\\symbols.ttf"
 // the Play button's: PT Serif Bold (OFL, res\ptserif_OFL.txt) cut to Latin-1 and punctuation (fontTools' pyftsubset)

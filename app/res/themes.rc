@@ -1,0 +1,7 @@
+// The App's background pictures (res\make_themes.py, from assets\appthemes): one picked at random each start
+BACKDROP1 RCDATA "..\\res\\themes\\1.jpg"
+BACKDROP2 RCDATA "..\\res\\themes\\2.jpg"
+BACKDROP3 RCDATA "..\\res\\themes\\3.jpg"
+BACKDROP4 RCDATA "..\\res\\themes\\4.jpg"
+BACKDROP5 RCDATA "..\\res\\themes\\5.jpg"
+BACKDROP6 RCDATA "..\\res\\themes\\6.jpg"
