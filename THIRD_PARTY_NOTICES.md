@@ -156,6 +156,10 @@ Source: Google's Material Symbols (https://fonts.google.com/icons, https://githu
 
 `fonts/imgui/`, unmodified, loaded by VanaCore's ImGui as Ashita loads its own: Agave Regular (https://github.com/blobject/agave, release 39, `Agave-Regular.ttf`), Copyright 2013-2026 The agave Project Authors; and Font Awesome Free 6.7.2 (https://github.com/FortAwesome/Font-Awesome, `webfonts/fa-regular-400.ttf`, `fa-brands-400.ttf`, `fa-solid-900.ttf`), Copyright Fonticons, Inc. Both fonts are licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org); Font Awesome's icons under CC BY 4.0. The full license texts are beside them (`LICENSE-Agave.txt`, `LICENSE-FontAwesome.txt`).
 
+## PT Serif
+
+PT Serif Bold (https://fonts.google.com/specimen/PT+Serif), `app/res/ptserif_bold.ttf`, cut to Latin-1 and punctuation with fontTools' pyftsubset: built into VanaCore App's DLL (its Play button) and VanaCore.Core.dll (the label shown as the game starts). Copyright (c) 2010, ParaType Ltd. (http://www.paratype.com/public), with Reserved Font Names "PT Sans", "PT Serif" and "ParaType". Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org); the full license text is beside it (`app/res/ptserif_OFL.txt`).
+
 ## LuaJIT 2.1
 
 Source: https://github.com/LuaJIT/LuaJIT, branch v2.1 at commit c6ffc141 (2026-09-08), vendored in `third_party/luajit`. Modified: `src/lj_lex.c` and `src/lj_parse.c` accept the syntax Windower's Lua accepts (every change is in `third_party/luajit-vanacore.patch`, marked "VanaCore" in the source), and `.relver` holds that commit's timestamp (the version number) because the copy has no git history.

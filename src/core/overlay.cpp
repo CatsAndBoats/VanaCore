@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/version.hpp>
+
 #include "abtest.hpp"
 #include "zoneload.hpp"
 #include "addons.hpp"
@@ -135,9 +137,9 @@ constexpr double kLabelOut = 0.6;
 constexpr int kLogoInset = 2;         // between the logo and its box's edges (the label's box, widened)
 constexpr ULONGLONG kTitleCheck = 1000; // how often the title looks for the character (ms)
 
-// [client] font.family, font.size, font.color, font.outline, font.background: how the label and
-// FPS counter look. Their defaults (a key not set, or taken out): Consolas, 20 pixels, gold (#FFD700),
-// no box.
+// [client] font.family, font.size, font.color, font.outline, font.background: how the FPS counter looks (and the
+// label's size, outline and box: overlay_label.h). Their defaults (a key not set, or taken out): Consolas, 20 pixels,
+// gold (#FFD700), no box.
 text::Style g_style;
 constexpr wchar_t kDefaultFamily[] = L"Consolas";
 constexpr int kDefaultSize = 20;
@@ -716,6 +718,8 @@ std::uint32_t background_argb(double opacity)
            channel(g_style.background[1]) << 8 | channel(g_style.background[2]);
 }
 
+#include "overlay_label.h" // load_label_font, label_style, set_label, draw_label: "VanaCore" and its version, top-left
+
 // The window's icons (the title bar's and Alt+Tab's, and the taskbar's) as VanaCore's, in place of the
 // game's own (PlayOnline's on retail): VanaCore.Core.dll's own icon 1, the one VanaCore.exe and the App carry.
 HICON g_big_icon = nullptr;   // what load_icons made, kept so update_title can put them back
@@ -852,6 +856,7 @@ void draw(void* device, const d3d8::SurfaceDesc& desc, unsigned width, unsigned 
         return;
     if (device != g_device) {
         g_label.release();
+        g_label_version.release();
         g_logo.release();
         g_fps.release();
         g_toast.release();
@@ -867,6 +872,7 @@ void draw(void* device, const d3d8::SurfaceDesc& desc, unsigned width, unsigned 
     }
     const bool fps = g_show_fps && g_fps.upload(device);
     const bool logo = g_logo.upload(device);
+    const bool version = g_label_version.upload(device);
     const float toast = toast_shown(height);
     const int visual = graphics::render_visual();
     const std::wstring visual_text = visual_words(visual);
@@ -921,7 +927,7 @@ void draw(void* device, const d3d8::SurfaceDesc& desc, unsigned width, unsigned 
                 g_logo.draw(device, x + kLogoInset * 2, kMargin + (g_label.height() - g_logo.height()) / 2,
                             static_cast<float>(g_label_shown));
             }
-            g_label.draw(device, x + logo_box, kMargin, static_cast<float>(g_label_shown));
+            draw_label(device, x + logo_box, kMargin, g_label_shown, version);
         }
         if (fps && !hidden) {
             const POINT at = fps_position(width, height);
@@ -956,7 +962,7 @@ void draw(void* device, const d3d8::SurfaceDesc& desc, unsigned width, unsigned 
 
     if (!g_drawn) {
         g_drawn = true;
-        log::write(L"Overlay: drawing \"%ls\"%ls on a %ux%u back buffer", g_label.text().c_str(),
+        log::write(L"Overlay: drawing \"%ls %ls\"%ls on a %ux%u back buffer", g_label.text().c_str(), g_label_version.text().c_str(),
                    g_show_fps ? L" and the FPS counter" : L"", desc.width, desc.height);
     }
 }
@@ -1393,7 +1399,7 @@ void check_settings()
         return;
     if (!(g_style == style)) {
         log_style();
-        g_label.set(g_label.text(), g_style); // renders it again; the next draw uploads it
+        set_label(); // renders it again; the next draw uploads it
         set_logo();
     }
     if ((!(g_style == style) || g_fps_padding != padding) && !g_fps.text().empty())
@@ -1418,7 +1424,7 @@ void on_game_loaded(HMODULE module)
 
 } // namespace
 
-void install(const wchar_t* ini, std::wstring title, std::wstring label, std::wstring logo)
+void install(const wchar_t* ini, std::wstring title, std::wstring logo)
 {
     g_title = std::move(title);
     g_logo_path = std::move(logo);
@@ -1433,7 +1439,8 @@ void install(const wchar_t* ini, std::wstring title, std::wstring label, std::ws
         read_settings(ini);
         log_style();
     }
-    g_label.set(std::move(label), g_style); // after the style: this renders it
+    load_label_font();
+    set_label(); // after the style: this renders it
     set_logo();                             // after the label: it takes the label's height
     QueryPerformanceFrequency(&g_frequency);
     if (!imports::when_loaded(L"FFXiMain.dll", &on_game_loaded))

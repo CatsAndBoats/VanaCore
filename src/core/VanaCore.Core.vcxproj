@@ -624,6 +624,7 @@ exit /b 0</Command>
     <None Include="lua_imgui.inc" />
     <None Include="addonpkg.manifest" />
     <ClInclude Include="overlay.hpp" />
+    <ClInclude Include="overlay_label.h" />
     <ClInclude Include="others.hpp" />
     <ClInclude Include="dsound_follow.hpp" />
     <ClInclude Include="packetflow.hpp" />

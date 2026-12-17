@@ -2111,7 +2111,7 @@ TIPS.rows = {
     ['client.fps.display'] = 'Shows the frames per second on screen.',
     ['client.fps.position'] = 'Which corner of the screen the counter sits in.',
     ['client.fps.padding'] = 'The gap between the counter and the screen edge.',
-    ['client.font.family'] = 'The FPS counter\'s font, and the VanaCore label\'s.',
+    ['client.font.family'] = 'The FPS counter\'s font.',
     ['client.font.size'] = 'How big the counter\'s and the VanaCore label\'s text is.',
     ['client.font.outline'] = 'A dark edge round the text so it is easier to read.',
     -- Client: VanaCore
@@ -3882,7 +3882,7 @@ function M.display_rows()
     end
     M.monitor_built = M.monitor_seen()
     for _, row in ipairs({
-        -- the FPS counter ([client] fps.*, overlay.cpp); its font is the VanaCore label's too ([client] font.*). A
+        -- the FPS counter ([client] fps.*, overlay.cpp); its size is the VanaCore label's too ([client] font.size). A
         -- sub-panel with its rows in a box (a group, to the next heading), as Shadows' Advanced Settings is; Display's
         -- last (Client > Game's last from 2026-11-10)
         (function ()
