@@ -54,6 +54,7 @@
 #include "clients.hpp"
 #include "configmenu.hpp"
 #include "gamesettings.hpp"
+#include "menubuttons.hpp"
 #include "menusort.hpp"
 #include "singlemenu.hpp"
 #include "sliders.hpp"
@@ -1131,7 +1132,8 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         gamewin::on_frame();   // vana.gameui.watch: watched windows that closed told (before the addons' frame below)
         configmenu::on_frame(); // [client] configmenu: VanaCore's item in the game's Config list
         gamesettings::on_frame(); // [client] gamesettings.extended: Config > Gameplay with VanaCore's rows
-        singlemenu::on_frame(); // [client] singlemenu: the main menu's two pages as one list
+        menubuttons::on_frame(); // [client] mainmenu.add, action.add: the player's and addons' buttons (the Action Menu's here)
+        singlemenu::on_frame(); // [client] singlemenu: the main menu's two pages as one list (and its buttons)
         equipfirst::on_frame(); // [client] macrooptions.equipfirst: an equip set's options with Equip first
         namechars::on_frame(g_ini.c_str()); // [client] macronames.extended: book and equip set names take spaces and symbols
         menulog::on_frame();    // while Record Stats Report runs: the game's windows, menu keys and pad buttons logged
@@ -1384,6 +1386,7 @@ void check_settings()
     gamesettings::reload(g_ini.c_str());
     soundslots::reload(g_ini.c_str());
     singlemenu::reload(g_ini.c_str());
+    menubuttons::reload(g_ini.c_str());
     equipfirst::reload(g_ini.c_str());
     namechars::reload(g_ini.c_str());
     partymenu::reload(g_ini.c_str());

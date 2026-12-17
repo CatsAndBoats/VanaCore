@@ -83,6 +83,17 @@ vana.sort.menu({ 'magic', 'abilities', 'items' }, { hide = { 'help_desk', 'log_o
 While an addon holds it the main menu is one list, its second page (Missions ... Log Out) with its first, as
 `[client] singlemenu=1` has it, whatever that setting is.
 
+The buttons added to the main menu (an addon's, with `vana.gameui.add('main_menu', ...)`; the player's own, `[client]
+mainmenu.add`) can be placed among them too: `'addon:<name>'` is that addon's button, `'button:<label>'` the player's,
+case aside. One that isn't there is passed over, and one that is there but isn't named goes last. Up to
+`vana.sort.menu_extras` of them (8); a VanaCore without that field takes only the game's names, and the added buttons go
+last.
+
+```lua
+vana.gameui.add('main_menu', 'VanaSort', open_window)
+vana.sort.menu({ 'addon:vanasort', 'items', 'magic' }) -- VanaSort's button first
+```
+
 ## `vana.sort.menu_items()`
 
 The 24 buttons' names, in the game's order: `status`, `equipment`, `magic`, `items`, `synthesis`, `abilities`, `party`,

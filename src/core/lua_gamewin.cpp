@@ -15,6 +15,7 @@
 #include "gamewin.hpp"
 #include "lua_api.hpp"
 #include "lua_fields.hpp"
+#include "menubuttons.hpp"
 #include "ui.hpp"
 #include "uispace.hpp"
 
@@ -196,10 +197,19 @@ int watch(lua_State* L)
     return 0;
 }
 
+// gameui.label_fits(text): whether a main menu or Action Menu button can have it as its label (menubuttons::label_fits)
+int label_fits(lua_State* L)
+{
+    lua_pushboolean(L, menubuttons::label_fits(luaL_checkstring(L, 1)) ? 1 : 0);
+    return 1;
+}
+
 } // namespace
 
 void add(lua_State* L)
 {
+    lua_pushcfunction(L, &label_fits);
+    lua_setfield(L, -2, "label_fits");
     lua_pushcfunction(L, &window);
     lua_setfield(L, -2, "window");
     lua_pushcfunction(L, &windows);

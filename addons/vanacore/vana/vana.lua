@@ -1979,6 +1979,55 @@ local function draw_slider(row, id, sx, cy, enabled, alpha, width, value_w, unde
     end
 end
 
+-- A line typed in, `width` wide from `left` on the row's middle `cy`: written when the box is left or on Enter (Escape puts
+-- back what was there), row.digits only its digits; row.fits(text), what's typed past it taken back as it's typed. While it
+-- isn't typed in it shows the setting. The 'text' rows' and each of a 'text_pair' row's two
+local function text_box(row, id, left, width, cy, enabled, alpha)
+    local dl, h = imgui.GetWindowDrawList(), S(24)
+    st.fields = st.fields or {}
+    local field = st.fields[id] or { text = { '' }, active = false }
+    st.fields[id] = field
+    if not field.active then
+        field.text[1] = tostring(M.read(row) or '')
+    end
+    local fade = (enabled and 1 or 0.4) * (alpha or 1)
+    M.fill(dl, left, cy - h / 2, width, h, P.well, S(5), nil, fade)
+    M.outline(dl, left, cy - h / 2, width, h, P.text2, S(5), nil, 1, 0.45 * fade)
+    imgui.SetCursorScreenPos({ left + S(2), cy - h / 2 + 1 })
+    imgui.SetNextItemWidth(width - S(4))
+    imgui.PushStyleColor(M.COL.FrameBg, M.rgba(P.well, 0))
+    imgui.PushStyleColor(M.COL.FrameBgHovered, M.rgba(P.well, 0))
+    imgui.PushStyleColor(M.COL.FrameBgActive, M.rgba(P.well, 0))
+    imgui.PushStyleVar(M.VAR.FramePadding, { S(8), math.max(0, (h - 2 - S(BODY - 0.5)) / 2) })
+    imgui.PushStyleVar(M.VAR.FrameBorderSize, 0)
+    M.push(fonts.text, BODY - 0.5)
+    imgui.BeginDisabled(not enabled)
+    -- 1: CharsDecimal (ImGui 1.92's), for a row of digits. row.fits(text): what's typed past it is taken back as it's
+    -- typed (8388608: CallbackEdit), the letters before the caret, those just typed or pasted
+    if row.fits ~= nil and field.keep == nil then
+        field.keep = function (data)
+            while data.BufTextLen > 0 and not row.fits(data.Buf) do
+                data:DeleteChars(data.CursorPos > 0 and data.CursorPos - 1 or data.BufTextLen - 1, 1)
+            end
+            return 0
+        end
+    end
+    local flags = (row.digits and 1 or 0) + (field.keep ~= nil and 8388608 or 0)
+    imgui.InputTextWithHint('##' .. id .. '.text', row.placeholder or '', field.text, 64, flags, field.keep)
+    local active, left_box = imgui.IsItemActive(), imgui.IsItemDeactivatedAfterEdit()
+    imgui.EndDisabled()
+    M.pop()
+    imgui.PopStyleVar(2)
+    imgui.PopStyleColor(3)
+    field.active = active
+    if left_box then
+        local typed = row.digits and field.text[1]:gsub('%D', '') or field.text[1]
+        if typed ~= tostring(M.read(row) or '') then
+            changed(row, typed, true)
+        end
+    end
+end
+
 -- a colour's swatch, its right edge at `right` (or its left at `left`): opens the picker beside the window. Returns its left.
 local function draw_colour(row, id, right, cy, enabled, alpha, left, bare)
     local value = M.read(row)
@@ -2269,40 +2318,32 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
     elseif row.kind == 'colour' then
         left = draw_colour(row, id, right, cy, enabled, alpha)
     elseif row.kind == 'text' then
-        -- a line typed in (Discord's Application ID; data.lua), a drop-down's width: written when the box is left or on
-        -- Enter (Escape puts back what was there), row.digits only its digits. While it isn't typed in it shows the setting
-        local width, h = S(M.SLIDER_W - M.RESET_W), S(24)
+        -- a line typed in (Discord's Application ID; data.lua), a drop-down's width (text_box)
+        local width = S(M.SLIDER_W - M.RESET_W)
         left = right - width
-        st.fields = st.fields or {}
-        local field = st.fields[id] or { text = { '' }, active = false }
-        st.fields[id] = field
-        if not field.active then
-            field.text[1] = tostring(M.read(row) or '')
+        text_box(row, id, left, width, cy, enabled, alpha)
+    elseif row.kind == 'text_pair' then
+        -- two lines typed in on one row, an arrow between (a menu button's name -> its command; data.lua's own_buttons), and
+        -- a bin after them: row.parts their rows (text_box), row.delete { run, tip }, asked twice as a saved row's bin is
+        local first, second = S(130), S(M.SLIDER_W - M.RESET_W)
+        local bin_x = right - S(10)
+        local at = right - S(26) - second
+        text_box(row.parts[2], id .. '.2', at, second, cy, enabled, alpha)
+        M.text_mid(dl, at - S(11), cy, '\u{2192}', P.faint, fonts.text, BODY, alpha)
+        text_box(row.parts[1], id .. '.1', at - S(22) - first, first, cy, enabled, alpha)
+        local now = clock()
+        local asking = st.confirm ~= nil and st.confirm.name == 'delete:' .. id and now - st.confirm.at < 3
+        local clicked, hov = M.icon_button(id .. '.delete', bin_x, cy, 'trash', 13, P.rose, asking and P.rose or P.faint, enabled)
+        if hov then
+            M.tooltip(asking and 'Click again to remove it' or row.delete.tip)
         end
-        local fade = (enabled and 1 or 0.4) * (alpha or 1)
-        M.fill(dl, left, cy - h / 2, width, h, P.well, S(5), nil, fade)
-        M.outline(dl, left, cy - h / 2, width, h, P.text2, S(5), nil, 1, 0.45 * fade)
-        imgui.SetCursorScreenPos({ left + S(2), cy - h / 2 + 1 })
-        imgui.SetNextItemWidth(width - S(4))
-        imgui.PushStyleColor(M.COL.FrameBg, M.rgba(P.well, 0))
-        imgui.PushStyleColor(M.COL.FrameBgHovered, M.rgba(P.well, 0))
-        imgui.PushStyleColor(M.COL.FrameBgActive, M.rgba(P.well, 0))
-        imgui.PushStyleVar(M.VAR.FramePadding, { S(8), math.max(0, (h - 2 - S(BODY - 0.5)) / 2) })
-        imgui.PushStyleVar(M.VAR.FrameBorderSize, 0)
-        M.push(fonts.text, BODY - 0.5)
-        imgui.BeginDisabled(not enabled)
-        -- 1: CharsDecimal (ImGui 1.92's), for a row of digits
-        imgui.InputTextWithHint('##' .. id .. '.text', row.placeholder or '', field.text, 64, row.digits and 1 or 0)
-        local active, left_box = imgui.IsItemActive(), imgui.IsItemDeactivatedAfterEdit()
-        imgui.EndDisabled()
-        M.pop()
-        imgui.PopStyleVar(2)
-        imgui.PopStyleColor(3)
-        field.active = active
-        if left_box then
-            local typed = row.digits and field.text[1]:gsub('%D', '') or field.text[1]
-            if typed ~= tostring(M.read(row) or '') then
-                changed(row, typed, true)
+        if clicked then
+            if asking then
+                st.confirm = nil
+                pcall(row.delete.run)
+                M.rebuild()
+            else
+                st.confirm = { name = 'delete:' .. id, at = now }
             end
         end
     end

@@ -2898,7 +2898,8 @@ int gameui_push(lua_State* L, const char* what, const char* element, gameui::Res
         return luaL_error(L, "vana.gameui.%s('%s'): VanaCore can't %s that (vana.gameui.elements() lists what it can)", what,
                           element, what);
     case gameui::Result::Label:
-        return luaL_error(L, "vana.gameui.%s('%s'): the label must be 1 to 10 letters", what, element);
+        return luaL_error(L, "vana.gameui.%s('%s'): the label must be letters, digits and spaces that fit the button (label_fits)",
+                          what, element);
     case gameui::Result::Colour:
         return luaL_error(L, "vana.gameui.%s('%s'): the colour must be blue, green, yellow, red, purple, grey or '#RRGGBB'",
                           what, element);
@@ -3189,7 +3190,7 @@ void open_gameui(lua_State* L)
     set_function(L, "elements", &gameui_elements);
     set_function(L, "hidden", &gameui_hidden);
     set_function(L, "stats_dump", &gameui_stats_dump);
-    lua_gamewin::add(L); // window, windows; native_press, which lua/vana.lua wraps as press
+    lua_gamewin::add(L); // window, windows, label_fits; native_press, which lua/vana.lua wraps as press
     lua_setfield(L, -2, "gameui");
 }
 

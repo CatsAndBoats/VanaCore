@@ -21,12 +21,18 @@ struct Order {
     bool by_name = false;             // (items) the same rank A-Z by name; else in the game's own order
 };
 
-// The main menu's buttons, by page 1's item ids (1 to 12) and page 2's plus 12 (13 to 24)
+// The main menu's buttons, by page 1's item ids (1 to 12) and page 2's plus 12 (13 to 24). Among them, the buttons the
+// player and addons add (menubuttons.hpp) where the order names them: kMenuItems + 1 on, extras[n - kMenuItems - 1], each
+// "addon:<name>" (that addon's button) or "button:<label>" (the player's), lowercase. One it names that isn't there is
+// passed over; one there that it doesn't name goes last.
 constexpr int kMenuItems = 24;
+constexpr int kMenuExtras = 8;
+constexpr std::size_t kExtraName = 48;
 struct Menu {
-    std::array<std::uint8_t, kMenuItems> order{}; // each once, top to bottom
-    std::array<bool, kMenuItems + 1> hidden{};    // by that number
-    int shown() const;                            // how many aren't hidden
+    std::array<std::uint8_t, kMenuItems + kMenuExtras> order{}; // each once, top to bottom; 0 after the last
+    std::array<bool, kMenuItems + 1> hidden{};                  // by that number (the game's)
+    std::array<std::array<char, kExtraName>, kMenuExtras> extras{};
+    int shown() const; // how many of the game's aren't hidden
 };
 
 // One addon's order is in force at a time, a list: the first to ask. Another's is kept, and is in force when the first

@@ -344,8 +344,9 @@ if vana.gameui ~= nil then
     local buttons = {}  -- menu -> the function its button runs
     local replaced = {} -- item -> the function run in place of the game's
 
-    -- gameui.add(menu, label, fn[, colour]): this addon's button in one of the game's menus ('config_menu'), `label` its
-    -- text (1 to 10 letters), `colour` its button's ('blue' the game's, as left out; 'green', 'yellow', 'red', 'purple',
+    -- gameui.add(menu, label, fn[, colour]): this addon's button in one of the game's menus ('config_menu', 'main_menu',
+    -- 'action_menu': src/core/gameui.cpp's kKnown), `label` its
+    -- text (letters, digits and spaces: 1 to 10 in the Config menu, as many as fit in the others, gameui.label_fits), `colour` its button's ('blue' the game's, as left out; 'green', 'yellow', 'red', 'purple',
     -- 'grey', or '#RRGGBB'); fn() when the player chooses it. gameui.remove(menu) takes it out.
     function gameui.add(menu, label, fn, colour)
         assert(type(label) == 'string', "vana.gameui.add: the second argument must be the button's label")

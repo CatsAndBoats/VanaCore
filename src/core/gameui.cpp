@@ -14,7 +14,9 @@
 #include "addons.hpp"
 #include "gamewin.hpp"
 #include "log.hpp"
+#include "menubuttons.hpp"
 #include "scan.hpp"
+#include "singlemenu.hpp"
 
 // MOCKUP (docs/addons/07-game-interface.md): not built or tested in game.
 
@@ -45,6 +47,8 @@ constexpr Known kKnown[] = {
     {{"network_window", "Network window", kHide}, {"menu    netstat "}},
     {{"nameplates", "Nameplates", kHide}, {}}, // every name over a character's head: nameplates.cpp asks hidden()
     {{"config_menu", "Config menu", kAdd}, {}},
+    {{"main_menu", "Main menu", kAdd}, {}},     // menubuttons.cpp's, singlemenu.cpp's layout
+    {{"action_menu", "Action Menu", kAdd}, {}}, // menubuttons.cpp's
     {{"party_menu.find_member", "Party > Find Member", kReplace}, {}},
 };
 
@@ -52,7 +56,8 @@ constexpr std::pair<unsigned, const char*> kActions[] = {
     {kHide, "hide"}, {kMove, "move"}, {kAdd, "add"}, {kReplace, "replace"}, {kImage, "image"}};
 
 // The Config list's items are 88 x 16, drawn in the menu font from letters VanaCore knows the places of
-// (configmenu.cpp's kLabel): a label of up to 10 letters and spaces
+// (configmenu.cpp's kLabel): a label of up to 10 letters and spaces. The main menu's and Action Menu's: as many as fit
+// (menubuttons::label_fits)
 constexpr std::size_t kLabelMost = 10;
 
 constexpr std::ptrdiff_t kWindowLayout = 4; // a window's layout
@@ -407,7 +412,8 @@ Result add(const std::string& key, const std::string& menu, const std::string& l
 {
     if (!can(menu, kAdd))
         return Result::Unknown;
-    if (on && (label.empty() || label.size() > kLabelMost))
+    const bool menus = menu == "main_menu" || menu == "action_menu"; // (their labels are set as menubuttons' are)
+    if (on && (menus ? !menubuttons::label_fits(label) : label.empty() || label.size() > kLabelMost))
         return Result::Label;
     Tint tint = kBlue;
     if (on && !tint_of(colour, tint))
@@ -542,11 +548,11 @@ bool pictured(const char* element, Picture& out)
     return true;
 }
 
-std::vector<MenuItem> config_items()
+std::vector<MenuItem> menu_items(const std::string& menu)
 {
     std::vector<std::pair<std::uint64_t, MenuItem>> found;
     for (Addon& addon : g_addons) {
-        const Ask* ask = addon.loaded ? ask_of(addon, kAdd, "config_menu") : nullptr;
+        const Ask* ask = addon.loaded ? ask_of(addon, kAdd, menu) : nullptr;
         if (ask != nullptr)
             found.push_back({ask->since, {addon.key, addon.display, ask->label, ask->tint}});
     }
@@ -557,10 +563,20 @@ std::vector<MenuItem> config_items()
     return out;
 }
 
+std::vector<MenuItem> config_items()
+{
+    return menu_items("config_menu");
+}
+
+void button_chosen(const std::string& menu, const std::string& key)
+{
+    log::write(L"Game UI: %hs's button chosen in %hs", key.c_str(), menu.c_str());
+    addons::queue_event(key, "gameui_button", menu);
+}
+
 void config_chosen(const std::string& key)
 {
-    log::write(L"Game UI: %hs's item chosen in the Config list", key.c_str());
-    addons::queue_event(key, "gameui_button", "config_menu");
+    button_chosen("config_menu", key);
 }
 
 bool replaced(const char* item)
@@ -694,6 +710,11 @@ void install_hook()
 
 } // namespace
 
+void watch_input()
+{
+    install_hook();
+}
+
 int trigger(const std::string& key, const std::vector<std::string>& menus, int event, const std::vector<int>& items, bool swallow)
 {
     Addon* addon = loaded(key);
@@ -725,8 +746,9 @@ void untrigger(const std::string& key, int id)
 
 std::string item_name(const std::string& menu, int item)
 {
-    // the single main menu's page 2: menuwind's 16 to 27 are socialme's 1 to 12
-    if (menu == "menuwind" && item >= 16 && item <= 27)
+    // the single main menu's page 2: menuwind's 16 to 27 are socialme's 1 to 12 (with the two pages kept, 16 on are the main
+    // menu's buttons of the player's and addons': menubuttons.hpp)
+    if (menu == "menuwind" && item >= 16 && item <= 27 && singlemenu::one_list())
         return item_name("socialme", item - 15);
     for (const ItemName& known : kItemNames)
         if (known.item == item && menu == known.menu)
@@ -745,6 +767,8 @@ int item_id(const std::string& menu, const std::string& name)
 
 bool dispatch(const void* window, int event, int item)
 {
+    if (menubuttons::dispatch(window, event, item)) // a button of the Action Menu's chosen: run, and the menu closed
+        return true;
     if (!g_any_triggers || window == nullptr)
         return false;
     char name[16];

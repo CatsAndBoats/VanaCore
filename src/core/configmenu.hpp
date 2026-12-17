@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // [client] configmenu: VanaCore in the game's own Config menu. The main menu's Config list gets an item after its
 // thirteen, "VanaCore", drawn and run by the game's menu code as the others are (its window, cursor, sounds and help
 // line); choosing it opens the /vana window, as typing /vana does. None of the game's code is changed: the list's layout
@@ -34,5 +36,17 @@ struct Menus {
     void(__thiscall* window_help)(void* window);           // the help line shown again for the item the cursor is on
 };
 const Menus* menus();
+
+// A layout's or sheet's 16-bit field (little-endian, signed), read and written: for the modules that rebuild them
+inline int get16(const std::uint8_t* p)
+{
+    return static_cast<std::int16_t>(p[0] | p[1] << 8);
+}
+
+inline void set16(std::uint8_t* p, int value)
+{
+    p[0] = static_cast<std::uint8_t>(value);
+    p[1] = static_cast<std::uint8_t>(value >> 8);
+}
 
 } // namespace vanacore::configmenu

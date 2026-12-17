@@ -9,6 +9,8 @@
 // page flip. socialme's layout and handler are left as they are, for when the setting goes off.
 // An addon's order of the buttons (sortorder.hpp's menu) makes it one list too, whatever the setting: in that order, as
 // tall as what it doesn't hide.
+// Buttons of the player's own and addons' ([client] mainmenu.add, gameui's 'main_menu'; menubuttons.hpp) go after the
+// game's items: in the one list after page 2's, else on page 1, which grows for them while page 2 stays the game's.
 namespace vanacore::singlemenu {
 
 // `ini` (the session's vanacore.ini): [client] singlemenu, 0 (the default) for the game's two pages, 1 for one list.
@@ -20,5 +22,8 @@ void reload(const wchar_t* ini);
 // (and again after it loads them again), or the game's put back when the setting is off. Either waits while the main
 // menu is open.
 void on_frame();
+
+// The main menu in the game is the one list (page 2's items menuwind's 16 to 27), not the game's two pages
+bool one_list();
 
 } // namespace vanacore::singlemenu

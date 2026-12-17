@@ -1,0 +1,87 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "gameui.hpp"
+
+// Buttons of the player's own and of addons in the game's main menu and Action Menu. The player's come from
+// [client] mainmenu.add and action.add ("Label=/command|Label=/command": the label letters, digits and spaces, label_fits, the
+// command a line that starts with a slash, run as if typed), the addons' from vana.gameui.add('main_menu' or 'action_menu',
+// label, fn): the player's first, then the addons' in the order they were added, kMost in all. Choosing one runs its
+// command (or the addon's function) at the next frame and closes the menu, as choosing one of the game's that opens a
+// window of its own does.
+//   The main menu's are singlemenu.cpp's: its rebuilt layout gets them after its items (the game's two pages kept as they
+// are when the one list isn't on: page 1 a button taller for each). The Action Menu's are here, made the same way as
+// configmenu.cpp puts VanaCore in the Config list: "menu    playermo"'s layout rebuilt with them after its ten items,
+// the window a button taller for each, its frame a sprite of VanaCore's own made as the game's ("menu    frames" 166),
+// and put on the menu manager's list in place of the game's while the menu is shut. A choice of one is caught at the
+// menus' input dispatch (gameui.cpp's hook). Each button's label is a sprite of the game's button and menu font
+// (menufont.hpp), drawn and lit by the game's own code as its buttons are; its help line says what it runs.
+namespace vanacore::menubuttons {
+
+enum class Menu { main, action };
+constexpr int kMost = 8; // a menu's buttons at most, the player's and the addons' together
+
+struct Button {
+    std::string label;
+    std::string command; // the player's: the line it runs; an addon's: empty
+    std::string key;     // an addon's (gameui::key), for the 'gameui_button' event; the player's: empty
+    std::string display; // the addon's name, for the help line
+    gameui::Tint tint = gameui::kBlue;
+};
+
+// A label a button can have: letters, digits and spaces, not only spaces, and every letter set within the button (88 wide)
+// in the menu font, as put_label sets them; how many that is depends on the letters (11 to 14; "Hello World" fits)
+bool label_fits(const std::string& label);
+
+// `ini` (the session's settings): [client] mainmenu.add and action.add. Read now, and again by reload whenever they change.
+void install(const wchar_t* ini);
+void reload(const wchar_t* ini);
+
+// The menu's buttons as they are now (the player's, then the addons'), and a number that changes whenever they do. Made
+// again twice a second by on_frame.
+const std::vector<Button>& buttons(Menu menu);
+unsigned version(Menu menu);
+
+// A button chosen (one of those a menu was made with): its command run, or its addon told, at the next frame
+void chosen(Menu menu, const Button& button);
+
+// A button's label as a sprite of a sheet (its parts' count, then the parts: a DAT sheet chunk's sprite), the button 88 wide
+// and `height` tall in its tint, the label's letters in the menu font with the game's faint shadow, as the game's own
+// labels are made ("menu    windowps" 13, Status; "menu    keytops3" 1, Attack); and a window's frame: the menu's
+// background, `width` x `height`, with `wells` of the button's wells (as the game's frames have them: from `well`'s x and y,
+// each its height tall and 16 apart). Both appended to `out`. The images they use: kImages, which the sheet lists.
+struct Well {
+    int x, y, height;
+};
+void put_label(std::vector<std::uint8_t>& out, const Button& button, int height);
+void put_frame(std::vector<std::uint8_t>& out, int width, int height, int wells, const Well& well);
+// A sprite of one clear texel: what a block put out of sight shows (singlemenu.cpp's page arrows)
+void put_blank(std::vector<std::uint8_t>& out);
+constexpr const char* kImages[] = {"menu    buttonto", "font    font    ", "menu    newtex  "};
+
+// A button's block in a layout's payload (kBlockSize bytes at `to`): item `id`, 88 x 16 at x, y, its one sprite `sprite`
+// of the sheet named `sheet` (16 letters), no help line or title of the game's texts; linked to nothing yet (`links`: the
+// ids before, after, up, down, right and left of it, which the caller sets)
+constexpr std::size_t kBlockSize = 0x40, kBlockLinks = 0x15;
+void put_block(std::uint8_t* to, int id, int x, int y, int sprite, const char* sheet);
+
+// The help line of each button in `made` (those the window's layout was made with) in the window (a window of the menu
+// manager's), its items `first` on: set on their parts as the game's are, and shown again when the cursor is on one
+// already. Each frame the window is up.
+void help_lines(char* window, Menu menu, const std::vector<Button>& made, int first);
+
+// Each frame, from Present, on the game's thread: twice a second the buttons made again from the settings and the addons,
+// and the Action Menu's layout put in with them (or the game's put back with none) while the menu is shut.
+void on_frame();
+
+// gameui.cpp's hook of the menus' input dispatch, for every event a window hands its handler: true for a choice of one of
+// the Action Menu's buttons, which is then run and the menu closed (the handler given a cancel in its place)
+bool dispatch(const void* window, int event, int item);
+// The hook is wanted: the Action Menu has buttons
+bool wants_dispatch();
+
+} // namespace vanacore::menubuttons

@@ -3,6 +3,7 @@
 #include <lua.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -112,7 +113,22 @@ int button_at_top(lua_State* L)
     return static_cast<int>(found - std::begin(kButtons)) + 1;
 }
 
-// sort.menu(order[, {hide = {...}}]): the main menu one list, its buttons in this order; sort.menu(nil): let go
+// An added button's name at the top of the stack ("addon:<name>", "button:<label>"; sortorder.hpp's Menu), lowercase, into
+// menu's next extra: its number in the order, or 0 when it isn't one (or there's no room for more)
+int extra_at_top(lua_State* L, sortorder::Menu& menu, int& extras)
+{
+    const char* name = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+    const bool addon = std::strncmp(name, "addon:", 6) == 0, button = std::strncmp(name, "button:", 7) == 0;
+    if ((!addon && !button) || extras == sortorder::kMenuExtras || std::strlen(name) >= sortorder::kExtraName)
+        return 0;
+    char* to = menu.extras[static_cast<std::size_t>(extras)].data();
+    for (std::size_t i = 0; name[i] != '\0'; ++i)
+        to[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(name[i])));
+    return sortorder::kMenuItems + 1 + extras++;
+}
+
+// sort.menu(order[, {hide = {...}}]): the main menu one list, its buttons in this order, with "addon:<name>" or
+// "button:<label>" placing an added button among them; sort.menu(nil): let go
 int menu(lua_State* L)
 {
     const lua_api::Context& c = lua_api::context(L);
@@ -122,8 +138,9 @@ int menu(lua_State* L)
     }
     luaL_checktype(L, 1, LUA_TTABLE);
     sortorder::Menu menu; // (nothing to let go of: an error can be raised past it)
-    bool named[sortorder::kMenuItems + 1] = {};
+    bool named[sortorder::kMenuItems + sortorder::kMenuExtras + 1] = {};
     std::size_t count = 0;
+    int extras = 0;
     const auto add = [&](int number) {
         if (!named[number])
             menu.order[count++] = static_cast<std::uint8_t>(number);
@@ -131,7 +148,8 @@ int menu(lua_State* L)
     };
     for (int i = 1, n = static_cast<int>(lua_objlen(L, 1)); i <= n; ++i, lua_pop(L, 1)) {
         lua_rawgeti(L, 1, i);
-        add(button_at_top(L));
+        const int extra = extra_at_top(L, menu, extras);
+        add(extra != 0 ? extra : button_at_top(L));
     }
     for (const int number : kGameOrder) // what wasn't named after, in the game's order
         add(number);
@@ -212,6 +230,8 @@ void open(lua_State* L)
         lua_pushcfunction(L, f.func);
         lua_setfield(L, -2, f.name);
     }
+    lua_pushinteger(L, sortorder::kMenuExtras); // how many added buttons sort.menu places (none before it took them)
+    lua_setfield(L, -2, "menu_extras");
     lua_setfield(L, -2, "sort");
 }
 

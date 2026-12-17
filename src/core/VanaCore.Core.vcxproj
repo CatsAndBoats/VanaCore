@@ -159,6 +159,7 @@ exit /b 0</Command>
     <ClCompile Include="soundmix.cpp" />
     <ClCompile Include="menuhover.cpp" />
     <ClCompile Include="singlemenu.cpp" />
+    <ClCompile Include="menubuttons.cpp" />
     <ClCompile Include="sliders.cpp" />
     <ClCompile Include="equipfirst.cpp" />
     <ClCompile Include="namechars.cpp" />
@@ -538,6 +539,7 @@ exit /b 0</Command>
     <ClInclude Include="soundmix.hpp" />
     <ClInclude Include="menuhover.hpp" />
     <ClInclude Include="singlemenu.hpp" />
+    <ClInclude Include="menubuttons.hpp" />
     <ClInclude Include="sliders.hpp" />
     <ClInclude Include="equipfirst.hpp" />
     <ClInclude Include="namechars.hpp" />

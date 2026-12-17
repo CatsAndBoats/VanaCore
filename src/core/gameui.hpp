@@ -127,7 +127,8 @@ bool pictured(const char* element, Picture& out);
 
 // configmenu.cpp: the addons' items for the Config list after VanaCore's own, in the order they were added (each the
 // addon's key, to tell gameui which was chosen; its name; its label; its button's tint). config_chosen is the list's
-// select on one.
+// select on one. menu_items and button_chosen are the same for any menu that takes kAdd ("main_menu", "action_menu":
+// menubuttons.cpp's).
 struct MenuItem {
     std::string key;
     std::string display; // the addon's name, for the item's help line: the player sees whose button it is
@@ -136,6 +137,8 @@ struct MenuItem {
 };
 std::vector<MenuItem> config_items();
 void config_chosen(const std::string& key);
+std::vector<MenuItem> menu_items(const std::string& menu);
+void button_chosen(const std::string& menu, const std::string& key);
 
 // partymenu.cpp: true while an addon has taken over `item` ("party_menu.find_member"); and the item chosen then, in place
 // of the game's action: the addon hears 'gameui_replaced' at the next frame.
@@ -159,7 +162,10 @@ void untrigger(const std::string& key, int id);
 std::string item_name(const std::string& menu, int item);
 int item_id(const std::string& menu, const std::string& name);
 // The hook's question (game thread): whether (event, item) for `window` (one of the menu manager's) stays from its
-// handler. Queues 'gameui_trigger' to each addon whose trigger matches.
+// handler. A choice of one of the Action Menu's buttons (menubuttons.cpp) is run and stays; otherwise queues
+// 'gameui_trigger' to each addon whose trigger matches.
 bool dispatch(const void* window, int event, int item);
+// The hook put in now, if it isn't (menubuttons.cpp, while the Action Menu has buttons of the player's or addons')
+void watch_input();
 
 } // namespace vanacore::gameui

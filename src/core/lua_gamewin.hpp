@@ -8,6 +8,7 @@ struct lua_State;
 //   windows() -> { 'menuwind', ... }
 //   native_press(name, row, event) -> true | false, why
 //   native_watch(names)                  the windows the addon watches (lua/vana.lua's watch and unwatch give the union)
+//   label_fits(text) -> bool             a main menu or Action Menu button can be labelled it (menubuttons::label_fits)
 // Places (x, y, w, h) are the screen's pixels addons draw in (vana.ui.screen), `scale` those pixels to one of the game's
 // interface units.
 namespace vanacore::lua_gamewin {

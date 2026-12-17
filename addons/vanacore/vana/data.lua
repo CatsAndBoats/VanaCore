@@ -1804,6 +1804,123 @@ local function button_tabs()
     end
     return rows
 end
+-- The player's own buttons in the game's main menu or Action Menu ([client] mainmenu.add, action.add:
+-- "Name=/command|Name=/command"; src/core/menubuttons.cpp): a name and a command for each, Remove, and Add a
+-- button (8 at most, with those addons add). A name is 1 to 10 letters, digits and spaces, as the button fits.
+local BUTTONS_MOST = 8
+-- A main menu or Action Menu button's label that fits on it (vana.gameui.label_fits; a VanaCore without it: 10 letters)
+local function label_fits(text)
+    local gameui = vana.gameui
+    if gameui ~= nil and gameui.label_fits ~= nil then
+        return gameui.label_fits(text)
+    end
+    return text:find('%S') ~= nil and #text <= 10 and text:find('[^%w ]') == nil
+end
+local function own_buttons(key, title)
+    local function list()
+        local out = {}
+        for entry in ((vana.config.get('client', key) or '') .. '|'):gmatch('([^|]*)|') do
+            local name, command = entry:match('^%s*(.-)%s*=%s*(.-)%s*$')
+            if name ~= nil then
+                out[#out + 1] = { name = name, command = command }
+            end
+        end
+        return out
+    end
+    local function save(buttons)
+        local parts = {}
+        for _, button in ipairs(buttons) do
+            parts[#parts + 1] = button.name .. '=' .. button.command
+        end
+        vana.config.set('client', key, #parts > 0 and table.concat(parts, '|') or nil)
+    end
+    local function change(i, what, value)
+        local buttons = list()
+        if buttons[i] == nil then
+            return
+        end
+        if what == 'name' then
+            value = value:gsub('[^%w ]', '')
+            while value ~= '' and not label_fits(value) do
+                value = value:sub(1, -2)
+            end
+        else
+            value = value:gsub('|', ''):gsub('^%s+', ''):gsub('%s+$', '')
+            value = (value ~= '' and value:sub(1, 1) ~= '/') and '/' .. value or value
+        end
+        buttons[i][what] = value
+        save(buttons)
+    end
+    local rows = { subheader(title) }
+    local buttons = list()
+    for i in ipairs(buttons) do
+        -- one row: its name -> its command, and a bin (vana.lua's 'text_pair'). Each part its own key, so its own box (a key
+        -- isn't read with a get), and no section and no default: no reset
+        rows[#rows + 1] = {
+            kind = 'text_pair', label = 'Button ' .. i, key = key .. '.' .. i,
+            tip = 'Its name in the menu (letters, digits and spaces, as many as fit on the button), and what it runs, as if '
+                  .. 'typed: /vanasort, /vanamaps, /hud ... The menu closes as it runs.',
+            parts = {
+                { kind = 'text', key = key .. '.' .. i .. '.name', placeholder = 'Name', fits = label_fits,
+                  get = function () return (list()[i] or {}).name or '' end,
+                  set = function (value) change(i, 'name', value or '') end },
+                { kind = 'text', key = key .. '.' .. i .. '.command', placeholder = '/vanasort',
+                  get = function () return (list()[i] or {}).command or '' end,
+                  set = function (value) change(i, 'command', value or '') end },
+            },
+            delete = { tip = 'Remove this button', run = function ()
+                local now = list()
+                table.remove(now, i)
+                save(now)
+            end },
+        }
+    end
+    if #buttons < BUTTONS_MOST then
+        rows[#rows + 1] = { kind = 'action', label = 'Add a button', key = key .. '.new', text = 'Add', rebuild = true,
+                            tip = 'A button of your own in this menu, after its own: a name and a command.',
+                            run = function ()
+                                local now = list()
+                                now[#now + 1] = { name = 'Button', command = '' }
+                                save(now)
+                            end }
+    end
+    return rows
+end
+-- the page's rows with each { buttons = key, title = ... } made into its own_buttons
+local function with_buttons(rows)
+    local out = {}
+    for _, row in ipairs(rows) do
+        if row.buttons ~= nil then
+            for _, each in ipairs(own_buttons(row.buttons, row.title)) do
+                each.custom_button = true -- (menu_tabs: on the Custom Buttons tab)
+                out[#out + 1] = each
+            end
+        else
+            out[#out + 1] = row
+        end
+    end
+    return out
+end
+-- Game Options > Menus: two tabs across its top, Styling (its own rows) and Custom Buttons (with_buttons' rows)
+local function menu_tabs(list)
+    local of = { { id = 'menus', index = 1, head = subheader('Styling') }, { id = 'menus', index = 2, head = subheader('Custom Buttons') } }
+    local out, active = {}, false
+    for _, row in ipairs(list) do
+        if row.kind == 'header' then
+            active = row.text == 'Menus'
+            out[#out + 1] = row
+            if active then
+                out[#out + 1] = { kind = 'tabs', id = 'menus', source = 'tabs', labels = { 'Styling', 'Custom Buttons' } }
+            end
+        else
+            if active then
+                row.tab_of = of[row.custom_button and 2 or 1]
+            end
+            out[#out + 1] = row
+        end
+    end
+    return out
+end
 -- Game Options > Chat: tabs across its top (Chat, Tabs, Input, Auto Translate), each tab's rows (row.tab_of; vana.lua's kind
 -- 'tabs', as Buttons'). `list` is the page's rows; those from header('Chat') to header('Menus') are sorted into the tabs by the
 -- sub-heading they are under; "Typing and logs" is split: the typing rows go to Input, the logs' to Chat
@@ -6959,7 +7076,7 @@ local TABS = {
             for _, row in ipairs(slider_rows()) do
                 rows[#rows + 1] = row
             end
-            for _, row in ipairs(chat_tabs({
+            for _, row in ipairs(menu_tabs(with_buttons(chat_tabs({
                 header('Chat'),
                 subheader('Text'),
                 -- (its switch is the chat's renderer, chat.font: the game font's and True Font's rows lock and unlock by it;
@@ -7081,6 +7198,9 @@ local TABS = {
                 toggle('Shop purchase total in chat', 'client', 'shop.total', true),
                 choice('Inventory sort order', 'client', 'items.sort', 'game', { { 'game', 'Game' }, { 'az', 'A-Z' } }),
                 toggle('Always sort spells A-Z', 'client', 'spells.autosort', false),
+                -- buttons of the player's own after the game's (own_buttons, above chat_tabs; src/core/menubuttons.cpp)
+                { buttons = 'mainmenu.add', title = 'Main Menu buttons' },
+                { buttons = 'action.add', title = 'Action Menu buttons' },
                 -- the party list and the alliance lists (until 2026-11-06 the Party list was under Menus)
                 header('Party / Alliance'),
                 -- made-up members in every empty place of the party and alliance lists while it's on (partypreview.lua);
@@ -7533,7 +7653,7 @@ local TABS = {
                 toggle('Show R (received)', 'client', 'network.received', true),
                 toggle('Simple: Connected / Failing / Disconnected', 'client', 'network.simple', false),
                 toggle('Connected in green', 'client', 'network.simple.green', false),
-            })) do
+            })))) do
                 rows[#rows + 1] = row
             end
             return rows

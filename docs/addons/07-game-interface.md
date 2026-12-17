@@ -29,7 +29,7 @@ vana.gameui.show(element)                     -- drawn again
 vana.gameui.move(element, x, y)               -- percents of the interface -> true | false, 'held by X'
 vana.gameui.move(element)                     -- back to the player's own setting
 vana.gameui.rect(element)                     -- where it is on the screen -> left, top, right, bottom | nil ('target_window')
-vana.gameui.add(menu, label, fn[, colour])    -- your button, labelled `label` (1 to 10 letters); fn() when chosen
+vana.gameui.add(menu, label, fn[, colour])    -- your button, labelled `label` (letters that fit it); fn() when chosen
 vana.gameui.remove(menu)                      -- the button taken out
 vana.gameui.replace(item, fn)                 -- fn() instead of the game's action -> true | false, 'held by X'
 vana.gameui.restore(item)                     -- the item given back to the game
@@ -52,7 +52,7 @@ What a call returns:
 |---------|-------|
 | `true` | Done. |
 | `false, 'held by X'` | `move` and `replace` have one holder at a time, the first addon to ask. VanaCore keeps that one's, and when it lets go, the next in line gets it. Ask once; yours takes effect then. |
-| an error | An element VanaCore doesn't know, an action that element doesn't take, a label that isn't 1 to 10 letters, a colour that isn't one of the names or `#RRGGBB`. That's a bug for the author to fix, so it fails loudly. |
+| an error | An element VanaCore doesn't know, an action that element doesn't take, a label that isn't letters that fit the button (`vana.gameui.label_fits`), a colour that isn't one of the names or `#RRGGBB`. That's a bug for the author to fix, so it fails loudly. |
 
 `hide` is shared: any number of addons can hide the same element, and it's shown again once none of them do. Hiding
 doesn't remove: a hidden window isn't drawn, but the game still has it, so targeting, menus and macros that use it work
@@ -78,6 +78,8 @@ of names (or `nil`); fancychat counts for `chat_log` and `chat_input`, and the X
 | `network_window` | Network window | yes | | | |
 | `nameplates` | The names over characters' heads | yes | | | |
 | `config_menu` | Config menu | | | yes | |
+| `main_menu` | Main menu | | | yes | |
+| `action_menu` | Action Menu | | | yes | |
 | `party_menu.find_member` | Party > Find Member | | | | yes |
 
 ### `chat_log`
@@ -160,6 +162,18 @@ then HUD, FPS Graph and Game Stats. `vana.gameui.add('config_menu', label, fn[, 
   The rest aren't shown (VanaCore's log says so).
 - **When it appears:** the list is rebuilt with your button the next time it's closed and opened.
 - **Help line:** the game's help line for your button names your addon, so the player knows whose it is.
+
+### `main_menu` and `action_menu`
+
+The game's main menu and Action Menu. `vana.gameui.add('main_menu', label, fn[, colour])` (or `'action_menu'`) puts
+your button after the game's items, as the Config menu's, with its colour and help line the same way. Its label is
+letters, digits and spaces, as many as fit on the button: 11 to 14, by the letters ("Hello World" fits).
+`vana.gameui.label_fits(text)` says whether one does, for a box where the player names it. The player's
+own buttons there (`[client] mainmenu.add` and `action.add`, /vana: Game Options > Menus > Custom Buttons; docs/reference.md) come
+first; each menu takes 8 buttons in all, and the rest aren't shown. Choosing one closes the menu and runs `fn()` on the
+next frame. The main menu's go on page 1, which grows for them, or after page 2's items when it's one list
+(`[client] singlemenu`, or an addon's `vana.sort.menu`); the Action Menu grows upward for them. Each menu is rebuilt
+with them while it's shut, so a button added while it's open shows the next time it opens.
 
 ### `party_menu.find_member`
 
@@ -380,10 +394,12 @@ easy way that is also the safe way.
 
 | File | What |
 |------|------|
-| `src/core/gameui.hpp`, `gameui.cpp` | The element list (`kKnown`), what each loaded addon has asked for, and what the hooks call (`skip`, `hidden`, `placed`, `config_items`, `replaced`) |
+| `src/core/gameui.hpp`, `gameui.cpp` | The element list (`kKnown`), what each loaded addon has asked for, and what the hooks call (`skip`, `hidden`, `placed`, `menu_items`, `replaced`) |
 | `src/core/lua_api.cpp` | `vana.gameui`'s native half (`open_gameui`): `hide`, `move`, `elements`, and the `native_add` / `native_replace` that `vana.lua` wraps |
 | `src/core/lua/vana.lua` | `add`, `remove`, `replace`, `restore`, `show`: keeps the addon's functions and calls them on the `gameui_button` and `gameui_replaced` events |
 | `src/core/addons.cpp` | `gameui::attach` when an addon loads (before its file runs), `gameui::release` in `remove()`, the two events queued for one addon at the next frame |
+| `src/core/menubuttons.hpp`, `menubuttons.cpp` | The main menu's and Action Menu's buttons, the player's (`[client] mainmenu.add`, `action.add`) and addons' (`menu_items`): the Action Menu's layout rebuilt with them, the sprites both menus' buttons are drawn with, their help lines, and choosing one (`gameui::dispatch` asks it first) |
+| `src/core/singlemenu.cpp` | The main menu's layout, rebuilt with the buttons on page 1 or after the one list's items |
 | `src/core/chat.cpp`, `targetwin.cpp`, `partymenu.cpp`, `configmenu.cpp` | The hooks that ask gameui: the window draw skip, the chat log and line, the Target window's place, Find Member, the Config list's items |
 | `src/core/gamewin.hpp`, `gamewin.cpp` | `window`, `windows`, `press`: the menu manager's windows read, their buttons' labels from the game's letter sprites, each window's draw kept (or drawn into nothing for `hide(window)`, `vanacore_gfx_drop_draws`), the game's SetCursol and key input |
 | `src/core/lua_gamewin.cpp` | Their Lua half; `chatfont.cpp`'s letter printer hook and `itemslot.cpp`'s quad hook hand gamewin what a window draws, `menuhover.cpp` keeps the mouse off a hidden window |

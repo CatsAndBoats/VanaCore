@@ -23,6 +23,7 @@
 #include "folders.hpp"
 #include "autologin.hpp"
 #include "macrobar.hpp"
+#include "menubuttons.hpp"
 #include "menuhover.hpp"
 #include "binds.hpp"
 #include "camera.hpp"
@@ -258,6 +259,7 @@ extern "C" DWORD WINAPI VanaCoreInstall(LPVOID param)
         vanacore::configmenu::install(g_boot.settings_ini); // [client] configmenu: VanaCore in the game's Config list
         vanacore::gamesettings::install(g_boot.settings_ini); // [client] gamesettings.extended: Config > Gameplay's own rows
         vanacore::singlemenu::install(g_boot.settings_ini); // [client] singlemenu: the main menu's two pages as one list
+        vanacore::menubuttons::install(g_boot.settings_ini); // [client] mainmenu.add, action.add: buttons in the main menu and Action Menu
         vanacore::equipfirst::install(g_boot.settings_ini); // [client] macrooptions.equipfirst: an equip set's options with Equip first
         vanacore::partymenu::install(g_boot.settings_ini); // [client] partyfinder.findmember: Party > Find Member opens Party Finder
         install_diagnostics();

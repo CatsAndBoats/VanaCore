@@ -152,16 +152,8 @@ template <typename T> T& field(void* base, std::ptrdiff_t offset)
     return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
 }
 
-int get16(const std::uint8_t* p)
-{
-    return static_cast<std::int16_t>(p[0] | p[1] << 8);
-}
-
-void set16(std::uint8_t* p, int value)
-{
-    p[0] = static_cast<std::uint8_t>(value);
-    p[1] = static_cast<std::uint8_t>(value >> 8);
-}
+using configmenu::get16;
+using configmenu::set16;
 
 std::uintptr_t call_target(std::uintptr_t call)
 {
