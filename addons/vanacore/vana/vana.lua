@@ -1984,6 +1984,19 @@ end
 -- isn't typed in it shows the setting. The 'text' rows' and each of a 'text_pair' row's two
 local function text_box(row, id, left, width, cy, enabled, alpha)
     local dl, h = imgui.GetWindowDrawList(), S(24)
+    -- Tab (Shift+Tab back) goes to the next box on the page: the window's NoNavInputs keeps ImGui's own tabbing off, Tab
+    -- being the game's. The boxes are noted in the order they're drawn, and the one tabbed to is focused the frame after
+    local frame = imgui.GetFrameCount()
+    if st.boxes_frame ~= frame then
+        local tab, last = st.tab_from, st.boxes or {}
+        st.boxes_frame, st.boxes, st.tab_from = frame, {}, nil
+        for i, each in ipairs(tab ~= nil and last or {}) do
+            if each == tab.id then
+                st.tab_to = last[tab.back and i - 1 or i + 1]
+            end
+        end
+    end
+    st.boxes[#st.boxes + 1] = id
     st.fields = st.fields or {}
     local field = st.fields[id] or { text = { '' }, active = false }
     st.fields[id] = field
@@ -2013,8 +2026,15 @@ local function text_box(row, id, left, width, cy, enabled, alpha)
         end
     end
     local flags = (row.digits and 1 or 0) + (field.keep ~= nil and 8388608 or 0)
+    if st.tab_to == id and enabled then
+        st.tab_to = nil
+        imgui.SetKeyboardFocusHere()
+    end
     imgui.InputTextWithHint('##' .. id .. '.text', row.placeholder or '', field.text, 64, flags, field.keep)
     local active, left_box = imgui.IsItemActive(), imgui.IsItemDeactivatedAfterEdit()
+    if active and imgui.IsKeyPressed(512, false) then -- Tab (ImGui 1.92's); 528, 532: the Shift keys
+        st.tab_from = { id = id, back = imgui.IsKeyDown(528) or imgui.IsKeyDown(532) }
+    end
     imgui.EndDisabled()
     M.pop()
     imgui.PopStyleVar(2)
@@ -2328,10 +2348,11 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
         local first, second = S(130), S(M.SLIDER_W - M.RESET_W)
         local bin_x = right - S(10)
         local at = right - S(26) - second
-        text_box(row.parts[2], id .. '.2', at, second, cy, enabled, alpha)
+        -- (the name's box first: Tab goes from box to box in the order they're drawn)
+        text_box(row.parts[1], id .. '.1', at - S(22) - first, first, cy, enabled, alpha)
         local arrow = '\u{2192}' -- (text_mid's x is its left: the arrow centred in the gap between the boxes)
         M.text_mid(dl, at - S(11) - M.measure(arrow, fonts.text, BODY) / 2, cy, arrow, P.faint, fonts.text, BODY, alpha)
-        text_box(row.parts[1], id .. '.1', at - S(22) - first, first, cy, enabled, alpha)
+        text_box(row.parts[2], id .. '.2', at, second, cy, enabled, alpha)
         local now = clock()
         local asking = st.confirm ~= nil and st.confirm.name == 'delete:' .. id and now - st.confirm.at < 3
         local clicked, hov = M.icon_button(id .. '.delete', bin_x, cy, 'trash', 13, P.rose, asking and P.rose or P.faint, enabled)
