@@ -5249,8 +5249,8 @@ function M.hy.time_bar(dl, x, y, pw, shown)
     dl:AddRectFilledMultiColor({ x, y + shown - low }, { x + pw, y + shown }, none, none, soft, soft)
     dl:AddRectFilledMultiColor({ x, y }, { x + wide, y + shown }, soft, none, none, soft)
     dl:AddRectFilledMultiColor({ x + pw - wide, y }, { x + pw, y + shown }, none, soft, soft, none)
-    M.vline(dl, x, y, y + shown, P.border)
-    M.vline(dl, x + pw - 1, y, y + shown, P.border)
+    M.vline(dl, x, y, y + shown, '#000000')
+    M.vline(dl, x + pw - 1, y, y + shown, '#000000')
     -- the label, the time and the reset in the bar's middle; the slider a little over it, its marks' names under its track
     local cy = y + shown - S(M.hy.TIME_H) / 2
     local left, right = x + S(M.hy.PAD + 4), x + pw - S(PAD)
@@ -5281,7 +5281,7 @@ function M.hy.time_bar(dl, x, y, pw, shown)
         lib.off()
     end
     imgui.PopClipRect()
-    M.hline(dl, x, x + pw, y + shown, P.border)
+    M.hline(dl, x, x + pw, y + shown, '#000000')
     if over then
         M.tooltip("Back to the zone's own time")
     elseif over_play then
@@ -5298,7 +5298,7 @@ function M.hy.header(dl, x, y, pw, radius)
     local searching = st.search[1] ~= ''
     local home = M.hy.home(st.page)
     M.fill(dl, x, y, pw, hh, P.side, radius, M.CORNERS.top)
-    M.hline(dl, x, x + pw, y + hh, P.border)
+    M.hline(dl, x, x + pw, y + hh, '#000000')
 
     local rx = x + pw - S(PAD)
     local minimised, over_minimise = M.icon_button('##minimise', rx - S(22), cy, 'minus', 11, P.accent)
@@ -5469,13 +5469,13 @@ local function draw_window()
                 local l, r = M.u32(P.side_l), M.u32(P.side)
                 dl:AddRectFilledMultiColor({ x + radius, y + top }, { x + side, y + ph }, l, r, r, l)
             end
-            M.vline(dl, x + side, y + top, y + ph, P.border)
+            M.vline(dl, x + side, y + top, y + ph, '#000000')
             px = x + side + 1
         end
         if not st.sidebar then -- the list hidden: the strip at the bottom in the header's colour
             M.fill(dl, x, y + ph - S(36), pw, S(36), P.side, radius, M.CORNERS.bottom)
         end
-        M.outline(dl, x, y, pw, ph, P.border, radius)
+        M.outline(dl, x, y, pw, ph, '#000000', radius) -- (black, a hard edge against the game)
 
         if side >= S(SIDE_W) then
             draw_sidebar(x, y + top, side, ph - top)
@@ -5484,7 +5484,7 @@ local function draw_window()
         RESIZE.corner(dl, x, y, pw, ph, side, screen_w, screen_h)
         do -- the list at the left hidden or shown again, in the window's bottom-left corner (a search is cleared with it)
             if not st.sidebar then -- (the list hidden: a line across above the strip, between the page and the button)
-                M.hline(dl, x + S(1), x + pw - S(1), y + ph - S(36), P.border)
+                M.hline(dl, x + S(1), x + pw - S(1), y + ph - S(36), '#000000')
             end
             local switched, over_switch = M.icon_button('##sidebar', x + S(PAD), y + ph - S(PAD), 'bars', 10.5, P.text, P.dim)
             if switched then
