@@ -150,7 +150,7 @@ Nameplates), so those names aren't shown twice.
 ### `config_menu`
 
 The game's Config menu (Main Menu > Config). VanaCore's own buttons are already below the game's 13: VanaCore (purple),
-then HUD, FPS Graph and Game Stats. `vana.gameui.add('config_menu', label, fn[, colour])` puts yours after them;
+then HUD. `vana.gameui.add('config_menu', label, fn[, colour])` puts yours after them;
 `fn()` runs, on the next frame, when the player chooses it.
 
 - **Label:** 1 to 10 characters, drawn letter by letter in the game's own menu font. A to Z, a to z, 0 to 9 and spaces work;
@@ -158,7 +158,7 @@ then HUD, FPS Graph and Game Stats. `vana.gameui.add('config_menu', label, fn[, 
 - **Colour**, left out for the game's blue: `'blue'`, `'green'`, `'yellow'`, `'red'` (Monstrosity's), `'purple'`
   (VanaCore's), `'grey'` (untinted), or `'#RRGGBB'` (tints a grey button, so bright colours read best). Anything else
   raises an error.
-- **Room:** 4 buttons fit after VanaCore's, and its own three take three, so one addon's button fits, the first to ask.
+- **Room:** 4 buttons fit after VanaCore's, and its own HUD takes one, so three addons' buttons fit, the first to ask.
   The rest aren't shown (VanaCore's log says so).
 - **When it appears:** the list is rebuilt with your button the next time it's closed and opened.
 - **Help line:** the game's help line for your button names your addon, so the player knows whose it is.

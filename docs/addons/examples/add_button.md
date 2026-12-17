@@ -10,8 +10,6 @@ Config
   Gamepad
   VanaCore
   HUD
-  FPS Graph
-  Game Stats
   Timers        <- yours
 ```
 
@@ -70,7 +68,7 @@ the screen says **From the timers addon.**, so the player always knows whose but
 - **Your function runs on the next frame**, not inside the game's menu code, so it's safe to do anything there:
   open windows, run commands, print.
 - **Taking it out:** `vana.gameui.remove('config_menu')` removes the button, and unloading the addon does too.
-- **Room is limited:** 4 buttons fit after VanaCore's, and its own HUD, FPS Graph and Game Stats take three, so
-  one addon's button fits, the first to ask. Past that the rest are left out (VanaCore's log says so).
+- **Room is limited:** 4 buttons fit after VanaCore's, and its own HUD takes one, so three addons' buttons fit,
+  the first to ask. Past that the rest are left out (VanaCore's log says so).
 - **Letters:** the label is drawn letter by letter in the game's own menu font. A to Y, a to z and spaces work; Z and
   the digits 0 to 9 aren't known yet (`configmenu.cpp`, `kGlyphs`) and show as gaps.

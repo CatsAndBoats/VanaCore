@@ -210,8 +210,6 @@ struct Builtin {
 constexpr Builtin kBuiltins[] = {
     // /vana hud manager is /hud's, kept when /hud is switched off for a player's own (Client > Commands)
     {"HUD", "Open or close the HUD Manager: move the game's windows.", "/vana hud manager"},
-    {"FPS Graph", "FPS and frame time, the last minute.", "/vana graph"},
-    {"Game Stats", "Where each frame's time goes.", "/vana stats"},
 };
 constexpr int kBuiltinCount = static_cast<int>(std::size(kBuiltins));
 
