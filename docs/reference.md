@@ -186,6 +186,8 @@ The game's own settings (the ones FINAL FANTASY XI Config sets: resolutions, gra
 | `resolution.background` | `0003`, `0004` | `2048x2048` | The 3D world's resolution; larger than the window is sharper and slower, `4096x4096` at most. `[graphics] background` sets it in its place (`renderer=d3d12` and `d3d11`) |
 
 The resolutions take `auto` (the display's resolution as Windows has it: the main display's when the game starts, the window's display for the window's size) and `auto-<percent>` (that share of it each way). The CatsEyeXI launcher writes its profile's resolutions and window mode into `[ffxi]` when it makes the account's file and when the account is saved in Accounts; at each launch it reads the file's back into the profile instead (`auto` is the profile's Auto), so what `/vana` > Client > Game sets (Resolution, UI resolution, Mode) stays.
+
+Any size can also be typed in: `/vana` > Graphics > Display has a pencil before Resolution, Background resolution and UI resolution. It swaps the list for a width box, a height box and Save (or Enter; Escape or the pencil again puts the list back). Resolution and UI resolution take 64 to 16384 each way, Background resolution 512 to 8192. The size is set at once, and a small window asks whether to keep it: Keep keeps it, while Revert, Escape or 10 seconds without an answer (with `/vana` shut too) puts back the size it was. A typed size shows in the list after the others.
 | `mipmap` | `0000` | `6` | `0` off, `1` lowest quality … `6` best |
 | `env_anim_mode` | `0011` | `2` | Environment animations: `0` off, `1` normal, `2` smooth |
 | `bump_mapping` | `0017` | `0` | `0` off, `1` on |

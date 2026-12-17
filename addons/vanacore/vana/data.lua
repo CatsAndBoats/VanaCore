@@ -3766,6 +3766,13 @@ function M.display_rows()
     -- game's menus again at its size)
     -- the renderer first: the game starts with it, so an ini naming another gets an alert under it
     local function dlss_sized() return vana.graphics.info().dlss_sized == true end
+    -- A resolution row that also takes a size typed in (issue 83): a pencil before its drop-down opens a width and a height
+    -- box and Save (vana.lua M.typed_size), from `low` to `high` each way, as VanaCore takes the key. Saved, a small window
+    -- asks for 10 seconds whether to keep it, then it goes back
+    local function typed(row, low, high)
+        row.typed = { low = low, high = high }
+        return row
+    end
     local display = header('Display')
     display.nav_icon = 'display' -- (a monitor in Graphics' sub-tab list, as Game Options' Settings has its cog)
     local rows = { display,
@@ -3796,8 +3803,14 @@ function M.display_rows()
                            vana.config.set('window', 'lastsize', nil)
                            vana.config.set('ffxi', 'resolution.game', value ~= '' and value or nil)
                        end
+                       -- a typed size not kept goes back to the size shown before it: the dragged or maximized window's, else
+                       -- the setting (unset: auto)
+                       row.typed.back = function ()
+                           local shown, why = M.resolution_shown()
+                           return why ~= nil and shown or (vana.config.get('ffxi', 'resolution.game') or '')
+                       end
                        return row
-                   end)(dropdown('Resolution', 'ffxi', 'resolution.game', 'auto', resolutions('resolution.game'))),
+                   end)(typed(dropdown('Resolution', 'ffxi', 'resolution.game', 'auto', resolutions('resolution.game')), 64, 16384)),
                    -- the 3D world's size right under the game's (below UI aspect ratio till asked for here, 2026-11-10)
                    needs_dx((function (row)
                        row.lock_if = dlss_sized
@@ -3805,11 +3818,11 @@ function M.display_rows()
                            return dlss_sized() and TIPS.rows['graphics.background'] .. '\nLocked: DLSS or FSR sets it while on.' or nil
                        end
                        return row end)(
-                       dropdown('Background resolution', 'graphics', 'background', '3072x3072', background_options()))),
+                       typed(dropdown('Background resolution', 'graphics', 'background', '3072x3072', background_options()), 512, 8192))),
                    (function (row) row.show_if = dlss_sized return row end)(note('Set by DLSS or FSR while on.', 'lock')),
                    -- the picture's shape and smoothing (under Picture till asked for here, 2026-11-10)
                    as_dropdown(choice('Aspect ratio', 'graphics', 'aspect', 'auto', aspects({ { 'auto', 'Fit the window' }, { 'original', 'Original FFXI' }, { 'off', 'Off' } }))),
-                   dropdown('UI resolution', 'ffxi', 'resolution.ui', '', resolutions('resolution.ui', 'Same as Resolution')),
+                   typed(dropdown('UI resolution', 'ffxi', 'resolution.ui', '', resolutions('resolution.ui', 'Same as Resolution')), 64, 16384),
                    needs_dx(as_dropdown(choice('UI aspect ratio', 'ui', 'aspect', 'game', aspects({ { 'game', 'Game resolution' }, { 'off', 'Fill the window' } })))),
                    needs_dx(choice('Anti-aliasing', 'graphics', 'antialias', 'off', { { 'off', 'Off' }, { 'fxaa', 'FXAA' } })),
                    -- drag the edges / maximize, in a window (on by default, 2026-11-29; the Resolution sub-panel's last, under Anti-aliasing, 2026-12-06)

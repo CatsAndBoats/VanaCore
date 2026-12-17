@@ -123,6 +123,7 @@ M.FA = {
     bookmark = 0xF02E, -- the Presets sub-tabs (Graphics', the HUD Manager's)
     share = 0xE09A, -- arrow-up-from-bracket: a preset's Export
     pen = 0xF304, -- the HUD Manager's edit, after its presets
+    pencil = 0xF303, -- a resolution typed in (Graphics > Display's Resolution, Background and UI resolution)
     eject = 0xF052, -- an addon's Unload, on its page's heading
     font = 0xF031, -- the True Font page
     clock = 0xF017, -- the Time of Day bar's, in the window's header

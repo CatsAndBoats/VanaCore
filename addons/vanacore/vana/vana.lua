@@ -2003,6 +2003,175 @@ local function draw_colour(row, id, right, cy, enabled, alpha, left, bare)
     return left
 end
 
+-- Graphics > Display's resolutions typed in (data.lua's typed, issue 83). A pencil before the drop-down swaps it for a
+-- width box, a height box and Save, in the drop-down's place; the pencil again, or Escape, puts the drop-down back. Save
+-- (or Enter) sets the size at once and a small window asks for M.KEEP_SECONDS whether to keep it (M.draw_size_keep); not
+-- kept, the size before it is set back, as Windows does with a display's. All of it in st.size_edit and st.size_keep.
+M.PENCIL_W, M.KEEP_SECONDS = 22, 10
+
+-- A typed size set, and what it was kept to go back to: the row's own (typed.back: the game's, the dragged window's size)
+-- or the setting as it is ('' unset). The same size again just closes the boxes.
+function M.typed_save(row, size)
+    st.size_edit = nil
+    local back = row.typed.back ~= nil and row.typed.back() or (vana.config.get(row.section, row.key) or '')
+    if back:lower():gsub('%s', '') == size then
+        return
+    end
+    changed(row, size, true)
+    M.rebuild() -- (a size the list hasn't is added to it)
+    st.size_keep = { row = row, size = size, back = back, at = clock() }
+end
+
+-- The keep window answered (`keep`), or its time up (false): a size not kept goes back
+function M.typed_keep(keep)
+    local k = st.size_keep
+    st.size_keep = nil
+    if k ~= nil and not keep then
+        changed(k.row, k.back, true)
+        M.rebuild()
+    end
+end
+
+-- A typed size's box, `w` wide from x: digits only, `hint` while empty. Returns Enter pressed in it, Escape pressed in it.
+function M.typed_box(id, x, cy, w, buffer, hint, focus, enabled, fade)
+    local dl = imgui.GetWindowDrawList()
+    local h = S(24)
+    M.fill(dl, x, cy - h / 2, w, h, P.well, S(5), nil, fade)
+    M.outline(dl, x, cy - h / 2, w, h, P.text2, S(5), nil, 1, 0.45 * fade)
+    imgui.SetCursorScreenPos({ x + S(1), cy - h / 2 + 1 })
+    imgui.SetNextItemWidth(w - S(2))
+    imgui.PushStyleColor(M.COL.FrameBg, M.rgba(P.well, 0))
+    imgui.PushStyleColor(M.COL.FrameBgHovered, M.rgba(P.well, 0))
+    imgui.PushStyleColor(M.COL.FrameBgActive, M.rgba(P.well, 0))
+    imgui.PushStyleVar(M.VAR.FramePadding, { S(6), math.max(0, (h - 2 - S(BODY - 0.5)) / 2) })
+    imgui.PushStyleVar(M.VAR.FrameBorderSize, 0)
+    M.push(fonts.text, BODY - 0.5)
+    imgui.BeginDisabled(not enabled)
+    if focus then
+        imgui.SetKeyboardFocusHere()
+    end
+    -- CharsDecimal, EnterReturnsTrue, AutoSelectAll (ImGui 1.92's numbers); Enter itself checked, so a keystroke never saves
+    local entered = imgui.InputTextWithHint('##' .. id, hint, buffer, 6, 1 + 64 + 4096)
+    entered = entered and imgui.IsKeyPressed(525)
+    -- (Escape lets go of the box in the same call: deactivated by it, or still active)
+    local escaped = imgui.IsKeyPressed(526) and (imgui.IsItemActive() or imgui.IsItemDeactivated())
+    imgui.EndDisabled()
+    M.pop()
+    imgui.PopStyleVar(2)
+    imgui.PopStyleColor(3)
+    return entered, escaped
+end
+
+-- A typed-size row's pencil, before the drop-down at `left`, and while it's pressed the boxes and Save from `left` to
+-- `right`. True while the boxes are shown (the drop-down isn't drawn then).
+function M.typed_size(row, id, left, right, cy, enabled, alpha)
+    local edit = st.size_edit
+    local open = edit ~= nil and edit.id == id
+    if open and not enabled then -- (locked meanwhile: the background's, by DLSS)
+        st.size_edit, open = nil, false
+    end
+    local clicked, hovered = M.icon_button(id .. '.pencil', left - S(M.PENCIL_W) / 2, cy, 'pencil', 10, P.text,
+                                           open and P.accent or P.dim, enabled)
+    if hovered then
+        M.tooltip(open and 'Back to the list' or 'Type a size')
+    end
+    if clicked and open then
+        st.size_edit, open = nil, false
+    elseif clicked then
+        -- the boxes start at the size shown: the setting's, or the one its pick names ("Screen (auto) - 1920 x 1080")
+        local value = tostring(M.read(row) or '')
+        local w, h = value:match('^(%d+)%s*[xX]%s*(%d+)$')
+        if w == nil and value:match('^%d+$') then -- (one number: a square background)
+            w, h = value, value
+        end
+        for _, option in ipairs(w == nil and row.options or {}) do
+            if option[1] == value and option[2] ~= nil then
+                w, h = tostring(option[2]):match('(%d+) x (%d+)')
+            end
+        end
+        st.size_edit = { id = id, w = { w or '' }, h = { h or '' }, focus = true }
+        edit, open = st.size_edit, true
+    end
+    if not open then
+        return false
+    end
+    local fade = (enabled and 1 or 0.4) * (alpha or 1)
+    local dl = imgui.GetWindowDrawList()
+    local save_w, times_w = M.button_width('Save', nil) + S(4), S(14)
+    local box_w = math.floor((right - left - save_w - S(6) - times_w) / 2)
+    local enter_w, esc_w = M.typed_box(id .. '.w', left, cy, box_w, edit.w, 'Width', edit.focus, enabled, fade)
+    M.text_mid(dl, left + box_w + times_w / 2 - M.measure('x', fonts.text, SMALL) / 2, cy, 'x', P.dim, fonts.text, SMALL, fade)
+    local enter_h, esc_h = M.typed_box(id .. '.h', left + box_w + times_w, cy, box_w, edit.h, 'Height', false, enabled, fade)
+    edit.focus = false
+    local t = row.typed
+    local w, h = tonumber(edit.w[1]), tonumber(edit.h[1])
+    local fits = w ~= nil and h ~= nil and w >= t.low and h >= t.low and w <= t.high and h <= t.high
+    local save = M.button(id .. '.save', right - save_w, cy, 'Save', nil, 'success', enabled and fits, alpha, 24, save_w)
+    if not fits and M.over(right - save_w, cy - S(12), save_w, S(24)) then
+        M.tooltip(string.format('Width and height from %d to %d', t.low, t.high))
+    end
+    if esc_w or esc_h then
+        st.size_edit = nil
+    elseif fits and enabled and (save or enter_w or enter_h) then
+        M.typed_save(row, string.format('%dx%d', w, h))
+    end
+    return true
+end
+
+-- The keep window over the /vana window while a typed size waits (st.size_keep): the size, the seconds left, Keep and
+-- Revert (Escape too). Drawn with the window; its time is kept by the tick either way, so a window shut meanwhile still
+-- goes back. Not dimmed behind, so the new size is seen.
+function M.draw_size_keep(wx, wy, ww, wh, flags)
+    local k = st.size_keep
+    if k == nil then
+        return
+    end
+    local left = M.KEEP_SECONDS - (clock() - k.at)
+    local open = imgui.IsPopupOpen('##sizekeep')
+    if left <= 0 and not open then
+        M.typed_keep(false)
+        return
+    end
+    block_game_mouse(true)
+    local title = 'Keep this resolution?'
+    local note = k.row.label .. ' is now ' .. (k.size:gsub('x', ' x ')) .. '.'
+    local seconds = math.max(1, math.ceil(left))
+    local count = 'Going back in ' .. seconds .. (seconds == 1 and ' second.' or ' seconds.')
+    local dw = math.max(S(340), M.measure(title, fonts.semi, BODY + 1) + S(44), M.measure(note, fonts.text, SMALL) + S(44))
+    local dh = S(136)
+    if not open then
+        imgui.OpenPopup('##sizekeep')
+    end
+    imgui.SetNextWindowPos({ wx + ww / 2, wy + wh / 2 }, 1, { 0.5, 0.5 }) -- (Always: the /vana window moves with a new size)
+    imgui.SetNextWindowSize({ dw, dh }, 0)
+    M.push_popup_style()
+    imgui.PushStyleColor(M.COL.ModalWindowDimBg, { 0, 0, 0, 0 })
+    local shown = imgui.BeginPopupModal('##sizekeep', nil, flags)
+    imgui.PopStyleColor(1)
+    if shown then
+        local px, py = imgui.GetWindowPos()
+        local dl = imgui.GetWindowDrawList()
+        local pad = S(22)
+        local x, right = px + pad, px + dw - pad
+        local button_cy = py + dh - S(32)
+        M.text_mid(dl, x, py + S(26), title, P.text, fonts.semi, BODY + 1)
+        M.text_mid(dl, x, py + S(50), note, P.dim, fonts.text, SMALL)
+        M.text_mid(dl, x, py + S(70), count, P.amber, fonts.text, SMALL)
+        local kw = M.button_width('Keep', 'check') + S(8)
+        local rw = M.button_width('Revert', 'reset') + S(8)
+        local revert = M.button('##keep.revert', right - kw - S(8) - rw, button_cy, 'Revert', 'reset', 'ghost', true, nil, 28, rw)
+                       or imgui.IsKeyPressed(526) or left <= 0
+        local keep = M.button('##keep.keep', right - kw, button_cy, 'Keep', 'check', 'accent', true, nil, 28, kw)
+        if keep or revert then
+            M.typed_keep(keep)
+            imgui.CloseCurrentPopup()
+            block_game_mouse(false)
+        end
+        imgui.EndPopup()
+    end
+    M.pop_popup_style()
+end
+
 -- A setting's control at the right of its row (toggle, choice, slider, colour), at the row's end as ever, and its reset
 -- (M.row_reset) just before it, as a slider's is before its track. `label_end`: where the row's name ends; segments that
 -- would run into it are a drop-down instead (the Keyboard hook thread's three ran over "(Linux / Proton)")
@@ -2075,10 +2244,16 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
                     changed(also, picked2, true)
                 end
             end
-            local picked, moved = M.dropdown(id, left, cy, width, row.options, value, enabled, alpha, true, true,
-                                             row.prefix ~= nil and { prefix = row.prefix } or nil)
-            if moved then
-                changed(row, picked, true)
+            -- row.typed: a pencil before it, and the size's boxes in its place while that's pressed (M.typed_size)
+            if row.typed == nil or not M.typed_size(row, id, left, right, cy, enabled, alpha) then
+                local picked, moved = M.dropdown(id, left, cy, width, row.options, value, enabled, alpha, true, true,
+                                                 row.prefix ~= nil and { prefix = row.prefix } or nil)
+                if moved then
+                    changed(row, picked, true)
+                end
+            end
+            if row.typed ~= nil then
+                left = left - S(M.PENCIL_W) -- (its reset before the pencil)
             end
         end
     elseif row.kind == 'slider' then
@@ -5333,6 +5508,7 @@ local function draw_window()
         if st.dialog == nil or st.dialog.host ~= 'hud' then -- (the HUD Manager's Presets window has its own: hud.presets_body)
             draw_dialog(x, y, pw, ph) -- Export and Import over the window, if one is open
         end
+        M.draw_size_keep(x, y, pw, ph, DIALOG_FLAGS) -- a typed resolution's Keep or Revert, while it waits
         if clipped then
             imgui.PopClipRect()
         end
@@ -6062,6 +6238,10 @@ local function present()
     end
     if not st.open and st.grass_solo ~= nil then
         M.grass_solo(nil) -- a library plant shown alone (its eye) goes back into the mix with the window closed
+    end
+    -- a typed resolution not kept in time goes back with the window shut too (open, its keep window does it: M.draw_size_keep)
+    if not st.open and st.size_keep ~= nil and now - st.size_keep.at >= M.KEEP_SECONDS then
+        pcall(M.typed_keep, false)
     end
     if not st.open and not managing then
         return
