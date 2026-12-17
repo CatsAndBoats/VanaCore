@@ -973,6 +973,29 @@ void style_tab_min_width(lua_State* L, const void* b) { lua_pushnumber(L, static
 void style_set_tab_min_width(lua_State* L, void* b, int i) { static_cast<ImGuiStyle*>(b)->TabCloseButtonMinWidthUnselected = opt_float(L, i, 0); }
 void style_circle_error(lua_State* L, const void* b) { lua_pushnumber(L, static_cast<const ImGuiStyle*>(b)->CircleTessellationMaxError); }
 void style_set_circle_error(lua_State* L, void* b, int i) { static_cast<ImGuiStyle*>(b)->CircleTessellationMaxError = opt_float(L, i, 0.3f); }
+// style.FontSizeBase. ImGui puts the size of the font it's drawing with back into the live style at every Begin, PushFont
+// and PopFont (UpdateCurrentFontSize), so a size written during a frame is gone by its end, and VanaCore loads addons and
+// raises their events inside ImGui's frame (addons::on_frame). On Ashita imguistyle's saved size comes with the login's
+// zone-in packet, between frames, and stays. Written to the live style it's also ImGui's _NextFrameFontSizeBase, as ImGui's
+// own style editor does: the size from the next frame on, wherever it was written. 0 or less is the default font's size,
+// as a new frame takes it.
+void style_font_size_base(lua_State* L, const void* b) { lua_pushnumber(L, static_cast<const ImGuiStyle*>(b)->FontSizeBase); }
+void style_set_font_size_base(lua_State* L, void* b, int i)
+{
+    auto* style = static_cast<ImGuiStyle*>(b);
+    float size = opt_float(L, i, 0.0f);
+    if (size != size)
+        size = 0.0f; // NaN: as 0
+    style->FontSizeBase = size;
+    if (ImGui::GetCurrentContext() == nullptr || style != &ImGui::GetStyle())
+        return; // a style of the addon's own (ImGuiStyle.new, a copy): only the field
+    if (size <= 0.0f) {
+        const ImGuiIO& io = ImGui::GetIO();
+        const ImFont* font = io.FontDefault != nullptr ? io.FontDefault : io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr;
+        size = font != nullptr ? font->LegacySize : 0.0f;
+    }
+    style->_NextFrameFontSizeBase = size;
+}
 void sort_direction(lua_State* L, const void* b) { lua_pushinteger(L, static_cast<const ImGuiTableColumnSortSpecs*>(b)->SortDirection); }
 
 Field* field_of(View& view, const char* name)
@@ -1028,6 +1051,8 @@ void build_views()
     View& style = view_ImGuiStyle();
     if (Field* colours = field_of(style, "Colors"))
         colours->from_181 = &legacy::in_ImGuiCol; // Colors[ImGuiCol_X + 1] with 1.81's ImGuiCol_X
+    if (Field* base = field_of(style, "FontSizeBase"))
+        *base = getter("FontSizeBase", &style_font_size_base, &style_set_font_size_base); // kept past the frame it's set in
     style.fields.push_back(getter("TabMinWidthForCloseButton", &style_tab_min_width, &style_set_tab_min_width));
     style.fields.push_back(getter("CircleSegmentMaxError", &style_circle_error, &style_set_circle_error));
     static const luaL_Reg kStyle[] = {{"ScaleAllSizes", &style_scale_all_sizes}, {nullptr, nullptr}};
