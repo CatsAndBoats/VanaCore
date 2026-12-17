@@ -1,6 +1,14 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.64
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.65
+
+### Changed
+- Any resolution can be typed in: /vana > Graphics > Display has a pencil before Resolution, Background resolution and UI resolution (issue #83)
+- Buttons: the nudge and flash bytes are made writable in short runs (at most 512 bytes each, the window draw's and the button place's) in place of one stretch of about 4 KB round them all. With cpu.x87 on, a longer stretch of the game's code made writable takes every converted function back for half a second, and with the main menu's own buttons.selected.nudge or .flash these bytes are written at its draw and back after it, every frame: the copies stayed off while those windows were open, with a 10 to 35 ms frame each time they opened. A run this short gives back only the functions it touches. Nothing is written unless every run could be made writable, and the protection is put back last run first, so two runs on one page leave it as it was. Nothing else changes with cpu.x87=0 (src\core\buttons.cpp)
+- The game's Direct3D 8 calls on a thread of their own (fethread, off by default) (#80)
+- Macs: the game's x87 code runs as SSE2 (cpu.x87, off by default) (#79)
+
+## 0.9.64
 
 ### Fixed
 - gfxthread: FFXI's own loader thread, which makes about 17,000 Direct3D 8 calls in the game's first seconds (textures and buffers made, filled and let go of), no longer uses the back end while the drawing thread is using it too. Such a call now has the thread stand between two of its calls and is made meanwhile, so a start with gfxthread on is as safe as one without; one that lets go of something the queued draws may read (a texture or buffer destroyed, a buffer's memory written, a shader's tokens) or that draws first waits for everything queued before it, as it would have been made before it without the thread. The game's thread pays a thread id compare a call; the drawing thread looks at one number between its calls. FFXI keeps the loader apart from its own thread (none of the loader's calls came while the game's thread was inside one, in three starts), so nothing changes with gfxthread off (src\gfx\gfx_thread.c, gfx_thread_other.h, native\native.c, gfx.h)
