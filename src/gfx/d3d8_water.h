@@ -22,6 +22,9 @@ static int g_water_mode = 0;
 /* the zone is one VanaCore's water is never drawn in, the game's own left as with water=0 (water_set_zone: data\water_zones.json,
  * d3d8_set_water_zones_off): Alzadaal Undersea Ruins' (72) glowing floors were drawn as water, which they don't want (2026-11-22) */
 static int g_water_zone_off;
+/* how deep the water is seen into in the zone, over water.depth (water_set_zone: data\water_zones.json's "depth", 0 none): Nashmau's
+ * harbour bed is a few flat steps the game's own sheets hid, seen through VanaCore's water as hard-edged patches (2026-12-17) */
+static float g_water_zone_depth;
 static float g_water_tile_back = 0.3f;
 /* this frame's VanaCore water, in the world: x and z from and to, then the height (water_shade; the first WATER_RECTS of
  * g_water_tiles) */

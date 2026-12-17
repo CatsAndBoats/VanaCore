@@ -284,7 +284,8 @@ void read_zones(const std::wstring& dir)
     if (read && CompareFileTime(&time, &read_time) == 0)
         return;
     read = true, read_time = time;
-    std::vector<std::uint16_t> off;
+    std::vector<std::uint16_t> off, deep;
+    std::vector<float> depths;
     std::ifstream f(path, std::ios::binary);
     std::ostringstream text;
     json::Value v;
@@ -299,11 +300,18 @@ void read_zones(const std::wstring& dir)
             const json::Value* water = z.is_object() ? z.find("water") : nullptr;
             if (id > 0 && id < 0x10000 && water != nullptr && water->is_bool() && !water->boolean)
                 off.push_back(static_cast<std::uint16_t>(id));
+            // how deep the water is seen into there (yalms, as water.depth): a bed the game's own water hid
+            const json::Value* depth = z.is_object() ? z.find("depth") : nullptr;
+            if (id > 0 && id < 0x10000 && depth != nullptr && depth->is_number() && depth->number >= 0.5 && depth->number <= 20.0)
+                deep.push_back(static_cast<std::uint16_t>(id)), depths.push_back(static_cast<float>(depth->number));
         }
     vanacore_gfx_set_water_zones_off(off.empty() ? nullptr : off.data(), static_cast<unsigned>(off.size()));
+    vanacore_gfx_set_water_zone_depths(deep.empty() ? nullptr : deep.data(), depths.empty() ? nullptr : depths.data(),
+                                       static_cast<unsigned>(deep.size()));
     if (there)
-        log::write(L"Water: VanaCore's water off in %u zones, the game's own there (data\\water_zones.json)",
-                   static_cast<unsigned>(off.size()));
+        log::write(L"Water: VanaCore's water off in %u zones, the game's own there, and seen into to a depth of their own in %u "
+                   L"(data\\water_zones.json)",
+                   static_cast<unsigned>(off.size()), static_cast<unsigned>(deep.size()));
 }
 
 } // namespace vanacore::water

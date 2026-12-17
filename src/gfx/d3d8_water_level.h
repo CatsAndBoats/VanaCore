@@ -155,6 +155,10 @@ static int sea_level(float* y)
 static uint16_t g_water_off[WATER_OFF_MOST];
 static unsigned g_water_off_n;
 static int g_water_zone_now = -1;
+/* the zones the water is seen into to a depth of their own (d3d8_set_water_zone_depths: data\water_zones.json's "depth") */
+#define WATER_DEPTHS_MOST 256
+static struct { uint16_t zone; float depth; } g_water_depths[WATER_DEPTHS_MOST];
+static unsigned g_water_depths_n;
 static void water_set_zone(int zone)
 {
     g_water_zone_now = zone;
@@ -162,6 +166,10 @@ static void water_set_zone(int zone)
     g_water_zone_off = 0;
     for (unsigned i = 0; i < g_water_off_n && !g_water_zone_off; ++i)
         g_water_zone_off = g_water_off[i] == zone;
+    g_water_zone_depth = 0.0f;
+    for (unsigned i = 0; i < g_water_depths_n; ++i)
+        if (g_water_depths[i].zone == zone)
+            g_water_zone_depth = g_water_depths[i].depth;
     g_water_mode = g_water_set.enabled && g_water_set.style && !g_water_zone_off ? 1 : 0;
 }
 
@@ -171,6 +179,15 @@ void d3d8_set_water_zones_off(const uint16_t* zones, unsigned n)
     for (unsigned i = 0; zones && i < n && g_water_off_n < WATER_OFF_MOST; ++i)
         g_water_off[g_water_off_n++] = zones[i];
     if (g_water_zone_now >= 0) /* the zone the player is in, again with the new list */
+        water_set_zone(g_water_zone_now);
+}
+
+void d3d8_set_water_zone_depths(const uint16_t* zones, const float* depths, unsigned n)
+{
+    g_water_depths_n = 0;
+    for (unsigned i = 0; zones && depths && i < n && g_water_depths_n < WATER_DEPTHS_MOST; ++i)
+        g_water_depths[g_water_depths_n].zone = zones[i], g_water_depths[g_water_depths_n].depth = depths[i], ++g_water_depths_n;
+    if (g_water_zone_now >= 0)
         water_set_zone(g_water_zone_now);
 }
 static void sea_note(const float lo[3], const float hi[3], int own)

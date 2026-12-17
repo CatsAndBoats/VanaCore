@@ -26,7 +26,8 @@ void set_wanted(bool on);
 
 // The zones VanaCore's water is never drawn in, the game's own left there (vanacore_gfx_set_water_zones_off), from
 // addons\vanacore\vana\data\water_zones.json under `dir` (VanaCore.exe's folder), VanaCore's own, not a setting:
-// { "zones": { "72": { "name": "Alzadaal Undersea Ruins", "water": false }, ... } }. Read with the water's settings, again
+// { "zones": { "72": { "name": "Alzadaal Undersea Ruins", "water": false }, ... } }, and the zones whose water is seen into to a
+// depth of their own ("depth": yalms, as [graphics] water.depth; vanacore_gfx_set_water_zone_depths). Read with the water's settings, again
 // only once the file has changed; without it, water in every zone.
 void read_zones(const std::wstring& dir);
 

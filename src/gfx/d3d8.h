@@ -229,6 +229,8 @@ typedef struct WaterSettings
 } WaterSettings;
 void d3d8_set_water(const WaterSettings* settings);
 void d3d8_set_water_zones_off(const uint16_t* zones, unsigned n);
+/* the zones whose water is seen into to a depth of their own (yalms), over water.depth */
+void d3d8_set_water_zone_depths(const uint16_t* zones, const float* depths, unsigned n);
 /* The zone's floors as the grass gets them (grass_set_floors): where the collision's water floors lie, so the ground's triangles
  * over them can be drawn as VanaCore's water where a zone bakes the water's look into the ground (d3d8_water.h water_ground).
  * zone 0, or NULL: none. */

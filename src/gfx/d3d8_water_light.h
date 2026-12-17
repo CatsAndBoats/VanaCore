@@ -109,7 +109,8 @@ static void water_shade(GfxDraw* d, const float lo[3], const float hi[3], const 
     float* tn = d->u.texm[6]; /* the picked colour, when there is one: matrix 6's bytes 0-3 (r, g, b, 1) */
     tn[0] = (float)((g_water_set.tint >> 16) & 255) / 255.0f, tn[1] = (float)((g_water_set.tint >> 8) & 255) / 255.0f;
     tn[2] = (float)(g_water_set.tint & 255) / 255.0f, tn[3] = g_water_set.has_tint ? 1.0f : 0.0f;
-    tn[11] = g_water_set.clarity < 0.5f ? 0.5f : g_water_set.clarity, tn[12] = g_water_set.refraction, tn[13] = g_water_set.shore;
+    const float clarity = g_water_zone_depth > 0.0f ? g_water_zone_depth : g_water_set.clarity;
+    tn[11] = clarity < 0.5f ? 0.5f : clarity, tn[12] = g_water_set.refraction, tn[13] = g_water_set.shore;
     tn[14] = g_water_set.foam, tn[15] = pool ? g_water_set.ripples * 0.5f : g_water_set.ripples;
     d->u.texm[5][0] = (float)g_water_set.probe; /* matrix 5's byte 0: the probe (water.probe), 0 otherwise */
     memset(d->u.texm[2], 0, 64); /* matrix 2: the mirror's and the rain's, set on the pass's draws (water_mirror_bind, rain_water_bind); none here */
