@@ -23,6 +23,7 @@
 
 #include "../gfx/vanacore_gfx.h"
 #include "chatfont.hpp"
+#include "client.hpp"
 #include "compat/ashita/host.hpp"
 #include "dats.hpp"
 #include "equipaug.hpp"

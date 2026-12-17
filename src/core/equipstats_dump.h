@@ -104,19 +104,31 @@ void dump_augments(const ashita::ItemSlot& item, std::vector<int>& sums)
         dump_line("    extdata kind %d, flags %02X: augments of a layout the window doesn't read", item.extra[0], item.extra[1]);
     if (format != equipaug::Format::kOrdinary)
         return;
-    for (int i = 0; i < 4; ++i) {
+    const int slots = g_help.load() != nullptr ? equipaug::ordinary_slots(item.extra) : 4;
+    for (int i = 0; i < slots; ++i) {
         const auto word = value_at<std::uint16_t>(item.extra + 2 + i * 2);
         if (word == 0)
             continue;
-        const int id = word & 0x7FF, n = word >> 11;
-        const auto found = g_augments.find(static_cast<std::uint16_t>(id));
-        if (found == g_augments.end()) {
+        const int id = word & 0x7FF;
+        equipaug::Line lines[equipaug::kMaxLines];
+        if (const int count = help_mods(item.id, item.extra, i, lines); count > 0) {
+            for (int l = 0; l < count; ++l)
+                if (int stat = 0, value = 0; ranked_mod(lines[l], stat, value)) {
+                    const char* text = ashita::resource_string("augments", lines[l].text, 2);
+                    dump_line("    augment %d (n %d), the game's help: \"%s\" %d: %s", id, word >> 11, text != nullptr ? text : "?",
+                              lines[l].value, dump_value(stat, value).c_str());
+                    add_mod(sums, stat, value);
+                }
+            continue;
+        }
+        int n = 0;
+        const std::vector<AugmentMod>* mods = server_mods(word, n);
+        if (mods == nullptr) {
             dump_line("    augment %d (n %d, word %04X): nothing the window shows", id, n, word);
             continue;
         }
-        for (const AugmentMod& mod : found->second) {
-            const int base = mod.value > 0 ? mod.value + n : mod.value - n;
-            const auto value = static_cast<std::int16_t>(base * std::max<int>(mod.multiplier, 1));
+        for (const AugmentMod& mod : *mods) {
+            const std::int16_t value = server_value(mod, n);
             dump_line("    augment %d (n %d): (%d %c %d) x %d: %s", id, n, mod.value, mod.value > 0 ? '+' : '-', n, mod.multiplier,
                       dump_value(mod.stat, value).c_str());
             add_mod(sums, mod.stat, value);

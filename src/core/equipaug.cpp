@@ -52,9 +52,10 @@ int add(std::uint16_t stat, std::uint16_t mask, int value, Line::Kind kind, std:
     return n;
 }
 
-// The stats a ranked line can be (the texts the 2026 table uses whose stat is plain), as the server's modifiers: the same
-// ones its augments of the same text are (sql/augments.sql), or its items' (DMG, SPELLINTERRUPT and the other "down" ones
-// as item_mods has them). Texts left out (a recast, "Chance of double damage", a pet's) aren't counted.
+// The stats a help line can be (the texts of the "augments" string table whose number is a plain stat), as the server's
+// modifiers: the same ones its augments of the same text are (sql/augments.sql, where their numbers agree with the help's
+// at every n), or its items' (DMG, SPELLINTERRUPT and the other "down" ones as item_mods has them). Texts left out (a
+// recast in other units, "Chance of double damage", a text with no number, "Pet:" and the pet's lines) aren't counted.
 struct Named {
     std::uint16_t text;
     const char* stat;
@@ -84,6 +85,34 @@ constexpr Named kNamed[] = {
     {1248, "ENH_MAGIC_DURATION", 1}, {1249, "HELIX_DURATION", 1}, {1251, "ENF_MAG_DURATION", 1},
     {1285, "MAGIC_BURST_BONUS_CAPPED", 1}, {1286, "MAGIC_BURST_BONUS_UNCAPPED", 1}, {1302, "DOUBLE_ATTACK_DMG", 1},
     {1303, "COUNTER_DAMAGE", 1}, {1305, "TRIPLE_ATTACK_DMG", 1}, {1536, "SUBTLE_BLOW_II", 1},
+    // The ordinary augments' texts as well (the help of every augment id, 1 to 0x7FF)
+    {1, "FIRE_MEVA", 1}, {2, "ICE_MEVA", 1}, {3, "WIND_MEVA", 1}, {4, "EARTH_MEVA", 1}, {5, "THUNDER_MEVA", 1},
+    {6, "WATER_MEVA", 1}, {7, "LIGHT_MEVA", 1}, {8, "DARK_MEVA", 1}, {27, "CRITICAL_HIT_EVASION", 1},
+    {31, "DELAYP", 1}, // "Delay:%+d%%"
+    {33, "HASTE_GEAR", -1}, // "Slow"%+d
+    {34, "HPHEAL", 1}, {35, "MPHEAL", 1}, {38, "DMGMAGIC", 1}, {39, "DMGBREATH", 1}, {40, "MAGIC_CRITHITRATE", 1},
+    {41, "DMG", 1}, // "Damage taken %+d%%": the number is already negative
+    {51, "ALL_SONGS_EFFECT", 1}, {54, "INQUARTATA", 1}, {146, "DUAL_WIELD", 1}, {147, "TREASURE_HUNTER", 1},
+    {148, "GILFINDER", 1}, {151, "MARTIAL_ARTS", 1}, {153, "SHIELD_MASTERY_TP", 1}, {177, "POISONRES", 1},
+    {178, "PARALYZERES", 1}, {179, "BLINDRES", 1}, {181, "PETRIFYRES", 1}, {182, "VIRUSRES", 1}, {183, "CURSERES", 1},
+    {184, "STUNRES", 1}, {186, "GRAVITYRES", 1}, {187, "SLOWRES", 1}, {198, "ZANSHIN", 1}, {215, "NINJA_TOOL", 1},
+    {233, "BLOOD_BOON", 1}, {237, "OCCULT_ACUMEN", 1}, {256, "HTH", 1}, {257, "DAGGER", 1}, {258, "SWORD", 1},
+    {259, "GSWORD", 1}, {260, "AXE", 1}, {261, "GAXE", 1}, {262, "SCYTHE", 1}, {263, "POLEARM", 1}, {264, "KATANA", 1},
+    {265, "GKATANA", 1}, {266, "CLUB", 1}, {267, "STAFF", 1}, {277, "AUTO_MELEE_SKILL", 1}, {278, "AUTO_RANGED_SKILL", 1},
+    {279, "AUTO_MAGIC_SKILL", 1}, {280, "ARCHERY", 1}, {281, "MARKSMAN", 1}, {282, "THROW", 1}, {287, "DIVINE", 1},
+    {291, "ELEM", 1}, {293, "SUMMONING", 1}, {294, "NINJUTSU", 1}, {295, "SINGING", 1}, {296, "STRING", 1},
+    {297, "WIND", 1}, {298, "BLUE", 1}, {299, "GEOMANCY", 1}, {300, "HANDBELL", 1},
+    {320, "BP_DELAY", 1}, {323, "CURE_CAST_TIME", 1}, {324, "CALL_BEAST_DELAY", 1}, {325, "QUICK_DRAW_RECAST", 1},
+    {331, "WALTZ_DELAY", -1}, {333, "CONSERVE_TP", 1}, {334, "MAGIC_BURST_BONUS_CAPPED", 1},
+    {335, "MAGIC_CRIT_DMG_INCREASE", 1}, {336, "SIC_READY_RECAST", 1}, {337, "SONG_RECAST_DELAY", 1},
+    {338, "BARRAGE_COUNT", 1}, {339, "ENHANCES_ELEMENTAL_SIPHON", 1}, {340, "PHANTOM_RECAST", 1},
+    {341, "REPAIR_POTENCY", 1}, {347, "HEALING_MAGIC_RECAST", -1}, {348, "ELEMENTAL_MAGIC_RECAST", -1},
+    {349, "ENFEEBLING_MAGIC_RECAST", -1}, {351, "QUICK_MAGIC", 1}, {355, "ENHANCING_MAGIC_RECAST", -1},
+    {360, "SAVETP", 1}, // "Save TP %+d": (n + 1) x 10 (the server's table has n + 10)
+    {370, "REVERSE_FLOURISH_EFFECT", 1}, {616, "FIRE_AFFINITY_PERP", 1}, {617, "ICE_AFFINITY_PERP", 1},
+    {618, "WIND_AFFINITY_PERP", 1}, {619, "EARTH_AFFINITY_PERP", 1}, {620, "THUNDER_AFFINITY_PERP", 1},
+    {621, "WATER_AFFINITY_PERP", 1}, {622, "LIGHT_AFFINITY_PERP", 1}, {623, "DARK_AFFINITY_PERP", 1},
+    {1250, "INDI_DURATION", 1}, {1264, "MEDITATE_DURATION", 1}, {1281, "CAPACITY_BONUS", 1},
 };
 
 } // namespace
@@ -95,6 +124,32 @@ Format format(const std::uint8_t* extra)
     if (extra[0] != 2)
         return Format::kNone;
     return (extra[1] & (0x80 | 0x20 | 0x10 | 0x08)) != 0 ? Format::kOther : Format::kOrdinary;
+}
+
+int ordinary_slots(const std::uint8_t* extra) { return (extra[1] & 0x40) != 0 ? 4 : 5; }
+
+bool help_input(const std::uint8_t* extra, std::uint16_t item, int slot, std::uint8_t (&in)[kHelpInput])
+{
+    std::memset(in, 0, sizeof in);
+    if (slot < 0 || slot >= ordinary_slots(extra))
+        return false;
+    std::memcpy(in + 2, extra + 2 + slot * 2, 2);
+    if (u16(in + 2) == 0)
+        return false;
+    in[0] = extra[0];
+    in[1] = extra[1];
+    in[12] = static_cast<std::uint8_t>(item);
+    in[13] = static_cast<std::uint8_t>(item >> 8);
+    return true;
+}
+
+int help_lines(const std::uint32_t* pairs, int count, Line* out)
+{
+    int n = 0;
+    for (int i = 0; i < count && n < kMaxLines; ++i)
+        if (pairs[i * 2] != 0) // (0 ends one of the help's rows)
+            out[n++] = {Line::kStat, static_cast<std::uint16_t>(pairs[i * 2]), static_cast<std::int32_t>(pairs[i * 2 + 1]), 0};
+    return n;
 }
 
 int rank(const std::uint8_t* extra) { return (extra[6] >> 2) & 31; }

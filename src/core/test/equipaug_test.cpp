@@ -1,4 +1,5 @@
-// equipaug.cpp's tests: ranked gear's augments read from the game's table as its item help reads them (issue #74).
+// equipaug.cpp's tests: ranked gear's augments read from the game's table as its item help reads them, and retail's
+// ordinary augments as its help shows them (issue #74).
 // From a Visual Studio developer prompt (x86):
 //   cl /EHsc /std:c++20 /W4 /nologo equipaug_test.cpp ../equipaug.cpp
 //   equipaug_test.exe ["<FFXI folder>\ROM\118\114.DAT"]
@@ -189,6 +190,64 @@ void made_up(const std::vector<std::uint8_t>& table)
     check(aug::stat_of(0x3FF, sign) == nullptr && aug::stat_of(1300, sign) == nullptr, "texts that aren't stats");
 }
 
+// The follow-up's retail items, read as the game's item help reads them: what help_input gives it, and its pairs (text,
+// value) for that input as the 2026 client's own code wrote them (the help called on each word)
+struct Helped {
+    std::uint16_t word;
+    std::vector<std::uint32_t> pairs;
+};
+int sum_of(const char* stat, std::initializer_list<Helped> words)
+{
+    int total = 0;
+    for (const Helped& h : words) {
+        Line lines[aug::kMaxLines];
+        const int count = aug::help_lines(h.pairs.data(), static_cast<int>(h.pairs.size() / 2), lines);
+        for (int i = 0; i < count; ++i) {
+            int sign = 0;
+            const char* name = aug::stat_of(lines[i].text, sign);
+            check(name != nullptr, "every line of these augments is a stat");
+            if (name != nullptr && std::strcmp(name, stat) == 0)
+                total += lines[i].value * sign;
+        }
+    }
+    return total;
+}
+
+void ordinary_help()
+{
+    std::printf("issue #74's retail augments, as the game's help shows them\n");
+    // Chironic Hose: Mag. Acc. and "Mag. Atk. Bns." +21 (augment 70, n 20), Mag. Acc. +10 (35, n 9), "Mag. Atk. Bns." +8
+    // (133, n 7). The CatsEyeXI table had augment 70 at n + 33: +53 each.
+    const auto chironic = {Helped{70 | 20 << 11, {24, 21, 133, 21}}, Helped{35 | 9 << 11, {24, 10}}, Helped{133 | 7 << 11, {133, 8}}};
+    check(sum_of("MACC", chironic) == 31, "Chironic Hose: Mag. Acc. +31");
+    check(sum_of("MATT", chironic) == 29, "Chironic Hose: \"Mag. Atk. Bns.\" +29");
+    // Ogma's Cape: spell interruption rate down 10% (0x485, n 4: (n + 1) x 2; the table had n + 2), DEF +50 (0x480, n 4),
+    // status resistance +10 (0x486), Save TP +50 (0x168), with a row's end (text 0) between
+    check(sum_of("SPELLINTERRUPT", {Helped{0x485 | 4 << 11, {36, 10}}}) == 10, "spell interruption rate down 10%");
+    check(sum_of("DEF", {Helped{0x480 | 4 << 11, {0, 0, 23, 50}}}) == 50, "DEF +50");
+    check(sum_of("STATUSRES", {Helped{0x486 | 4 << 11, {50, 10}}}) == 10, "status resistance +10");
+    check(sum_of("SAVETP", {Helped{0x168 | 4 << 11, {360, 50}}}) == 50, "Save TP +50");
+    check(sum_of("DMG_RATING", {Helped{45 | 4 << 11, {30, 5}}}) == 5, "augment 45 is DMG: only (the table adds DEATHRES)");
+    int sign = 0;
+    check(aug::stat_of(128, sign) == nullptr, "\"Pet:\" isn't a stat: a pet's augment is counted from the table");
+    check(std::strcmp(aug::stat_of(185, sign), "BINDRES") == 0 && std::strcmp(aug::stat_of(186, sign), "GRAVITYRES") == 0,
+          "\"Resist Bind\" and \"Resist Gravity\" by the help's texts (the table has them a place apart)");
+
+    // The help's input: one word, the kind and flags, the item at +12; five words without flag 0x40, four with it
+    std::uint8_t extra[24] = {2, 0x03};
+    const std::uint16_t words[5] = {0x1046, 0x2023, 0, 0x3485, 0x0480};
+    std::memcpy(extra + 2, words, sizeof words);
+    std::uint8_t in[aug::kHelpInput];
+    check(aug::ordinary_slots(extra) == 5, "five words without flag 0x40");
+    check(aug::help_input(extra, 26246, 1, in) && in[0] == 2 && in[1] == 0x03 && in[2] == 0x23 && in[3] == 0x20 && in[4] == 0 &&
+              in[12] == static_cast<std::uint8_t>(26246) && in[13] == 26246 >> 8,
+          "the second word alone, at +2, the item at +12");
+    check(!aug::help_input(extra, 26246, 2, in), "an empty word: no input");
+    check(aug::help_input(extra, 26246, 4, in) && in[2] == 0x80 && in[3] == 0x04, "the fifth word, from +10");
+    extra[1] = 0x43;
+    check(aug::ordinary_slots(extra) == 4 && !aug::help_input(extra, 26246, 4, in), "flag 0x40: +10 isn't an augment");
+}
+
 void dat_sections(const std::vector<std::uint8_t>& table)
 {
     const auto section = [](std::vector<std::uint8_t>& dat, const char* tag, const std::vector<std::uint8_t>& data) {
@@ -222,6 +281,7 @@ int main(int argc, char** argv)
     formats();
     issue_items(table, "the records copied here");
     made_up(table);
+    ordinary_help();
     dat_sections(table);
     if (argc > 1) {
         std::ifstream file(argv[1], std::ios::binary);

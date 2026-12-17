@@ -6,8 +6,8 @@
 
 // The augments in an item's extdata, read the way the game's own item help reads them (FFXiMain.dll's 0x100FED40 in the
 // 2026 client: it fills the help's augment lines). The extdata's kind (byte 0) and flags (byte 1) say which layout it is.
-// Ordinary augments (an 11-bit id and a 5-bit n in each word at +2) are summed in equipstats.cpp, as the server works them
-// out. Ranked gear (Odyssey's, the +2 and +3 job necks...) has a rank and a selector into the game's own table, the "mnc2"
+// Ordinary augments (an 11-bit id and a 5-bit n in each word at +2) are summed in equipstats_augments.h: on CatsEyeXI as
+// its server works them out, on retail as the help shows them (the game's own code called). Ranked gear (Odyssey's, the +2 and +3 job necks...) has a rank and a selector into the game's own table, the "mnc2"
 // section of ROM\118\114.DAT (DAT 81). Equipment Stats (equipstats_augments.h) and its test (test\equipaug_test.cpp) use it.
 namespace vanacore::equipaug {
 
@@ -45,6 +45,17 @@ constexpr int kMaxLines = 40; // 4 records, a group up to 9 stats each
 // the table doesn't have the item's selector or one of its records (a newer item than the DAT that was read). A selector
 // of 0 has none.
 int ranked_lines(const std::vector<std::uint8_t>& mnc2, const std::uint8_t* extra, Line* out);
+
+// Ordinary augments as the help reads them (retail, where the server's numbers are the help's and not the CatsEyeXI
+// server's table): the help is called for one augment at a time, so each line is known to be that augment's. How many
+// words an ordinary item has: 5 (+2 to +10), or 4 with flag 0x40, whose +10 is something else.
+int ordinary_slots(const std::uint8_t* extra);
+// The help's input for `slot`'s augment alone: the extdata's kind and flags, that word at +2, the item id at +12, zeros
+// elsewhere (the help's other inputs, the wearer's, aren't read for these). False for a slot with no augment.
+constexpr int kHelpInput = 20;
+bool help_input(const std::uint8_t* extra, std::uint16_t item, int slot, std::uint8_t (&in)[kHelpInput]);
+// The help's `count` pairs (text, value; a 0 text ends a row of its) as lines of kind kStat, at most kMaxLines
+int help_lines(const std::uint32_t* pairs, int count, Line* out);
 
 // The stat a kStat line's text is, as the server's modifier (equip_mods.json's name for it), and the sign its number takes
 // there: -1 for "Damage taken -%d%%" (the server's DMG is negative). Its unit is the stat's own (DMG's 100). Null for a
