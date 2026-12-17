@@ -353,7 +353,6 @@ private:
     bool signing_in() const { return signin_ != nullptr; }
     void signin_finished();
     bool launch_signed_in(const Server& s, const std::string& user, const std::string& token);
-    std::wstring signin_site(const std::wstring& root, const std::wstring& host) const;
 
     // home_news.cpp: the Updates tab, the newest VanaCore and VanaCore App releases' notes (GitHub's releases), scrolled
     void fetch_news();

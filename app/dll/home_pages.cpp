@@ -1,6 +1,7 @@
 // The server's tabs: what's installed (FFXI from the registry, else where Locate found it, or a server's own client; VanaCore
 // beside the app), and the settings to make before the game starts in the server's settings file ([graphics], [pivot],
 // [pivot.order]): the Overview, Graphics and Pivot pages, and the drop-downs.
+#include "directory.h"
 #include "home.h"
 
 #include <shellapi.h>
@@ -383,7 +384,7 @@ void Home::page_overview(const D2D1_RECT_F& r)
     else if (!s.retail() && s.accounts.empty() && !s.signin.empty())
         title = signing_in() ? L"Signing in" : L"Sign in", ready = false,
         next = signing_in() ? L"Finish signing in on " + s.signin.substr(8) + L" in your browser."
-                            : s.name + L" signs in on its website, as its own launcher does: press Sign in with Discord.";
+                            : s.name + L" signs in on its website, as its own launcher does: press " + directory::button(s.host) + L".";
     else if (!s.retail() && s.accounts.empty())
         title = L"Add an account", ready = false, next = s.name + L" needs the account you log in with: add it on the Accounts tab.";
     float cy = r.top + canvas_.callout(r.left, r.top, w, title, next, ready ? ui::pal::accent : ui::pal::amber) + 30;
@@ -414,8 +415,8 @@ void Home::page_overview(const D2D1_RECT_F& r)
         std::wstring names;
         for (const Account& a : s.accounts)
             names += (names.empty() ? L"" : L", ") + a.user;
-        if (!s.signin.empty()) { // (a website sign-in: signed in as, else Sign in with Discord)
-            const std::wstring label = signing_in() ? L"Signing In..." : L"Sign in with Discord";
+        if (!s.signin.empty()) { // (a website sign-in: signed in as, else its Sign In button)
+            const std::wstring label = signing_in() ? L"Signing In..." : directory::button(s.host);
             const float sw = canvas_.compact_width(label);
             fact(r.left, cy, !s.accounts.empty(), s.accounts.empty() ? L"Not signed in" : L"Signed in as " + s.accounts[s.account].user,
                  L"On " + s.signin.substr(8) + L", in your browser", s.accounts.empty() ? w - sw - 12 : w);

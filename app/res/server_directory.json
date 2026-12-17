@@ -1,0 +1,25 @@
+{
+  "about": "The App's server directory (Add a server > Directory), built into VanaCoreApp.dll. Each server: name, host (its login), version (its XI Loader's, \"\" for Auto), link (its site or Discord), icon (an RCDATA resource in VanaCoreApp.Dll.rc, \"\" for initials), client (\"own\": its launcher installs its own client; \"retail\": the retail install), and signin when its launcher signs in on its website instead of a name and password: site (the website's origin, which serves /api/launcher/session/...) and button (the Sign In button's label).",
+  "servers": [
+    {
+      "name": "CatsEyeXI",
+      "host": "server.catseyexi.com",
+      "version": "",
+      "link": "https://discord.gg/catseyexi",
+      "icon": "SERVER_CATSEYEXI",
+      "client": "own"
+    },
+    {
+      "name": "Unbound XI",
+      "host": "play.unboundxi.net",
+      "version": "",
+      "link": "https://www.unboundxi.net",
+      "icon": "SERVER_UNBOUNDXI",
+      "client": "own",
+      "signin": {
+        "site": "https://www.unboundxi.net",
+        "button": "Sign in with Discord"
+      }
+    }
+  ]
+}

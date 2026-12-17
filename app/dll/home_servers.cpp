@@ -5,9 +5,10 @@
 // DPAPI, as hex), its settings file vanacore.ini (a copy of Retail's when it's made: its graphics and Pivot its own), and its
 // icon. vanacore.ini's [app.servers] lists their folders in order, [app] server the one picked ("" Retail).
 //
-// Add a server: the directory (kListings: a server's name, host, link and icon filled in), another launcher's install (its
+// Add a server: the directory (directory.h, res\server_directory.json: a server's name, host, link and icon filled in), another launcher's install (its
 // game files, server, XI Loader, Pivot overlays and Ashita / Windower addons found; the addons copied into VanaCore when it's
 // saved), or by hand. The same form edits one.
+#include "directory.h"
 #include "home.h"
 #include "net.h"
 #include "signin.h"
@@ -38,16 +39,6 @@ namespace vcapp {
 namespace {
 
 constexpr std::size_t kNameMost = 40, kHostMost = 128, kLinkMost = 200, kUserMost = 64, kPasswordMost = 128, kOtpMost = 400; // the fields' most (a One-Time Password key may be pasted as its otpauth:// link)
-
-// The directory: servers a player can add with their details filled in (icon: an RCDATA resource of VanaCoreApp.Dll.rc).
-// `own`: it needs its own client (its launcher installs it), else it plays on the retail install.
-struct Listing {
-    const wchar_t *name, *host, *version, *link, *icon;
-    bool own;
-};
-constexpr Listing kListings[] = {
-    {L"CatsEyeXI", L"server.catseyexi.com", L"", L"https://discord.gg/catseyexi", L"res:SERVER_CATSEYEXI", true},
-};
 
 // The XI Loader versions the form offers ("": Auto); VanaCore's login speaks 2.x and 3.x
 struct LoginVersion {
@@ -417,8 +408,12 @@ void Home::load_servers()
         s.own = same(read_ini(file, L"server", L"files"), L"own");
         s.folder = trimmed(read_ini(file, L"server", L"folder"));
         s.signin = signin::origin_of(trimmed(read_ini(file, L"server", L"signin")));
-        if (s.signin.empty() && s.own) // (one added before the App knew website sign-ins: its launcher's, when it's installed)
-            s.signin = signin_site(parent(parent(s.folder)), s.host);
+        // what its directory listing has that it hasn't (one added before the App knew website sign-ins, or before its listing
+        // had them): its website sign-in, its icon
+        if (const directory::Listing* l = directory::find(s.host); l != nullptr) {
+            s.signin = s.signin.empty() ? l->signin : s.signin;
+            s.icon = s.icon.empty() ? l->icon : s.icon;
+        }
         for (const std::wstring& key : keys_of(file, L"accounts")) {
             const std::wstring value = read_ini(file, L"accounts", key.c_str());
             const std::size_t bar = value.rfind(L'|');
@@ -1073,37 +1068,6 @@ bool Home::launch_signed_in(const Server& s, const std::string& user, const std:
     return false;
 }
 
-// The website a launcher signs in on, for the server at `host`: the siteOrigin in an Electron launcher's
-// resources\launcher.config.json (Unbound XI's) whose loginHost is `host`, in `root` (or the folders around it) or an
-// installed launcher's (%LOCALAPPDATA%\Programs\<launcher>). "" when none is found.
-std::wstring Home::signin_site(const std::wstring& root, const std::wstring& host) const
-{
-    std::vector<std::wstring> configs = {root + L"\\resources\\launcher.config.json", parent(root) + L"\\resources\\launcher.config.json"};
-    wchar_t local[MAX_PATH] = {};
-    if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) > 0) {
-        const std::wstring programs = std::wstring(local) + L"\\Programs\\";
-        WIN32_FIND_DATAW f{};
-        const HANDLE find = FindFirstFileW((programs + L"*").c_str(), &f);
-        if (find != INVALID_HANDLE_VALUE) {
-            do {
-                if ((f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && f.cFileName[0] != L'.')
-                    configs.push_back(programs + f.cFileName + L"\\resources\\launcher.config.json");
-            } while (FindNextFileW(find, &f));
-            FindClose(find);
-        }
-    }
-    for (const std::wstring& config : configs) {
-        std::string text;
-        json::Value v;
-        if (!read_text(config, text, 256 * 1024) || !json::parse(text, v))
-            continue;
-        const std::wstring login = net::wide(v["loginHost"].str()), site = signin::origin_of(net::wide(v["siteOrigin"].str()));
-        if (!site.empty() && !login.empty() && (host.empty() || same(login, host)))
-            return site;
-    }
-    return {};
-}
-
 // --- another launcher's install ----------------------------------------------------------------------------------------
 
 // What's in `root`: its game files (FFXiMain.dll's folder), its XI Loader (xiloader.exe's version), its server (Ashita's boot
@@ -1165,7 +1129,8 @@ void Home::scan_install(const std::wstring& root)
         if (!found->addons.empty() || !found->plugins.empty() || !found->lines.empty())
             scan->installs.push_back(found);
     }
-    scan->signin = signin_site(root, scan->host);
+    const directory::Listing* listed = directory::find(scan->host); // (its website sign-in: the directory's, for its server)
+    scan->signin = listed != nullptr ? listed->signin : L"";
     scan_ = scan;
 }
 
@@ -1237,7 +1202,7 @@ void Home::page_accounts(const D2D1_RECT_F& r)
     float y = r.top + 10; // (the heading's row: its button as far from the panel's top as from the line under it)
     canvas_.text(profiles ? L"PROFILES" : L"ACCOUNTS", ui::Font::Label, r.left, y, ui::rgb(ui::pal::dim));
     const bool website = !s.signin.empty(); // (a website sign-in: Sign In, no names or passwords)
-    const std::wstring add = profiles ? L"Add Profile" : website ? (signing_in() ? L"Signing In..." : L"Sign in with Discord") : L"Add Account";
+    const std::wstring add = profiles ? L"Add Profile" : website ? (signing_in() ? L"Signing In..." : directory::button(s.host)) : L"Add Account";
     const float aw = website ? canvas_.compact_width(add) : canvas_.button_width(add, ui::icon::add), ah = website ? ui::kCompactH : ui::kButtonH;
     const D2D1_RECT_F a = D2D1::RectF(r.right - aw, y - ah / 2, r.right, y + ah / 2);
     if (!note_.empty()) // (what was just done, "Saved"; no line otherwise)
@@ -1305,7 +1270,7 @@ void Home::page_accounts(const D2D1_RECT_F& r)
     const float row = 30;
     const int rows = std::max(0, static_cast<int>((r.bottom - top) / row)), count = static_cast<int>(s.accounts.size());
     if (count == 0 && account_form_ == -2) {
-        canvas_.text(website ? L"Not signed in yet: press Sign in with Discord, or START, and finish in your browser"
+        canvas_.text(website ? L"Not signed in yet: press " + directory::button(s.host) + L", or START, and finish in your browser"
                              : L"No accounts yet: add the one you log in to " + s.name + L" with",
                      ui::Font::Small, r.left, top + row / 2, ui::rgb(ui::pal::dim));
         return;
@@ -1382,11 +1347,12 @@ void Home::page_directory(const D2D1_RECT_F& r)
     y += 24;
     canvas_.line(r.left, y, r.right, y, ui::rgb(ui::pal::white, 0.08f));
     const float row = 46, top = y + 2;
-    const int count = static_cast<int>(std::size(kListings)), rows = static_cast<int>((r.bottom - 24 - top) / row);
+    const std::vector<directory::Listing>& listings = directory::list();
+    const int count = static_cast<int>(listings.size()), rows = static_cast<int>((r.bottom - 24 - top) / row);
     dir_scroll_ = std::max(0, std::min(dir_scroll_, count - rows));
     for (int k = 0; k < rows && dir_scroll_ + k < count; ++k) {
         const int i = dir_scroll_ + k;
-        const Listing& l = kListings[i];
+        const directory::Listing& l = listings[i];
         const float cy = top + k * row + row / 2;
         Server tile;
         tile.id = tile.name = l.name;
@@ -1397,7 +1363,7 @@ void Home::page_directory(const D2D1_RECT_F& r)
         const std::wstring label = L"Add";
         const float bw = canvas_.button_width(label, ui::icon::add), room = r.right - bw - 12 - (r.left + 46);
         canvas_.text(canvas_.fit(l.name, ui::Font::Body, room, false), ui::Font::Body, r.left + 46, cy - 9, ui::rgb(ui::pal::white));
-        canvas_.text(canvas_.fit(std::wstring(l.host) + L"  \x00B7  " + (l.own ? L"its own client" : L"the retail install"), ui::Font::Small, room, false),
+        canvas_.text(canvas_.fit(l.host + L"  \x00B7  " + (l.own ? L"its own client" : L"the retail install"), ui::Font::Small, room, false),
                      ui::Font::Small, r.left + 46, cy + 10, ui::rgb(ui::pal::dim));
         if (added) {
             const std::wstring done = L"Added";
@@ -1710,10 +1676,11 @@ bool Home::press_servers(int hit)
         field_ = form_.host.empty() ? kFieldHost : kFieldName;
         return true;
     }
-    if (hit >= kDirRow && hit < kDirRow + static_cast<int>(std::size(kListings))) {
-        const Listing& l = kListings[hit - kDirRow];
+    if (hit >= kDirRow && hit < kDirRow + static_cast<int>(directory::list().size())) {
+        const directory::Listing& l = directory::list()[hit - kDirRow];
         form_ = Server{};
         form_.name = l.name, form_.host = l.host, form_.version = l.version, form_.link = l.link, form_.icon = l.icon, form_.own = l.own;
+        form_.signin = l.signin;
         source_ = L"the directory";
         import_.reset();
         add_tab_ = kByHand;

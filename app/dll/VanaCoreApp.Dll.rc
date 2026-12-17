@@ -9,8 +9,11 @@ BACKDROP RCDATA "..\\res\\background.jpg"
 SYMBOLS RCDATA "..\\res\\symbols.ttf"
 // the Play button's: PT Serif Bold (OFL, res\ptserif_OFL.txt) cut to Latin-1 and punctuation (fontTools' pyftsubset)
 SERIF RCDATA "..\\res\\ptserif_bold.ttf"
-// the server directory's icons (home_servers.cpp's kListings): CatsEyeXI's gem, from its logo
+// the server directory (directory.h): its servers, and their icons (CatsEyeXI's gem, from its logo)
+SERVER_DIRECTORY RCDATA "..\\res\\server_directory.json"
 SERVER_CATSEYEXI RCDATA "..\\res\\server_catseyexi.png"
+// Unbound XI's mandragora, its website's apple-touch-icon.png
+SERVER_UNBOUNDXI RCDATA "..\\res\\server_unboundxi.png"
 // PlayOnline's globe (assets\pol.png): faint in the corner of Retail's Overview
 POL RCDATA "..\\res\\pol.png"
 

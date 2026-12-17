@@ -51,6 +51,7 @@
     <ClCompile Include="home_profiles.cpp" />
     <ClCompile Include="home_servers.cpp" />
     <ClCompile Include="signin.cpp" />
+    <ClCompile Include="directory.cpp" />
     <ClCompile Include="home_news.cpp" />
     <ClCompile Include="home_settings.cpp" />
     <ClCompile Include="home_update.cpp" />
@@ -66,6 +67,7 @@
     <ClInclude Include="bundled.h" />
     <ClInclude Include="home.h" />
     <ClInclude Include="signin.h" />
+    <ClInclude Include="directory.h" />
     <ClInclude Include="migrate.h" />
     <ClInclude Include="support.h" />
     <ClInclude Include="..\exe\json.h" />

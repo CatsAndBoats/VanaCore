@@ -132,8 +132,8 @@ yet; a server with other ports, a key to hold it to or the hairpin fix can have 
 `dataport=`, `viewport=`, `profileport=`, `fingerprint=` and `hairpin=1` in its `vanacore.ini` meanwhile. Started with no `--user` or `--password`, VanaCore.exe shows XI Loader's menu (make an
 account, change a password, set up a one-time password) in its console.
 
-Add a server (the rail's +) fills the form from the directory (`kListings` in `dll\home_servers.cpp`, icons as
-`SERVER_*` resources), from another launcher's folder (its FINAL FANTASY XI, `xiloader.exe`'s version, its Ashita boot
+Add a server (the rail's +) fills the form from the directory (`res\server_directory.json`, built in as a resource;
+icons as `SERVER_*` resources; a listing's `signin` makes its servers sign in on the website, its `button` the label), from another launcher's folder (its FINAL FANTASY XI, `xiloader.exe`'s version, its Ashita boot
 configs' `--server`, `polplugins\DATs` overlays for Pivot, and its Ashita and Windower addons, copied over by
 `migrate.h` when it's saved), or by hand.
 
@@ -143,6 +143,21 @@ server picks what loads at its start. Its settings file's `[addons] boot=boot.<i
 made from that install's boot script instead), which VanaCore runs in place of `boot.txt`. The Addons
 tab's switches add or take out its `/addon load <name> <kind>` (`/plugin load`) lines; From Ashita / From Windower add to
 the collection and put the loads in the server's script.
+
+### Adding your server to the directory
+
+A server lists itself with a pull request that adds an entry to `app\res\server_directory.json`:
+
+- `name`: what the App calls it.
+- `host`: its login server.
+- `version`: its XI Loader version, or `""` for Auto.
+- `link`: its website or Discord.
+- `client`: `"own"` when its launcher installs its own FINAL FANTASY XI, `"retail"` when it plays on the retail install.
+- `icon`: optional. A square PNG added to `res\` and as a `SERVER_<NAME>` line in `dll\VanaCoreApp.Dll.rc`, named here
+  without `res:`. Leave it `""` for the server's initials.
+- `signin`: only for a server whose launcher signs in on its website instead of a name and password. `site` is the
+  website's origin, which serves `/api/launcher/session/start`, `status`, `play` and `logout` as Unbound XI's does. `button`
+  is the Sign In button's label, for example `"Sign in with Discord"`.
 
 ## Addons tab
 
