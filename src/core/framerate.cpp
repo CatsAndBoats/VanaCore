@@ -262,11 +262,11 @@ ULONGLONG g_next_poll = 0;
 // plays a cutscene as fast as the PC draws while vsync holds the rest of the game to the screen. Direct3D 12 and 11 take
 // it at the next Present (vanacore_gfx_set_vsync); Direct3D 9 only takes vsync at a Reset, so it keeps [graphics] vsync.
 int g_vsync_cutscene = -1;
-// [client] cutscene.speed: how many times faster the game's time runs in an event, 1 (normal, the default) to 6: TrueFPS's
+// [client] cutscene.speed: how many times faster the game's time runs in an event, 1 (normal, the default) to 10: TrueFPS's
 // cutscene speed-up, on its timing (smoothfps.cpp), with the frame rate as it is (fps.cutscene, else fps.max). The event
 // runs on smooth timing for it at any rate, framepacing.smooth or not: on the game's own timing a frame is at least a 60th,
 // so the frame rate alone (fps.cutscene=0 without smooth timing, FastCS's way) is the only other speed-up, and only above 60.
-constexpr int kMostSpeed = 6;
+constexpr int kMostSpeed = 10; // TrueFPS stops at 6; at 10 a cutscene move's step is 20 ticks, a long frame's own
 int g_speed = 1;
 
 // Whether Present waits for the display now: vsync.cutscene in an event when it is set, else `vsync`

@@ -18,7 +18,7 @@ namespace vanacore::smoothfps {
 // Once a frame on the game's thread, just before Present. `wanted`: framerate.cpp asks for smooth timing and nothing
 // else has the game's timing code (framepacing.cpp's patches are out). The first time it's wanted the game's code is
 // looked for (logged); while wanted it's patched in and kept on the clock, and when not, every change is taken out and
-// the game's own timer is back. `speed`: the cutscene speed-up framerate.cpp asks for ([client] cutscene.speed, 1 to 6,
+// the game's own timer is back. `speed`: the cutscene speed-up framerate.cpp asks for ([client] cutscene.speed, 1 to 10,
 // while the player is in an event; 1 is none), TrueFPS's: on the smooth clock the game's time runs that many times
 // faster while the client's own event flag is up too, with the frame rate as it is. Held at 1x while one of the
 // event's menus (a question, an item to hand over) has focus, as TrueFPS's default pause list has it.
