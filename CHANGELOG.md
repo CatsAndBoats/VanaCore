@@ -1,6 +1,15 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.65
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.66
+
+### Changed
+- Ashita addons: a style.FontSizeBase an addon sets (imguistyle's saved size) holds from the next frame on, wherever it's set. ImGui puts the drawing font's size back into the live style at every Begin, PushFont and PopFont, and VanaCore loads addons inside ImGui's frame, so the size imguistyle loaded at login was gone by the frame's end; it's now also ImGui's next-frame size, as ImGui's own style editor sets it. The default stays 18 px, Ashita 4.30's own (Ashita takes another only from its boot config's [ashita.imgui.fonts]); VanaCore's own windows follow the size as they follow ImGui's font size (issue #82) (src\core\lua_imgui_methods.inc, docs\reference.md)
+- Windower addons: get_camera's x, y and z are where the camera is in the game's own axes, y the height, as Windower copies them from matrix_inverse's fourth row (LuaCore 0x10090232); they were in get_mob_by_*'s order, z the height. questmarks checks the two agree every frame and, while they didn't, drew no quest marks over anyone's head (issue #81) (src\core\lua\compat\windower.lua, docs\windower-api.md)
+
+### Fixed
+- Ashita addons that pack a negative number as a 4-byte unsigned integer work again: Captain no longer fills the chat log with "bad argument #2 to 'pack' (unsigned overflow)" on every packet. Ashita's string.pack, string.unpack and string.packsize are Lua 5.3's with a 32-bit Lua Integer (read from Ashita's Addons.dll): j, J, l, L and T are 4 bytes, a number is cut to 32 bits toward zero (out of range or NaN is -2^31), overflow is checked only under 4 bytes, bytes past 4 extend the sign for signed options and are 0 for unsigned, and unpack gives 32-bit signed results (I4 FF FF FF FF is -1). The compat had j at 8 bytes and refused I4 -1, which bit.bor's signed results give for any float with its sign bit set. A test of every format against Ashita's behaviour runs in tools\luatest (src\core\lua\compat\ashita.lua, tools\luatest\ashita_pack_test.lua, tools\luatest\run.cmd)
+
+## 0.9.65
 
 ### Changed
 - Any resolution can be typed in: /vana > Graphics > Display has a pencil before Resolution, Background resolution and UI resolution (issue #83)
