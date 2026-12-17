@@ -408,25 +408,53 @@ void recolour_label(const char* quad, std::uint32_t& colour, int flags)
     colour = given;
 }
 
-// The patches' bytes written as `values` say, with one change of the pages' protection round them all (the window draw and
-// the button place, 0x1000 bytes apart in FFXiMain's code): the game's thread draws with them (on_frame and the window draws
-// are on it), and with the main menu's own nudge or flash they're written at its draw and back after it, each frame
+// The patches close together, each run at most 512 bytes from its first to its last (the window draw's, the button place's:
+// 0x1000 bytes apart in FFXiMain's code). With [client] cpu.x87 a longer stretch of the game's code made writable takes every
+// converted function off for half a second (x87.cpp), and these are written at each draw of the main menu with its own nudge
+// or flash, every frame; one this short gives back only the functions it touches.
+struct Run {
+    std::uintptr_t low = 0, size = 0;
+    DWORD protect = 0;
+};
+
+int runs_of(const int (&order)[kPatches], int count, Run (&runs)[kPatches])
+{
+    constexpr std::uintptr_t kRunMost = 512;
+    int made = 0;
+    for (int i = 0; i < count; ++i) {
+        const std::uintptr_t at = g_patches[order[i]].at;
+        if (made == 0 || at + 1 - runs[made - 1].low > kRunMost)
+            runs[made++] = {at, 0, 0};
+        runs[made - 1].size = at + 1 - runs[made - 1].low;
+    }
+    return made;
+}
+
+// The patches' bytes written as `values` say, with a change of the pages' protection round each run of them, and none written
+// unless every run could be made writable: the game's thread draws with them (on_frame and the window draws are on it), and
+// with the main menu's own nudge or flash they're written at its draw and back after it, each frame
 void write_all(const std::uint8_t (&values)[kPatches])
 {
-    std::uintptr_t low = ~std::uintptr_t{0}, high = 0;
-    for (const Patch& patch : g_patches)
-        if (patch.at != 0) {
-            low = std::min(low, patch.at);
-            high = std::max(high, patch.at + 1);
-        }
-    DWORD protect = 0;
-    if (high == 0 || !VirtualProtect(reinterpret_cast<void*>(low), high - low, PAGE_EXECUTE_READWRITE, &protect))
-        return;
+    int order[kPatches] = {};
+    int count = 0;
     for (int i = 0; i < kPatches; ++i)
         if (g_patches[i].at != 0)
-            *reinterpret_cast<std::uint8_t*>(g_patches[i].at) = values[i];
-    VirtualProtect(reinterpret_cast<void*>(low), high - low, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(low), high - low);
+            order[count++] = i;
+    std::sort(order, order + count, [](int a, int b) { return g_patches[a].at < g_patches[b].at; });
+    Run runs[kPatches];
+    const int total = runs_of(order, count, runs);
+    int open = 0;
+    while (open < total && VirtualProtect(reinterpret_cast<void*>(runs[open].low), runs[open].size, PAGE_EXECUTE_READWRITE,
+                                          &runs[open].protect))
+        ++open;
+    if (open == total)
+        for (int i = 0; i < count; ++i)
+            *reinterpret_cast<std::uint8_t*>(g_patches[order[i]].at) = values[order[i]];
+    for (int i = open - 1; i >= 0; --i) { // (last first: two runs on one page put back what the page had)
+        DWORD ignored = 0;
+        VirtualProtect(reinterpret_cast<void*>(runs[i].low), runs[i].size, runs[i].protect, &ignored);
+        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(runs[i].low), runs[i].size);
+    }
 }
 
 // g_patches[first...] kept from `match` plus each of `offsets` (none if it wasn't found)
