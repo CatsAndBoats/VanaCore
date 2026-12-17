@@ -96,7 +96,9 @@ The layer is `src/core/lua/compat/windower.lua`. It provides `windower.*` (`add_
 `action`, `action message`, `gain buff`, `lose buff`, `time change`, `day change`, `moon change`, `weather change`,
 `ipc message`. The derived ones (`hp change`, `zone change`, ...) are worked out each frame from `vana.game.self()`.
 
-**Commands**: `//name args` (or `//lua command name args`) runs the addon's `addon command` event. Windower's
+**Commands**: `//name args` (or `//lua command name args`) runs the addon's `addon command` event, and so does
+`/name args` while the game has no `/name` of its own. A game command stays the game's, as in Windower: the Assist
+addon's is `//assist` (`/assist` is the game's), Parse's `//p` (`/p` is party chat). Windower's
 libraries and resources are the real ones, in `addons\windower\libs` and `res`, laid out as Windower's addons folder so
 their relative paths work.
 

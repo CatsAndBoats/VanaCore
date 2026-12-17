@@ -16,6 +16,7 @@
 #include <string>
 
 #include "../../chat.hpp"
+#include "../../commands.hpp"
 #include "../../console.hpp"
 #include "../../crash.hpp"
 #include "../../d3d8.hpp"
@@ -819,14 +820,18 @@ bool on_command(const std::string& line)
     size_t start = 0;
     while (start < line.size() && (line[start] == ' ' || line[start] == '\t'))
         ++start;
-    if (line.compare(start, 2, "//") != 0)
+    // //name, or /name while the game has no /name (VanaCore's commands take one slash): the game's own /name stays the
+    // game's, as in Windower, where only // reaches a plugin
+    const bool doubled = line.compare(start, 2, "//") == 0;
+    if (!doubled && line.compare(start, 1, "/") != 0)
         return false;
-    const size_t word = start + 2;
+    const size_t word = start + (doubled ? 2 : 1);
     size_t end = word;
     while (end < line.size() && line[end] != ' ' && line[end] != '\t')
         ++end;
-    Plugin* plugin = find_command(std::string_view(line).substr(word, end - word));
-    if (plugin == nullptr || plugin->crashed)
+    const std::string_view name = std::string_view(line).substr(word, end - word);
+    Plugin* plugin = find_command(name);
+    if (plugin == nullptr || plugin->crashed || (!doubled && commands::game_has(name)))
         return false;
     // What follows its name, the space included (as Windower passes it).
     const std::string args = line.substr(end);

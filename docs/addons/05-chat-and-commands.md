@@ -78,6 +78,10 @@ Lines starting with `//` are addons' own by convention: the game never sees them
 
 Quoted arguments (`/greeter say "hello there"`) are yours to parse: `e.command` is the raw line.
 
+A name the game has for its own command (`/assist`, `/p`, `/ma`) is best left to the game. `vana.chat.game_command(name)`
+says whether it has one (`'assist'` or `'/assist'`, any case), from the game's own list of its commands; a Windower addon's
+command answers `/name` only when it's false, and `//name` always.
+
 ## Reading chat lines
 
 Each line coming into the chat log raises `text_in`; each line the player sends raises `text_out`:

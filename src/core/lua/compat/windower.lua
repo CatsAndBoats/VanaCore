@@ -2721,14 +2721,24 @@ local function answers_to(command)
     return _addon.name ~= nil and tostring(_addon.name):lower() == command
 end
 
--- "//dp gun" (or "//lua command dp gun") runs the addon's 'addon command' event with "gun".
+-- "//dp gun" (or "//lua command dp gun") runs the addon's 'addon command' event with "gun". "/dp gun" does too while the
+-- game has no /dp (VanaCore's commands take one slash). A /command the game has stays the game's, as in Windower, where
+-- only // reaches an addon: //assist is the Assist addon's and /assist the game's, //p Parse's and /p party chat.
 vana.events.on('command', function (e)
-    local text = e.command:match('^%s*//(.*)$')
+    local slashes, text = e.command:match('^%s*(//?)(.*)$')
     if text == nil then
         return
     end
     local args = arguments(text)
     if #args == 0 then
+        return
+    end
+    if slashes == '/' then
+        if answers_to(args[1]) and not vana.chat.game_command(args[1]) then
+            table.remove(args, 1)
+            raise('addon command', unpack(args))
+            e.blocked = true
+        end
         return
     end
     if (args[1]:lower() == 'lua' and (args[2] == 'c' or args[2] == 'command') and args[3]) then

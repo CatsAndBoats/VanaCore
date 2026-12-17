@@ -42,6 +42,7 @@
 #include "client.hpp"
 #include "clients.hpp"
 #include "clipboard.hpp"
+#include "commands.hpp"
 #include "compat/ashita/host.hpp"
 #include "compat/windower/objects.hpp"
 #include "console.hpp"
@@ -907,6 +908,13 @@ int chat_set_input(lua_State* L)
     size_t length = 0;
     const char* text = luaL_checklstring(L, 1, &length);
     lua_pushboolean(L, chat::set_input_line(std::string_view(text, length)) ? 1 : 0);
+    return 1;
+}
+
+// chat.game_command(name) -> bool: whether the game has the command ("assist", "/p"), from its own list of them
+int chat_game_command(lua_State* L)
+{
+    lua_pushboolean(L, commands::game_has(luaL_checkstring(L, 1)) ? 1 : 0);
     return 1;
 }
 
@@ -3848,6 +3856,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "preview", &chat_preview);
     set_function(L, "input", &chat_input);
     set_function(L, "set_input", &chat_set_input);
+    set_function(L, "game_command", &chat_game_command);
     lua_setfield(L, -2, "chat");
 
     lua_newtable(L);

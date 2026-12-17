@@ -247,7 +247,11 @@ std::string windower_command(const std::string& command)
         return after_words(command, 1);
     if (command[0] == '/')
         return command;
-    return "/" + command; // (an addon's command: one slash in VanaCore)
+    if (word == "echo")
+        return "/" + command; // (Windower's console echo: the game's /echo, in the chat log)
+    // An addon's or plugin's command (gs c x, lua r gearswap): // as in Windower, so one named like a game command (Assist's
+    // assist, Parse's p) reaches the addon, not the game's /assist or /p
+    return "//" + command;
 }
 
 // Windower's settings, which only Windower has

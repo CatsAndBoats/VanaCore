@@ -1080,6 +1080,18 @@ Not scanned, byte-compared once the table is read: `kDrawStart` = `56 8B F1 6A 0
 - `site+0x19`, `+0x26`, `+0x22`, `+0x23`, `+0x27` offsets into matches.
 - Hard-coded chat manager fields: input state `+0xF108`, text `+0x7E30+0x6C4`, length `+0x7E30+0x888` (`chat.cpp:95-98`). docs say `0x4630-0x2D608` shifted `+0x8` in retail, so these are suspect; not verified in retail.
 
+#### The game's own command names (`src/core/commands.cpp`)
+
+**Setting:** always, read the first time a line's first word needs checking (`commands::game_has`, Lua `vana.chat.game_command`).
+**What it does:** Reads the game's table of its slash commands (`/ver` to `/localsettings`, 277 in each build checked; `/assist` and `/as`, `/party` and `/p` each a record), so a Windower addon's or plugin's command reaches it as `/name` only when the game has no `/name` (`windower.lua`'s `command` handler, `compat/windower/host.cpp`). Read only.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kAssistRecord` (`commands.cpp`) | the `/assist` record: its name padded to 20 bytes | `2F 61 73 73 69 73 74 00` and 12 more `00` | walked back and on in 24-byte records (name in 20 bytes, zero padded, then a 16-bit id and flags) while each is a `/` name. Scanned over `SizeOfImage` (it's in `.data`) |
+
+**CatsEyeXI address:** the table starts at FFXiMain.dll file offset 0x2C818 (`.data`), `/assist` at 0x2CC20.
+**Retail:** the same table, 277 records from file offset 0x2C808 (`/assist` at 0x2CC10), read from the file. Not found: the log says so (`Commands: the game's command list wasn't found`) and every `/name` stays the game's, as before (an addon's command then needs `//`).
+
 #### Row spacing (`src/core/chat.cpp`)
 
 **Setting:** `[client] chat.lineheight`

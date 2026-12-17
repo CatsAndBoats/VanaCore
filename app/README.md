@@ -153,14 +153,15 @@ Nothing VanaCore's folder has already is replaced, so running it again adds only
   `config\plugins` and a copied plugin's `config\<name>` to `config\`, the other scripts to `scripts\`. `scripts\default.txt`
   (else the script a `config\boot\*.ini` names) goes into `boot.txt`: `/load <p>` as `/plugin load <p> ashita`, `/addon load
   <a>` with `ashita` when it was copied, `/input <command>` (alone or a bind's) as the command, the rest as it is.
-- Windower: `addons\<name>` to `addons\windower` (an addon's `data\` with it), `plugins\*.dll` to `plugins\windower`, the other
-  scripts to `scripts\`. `scripts\init.txt` and the launcher's autoloaded plugins (`settings.xml`) go into `boot.txt`: `lua load
-  <a>` as `/addon load <a> windower`, `load <p>` as `/plugin load <p> windower`, `bind`, `alias`, `wait`, `exec` and `input` as
-  VanaCore's, an addon's command with one slash, Windower's own settings (`console_*`, `game_*`) as comments. A `//` line is a
-  comment in Windower's scripts and stays one. Before 0.1.13 it was run as a command (`/Addons not loaded through the launcher`
-  opened `/addons` at every start, a `// lua load` taken out was loaded): at its start the App makes those lines, in the
-  `# From Windower (...)` part of each boot script, the comments they were again, from that `init.txt` (Windower's own
-  `init.txt`'s comments when it's gone), keeping the script first as `<name>.txt.before-comments`.
+- Windower: `addons\<name>` to `addons\windower` (an addon's `data\` with it), `plugins\*.dll` to `plugins\windower`, the
+  other scripts to `scripts\`. `scripts\init.txt` and the launcher's autoloaded plugins (`settings.xml`) go into `boot.txt`:
+  `lua load <a>` as `/addon load <a> windower`, `load <p>` as `/plugin load <p> windower`, `bind`, `alias`, `wait`, `exec` and
+  `input` as VanaCore's, an addon's command with `//` as in Windower (`assist me` as `//assist me`: `/assist` is the game's),
+  Windower's own settings (`console_*`, `game_*`) as comments. A `//` line is a comment in Windower's scripts and stays one.
+  Before 0.1.13 it was run as a command (`/Addons not loaded through the launcher` opened `/addons` at every start, a `// lua
+  load` taken out was loaded): at its start the App makes those lines, in the `# From Windower (...)` part of each boot
+  script, the comments they were again, from that `init.txt` (Windower's own `init.txt`'s comments when it's gone), keeping
+  the script first as `<name>.txt.before-comments`.
 
 Ashita's `addons\libs` is left out (VanaCore carries the libraries). Windower's is too, but for what VanaCore doesn't carry,
 copied to `addons\windower\libs`: a library from elsewhere (HealBot's `lor\`). LuaSec (`ssl`) stays behind, its `ssl.dll`
