@@ -129,6 +129,7 @@ const std::vector<Entry>& entries()
           {" delete <name>", "take an alias off"},
           {" list", "the aliases"},
           {" clear", "take every alias off"}}},
+        {"unalias", {{" <name>", "take an alias off (as /alias delete)"}}},
         {"raw", {{" <command>", "send the command to the game as it is, past every addon and plugin"}}},
         {"keybinds",
          {{"", "open or close the key binds window"}, {" new", "open it at a new bind"}, {" close", "close it"}},

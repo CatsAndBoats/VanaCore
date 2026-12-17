@@ -274,6 +274,11 @@ bool command(std::string_view line)
 {
     size_t at = 0;
     const std::string name = lower(next_word(line, at));
+    // Windower's console takes an alias off with unalias <trigger> (Sage runs it as it unloads)
+    if (name == "/unalias" || name == "//unalias") {
+        remove(line, at);
+        return true;
+    }
     if (name != "/alias" && name != "//alias")
         return false;
     size_t after = at;

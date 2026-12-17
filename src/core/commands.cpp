@@ -17,7 +17,7 @@ namespace {
 
 // What VanaCore needs to be run at all: loading addons and plugins (the /vana window is an addon), scripts and their waits,
 // binds and aliases. A [commands] key for one of these is ignored.
-constexpr const char* kKept[] = {"addon", "plugin", "exec", "vana", "wait", "bind", "unbind", "unbindall", "alias", "keybinds"};
+constexpr const char* kKept[] = {"addon", "plugin", "exec", "vana", "wait", "bind", "unbind", "unbindall", "alias", "unalias", "keybinds"};
 
 std::mutex g_lock;
 std::vector<std::string> g_off; // lower case, without the slashes

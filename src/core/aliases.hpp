@@ -28,6 +28,7 @@ void reload(const wchar_t* ini);
 //   /alias (del | delete) <trigger>  takes an alias off (remove and rem too)
 //   /alias clear                     takes every alias off
 //   /alias list                      lists them
+//   /unalias <trigger>               takes an alias off (Windower's console command)
 bool command(std::string_view line);
 
 // `line` with its first word put in place of an alias's command (an alias's command that starts with another alias is
