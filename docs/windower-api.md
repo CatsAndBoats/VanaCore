@@ -286,8 +286,12 @@ Windower copies two 4x4 matrices out of the game and hands back `matrix`, `matri
 from the scene's own camera (`vana.world.camera()`, added in `widgets.cpp`: the Direct3D view and projection the
 frame drew with, the camera's place, and the viewport). The inverse and the quaternion are worked out in Lua. The
 matrices keep Direct3D's order and the game's draw axes (the height is the second one), so a world point
-multiplied through them lands where the game draws it; `x`/`y`/`z` are in the order `get_mob_by_*` uses, with `z`
-the height. `aspect` is the projection's own shape, not the window's: the game does not draw the world at the
+multiplied through them lands where the game draws it. `x`/`y`/`z` are in those axes too, not in `get_mob_by_*`'s:
+LuaCore (`0x1008F930`, the camera's struct for `get_camera` at `0x100746D0`) copies them from `matrix_inverse`'s
+fourth row (`+0x70`, `+0x74`, `+0x78` into `+0xC0`, `+0xC4`, `+0xC8`, at `0x10090232`), so `y` is the height and
+the two always agree. questmarks checks that they do on every frame and draws no marker when they don't; VanaCore
+gave `get_mob_by_*`'s order (`z` the height) until 17 December 2026, and questmarks drew nothing (issue 81).
+`aspect` is the projection's own shape, not the window's: the game does not draw the world at the
 window's aspect (on a 3440x1440 screen the projection's is 1.60 against the window's 2.39), and it has to agree
 with `fov_h` and `fov_v`. At the title screen and while a zone loads there is no camera: `valid` is false and the matrices are
 the identity.

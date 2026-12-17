@@ -2931,11 +2931,12 @@ end
 
 -- get_camera(): the scene's camera this frame, as Windower's has it: `matrix` the view matrix and `projection_matrix`
 -- the projection, each four rows of four (1-indexed), `matrix_inverse` the view's inverse (the camera's place and
--- turn in the world), `x`, `y`, `z` where the camera is (as get_mob_by_* has positions: z the height), the
--- `orientation_*` quaternion of the way it faces, `aspect`, `fov_v` and `fov_h` (radians), and `valid`. The matrices
--- are the game's own, in Direct3D's order and axes (the height is the second one), so an addon multiplying a world
--- point through them gets what the game draws. `valid` is false at the title screen and while a zone loads, with the
--- matrices left as the identity.
+-- turn in the world), `x`, `y`, `z` where the camera is, the `orientation_*` quaternion of the way it faces, `aspect`,
+-- `fov_v` and `fov_h` (radians), and `valid`. The matrices are the game's own, in Direct3D's order and axes (the height
+-- is the second one), so an addon multiplying a world point through them gets what the game draws. `x`, `y`, `z` are
+-- in those axes too, not get_mob_by_*'s: Windower copies them from matrix_inverse's fourth row (LuaCore 0x10090232),
+-- so `y` is the height. questmarks checks the two agree every frame and draws nothing when they don't. `valid` is
+-- false at the title screen and while a zone loads, with the matrices left as the identity.
 local function identity_rows()
     return { {1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1} }
 end
@@ -2989,7 +2990,7 @@ function windower.get_camera()
                    or (viewport[4] > 0 and viewport[3] / viewport[4] or 1)
     return {
         matrix = rows, matrix_inverse = inverse, projection_matrix = proj,
-        x = eye[1], y = eye[2], z = eye[3],
+        x = inverse[4][1], y = inverse[4][2], z = inverse[4][3],
         orientation_x = qx, orientation_y = qy, orientation_z = qz, orientation_w = qw,
         aspect = aspect,
         fov_v = proj[2][2] ~= 0 and 2 * math.atan(1 / proj[2][2]) or 0,
