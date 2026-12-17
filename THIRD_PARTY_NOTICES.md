@@ -158,7 +158,7 @@ Source: Google's Material Symbols (https://fonts.google.com/icons, https://githu
 
 ## PT Serif
 
-PT Serif Bold (https://fonts.google.com/specimen/PT+Serif), `app/res/ptserif_bold.ttf`, cut to Latin-1 and punctuation with fontTools' pyftsubset: built into VanaCore App's DLL (its Play button) and VanaCore.Core.dll (the label shown as the game starts). Copyright (c) 2010, ParaType Ltd. (http://www.paratype.com/public), with Reserved Font Names "PT Sans", "PT Serif" and "ParaType". Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org); the full license text is beside it (`app/res/ptserif_OFL.txt`).
+PT Serif Bold (https://fonts.google.com/specimen/PT+Serif), `app/res/ptserif_bold.ttf`, cut to Latin-1 and punctuation with fontTools' pyftsubset: built into VanaCore App's DLL (its Play button). Copyright (c) 2010, ParaType Ltd. (http://www.paratype.com/public), with Reserved Font Names "PT Sans", "PT Serif" and "ParaType". Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org); the full license text is beside it (`app/res/ptserif_OFL.txt`).
 
 ## LuaJIT 2.1
 

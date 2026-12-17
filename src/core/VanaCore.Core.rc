@@ -26,9 +26,6 @@ GM_ADMIN RCDATA "..\\..\\assets\\gm\\admin.png"
 GM_SGM RCDATA "..\\..\\assets\\gm\\sgm.png"
 GM_GM RCDATA "..\\..\\assets\\gm\\gm.png"
 
-// The top-left label's font (overlay_label.h): PT Serif Bold, VanaCore App's (OFL, app\res\ptserif_OFL.txt), cut to Latin-1
-LABEL_FONT RCDATA "..\\..\\app\\res\\ptserif_bold.ttf"
-
 // VanaCore's version as the DLL's ProductVersion (Explorer's Details; VanaCoreApp shows the installed VanaCore's from it).
 // Only the text: the numbers stay 0, the release sets version.hpp's text alone.
 VS_VERSION_INFO VERSIONINFO

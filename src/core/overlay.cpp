@@ -718,7 +718,7 @@ std::uint32_t background_argb(double opacity)
            channel(g_style.background[1]) << 8 | channel(g_style.background[2]);
 }
 
-#include "overlay_label.h" // load_label_font, label_style, set_label, draw_label: "VanaCore" and its version, top-left
+#include "overlay_label.h" // pick_label_font, label_style, set_label, draw_label: "VanaCore" and its version, top-left
 
 // The window's icons (the title bar's and Alt+Tab's, and the taskbar's) as VanaCore's, in place of the
 // game's own (PlayOnline's on retail): VanaCore.Core.dll's own icon 1, the one VanaCore.exe and the App carry.
@@ -1439,7 +1439,7 @@ void install(const wchar_t* ini, std::wstring title, std::wstring logo)
         read_settings(ini);
         log_style();
     }
-    load_label_font();
+    pick_label_font();
     set_label(); // after the style: this renders it
     set_logo();                             // after the label: it takes the label's height
     QueryPerformanceFrequency(&g_frequency);
