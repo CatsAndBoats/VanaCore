@@ -111,14 +111,19 @@ void patch_row(const RowSite& site, int height, const std::uint8_t* spaced)
 // (`lea edx,[eax+ecx-12h]`) and steps up by 16 (`sub esi,10h`), its sizing (0x10138670) makes it rows * 16 + 4 tall
 // (`shl cx,4`, `shl eax,4`), and the log gives it its top rows, 16 each (`shl ebx,4` at 0x10164136). With another spacing its
 // rows stayed 16 apart in a window as short: True Font's lines, the log's size, lay over each other and the top one was cut
-// (reported 2026-12-06). The five take the spacing: L + 2, L, `imul cx,cx,L`, `imul eax,eax,L`, `imul ebx,ebx,L` (the same
-// sizes), all five or none.
-RowSite g_hold_sites[5] = {
+// (reported 2026-12-06). Its layout each frame (0x101380D0 in retail's 2026-11 client) sizes it again, rows * 16 + 4 for its
+// part (`shl ecx,4`) and the window laid on the log (`shl esi,4`): the log kept L a held row and drew its extra row (the one a
+// new line slides out) under the hold window, which, 16 a row, left that row's last pixels showing at the log's top while
+// lines were held (reported 2026-12-17). The seven take the spacing: L + 2, L, `imul cx,cx,L`, `imul eax,eax,L`,
+// `imul ebx,ebx,L`, `imul ecx,ecx,L`, `imul esi,esi,L` (the same sizes), all seven or none.
+RowSite g_hold_sites[7] = {
     {"0F BF 46 6C 0F BF 4E 36 0F BF 3B 8D 54 08 EE", 14, 1, {0xEE}},
     {"83 C4 58 83 EE 10 83 C7 04 45", 5, 1, {0x10}},
     {"66 8B 47 1C 66 C1 E1 04 83 C1 04 51", 4, 4, {0x66, 0xC1, 0xE1, 0x04}},
     {"0F BF C0 8B 52 04 C1 E0 04 03 C1 3B D0", 6, 3, {0xC1, 0xE0, 0x04}},
     {"2A C3 C1 E3 04 66 01 5E 42", 2, 3, {0xC1, 0xE3, 0x04}},
+    {"8B 53 04 8B CE C1 E1 04 83 C1 04 5B 89 4A 04", 5, 3, {0xC1, 0xE1, 0x04}},
+    {"55 C1 E6 04 55 83 C6 04 6A 01 2B D0 56 52 51 8B 4F 08 50 E8", 1, 3, {0xC1, 0xE6, 0x04}},
 };
 bool g_hold_found = false;
 // The chat line's row: while it's typed on, or a menu is up, the log keeps its last row free for it, its text 16 shorter and
@@ -185,14 +190,16 @@ void apply_line_room(int height)
 void apply_row_sites(int height)
 {
     const auto rows = static_cast<std::uint8_t>(height);
-    const std::uint8_t hold[5][4] = {
+    const std::uint8_t hold[7][4] = {
         {static_cast<std::uint8_t>(-(height + 2))}, // lea edx,[eax+ecx-(height+2)]
         {rows},                                     // sub esi,height
         {0x66, 0x6B, 0xC9, rows},                   // imul cx,cx,height
         {0x6B, 0xC0, rows},                         // imul eax,eax,height
         {0x6B, 0xDB, rows},                         // imul ebx,ebx,height
+        {0x6B, 0xC9, rows},                         // imul ecx,ecx,height
+        {0x6B, 0xF6, rows},                         // imul esi,esi,height
     };
-    for (int i = 0; g_hold_found && i < 5; ++i)
+    for (int i = 0; g_hold_found && i < 7; ++i)
         patch_row(g_hold_sites[i], height, hold[i]);
     apply_line_room(height);
     const std::uint8_t slide[3] = {0x6B, 0xC9, rows}; // imul ecx,ecx,height

@@ -1097,6 +1097,8 @@ Not scanned, byte-compared once the table is read: `kDrawStart` = `56 8B F1 6A 0
 | `g_hold_sites[2]` | its height, rows * 16 + 4 (`shl cx,4`) | `66 8B 47 1C 66 C1 E1 04 83 C1 04 51` | `site+4..+7` = `imul cx,cx,height` |
 | `g_hold_sites[3]` | the same height in its fit test (`shl eax,4`) | `0F BF C0 8B 52 04 C1 E0 04 03 C1 3B D0` | `site+6..+8` = `imul eax,eax,height` |
 | `g_hold_sites[4]` | the log's top rows given to the hold window, 16 each (`shl ebx,4`) | `2A C3 C1 E3 04 66 01 5E 42` | `site+2..+4` = `imul ebx,ebx,height` |
+| `g_hold_sites[5]` | the hold window's layout each frame: its part's height, rows * 16 + 4 (`shl ecx,4`) | `8B 53 04 8B CE C1 E1 04 83 C1 04 5B 89 4A 04` | `site+5..+7` = `imul ecx,ecx,height` |
+| `g_hold_sites[6]` | the same layout: the window laid on its log, rows * 16 + 4 tall (`shl esi,4`) | `55 C1 E6 04 55 83 C6 04 6A 01 2B D0 56 52 51 8B 4F 08 50 E8` | `site+1..+3` = `imul esi,esi,height` |
 | `g_typing_site` | the row kept for the chat line while typing or in a menu (`mov eax,-10h`) | `B8 F0 FF FF FF 66 01 46 46 66 01 46 2E` | `site+1..+4` = `-height`, or 0 while `input.move` has the chat line off both logs (`line_room`, `chat_place.h`) |
 | `g_slide_site` | a new line's slide in, a row's worth (`shl ecx,4`) | `0F BF CA C1 E1 04 F7 E9 C1 FA 03` | `site+3..+5` = `imul ecx,ecx,height` |
 | `g_hold_time_site` (`[client] chat.hold`) | a held line's time, read from the log's `+0x54` (180 sixtieths of a second) in its set-up | `8B 8E 4C 01 00 00 C7 86 44 01 00 00 7F 7F 7F 7F 5F 0F BF 51 54 66 89 86 4A 01 00 00 89 96 40 01 00 00` | `site..+5` = `mov edx,seconds*60; nop`, `site+17..+20` = nop |
