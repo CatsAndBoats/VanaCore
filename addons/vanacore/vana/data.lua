@@ -2211,7 +2211,9 @@ TIPS.rows = {
         .. 'It counts the frames before frame generation: 60 FPS with 2x shows 120.\n'
         .. '/vana fps sets it from the chat line or a key bind (/vana fps 120, /vana fps uncapped).',
     ['client.fps.cutscene'] = 'The most frames per second during a cutscene, in place of Max FPS (back to it when the cutscene ends).\n'
-        .. 'Unlocked: no limit, so cutscenes play faster. Also applies while you talk to an NPC. /vana fps cutscene sets any rate.',
+        .. 'Cutscenes play at their normal speed at any rate while Smooth above 60 FPS is on: Cutscene speed plays them faster. Also applies while you talk to an NPC. /vana fps cutscene sets any rate.',
+    ['client.cutscene.speed'] = 'Plays cutscenes up to 6 times faster, at the frame rate you already have. Also applies while you talk to an NPC.\n'
+        .. 'It holds at normal speed while a cutscene asks you a question or for an item. TrueFPS\'s cutscene speed-up, by SQLCommit.',
     ['client.fps.background'] = 'The frame rate while another window is in front.\n'
         .. 'Reduced FPS: 30 frames a second, so the game takes less of your PC while you do something else.',
     ['client.priority'] = 'Above normal: Windows runs the game ahead of your other programs, even in the background, so a busy PC slows it less.\n'
@@ -3963,7 +3965,8 @@ function M.display_rows()
                    -- above the window's place (moved up from before Behaviour, 2026-11-27)
                    subheader('Frame rate'),
                    hinted(as_dropdown(choice('Max FPS', 'client', 'fps.max', '60', { { '30', '30 FPS' }, { '45', '45 FPS' }, { '60', '60 FPS' }, { '120', '120 FPS' }, { '144', '144 FPS' }, { '165', '165 FPS' }, { '240', '240 FPS' }, { '0', 'Unlocked' } })), 'before frame gen'),
-                   choice('Cutscene FPS', 'client', 'fps.cutscene', '', { { '', 'Same' }, { '30', '30 FPS' }, { '60', '60 FPS' }, { '0', 'Unlocked', tip = 'Cutscenes play faster. Use at your own risk - Game was designed for 30/60 FPS' } }),
+                   choice('Cutscene FPS', 'client', 'fps.cutscene', '', { { '', 'Same' }, { '30', '30 FPS' }, { '60', '60 FPS' }, { '0', 'Unlocked', tip = 'No limit. Cutscene speed plays cutscenes faster.' } }),
+                   dropdown('Cutscene speed', 'client', 'cutscene.speed', '1', { { '1', 'Normal' }, { '2', '2x' }, { '3', '3x' }, { '4', '4x' }, { '5', '5x' }, { '6', '6x' } }),
                    dropdown('Background FPS', 'client', 'fps.background', '30', { { '0', 'Same as Max FPS' }, { '30', 'Reduced FPS' } }),
                    dropdown('CPU priority', 'client', 'priority', '0', { { '0', 'Normal' }, { '1', 'Above normal' } }),
                    toggle('V-Sync', 'graphics', 'vsync', false),

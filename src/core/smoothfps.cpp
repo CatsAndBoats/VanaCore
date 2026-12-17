@@ -4,6 +4,7 @@
 
 #include <psapi.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -25,7 +26,8 @@
 
 // What TrueFPS's plugin (truefps.cpp, v1.3) does around its engine, done by VanaCore: resolve() is its resolve, frame()
 // its Direct3DPresent. Left out: its window, commands, FPS counter, frame log, settings and log files, the cutscene
-// speed-up, and its pacing and divisor (framerate.cpp's here). Also left out: the precise Sleep it puts in the game's own
+// speed-up's target exclusions (its menu pauses are in, with its default list), and its pacing and divisor
+// (framerate.cpp's here). Also left out: the precise Sleep it puts in the game's own
 // frame rate wait, which VanaCore skips (framerate.cpp, kWait). The game's timer is VanaCore's only while smooth timing is
 // wanted, and given back when it isn't (TrueFPS keeps it till it's unloaded).
 
@@ -74,6 +76,13 @@ std::vector<TakenCall> g_taken;
 int64_t g_last_frame = 0;
 bool g_period = false; // timeBeginPeriod(1) while smooth timing is in use
 
+// The cutscene speed-up (truefps.cpp's updateCutscene): the client's own event flag, read only, and the menu manager's
+// focused window, whose menu holds the speed-up at 1x while it's one of the event's
+uintptr_t g_event_slot = 0;
+uintptr_t g_focus_slot = 0;
+int g_speed_now = 1;         // the speed-up in force, said in the log as it changes
+std::string g_paused_menu;   // the menu it's held at 1x for, "" when it isn't
+
 void say(const char* text)
 {
     log::write(L"Smooth timing: %hs", text);
@@ -117,6 +126,58 @@ void resolve_counters(const std::vector<uint8_t>& image)
                g_watchdog_resolved ? L"found" : L"not found", g_shutdown_resolved ? L"found" : L"not found",
                g_camera_grace_slot != 0 ? L"found" : L"not found", g_caret_resolved ? L"found" : L"not found", cursors,
                tf::kMenuCursorCount);
+}
+
+// What the cutscene speed-up reads (truefps.cpp's resolve): the client's event flag (its reader and its clean-up agree on
+// it) and the focused menu window's slot
+void resolve_cutscene(const std::vector<uint8_t>& image)
+{
+    g_event_slot = tf::resolveEventActive(image.data(), image.size(), g_client.base);
+    const auto focus = tf::findAll(image.data(), image.size(), tf::parsePattern(tf::kMenuFocusPattern), 2);
+    uint32_t slot = 0;
+    if (focus.size() == 1)
+        std::memcpy(&slot, image.data() + focus[0] + tf::kMenuFocusImmOffset, 4);
+    g_focus_slot = g_client.contains(slot, 4) ? slot : 0;
+    log::write(L"Smooth timing: cutscene speed-up: the event flag %ls, the focused menu %ls",
+               g_event_slot != 0 ? L"found" : L"NOT found (no speed-up)",
+               g_focus_slot != 0 ? L"found" : L"NOT found (the speed-up doesn't pause for the event's menus)");
+}
+
+// The focused menu's short name, lowercased ("query"), or "" (truefps.cpp's readFocusedMenu): the window at the focus
+// slot, shown and enabled, its definition's 16-byte name at +0x46
+std::string focused_menu()
+{
+    uintptr_t win = 0, def = 0;
+    int32_t state = 0;
+    uint8_t disabled = 1;
+    char raw[16] = {};
+    if (g_focus_slot == 0 || !tf::readValue(g_focus_slot, win) || win < 0x10000)
+        return {};
+    if (!tf::readValue(win + 0x10, state) || state == 0xE || !tf::readValue(win + 0x70, disabled) || disabled != 0)
+        return {};
+    if (!tf::readValue(win + 0x04, def) || def < 0x10000 || !tf::readRaw(def + 0x46, raw, sizeof raw))
+        return {};
+    return tf::menuShortName(raw);
+}
+
+// The speed-up this frame from the one asked for: none without the client's event flag up (it comes down first as an
+// event ends), and 1x while one of the event's menus has focus. Changes said in the log.
+int cutscene_speed(int asked)
+{
+    uint8_t event = 0;
+    const bool in_event = asked > 1 && g_event_slot != 0 && tf::readValue(g_event_slot, event) && event != 0;
+    const std::string menu = in_event ? focused_menu() : std::string();
+    const auto& pauses = tf::kCutsceneMenusDefault;
+    const bool paused = !menu.empty() && std::find(pauses.begin(), pauses.end(), menu) != pauses.end();
+    const int speed = in_event && !paused ? asked : 1;
+    if (paused && menu != g_paused_menu)
+        log::write(L"Smooth timing: cutscene speed-up held at 1x while the event's menu \"%hs\" has focus", menu.c_str());
+    g_paused_menu = paused ? menu : std::string();
+    if (speed != g_speed_now && (speed > 1 || !paused))
+        log::write(speed > 1 ? L"Smooth timing: cutscene speed-up: the game's time at %dx" : L"Smooth timing: cutscene speed-up off",
+                   speed);
+    g_speed_now = speed;
+    return speed;
 }
 
 // The game's routines and the policy table the step stub answers by (truefps.cpp's resolve, its smooth part)
@@ -225,6 +286,7 @@ bool resolve()
         }
     }
     resolve_counters(image);
+    resolve_cutscene(image);
     if (g_step_resolved)
         resolve_routines(image);
     for (const TakenCall& call : g_taken)
@@ -548,7 +610,7 @@ bool swap_call(uintptr_t at, uintptr_t from, uintptr_t to)
     return true;
 }
 
-void frame(bool wanted)
+void frame(bool wanted, int speed)
 {
     auto& g = tf::g;
     const int64_t now = tf::qpcNow();
@@ -575,7 +637,8 @@ void frame(bool wanted)
         tf::runSmoothPatches(g_smooth, &group_log);
     }
     tf::g_truefpsSmoothMove = g.smoothStep && g.lastFrameTicks > 0.0f ? 1 : 0;
-    g.speed = 1.0f;
+    // The cutscene speed-up on the smooth clock (nextFrame scales the frame's step by it), with the step accessors in
+    g.speed = static_cast<float>(cutscene_speed(on ? speed : 1));
     if (!tf::stepPatchWanted(false, active, g_smooth) && !g_step_stuck && tf::anyJumpLeft(g_step_sites, 2))
         uninstall_step();
     if (on != g_running)

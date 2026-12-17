@@ -109,7 +109,7 @@ void notice_addons()
         addons::notice("fps", "VanaCore sets the frame rate itself (/vana > Graphics > Display > Max FPS), so /fps <divisor> "
                               "has no effect. VanaCore has its own FPS counter on the same page. You can unload fps.");
         addons::notice("fastcs", "VanaCore sets the frame rate itself, so FastCS's cutscene speed-up has no effect. "
-                                 "Cutscene FPS (/vana > Graphics > Display) does the same. You can unload FastCS.");
+                                 "Cutscene speed (/vana > Graphics > Display) plays cutscenes faster. You can unload FastCS.");
     } else {
         addons::clear_notice("fps");
         addons::clear_notice("fastcs");
@@ -256,12 +256,18 @@ constexpr int kEventStatus = 4;
 constexpr ULONGLONG kPollMs = 100;
 int g_max = kGameRate;        // [client] fps.max as last read
 int g_cutscene = -1;          // [client] fps.cutscene as last read
-bool g_in_cutscene = false;   // the player's status was Event at the last poll (looked for while either cutscene key is set)
+bool g_in_cutscene = false;   // the player's status was Event at the last poll (looked for while a cutscene key is set)
 ULONGLONG g_next_poll = 0;
 // [graphics] vsync.cutscene: vsync while the player is in an event, 0 or 1; -1 (unset) is vsync's. Off with fps.cutscene=0
 // plays a cutscene as fast as the PC draws while vsync holds the rest of the game to the screen. Direct3D 12 and 11 take
 // it at the next Present (vanacore_gfx_set_vsync); Direct3D 9 only takes vsync at a Reset, so it keeps [graphics] vsync.
 int g_vsync_cutscene = -1;
+// [client] cutscene.speed: how many times faster the game's time runs in an event, 1 (normal, the default) to 6: TrueFPS's
+// cutscene speed-up, on its timing (smoothfps.cpp), with the frame rate as it is (fps.cutscene, else fps.max). The event
+// runs on smooth timing for it at any rate, framepacing.smooth or not: on the game's own timing a frame is at least a 60th,
+// so the frame rate alone (fps.cutscene=0 without smooth timing, FastCS's way) is the only other speed-up, and only above 60.
+constexpr int kMostSpeed = 6;
+int g_speed = 1;
 
 // Whether Present waits for the display now: vsync.cutscene in an event when it is set, else `vsync`
 bool vsync_now(bool vsync)
@@ -306,6 +312,12 @@ bool player_status(std::uint32_t& server, std::uint32_t& client)
     return true;
 }
 
+// The cutscene speed-up is asked for now: cutscene.speed above 1 and the player in an event
+bool speeding()
+{
+    return g_in_cutscene && g_speed > 1;
+}
+
 // `max` (fps.max, or fps.cutscene in an event): the divisor and VanaCore's own limit for it. 60, the game's own; 0,
 // divisor 0: the game's cap taken off.
 void apply_max(int max)
@@ -314,7 +326,7 @@ void apply_max(int max)
     if (max < 0)
         max = 0;
     const bool above = max == 0 || max > kGameRate;
-    const bool smooth = above && g_smooth_on && smoothfps::usable();
+    const bool smooth = ((above && g_smooth_on) || speeding()) && smoothfps::usable();
     const bool held = above && g_out_of_world;
     if (held)
         max = kGameRate;
@@ -350,7 +362,10 @@ void apply_max(int max)
             if (g_timer == nullptr) // before Windows 10 1803
                 g_timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
         }
-        if (!quiet || smooth_changed)
+        if ((!quiet || smooth_changed) && speeding())
+            log::write(L"FPS: %ls=%d with cutscene.speed=%d: the event at %dx the game's speed with TrueFPS's timing, %ls", key,
+                       max, g_speed, g_speed, max > 0 ? L"held to that many FPS by VanaCore" : L"unlocked");
+        else if (!quiet || smooth_changed)
             log::write(max > 0 ? L"FPS: %ls=%d with framepacing.smooth: the game at its normal speed with TrueFPS's timing, "
                                  L"uncapped and held to %d FPS by VanaCore"
                                : L"FPS: %ls=%d with framepacing.smooth: the game at its normal speed with TrueFPS's timing, "
@@ -403,7 +418,7 @@ void read_vsync_cutscene(const wchar_t* ini)
         log::write(L"FPS: vsync.cutscene is off: vsync's in a cutscene too");
 }
 
-// [client] fps.max, fps.cutscene and fps.background, and [graphics] vsync and vsync.cutscene
+// [client] fps.max, fps.cutscene, cutscene.speed and fps.background, and [graphics] vsync and vsync.cutscene
 void read_max(const wchar_t* ini)
 {
     g_vsync = GetPrivateProfileIntW(L"graphics", L"vsync", 0, ini) != 0;
@@ -433,7 +448,15 @@ void read_max(const wchar_t* ini)
         else
             log::write(L"FPS: fps.cutscene is off: fps.max in a cutscene too");
     }
-    if (g_cutscene < 0 && g_vsync_cutscene < 0)
+    int speed = static_cast<int>(GetPrivateProfileIntW(L"client", L"cutscene.speed", 1, ini));
+    speed = speed >= 1 && speed <= kMostSpeed ? speed : 1;
+    if (speed != g_speed) {
+        g_speed = speed;
+        log::write(g_speed > 1 ? L"FPS: cutscene.speed=%d: events play %d times faster, with TrueFPS's timing"
+                               : L"FPS: cutscene.speed=%d: events play at the game's normal speed",
+                   g_speed, g_speed);
+    }
+    if (g_cutscene < 0 && g_vsync_cutscene < 0 && g_speed <= 1)
         g_in_cutscene = false;
     apply_max(wanted_max());
     apply_vsync();
@@ -449,7 +472,7 @@ void poll_world()
     g_next_poll = now + kPollMs;
     const bool out_of_world = game::local_player_name().empty();
     std::uint32_t server = 0, client = 0;
-    const bool in_event = (g_cutscene >= 0 || g_vsync_cutscene >= 0) && !out_of_world && player_status(server, client) &&
+    const bool in_event = (g_cutscene >= 0 || g_vsync_cutscene >= 0 || g_speed > 1) && !out_of_world && player_status(server, client) &&
                           (server == kEventStatus || client == kEventStatus);
     if (out_of_world == g_out_of_world && in_event == g_in_cutscene)
         return;
@@ -491,8 +514,9 @@ void hold_truefps(bool hold)
     g_truefps_held = hold;
     if (hold)
         plugins::hold(plugins::kTrueFps, "VanaCore keeps the game's timing above 60 FPS itself, with TrueFPS's engine "
-                                         "([client] fps.max above 60, framepacing.smooth); it loads again with fps.max at "
-                                         "60 or below");
+                                         "([client] fps.max above 60, framepacing.smooth, or cutscene.speed in a "
+                                         "cutscene); it loads again with fps.max at 60 or below, outside a sped-up "
+                                         "cutscene");
     else
         plugins::release(plugins::kTrueFps);
 }
@@ -568,7 +592,7 @@ void before_present()
         return;
     poll_world();
     // Smooth timing once framepacing.cpp's patches of the same code are out (it takes them out while it's wanted)
-    smoothfps::frame(g_smooth && framepacing::clean());
+    smoothfps::frame(g_smooth && framepacing::clean(), speeding() ? g_speed : 1);
     if (g_smooth && !smoothfps::usable()) {
         g_asked = -1; // couldn't run: fps.max worked out again without it (60)
         apply_max(wanted_max());

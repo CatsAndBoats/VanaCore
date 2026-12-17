@@ -973,7 +973,7 @@ end
 -- { { section, key, restart } }, an effect's switch (<key>.enabled) after its strength.
 local COPY_EXTRA = {
     graphics = { { 'graphics', 'renderer', true }, { 'graphics', 'background', true }, { 'client', 'fps.max' },
-                 { 'client', 'fps.cutscene' }, { 'client', 'fps.background' }, { 'graphics', 'vsync' }, { 'graphics', 'vsync.cutscene' },
+                 { 'client', 'fps.cutscene' }, { 'client', 'cutscene.speed' }, { 'client', 'fps.background' }, { 'graphics', 'vsync' }, { 'graphics', 'vsync.cutscene' },
                  { 'graphics', 'antialias' }, { 'graphics', 'aspect' }, { 'vana', 'preset' } },
     options = { { 'vana', 'hud.preset' } },
 }
