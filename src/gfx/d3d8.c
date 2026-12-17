@@ -1456,6 +1456,7 @@ static void ui_present(void);
 static void chatfont_present(void), chatfont_lost(void), chatfont_flush(void); /* d3d8_chatfont.h */
 static void winimage_lost(void);                                                /* d3d8_winimage.h */
 static void wc_present(void);                                                   /* d3d8_corners.h */
+static void glow_depth_present(void);                                           /* d3d8_glow_depth.h */
 static void resize_targets(void);
 
 static void IDirect3DDevice8_Present(Guest* g)
@@ -1463,6 +1464,7 @@ static void IDirect3DDevice8_Present(Guest* g)
     g_bg_count = 0;
     wc_present();
     g_glow_laid = 0; /* tinted copies with no shrinking or solid copy after them: the next frame's are another glow's */
+    glow_depth_present();
     grab_present();
     cap_present();
     kerb_present();
@@ -5772,38 +5774,6 @@ static int glow_draw(GfxDraw* d)
     return 1;
 }
 
-/* A summon's or trust's 3D into the glow's full-size picture (g_glow_src), drawn again into the world's depth, no colour.
- * The game draws such a character only into that picture, and lays the picture over the scene as 2D quads at the world's
- * end (the solid copy, then the picture itself), so the world's depth never had it: every effect that reads the depth took
- * its pixels for whatever stood behind it. Over the sky that's True Sky's clouds - the god rays' mask, the depth of field,
- * the fog and the grass, water, rain and snow drawn at the scene's end saw sky there and Fenrir looked see-through to the
- * clouds. Its depth is the game's own, drawn with the world's camera, so it takes its place among the world's */
-static void glow_depth(GfxDraw* d)
-{
-    if (d->vs.rhw || !d->depth.zenable || !d->depth.zwrite || !g_glow_src || !g_grass_depth || !g_scene.world ||
-        g_scene.done)
-        return;
-    const Obj* rt = obj(g_dev.rt);
-    const Obj* into = rt ? pixels_of(rt) : NULL;
-    const Obj* scene = obj(g_scene_obj);
-    /* (not the world's own target: a heat haze shrinks the scene itself the same way, and g_glow_src is then the world's) */
-    if (!into || into->guest != g_glow_src || !scene || g_dev.rt == g_scene_obj || pixels_of(scene) == into ||
-        rt->width != scene->width || rt->height != scene->height)
-        return;
-    const uint8_t was_mask = d->pipe.write_mask;
-    float was_jit[2];
-    memcpy(was_jit, d->u.pad0, sizeof was_jit);
-    float jit[2];
-    if (gfx_dlss_jitter(jit)) /* as the world's draws are moved (scene_note) */
-        memcpy(&d->u.pad0[0], &jit[0], 4), memcpy(&d->u.pad0[1], &jit[1], 4);
-    d->pipe.write_mask = 0;
-    gfx_set_targets(g_scene.world, 0, 0, g_grass_depth);
-    gfx_draw(d);
-    d->pipe.write_mask = was_mask;
-    memcpy(d->u.pad0, was_jit, sizeof was_jit);
-    apply_targets();
-}
-
 void d3d8_set_character_light(float k)
 {
     g_char_light = k >= 0.0f ? k : 1.0f;
@@ -6087,6 +6057,7 @@ static void window_look(GfxDraw* d, int window_scaled, int window_tinted)
 #include "d3d8_chatfont.h" /* chatfont_keep, _cover, _laid: [client] chat.font's glyphs, at the screen's own pixels */
 #include "d3d8_kerb.h"     /* kerb_after: VanaCore's kerbs where the paving changes, drawn after the frame's first relief paving */
 #include "d3d8_sundisc.h"  /* sundisc_after: [graphics.effects] sun_disc, a disc drawn after the game's sun glow */
+#include "d3d8_glow_depth.h" /* glow_depth: a solid glowing or see-through body's depth into the world's */
 
 /* d3d8_drop_draws: how deep in windows drawn into nothing (gamewin.cpp) the game is */
 static int g_drop_draws;
@@ -6284,7 +6255,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         water_tris_draw(d);
     else
         run_draw(d, up_data);
-    glow_depth(d); /* a summon's or trust's depth into the world's: the game draws it only into the glow's picture */
+    glow_depth(d); /* a solid summon's or trust's depth into the world's: the game draws it only into the glow's picture */
     chatfont_laid(d);
     tips_gradient(d, prim, n, up_data, up_stride); /* [client] tips.rarity.gradient: over an item's details' background */
     kerb_after(d); /* last: it draws again, through g_draw */

@@ -114,6 +114,7 @@
     <ClInclude Include="d3d8_water_tris.h" />
     <ClInclude Include="d3d8_chatfont.h" />
     <ClInclude Include="d3d8_kerb.h" />
+    <ClInclude Include="d3d8_glow_depth.h" />
     <ClInclude Include="d3d8_sundisc.h" />
     <ClInclude Include="d3d8_chatfont_big.h" />
     <ClInclude Include="d3d8_chatfont_report.h" />
