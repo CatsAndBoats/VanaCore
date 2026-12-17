@@ -24,6 +24,7 @@
 #include "scan.hpp"
 #include "sigs.hpp"
 #include "text.hpp"
+#include "x87.hpp"
 
 namespace vanacore::itemrarity {
 namespace {
@@ -537,7 +538,7 @@ std::uint32_t equipped_colour(std::uintptr_t from, std::uint32_t colour)
 // which item is worn mattered more (asked for 2026-11-06). items.equipped=off makes it plain, and its rarity's colour then
 void __cdecl draw_text_hook(int x, int y, const char* text, int flag, std::uint32_t colour)
 {
-    const std::uintptr_t from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    const std::uintptr_t from = x87::caller(_ReturnAddress());
     const bool equipped = !g_equipped_off && name_site(from) && (colour & 0xFFFFFFu) == kEquipped;
     colour = equipped_colour(from, colour);
     if ((g_names || g_tip_name) && text != nullptr && !equipped) {

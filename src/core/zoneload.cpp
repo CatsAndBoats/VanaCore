@@ -21,6 +21,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "lua_fields.hpp"
+#include "x87.hpp"
 
 extern "C" IMAGE_DOS_HEADER __ImageBase; // VanaCore.Core.dll: its own opens aren't the game's
 
@@ -326,7 +327,7 @@ const Hooked* hooked(HMODULE module)
 HANDLE WINAPI create_file_a(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition,
                             DWORD flags, HANDLE templ)
 {
-    const HMODULE caller = module_of(_ReturnAddress());
+    const HMODULE caller = module_of(reinterpret_cast<const void*>(x87::caller(_ReturnAddress())));
     const Hooked* entry = hooked(caller);
     const CreateFileA_t next = entry != nullptr && entry->a != nullptr ? entry->a : g_windows_a;
     HANDLE handle = next(path, access, share, security, disposition, flags, templ);
@@ -345,7 +346,7 @@ HANDLE WINAPI create_file_a(LPCSTR path, DWORD access, DWORD share, LPSECURITY_A
 HANDLE WINAPI create_file_w(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition,
                             DWORD flags, HANDLE templ)
 {
-    const HMODULE caller = module_of(_ReturnAddress());
+    const HMODULE caller = module_of(reinterpret_cast<const void*>(x87::caller(_ReturnAddress())));
     const Hooked* entry = hooked(caller);
     const CreateFileW_t next = entry != nullptr && entry->w != nullptr ? entry->w : g_windows_w;
     HANDLE handle = next(path, access, share, security, disposition, flags, templ);

@@ -1,6 +1,7 @@
 #include "imports.hpp"
 
 #include "disasm.hpp"
+#include "x87.hpp"
 
 #include <psapi.h>
 #include <winternl.h>
@@ -207,6 +208,7 @@ bool hook_vtable(void* object, int index, void* replacement, void** original)
 bool jump(void* function, void* replacement)
 {
     auto* code = static_cast<BYTE*>(function);
+    x87::release(code, 5);
     DWORD protect = 0;
     if (!VirtualProtect(code, 5, PAGE_EXECUTE_READWRITE, &protect))
         return false;
@@ -222,6 +224,7 @@ void* detour(void* function, size_t prologue, void* replacement)
 {
     if (prologue < 5 || prologue > 32)
         return nullptr;
+    x87::release(function, prologue); // before its bytes are copied: the converter's jump isn't the function's
     // The trampoline: the prologue, then a jump to the instruction after it.
     auto* trampoline = static_cast<BYTE*>(VirtualAlloc(nullptr, prologue + 5, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
     if (trampoline == nullptr)
@@ -242,6 +245,7 @@ void* detour(void* function, size_t prologue, void* replacement)
 void* detour_auto(void* function, void* replacement, size_t* stolen_out)
 {
     auto* code = static_cast<BYTE*>(function);
+    x87::release(function, 5); // (as in detour)
     // Whole instructions, at least 5 bytes: how much of the start the jump will take.
     disasm::Instruction steps[8];
     size_t count = 0;

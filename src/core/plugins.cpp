@@ -20,6 +20,7 @@
 #include "framerate.hpp"
 #include "log.hpp"
 #include "plugin_memory.hpp"
+#include "x87.hpp"
 
 namespace vanacore::plugins {
 namespace {
@@ -231,6 +232,7 @@ void set_silent(bool silent)
 
 bool load(const std::string& name_in, const std::string& kind, const std::string& args)
 {
+    x87::pause(); // it may look for the game's code or patch it
     const std::string name = lower(name_in);
     if (!valid_name(name)) {
         say_error("\"" + name_in + "\" isn't a plugin name");
@@ -300,6 +302,7 @@ bool load(const std::string& name_in, const std::string& kind, const std::string
 
 bool unload(const std::string& name_in)
 {
+    x87::pause(); // it may look for the game's code or patch it
     const std::string name = lower(name_in);
     Loaded details;
     if (!loaded(name, details)) {

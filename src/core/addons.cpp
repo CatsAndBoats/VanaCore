@@ -69,6 +69,7 @@
 #include "ui.hpp"
 #include "usercaches.hpp"
 #include "window.hpp"
+#include "x87.hpp"
 
 namespace vanacore::addons {
 namespace {
@@ -855,6 +856,7 @@ void tell_notice(const Addon& addon)
 // Loads addon `name` from `only`'s folder, or the first that has it.
 bool load(const std::string& name, const Source* only = nullptr)
 {
+    x87::pause(); // it may look for the game's code or patch it
     if (!valid_name(name)) {
         say_error("\"" + name + "\" isn't an addon name");
         return false;
@@ -986,6 +988,7 @@ void restore_plugins(Addon& addon)
 
 void unload(Addon& addon, bool quiet = false, std::string reason = {})
 {
+    x87::pause(); // it may look for the game's code or patch it
     const std::string display = addon.display;
     const std::string label = std::string("(") + kind(addon.context.flavour) + " Addon) ";
     const console::As as(addon.context.name);

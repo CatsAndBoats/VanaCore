@@ -10,6 +10,7 @@
 #include "graphics.hpp"
 #include "log.hpp"
 #include "plugins.hpp"
+#include "x87.hpp"
 
 // portfix is voetre's (github.com/voetre/portfix; Copyright (c) 2026 voetre, MIT License: THIRD_PARTY_NOTICES.md). This
 // loads the build of it VanaCore ships (vekien/vana-portfix) and gives it the /vana window's settings through the
@@ -121,6 +122,7 @@ void start(const Wanted& w)
         log::write(L"Portfix: another portfix is loaded (an Ashita install's): VanaCore's isn't, Mods > Portfix does nothing");
         return;
     }
+    x87::pause(); // it looks for the game's code itself, and patches it
     plugins::hold(kName, kHeld); // (before ours is loaded: with it loaded, hold unloads it)
     const std::string args = arguments(w);
     std::string error;
@@ -141,6 +143,7 @@ void start(const Wanted& w)
 
 void stop()
 {
+    x87::pause();
     ashita::unload(kName);
     plugins::release(kName);
     g_loaded = false;

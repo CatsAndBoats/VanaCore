@@ -1,10 +1,12 @@
 #include "scan.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include "sigs.hpp"
+#include "x87.hpp"
 
 namespace vanacore::scan {
 namespace {
@@ -72,6 +74,29 @@ const BYTE* search(const BYTE* begin, const BYTE* end, const std::vector<int>& b
     return nullptr;
 }
 
+// search() in the code as it is without the converter's jumps ([client] cpu.x87), a piece at a time: where there are jumps a
+// piece is copied, and the range may be all of the game's DLL. What's found may be hooked or patched: the converter keeps out
+// of it
+const BYTE* search_code(const BYTE* begin, const BYTE* end, const std::vector<int>& bytes, unsigned& count)
+{
+    constexpr size_t kPiece = 0x10000;
+    std::vector<BYTE> copy;
+    const auto size = static_cast<size_t>(end - begin);
+    for (size_t from = 0; size - from >= bytes.size(); from += kPiece) {
+        // (the matches that start in this piece: it reads on into the next for the rest of one)
+        const size_t length = std::min(kPiece + bytes.size() - 1, size - from);
+        const BYTE* const code = x87::as_it_was(begin + from, length, copy);
+        if (const BYTE* const at = search(code, code + length, bytes, count)) {
+            const BYTE* const found = begin + from + (at - code);
+            x87::found(reinterpret_cast<std::uintptr_t>(found), bytes.size());
+            return found;
+        }
+        if (size - from <= kPiece)
+            break;
+    }
+    return nullptr;
+}
+
 bool readable(const MEMORY_BASIC_INFORMATION& info)
 {
     constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
@@ -90,7 +115,7 @@ std::uintptr_t find_in(HMODULE module, const std::vector<int>& bytes)
             continue;
         const BYTE* begin = base + section->VirtualAddress;
         unsigned count = 0;
-        if (const BYTE* found = search(begin, begin + section->Misc.VirtualSize, bytes, count))
+        if (const BYTE* found = search_code(begin, begin + section->Misc.VirtualSize, bytes, count))
             return reinterpret_cast<std::uintptr_t>(found);
     }
     return 0;
@@ -120,7 +145,7 @@ std::uintptr_t find_range(std::uintptr_t begin, std::size_t size, const std::vec
         }
         if (run_end > end)
             run_end = end;
-        if (const BYTE* found = search(reinterpret_cast<const BYTE*>(at), reinterpret_cast<const BYTE*>(run_end), bytes, count))
+        if (const BYTE* found = search_code(reinterpret_cast<const BYTE*>(at), reinterpret_cast<const BYTE*>(run_end), bytes, count))
             return reinterpret_cast<std::uintptr_t>(found);
         at = run_end;
     }

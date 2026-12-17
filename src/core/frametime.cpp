@@ -15,6 +15,7 @@
 #include "d3d8.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "x87.hpp"
 
 namespace vanacore::frametime {
 namespace {
@@ -64,7 +65,7 @@ void record(void* caller, DWORD asked, LONGLONG start)
     }
     HMODULE module = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       static_cast<LPCWSTR>(caller), &module);
+                       reinterpret_cast<LPCWSTR>(x87::caller(caller)), &module);
     for (Sleeper& sleeper : g_sleepers) {
         if (sleeper.module == module || sleeper.module == nullptr) {
             sleeper.module = module;

@@ -100,6 +100,7 @@ exit /b 0</Command>
     <ClCompile Include="skinbuf.cpp" />
     <ClCompile Include="portfix.cpp" />
     <ClCompile Include="skinsse.cpp" />
+    <ClCompile Include="x87.cpp" />
     <ClCompile Include="dxvk.cpp" />
     <ClCompile Include="fishing.cpp" />
     <ClCompile Include="autologin.cpp" />
@@ -379,6 +380,13 @@ exit /b 0</Command>
       <SDLCheck>false</SDLCheck>
     </ClCompile>
   </ItemGroup>
+  <!-- x87sse (third_party\x87sse), as it is: the game's x87 code turned into SSE2 ([client] cpu.x87, x87.cpp) -->
+  <ItemGroup>
+    <ClCompile Include="..\..\third_party\x87sse\x87sse.c">
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+  </ItemGroup>
   <!-- Dear ImGui (third_party\imgui), as it is: its own warning level -->
   <ItemGroup>
     <ClCompile Include="..\..\third_party\imgui\imgui.cpp;..\..\third_party\imgui\imgui_demo.cpp;..\..\third_party\imgui\imgui_draw.cpp;..\..\third_party\imgui\imgui_tables.cpp;..\..\third_party\imgui\imgui_widgets.cpp">
@@ -440,6 +448,7 @@ exit /b 0</Command>
     <ClInclude Include="skinbuf.hpp" />
     <ClInclude Include="portfix.hpp" />
     <ClInclude Include="skinsse.hpp" />
+    <ClInclude Include="x87.hpp" />
     <ClInclude Include="dxvk.hpp" />
     <ClInclude Include="fishing.hpp" />
     <ClInclude Include="autologin.hpp" />

@@ -18,6 +18,7 @@
 #include "log.hpp"
 #include "scan.hpp"
 #include "text.hpp"
+#include "x87.hpp"
 
 namespace vanacore::chatline {
 namespace {
@@ -263,7 +264,7 @@ void show(const text::Style& letters, const text::Style& stroked, bool upper)
 int __cdecl text_hook(int x, int y, const char* text, std::uint32_t colour)
 {
     if (g_drawing && text != nullptr)
-        g_pieces.push_back({x, y, text, reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_caret_now});
+        g_pieces.push_back({x, y, text, x87::caller(_ReturnAddress()) == g_caret_now});
     return g_text(x, y, text, colour);
 }
 

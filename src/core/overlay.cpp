@@ -30,6 +30,7 @@
 #include "portfix.hpp"
 #include "skinbuf.hpp"
 #include "skinsse.hpp"
+#include "x87.hpp"
 #include "dxvk.hpp"
 #include "fishing.hpp"
 #include "autologin.hpp"
@@ -1108,6 +1109,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
         portfix::on_frame(g_ini.c_str()); // [graphics] portfix: voetre's portfix (plugins\mods), before boot.txt's plugins
         skinbuf::on_frame(g_ini.c_str()); // [client] cpu.skin: on d3d8 and d3d9, characters skinned in ordinary memory
+        x87::on_frame(g_ini.c_str()); // [client] cpu.x87: the game's x87 code run as SSE2
         dxvk::on_frame(); // [graphics] dxvk.fixes: on DXVK's d3d8, the read-back and vertex cache lock that waited
         texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
         fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
@@ -1354,6 +1356,7 @@ void check_settings()
     windowfx::reload(g_ini.c_str());
     noblink::reload(g_ini.c_str());
     skinsse::reload(g_ini.c_str());
+    x87::reload(g_ini.c_str());
     skinbuf::reload(g_ini.c_str());
     portfix::reload(g_ini.c_str());
     dxvk::reload(g_ini.c_str());

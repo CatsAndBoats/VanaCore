@@ -270,7 +270,7 @@ grown past its allowance in `tools\lint\baseline.json`.
 | `addons/vanacore/` | VanaCore's own Lua addons, the /vana window among them |
 | `docs/` | The reference, and the addon and plugin docs (see [Documentation](#documentation)) |
 | `tools/` | Code generators (the Ashita ABI and Lua bindings, game data, docs), lint, and test programs |
-| `third_party/` | LuaJIT, Dear ImGui, AsmJit, LuaSocket, SQLite and lsqlite3, the Ashita SDK's headers, FSR's headers, the DLSS fetch script |
+| `third_party/` | LuaJIT, Dear ImGui, AsmJit, LuaSocket, SQLite and lsqlite3, x87sse, the Ashita SDK's headers, FSR's headers, the DLSS fetch script |
 | `fonts/`, `assets/`, `scripts/` | Fonts and images loaded into the game, and the default `boot.txt` |
 
 ## Documentation

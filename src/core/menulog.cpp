@@ -20,6 +20,7 @@
 #include "menuhover.hpp"
 #include "sampler.hpp"
 #include "scan.hpp"
+#include "x87.hpp"
 
 namespace vanacore::menulog {
 namespace {
@@ -524,7 +525,7 @@ void __fastcall set_cur_hook(char* manager, void* edx, char* window)
 {
     const char* const was = *reinterpret_cast<char* const*>(manager + kCurrent);
     if (window != was) {
-        const auto from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+        const auto from = x87::caller(_ReturnAddress());
         char name[17];
         window_name(window, name);
         if (sort_box(name) && g_sort_logged < kMostSortLogged) {
