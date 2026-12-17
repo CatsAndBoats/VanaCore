@@ -62,9 +62,9 @@ void sky_addon_draw(void);
  * opaque) cover the whole sky over them. 0 draw it */
 int sky_hides(const GfxDraw* d, uint32_t nverts, const float* view, const float* world);
 
-/* 1 for the game's sun or moon (d, with its view and world matrices) while VanaCore's clouds are drawn: they dim it
- * (GfxDraw.sky_obj) */
-int sky_object(const GfxDraw* d, const float* view, const float* world);
+/* 1 for the game's sun, moon or stars (d, with its view and world matrices and its vertex count) while VanaCore's clouds are
+ * drawn: they dim it (GfxDraw.sky_obj) */
+int sky_object(const GfxDraw* d, const float* view, const float* world, uint32_t nverts);
 
 #ifdef __cplusplus
 }

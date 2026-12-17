@@ -605,14 +605,34 @@ static int cloud_known(const GfxTex* tex)
     return 0;
 }
 
+/* Added to what's behind it (SRCALPHA or ONE onto ONE): light alone, never covering the sky. The game's stars are such a
+ * dish, the same shape as its cloud layers (West Ronfaure's DAT: "star" 232 across and "stardust" 240 to the clouds' 240,
+ * their effects blended 0x48, Src_One_Add, where the clouds' are 0x44, Src_InvSrc_Add) */
+static int sky_additive(const GfxDraw* d)
+{
+    return d->pipe.blend && d->pipe.dst == 2 && d->pipe.op == 1; /* D3DBLEND_ONE, D3DBLENDOP_ADD */
+}
+
+/* An added dish drawn with a cloud layer's texture: that layer's glow, not the stars */
+static int cloud_glow(const GfxDraw* d)
+{
+    return d->tex[0] && cloud_known(d->tex[0]);
+}
+
 int sky_hides(const GfxDraw* d, uint32_t nverts, const float* view, const float* world)
 {
     if (!g.clouds_drawn || g.set.gameclouds)
         return 0;
     const int is = is_cloud_dish(d, nverts, view, world);
+    if (!is)
+        return 0;
+    /* an added dish is the stars, kept (dimmed by VanaCore's clouds: sky_object), unless a cloud layer was drawn with its
+     * texture: a layer's glow, its model drawn again added (the "cld_" layers' second effect, 0x48 where the first is 0x44) */
+    if (sky_additive(d))
+        return cloud_glow(d);
     if (is == 1 && d->tex[0])
         cloud_note(d->tex[0]);
-    return is == 1 || (is == 2 && d->tex[0] && cloud_known(d->tex[0]));
+    return is == 1 || (d->tex[0] && cloud_known(d->tex[0]));
 }
 
 #define SKY_OBJECT_FAR 500.0f /* the game's sun and moon are 900 to 1000 yalms from the camera; its effects within 500 */
@@ -621,10 +641,14 @@ int sky_hides(const GfxDraw* d, uint32_t nverts, const float* view, const float*
  * unfogged, tested against the depth and not written to it, their world matrix placing them 900 and 1000 yalms off). They're
  * drawn over the sky, so over VanaCore's clouds too: a whole sun through an overcast sky. With the clouds drawn the renderer
  * lays them on less what the cloud before each pixel keeps (GfxDraw.sky_obj) */
-int sky_object(const GfxDraw* d, const float* V, const float* W)
+int sky_object(const GfxDraw* d, const float* V, const float* W, uint32_t nverts)
 {
-    if (!g.clouds_drawn || V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f || d->vs.rhw || d->vs.prog || !d->pipe.blend ||
-        d->pipe.dst != 2 || d->pipe.op != 1 || d->depth.zwrite || d->fs.fog || d->vs.fog_vertex)
+    if (!g.clouds_drawn || V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f || d->vs.rhw || d->vs.prog ||
+        !sky_additive(d) || d->depth.zwrite)
         return 0;
-    return W[12] * W[12] + W[13] * W[13] + W[14] * W[14] > SKY_OBJECT_FAR * SKY_OBJECT_FAR;
+    if (!d->fs.fog && !d->vs.fog_vertex && W[12] * W[12] + W[13] * W[13] + W[14] * W[14] > SKY_OBJECT_FAR * SKY_OBJECT_FAR)
+        return 1;
+    /* ... and its stars, a dish round the camera behind VanaCore's clouds as the moon is (sky_hides keeps them), while the
+     * game's clouds are left out: laid on as the scene ends, they'd be over the game's clouds kept, which cover them */
+    return !g.set.gameclouds && is_cloud_dish(d, nverts, V, W) != 0 && !cloud_glow(d);
 }

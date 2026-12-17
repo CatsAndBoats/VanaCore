@@ -4834,9 +4834,9 @@ static void scene_note(GfxDraw* d, uint32_t nverts)
         if (c == g_scene.rt && g_scene.draws && !g_scene.done && (!g_scene.world || c == g_scene.world) &&
             d->depth.zenable && !d->depth.zwrite && camera_near())
             d->el_early = 1;
-        /* ... and the game's sun or moon under VanaCore's clouds: dimmed by them (sky.c sky_object) */
+        /* ... and the game's sun, moon or stars under VanaCore's clouds: dimmed by them (sky.c sky_object) */
         if (c == g_scene.rt && g_scene.draws && !g_scene.done)
-            d->sky_obj = (uint8_t)sky_object(d, g_dev.cur.xf[2], g_dev.cur.xf[24]);
+            d->sky_obj = (uint8_t)sky_object(d, g_dev.cur.xf[2], g_dev.cur.xf[24], nverts);
         /* ... and one DLSS 5 isn't to take as a light (dlss5_skip_tex) */
         d->dlss5_skip = (uint8_t)dlss5_skip_texture(obj(g_dev.cur.tex[0]));
     }
