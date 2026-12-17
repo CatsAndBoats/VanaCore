@@ -23,7 +23,9 @@
 
 #ifdef VANACORE
 /* VanaCore.GfxTest: the COM objects are native, called through their vtables as the game calls them */
+#include "d3d8_fethread.h" /* g_gfx_fethread */
 #include "vanacore_gfx.h"
+#include <process.h> /* _beginthreadex */
 
 static uint32_t guest_call(uint32_t fn, unsigned n, const uint32_t* args)
 {
@@ -1320,6 +1322,8 @@ static void test_env_vote(void)
     CHECK(env_is(&sc, &in), "env: another zone's pair waited on the last one's votes");
 }
 
+#include "d3d8_test_threads.h" /* test_second_thread */
+
 /* main.c: h is a monitor's handle in this process */
 int test_is_monitor(uint32_t h);
 
@@ -1375,6 +1379,8 @@ static int run_tests(uint32_t d3d, const char* name, int d3d12)
         test_character_light();
     if (d3d12)
         test_env_vote();
+    if (d3d12)
+        test_second_thread();
     if (d3d12 && !gfx_selected_d3d11())
         test_device_lost();
 #endif

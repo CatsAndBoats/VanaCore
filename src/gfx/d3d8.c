@@ -28,6 +28,7 @@
 #ifdef VANACORE
 #include <float.h>
 #endif
+#include <intrin.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -224,6 +225,12 @@ typedef struct Obj
     uint64_t hash;       /* textures: the hash of the first level (texture_hash), 0 until the grass asked */
     const struct UvwEntry* uvw; /* textures: a texture pack's world mapping for it (<hash>_<w>x<h>.uv, d3d8_kerb.h uvw_*) */
     uint8_t water;       /* vertex buffers: made while the game loaded a water model (d3d8_water_loading) */
+    /* the front end on a thread of its own (d3d8_fe.h): a dynamic buffer's memory as that thread reads it (buf_mem) - a copy of mem
+     * that each unlock's bytes are written into in turn, or, once a discard lock has handed the game a new block, mem itself */
+    uint32_t wmem;
+    uint8_t handed;             /* ... the game has been handed one. This and what follows are the game's thread's alone */
+    uint8_t fe_locked, fe_ro;   /* ... its lock in progress, or a probe surface's: read only */
+    uint32_t fe_off, fe_size;   /* ... and where in it */
 } Obj;
 #ifdef VANACORE
 static uint64_t texture_hash(Obj* t);
@@ -267,46 +274,11 @@ static uint32_t g_scene_obj, g_scene_ds;
 /* the depth surface of the world's last counted 3D draw, for the grass drawn when the scene is finished */
 static GfxTex* g_grass_depth;
 
-static Obj* g_objs;
-static uint32_t g_nobjs, g_capobjs, g_free_hint = 1;
-static uint32_t g_vtbl[O_SURFACE + 1];
-
-static uint32_t obj_new(int kind)
-{
-    uint32_t i = g_free_hint;
-    while (i < g_nobjs && g_objs[i].kind != O_FREE)
-        i++;
-    if (i >= g_nobjs)
-    {
-        if (g_nobjs + 2 > g_capobjs)
-        {
-            g_capobjs = g_capobjs ? g_capobjs * 2 : 1024;
-            g_objs = (Obj*)realloc(g_objs, g_capobjs * sizeof *g_objs);
-        }
-        if (!g_nobjs)
-            g_objs[g_nobjs++].kind = O_FREE; /* index 0 is never an object */
-        i = g_nobjs++;
-    }
-    g_free_hint = i + 1;
-    Obj* o = &g_objs[i];
-    memset(o, 0, sizeof *o);
-    o->kind = (uint8_t)kind;
-    o->refs = 1;
-    o->guest = gheap_alloc(8, 1);
-    wr32(o->guest, g_vtbl[kind]);
-    wr32(o->guest + 4, i);
-    return o->guest;
-}
-
-static Obj* obj(uint32_t p)
-{
-    if (!p)
-        return NULL;
-    uint32_t i = rd32(p + 4);
-    return i && i < g_nobjs && g_objs[i].kind != O_FREE && g_objs[i].guest == p ? &g_objs[i] : NULL;
-}
+#include "d3d8_objs.h" /* the objects' table: obj_new, obj */
 
 static uint32_t obj_release(uint32_t p);
+static int fe_destroy_later(const Obj* o); /* d3d8_fe.h */
+static int fe_here(void);                  /* ... this is the front end's thread */
 #ifdef VANACORE
 static void private_free_all(uint32_t guest);
 #endif
@@ -314,7 +286,8 @@ static void private_free_all(uint32_t guest);
 static void obj_destroy(Obj* o)
 {
 #ifdef VANACORE
-    private_free_all(o->guest);
+    if (!fe_here()) /* (fe_destroy_later has: the private data is the game's thread's) */
+        private_free_all(o->guest);
 #endif
     if (o->guest == g_scene_obj)
         g_scene_obj = 0;
@@ -338,12 +311,16 @@ static void obj_destroy(Obj* o)
     gfx_buf_destroy(o->gbuf);
     if (o->mem)
         gheap_free(o->mem);
+    if (o->wmem && o->wmem != o->mem)
+        gheap_free(o->wmem);
     uint32_t idx = rd32(o->guest + 4);
     wr32(o->guest, 0);
     gheap_free(o->guest);
+    obj_lock();
     o->kind = O_FREE;
     if (idx < g_free_hint)
         g_free_hint = idx;
+    obj_unlock();
 }
 
 static uint32_t obj_addref(uint32_t p)
@@ -367,7 +344,8 @@ static uint32_t obj_release(uint32_t p)
         o->refs--;
     if (!o->refs && !o->implicit && o->kind != O_DEVICE && o->kind != O_D3D)
     {
-        obj_destroy(o);
+        if (!fe_destroy_later(o)) /* (the front end on its thread: there, after what's queued before it: d3d8_fe.h) */
+            obj_destroy(o);
         return 0;
     }
     return (uint32_t)o->refs;
@@ -378,6 +356,11 @@ static void bind(uint32_t* slot, uint32_t p)
 {
     if (*slot == p)
         return;
+    if (fe_here()) /* (the game's thread counted it as it recorded the call: d3d8_fe.h's copy of the state) */
+    {
+        *slot = p;
+        return;
+    }
     if (p)
         obj_addref(p);
     uint32_t old = *slot;
@@ -858,8 +841,13 @@ static int g_xf_top, g_light_top, g_vsc_top;
 
 static void raise_top(int* top, uint32_t n)
 {
-    if ((int)n > *top)
-        *top = (int)n;
+    /* (two threads may raise one with the front end on its own: the game's as it records a set, that one as it makes it) */
+    for (;;)
+    {
+        const long was = *(volatile long*)top;
+        if ((long)n <= was || _InterlockedCompareExchange((volatile long*)top, (long)n, was) == was)
+            return;
+    }
 }
 
 /* [graphics] resolution=window: the back buffer, its depth buffer and the game's screen-shaped
@@ -1062,6 +1050,8 @@ static void block_free(Block* b)
     free(b);
 }
 
+#define BLOCKS_KEPT 4096u /* the blocks' table, made this long at once: it doesn't move while the front end's thread reads it. Past it,
+                           * one is made with that thread idle (d3d8_fe.h) */
 static uint32_t block_token(Block* b)
 {
     for (uint32_t i = 0; i < g_dev.nblocks; ++i)
@@ -1070,7 +1060,12 @@ static uint32_t block_token(Block* b)
             g_dev.blocks[i] = b;
             return i + 1;
         }
-    g_dev.blocks = (Block**)realloc(g_dev.blocks, (g_dev.nblocks + 1) * sizeof *g_dev.blocks);
+    if (!g_dev.blocks)
+        g_dev.blocks = (Block**)calloc(BLOCKS_KEPT, sizeof *g_dev.blocks);
+    else if (g_dev.nblocks >= BLOCKS_KEPT)
+        g_dev.blocks = (Block**)realloc(g_dev.blocks, (g_dev.nblocks + 1) * sizeof *g_dev.blocks);
+    if (!g_dev.blocks)
+        return 0;
     g_dev.blocks[g_dev.nblocks++] = b;
     return g_dev.nblocks;
 }
@@ -1268,6 +1263,7 @@ static void IDirect3D8_CheckDeviceFormat(Guest* g)
 static void IDirect3D8_CheckDeviceMultiSampleType(Guest* g) { RET(ARG(5) == 0 ? D3D_OK : D3DERR_NOTAVAILABLE, 6); }
 static void IDirect3D8_CheckDepthStencilMatch(Guest* g) { RET(D3D_OK, 6); }
 
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void IDirect3D8_GetDeviceCaps(Guest* g)
 {
     if (ARG(1))
@@ -1372,6 +1368,7 @@ static void IDirect3DDevice8_GetDirect3D(Guest* g)
     RET(D3D_OK, 2);
 }
 
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void IDirect3DDevice8_GetDeviceCaps(Guest* g)
 {
     for (int i = 0; i < 53; ++i)
@@ -1380,6 +1377,7 @@ static void IDirect3DDevice8_GetDeviceCaps(Guest* g)
     RET(D3D_OK, 2);
 }
 
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void IDirect3DDevice8_GetDisplayMode(Guest* g)
 {
     write_desktop_mode(ARG(1));
@@ -1721,6 +1719,13 @@ static void IDirect3DDevice8_CreateVolumeTexture(Guest* g)
 
 /* A buffer the game does not declare dynamic is written once and drawn many times: it gets a GPU
  * copy, refreshed at the next draw after a lock that writes. Dynamic ones are copied per draw. */
+/* a vertex or index buffer's memory as this thread reads it: the front end's thread its own view of a dynamic one's (Obj.wmem),
+ * every other the game's */
+static uint32_t buf_mem(const Obj* b)
+{
+    return (b->usage & USAGE_DYNAMIC) && (b->kind == O_VB || b->kind == O_IB) && fe_here() ? b->wmem : b->mem;
+}
+
 static void static_buffer_init(Obj* b)
 {
     if (!(b->usage & USAGE_DYNAMIC) && b->size)
@@ -2064,6 +2069,7 @@ static void IDirect3DDevice8_LightEnable(Guest* g)
     RET(D3D_OK, 3);
 }
 
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void IDirect3DDevice8_GetLightEnable(Guest* g)
 {
     if (ARG(1) >= MAX_LIGHTS)
@@ -2087,6 +2093,7 @@ static void IDirect3DDevice8_SetRenderState(Guest* g)
     RET(D3D_OK, 3);
 }
 
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void IDirect3DDevice8_GetRenderState(Guest* g)
 {
     if (ARG(1) >= 256)
@@ -2140,45 +2147,17 @@ static void IDirect3DDevice8_DeleteStateBlock(Guest* g)
     RET(D3D_OK, 2);
 }
 
-/* CreateStateBlock(Type, pToken): D3DSBT_ALL 1, PIXELSTATE 2, VERTEXSTATE 3. The pixel and vertex
- * sets here are the categories, not D3D's exact render-state lists: rendering state that would be
- * captured by one or the other is captured by both. */
+#include "d3d8_block_made.h" /* block_made: CreateStateBlock's block, for the game's thread and the front end's copy of the state */
+
+/* CreateStateBlock(Type, pToken) */
 static void IDirect3DDevice8_CreateStateBlock(Guest* g)
 {
     uint32_t type = ARG(1);
     if (type < 1 || type > 3 || g_dev.rec)
         RET(D3DERR_INVALIDCALL, 3);
-    Block* b = (Block*)calloc(1, sizeof(Block));
-    /* state_copy stops at the high-water marks (g_xf_top, g_light_top, g_vsc_top): past them the block
-     * starts as the device is (identity transforms, lights off, zero constants), so one applied after
-     * the game first sets such an entry puts its default back, not zeros */
-    memcpy(b->s.xf, g_dev.cur.xf, sizeof b->s.xf);
-    memcpy(b->s.light, g_dev.cur.light, sizeof b->s.light);
-    memcpy(b->s.vsc, g_dev.cur.vsc, sizeof b->s.vsc);
-    Mask* m = &b->m;
-    memset(m->rs, 1, sizeof m->rs);
-    memset(m->tss, 1, sizeof m->tss);
-    if (type == 1 || type == 2)
-    {
-        m->ps = 1;
-        memset(m->psc, 1, sizeof m->psc);
-    }
-    if (type == 1 || type == 3)
-    {
-        m->vs = 1;
-        memset(m->vsc, 1, sizeof m->vsc);
-        memset(m->light, 1, sizeof m->light);
-        memset(m->lighten, 1, sizeof m->lighten);
-    }
-    if (type == 1)
-    {
-        memset(m->tex, 1, sizeof m->tex);
-        memset(m->xf, 1, sizeof m->xf);
-        memset(m->clip, 1, sizeof m->clip);
-        memset(m->stream, 1, sizeof m->stream);
-        m->vp = m->mat = m->ib = 1;
-    }
-    state_copy(&b->s, &g_dev.cur, m);
+    Block* b = block_made(&g_dev.cur, type);
+    if (!b)
+        RET(E_OUTOFMEMORY, 3);
     wr32(ARG(2), block_token(b));
     RET(D3D_OK, 3);
 }
@@ -2206,6 +2185,7 @@ static void IDirect3DDevice8_SetTexture(Guest* g)
     RET(D3D_OK, 3);
 }
 
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void IDirect3DDevice8_GetTextureStageState(Guest* g)
 {
     if (ARG(1) >= 8 || ARG(2) >= 32)
@@ -2252,10 +2232,10 @@ static void IDirect3DDevice8_DrawIndexedPrimitive(Guest* g)
 {
     g_cap_esp = g->esp;
     const Obj* ib = obj(g_dev.cur.ib);
-    if (ib && ib->mem)
+    if (ib && buf_mem(ib))
     {
         uint32_t isize = ib->format == FMT_INDEX32 ? 4 : 2;
-        draw(ARG(1), ARG(5), 0, ib->mem + ARG(4) * isize, isize, 0, 0);
+        draw(ARG(1), ARG(5), 0, buf_mem(ib) + ARG(4) * isize, isize, 0, 0);
         tall_undo(); /* (a giant tree's copy draws from its band's: tall_band) */
     }
     else
@@ -2633,6 +2613,7 @@ static void IDirect3DDevice8_SetStreamSource(Guest* g)
     RET(D3D_OK, 4);
 }
 
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void IDirect3DDevice8_GetStreamSource(Guest* g)
 {
     if (ARG(1) >= NSTREAMS)
@@ -2903,14 +2884,14 @@ static int pack_streams(GfxDraw* d, uint32_t first, uint32_t count)
         const GfxElem* e = &lay->el[r];
         if (!e->used)
             continue;
-        Obj* b = obj(g_dev.cur.stream[e->stream]);
-        if (!b || !b->mem)
+        const Obj* b = obj(g_dev.cur.stream[e->stream]);
+        if (!b || !buf_mem(b))
             return gfx_prof_skip(GFX_SKIP_NO_BUFFER), 0;
         const uint32_t from = g_dev.cur.stride[e->stream], size = type_size(e->type);
         const uint64_t start = (uint64_t)first * from + (uint32_t)lay->offset[r];
         if (start >= b->size)
             return gfx_prof_skip(GFX_SKIP_RANGE), 0;
-        const uint8_t* src = GUEST_PTR(b->mem);
+        const uint8_t* src = GUEST_PTR(buf_mem(b));
         uint8_t* dst = g_pack_buf + d->u.offset[r];
         for (uint32_t i = 0; i < count; ++i, dst += stride)
         {
@@ -3298,9 +3279,9 @@ static int set_streams(GfxDraw* d, uint32_t first, uint32_t count, uint32_t up_d
         else
         {
             const Obj* b = obj(g_dev.cur.stream[st]);
-            if (!b || !b->mem)
+            if (!b || !buf_mem(b))
                 return gfx_prof_skip(GFX_SKIP_NO_BUFFER), 0;
-            stride = g_dev.cur.stride[st], base = b->mem, size = b->size;
+            stride = g_dev.cur.stride[st], base = buf_mem(b), size = b->size;
         }
         uint32_t start = first * stride, bytes = stride ? count * stride : 64;
         if (start >= size)
@@ -3344,12 +3325,14 @@ static int g_ui_nbars;
 
 /* Where the interface was drawn, on a coarse grid over the screen: this frame's, and the last
  * finished one's, which user32 asks (user32_ui_hit) to tell the interface from the world under the
- * mouse. g_ui_composited: the menu target is on the screen this frame, so what goes over it after
- * is the game's cursor. */
+ * mouse: on the game's thread, whatever the front end's is drawing meanwhile ([graphics.effects] fethread), so a third one is kept
+ * and a finished grid isn't written again for a frame after the next has taken its place. g_ui_composited: the menu
+ * target is on the screen this frame, so what goes over it after is the game's cursor. */
 #define UI_GW 128
 #define UI_GH 64
-static uint8_t g_ui_grid[2][UI_GH][UI_GW];
+static uint8_t g_ui_grid[3][UI_GH][UI_GW];
 static int g_ui_cur, g_ui_composited;
+static volatile long g_ui_done = 2; /* the last finished one */
 #ifdef VANACORE
 /* 0 while VanaCore and its plugins draw their own screen-space things: left where they're drawn */
 static int g_squeeze = 1;
@@ -3378,9 +3361,11 @@ int d3d8_ui_squeezed(uint32_t w, uint32_t h)
 #define MOVERS 32
 static struct
 {
-    float now[4], last[4]; /* x0, y0, x1, y1 */
-    int drawn_now, drawn_last;
+    float now[4], last[2][4]; /* x0, y0, x1, y1 */
+    int drawn_now, drawn_last[2];
 } g_movers[MOVERS];
+static volatile long g_movers_done; /* which of the lasts is the last finished frame's: VanaCore asks them on the game's thread, whatever the
+                                     * front end's is drawing (movers_present fills the other one, then turns this) */
 static int g_mover = -1;
 static float g_mover_ax, g_mover_ay, g_mover_scale = 1.0f;
 
@@ -3393,9 +3378,10 @@ void d3d8_set_mover(int slot, float ax, float ay, float scale)
 
 int d3d8_mover_box(int slot, float* box)
 {
-    if (slot < 0 || slot >= MOVERS || !g_movers[slot].drawn_last)
+    const long done = g_movers_done;
+    if (slot < 0 || slot >= MOVERS || !g_movers[slot].drawn_last[done])
         return 0;
-    memcpy(box, g_movers[slot].last, sizeof g_movers[slot].last);
+    memcpy(box, g_movers[slot].last[done], sizeof g_movers[slot].last[done]);
     return 1;
 }
 
@@ -3700,7 +3686,7 @@ void d3d8_device_lost(void)
     uint32_t objects = 0;
     for (uint32_t i = 1; i < g_nobjs; ++i)
     {
-        Obj* o = &g_objs[i];
+        Obj* o = OBJ_AT(i);
         if (o->kind == O_FREE)
             continue;
         if (o->gpu || o->gbuf)
@@ -3746,7 +3732,7 @@ void d3d8_device_restored(void)
     uint32_t textures = 0, buffers = 0;
     for (uint32_t i = 1; i < g_nobjs; ++i)
     {
-        Obj* o = &g_objs[i];
+        Obj* o = OBJ_AT(i);
         switch (o->kind)
         {
         case O_TEXTURE:
@@ -3817,7 +3803,7 @@ void d3d8_set_background(uint32_t w, uint32_t h)
 static int ui_hit(float fx, float fy)
 {
     int x = (int)(fx * UI_GW), y = (int)(fy * UI_GH);
-    return x >= 0 && x < UI_GW && y >= 0 && y < UI_GH && g_ui_grid[g_ui_cur ^ 1][y][x];
+    return x >= 0 && x < UI_GW && y >= 0 && y < UI_GH && g_ui_grid[g_ui_done][y][x];
 }
 
 /* a box of the screen (0..1 across and down) the interface covers */
@@ -3834,7 +3820,8 @@ static void ui_present(void)
 {
     g_ui_nbars = 0;
     g_ui_composited = 0;
-    g_ui_cur ^= 1;
+    _InterlockedExchange(&g_ui_done, g_ui_cur);
+    g_ui_cur = (g_ui_cur + 1) % 3;
     memset(g_ui_grid[g_ui_cur], 0, sizeof g_ui_grid[0]);
     user32_ui_hit = ui_hit;
 #ifdef VANACORE
@@ -3898,9 +3885,9 @@ static int rhw_bounds(const GfxDraw* d, uint32_t first, uint32_t n, uint32_t up_
     {
         uint32_t st = d->vs.el[GFX_R_POSITION].stream;
         const Obj* b = obj(g_dev.cur.stream[st]);
-        if (!b || !b->mem)
+        if (!b || !buf_mem(b))
             return 0;
-        base = b->mem, stride = g_dev.cur.stride[st], size = b->size;
+        base = buf_mem(b), stride = g_dev.cur.stride[st], size = b->size;
     }
     float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
     for (uint32_t i = 0; i < n; ++i)
@@ -5187,7 +5174,7 @@ static void resize_targets(void)
     const int sized = k > 0 || g_scene_w;
     for (uint32_t i = 1; i < g_nobjs; ++i)
     {
-        Obj* o = &g_objs[i];
+        Obj* o = OBJ_AT(i);
         if (o->kind == O_FREE || !o->grow)
             continue;
         if ((o->grow & GROW_SCENE) && sized)
@@ -5276,9 +5263,9 @@ static int ui_is_cursor(GfxDraw* d, uint32_t first, uint32_t n, uint32_t up_data
     {
         uint32_t st = d->vs.el[GFX_R_POSITION].stream;
         const Obj* b = obj(g_dev.cur.stream[st]);
-        if (!b || !b->mem)
+        if (!b || !buf_mem(b))
             return 0;
-        base = b->mem, stride = g_dev.cur.stride[st], size = b->size;
+        base = buf_mem(b), stride = g_dev.cur.stride[st], size = b->size;
     }
     float lo = 1e30f, hi = -1e30f, ylo = 1e30f, yhi = -1e30f, W, H, fx, fy;
     for (uint32_t i = 0; i < n; ++i)
@@ -5314,9 +5301,9 @@ static int ui_is_world_pointer(uint32_t first, uint32_t n, uint32_t up_data, uin
     else
     {
         const Obj* b = obj(g_dev.cur.stream[0]);
-        if (!b || !b->mem)
+        if (!b || !buf_mem(b))
             return 0;
-        base = b->mem, stride = g_dev.cur.stride[0], size = b->size;
+        base = buf_mem(b), stride = g_dev.cur.stride[0], size = b->size;
     }
     uint32_t a = first * stride, c = a + stride; /* XYZRHW, diffuse, then u v at 20 */
     if (stride < 28 || c + 28 > size)
@@ -6181,9 +6168,9 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         d->indices = GUEST_PTR(indices);
         d->index_size = index_size;
         Obj* ib = up_data ? NULL : obj(g_dev.cur.ib);
-        GfxBuf* gb = ib && indices >= ib->mem && indices < ib->mem + ib->size ? static_buffer(ib) : NULL;
-        if (gb && !((indices - ib->mem) & 3) && prim != 6 /* fans are rebuilt from the indices */)
-            d->ibuf = gb, d->ibuf_off = indices - ib->mem;
+        GfxBuf* gb = ib && indices >= buf_mem(ib) && indices < buf_mem(ib) + ib->size ? static_buffer(ib) : NULL;
+        if (gb && !((indices - buf_mem(ib)) & 3) && prim != 6 /* fans are rebuilt from the indices */)
+            d->ibuf = gb, d->ibuf_off = indices - buf_mem(ib);
     }
     if ((is_backdrop(prim, count, up_data, up_stride, n) && !windows_own_look()) || is_folded_off(prim, count, up_data, up_stride, n))
         return;
@@ -6386,9 +6373,10 @@ static void Texture_GetLevelDesc(Guest* g)
     RET(D3D_OK, 3);
 }
 
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void Texture_GetSurfaceLevel(Guest* g)
 {
-    Obj* s = sub(ARG(0), 0, ARG(1));
+    const Obj* s = sub(ARG(0), 0, ARG(1));
     wr32(ARG(2), s ? s->guest : 0);
     if (!s)
         RET(D3DERR_INVALIDCALL, 3);
@@ -6397,6 +6385,8 @@ static void Texture_GetSurfaceLevel(Guest* g)
 }
 
 #define LOCK_READONLY 0x10u
+#define LOCK_NOOVERWRITE 0x1000u
+#define LOCK_DISCARD 0x2000u
 
 /* D3DLOCKED_RECT for a surface and an optional RECT. A surface the GPU owns is read back first
  * and written again at unlock; one the game owns is uploaded before its next draw. 0 if the surface has no memory
@@ -6506,9 +6496,10 @@ static void Cube_GetLevelDesc(Guest* g)
 }
 
 /* GetCubeMapSurface(FaceType, Level, ppCubeMapSurface) */
+// cppcheck-suppress constParameterCallback ; RET writes through g (native/thunk.h, which it isn't given)
 static void Cube_GetCubeMapSurface(Guest* g)
 {
-    Obj* s = sub(ARG(0), ARG(1), ARG(2));
+    const Obj* s = sub(ARG(0), ARG(1), ARG(2));
     wr32(ARG(3), s ? s->guest : 0);
     if (!s)
         RET(D3DERR_INVALIDCALL, 4);
@@ -6952,6 +6943,8 @@ static void sh_ValidatePixelShader(Guest* g)
 #define RESOURCE(i)                                                                                                   \
     UNKNOWN(i), U(i, GetDevice, Resource_GetDevice), U(i, SetPriority, Resource_SetPriority),                         \
         U(i, GetPriority, Resource_GetPriority), U(i, PreLoad, Resource_PreLoad), U(i, GetType, Resource_GetType)
+
+#include "d3d8_fe.h" /* the front end on a thread of its own ([graphics.effects] fethread) */
 
 static const ShimDef D3D8[] = {
     { "d3d8.dll", "Direct3DCreate8", sh_Direct3DCreate8 },

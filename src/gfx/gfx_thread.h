@@ -13,6 +13,17 @@ int gfx_thread_set(const char* key, float v);
  * gfxthread is on and real is Direct3D 12's, else real itself (everything queued made first) */
 const GfxBackend* gfx_thread_switch(const GfxBackend* real);
 
+/* frames_ahead as it's set: how many frames the game may be ahead of the last one presented, 0 no limit */
+int gfx_frames_ahead(void);
+/* (gfx_dispatch.c) a Present of the back end's made, on whichever thread; how many have been; and until there have been count,
+ * at most ms: 0 when it gave up. d3d8_fe.h's fe_hold goes by them */
+void gfx_present_made(void);
+long gfx_presents_made(void);
+int gfx_presents_wait(long count, uint32_t ms);
+/* everything sent to the thread made, for a call on a thread that's neither the game's nor the front end's (d3d8_fe.h's gate, which
+ * keeps those two out meanwhile) */
+void gfx_thread_rest(void);
+
 /* gfx_shared.c's lights the draws add (kind 0 a spell's place, 1 a lamp's with a and b its far2 and radius, 2 the characters'
  * places, n floats): queued with the draws, 1 when it was (the call is made on the thread, in its turn) */
 int gfx_thread_light(int kind, const float* p, uint32_t n, float a, float b);

@@ -9,10 +9,13 @@
  * is kept first, so the back end sees the draws it would have seen, in their order. */
 #include "gfx_backend.h"
 #include "gfx_thread.h"
+#include "d3d8_fethread.h" /* g_gfx_fethread: [graphics.effects] fethread */
 #include "zonemesh.h" /* g_gfx_zone_mesh: [graphics.effects] sun_zone_mesh */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <windows.h> /* the Presents' count and its event */
+#include <emmintrin.h>
 
 static const GfxBackend* g_chosen = &gfx12_backend; /* gfx_select's */
 static const GfxBackend* g_backend = &gfx12_backend; /* ... or the thread's in front of it ([graphics.effects] gfxthread) */
@@ -573,6 +576,7 @@ static int draws_set(const char* key, float v)
         { "hudbatch", &g_hud_on, 1 },           /* a plugin's interface sent as few draws (gfx_dispatch_hud.h) */
         { "batch", &g_gfx_batch, 1 },           /* the zone's draws of one mesh sent together (gfx_d3d12_batch.h): the next zone draw on */
         { "drawthread", &g_gfx_drawthread, 1 }, /* the driver's recording on a thread of its own (gfx_d3d12_rec.h): the next frame on */
+        { "fethread", &g_gfx_fethread, 0 },     /* the game's Direct3D 8 calls made on a thread of their own (d3d8_fe.h): the next Present on */
     };
     for (size_t i = 0; i < sizeof SET / sizeof SET[0]; ++i)
         if (!strcmp(key, SET[i].key))
@@ -645,6 +649,38 @@ void gfx_trace_dump(const char* path)
     g_backend->trace_dump(path);
 }
 uint64_t gfx_frame(void) { return g_backend->frame(); }
+/* gfx_thread.h's: the Presents made, for the front end's thread to hold the game's back by (d3d8_fe.h fe_hold) */
+static volatile LONG g_presents_made, g_presents_waited;
+static HANDLE g_present_event;
+void gfx_present_made(void)
+{
+    InterlockedIncrement(&g_presents_made);
+    if (g_presents_waited)
+        SetEvent(g_present_event);
+}
+long gfx_presents_made(void) { return g_presents_made; }
+int gfx_presents_wait(long count, uint32_t ms)
+{
+    const uint64_t t0 = GetTickCount64();
+    for (int spin = 0; g_presents_made - count < 0; ++spin)
+    {
+        if (spin < 2000) /* (some tens of microseconds, as gfx_thread.c's waits) */
+        {
+            _mm_pause();
+            continue;
+        }
+        if (GetTickCount64() - t0 > ms)
+            return 0;
+        if (!g_present_event)
+            g_present_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+        InterlockedExchange(&g_presents_waited, 1);
+        if (g_presents_made - count < 0)
+            WaitForSingleObject(g_present_event, 1); /* (1 ms: one made just before the flag was seen isn't missed for long) */
+        g_presents_waited = 0;
+    }
+    return 1;
+}
+
 void gfx_present(GfxTex* backbuffer)
 {
     quads_flush();
@@ -654,6 +690,8 @@ void gfx_present(GfxTex* backbuffer)
     hud_frame();
     g_target_known = 0;
     g_backend->present(backbuffer);
+    if (g_backend == g_chosen) /* (else counted where it's made: gfx_thread.c) */
+        gfx_present_made();
     g_backend = gfx_thread_switch(g_chosen); /* ([graphics.effects] gfxthread taken up between frames) */
 }
 void gfx_present_layer(GfxTex* layer)

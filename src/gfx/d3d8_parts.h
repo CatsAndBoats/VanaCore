@@ -21,8 +21,8 @@ static struct
     float move[MOVER_PARTS][3];  /* ax, ay, scale */
     int kind[MOVER_PARTS];       /* 0 a part, 1 an editor's place */
     int current;                 /* the part the draw before went with this frame, or -1 */
-    float now[MOVER_PARTS][4], last[MOVER_PARTS][4];
-    unsigned char drawn_now[MOVER_PARTS], drawn_last[MOVER_PARTS];
+    float now[MOVER_PARTS][4], last[2][MOVER_PARTS][4]; /* (last: two, as g_movers': g_movers_done) */
+    unsigned char drawn_now[MOVER_PARTS], drawn_last[2][MOVER_PARTS];
 } g_parts[MOVERS];
 
 void d3d8_set_mover_parts(int slot, int count, const float* parts)
@@ -41,24 +41,27 @@ void d3d8_set_mover_parts(int slot, int count, const float* parts)
 
 int d3d8_mover_part_box(int slot, int part, float* box)
 {
-    if (slot < 0 || slot >= MOVERS || part < 0 || part >= g_parts[slot].count || !g_parts[slot].drawn_last[part])
+    const long done = g_movers_done;
+    if (slot < 0 || slot >= MOVERS || part < 0 || part >= g_parts[slot].count || part >= MOVER_PARTS || !g_parts[slot].drawn_last[done][part])
         return 0;
-    memcpy(box, g_parts[slot].last[part], sizeof g_parts[slot].last[part]);
+    memcpy(box, g_parts[slot].last[done][part], sizeof g_parts[slot].last[done][part]);
     return 1;
 }
 
 static void movers_present(void)
 {
+    const long to = g_movers_done ^ 1;
     for (int i = 0; i < MOVERS; ++i)
     {
-        memcpy(g_movers[i].last, g_movers[i].now, sizeof g_movers[i].now);
-        g_movers[i].drawn_last = g_movers[i].drawn_now;
+        memcpy(g_movers[i].last[to], g_movers[i].now, sizeof g_movers[i].now);
+        g_movers[i].drawn_last[to] = g_movers[i].drawn_now;
         g_movers[i].drawn_now = 0;
-        memcpy(g_parts[i].last, g_parts[i].now, sizeof g_parts[i].now);
-        memcpy(g_parts[i].drawn_last, g_parts[i].drawn_now, sizeof g_parts[i].drawn_now);
+        memcpy(g_parts[i].last[to], g_parts[i].now, sizeof g_parts[i].now);
+        memcpy(g_parts[i].drawn_last[to], g_parts[i].drawn_now, sizeof g_parts[i].drawn_now);
         memset(g_parts[i].drawn_now, 0, sizeof g_parts[i].drawn_now);
         g_parts[i].current = -1;
     }
+    _InterlockedExchange(&g_movers_done, to);
 }
 
 /* How far (x, y) is outside box b: 0 inside */
@@ -121,8 +124,8 @@ static int mover_part(int slot, const float drawn[4])
         share[i] = 0.0f, fits[i] = 0;
         if (g_parts[slot].kind[i] != 0)
             continue;
-        const float* l = g_parts[slot].last[i];
-        const int seen = g_parts[slot].drawn_last[i];
+        const float* l = g_parts[slot].last[g_movers_done][i];
+        const int seen = g_parts[slot].drawn_last[g_movers_done][i];
         const float pw = p[2] - p[0], ph = p[3] - p[1];
         const float lw = seen ? l[2] - l[0] : 0.0f, lh = seen ? l[3] - l[1] : 0.0f;
         if (w > (pw > lw ? pw : lw) * 1.25f + 48.0f || h > (ph > lh ? ph : lh) * 1.25f + 48.0f)
@@ -140,7 +143,7 @@ static int mover_part(int slot, const float drawn[4])
             editor |= box_gap(p, x, y) == 0.0f;
         if (!fits[i])
             continue;
-        const float gap = box_gap(g_parts[slot].drawn_last[i] ? g_parts[slot].last[i] : p, x, y);
+        const float gap = box_gap(g_parts[slot].drawn_last[g_movers_done][i] ? g_parts[slot].last[g_movers_done][i] : p, x, y);
         if (gap <= near_gap && (near < 0 || gap < near_gap))
             near = i, near_gap = gap;
     }
