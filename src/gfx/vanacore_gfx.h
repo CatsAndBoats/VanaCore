@@ -557,11 +557,12 @@ void vanacore_gfx_set_water(const VanaWater* settings);
 /* The zones (the game's zone ids) VanaCore's water is never drawn in, the game's own left there as with water off; copied, and
  * the zone the player is in taken again with them. NULL or 0 none. */
 void vanacore_gfx_set_water_zones_off(const uint16_t* zones, unsigned n);
-/* The game's water models (from XI on Anything): 1 while the calling thread loads a map model under one of a zone DAT's
- * water directories, 0 when it's done; the vertex buffers the thread makes meanwhile are that water's. Any thread (it sets
- * the caller's own flag). Returns what it was, to put back after. */
+/* The game's water models (from XI on Anything): 1 while the calling thread loads a map model or effect mesh that is water
+ * (named, or under one of a zone DAT's water directories), 2 while it loads one that isn't, 0 when it's done; the vertex
+ * buffers the thread makes or writes meanwhile are that water's (1) or not (2). Any thread (it sets the caller's own flag).
+ * Returns what it was, to put back after. */
 int vanacore_gfx_water_loading(int on);
-/* How many vertex buffers have been made while a water model loaded, so far (for the log). */
+/* How many vertex buffers have been flagged while a water model loaded, so far (for the log). */
 unsigned vanacore_gfx_water_buffers(void);
 
 /* The interface's window backgrounds (the 128x128 window texture's quads, 64x24 pixels or more) drawn with their alpha times

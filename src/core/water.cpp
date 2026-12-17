@@ -38,9 +38,16 @@ constexpr char kModelLoad[] = "83 EC 10 53 8B 59 28 55 8B 2D ?? ?? ?? ?? C7 44 2
 constexpr std::size_t kPrologue = 7;        // sub esp,10h; push ebx; mov ebx,[ecx+28h]
 constexpr std::ptrdiff_t kMakeCall = 0x7D;  // call <the model maker>
 constexpr std::ptrdiff_t kName = 0x20, kParent = 0x28;
+// An effect mesh (a DAT chunk of type 0x1F, "D3M": a plain triangle list the zone's effect generators place) has loaded: its
+// type's open (2026-12-17: slot 8 of the vtable at 0x1032A74C, 0x1003FCF0), __thiscall (resource), nothing on the stack, its
+// resource laid out as a map model's. It makes the mesh's vertex buffer (FVF 0x152, dynamic) and copies the vertices in, in one
+// call. Bibiki Bay's sea is such meshes (umi1, under f_pa/effe): their own name says water, not the directory.
+// sub esp,2Ch; push ebx; mov ebx,ecx; test word ptr [ebx+32h],8080h; jne
+constexpr char kMeshOpen[] = "83 EC 2C 53 8B D9 66 F7 43 32 80 80 0F 85";
+constexpr std::size_t kMeshPrologue = 6; // sub esp,2Ch; push ebx; mov ebx,ecx
 constexpr int kLevels = 4; // the directories looked at above a model
-// The directories the zone DATs keep their water models under (XI on Anything's): mizu and miz1 (water), umi1 (the sea), sea,
-// taki (waterfalls), kawa (rivers), wat...
+// The directories the zone DATs keep their water models under (XI on Anything's), and the names of their water effect meshes:
+// mizu and miz1 (water), umi1 (the sea), sea, taki (waterfalls), kawa (rivers), wat...
 constexpr const char* kWaterNames[] = {"miz", "umi", "sea", "taki", "kawa", "wat"};
 constexpr ULONGLONG kQuiet = 2000; // ms without a model loading before the count is logged
 constexpr int kNames = 8;          // the water directories named in the log line
@@ -50,8 +57,9 @@ using ModelLoad = void*(__fastcall*)(char* resource, void* edx); // returns the 
 bool g_tried = false;
 bool g_wanted = false; // set_wanted: water.detect, the debug view or water.log
 ModelLoad g_model_load = nullptr; // the game's, through the trampoline
+ModelLoad g_mesh_open = nullptr;  // the game's effect mesh open, through the trampoline
 std::atomic<bool> g_log{false};
-// Any thread (the game may load on another): the map models loaded so far, the water ones, and when the last one loaded
+// Any thread (the game may load on another): the map models and effect meshes loaded so far, the water ones, and when the last one loaded
 std::atomic<unsigned> g_models{0};
 std::atomic<unsigned> g_water{0};
 std::atomic<ULONGLONG> g_last_load{0};
@@ -121,16 +129,21 @@ void remember(std::uint32_t name)
     }
 }
 
-// The game's map model loading: a model with a water directory above it loads with VanaCore's Direct3D 8 told, so the
-// vertex buffers it makes are flagged as water (on this thread only)
-void* __fastcall model_load_hook(char* resource, void* edx)
+// A model or mesh loading: its name (an effect mesh's own name: `own`) or a directory above it is water's. Counted, logged with
+// water.log, and loaded with VanaCore's Direct3D 8 told which (1 water, 2 not), so the vertex buffers it makes or writes are
+// flagged as water or not (on this thread only; a buffer the game takes back from its pool of released ones is written, not
+// made, and keeps no other model's flag)
+void* model_loading(char* resource, void* edx, ModelLoad original, bool own, const wchar_t* kind)
 {
     std::uint32_t name = 0, up[kLevels] = {};
     std::uint32_t found = 0;
-    if (resource != nullptr && read_names(resource, &name, up))
+    if (resource != nullptr && read_names(resource, &name, up)) {
+        if (own && name != 0 && water_name(name))
+            found = name;
         for (const std::uint32_t dir : up)
             if (found == 0 && dir != 0 && water_name(dir))
                 found = dir;
+    }
     ++g_models;
     g_last_load = GetTickCount64();
     if (found != 0) {
@@ -138,21 +151,49 @@ void* __fastcall model_load_hook(char* resource, void* edx)
         remember(found);
     }
     if (g_log)
-        log::write(L"Water: model %ls in %ls/%ls/%ls/%ls%ls", name_text(name).c_str(), name_text(up[3]).c_str(),
+        log::write(L"Water: %ls %ls in %ls/%ls/%ls/%ls%ls", kind, name_text(name).c_str(), name_text(up[3]).c_str(),
                    name_text(up[2]).c_str(), name_text(up[1]).c_str(), name_text(up[0]).c_str(), found != 0 ? L": water" : L"");
-    if (found == 0)
-        return g_model_load(resource, edx);
     // set for this load and put back after it, not cleared: a load inside another (none known) keeps the outer one's
-    const int was = vanacore_gfx_water_loading(1);
-    void* const model = g_model_load(resource, edx);
+    const int was = vanacore_gfx_water_loading(found != 0 ? 1 : 2);
+    void* const model = original(resource, edx);
     vanacore_gfx_water_loading(was);
     return model;
+}
+
+// The game's map model loading: water by a directory above the model
+void* __fastcall model_load_hook(char* resource, void* edx)
+{
+    return model_loading(resource, edx, g_model_load, false, L"model");
+}
+
+// The game's effect mesh open: water by its own name or a directory above it
+void* __fastcall mesh_open_hook(char* resource, void* edx)
+{
+    return model_loading(resource, edx, g_mesh_open, true, L"effect mesh");
+}
+
+void install_meshes(HMODULE game)
+{
+    const std::uintptr_t at = scan::find(game, kMeshOpen);
+    if (at == 0) {
+        log::write(L"Water: the game's effect mesh loading wasn't found in FFXiMain.dll: water drawn as effect meshes (Bibiki "
+                   L"Bay's sea) isn't known");
+        return;
+    }
+    if (!imports::detour(reinterpret_cast<ModelLoad>(at), kMeshPrologue, &mesh_open_hook, g_mesh_open)) {
+        log::write(L"Water: the game's effect mesh loading couldn't be hooked: water drawn as effect meshes isn't known");
+        return;
+    }
+    log::write(L"Water: the game's water effect meshes are known as they load (hooked at FFXiMain.dll+0x%X)",
+               static_cast<unsigned>(at - reinterpret_cast<std::uintptr_t>(game)));
 }
 
 void install()
 {
     g_tried = true;
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
+    if (game != nullptr)
+        install_meshes(game);
     const std::uintptr_t at = game != nullptr ? scan::find(game, kModelLoad) : 0;
     if (at == 0 || *reinterpret_cast<const std::uint8_t*>(at + kMakeCall) != 0xE8) {
         log::write(L"Water: the game's map model loading wasn't found in FFXiMain.dll: its water models aren't known "
@@ -205,9 +246,9 @@ void log_count()
     const bool again = zone == g_logged_zone;
     g_logged_zone = zone;
     if (new_water == 0)
-        log::write(L"Water: zone %d: none of the %u map models loaded were water", zone, new_models);
+        log::write(L"Water: zone %d: none of the %u map models and effect meshes loaded were water", zone, new_models);
     else
-        log::write(L"Water: zone %d: %u of the %u map models loaded%ls were water (under %ls), %u vertex buffers flagged", zone,
+        log::write(L"Water: zone %d: %u of the %u map models and effect meshes loaded%ls were water (under %ls), %u vertex buffers flagged", zone,
                    new_water, new_models, again ? L" since" : L"", names.c_str(), new_buffers);
 }
 
@@ -217,7 +258,7 @@ void on_frame()
 {
     if (!g_tried && g_wanted)
         install();
-    if (g_model_load != nullptr && g_wanted)
+    if ((g_model_load != nullptr || g_mesh_open != nullptr) && g_wanted)
         log_count();
 }
 

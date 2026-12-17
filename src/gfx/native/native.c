@@ -1014,7 +1014,8 @@ void vanacore_gfx_set_water(const VanaWater* in)
     d3d8_set_water(&s);
 }
 void vanacore_gfx_set_water_zones_off(const uint16_t* zones, unsigned n) { d3d8_fe_sync(); d3d8_set_water_zones_off(zones, n); }
-int vanacore_gfx_water_loading(int on) { d3d8_fe_sync(); return d3d8_water_loading(on); }
+/* (no sync: the flag is the calling thread's own, and the calls that read it are made on it) */
+int vanacore_gfx_water_loading(int on) { return d3d8_water_loading(on); }
 unsigned vanacore_gfx_water_buffers(void) { d3d8_fe_sync(); return d3d8_water_buffers(); }
 void vanacore_gfx_set_window_opacity(float all, float chat) { IN_TURN(d3d8_set_window_opacity, fbits(all), fbits(chat)); }
 void vanacore_gfx_set_border_opacity(float all, float chat) { IN_TURN(d3d8_set_border_opacity, fbits(all), fbits(chat)); }

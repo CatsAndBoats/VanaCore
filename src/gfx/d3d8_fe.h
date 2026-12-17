@@ -1116,6 +1116,8 @@ static int fe_lock(Guest* g)
         fe_drain(), gfx_kept_flush(); /* (a plain lock may write over what a queued draw reads, or one kept to be joined: the block is
                                        * the thread's too) */
     b->fe_locked = 1, b->fe_ro = (flags & LOCK_READONLY) != 0;
+    if (!b->fe_ro)
+        water_buffer_mark(b);
     b->fe_off = ARG(1), b->fe_size = ARG(2) && ARG(2) <= b->size - ARG(1) ? ARG(2) : b->size - ARG(1);
     wr32(ARG(3), b->mem + ARG(1));
     FE_RET(D3D_OK, 5);

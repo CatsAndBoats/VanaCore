@@ -1751,9 +1751,11 @@ static GfxBuf* static_buffer(Obj* b)
 
 /* The game's water models (from XI on Anything, rubymatrix/xi-on-anything, runtime/portable/d3d8.c): FFXI's water is map
  * models under the effect directories of a zone's DAT named for it (mizu, umi1, sea, taki, kawa ...). VanaCore.Core
- * (water.cpp) hooks the game's map model loader and brackets each water model's load with d3d8_water_loading(1) and (0);
- * the vertex buffers made in between are the model's (Obj.water), and a draw from one is the game's water (water_model).
- * Per thread: a loader thread making the buffers of other models meanwhile isn't caught up in it. */
+ * (water.cpp) hooks the game's map model loader and effect mesh open and brackets each load with d3d8_water_loading(1) for a
+ * water model's, (2) for another's, and back after; the vertex buffers made or written in between are the model's (Obj.water
+ * set or cleared: water_buffer_mark), and a draw from one is the game's water (water_model). Written too: the effect meshes
+ * take their buffer from the game's pool of released ones when one fits, made by whatever had it before. Per thread: a loader
+ * thread making the buffers of other models meanwhile isn't caught up in it. */
 #ifdef _MSC_VER
 static __declspec(thread) int g_water_loading;
 #else
@@ -1773,14 +1775,24 @@ uint32_t d3d8_water_buffers(void)
     return g_water_buffers;
 }
 
+/* a vertex buffer made or locked to be written while a model loads (d3d8_water_loading): its water flag as the model's */
+static void water_buffer_mark(Obj* b)
+{
+    if (!g_water_loading || !b || b->kind != O_VB)
+        return;
+    const uint8_t water = g_water_loading == 1;
+    if (water && !b->water)
+        ++g_water_buffers;
+    b->water = water;
+}
+
 /* CreateVertexBuffer(Length, Usage, FVF, Pool, ppVertexBuffer) */
 static void IDirect3DDevice8_CreateVertexBuffer(Guest* g)
 {
     uint32_t p = obj_new(O_VB);
     Obj* b = obj(p);
     b->size = ARG(1), b->usage = ARG(2), b->fvf = ARG(3), b->pool = ARG(4);
-    if (g_water_loading)
-        b->water = 1, ++g_water_buffers;
+    water_buffer_mark(b);
     static_buffer_init(b);
     wr32(ARG(5), p);
     RET(D3D_OK, 6);
@@ -6510,7 +6522,10 @@ static void Buffer_Lock(Guest* g)
         RET(E_OUTOFMEMORY, 5);
     }
     if (!(ARG(4) & LOCK_READONLY)) /* (a draw kept from this memory is sent as it was: gfx_draw_run; one queued has been made) */
+    {
         gfx_kept_flush(), b->gbuf_dirty = 1, gfx_thread_buf_wait(b->gbuf); /* (what's kept sent first: its draws read it too) */
+        water_buffer_mark(b);
+    }
     wr32(ARG(3), mem + ARG(1));
     RET(D3D_OK, 5);
 }

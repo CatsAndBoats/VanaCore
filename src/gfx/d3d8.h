@@ -233,8 +233,8 @@ void d3d8_set_water_zones_off(const uint16_t* zones, unsigned n);
  * over them can be drawn as VanaCore's water where a zone bakes the water's look into the ground (d3d8_water.h water_ground).
  * zone 0, or NULL: none. */
 void d3d8_set_water_floors(const GrassFloors* floors);
-/* The game's water models (vanacore_gfx_water_loading): 1 while the calling thread loads one, 0 after; and how many
- * vertex buffers have been made while one loaded, so far */
+/* The game's water models (vanacore_gfx_water_loading): 1 while the calling thread loads one, 2 while it loads another model
+ * (its buffers' water flag cleared), 0 after; and how many vertex buffers have been flagged while one loaded, so far */
 int d3d8_water_loading(int on);
 uint32_t d3d8_water_buffers(void);
 void d3d8_set_window_opacity(float all, float chat);

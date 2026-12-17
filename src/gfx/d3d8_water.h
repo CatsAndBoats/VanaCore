@@ -464,8 +464,8 @@ static int water_sheet(GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t up_d
     if (dx < 3.0f || dz < 3.0f || rise > fmaxf(3.0f, 0.1f * fmaxf(dx, dz)))
         return 0;
     const int flat = rise <= fmaxf(0.5f, 0.03f * fmaxf(dx, dz));
-    int t[3];
-    float dy[3];
+    int t[3] = { -1, -1, -1 }; /* (none when it isn't flat: no floors, not what the stack held, so sheet_log logs no line for it) */
+    float dy[3] = { 0.0f, 0.0f, 0.0f };
     const int took = flat && sheet_floors(lo, hi, t, dy) >= 2;
     if (g_water_set.log)
         sheet_log(d, nverts, lo, hi, t, dy, took);
