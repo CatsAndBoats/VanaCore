@@ -70,6 +70,7 @@ enum class Code : int {
     TotpVerified = 0x11, // VerifyTotp's, and NewRecoveryCode's
     TotpRemoved = 0x12,
     TrustRefused = 0x13, // the trust token was refused and no one-time password came with it
+    LaunchTokenRefused = 0x14, // not LandSandBoat's: a server whose own launcher hands out login_token, refusing it
 };
 
 struct Request {
@@ -83,6 +84,9 @@ struct Request {
     std::string trust_token;
     std::string trust_key;
     bool trust_this_computer = false; // LogIn with a one-time password: ask for a trust token
+    // LogIn: a launch token from the server's website (Unbound XI, Phoenix XI, Titan XI: their launcher's sign-in), single
+    // use, standing in for the password and the one-time password; "" none
+    std::string login_token;
 
     void wipe(); // the passwords and the token, zeroed
 };

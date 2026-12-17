@@ -188,7 +188,7 @@ End log_in_asking(Options& options, Request& asked, Result& result)
             asked.trust_token.clear();
         }
         if (result.outcome != Outcome::Refused || (!trust_refused && result.code != Code::Wrong) || tries == kOtpTries ||
-            !prompt::interactive())
+            !prompt::interactive() || !asked.login_token.empty()) // a launch token is used once: no second try
             break;
         const prompt::Session session;
         out::say(stderr, result.message +
@@ -408,11 +408,12 @@ void Options::wipe()
 {
     for (std::wstring* text : {&password, &otp})
         SecureZeroMemory(text->data(), text->size() * sizeof(wchar_t));
+    SecureZeroMemory(login_token.data(), login_token.size());
 }
 
 End log_in(Options& options, Result& result)
 {
-    if (options.user.empty() || options.password.empty()) {
+    if (options.user.empty() || (options.password.empty() && options.login_token.empty())) {
         if (!prompt::interactive()) {
             result.message = L"no username or password to log in with. Start VanaCore from the launcher, or set [server] "
                              L"user= and password= in vanacore.ini.";
@@ -424,6 +425,7 @@ End log_in(Options& options, Result& result)
     asked.user = options.user;
     asked.password = options.password;
     asked.otp = options.otp;
+    asked.login_token = options.login_token;
     const End end = log_in_asking(options, asked, result);
     asked.wipe();
     return end;

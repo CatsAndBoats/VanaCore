@@ -9,7 +9,10 @@
 // game files, server, XI Loader, Pivot overlays and Ashita / Windower addons found; the addons copied into VanaCore when it's
 // saved), or by hand. The same form edits one.
 #include "home.h"
+#include "net.h"
+#include "signin.h"
 #include "version.h"
+#include "../exe/json.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -23,6 +26,7 @@
 #include <cwctype>
 #include <deque>
 #include <iterator>
+#include <thread>
 
 #include "../../src/core/totp.h" // (VanaCore's own: a One-Time Password key as it takes one)
 
@@ -150,6 +154,33 @@ bool save_slot_password(const std::wstring& slot, const std::wstring& password, 
     c.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<wchar_t*>(password.data()));
     c.Persist = CRED_PERSIST_LOCAL_MACHINE;
     return CredWriteW(&c, 0) != FALSE;
+}
+
+// A website session's key as the website takes it (ASCII: A-Z a-z 0-9 _ -)
+std::string key_text(const std::wstring& key)
+{
+    std::string out(key.size(), '\0');
+    for (std::size_t i = 0; i < key.size(); ++i)
+        out[i] = key[i] < 0x80 ? static_cast<char>(key[i]) : '?';
+    return out;
+}
+
+// A small file's bytes into `text`: false when it isn't there, can't be read or is over `most`
+bool read_text(const std::wstring& path, std::string& text, DWORD most)
+{
+    text.clear();
+    const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return false;
+    const DWORD size = GetFileSize(f, nullptr);
+    DWORD read = 0;
+    bool ok = size != INVALID_FILE_SIZE && size <= most;
+    if (ok) {
+        text.resize(size);
+        ok = size == 0 || (ReadFile(f, text.data(), size, &read, nullptr) && read == size);
+    }
+    CloseHandle(f);
+    return ok;
 }
 
 // `text` sealed for this Windows user (CryptProtectData), as hex; "" when it couldn't be
@@ -385,6 +416,9 @@ void Home::load_servers()
         s.icon = icon.empty() || icon.rfind(L"res:", 0) == 0 || icon.find(L':') != std::wstring::npos ? icon : server_dir(s) + L"\\" + icon;
         s.own = same(read_ini(file, L"server", L"files"), L"own");
         s.folder = trimmed(read_ini(file, L"server", L"folder"));
+        s.signin = signin::origin_of(trimmed(read_ini(file, L"server", L"signin")));
+        if (s.signin.empty() && s.own) // (one added before the App knew website sign-ins: its launcher's, when it's installed)
+            s.signin = signin_site(parent(parent(s.folder)), s.host);
         for (const std::wstring& key : keys_of(file, L"accounts")) {
             const std::wstring value = read_ini(file, L"accounts", key.c_str());
             const std::size_t bar = value.rfind(L'|');
@@ -473,7 +507,8 @@ void Home::save_server(const Server& s)
     const std::wstring icon = s.icon.size() > folder.size() && _wcsnicmp(s.icon.c_str(), folder.c_str(), folder.size()) == 0 ? s.icon.substr(folder.size()) : s.icon;
     const std::wstring files = s.own ? L"own" : L"retail", account = std::to_wstring(s.account);
     const std::pair<const wchar_t*, const std::wstring*> keys[] = {{L"name", &s.name}, {L"host", &s.host},     {L"version", &s.version}, {L"link", &s.link},
-                                                                   {L"icon", &icon},   {L"files", &files},    {L"folder", &s.folder},   {L"account", &account}};
+                                                                   {L"icon", &icon},   {L"files", &files},    {L"folder", &s.folder},   {L"account", &account},
+                                                                   {L"signin", s.signin.empty() ? nullptr : &s.signin}};
     for (const auto& [key, value] : keys)
         set_in(file, L"server", key, value);
     WritePrivateProfileStringW(L"accounts", nullptr, nullptr, file.c_str());
@@ -673,8 +708,13 @@ void Home::close_form(bool save)
         const std::wstring pol = parent(s.folder) + L"\\PlayOnlineViewer";
         set_in(ini, L"client", L"pol", s.own ? &pol : nullptr);
         set_in(ini, L"client", L"ffxi", s.own ? &s.folder : nullptr);
-        // its addons: its own boot script, Retail's boot.txt copied to begin with
-        ensure_boot(s, fresh);
+        // its addons: its own boot script, Retail's boot.txt copied to begin with (from another launcher's install, that
+        // install's boot script instead: its lines go in below)
+        bool own_boot = false;
+        if (fresh && import_ != nullptr)
+            for (const auto& found : import_->installs)
+                own_boot = own_boot || !found->lines.empty();
+        ensure_boot(s, fresh, own_boot);
         // its icon: one from elsewhere (the directory's, a picked file) copied into its folder, a new name each time
         const std::wstring folder = server_dir(s) + L"\\";
         if (!s.icon.empty() && _wcsnicmp(s.icon.c_str(), folder.c_str(), folder.size()) != 0) {
@@ -892,6 +932,178 @@ bool Home::server_args(std::wstring& args)
     return true;
 }
 
+// --- the website sign-in ------------------------------------------------------------------------------------------------
+
+// On a thread: the server's account's session (a new sign-in in the browser when it has none, or the website no longer
+// takes it), then, for START, a game login with it. signin_finished() takes what it got.
+void Home::start_signin(bool start)
+{
+    Server& s = current();
+    if (s.signin.empty() || signing_in())
+        return;
+    auto job = std::make_shared<SignIn>();
+    job->start = start;
+    job->server = s.id;
+    job->site = s.signin;
+    std::wstring key;
+    if (start && !s.accounts.empty() && !unseal(s.accounts[s.account].sealed, key))
+        key.clear(); // (sealed by another Windows user or PC: signed in again)
+    signin_ = job;
+    note_.clear();
+    error_.clear();
+    const HWND window = window_;
+    std::thread([job, window, key = key_text(key)]() mutable {
+        std::string user, token;
+        std::wstring error;
+        bool expired = false, got = !key.empty() && signin::play(job->site, key, user, token, expired, error);
+        if (!got && (key.empty() || expired)) { // (no session yet, or the website's let it go: sign in)
+            {
+                std::lock_guard<std::mutex> lock(job->mutex);
+                job->waiting = true, job->expired = expired;
+            }
+            PostMessageW(window, ui::kRedraw, 0, 0);
+            signin::Session session;
+            if (signin::sign_in(job->site, job->stop, session, error)) {
+                std::lock_guard<std::mutex> lock(job->mutex);
+                job->key = session.key, job->name = session.name, job->waiting = false;
+                key = session.key;
+                error.clear();
+            }
+            got = !key.empty() && error.empty() && job->start && signin::play(job->site, key, user, token, expired, error);
+        }
+        SecureZeroMemory(key.data(), key.size());
+        {
+            std::lock_guard<std::mutex> lock(job->mutex);
+            if (got)
+                job->user = user, job->token = token;
+            job->error = error;
+            job->done = true;
+        }
+        SecureZeroMemory(token.data(), token.size());
+        PostMessageW(window, ui::kRedraw, 0, 0);
+    }).detach();
+}
+
+// The sign-in's done (on the window's thread): a new session kept as the server's account (the one picked), the saved one
+// let go when the website has; for START, the game started with the login it got (and the App shut), else the error shown
+void Home::signin_finished()
+{
+    if (!signin_)
+        return;
+    const std::shared_ptr<SignIn> job = signin_;
+    std::unique_lock<std::mutex> lock(job->mutex);
+    if (!job->done)
+        return;
+    signin_.reset();
+    const auto it = std::find_if(servers_.begin(), servers_.end(), [&](const Server& o) { return same(o.id, job->server); });
+    if (it == servers_.end()) // (deleted meanwhile)
+        return;
+    Server& s = *it;
+    if (job->expired && !s.accounts.empty() && job->key.empty())
+        s.accounts.erase(s.accounts.begin() + s.account), s.account = 0;
+    if (!job->key.empty()) {
+        const std::wstring sealed = seal(std::wstring(job->key.begin(), job->key.end()));
+        SecureZeroMemory(job->key.data(), job->key.size());
+        const Account a{job->name, sealed};
+        const auto had = std::find_if(s.accounts.begin(), s.accounts.end(), [&](const Account& o) { return o.user == job->name; });
+        if (had != s.accounts.end())
+            *had = a, s.account = static_cast<int>(had - s.accounts.begin());
+        else if (job->expired && !s.accounts.empty() && s.account < static_cast<int>(s.accounts.size()))
+            s.accounts[s.account] = a; // (the session that ran out, replaced)
+        else
+            s.accounts.push_back(a), s.account = static_cast<int>(s.accounts.size()) - 1;
+        if (!sealed.empty())
+            save_server(s);
+        note_ = L"Signed in as " + job->name;
+    } else if (job->expired) {
+        save_server(s);
+    }
+    if (!job->error.empty()) {
+        error_ = job->error;
+        if (!job->stop) {
+            view_ = kServerView;
+            tab_ = kErrors;
+        }
+        return;
+    }
+    if (!job->start || job->token.empty())
+        return;
+    const std::string user = job->user, token = job->token;
+    SecureZeroMemory(job->token.data(), job->token.size());
+    lock.unlock();
+    if (launch_signed_in(s, user, token)) {
+        DestroyWindow(window_);
+        return;
+    }
+    view_ = kServerView;
+    tab_ = kErrors;
+}
+
+// VanaCore.exe for a website-signed-in server: its login (the account's name and the launch token) in a --json file of
+// xiloader's, in the TEMP folder; VanaCore.exe deletes a file with a launch token once it's read (the token's single use),
+// the App deletes it when the game didn't start
+bool Home::launch_signed_in(const Server& s, const std::string& user, const std::string& token)
+{
+    wchar_t temp[MAX_PATH + 1] = {};
+    GetTempPathW(MAX_PATH, temp);
+    GUID guid{};
+    CoCreateGuid(&guid);
+    wchar_t name[64] = {};
+    swprintf_s(name, L"vanacore-login-%08lx%04x%04x.json", guid.Data1, guid.Data2, guid.Data3);
+    const std::wstring file = std::wstring(temp) + name;
+    std::string json = "{\"username\":\"" + user + "\",\"login_token\":\"" + token + "\"}"; // (both checked: no quotes, no escapes)
+    const bool written = net::write_file(file, json);
+    SecureZeroMemory(json.data(), json.size());
+    if (!written) {
+        error_ = L"Couldn't write the login for " + s.name + L" to " + file + L".";
+        return false;
+    }
+    std::wstring args = L"--server " + quoted(s.host) + L" --json " + quoted(file);
+    if (!s.version.empty())
+        args += L" --loginversion " + quoted(s.version);
+    if (same(install_.region, L"jp"))
+        args += L" --lang JP";
+    else if (same(install_.region, L"eu"))
+        args += L" --lang EU";
+    args += L" --ini \"servers\\" + s.id + L"\\vanacore.ini\"";
+    write_launch(server_ini(s), s.name);
+    if (launch(args, nullptr))
+        return true;
+    DeleteFileW(file.c_str());
+    return false;
+}
+
+// The website a launcher signs in on, for the server at `host`: the siteOrigin in an Electron launcher's
+// resources\launcher.config.json (Unbound XI's) whose loginHost is `host`, in `root` (or the folders around it) or an
+// installed launcher's (%LOCALAPPDATA%\Programs\<launcher>). "" when none is found.
+std::wstring Home::signin_site(const std::wstring& root, const std::wstring& host) const
+{
+    std::vector<std::wstring> configs = {root + L"\\resources\\launcher.config.json", parent(root) + L"\\resources\\launcher.config.json"};
+    wchar_t local[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) > 0) {
+        const std::wstring programs = std::wstring(local) + L"\\Programs\\";
+        WIN32_FIND_DATAW f{};
+        const HANDLE find = FindFirstFileW((programs + L"*").c_str(), &f);
+        if (find != INVALID_HANDLE_VALUE) {
+            do {
+                if ((f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && f.cFileName[0] != L'.')
+                    configs.push_back(programs + f.cFileName + L"\\resources\\launcher.config.json");
+            } while (FindNextFileW(find, &f));
+            FindClose(find);
+        }
+    }
+    for (const std::wstring& config : configs) {
+        std::string text;
+        json::Value v;
+        if (!read_text(config, text, 256 * 1024) || !json::parse(text, v))
+            continue;
+        const std::wstring login = net::wide(v["loginHost"].str()), site = signin::origin_of(net::wide(v["siteOrigin"].str()));
+        if (!site.empty() && !login.empty() && (host.empty() || same(login, host)))
+            return site;
+    }
+    return {};
+}
+
 // --- another launcher's install ----------------------------------------------------------------------------------------
 
 // What's in `root`: its game files (FFXiMain.dll's folder), its XI Loader (xiloader.exe's version), its server (Ashita's boot
@@ -953,6 +1165,7 @@ void Home::scan_install(const std::wstring& root)
         if (!found->addons.empty() || !found->plugins.empty() || !found->lines.empty())
             scan->installs.push_back(found);
     }
+    scan->signin = signin_site(root, scan->host);
     scan_ = scan;
 }
 
@@ -1021,17 +1234,17 @@ void Home::page_accounts(const D2D1_RECT_F& r)
 {
     Server& s = current();
     const bool profiles = s.retail(); // (Retail's: profiles, a name and a settings file each; PlayOnline does the login)
-    float y = r.top + 8;
+    float y = r.top + 10; // (the heading's row: its button as far from the panel's top as from the line under it)
     canvas_.text(profiles ? L"PROFILES" : L"ACCOUNTS", ui::Font::Label, r.left, y, ui::rgb(ui::pal::dim));
-    const std::wstring add = profiles ? L"Add Profile" : L"Add Account";
-    const float aw = canvas_.button_width(add, ui::icon::add);
-    const D2D1_RECT_F a = D2D1::RectF(r.right - aw, y - ui::kButtonH / 2, r.right, y + ui::kButtonH / 2);
-    const std::wstring line = !note_.empty() ? note_ : profiles ? L"Each has its own settings: pick one beside START" : L"Each logs in with its own name and password";
-    canvas_.text(canvas_.fit(line, ui::Font::Small, a.left - 12 - (r.left + 88), false), ui::Font::Small, r.left + 88, y,
-                 ui::rgb(note_.empty() ? ui::pal::faint : ui::pal::teal));
-    canvas_.button(a, add, ui::Button::Accent, t_of(kNewAccount), true, ui::icon::add);
+    const bool website = !s.signin.empty(); // (a website sign-in: Sign In, no names or passwords)
+    const std::wstring add = profiles ? L"Add Profile" : website ? (signing_in() ? L"Signing In..." : L"Sign in with Discord") : L"Add Account";
+    const float aw = website ? canvas_.compact_width(add) : canvas_.button_width(add, ui::icon::add), ah = website ? ui::kCompactH : ui::kButtonH;
+    const D2D1_RECT_F a = D2D1::RectF(r.right - aw, y - ah / 2, r.right, y + ah / 2);
+    if (!note_.empty()) // (what was just done, "Saved"; no line otherwise)
+        canvas_.text(canvas_.fit(note_, ui::Font::Small, a.left - 12 - (r.left + 88), false), ui::Font::Small, r.left + 88, y, ui::rgb(ui::pal::teal));
+    canvas_.button(a, add, website ? ui::Button::Glow : ui::Button::Accent, t_of(kNewAccount), true, website ? 0 : ui::icon::add);
     hits_.add(kNewAccount, a);
-    y += 24;
+    y += 22;
     canvas_.line(r.left, y, r.right, y, ui::rgb(ui::pal::white, 0.08f));
     float top = y + 4;
     if (account_form_ != -2) { // the form: USERNAME and PASSWORD (a profile: its NAME), Cancel and Save
@@ -1092,7 +1305,9 @@ void Home::page_accounts(const D2D1_RECT_F& r)
     const float row = 30;
     const int rows = std::max(0, static_cast<int>((r.bottom - top) / row)), count = static_cast<int>(s.accounts.size());
     if (count == 0 && account_form_ == -2) {
-        canvas_.text(L"No accounts yet: add the one you log in to " + s.name + L" with", ui::Font::Small, r.left, top + row / 2, ui::rgb(ui::pal::dim));
+        canvas_.text(website ? L"Not signed in yet: press Sign in with Discord, or START, and finish in your browser"
+                             : L"No accounts yet: add the one you log in to " + s.name + L" with",
+                     ui::Font::Small, r.left, top + row / 2, ui::rgb(ui::pal::dim));
         return;
     }
     account_scroll_ = std::max(0, std::min(account_scroll_, count - rows));
@@ -1128,8 +1343,8 @@ void Home::page_accounts(const D2D1_RECT_F& r)
         const int* parts = profiles ? kProfileButtons : kAccountButtons;
         for (int n = 0; n < (profiles ? 4 : 2); ++n) {
             const int part = parts[n];
-            if (part == 2 && profiles && same(s.accounts[i].file, L"vanacore.ini"))
-                continue;
+            if ((part == 2 && profiles && same(s.accounts[i].file, L"vanacore.ini")) || (part == 1 && website))
+                continue; // (a website session has nothing to edit)
             const D2D1_RECT_F b = D2D1::RectF(buttons + n * 30, cy - 12, buttons + n * 30 + 26, cy + 12);
             const bool on = hover_ == id + part;
             if (on)
@@ -1352,6 +1567,11 @@ void Home::page_server_form(const D2D1_RECT_F& r)
 bool Home::press_servers(int hit)
 {
     Server& s = current();
+    if (hit == kNewAccount && !s.signin.empty()) { // (Sign In: the website's sign-in in the browser, its session an account)
+        if (!signing_in())
+            start_signin(false);
+        return true;
+    }
     if (hit == kNewAccount) {
         account_form_ = -1;
         account_user_.clear();
@@ -1483,6 +1703,7 @@ bool Home::press_servers(int hit)
         form_.version = scan_->version;
         form_.own = !scan_->ffxi.empty();
         form_.folder = scan_->ffxi;
+        form_.signin = scan_->signin;
         source_ = scan_->root;
         import_ = scan_;
         add_tab_ = kByHand;
@@ -1552,6 +1773,10 @@ bool Home::press_servers(int hit)
         } else if (part == 2) {
             const std::wstring ask = L"Delete the account \x201C" + s.accounts[i].user + L"\x201D from " + s.name + L"?";
             if (MessageBoxW(window_, ask.c_str(), L"VanaCore", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) == IDOK) {
+                std::wstring key;
+                if (!s.signin.empty() && unseal(s.accounts[i].sealed, key)) // (a website session: signed out there too)
+                    std::thread([site = s.signin, k = key_text(key)] { signin::sign_out(site, k); }).detach();
+                SecureZeroMemory(key.data(), key.size() * sizeof(wchar_t));
                 s.accounts.erase(s.accounts.begin() + i);
                 s.account = std::max(0, std::min(s.account - (s.account > i ? 1 : 0), static_cast<int>(s.accounts.size()) - 1));
                 save_server(s);

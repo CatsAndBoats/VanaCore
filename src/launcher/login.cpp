@@ -389,6 +389,8 @@ std::string request_json(const Request& request, const Version& version, const s
         const bool token = !request.trust_token.empty() && request.trust_key == key;
         json += ",\"trust_token\":" + json_string(token ? request.trust_token : std::string()) +
                 ",\"trust_this_computer\":" + (request.trust_this_computer ? "true" : "false");
+        if (!request.login_token.empty())
+            json += ",\"login_token\":" + json_string(request.login_token);
     }
     return json + ",\"version\":[" + std::to_string(version[0]) + "," + std::to_string(version[1]) + "," +
            std::to_string(version[2]) + "]}";
@@ -442,6 +444,10 @@ Outcome outcome_of(Code code, const Request& request, const Version& version, st
     case Code::TrustRefused:
         message = L"The server no longer trusts this computer for the account (the trust ran out, or was taken "
                   L"back): the one-time password is needed.";
+        return Outcome::Refused;
+    case Code::LaunchTokenRefused:
+        message = L"The server's sign-in ran out or was already used. Start the game again from the VanaCore App to sign in "
+                  L"again.";
         return Outcome::Refused;
     case Code::Created:
         message = L"Account created.";
@@ -595,6 +601,7 @@ void Request::wipe()
     for (std::wstring* text : {&password, &otp, &new_password})
         SecureZeroMemory(text->data(), text->size() * sizeof(wchar_t));
     SecureZeroMemory(trust_token.data(), trust_token.size());
+    SecureZeroMemory(login_token.data(), login_token.size());
 }
 
 void Result::wipe()

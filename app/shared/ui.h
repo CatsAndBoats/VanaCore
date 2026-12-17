@@ -36,10 +36,13 @@ constexpr wchar_t play = 0xE037, undo = 0xE166, download = 0xF090, check = 0xF0B
                   open = 0xE89E, cancel = 0xE888, edit = 0xF097, add = 0xE145, trash = 0xE92E, circle = 0xE836, shortcut = 0xF57A;
 }
 // (Play: the home's big one, a blue gradient in a cyan border; Orange: Play's face in orange, the home's AUTO START; Purple: a
-// purple gradient left to right, Discord's)
-enum class Button { Accent, Secondary, Ghost, Play, Purple, Orange };
+// purple gradient left to right, Discord's; Glow: dark across, in a glowing purple border, a website's Sign in with Discord)
+enum class Button { Accent, Secondary, Ghost, Play, Purple, Orange, Glow };
 // A button's height, and the room either side of its icon and label (button_width)
 constexpr float kButtonH = 32, kButtonPad = 12;
+// A compact button (one that sits in a heading's row): its height, and the room either side of its label (compact_width), the
+// same as above and below the label's letters
+constexpr float kCompactH = 26, kCompactPad = 8;
 
 constexpr float kShadow = 16, kRadius = 10; // the room round the card for its shadow, its corners (DIPs)
 constexpr UINT kRedraw = WM_APP + 0x40;     // posted to the window when the drawing had to be made again (draw once more)
@@ -127,6 +130,8 @@ public:
                 Font font = Font::Button);
     // A button's width for `label` and `icon` (0: none): the two and kButtonPad either side
     float button_width(const std::wstring& label, wchar_t icon = 0) const;
+    // A compact button's width for `label`: it and kCompactPad either side
+    float compact_width(const std::wstring& label) const;
     // Text from (x, y) wrapped to `width`: the height it took. `lead` (0: none) of its first characters semi-bold in
     // `lead_colour` (a note's label).
     float paragraph(const std::wstring& text, Font font, float x, float y, float width, D2D1_COLOR_F colour, std::size_t lead = 0,

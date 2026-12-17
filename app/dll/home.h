@@ -155,14 +155,26 @@ private:
     // A server: Retail (always the first: id "", vanacore.ini, PlayOnline's login) or a private one, servers\<id>\ (its
     // server.ini, its settings file vanacore.ini, its icon). `version`: the XI Loader version its login reports ("" Auto);
     // `own`: its own client, `folder` its FINAL FANTASY XI folder (else the retail install); `icon`: "res:NAME", a full path, or "".
+    // `signin`: the website a server's own launcher signs in on (its origin, "https://host"; "" none, a name and password):
+    // its accounts are signed-in sessions, the name the website shows and the session's key sealed (signin.h)
     struct Server {
-        std::wstring id, name, host, version, link, icon, folder;
+        std::wstring id, name, host, version, link, icon, folder, signin;
         bool own = false;
         std::vector<Account> accounts;
         int account = 0;
         bool multi = false; // Retail: Multi-Account picked ([app] multi=1; `account` stays the one whose settings the tabs show)
         std::uint32_t colour = 0x3E5CB3, ink = 0xFFFFFF; // its initials' tile (no icon)
         bool retail() const { return id.empty(); }
+    };
+    // A website sign-in, and the game login START gets with it, on a thread (shared with it): for the server `server` (its
+    // id); `start`: START waits on it. Done: `key`/`name` a new session ("" none), `user`/`token` the game login ("" none),
+    // `error` what went wrong; `expired`: the saved session's no longer good.
+    struct SignIn {
+        std::mutex mutex;
+        std::atomic<bool> stop{false};
+        bool done = false, start = false, expired = false, waiting = false; // waiting: on the player, in the browser
+        std::wstring server, site, name, error;
+        std::string key, user, token;
     };
     // A line of a release's notes: a section's heading, a bullet (its label, its text) or a line of text
     struct NewsLine {
@@ -202,6 +214,7 @@ private:
     // What From an install found in another launcher's folder
     struct Scan {
         std::wstring root, name, ffxi, host, version, xiloader, pivot_root;
+        std::wstring signin; // the website its launcher signs in on (its launcher.config.json's siteOrigin), "" none
         std::vector<std::wstring> overlays;
         std::vector<std::shared_ptr<migrate::Found>> installs; // its Ashita and Windower, their addons copied after Save
         int addons = 0, plugins = 0;
@@ -335,6 +348,12 @@ private:
     void choose_client();
     bool press_servers(int hit);
     bool server_args(std::wstring& args);
+    // the website sign-in (a server with `signin`): START's login and Sign In's session got on a thread, then used here
+    void start_signin(bool start);
+    bool signing_in() const { return signin_ != nullptr; }
+    void signin_finished();
+    bool launch_signed_in(const Server& s, const std::string& user, const std::string& token);
+    std::wstring signin_site(const std::wstring& root, const std::wstring& host) const;
 
     // home_news.cpp: the Updates tab, the newest VanaCore and VanaCore App releases' notes (GitHub's releases), scrolled
     void fetch_news();
@@ -355,10 +374,11 @@ private:
     };
     std::wstring boot_name(const Server& s) const;
     static std::wstring boot_in(const std::wstring& ini); // the boot script a settings file names
-    void ensure_boot(const Server& s, bool fresh);
+    void ensure_boot(const Server& s, bool fresh, bool blank = false);
     void load_addons();
     bool ini_on(const std::wstring& name) const;
     void toggle_addon(int index);
+    bool own_install(const Server& s, migrate::Kind kind, migrate::Found& found) const;
     void start_migrate(migrate::Kind kind);
     void run_migrate(std::vector<std::shared_ptr<migrate::Found>> found, const std::wstring& boot);
     void page_addons(const D2D1_RECT_F& r);
@@ -436,6 +456,7 @@ private:
     int editing_ = -1;
     std::wstring source_;
     std::shared_ptr<Scan> scan_, import_; // From an install: what was found; what Use These brought to the form
+    std::shared_ptr<SignIn> signin_;      // the website sign-in under way (null: none)
     // the account form: -2 shut, -1 a new account, else the account being edited; its name and password (plain, till saved)
     int account_form_ = -2;
     std::wstring account_user_, account_password_;

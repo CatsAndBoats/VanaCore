@@ -116,7 +116,7 @@ bool Home::can_play() const
     const Server& s = current();
     const bool settings = GetFileAttributesW(server_ini(s).c_str()) != INVALID_FILE_ATTRIBUTES ||
                           (s.retail() && _wcsicmp(server_ini(s).c_str(), app_ini_.c_str()) == 0); // (no vanacore.ini: VanaCore's defaults, fine)
-    return !game_.empty() && !install_.pol.empty() && !s.accounts.empty() && settings;
+    return !game_.empty() && !install_.pol.empty() && (!s.accounts.empty() || !s.signin.empty()) && settings; // (a website sign-in: START signs in)
 }
 
 // VanaCore.exe --retail (PlayOnline as installed), or a private server's login (home_servers.cpp), with the server's settings
@@ -336,15 +336,19 @@ void Home::draw_footer()
     const float gap = 10;
     const bool many = multi();
     const std::size_t count = many ? auto_list().size() : 0;
-    const std::wstring name = many ? L"MULTI-ACCOUNT" : s.accounts.empty() ? L"NO ACCOUNT" : upper(s.accounts[s.account].user);
-    const std::wstring start = many ? L"START (" + std::to_wstring(count) + L")" : L"START";
+    const bool website = !many && !s.signin.empty(), busy = website && signing_in();
+    const std::wstring name = many ? L"MULTI-ACCOUNT" : s.accounts.empty() ? (website ? L"SIGN IN" : L"NO ACCOUNT") : upper(s.accounts[s.account].user);
+    const std::wstring start = many ? L"START (" + std::to_wstring(count) + L")" : busy ? L"SIGNING IN" : L"START";
     const float sw = std::max(kPlayW, canvas_.text_width(start, ui::Font::Play) + 40);
     // (a profile's name cut at 220 wide; MULTI-ACCOUNT whole, as wide as it needs within the bar)
     const float tw = canvas_.text_width(name, ui::Font::Status) + 68;
     const float pw = many ? std::min(w - gap - sw - 48, std::max(150.0f, tw)) : std::min(220.0f, std::max(150.0f, tw - 4));
     float x = left + (w - pw - gap - sw) / 2;
     const D2D1_RECT_F p = draw_picker(x, pw, mid, name, kAccount, menu_);
-    tip(kAccount, s.retail() ? L"Pick a profile" : s.accounts.empty() ? L"Add the account you log in with" : L"Pick an account");
+    tip(kAccount, s.retail()            ? L"Pick a profile"
+                  : !s.accounts.empty() ? L"Pick an account"
+                  : website             ? L"Sign in on " + s.signin.substr(8) + L" in your browser"
+                                        : L"Add the account you log in with");
     x = p.right + gap;
     const D2D1_RECT_F play = D2D1::RectF(x, mid - kPlayH / 2, x + sw, mid + kPlayH / 2);
     const bool there = many ? can_auto_start() : can_play(), on = there && (!many || count > 0);
@@ -353,6 +357,14 @@ void Home::draw_footer()
     if (!there)
         return;
     hits_.add(kPlay, play);
+    if (busy) {
+        bool waiting = false;
+        {
+            std::lock_guard<std::mutex> lock(signin_->mutex);
+            waiting = signin_->waiting;
+        }
+        tip(kPlay, waiting ? L"Finish signing in in your browser. Press to stop." : L"Getting the game's login. Press to stop.");
+    }
     if (many)
         tip(kPlay, count == 0   ? L"Switch on Multi Start for profiles on the Profiles tab"
                    : count == 1 ? L"Starts the one profile with Multi Start on"
@@ -585,6 +597,11 @@ void Home::press(int hit)
         } else if (!start_auto()) {
             return; // (all started: the App's shut)
         }
+    } else if (hit == kPlay && !current().signin.empty()) { // (a website sign-in: the login got on a thread; pressed again, stopped)
+        if (signing_in())
+            signin_->stop = true;
+        else if (can_play() && !updating() && !migration_->running)
+            start_signin(true);
     } else if (hit == kPlay) {
         if (!can_play() || updating() || migration_->running)
             return;
@@ -595,6 +612,11 @@ void Home::press(int hit)
         }
         view_ = kServerView;
         tab_ = kErrors;
+    } else if (hit == kAccount && current().accounts.empty() && !current().signin.empty()) { // (not signed in: Sign In)
+        view_ = kServerView;
+        tab_ = kAccounts;
+        if (!signing_in())
+            start_signin(false);
     } else if (hit == kAccount) {
         if (current().accounts.empty()) { // (none yet: the Accounts tab, its form open)
             view_ = kServerView;
@@ -848,6 +870,9 @@ LRESULT Home::handle(UINT message, WPARAM wparam, LPARAM lparam)
         break;
     case ui::kRedraw:
         updated(); // (VanaCore just updated: the head's version)
+        signin_finished(); // (a website sign-in done: its account kept, START's game started)
+        if (window_ == nullptr || !IsWindow(window_))
+            return 0;
         render();
         return 0;
     case WM_DPICHANGED:

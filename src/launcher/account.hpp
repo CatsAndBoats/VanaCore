@@ -18,6 +18,7 @@ struct Options {
     std::wstring user;
     std::wstring password;
     std::wstring otp;       // --otp: the one-time password; asked for when it's needed and not given
+    std::string login_token; // --json "login_token": the server's website sign-in, in place of the password
     bool trust = false;     // --trust: a one-time password asks for a trust token without asking the player
     bool key_check = false; // [server] keycheck=1: the server is held to the key on record (off: the record follows it)
     std::string pinned_key; // [server] fingerprint= (--fingerprint): the key the server must present, key_check or not

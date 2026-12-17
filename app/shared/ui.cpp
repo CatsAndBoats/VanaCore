@@ -910,6 +910,11 @@ void Canvas::toggle(float x, float cy, bool on, bool hover, bool enabled)
     disc(on ? x + kW - kH / 2 : x + kH / 2, cy, kH / 2 - 2.5f, on ? rgb(pal::white, a) : rgb(pal::text2, a));
 }
 
+float Canvas::compact_width(const std::wstring& label) const
+{
+    return text_width(label, Font::Button) + kCompactPad * 2;
+}
+
 float Canvas::button_width(const std::wstring& label, wchar_t icon) const
 {
     float w = text_width(label, Font::Button) + kButtonPad * 2;
@@ -938,6 +943,14 @@ void Canvas::button(const D2D1_RECT_F& r, const std::wstring& label, Button styl
         gradient(r, 4, mix(0x5A2FBF, 0x7448DD, t * 0.6f, alpha), mix(0x9B6BFF, 0xB896FF, t * 0.6f, alpha), true);
         outline(r.left, r.top, w, h, 4, rgb(0xD2C0FF, (0.3f + 0.3f * t) * alpha));
         fg = rgb(pal::white, on ? 1.0f : 0.7f);
+    } else if (style == Button::Glow) { // near black to deep purple, in a purple border with a soft glow round it
+        for (int i = 3; i >= 1; --i) {
+            const float g = static_cast<float>(i);
+            outline(r.left - g, r.top - g, w + 2 * g, h + 2 * g, 4 + g, rgb(0x9B6BFF, (0.20f - 0.05f * g + 0.08f * t) * alpha));
+        }
+        gradient(r, 4, mix(0x2A1D52, 0x3A2870, t * 0.6f, alpha), mix(0x100C1E, 0x1A1430, t * 0.6f, alpha), true);
+        outline(r.left, r.top, w, h, 4, rgb(0xA98BFF, (0.75f + 0.25f * t) * alpha));
+        fg = mix(0xE4DAFF, pal::white, t, on ? 1.0f : 0.7f);
     } else {
         if (t > 0)
             fill(r.left, r.top, w, h, 4, rgb(pal::hover, t));

@@ -380,6 +380,10 @@ void Home::page_overview(const D2D1_RECT_F& r)
         title = updating() ? L"Installing VanaCore" : L"VanaCore not found", ready = false,
         next = updating() ? L"VanaCore is being installed in the App's folder: START works once it's done."
                           : L"VanaCore isn't in the App's folder yet: the Errors tab says why.";
+    else if (!s.retail() && s.accounts.empty() && !s.signin.empty())
+        title = signing_in() ? L"Signing in" : L"Sign in", ready = false,
+        next = signing_in() ? L"Finish signing in on " + s.signin.substr(8) + L" in your browser."
+                            : s.name + L" signs in on its website, as its own launcher does: press Sign in with Discord.";
     else if (!s.retail() && s.accounts.empty())
         title = L"Add an account", ready = false, next = s.name + L" needs the account you log in with: add it on the Accounts tab.";
     float cy = r.top + canvas_.callout(r.left, r.top, w, title, next, ready ? ui::pal::accent : ui::pal::amber) + 30;
@@ -410,8 +414,21 @@ void Home::page_overview(const D2D1_RECT_F& r)
         std::wstring names;
         for (const Account& a : s.accounts)
             names += (names.empty() ? L"" : L", ") + a.user;
-        fact(r.left, cy, !s.accounts.empty(), s.accounts.size() == 1 ? L"1 account" : std::to_wstring(s.accounts.size()) + L" accounts",
-             names.empty() ? L"None yet" : names, w);
+        if (!s.signin.empty()) { // (a website sign-in: signed in as, else Sign in with Discord)
+            const std::wstring label = signing_in() ? L"Signing In..." : L"Sign in with Discord";
+            const float sw = canvas_.compact_width(label);
+            fact(r.left, cy, !s.accounts.empty(), s.accounts.empty() ? L"Not signed in" : L"Signed in as " + s.accounts[s.account].user,
+                 L"On " + s.signin.substr(8) + L", in your browser", s.accounts.empty() ? w - sw - 12 : w);
+            if (s.accounts.empty()) {
+                const D2D1_RECT_F b = D2D1::RectF(r.right - sw, cy - ui::kCompactH / 2, r.right, cy + ui::kCompactH / 2);
+                canvas_.button(b, label, ui::Button::Glow, t_of(kNewAccount), !signing_in());
+                if (!signing_in())
+                    hits_.add(kNewAccount, b);
+            }
+        } else {
+            fact(r.left, cy, !s.accounts.empty(), s.accounts.size() == 1 ? L"1 account" : std::to_wstring(s.accounts.size()) + L" accounts",
+                 names.empty() ? L"None yet" : names, w);
+        }
     }
     // the game's tools at the page's foot: its gamepad config, and its folder
     const float y = r.bottom - ui::kButtonH / 2, h = ui::kButtonH / 2;

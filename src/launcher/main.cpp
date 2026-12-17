@@ -264,13 +264,14 @@ bool apply_json_member(const std::string& name, const vanacore::login::Field& va
             kRed);
         return false;
     };
-    if (name == "server" || name == "username" || name == "password" || name == "fingerprint") {
+    if (name == "server" || name == "username" || name == "password" || name == "fingerprint" || name == "login_token") {
         if (!text)
             return wrong();
-        std::wstring& to = name == "server"     ? settings.server
-                           : name == "username" ? settings.user
-                           : name == "password" ? settings.password
-                                                : settings.fingerprint;
+        std::wstring& to = name == "server"        ? settings.server
+                           : name == "username"    ? settings.user
+                           : name == "password"    ? settings.password
+                           : name == "login_token" ? settings.login_token
+                                                   : settings.fingerprint;
         to = value.text;
         if (name == "server")
             settings.retail = false;
@@ -302,7 +303,8 @@ bool apply_json_member(const std::string& name, const vanacore::login::Field& va
 
 // --json <file> (--json-file): xiloader's settings file (server, username, password, otp, language, the ports,
 // fingerprint, hairpin, trust_this_computer, hide), over the settings file's [server]; the command line stands over it.
-// For VanaCore's own login only: a bootloader is given --json itself. False, said, if the file can't be used.
+// For VanaCore's own login only: a bootloader is given --json itself. A file with a "login_token" (a server's website
+// sign-in, single use: the VanaCore App's) is deleted once read. False, said, if the file can't be used.
 bool apply_json(int argc, wchar_t** argv, vanacore::Settings& settings)
 {
     std::wstring name;
@@ -313,7 +315,8 @@ bool apply_json(int argc, wchar_t** argv, vanacore::Settings& settings)
         return true;
     std::string text;
     std::vector<std::pair<std::string, vanacore::login::Field>> members;
-    if (!read_file(name, text) && !read_file(exe_dir() + L"\\" + name, text)) {
+    std::wstring path = name;
+    if (!read_file(path, text) && !read_file(path = exe_dir() + L"\\" + name, text)) {
         say(stderr, L"VanaCore: --json " + name + L" isn't there (or can't be read).", kRed);
         return false;
     }
@@ -328,6 +331,8 @@ bool apply_json(int argc, wchar_t** argv, vanacore::Settings& settings)
         ok = apply_json_member(key, value, settings, name) && ok;
         SecureZeroMemory(value.text.data(), value.text.size() * sizeof(wchar_t));
     }
+    if (!settings.login_token.empty())
+        DeleteFileW(path.c_str());
     return ok;
 }
 
@@ -450,6 +455,7 @@ LoginArguments login_arguments(int argc, wchar_t** argv, const vanacore::Setting
     options.user = settings.user;
     options.password = settings.password;
     options.otp = settings.otp;
+    options.login_token = narrow(settings.login_token);
     options.trust = settings.trust;
     options.key_check = settings.key_check;
     options.pinned_key = narrow(settings.fingerprint);
@@ -485,7 +491,8 @@ int prepare_login(int argc, wchar_t** argv, const vanacore::Settings& settings, 
 {
     login = login_arguments(argc, argv, settings);
     vanacore::account::Options& options = login.options;
-    if ((options.user.empty() || options.password.empty()) && !vanacore::prompt::interactive())
+    if ((options.user.empty() || (options.password.empty() && options.login_token.empty())) &&
+        !vanacore::prompt::interactive())
         return fail(L"no username or password to log in with. Start VanaCore from the CatsEyeXI launcher, or set "
                     L"[server] user= and password= in vanacore.ini.");
     std::wstring error;
@@ -520,7 +527,7 @@ int log_in(int argc, wchar_t** argv, const vanacore::Settings& settings, vanacor
         return failed;
     vanacore::account::Options& options = arguments.options;
     // The account isn't named: players send screenshots of this window, and logs, for support
-    if (!options.user.empty() && !options.password.empty())
+    if (!options.user.empty() && (!options.password.empty() || !options.login_token.empty()))
         show(stdout, L"Logging in to " + options.server.host + L"...", kGrey);
     vanacore::login::Result result;
     const vanacore::account::End end = vanacore::account::log_in(options, result);
@@ -748,6 +755,8 @@ int run(int argc, wchar_t** argv, const std::wstring& settings_ini)
     if (!vanacore::launch_and_inject(options, process, error))
         return launch_failed(error, target.executable);
     note(L"game process " + std::to_wstring(GetProcessId(process)) + L" started with VanaCore.Core");
+    if (logged_in) // (until its window shows, this one would say nothing more)
+        say(stdout, L"Starting FFXI...", kGrey);
 
     if (target.retail && !settings.attached)
         return leave_running(process);

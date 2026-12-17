@@ -174,8 +174,8 @@ std::wstring Home::boot_in(const std::wstring& ini)
 
 // A private server's own boot script: [addons] boot=boot.<id>.txt in its settings file (`fresh`: even when it names another,
 // a new server's copy of Retail's having Retail's), made from Retail's boot.txt when it isn't there, so it starts with what
-// Retail loads
-void Home::ensure_boot(const Server& s, bool fresh)
+// Retail loads (`blank`: an empty one, for a server whose own install's boot script it gets instead)
+void Home::ensure_boot(const Server& s, bool fresh, bool blank)
 {
     if (s.retail() || !exists(server_ini(s)))
         return;
@@ -189,7 +189,7 @@ void Home::ensure_boot(const Server& s, bool fresh)
     if (exists(path))
         return;
     CreateDirectoryW(scripts.c_str(), nullptr);
-    if (!CopyFileW((scripts + L"\\boot.txt").c_str(), path.c_str(), TRUE))
+    if (blank || !CopyFileW((scripts + L"\\boot.txt").c_str(), path.c_str(), TRUE))
         write_script(path, Script{});
 }
 
@@ -344,21 +344,45 @@ void Home::toggle_addon(int index)
         start_updates(false);
 }
 
-// From Ashita / From Windower: the folder picked, what's in it said and asked, then copied on a thread of its own
+// The Ashita or Windower of the install a server's own client came with (Unbound XI's Game\ around its
+// SquareEnix\FINAL FANTASY XI): the folders above its client, nearest first. False when it has none.
+bool Home::own_install(const Server& s, migrate::Kind kind, migrate::Found& found) const
+{
+    if (s.retail() || !s.own || s.folder.empty())
+        return false;
+    std::wstring at = s.folder;
+    for (int up = 0; up < 3; ++up) {
+        const std::size_t slash = at.find_last_of(L'\\');
+        if (slash == std::wstring::npos || slash < 3)
+            return false;
+        at.erase(slash);
+        std::wstring why;
+        if (migrate::find(kind, at, dir_, found, why))
+            return true;
+    }
+    return false;
+}
+
+// From Ashita / From Windower: the server's own install's (else the folder picked), what's in it said and asked, then
+// copied on a thread of its own. From its own install, its boot script can start the server's over: the way that install's
+// launcher starts the game (the old one kept as <boot>.before-migrate)
 void Home::start_migrate(migrate::Kind kind)
 {
     if (migration_->running)
         return;
     const wchar_t* name = migrate::name_of(kind);
-    const std::wstring picked = pick_folder(kind == migrate::Kind::Ashita ? L"Your Ashita folder (with Ashita-cli.exe, addons and plugins)"
-                                                                          : L"Your Windower folder (with Windower.exe, addons and plugins)");
-    if (picked.empty())
-        return;
     auto found = std::make_shared<migrate::Found>();
-    std::wstring why;
-    if (!migrate::find(kind, picked, dir_, *found, why)) {
-        MessageBoxW(window_, why.c_str(), L"VanaCore", MB_OK | MB_ICONWARNING);
-        return;
+    const bool own = own_install(current(), kind, *found);
+    if (!own) {
+        const std::wstring picked = pick_folder(kind == migrate::Kind::Ashita ? L"Your Ashita folder (with Ashita-cli.exe, addons and plugins)"
+                                                                              : L"Your Windower folder (with Windower.exe, addons and plugins)");
+        if (picked.empty())
+            return;
+        std::wstring why;
+        if (!migrate::find(kind, picked, dir_, *found, why)) {
+            MessageBoxW(window_, why.c_str(), L"VanaCore", MB_OK | MB_ICONWARNING);
+            return;
+        }
     }
     const std::wstring boot = boot_name(current());
     std::wstring ask = std::wstring(name) + L" in " + found->root + L" has:\n\n" + plural(static_cast<int>(found->addons.size()), L"addon", L"addons") +
@@ -373,8 +397,21 @@ void Home::start_migrate(migrate::Kind kind)
                L" it loads, and its other lines, for " + current().name + L"'s " + boot;
     ask += std::wstring(L"\n\nCopy them into VanaCore? They go in its ") + (kind == migrate::Kind::Ashita ? L"addons\\ashita and plugins\\ashita" : L"addons\\windower and plugins\\windower") +
            L" folders. Nothing VanaCore has already is replaced, and " + boot + L" is kept as it was in " + boot + L".before-migrate.";
-    if (MessageBoxW(window_, ask.c_str(), L"VanaCore", MB_OKCANCEL | MB_ICONQUESTION) != IDOK)
+    const bool restart = own && !found->lines.empty();
+    if (restart)
+        ask += L"\n\nYes: " + boot + L" starts over with " + current().name + L"'s own lines, as its launcher starts the game.\nNo: they're added to what " + boot + L" loads now.";
+    const int answer = MessageBoxW(window_, ask.c_str(), L"VanaCore", (restart ? MB_YESNOCANCEL : MB_OKCANCEL) | MB_ICONQUESTION);
+    if (answer == IDCANCEL)
         return;
+    if (restart && answer == IDYES) {
+        const std::wstring path = dir_ + L"\\scripts\\" + boot;
+        const std::wstring keep = path + (exists(path + L".before-migrate") ? L".before-migrate-" + std::to_wstring(GetTickCount64()) : L".before-migrate");
+        if (exists(path) && !CopyFileW(path.c_str(), keep.c_str(), TRUE))
+            return; // (not kept: left as it is)
+        CreateDirectoryW((dir_ + L"\\scripts").c_str(), nullptr);
+        if (!write_script(path, Script{}))
+            return;
+    }
     run_migrate({found}, boot);
 }
 

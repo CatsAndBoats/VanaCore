@@ -139,7 +139,8 @@ configs' `--server`, `polplugins\DATs` overlays for Pivot, and its Ashita and Wi
 
 Addons: one collection for every server (`addons\ashita`, `addons\windower`, `addons\vanacore`, `plugins\...`), and each
 server picks what loads at its start. Its settings file's `[addons] boot=boot.<id>.txt` names its own boot script
-(`scripts\boot.<id>.txt`, made as a copy of Retail's `boot.txt`), which VanaCore runs in place of `boot.txt`. The Addons
+(`scripts\boot.<id>.txt`, made as a copy of Retail's `boot.txt`; for a server added From an install with Ashita or Windower,
+made from that install's boot script instead), which VanaCore runs in place of `boot.txt`. The Addons
 tab's switches add or take out its `/addon load <name> <kind>` (`/plugin load`) lines; From Ashita / From Windower add to
 the collection and put the loads in the server's script.
 
@@ -147,7 +148,10 @@ the collection and put the loads in the server's script.
 
 **From Ashita** and **From Windower** bring a player's setup over: they pick the folder they played with (Ashita's or
 Windower's own, or the one it's in), are told what was found and asked, then it's copied in the background with a bar.
-Nothing VanaCore's folder has already is replaced, so running it again adds only what's new.
+Nothing VanaCore's folder has already is replaced, so running it again adds only what's new. A server with its own client
+from another launcher's install (Unbound XI's `Game\` folder, with Ashita in it) uses that install without asking for a
+folder, and can start its boot script over with the install's (Yes), the old one kept as `<boot>.before-migrate`, or add
+them to it (No).
 
 - Ashita: `addons\<name>` to `addons\ashita`, `plugins\*.dll` to `plugins\ashita` (not Addons or Sequencer), `config\addons`,
   `config\plugins` and a copied plugin's `config\<name>` to `config\`, the other scripts to `scripts\`. `scripts\default.txt`

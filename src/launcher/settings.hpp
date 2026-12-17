@@ -45,6 +45,7 @@ struct Settings {
                                  //                      server's address (a server on this network naming its public one)
     // From --json only (xiloader's settings file)
     std::wstring otp;            // "otp": the one-time password
+    std::wstring login_token;    // "login_token": a launch token from the server's website (in place of the password)
     std::wstring language;       // "language": JP, US or EU (0, 1 or 2), as --lang
     bool trust = false;          // "trust_this_computer": a one-time password asks for a trust token without asking
 };
