@@ -34,23 +34,42 @@ void field(lua_State* L, const char* name, double value)
     lua_setfield(L, -2, name);
 }
 
-bool loaded(const std::string& name)
+bool loaded(const std::string& name, const std::string& dir = "vanacore")
 {
     for (const auto& addon : addons::loaded())
-        if (addon.source == "vanacore" && _stricmp(addon.name.c_str(), name.c_str()) == 0)
+        if (addon.source == dir && _stricmp(addon.name.c_str(), name.c_str()) == 0)
             return true;
     return false;
 }
 
-// Whether what the package holds is loaded now: its addon, or its plugin (from its host's folder)
+// Whether what the package holds is loaded now: its addon (from its framework's folder), or its plugin (its host's)
 bool loaded(const Package& p)
 {
     if (!p.plugin)
-        return loaded(p.name);
+        return loaded(p.name, p.dir);
     for (const auto& [name, host] : plugins::loaded_list())
         if (host == p.host && _stricmp(name.c_str(), p.name.c_str()) == 0)
             return true;
     return false;
+}
+
+// The second argument of package_info and package_install, VanaStore's (Options): { framework, name, root, sha256 }, each
+// optional. False when it isn't a table (no options).
+bool read_options(lua_State* L, int at, Options& o)
+{
+    if (lua_type(L, at) != LUA_TTABLE)
+        return false;
+    const auto text = [&](const char* key, std::string& out) {
+        lua_getfield(L, at, key);
+        if (lua_type(L, -1) == LUA_TSTRING)
+            out = lua_tostring(L, -1);
+        lua_pop(L, 1);
+    };
+    text("framework", o.framework);
+    text("name", o.name);
+    text("root", o.root);
+    text("sha256", o.sha256);
+    return true;
 }
 
 // vana.addons.package_waiting(): the next package in addons\install\ (claimed by this game until package_done), or nil
@@ -67,11 +86,14 @@ int package_waiting(lua_State* L)
 // vana.addons.package_info(path): what the package holds, read and checked (nothing written): { path, name, title, version,
 // author, description, homepage, from, files, bytes, installed_version (nil when it isn't installed), loaded, problem (nil
 // when it can be installed), plugin (nil for an addon; a plugin's kind, "ashita" or "windower", '' when its DLL is
-// neither's) }; nil and why when it isn't a package
+// neither's), dir (the addons folder it goes in) }; nil and why when it isn't a package. `options` (VanaStore's): a
+// table of framework, name, root and sha256, as addonpkg.hpp's Options says.
 int package_info(lua_State* L)
 {
     Package p;
-    if (!inspect(home(), wide(luaL_checkstring(L, 1)), p)) {
+    Options o;
+    const Options* opts = read_options(L, 2, o) ? &o : nullptr;
+    if (!inspect(home(), wide(luaL_checkstring(L, 1)), p, false, opts)) {
         lua_pushnil(L);
         lua_pushlstring(L, p.problem.data(), p.problem.size());
         return 2;
@@ -93,22 +115,27 @@ int package_info(lua_State* L)
         field(L, "problem", p.problem);
     if (p.plugin)
         field(L, "plugin", p.host);
+    field(L, "dir", p.dir);
     lua_pushboolean(L, loaded(p));
     lua_setfield(L, -2, "loaded");
     return 1;
 }
 
-// vana.addons.package_install(path): installs it (the addon or plugin unloaded first: refused while it's loaded). true,
-// or nil and why.
+// vana.addons.package_install(path[, options]): installs it (the addon or plugin unloaded first: refused while it's
+// loaded). true, or nil and why. `options` as package_info's.
 int package_install(lua_State* L)
 {
     Package p;
+    Options o;
+    const Options* opts = read_options(L, 2, o) ? &o : nullptr;
     std::string error;
-    if (!inspect(home(), wide(luaL_checkstring(L, 1)), p))
+    if (!inspect(home(), wide(luaL_checkstring(L, 1)), p, false, opts))
+        error = p.problem;
+    else if (!p.problem.empty())
         error = p.problem;
     else if (loaded(p))
         error = p.name + " is loaded: unload it first";
-    else if (install(home(), p, error))
+    else if (install(home(), p, error, opts))
         error.clear();
     if (error.empty()) {
         lua_pushboolean(L, 1);
@@ -225,11 +252,18 @@ int package_pick(lua_State* L)
     return 1;
 }
 
-// vana.addons.load_at_start(name): the boot script (scripts\boot.txt, or [addons] boot=) loads it at each start (a line
-// added unless one does). true if it does.
+// vana.addons.load_at_start(name[, framework]): the boot script (scripts\boot.txt, or [addons] boot=) loads it at each
+// start (a line added unless one does). `framework`: "vanacore" (the default), "ashita-addon" or "windower", the site's
+// words (VanaStore's), or the folder's: "ashita". true if it does.
 int package_load_at_start(lua_State* L)
 {
-    lua_pushboolean(L, load_at_start(home(), luaL_checkstring(L, 1), addons::boot_script()));
+    std::string framework = luaL_optstring(L, 2, "vanacore");
+    if (framework == "ashita")
+        framework = "ashita-addon";
+    const std::string dir = framework_dir(framework);
+    if (dir.empty())
+        return luaL_error(L, "load_at_start: a framework is 'vanacore', 'ashita-addon' or 'windower'");
+    lua_pushboolean(L, load_at_start(home(), luaL_checkstring(L, 1), addons::boot_script(), {}, dir));
     return 1;
 }
 
@@ -260,6 +294,15 @@ void open_lua(lua_State* L)
         lua_pushcfunction(L, f.func);
         lua_setfield(L, -2, f.name);
     }
+    // what package_info and package_install's options take: the frameworks whose addons they install, and the SHA-256
+    lua_newtable(L);
+    for (const char* framework : kFrameworks) {
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, framework);
+    }
+    lua_setfield(L, -2, "package_frameworks");
+    lua_pushboolean(L, 1);
+    lua_setfield(L, -2, "package_sha256");
 }
 
 } // namespace vanacore::addonpkg

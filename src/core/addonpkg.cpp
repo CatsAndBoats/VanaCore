@@ -1,6 +1,7 @@
 #include "addonpkg.hpp"
 
 #include <windows.h>
+#include <bcrypt.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -17,7 +18,23 @@
 #include "log.hpp"
 #include "zipread.hpp"
 
+#pragma comment(lib, "bcrypt.lib") // a package's SHA-256 (Options::sha256)
+
 namespace vanacore::addonpkg {
+
+const char* const kFrameworks[3] = {"vanacore", "ashita-addon", "windower"};
+
+// The addons folder of a framework Options names ("vanacore", "ashita-addon", "windower"), empty for one it doesn't
+std::string framework_dir(std::string_view framework)
+{
+    if (framework.empty() || framework == "vanacore")
+        return "vanacore";
+    if (framework == "ashita-addon")
+        return "ashita";
+    if (framework == "windower")
+        return "windower";
+    return {};
+}
 
 void register_association(const std::wstring& install_dir); // addonpkg_win.cpp
 
@@ -40,13 +57,18 @@ constexpr const char* kExtensions[] = {
 constexpr const char* kBareNames[] = {"license", "licence", "copying", "notice", "authors", "contributors", "changelog",
                                       "readme", "version"};
 // What a zip made by Finder or Explorer carries beside the files: left out, not refused
-constexpr const char* kJunk[] = {"__macosx", ".ds_store", "thumbs.db", "desktop.ini"};
+// and what a repository's own files are, in a zip GitHub made of it (an author's published plain zip, Options)
+constexpr const char* kJunk[] = {"__macosx", ".ds_store", "thumbs.db", "desktop.ini", ".git", ".github", ".gitignore",
+                                 ".gitattributes", ".gitmodules", ".editorconfig", ".vscode", ".idea"};
 // VanaCore's own addons (addons\vanacore), VanaStore (it ships with VanaCore's build from CatsAndBoats/cexi-addons and
 // installs packages itself) and CatsEyeXI's required one: never a package's. Not VanaCam, which /freecam and /photo open:
 // only the launcher's build comes with it, and elsewhere a package is how it's installed
 constexpr const char* kReserved[] = {"vana", "keybinds", "freecam", "mcp", "hello", "libs", "apiexplorer", "plates",
                                      "sendkey", "minparty", "loadscreen", "vanastore", "customcolors",
                                      "actorscale", "example-hello", "example-minparty", "example-plates"};
+// Ashita's and Windower's libraries, in their addons folders: never a package's
+constexpr const char* kReservedAshita[] = {"libs", "customcolors"};
+constexpr const char* kReservedWindower[] = {"libs", "res"};
 constexpr const char* kDevices[] = {"con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
                                     "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
 
@@ -190,6 +212,34 @@ bool valid_name(std::string_view name)
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
             return false;
     return name.find("..") == std::string_view::npos;
+}
+
+// The bytes' SHA-256 as lowercase hex, empty if Windows can't say
+std::string sha256_hex(const std::string& data)
+{
+    std::string hex;
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0)))
+        return hex;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    unsigned char digest[32] = {};
+    bool ok = BCRYPT_SUCCESS(BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0));
+    for (size_t at = 0; ok && at < data.size(); at += 1u << 30) {
+        const ULONG part = static_cast<ULONG>(std::min<size_t>(data.size() - at, 1u << 30));
+        ok = BCRYPT_SUCCESS(BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(data.data() + at)), part, 0));
+    }
+    ok = ok && BCRYPT_SUCCESS(BCryptFinishHash(hash, digest, sizeof digest, 0));
+    if (hash != nullptr)
+        BCryptDestroyHash(hash);
+    BCryptCloseAlgorithmProvider(algorithm, 0);
+    if (!ok)
+        return hex;
+    static const char kHex[] = "0123456789abcdef";
+    for (const unsigned char b : digest) {
+        hex += kHex[b >> 4];
+        hex += kHex[b & 15];
+    }
+    return hex;
 }
 
 // Version numbers compared a dotted part at a time ("0.8.254" < "0.10"); what isn't a number counts as 0
@@ -536,9 +586,9 @@ bool check_entries(const zipread::Archive& a, Package& out)
     return true;
 }
 
-std::wstring addon_dir(const std::wstring& install_dir, const std::string& name)
+std::wstring addon_dir(const std::wstring& install_dir, const std::string& name, const std::string& dir = "vanacore")
 {
-    return folder(install_dir) + L"\\addons\\vanacore\\" + wide(name);
+    return folder(install_dir) + L"\\addons\\" + wide(dir) + L"\\" + wide(name);
 }
 
 // A plugin's folder, plugins\<host>\<name>: its DLL is the same path with ".dll" after it
@@ -578,8 +628,13 @@ void check_plugin_here(const std::wstring& install_dir, Package& out)
 void check_here(const std::wstring& install_dir, Package& out, bool own)
 {
     const std::string shown = out.title.empty() ? out.name : out.title;
-    if (!own && !out.plugin && listed(kReserved, lower(out.name))) {
+    if (!own && !out.plugin && out.dir == "vanacore" && listed(kReserved, lower(out.name))) {
         out.problem = out.name + " is one of VanaCore's own addons: a package can't replace it";
+        return;
+    }
+    if ((out.dir == "ashita" && listed(kReservedAshita, lower(out.name))) ||
+        (out.dir == "windower" && listed(kReservedWindower, lower(out.name)))) {
+        out.problem = out.name + " is one of " + (out.dir == "ashita" ? "Ashita's" : "Windower's") + " libraries: a package can't replace it";
         return;
     }
     if (!out.min_vanacore.empty() && compare_versions(utf8(kVersion), out.min_vanacore) < 0) {
@@ -590,7 +645,7 @@ void check_here(const std::wstring& install_dir, Package& out, bool own)
         check_plugin_here(install_dir, out);
         return;
     }
-    const std::wstring dir = addon_dir(install_dir, out.name);
+    const std::wstring dir = addon_dir(install_dir, out.name, out.dir);
     if (!exists(dir))
         return;
     out.installed_version = packaged_version(dir);
@@ -631,7 +686,37 @@ std::string origin(const std::wstring& path)
 }
 
 // The package read and checked (a.k.a. inspect, keeping the archive for install)
-bool read_package(const std::wstring& install_dir, const std::wstring& path, Package& out, zipread::Archive& a, bool own)
+// A plain zip's entries (Options::name, root) renamed as the addon's folder would hold them: those under `root` put under
+// `name`\, the rest left out. False with out.problem.
+bool as_folder(zipread::Archive& a, const Options& o, Package& out)
+{
+    std::string root = o.root;
+    std::replace(root.begin(), root.end(), '\\', '/');
+    while (!root.empty() && root.back() == '/')
+        root.pop_back();
+    for (const std::string_view part : split_path(root))
+        if (!root.empty() && !part_problem(part).empty()) {
+            out.problem = "The catalog's folder for it, " + clean(o.root, 120) + ", isn't one VanaCore can read";
+            return false;
+        }
+    const std::string prefix = root.empty() ? std::string() : root + "/";
+    std::vector<zipread::Entry> kept;
+    for (zipread::Entry e : a.entries) {
+        if (!prefix.empty() && !e.name.starts_with(prefix))
+            continue; // (beside the addon's folder in the zip: a readme, the repository's own files)
+        e.name = o.name + "/" + e.name.substr(prefix.size());
+        kept.push_back(std::move(e));
+    }
+    if (kept.empty()) {
+        out.problem = "It has nothing in " + (root.empty() ? std::string("it") : clean(root, 120)) + ", where the catalog says its files are";
+        return false;
+    }
+    a.entries = std::move(kept);
+    return true;
+}
+
+bool read_package(const std::wstring& install_dir, const std::wstring& path, Package& out, zipread::Archive& a, bool own,
+                  const Options* o)
 {
     out = {};
     out.path = path;
@@ -641,11 +726,35 @@ bool read_package(const std::wstring& install_dir, const std::wstring& path, Pac
         out.problem = "It isn't an addon package: " + error;
         return false;
     }
+    if (o != nullptr && !o->sha256.empty()) {
+        // (the bytes read, the ones every check below and the install use)
+        const std::string got = sha256_hex(a.data);
+        if (got.empty() || lower(got) != lower(o->sha256)) {
+            out.problem = got.empty() ? "Its SHA-256 can't be worked out" : "It isn't the file the site lists: its SHA-256 differs";
+            return false;
+        }
+    }
+    if (o != nullptr) {
+        out.dir = framework_dir(o->framework);
+        if (out.dir.empty()) {
+            out.problem = "VanaCore doesn't install " + clean(o->framework, 32) + " addons";
+            return false;
+        }
+    }
+    const bool plain = o != nullptr && !o->name.empty();
+    if (plain && !valid_name(o->name)) {
+        out.problem = "Its name, " + clean(o->name, 64) + ", isn't one VanaCore can load";
+        return false;
+    }
+    if (plain && !as_folder(a, *o, out))
+        return false;
     std::string kind;
     bool manifest = false;
-    if (!find_manifest(a, out, kind, manifest))
+    if (plain)
+        out.name = o->name; // (a plain zip's own addon.json, if any, is one of its files: the catalog names it)
+    else if (!find_manifest(a, out, kind, manifest))
         return false;
-    if (!manifest)
+    if (!plain && !manifest)
         out.name = only_folder(a); // a zip of the addon's folder, renamed
     if (!valid_name(out.name)) {
         out.problem = out.name.empty() ? "It isn't an addon package: it holds no addon.json or plugin.json and no single folder"
@@ -654,7 +763,11 @@ bool read_package(const std::wstring& install_dir, const std::wstring& path, Pac
     }
     // a plugin: addon.json says so, or says nothing and the folder's main file is <name>.dll, with no <name>.lua
     const std::string main = out.name + "/" + out.name;
-    out.plugin = kind == "plugin" || (kind.empty() && entry_named(a, main + ".lua") == nullptr && entry_named(a, main + ".dll") != nullptr);
+    out.plugin = !plain && (kind == "plugin" || (kind.empty() && entry_named(a, main + ".lua") == nullptr && entry_named(a, main + ".dll") != nullptr));
+    if (out.plugin && out.dir != "vanacore") {
+        out.problem = "It holds a plugin, not the " + clean(o->framework, 32) + " addon the catalog says";
+        return true;
+    }
     if (!check_entries(a, out) || (out.plugin && !read_plugin(a, out)))
         return true; // a package, which can't be installed: its name and details show with why
     if (!out.plugin)
@@ -707,6 +820,8 @@ bool unpack(const zipread::Archive& a, const Package& p, const std::wstring& sta
     marker["title"] = p.title;
     marker["author"] = p.author;
     marker["from"] = p.from;
+    if (p.dir != "vanacore")
+        marker["framework"] = p.dir;
     if (p.plugin)
         marker["plugin"] = p.host;
     marker["installed"] = timestamp("%04u-%02u-%02u %02u:%02u:%02u");
@@ -831,8 +946,8 @@ bool swap_in_plugin(const std::wstring& install_dir, const Package& p, const std
 bool swap_in(const std::wstring& install_dir, const Package& p, const std::wstring& staging, bool own, std::string& error,
              std::wstring& kept)
 {
-    const std::wstring target = addon_dir(install_dir, p.name);
-    const std::wstring backups = folder(install_dir) + L"\\backups\\addons";
+    const std::wstring target = addon_dir(install_dir, p.name, p.dir);
+    const std::wstring backups = folder(install_dir) + L"\\backups\\addons" + (p.dir == "vanacore" ? std::wstring() : L"\\" + wide(p.dir));
     std::wstring backup;
     if (exists(target)) {
         backup = backup_path(backups, p);
@@ -930,19 +1045,21 @@ std::wstring wide(const std::string& text)
     return out;
 }
 
-bool inspect(const std::wstring& install_dir, const std::wstring& path, Package& out, bool own)
+bool inspect(const std::wstring& install_dir, const std::wstring& path, Package& out, bool own, const Options* options)
 {
     zipread::Archive a;
-    return read_package(install_dir, path, out, a, own);
+    return read_package(install_dir, path, out, a, own, options);
 }
 
 namespace {
 
-bool install_as(const std::wstring& install_dir, const Package& package, std::string& error, bool own, std::wstring& kept)
+bool install_as(const std::wstring& install_dir, const Package& package, std::string& error, bool own, std::wstring& kept,
+                const Options* options = nullptr)
 {
     Package p;
     zipread::Archive a;
-    if (!read_package(install_dir, package.path, p, a, own) || !p.problem.empty() || p.name != package.name) {
+    if (!read_package(install_dir, package.path, p, a, own, options) || !p.problem.empty() || p.name != package.name ||
+        p.dir != package.dir) {
         error = p.problem.empty() ? "the package changed since it was read" : p.problem;
         return false;
     }
@@ -950,7 +1067,7 @@ bool install_as(const std::wstring& install_dir, const Package& package, std::st
         error = "the package holds a plugin, not an addon";
         return false;
     }
-    const std::wstring beside = p.plugin ? L"\\plugins\\" + wide(p.host) : std::wstring(L"\\addons\\vanacore");
+    const std::wstring beside = p.plugin ? L"\\plugins\\" + wide(p.host) : L"\\addons\\" + wide(p.dir);
     const std::wstring staging = folder(install_dir) + beside + L"\\." + wide(p.name) + L".installing";
     if (exists(staging))
         remove_tree(staging);
@@ -959,17 +1076,18 @@ bool install_as(const std::wstring& install_dir, const Package& package, std::st
     if (!ok)
         remove_tree(staging);
     log::write(L"Addon packages: %ls %hs %hs%hs from %hs%hs%hs%hs", ok ? L"installed" : L"couldn't install", p.name.c_str(),
-               p.version.c_str(), p.plugin ? (" (" + p.host + " plugin)").c_str() : "", p.from.c_str(),
+               p.version.c_str(), p.plugin ? (" (" + p.host + " plugin)").c_str() : p.dir != "vanacore" ? (" (" + p.dir + ")").c_str() : "",
+               p.from.c_str(),
                own ? " (its own update)" : "", ok ? "" : ": ", ok ? "" : error.c_str());
     return ok;
 }
 
 } // namespace
 
-bool install(const std::wstring& install_dir, const Package& package, std::string& error)
+bool install(const std::wstring& install_dir, const Package& package, std::string& error, const Options* options)
 {
     std::wstring kept;
-    return install_as(install_dir, package, error, false, kept);
+    return install_as(install_dir, package, error, false, kept, options);
 }
 
 bool install_own(const std::wstring& install_dir, const Package& package, std::wstring& backup, std::string& error)
@@ -997,9 +1115,11 @@ bool restore_own(const std::wstring& install_dir, const std::string& name, const
     return true;
 }
 
-bool load_at_start(const std::wstring& install_dir, const std::string& name, const std::string& boot, const std::string& host)
+bool load_at_start(const std::wstring& install_dir, const std::string& name, const std::string& boot, const std::string& host,
+                   const std::string& dir)
 {
     const std::string load = host.empty() ? "/addon load " : "/plugin load ";
+    const std::string word = host.empty() ? (dir.empty() ? std::string("vanacore") : dir) : host; // the line's last word
     const std::wstring scripts = folder(install_dir) + L"\\scripts";
     const std::wstring path = scripts + L"\\" + std::wstring(boot.begin(), boot.end());
     constexpr DWORD kMost = 1024 * 1024;
@@ -1020,18 +1140,27 @@ bool load_at_start(const std::wstring& install_dir, const std::string& name, con
         line.erase(0, line.find_first_not_of(" \t"));
         if (!line.starts_with(load) && !line.starts_with("/" + load))
             continue;
+        // (the names after "load", and its framework's word last if it says one: an addon's line without one is VanaCore's)
+        std::vector<std::string> words;
         line += ' ';
         for (size_t at = line.find(" load ") + 6; at < line.size();) {
             const size_t next = line.find_first_of(" \t\r", at);
-            if (line.substr(at, next - at) == want)
-                return true; // loaded by a line already
+            if (next > at)
+                words.push_back(line.substr(at, next - at));
             at = line.find_first_not_of(" \t\r", next);
         }
+        std::string said = host.empty() ? "vanacore" : "";
+        if (!words.empty() && (words.back() == "vanacore" || words.back() == "ashita" || words.back() == "windower")) {
+            said = words.back();
+            words.pop_back();
+        }
+        if ((said.empty() || said == word) && std::find(words.begin(), words.end(), want) != words.end())
+            return true; // loaded by a line already
     }
     const std::string eol = text.find("\r\n") != std::string::npos || text.empty() ? "\r\n" : "\n";
     if (!text.empty() && text.back() != '\n')
         text += eol;
-    text += load + name + " " + (host.empty() ? "vanacore" : host) + eol;
+    text += load + name + " " + word + eol;
     make_dirs(scripts);
     const std::wstring temp = path + L".tmp";
     return write_new(temp, bom + text, CREATE_ALWAYS) && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);

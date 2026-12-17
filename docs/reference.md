@@ -1017,6 +1017,18 @@ and `GetInterfaceVersion`: Windower), and refuses a DLL that is neither or isn't
 wrote there). For an addon that installs packages itself: `vana.addons.package_info(path).plugin` is the plugin's kind (nil for an addon), and
 `vana.addons.plugin_at_start(name, kind)` adds its `boot.txt` line.
 
+**Ashita and Windower addons, and plain zips.** An addon that installs packages itself (VanaStore) can install an
+Ashita or Windower addon into `addons\ashita\<name>\` or `addons\windower\<name>\`, and a zip as its author published
+it (no `addon.json`, often GitHub's zip of the repository), by giving `package_info` and `package_install` a second
+argument: `{ framework = 'ashita-addon' | 'windower' | 'vanacore', name = <the folder>, root = <the zip's folder that
+holds the files, '' for its top>, sha256 = <the site's hex> }`. A plain zip's files under `root` become `<name>\`
+(what's beside it is left out, and so are a repository's own `.git*`, `.github`, `.vscode` and `.idea`), and
+`<name>.lua` must be there; every check above applies, and a file whose SHA-256 isn't the one given is refused. Ashita's
+`libs` and `customcolors`, and Windower's `libs` and `res`, are never replaced. An update keeps the old folder in
+`backups\addons\ashita\` or `backups\addons\windower\`. `vana.addons.package_frameworks` lists the frameworks it takes
+(`vanacore`, `ashita-addon`, `windower`), `vana.addons.package_sha256` is true, and `vana.addons.load_at_start(name,
+framework)` adds `/addon load <name> ashita|windower`.
+
 **An addon updating itself.** A VanaCore addon (one in `addons\vanacore\`) can replace its own folder with a package
 holding it, VanaStore's self-update: `vana.addons.package_update_self(path)` reads and checks the package then and there
 (every check above, and the package must hold the calling addon, never a plugin), and gives `true, version`, or `nil, why` with
