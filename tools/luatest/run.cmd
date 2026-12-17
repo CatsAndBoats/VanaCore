@@ -1,7 +1,8 @@
 @rem Tests the Lua VanaCore builds into VanaCore.Core.dll, with the same patched LuaJIT (build\obj\luajit\Release,
 @rem made by a Release build of VanaCore.Core): Windower's pack (string.pack and string.unpack in
 @rem src\core\lua\compat\windower.lua), byte for byte, and, given Windower's libraries, every packet its packets
-@rem library knows built and parsed back; then https (LuaSec's ssl.https over WinHTTP, src\core\lua\compat\https.lua)
+@rem library knows built and parsed back; then Ashita's string.pack and string.unpack (src\core\lua\compat\ashita.lua)
+@rem against what Ashita's own do; then https (LuaSec's ssl.https over WinHTTP, src\core\lua\compat\https.lua)
 @rem with Ashita's LuaSocket and with Windower's, against real servers (needs a network); then LuaSec's ssl.wrap (TLS on the
 @rem addon's own socket, src\core\lua_tls.cpp over build\obj\VanaCore.Tls\Release) and its certificates
 @rem (src\core\lua_x509.cpp), the same way; then how an addon's require finds
@@ -46,6 +47,8 @@ if defined LIBS (
 ) else (
     "%OUT%\luarun.exe" "%HERE%pack_test.lua" "%ROOT%src\core\lua\compat\windower.lua"
 )
+
+"%OUT%\luarun.exe" "%HERE%ashita_pack_test.lua" "%ROOT%src\core\lua\compat\ashita.lua"
 
 "%OUT%\luarun.exe" "%HERE%https_test.lua" "%ROOT%src\core\lua\compat\https.lua" "%ROOT%addons\vanacore\libs\ashita"
 "%OUT%\luarun.exe" "%HERE%https_test.lua" "%ROOT%src\core\lua\compat\https.lua" "%ROOT%addons\vanacore\libs\windower\libs"

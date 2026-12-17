@@ -2741,18 +2741,21 @@ end
 -- string.pack, string.unpack and string.packsize: Lua 5.3's (lstrlib's), which Ashita's Lua has in its string library
 -- (Addons.dll's string table lists pack, packsize and unpack, with 5.3's messages) and LuaJIT 2.1 as built here doesn't.
 -- Addons read packets with them: string.unpack('<HH', e.data, 1) gave "attempt to call field 'unpack' (a nil value)".
--- Sizes as on 32-bit Windows: h 2, i and l 4, j 8, T 4, f 4, d and n 8; '!' alone aligns to 8. Integers come back as
--- Lua numbers (doubles): unsigned ones as unsigned (I4 0xFFFFFFFF is 4294967295), and 8-byte ones past 2^53 lose
--- their lowest bits. The Windower layer's string.unpack is Windower's own (other arguments), in its addons' states.
+-- Its Lua Integer is 32 bits (Addons.dll's str_pack and unpackint): h 2, i, l, j and T 4, f 4, d and n 8; '!' alone
+-- aligns to 8. A number packed is cut to 32 bits as the C cast does (toward zero; out of range or NaN is -2^31), and
+-- only sizes under 4 bytes are checked for overflow: I4 takes -1 (bit.bor's results are signed) and packs FF FF FF FF.
+-- Bytes past 4 extend the sign for signed options and are 0 for unsigned. Integers come back as 32-bit signed numbers,
+-- unsigned options too (I4 FF FF FF FF is -1), and 8-byte ones must fit in 32 bits. The Windower layer's
+-- string.unpack is Windower's own (other arguments), in its addons' states.
 -------------------------------------------------------------------------------
 
 do
     local bit = require('bit')
     local byte, sub, find, rep, char = string.byte, string.sub, string.find, string.rep, string.char
-    local floor, huge = math.floor, math.huge
+    local floor = math.floor
     local float_buf, double_buf = ffi.new('float[1]'), ffi.new('double[1]')
-    local MAXINTSIZE, MAXALIGN, SZINT = 16, 8, 8
-    local SIZES = { b = 1, B = 1, h = 2, H = 2, l = 4, L = 4, j = 8, J = 8, T = 4, f = 4, d = 8, n = 8 }
+    local MAXINTSIZE, MAXALIGN, SZINT = 16, 8, 4
+    local SIZES = { b = 1, B = 1, h = 2, H = 2, l = 4, L = 4, j = 4, J = 4, T = 4, f = 4, d = 8, n = 8 }
     local KINDS = { b = 'int', h = 'int', l = 'int', j = 'int', B = 'uint', H = 'uint', L = 'uint', J = 'uint',
         T = 'uint', f = 'float', d = 'float', n = 'float' }
     local entries = {}
@@ -2793,12 +2796,13 @@ do
         return n
     end
 
+    -- a number as their 32-bit Lua Integer: cvttsd2si, toward zero, and -2^31 for one out of range or NaN
     local function checkint(fname, arg, v)
         local n = checknum(fname, arg, v)
-        if n ~= floor(n) or n == huge or n == -huge then
-            fail(fname, arg, 'number has no integer representation')
+        if not (n > -2147483649 and n < 2147483648) then
+            return -2147483648
         end
-        return n
+        return n < 0 and -floor(-n) or floor(n)
     end
 
     local function digits(fmt, at)
@@ -2883,16 +2887,18 @@ do
         return kind, size, ntoalign, at
     end
 
-    -- an integer's size bytes, two's complement (bytes past 8 extend the sign)
-    local function int_bytes(v, size, little)
-        local bytes, neg = {}, v < 0
-        if neg then
-            v = -(v + 1)
-        end
+    -- an integer's size bytes: its 32 bits, two's complement, then 0xFF past them for a negative signed one, else 0
+    local function int_bytes(v, size, little, signed)
+        local bytes, fill = {}, (signed and v < 0) and 255 or 0
+        local u = v % 4294967296
         for k = 1, size do
-            local b = v % 256
-            v = (v - b) / 256
-            bytes[k] = neg and 255 - b or b
+            if k > SZINT then
+                bytes[k] = fill
+            else
+                local b = u % 256
+                u = (u - b) / 256
+                bytes[k] = b
+            end
         end
         local s = char(unpack(bytes))
         return little and s or s:reverse()
@@ -2904,17 +2910,18 @@ do
             return byte(data, little and at + k or at + size - 1 - k)
         end
         local limit = size > SZINT and SZINT or size
-        local neg = signed and b(limit - 1) >= 0x80
         local v = 0
         for k = limit - 1, 0, -1 do
-            local x = b(k)
-            v = v * 256 + (neg and 255 - x or x)
+            v = v * 256 + b(k)
         end
-        if neg then
-            v = -v - 1
+        -- under 4 bytes a signed one extends its sign; at 4 and over, every one is their 32-bit signed integer
+        local top = 2 ^ (limit * 8)
+        if (signed or limit == SZINT) and v >= top / 2 then
+            v = v - top
         end
+        local fill = (signed and v < 0) and 0xFF or 0
         for k = limit, size - 1 do
-            if b(k) ~= (neg and 0xFF or 0) then
+            if b(k) ~= fill then
                 fail('unpack', nil, ('%d-byte integer does not fit into Lua Integer'):format(size))
             end
         end
@@ -2963,7 +2970,7 @@ do
                         fail('pack', arg, 'unsigned overflow')
                     end
                 end
-                out[#out + 1] = int_bytes(v, size, h.little)
+                out[#out + 1] = int_bytes(v, size, h.little, kind == 'int')
             elseif kind == 'float' then
                 arg = arg + 1
                 out[#out + 1] = float_bytes(checknum('pack', arg, args[arg - 1]), size, h.little)
@@ -2980,7 +2987,7 @@ do
                 if size < SZINT and #s >= 2 ^ (size * 8) then
                     fail('pack', arg, 'string length does not fit in given size')
                 end
-                out[#out + 1] = int_bytes(#s, size, h.little) .. s
+                out[#out + 1] = int_bytes(#s, size, h.little, false) .. s
                 total = total + #s
             elseif kind == 'zstr' then
                 arg = arg + 1
@@ -3028,7 +3035,7 @@ do
                 n = n + 1
                 out[n] = sub(data, pos + 1, pos + size)
             elseif kind == 'string' then
-                local len = read_int(data, pos + 1, size, h.little, false)
+                local len = read_int(data, pos + 1, size, h.little, false) % 4294967296 -- their size_t
                 if len > ld - pos - size then
                     fail('unpack', 2, 'data string too short')
                 end
