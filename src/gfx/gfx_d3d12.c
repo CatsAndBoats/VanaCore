@@ -5929,12 +5929,13 @@ static const char FX_HLSL_1[] =
     "  return lerp(lerp(zl_test(i, rd, margin), zl_test(i + int2(1, 0), rd, margin), w.x),\n"
     "              lerp(zl_test(i + int2(0, 1), rd, margin), zl_test(i + int2(1, 1), rd, margin), w.x), w.y);\n"
     "}\n"
-    /* how much of V is seen: over a square h pixels either way (a dot's own size; 0 the point alone) */
+    /* how much of V is seen: over a square h pixels either way (a dot's own size; 0 the point alone). Off the screen, by
+     * the scene at its edge (zl_test keeps to it): a dot just past the edge shows only its halo, and that halo is hidden
+     * where the wall it's in reaches the edge */
     "float zl_seen(float3 V, float h) {\n"
     "  float2 q;\n"
     "  float rd;\n"
     "  if (!zl_px(V, q, rd)) return 0.0;\n"
-    "  if (zl_off(q)) return 1.0;\n"
     "  if (h <= 0.0) return zl_tap(q, rd, 0.0);\n"
     "  return 0.25 * (zl_tap(q + float2(-h, -h), rd, 0.0) + zl_tap(q + float2(h, -h), rd, 0.0) +\n"
     "                 zl_tap(q + float2(-h, h), rd, 0.0) + zl_tap(q + float2(h, h), rd, 0.0));\n"
@@ -5942,11 +5943,23 @@ static const char FX_HLSL_1[] =
     /* a point the scene has just in front of it (a wall the line runs into), not one a nearer thing hides: a rail
      * or a post between the eye and a stretch of open air is no end of the line. margin: how far in front of the
      * point the scene may be and still count (a line running into a wall seen at a slant has its face that much
-     * nearer along the ray). How much it is so */
-    "float zl_stopped(float3 V, float margin) {\n"
-    "  float2 q;\n"
-    "  float rd;\n"
-    "  if (!zl_px(V, q, rd) || zl_off(q)) return 0.0;\n"
+     * nearer along the ray). How much it is so. V a step along the line from P: a step past the screen's edge is looked
+     * at where the line from P leaves the screen (its distance there 1 / the share of 1 / each, as the screen takes
+     * it), not taken as open air: the dot at a doorway's side with the screen's edge a step past it lit fully while the
+     * one beside it faded */
+    "float zl_stopped(float3 P, float3 V, float margin) {\n"
+    "  float2 q, qp;\n"
+    "  float rd, rp;\n"
+    "  if (!zl_px(V, q, rd)) return 0.0;\n"
+    "  if (zl_off(q)) {\n"
+    "    if (!zl_px(P, qp, rp) || zl_off(qp)) return 0.0;\n"
+    "    float2 d = q - qp, lo = u.vp.xy + 0.5, hi = u.vp.xy + u.vp.zw - 0.5;\n"
+    "    float tx = d.x > 1e-4 ? (hi.x - qp.x) / d.x : d.x < -1e-4 ? (lo.x - qp.x) / d.x : 1.0;\n"
+    "    float ty = d.y > 1e-4 ? (hi.y - qp.y) / d.y : d.y < -1e-4 ? (lo.y - qp.y) / d.y : 1.0;\n"
+    "    float t = saturate(min(tx, ty));\n"
+    "    q = qp + d * t;\n"
+    "    rd = 1.0 / lerp(1.0 / rp, 1.0 / rd, t);\n"
+    "  }\n"
     "  return zl_tap(q, rd, margin);\n"
     "}\n"
     /* a step stopped only partly takes the room partly toward it, and one comes in as the room reaches it: no jump */
@@ -5957,7 +5970,7 @@ static const char FX_HLSL_1[] =
     "  [loop] for (int k = 1; k <= 4; ++k) {\n"
     "    float o = st * k, m = 0.5 + 1.5 * o, g = saturate((room - o) / (0.5 * st));\n"
     "    if (g <= 0.0) continue;\n"
-    "    float f = max(zl_stopped(P + X * o, m), zl_stopped(P - X * o, m));\n"
+    "    float f = max(zl_stopped(P, P + X * o, m), zl_stopped(P, P - X * o, m));\n"
     "    room = lerp(room, min(room, o - 0.5 * st), f * g);\n"
     "  }\n"
     "  return saturate(room / fade);\n"
