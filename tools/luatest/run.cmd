@@ -8,7 +8,10 @@
 @rem (src\core\lua_x509.cpp), the same way; then how an addon's require finds
 @rem modules (the package.path code in src\core\lua_api.cpp, run against a made-up folder); then addons' settings
 @rem (vana.settings and vana.json, src\core\lua\settings.lua with src\core\lua\vana.lua, in build\obj\luatest\settings_test);
-@rem then vana.gamedata over the data in addons\vanacore\libs\gamedata, as CatsEyeXI and as retail.
+@rem then vana.gamedata over the data in addons\vanacore\libs\gamedata, as CatsEyeXI and as retail; then Lua 5.1 chunks for
+@rem Windower addons (src\core\lua\compat\lua51.lua): lua51_test.lua's program, compiled by Windower's own Lua
+@rem (plugins\LuaCore.dll of the Windower folder VANACORE_WINDOWER names; skipped without one) and run through lua51.lua,
+@rem plain and stripped, must print what Windower's Lua prints from the source, line for line.
 @rem
 @rem   run.cmd [Windower libs folder]   (default: build\Debug\addons\windower\libs, if it's there)
 @echo off
@@ -65,3 +68,28 @@ powershell -NoProfile -Command "$pem = Get-ChildItem Cert:\LocalMachine\Root | F
 "%OUT%\luarun.exe" "%HERE%settings_test.lua" "%ROOT%src\core\lua\vana.lua" "%ROOT%src\core\lua\settings.lua" "%OUT%\settings_test"
 
 "%OUT%\luarun.exe" "%HERE%gamedata_test.lua" "%ROOT%src\core\lua\vana.lua" "%ROOT%addons\vanacore\libs\gamedata"
+
+if not defined VANACORE_WINDOWER (
+    echo lua51: skipped, no VANACORE_WINDOWER ^(the Windower folder, for its LuaCore.dll^)
+    goto :eof
+)
+set "WINLUA=%VANACORE_WINDOWER%\plugins\LuaCore.dll"
+if not exist "%WINLUA%" (
+    echo lua51: skipped, no %WINLUA%
+    goto :eof
+)
+set "L51=%OUT%\lua51"
+if not exist "%L51%" mkdir "%L51%"
+cl /nologo /MT /O1 "%HERE%lua51ref.c" /Fo"%L51%\\" /link /OUT:"%L51%\lua51ref.exe" >nul || exit /b 1
+"%OUT%\luarun.exe" "%HERE%lua51_test.lua" gen "%L51%" || exit /b 1
+"%L51%\lua51ref.exe" "%WINLUA%" run "%L51%\cases.lua" > "%L51%\windower.txt"
+"%L51%\lua51ref.exe" "%WINLUA%" compile "%L51%\cases.lua" "%L51%\cases.luac" || exit /b 1
+"%OUT%\luarun.exe" "%HERE%lua51_test.lua" strip "%L51%\cases.luac" "%L51%\stripped.luac" || exit /b 1
+"%OUT%\luarun.exe" "%HERE%lua51_test.lua" run "%ROOT%src\core\lua\compat\lua51.lua" "%L51%\cases.luac" > "%L51%\vanacore.txt"
+"%OUT%\luarun.exe" "%HERE%lua51_test.lua" run "%ROOT%src\core\lua\compat\lua51.lua" "%L51%\stripped.luac" > "%L51%\stripped.txt"
+fc /b "%L51%\windower.txt" "%L51%\vanacore.txt" >nul && fc /b "%L51%\windower.txt" "%L51%\stripped.txt" >nul
+if errorlevel 1 (
+    echo lua51: FAILED, %L51%\vanacore.txt or stripped.txt isn't windower.txt
+    exit /b 1
+)
+echo lua51: Windower's Lua 5.1 chunks run as Windower runs them

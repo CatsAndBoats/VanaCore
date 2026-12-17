@@ -374,6 +374,25 @@ fills in:
 VanaCore does the same, calling the same function. Checked on two R25 Path A pieces: six and three augments, line
 counts `{4, 1, 1}` and `{1, 1, 1}`.
 
+### Precompiled chunks
+
+Windower's Lua runs a Lua 5.1 chunk (`string.dump`'s, or a luac's) as it runs source, and some addons ship only those
+(Sage: its main file and all 42 of its `lib\` files). The header is stock 5.1's (`1B 4C 75 61 51 00 01 04 04 04 08 00`),
+but the opcodes aren't: compiling one snippet per instruction with Windower's own `plugins\LuaCore.dll` (`lua_dump`)
+shows them stock up to `POW` (17) and one higher from `UNM` on (`UNM` 19, ... `CALL` 29, ... `VARARG` 38). Its compiler
+makes no 18, and its loader refuses a chunk with one ("bad code in precompiled chunk"), so a stock luac's chunk doesn't
+run in Windower, and Sage's (whose opcodes go up to 38) were made by Windower's Lua.
+
+VanaCore's LuaJIT takes only its own bytecode, so `src/core/lua/compat/lua51.lua` turns a chunk into Lua source that
+does the same, instruction for instruction (registers as locals, jumps as `goto`, a captured register as a one-slot
+table that `CLOSE` replaces), and LuaJIT compiles that; a chunk without line information is loaded without its own.
+`compat/windower.lua` sends a chunk there from `loadstring`, `load`, `loadfile`, `dofile`, `require`'s file searcher
+and the main file. Tables are made with 5.1's sizes (`NEWTABLE`'s, and `SETLIST` growing the array part) so `#` finds
+5.1's border (`{...}` with a nil in it). `tools\luatest\run.cmd`, with `VANACORE_WINDOWER` set, runs
+`tools\luatest\lua51_test.lua`'s program (every instruction, closures in loops, varargs, more than 255 constants,
+190 locals, a 25,700-item constructor) under Windower's own Lua from source and under VanaCore from the chunk, plain
+and stripped: the three outputs must be the same.
+
 ## The field-by-field audit
 
 The list above says a call exists. It does not say the call does what Windower's does: `turn(angle)` was a "yes"

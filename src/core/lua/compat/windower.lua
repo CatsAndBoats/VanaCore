@@ -7,6 +7,7 @@ It covers what the addons tried so far use; calls to parts that aren't here yet 
 error, and events that aren't raised yet are noted in the log.
 --]]
 
+local native_lua51 = ... -- compat\lua51.lua, loaded when called (addons.cpp)
 local vana = vana
 local game = vana.game
 local getinfo = debug.getinfo -- kept: an addon may replace `debug` (SimpleLog sets it to false)
@@ -124,6 +125,105 @@ do
     io.lines = function (path, ...) return lines(remap_read(path), ...) end
     dofile = function (path) return run(remap_read(path)) end
     loadfile = function (path, ...) return load(remap_read(path), ...) end
+end
+
+-- Lua 5.1 chunks: Windower's Lua runs a file or string that its string.dump (or a luac) made as it runs source, and an
+-- addon can ship its files so (Sage: all of them, its main file too). LuaJIT takes only its own ("cannot load
+-- incompatible bytecode"), so compat\lua51.lua makes one into what LuaJIT runs, at loadstring, load, loadfile, dofile
+-- and require, and for the main file (addons.cpp, through what this file returns). lua51.lua is loaded the first
+-- time one comes.
+local load_chunk
+do
+    local SIGNATURE = '\27Lua\81'
+    local lua51
+    -- bytes (a 5.1 chunk) as a function, or nil and why; named as 5.1 names a binary string
+    load_chunk = function (bytes, chunkname)
+        lua51 = lua51 or native_lua51()
+        if chunkname == nil or chunkname:sub(1, 1) == '\27' then
+            chunkname = '=binary string'
+        end
+        return lua51.load(bytes, chunkname)
+    end
+    local function is_chunk(s)
+        return type(s) == 'string' and s:sub(1, #SIGNATURE) == SIGNATURE
+    end
+    -- The whole file when it's a 5.1 chunk, else nil (read through io.open: the remapped paths)
+    local function chunk_file(path)
+        if type(path) ~= 'string' then
+            return nil
+        end
+        local file = io.open(path, 'rb')
+        if file == nil then
+            return nil
+        end
+        local head = file:read(#SIGNATURE)
+        local bytes = is_chunk(head) and head .. (file:read('*a') or '') or nil
+        file:close()
+        return bytes
+    end
+
+    local base_loadstring, base_load, base_loadfile, base_dofile = loadstring, load, loadfile, dofile
+    loadstring = function (s, chunkname)
+        if is_chunk(s) then
+            return load_chunk(s, chunkname)
+        end
+        return base_loadstring(s, chunkname)
+    end
+    -- load(reader): 5.1 reads all the pieces in its protected parser, so a reader's error is load's nil and message
+    load = function (reader, chunkname)
+        if type(reader) ~= 'function' then
+            return base_load(reader, chunkname)
+        end
+        local pieces = {}
+        while true do
+            local ok, piece = pcall(reader)
+            if not ok then
+                return nil, piece
+            elseif piece == nil or piece == '' then
+                break
+            elseif type(piece) ~= 'string' then
+                return nil, 'reader function must return a string'
+            end
+            pieces[#pieces + 1] = piece
+        end
+        local whole = table.concat(pieces)
+        if is_chunk(whole) then
+            return load_chunk(whole, chunkname or '=(load)')
+        end
+        return base_loadstring(whole, chunkname or '=(load)')
+    end
+    loadfile = function (path, ...)
+        local bytes = chunk_file(path)
+        if bytes ~= nil then
+            return load_chunk(bytes, '@' .. path)
+        end
+        return base_loadfile(path, ...)
+    end
+    dofile = function (path, ...)
+        local bytes = chunk_file(path)
+        if bytes == nil then
+            return base_dofile(path, ...)
+        end
+        local chunk, problem = load_chunk(bytes, '@' .. path)
+        if chunk == nil then
+            error(problem, 0)
+        end
+        return chunk()
+    end
+    -- require: the Lua files' searcher (package.loaders[2], package.path) takes a 5.1 chunk too
+    local lua_files = package.loaders[2]
+    package.loaders[2] = function (name)
+        local path = package.searchpath(name, package.path)
+        local bytes = path and chunk_file(path)
+        if bytes == nil then
+            return lua_files(name)
+        end
+        local chunk, problem = load_chunk(bytes, '@' .. path)
+        if chunk == nil then
+            error(("error loading module '%s' from file '%s':\n\t%s"):format(name, path, problem), 0)
+        end
+        return chunk
+    end
 end
 
 -- Windower's print goes to its console; VanaCore's log is the nearest thing.
@@ -4277,3 +4377,6 @@ do
         end
     end
 end
+
+-- addons.cpp loads a main file that's a 5.1 chunk with this
+return load_chunk

@@ -1,7 +1,8 @@
--- Lua 5.1 precompiled chunks (luac's) for Windower addons. Windower's Lua is PUC Lua 5.1, which runs a file luac made
+-- Lua 5.1 precompiled chunks for Windower addons. Windower's Lua is PUC Lua 5.1, which runs a chunk its string.dump made
 -- as it runs source, so an addon can ship its files compiled (Sage does, all of them). VanaCore's Lua is LuaJIT, which
 -- takes only its own bytecode ("cannot load incompatible bytecode"), so a 5.1 chunk is made into Lua source that does
--- the same, instruction for instruction, and LuaJIT compiles that.
+-- the same, instruction for instruction, and LuaJIT compiles that. tools\luatest\lua51_test.lua checks it against
+-- Windower's own Lua.
 --
 -- Each 5.1 function becomes a function whose registers are locals and whose jumps are gotos. A register that a closure
 -- captures (the MOVE after a CLOSURE) is a one-slot table instead, which the closure keeps: CLOSE gives the register a
@@ -12,14 +13,13 @@
 -- closure's environment is its maker's, as in 5.1. A chunk without line information (luac -s) is loaded without its
 -- own, as LuaJIT's stripped bytecode, so its errors carry no made-up line numbers, as in Windower.
 --
--- Returns { is = function (bytes) -> true for a 5.1 chunk, load = function (bytes, chunkname) -> function | nil, error }.
+-- Returns { load = function (bytes, chunkname) -> function | nil, error } (compat\windower.lua's load_chunk calls it).
 
 local byte, sub, fmt, gsub, find = string.byte, string.sub, string.format, string.gsub, string.find
 local concat, floor, ldexp, huge = table.concat, math.floor, math.ldexp, math.huge
-local select, unpack, tonumber, error, pcall, loadstring, getfenv = select, unpack, tonumber, error, pcall, loadstring, getfenv
-local dump, type, tostring, ipairs = string.dump, type, tostring, ipairs
+local select, unpack, tonumber, error, pcall = select, unpack, tonumber, error, pcall
+local loadstring, getfenv, dump, tostring, ipairs = loadstring, getfenv, string.dump, tostring, ipairs
 
-local SIGNATURE = '\27Lua\81'
 -- 5.1, the official format, little endian, 4-byte int, size_t and instruction, lua_Number a double: Windower's
 local HEADER = '\27Lua\81\0\1\4\4\4\8\0'
 
@@ -40,6 +40,15 @@ for word in ('and break do else elseif end false for function goto if in local n
     KEYWORDS[word] = true
 end
 
+-- A table with room for so many array and hash items (LuaJIT's table.new)
+local has_new, new_table = pcall(require, 'table.new')
+if not has_new then
+    new_table = function ()
+        return {}
+    end
+end
+local next = next
+
 -- What the made functions call, as one upvalue
 local helpers = {
     select = select,
@@ -48,12 +57,23 @@ local helpers = {
     pack = function (...)
         return { n = select('#', ...), ... }
     end,
-    -- SETLIST with B = 0: t[base + 1], t[base + 2], ... = ...
-    setlist = function (t, base, ...)
+    -- NEWTABLE: a table with 5.1's array and hash sizes, so # finds the border 5.1 finds ({1, nil, 3} is 3 long:
+    -- LuaJIT's # and 5.1's search an array part the same way)
+    new = new_table,
+    -- SETLIST with B = 0 ({x, ...}): t[base + 1], t[base + 2], ... = ..., and 5.1 grows the array part to the last
+    -- of them. LuaJIT can't grow one, so the table is made again that size: nothing else holds it yet (a
+    -- constructor's), and the made table is the one the register gets.
+    setlist = function (t, base, narray, nhash, ...)
         local n, values = select('#', ...), { ... }
-        for i = 1, n do
-            t[base + i] = values[i]
+        local last = base + n
+        local made = new_table(last > narray and last or narray, nhash)
+        for key, value in next, t do
+            made[key] = value
         end
+        for i = 1, n do
+            made[base + i] = values[i]
+        end
+        return made
     end,
     -- FORPREP: the three numbers, strings made numbers, with 5.1's errors
     forprep = function (init, limit, step)
@@ -77,7 +97,7 @@ local function reader(s)
     local r = {}
     local function need(n)
         if pos + n - 1 > #s then
-            error('truncated', 0)
+            error('unexpected end', 0)
         end
     end
     function r.byte()
@@ -152,7 +172,7 @@ local function read_function(r, globals)
     f.nups, f.numparams, f.is_vararg, f.maxstack = r.byte(), r.byte(), r.byte(), r.byte()
     local n = r.int()
     if n * 4 > r.left() then
-        error('truncated', 0)
+        error('unexpected end', 0)
     end
     local code = {}
     for pc = 1, n do
@@ -204,6 +224,15 @@ end
 -------------------------------------------------------------------------------
 -- Writing a function (lvm.c's luaV_execute, one instruction at a time)
 
+-- 5.1's "floating point byte" (luaO_fb2int): NEWTABLE's sizes
+local function fb2int(x)
+    local e = floor(x / 8) % 32
+    if e == 0 then
+        return x
+    end
+    return (x % 8 + 8) * 2 ^ (e - 1)
+end
+
 local function decode(i)
     -- op: 6 bits, A: 8, C: 9, B: 9; Bx: B and C, sBx: Bx less 131071
     local bx = floor(i / 16384)
@@ -244,7 +273,7 @@ write_function = function (f, P)
             for j = 1, child.nups do
                 local word = code[pc + j]
                 if word == nil then
-                    error('truncated', 0)
+                    error('unexpected end', 0)
                 end
                 local wop, _, wb = decode(word)
                 if wop == MOVE then
@@ -394,6 +423,7 @@ write_function = function (f, P)
     end
 
     local after_tail
+    local sizes = {} -- each register's last NEWTABLE sizes, for its SETLIST
     pc = 1
     while pc <= n do
         if target[pc] then
@@ -427,7 +457,9 @@ write_function = function (f, P)
             elseif op == SETTABLE then
                 put(R(a) .. '[' .. RK(b) .. '] = ' .. RK(c))
             elseif op == NEWTABLE then
-                put(R(a) .. ' = {}')
+                local narray, nhash = fb2int(b), fb2int(c)
+                sizes[a] = narray .. ', ' .. nhash
+                put(R(a) .. ' = ' .. ((narray > 0 or nhash > 0) and H .. '.new(' .. sizes[a] .. ')' or '{}'))
             elseif op == SELF then
                 put(R(a + 1) .. ' = ' .. R(b))
                 put(R(a) .. ' = ' .. R(a + 1) .. '[' .. RK(c) .. ']')
@@ -492,12 +524,13 @@ write_function = function (f, P)
                 if c == 0 then
                     c = code[pc + 1]
                     if c == nil then
-                        error('truncated', 0)
+                        error('unexpected end', 0)
                     end
                 end
                 local base = (c - 1) * FIELDS_PER_FLUSH
                 if b == 0 then
-                    put(H .. '.setlist(' .. R(a) .. ', ' .. base .. ', ' .. args(a + 1, nil) .. ')')
+                    put(R(a) .. ' = ' .. H .. '.setlist(' .. R(a) .. ', ' .. base .. ', ' .. (sizes[a] or '0, 0') ..
+                        ', ' .. args(a + 1, nil) .. ')')
                 else
                     for j = 1, b do
                         put(R(a) .. '[' .. (base + j) .. '] = ' .. R(a + j))
@@ -572,10 +605,6 @@ local function translate(bytes)
 end
 
 local M = {}
-
-function M.is(bytes)
-    return type(bytes) == 'string' and sub(bytes, 1, #SIGNATURE) == SIGNATURE
-end
 
 -- The function a 5.1 chunk is, or nil and what's wrong, as 5.1's undump says it ("x.lua: bad header in precompiled
 -- chunk")

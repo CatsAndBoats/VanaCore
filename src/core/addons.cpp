@@ -595,6 +595,17 @@ bool load_script(lua_State* L, int id, const char* name, std::string& error)
     return true;
 }
 
+// native_lua51(): compat\lua51.lua's table, for compat\windower.lua, which asks for it the first time a Windower addon
+// loads a Lua 5.1 chunk (Windower's Lua runs one as it runs source; LuaJIT doesn't)
+int native_lua51(lua_State* L)
+{
+    std::string error;
+    if (!load_script(L, IDR_LUA_LUA51, "@compat\\lua51.lua", error))
+        return luaL_error(L, "%s", error.c_str());
+    lua_call(L, 0, 1);
+    return 1;
+}
+
 bool read_file(const std::string& path, std::string& contents)
 {
     HANDLE file = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -726,13 +737,35 @@ bool start(Addon& addon, const std::string& file, const std::string& source, std
     if (addon.context.flavour == Flavour::Ashita &&
         (!load_script(L, IDR_LUA_ASHITA, "@compat\\ashita.lua", error) || !call(addon, 0, 0, error)))
         return false;
-    if (addon.context.flavour == Flavour::Windower &&
-        (!load_script(L, IDR_LUA_WINDOWER, "@compat\\windower.lua", error) || !call(addon, 0, 0, error)))
-        return false;
+    // compat\windower.lua is given lua51.lua's loader and returns its own for Lua 5.1 chunks (load_chunk)
+    const bool windower = addon.context.flavour == Flavour::Windower;
+    if (windower) {
+        if (!load_script(L, IDR_LUA_WINDOWER, "@compat\\windower.lua", error))
+            return false;
+        lua_pushcfunction(L, &native_lua51);
+        if (!call(addon, 1, 1, error))
+            return false;
+    }
 
     // Named by its full path, as loadfile would: some addons find their files from it
     // (debug.getinfo(...).source).
     const std::string chunk = "@" + file;
+    if (windower && source.starts_with("\x1bLuaQ")) {
+        // a main file that's a Lua 5.1 chunk (Sage's), which Windower runs as source: load_chunk makes it a function
+        lua_pushlstring(L, source.data(), source.size());
+        lua_pushstring(L, chunk.c_str());
+        if (!call(addon, 2, 2, error))
+            return false;
+        if (lua_isnil(L, -2)) {
+            error = lua_isstring(L, -1) ? lua_tostring(L, -1) : "it couldn't be loaded";
+            lua_pop(L, 2);
+            return false;
+        }
+        lua_pop(L, 1);
+        return call(addon, 0, 0, error);
+    }
+    if (windower)
+        lua_pop(L, 1); // load_chunk
     if (luaL_loadbuffer(L, source.data(), source.size(), chunk.c_str()) != 0) {
         error = lua_tostring(L, -1);
         lua_pop(L, 1);

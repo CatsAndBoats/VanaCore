@@ -59,7 +59,9 @@ for i = 0, 255 do all[#all + 1] = string.char(i) end
 local bytes = table.concat(all)
 local sum = 0
 for i = 1, #bytes do sum = sum + bytes:byte(i) * i end
-p(sum, "\000\001\002\003\004\005\006\007\008\009\010\011\012\013\014\015\016\017\018\019\020\021\022\023\024\025\026\027\028\029\030\031\127\128\200\254\255" == bytes:sub(1, 32) .. bytes:sub(128, 129) .. bytes:sub(201, 201) .. bytes:sub(255, 256))
+local low = "\000\001\002\003\004\005\006\007\008\009\010\011\012\013\014\015\016\017\018\019\020"
+low = low .. "\021\022\023\024\025\026\027\028\029\030\031\127\128\200\254\255"
+p(sum, low == bytes:sub(1, 32) .. bytes:sub(128, 129) .. bytes:sub(201, 201) .. bytes:sub(255, 256))
 
 -- logic: and/or (TESTSET), not, comparisons in conditions
 local function logic(a, b)
@@ -397,7 +399,7 @@ if mode == 'compile' then
     local list = io.popen('dir /s /b "' .. arg[3] .. '\\*.lua"')
     for path in list:lines() do
         local bytes = read(path)
-        if lua51.is(bytes) then
+        if bytes:sub(1, 5) == '\27Lua\81' then
             local clock = os.clock()
             local f, err = lua51.load(bytes, '@' .. path)
             if f == nil then
@@ -405,7 +407,8 @@ if mode == 'compile' then
                 print('FAILED ' .. path .. ': ' .. tostring(err))
             else
                 made = made + 1
-                print(('made %s (%d bytes) in %.0f ms'):format(path:match('[^\\]+$'), #bytes, (os.clock() - clock) * 1000))
+                local took = (os.clock() - clock) * 1000
+                print(('made %s (%d bytes) in %.0f ms'):format(path:match('[^\\]+$'), #bytes, took))
             end
         end
     end

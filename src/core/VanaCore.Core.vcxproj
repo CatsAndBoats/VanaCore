@@ -689,7 +689,7 @@ exit /b 0</Command>
     </ResourceCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <LuaResource Include="lua\vana.lua;lua\compat\ashita.lua;lua\compat\windower.lua;lua\settings.lua;lua\net.lua;lua\compat\https.lua" />
+    <LuaResource Include="lua\vana.lua;lua\compat\ashita.lua;lua\compat\windower.lua;lua\settings.lua;lua\net.lua;lua\compat\https.lua;lua\compat\lua51.lua" />
   </ItemGroup>
   <!-- The Lua scripts go into the DLL (VanaCore.Core.rc) from copies with a zero byte after them: addons that read
        compat\ashita.lua out of VanaCore.Core.dll (YunaUI, VenGo) read it up to the first zero byte. The resource
@@ -704,6 +704,7 @@ exit /b 0</Command>
     <None Include="VanaCore.Core.def" />
     <None Include="lua\compat\ashita.lua" />
     <None Include="lua\compat\https.lua" />
+    <None Include="lua\compat\lua51.lua" />
     <None Include="lua\compat\windower.lua" />
     <None Include="lua\net.lua" />
     <None Include="lua\settings.lua" />
