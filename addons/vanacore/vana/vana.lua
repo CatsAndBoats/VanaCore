@@ -2329,7 +2329,8 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
         local bin_x = right - S(10)
         local at = right - S(26) - second
         text_box(row.parts[2], id .. '.2', at, second, cy, enabled, alpha)
-        M.text_mid(dl, at - S(11), cy, '\u{2192}', P.faint, fonts.text, BODY, alpha)
+        local arrow = '\u{2192}' -- (text_mid's x is its left: the arrow centred in the gap between the boxes)
+        M.text_mid(dl, at - S(11) - M.measure(arrow, fonts.text, BODY) / 2, cy, arrow, P.faint, fonts.text, BODY, alpha)
         text_box(row.parts[1], id .. '.1', at - S(22) - first, first, cy, enabled, alpha)
         local now = clock()
         local asking = st.confirm ~= nil and st.confirm.name == 'delete:' .. id and now - st.confirm.at < 3
