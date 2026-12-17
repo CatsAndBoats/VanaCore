@@ -16,6 +16,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "registry.hpp"
+#include "scan.hpp"
 
 #pragma comment(lib, "bcrypt.lib") // SHA-256 of the game's DLLs (scan)
 
@@ -264,6 +265,30 @@ HRESULT create(REFCLSID clsid, const std::wstring& dll, IUnknown* outer, REFIID 
     return result;
 }
 
+// FFXI's start reads patch.ver, the version file in its folder, and checks it against PlayOnline's Interface key; with
+// no file, it closes a second after it starts. Some servers' installs have none (Unbound XI's, which Ashita's Sandbox
+// starts with that check bypassed). There the read is skipped, as the game skips it for a build with no version file;
+// FxFileManager's version text is then empty, which everything that reads it already allows for.
+void without_version_file(HMODULE game)
+{
+    std::error_code error;
+    if (game == nullptr || g_ffxi.empty() || std::filesystem::exists(std::filesystem::path(g_ffxi) / L"patch.ver", error))
+        return;
+    // FxFileManager's start: `mov ebp, eax; test ebp, ebp; je` past the read of patch.ver (0x120 bytes)
+    const std::uintptr_t site = scan::find(game, "8B E8 85 ED 74 ?? 8B 4E 04 6A 00 8D 44 24 10 68 20 01 00 00");
+    DWORD old = 0;
+    if (site == 0 || !VirtualProtect(reinterpret_cast<void*>(site + 4), 1, PAGE_EXECUTE_READWRITE, &old)) {
+        log::write(L"Game files: no patch.ver in %ls, and FFXI's read of it wasn't found: FFXI closes as it starts",
+                   g_ffxi.c_str());
+        return;
+    }
+    *reinterpret_cast<std::uint8_t*>(site + 4) = 0xEB; // jmp
+    VirtualProtect(reinterpret_cast<void*>(site + 4), 1, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(site + 4), 1);
+    log::write(L"Game files: no patch.ver in %ls: FFXI starts without its version check, as Ashita's Sandbox starts it",
+               g_ffxi.c_str());
+}
+
 // Replaces CoCreateInstance in every non-Windows module.
 HRESULT STDAPICALLTYPE create_instance(REFCLSID clsid, LPUNKNOWN outer, DWORD context, REFIID iid, LPVOID* object)
 {
@@ -279,6 +304,8 @@ HRESULT STDAPICALLTYPE create_instance(REFCLSID clsid, LPUNKNOWN outer, DWORD co
     if (SUCCEEDED(result)) {
         if (first)
             log::write(L"Game files: %ls from %ls", found->name, dll.c_str());
+        if (first && found->root == Root::Ffxi && _wcsicmp(found->dll, L"FFXiMain.dll") == 0)
+            without_version_file(GetModuleHandleW(L"FFXiMain.dll")); // unpacked now; its start hasn't run
         return result;
     }
     if (first) {
