@@ -81,7 +81,7 @@ void drop_copy();
 void on_write(void (*written)());
 
 // The keys that live in the session copy only, never saved to the file: the debug views ([graphics.effects] debug,
-// sun_gate, [graphics] grass.rings.show, grass.cover.show, collision.show), so every game starts without one. settings.cpp leaves
+// sun_gate, [graphics] grass.rings.show, grass.cover.show, collision.show, collision.camera), so every game starts without one. settings.cpp leaves
 // them out of a new copy.
 bool session_only(const std::wstring& section, const std::wstring& key);
 

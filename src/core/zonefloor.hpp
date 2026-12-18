@@ -44,7 +44,7 @@ struct Floors {
     std::vector<float> tris;               // 9 floats a triangle: its corners in its mesh's space
     std::vector<std::uint8_t> terrain;     // each triangle's ground, as the game's footsteps know it: 0 object, 1 path,
                                            // 2 grass, 3 sand, 4 snow, 5 stone, 6 metal, 7 wood, 8 shallow water, 9 deep water;
-                                           // + kWall for a wall (read_floors' walls only)
+                                           // + kWall, kCameraPasses and kShip (read_floors' walls only)
     std::vector<std::uint32_t> mesh_first; // mesh m's triangles: mesh_first[m] up to mesh_first[m + 1]
     std::vector<float> matrices;           // 12 floats a placement: where a mesh's x, y and z axes go in the world, then its origin
     std::vector<std::uint32_t> pairs;      // 2 each: a matrix and a mesh it places
@@ -52,6 +52,10 @@ struct Floors {
 
 // A wall's mark in Floors::terrain, over its ground
 constexpr std::uint8_t kWall = 0x10;
+// ... the mark of one the game's check of its camera goes through: what stops you but not the camera
+constexpr std::uint8_t kCameraPasses = 0x20;
+// ... and of a ship's at a dock (ship_name), there whether or not the ship is
+constexpr std::uint8_t kShip = 0x40;
 
 // Whether a placement's name (16 characters, ended by a space or a NUL if it's shorter) is one of the pieces of a ferry's or an
 // airship's collision at a dock: "ship" and, between its underscores, "id" (and a number), "room" or "path": id_ship_path and
@@ -61,7 +65,7 @@ constexpr std::uint8_t kWall = 0x10;
 bool ship_name(const char* name);
 
 // The floors from the collision in the DAT's ZoneDef section (`table1` as find_floors). False if it has none. `walls`: the
-// walls too, kWall in their terrain: the whole collision, for /vana debug's collision view ([graphics] collision.show).
+// walls too, with the marks above in their terrain: the whole collision, for /vana debug's collision view ([graphics] collision.show).
 bool read_floors(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, Floors& out, bool walls = false);
 
 } // namespace vanacore::zonefloor

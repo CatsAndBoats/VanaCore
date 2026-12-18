@@ -52,11 +52,14 @@ static struct
 /* The collision view: the triangles laid in the world, each its colour and shade, drawn while it's held */
 #define COLL_MOST (2u << 20) /* the most triangles laid out for it (past it the view shows nothing) */
 #define COLL_WALL 0x10u      /* a wall's mark on its terrain (zonefloor::kWall) */
+#define COLL_PASS 0x20u      /* ... one the camera goes through (kCameraPasses) */
+#define COLL_SHIP 0x40u      /* ... a ship's at a dock, there with no ship in too (kShip) */
 /* floors' colours (0xRRGGBB) by their kind of ground, as Render visual 18's (gfx_d3d12.c KIND_COL, debug.lua KINDS): object, path,
  * grass, sand, snow, stone, metal, wood, shallow water, deep water, any other; the walls' */
 static const uint32_t COLL_RGB[11] = { 0xB58CE6, 0xC7B58C, 0x6EC759, 0xE6D16E, 0xF2F5FF, 0xE8945C,
                                        0xE8638C, 0xA86B3D, 0x59C7E6, 0x3D6EDB, 0xFF00FF };
 #define COLL_WALL_RGB 0xE8302Cu
+#define COLL_SHIP_RGB 0x00FFD0u
 #define COLL_FLOOR_A 0x99u /* how much of the colour lies over the picture: floors 60% */
 #define COLL_WALL_A 0x80u  /* ... walls 50% */
 #define COLL_NEAR 0.996f   /* the camera's space scaled by it for the draw (collision_draw) */
@@ -66,9 +69,12 @@ static struct
     int zone; /* the zone it's for (0: none held) */
     GfxBuf* vb;
     uint32_t ntris, bytes;
+    uint32_t nstop; /* the first this many stop the camera, the rest it goes through */
 } coll;
 
-static int coll_shown; /* floors_show_collision: drawn while [graphics] collision.show is on (the rain's shelter has the collision read too) */
+/* floors_show_collision: 1 drawn while [graphics] collision.show is on (the rain's shelter has the collision read too), 2 only what
+ * stops the camera (collision.camera) */
+static int coll_shown;
 
 void floors_show_collision(int on)
 {
@@ -79,7 +85,7 @@ static void collision_free(void)
 {
     gfx_scene_rt_geometry(NULL, 0, 0, 0, 0, NULL, 0); /* (the ray-traced reflections' tree was built from it) */
     gfx_buf_destroy(coll.vb);
-    coll.vb = NULL, coll.ntris = coll.bytes = 0;
+    coll.vb = NULL, coll.ntris = coll.nstop = coll.bytes = 0;
 }
 
 /* point p of a mesh through placement matrix m (12 floats: where x, y and z go, then the origin) */
@@ -637,6 +643,13 @@ void floors_set(const GrassFloors* f)
     free(v);
 }
 
+/* the collision view's colour (0xRRGGBB) for a triangle of this terrain */
+static uint32_t coll_rgb(uint32_t terrain)
+{
+    const uint32_t kind = terrain & 0x0Fu;
+    return terrain & COLL_SHIP ? COLL_SHIP_RGB : terrain & COLL_WALL ? COLL_WALL_RGB : COLL_RGB[kind > 10 ? 10 : kind];
+}
+
 void floors_set_collision(const GrassFloors* f)
 {
     collision_free();
@@ -658,7 +671,8 @@ void floors_set_collision(const GrassFloors* f)
     /* each triangle shaded by how squarely it faces a light from above and to one side (either way up: a tenth of the floors
      * face down as stored), so walls facing different ways, and a slope against the level ground, read apart */
     static const float L[3] = { 0.36f, -0.80f, 0.48f }; /* (y counts down) */
-    uint32_t n = 0, walls = 0;
+    uint32_t walls = 0, stop = 0, pass = (uint32_t)total * 3; /* what stops the camera from the front, the rest from the back */
+    const uint32_t n = pass;
     for (uint32_t k = 0; k < f->npairs; ++k)
     {
         const uint32_t mesh = f->pairs[2 * k + 1];
@@ -666,8 +680,7 @@ void floors_set_collision(const GrassFloors* f)
         for (uint32_t t = f->mesh_first[mesh]; t < f->mesh_first[mesh + 1]; ++t)
         {
             const int wall = (f->terrain[t] & COLL_WALL) != 0;
-            const uint32_t kind = f->terrain[t] & 0x0Fu;
-            const uint32_t rgb = wall ? COLL_WALL_RGB : COLL_RGB[kind > 10 ? 10 : kind];
+            const uint32_t rgb = coll_rgb(f->terrain[t]);
             float w[3][3], nv[3];
             tri_placed(f, m, t, w, nv);
             const float nx = nv[0], ny = nv[1], nz = nv[2];
@@ -676,8 +689,8 @@ void floors_set_collision(const GrassFloors* f)
             uint32_t col = (wall ? COLL_WALL_A : COLL_FLOOR_A) << 24;
             for (int s = 0; s < 24; s += 8)
                 col |= (uint32_t)((float)(rgb >> s & 0xFFu) * shade + 0.5f) << s;
-            tri_verts(&v[n], &w[0][0], col);
-            n += 3;
+            tri_verts(f->terrain[t] & COLL_PASS ? &v[pass -= 3] : &v[stop], &w[0][0], col);
+            stop += f->terrain[t] & COLL_PASS ? 0 : 3;
             walls += (uint32_t)wall;
         }
     }
@@ -686,9 +699,10 @@ void floors_set_collision(const GrassFloors* f)
     if (coll.vb)
     {
         gfx_buf_upload(coll.vb, v, coll.bytes);
-        coll.ntris = n / 3;
-        rt_log("[recomp] floors: zone %d's collision laid out for the collision view: %u triangles, %u of them walls (%u KB)\n",
-            f->zone, coll.ntris, walls, coll.bytes >> 10);
+        coll.ntris = n / 3, coll.nstop = stop / 3;
+        rt_log("[recomp] floors: zone %d's collision laid out for the collision view: %u triangles, %u of them walls, %u stop the "
+               "camera (%u KB)\n",
+            f->zone, coll.ntris, walls, coll.nstop, coll.bytes >> 10);
     }
     else
         coll.bytes = 0;
@@ -766,7 +780,7 @@ static void collision_draw(GfxTex* color, GfxTex* depth, const GfxScene* s)
     d.depth.zenable = 1, d.depth.zwrite = 0, d.depth.zfunc = 4; /* LESSEQUAL */
     d.pipe.blend = 1, d.pipe.src = 5 /* SRCALPHA */, d.pipe.dst = 6 /* INVSRCALPHA */, d.pipe.op = 1 /* ADD */;
     d.pipe.write_mask = 0x7; /* the colour, the picture's alpha left as it is */
-    d.count = coll.ntris;
+    d.count = coll_shown == 2 ? coll.nstop : coll.ntris;
     d.buf[0] = coll.vb, d.buf_off[0] = 0, d.size[0] = coll.bytes;
     gfx_set_targets(color, 0, 0, depth);
     gfx_draw(&d);
@@ -816,6 +830,6 @@ static void layer_scene(GfxTex* color, GfxTex* depth, const GfxScene* s)
 void floors_scene(GfxTex* color, GfxTex* depth, const GfxScene* s)
 {
     layer_scene(color, depth, s);
-    if (coll_shown && coll.vb && coll.ntris && color && depth)
+    if (coll_shown && coll.vb && (coll_shown == 2 ? coll.nstop : coll.ntris) && color && depth)
         collision_draw(color, depth, s);
 }

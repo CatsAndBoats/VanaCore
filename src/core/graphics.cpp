@@ -1114,13 +1114,14 @@ void apply_live(When when)
     }
     read_sky(when);   // [graphics] sky*: True Sky and its clouds (graphics_sky.h)
     // [graphics] collision.show=1 (/vana debug's Collision, for this session only: ini::session_only): the zone's whole
-    // collision, walls and floors, drawn over the world see-through, walls red and floors by their kind of ground (floors.c)
+    // collision, walls and floors, drawn over the world see-through, walls red and floors by their kind of ground (floors.c).
+    // collision.camera=1, as session only: just what stops the camera
     {
         const bool show = flag(L"collision.show", false);
         if (show != g_collision_show && when != When::Quiet)
             log::write(show ? L"Graphics: the zone's collision shown (collision.show)" : L"Graphics: the zone's collision hidden (collision.show)");
         g_collision_show = show;
-        vanacore_gfx_show_collision(show ? 1 : 0); // (the collision is read for the rain's shelter too: drawn only while shown)
+        vanacore_gfx_show_collision(show ? (flag(L"collision.camera", false) ? 2 : 1) : 0); // (the collision is read for the rain's shelter too: drawn only while shown)
     }
     // [graphics] trees.extend=1 (off for now): the giant trees a zone cuts off where its fog hid them (the Sanctuary of Zi'Tah's
     // cedars) going on up into the sky (tall_trees.cpp)

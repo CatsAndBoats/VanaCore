@@ -269,10 +269,11 @@ typedef struct VanaFloors
 /* The zone's floors for VanaGrass.walkable: the triangles that aren't walls. Copied. */
 void vanacore_gfx_set_grass_floors(const VanaFloors* floors);
 /* The zone's whole collision for /vana debug's collision view ([graphics] collision.show; grass_floors::update_collision): as
- * vanacore_gfx_set_grass_floors, its walls too, with 0x10 on their terrain. Drawn over the world each frame while it's held (floors.c):
- * walls red, floors by their ground. zone 0, or none: let go, nothing drawn. */
+ * vanacore_gfx_set_grass_floors, its walls too, with 0x10 on their terrain, 0x20 on one the camera goes through and 0x40 on a docked
+ * ship's (zonefloor.hpp kWall, kCameraPasses, kShip). Drawn over the world each frame while it's held (floors.c): walls red, a
+ * ship's turquoise, floors by their ground. zone 0, or none: let go, nothing drawn. */
 void vanacore_gfx_set_collision(const VanaFloors* collision);
-/* 1 while the collision view is wanted ([graphics] collision.show); the collision itself is handed over for the rain's shelter too */
+/* 1 while the collision view is wanted ([graphics] collision.show), 2 only what stops the camera (collision.camera); the collision itself is handed over for the rain's shelter too */
 void vanacore_gfx_show_collision(int on);
 /* The zone's own meshes for the sun's shadows ([graphics.effects] sun_zone_mesh; core/zone_casters.cpp, zonemesh::read): every
  * mesh where the zone's DAT places it, laid in the world (the game's: y counts down) as triangle lists. pos: the solid ones, 3

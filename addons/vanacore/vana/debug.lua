@@ -10,7 +10,9 @@ the /vana window open or not, in the same look (draw.lua).
                      d3d8_rain.h rain_tick, never saved). Normals under them is how a texture pack's normal maps are
                      drawn (M.NMAP_VIEW), never saved either
   Collision          the zone's whole collision drawn over the world, see-through ([graphics] collision.show, floors.c):
-                     walls red, floors by their kind of ground in Reflection ground's colours. Never saved either
+                     walls red, a ferry's or airship's at its dock turquoise (there with no ship in too), floors by their
+                     kind of ground in Reflection ground's colours; Camera Collision ([graphics]
+                     collision.camera) leaves out what the camera goes through. Never saved either
   Grass              Mass Grass's view of the tufts a floor covers ([graphics] grass.cover.show, grass.c), with its
                      colours. Never saved (its rings are on the Rings tab)
   DLSS / FSR        its Resolution and Frame generation lines, and crash tests: the DLSS helper (dlss\VanaCore.Dlss.exe) made to fail at its next frame, each a different way (an
@@ -496,12 +498,13 @@ end
 -- the zone's collision, read from its files when shown and as the player zones (grass_floors::update_collision), drawn over the
 -- world by floors.c; never saved (ini.cpp session_only)
 local COLLISION = { kind = 'toggle', section = 'graphics', key = 'collision.show', default = false }
-local WALL_COLOUR = '#E8302C' -- floors.c COLL_WALL_RGB; the floors' are KINDS
+local COLLISION_CAMERA = { kind = 'toggle', section = 'graphics', key = 'collision.camera', default = false }
+local WALL_COLOUR, SHIP_COLOUR = '#E8302C', '#00FFD0' -- floors.c COLL_WALL_RGB, COLL_SHIP_RGB; the floors' are KINDS
 
 local collision_ready = renderer_ready -- (the renderer draws the view)
 
 local function collision_height()
-    return S(ROW_H) + S(NOTE_H) * 3 + S(4)
+    return S(ROW_H) * 2 + S(NOTE_H) * 3 + S(4)
 end
 
 local function collision_draw(dl, x, y, w, now)
@@ -520,13 +523,21 @@ local function collision_draw(dl, x, y, w, now)
     M.text_mid(dl, x + bw + S(12), ry, M.fit(note, w - bw - S(12), fonts.text, SMALL + 0.5), ready and P.text2 or P.dim, fonts.text,
                SMALL + 0.5)
     y = y + S(ROW_H)
+    local camera, flipped = M.checkbox('##debug.collision.camera', x, y + S(ROW_H) / 2, 'Camera Collision',
+                                       M.read(COLLISION_CAMERA), ready and showing)
+    if flipped then
+        M.write(COLLISION_CAMERA, camera, true)
+    end
+    y = y + S(ROW_H)
 
-    -- the colours: the walls', then the floors' by their ground (two rows of five, as Reflection ground's)
+    -- the colours: the walls' and the ships', then the floors' by their ground (two rows of five, as Reflection ground's)
     local col_w = math.floor(w / 5)
     local cy = y + S(NOTE_H) / 2
     M.circle(dl, x + S(4), cy, S(4), WALL_COLOUR)
     M.text_mid(dl, x + S(12), cy, 'wall', P.text2, fonts.text, SMALL)
-    M.text_mid(dl, x + col_w, cy, M.fit('What stops you. Floors by the ground your steps sound for:', w - col_w, fonts.text, SMALL),
+    M.circle(dl, x + col_w + S(4), cy, S(4), SHIP_COLOUR)
+    M.text_mid(dl, x + col_w + S(12), cy, 'docked ship', P.text2, fonts.text, SMALL)
+    M.text_mid(dl, x + col_w * 2, cy, M.fit('Floors by the ground your steps sound for:', w - col_w * 2, fonts.text, SMALL),
                P.dim, fonts.text, SMALL)
     y = y + S(NOTE_H)
     for i, k in ipairs(KINDS) do

@@ -40,6 +40,8 @@ constexpr float kFacingUp = -0.5f;    // a floor's normal's y (it counts down) i
 constexpr float kEdge = 0.5f;         // a mesh's bounds past a place and the place is still looked at
 constexpr std::size_t kTableAt = 0x30000; // where in FFXiMain.dll its key table is looked for from
 constexpr std::uint8_t kTableSig[4] = {0xE2, 0xE5, 0x06, 0xA9};
+constexpr std::size_t kRecords = 0x20, kRecord = 100; // the section's placements: their name (16) first, masked with 0x55 if the body's encrypted
+constexpr std::size_t kMatrix = 0xC0;                 // a placement's matrices, in the placements' order
 
 using Buf = vanacore::dat_buf::Buf;
 
@@ -338,6 +340,21 @@ unsigned find_floors(const std::vector<std::uint8_t>& dat, const std::uint8_t* t
 
 namespace {
 
+// Whether the placement whose matrix is at section offset matrix_rel is a ship's (ship_name); `head` the collision's header
+bool ship_placement(const Buf& b, std::size_t ds, std::size_t head, std::uint32_t matrix_rel)
+{
+    const std::uint32_t matrices = b.u32(head + 0x14);
+    const std::uint32_t index = (matrix_rel - matrices) / static_cast<std::uint32_t>(kMatrix);
+    const std::size_t at = ds + kRecords + index * kRecord;
+    if (matrix_rel < matrices || index >= (b.u32(ds + 4) & 0xFFFFFF) || !b.in(at, 16))
+        return false;
+    const std::uint8_t mask = (b.u32(ds) >> 24) > 0x1A ? 0x55 : 0;
+    char name[16];
+    for (std::size_t i = 0; i < sizeof name; ++i)
+        name[i] = static_cast<char>(b.p[at + i] ^ mask);
+    return ship_name(name);
+}
+
 // The collision mesh at section offset mesh_rel: its floors (its walls too if `walls`) onto out's triangles, as a mesh of
 // out's if it has any (true)
 bool read_mesh(const Buf& b, std::size_t ds, std::uint32_t mesh_rel, Floors& out, bool walls)
@@ -346,6 +363,8 @@ bool read_mesh(const Buf& b, std::size_t ds, std::uint32_t mesh_rel, Floors& out
     const std::size_t m = ds + mesh_rel;
     const std::size_t pos = ds + b.u32(m), index = ds + b.u32(m + 8);
     const unsigned triangles = b.in(m, 0x10) ? b.u16(m + 0xC) : 0u;
+    // a wall of a mesh with flags is one the camera goes through
+    const auto wall_mark = static_cast<std::uint8_t>(b.u16(m + 0xE) != 0 ? kWall | kCameraPasses : kWall);
     for (unsigned t = 0; t < triangles; ++t) {
         const std::size_t rec = index + static_cast<std::size_t>(t) * 8;
         if (!b.in(rec, 8))
@@ -372,7 +391,7 @@ bool read_mesh(const Buf& b, std::size_t ds, std::uint32_t mesh_rel, Floors& out
             out.tris.insert(out.tris.end(), v[k], v[k] + 3);
         // the terrain: the top bit of each of the four words (xi-tools docs/zone/collision.md)
         out.terrain.push_back(
-            static_cast<std::uint8_t>((r0 >> 15) | (r1 >> 15) << 1 | (r2 >> 15) << 2 | (rd >> 15) << 3 | (wall ? kWall : 0)));
+            static_cast<std::uint8_t>((r0 >> 15) | (r1 >> 15) << 1 | (r2 >> 15) << 2 | (rd >> 15) << 3 | (wall ? wall_mark : 0)));
     }
     if (out.terrain.size() == first)
         return false;
@@ -440,6 +459,9 @@ bool read_floors(const std::vector<std::uint8_t>& dat, const std::uint8_t* table
             }
             if (mesh->second == UINT32_MAX)
                 continue;
+            if (walls && ship_placement(b, ds, head, matrix_rel))
+                for (std::uint32_t t = out.mesh_first[mesh->second]; t < out.mesh_first[mesh->second + 1]; ++t)
+                    out.terrain[t] |= kShip; // (its meshes are the docks' ships' alone)
             auto matrix = matrix_of.find(matrix_rel);
             if (matrix == matrix_of.end()) {
                 float w[16];
