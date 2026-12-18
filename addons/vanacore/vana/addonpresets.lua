@@ -833,6 +833,26 @@ local function pill_box(p, key, kind, x, y, w, sx, box, hint, alpha)
     changed()
 end
 
+-- A digit or two in the middle of a circle: by its ink, not its text box (a 1's box is wider than it on the right, and a
+-- line has room over its digits). Text sits on whole pixels, so the circle takes up what's left, under half a pixel.
+local function number_in_circle(dl, cx, cy, str, color, circle_color, alpha)
+    M.push(fonts.semi, SMALL)
+    local ok, mx, my = pcall(function ()
+        local baked = imgui.GetFontBaked()
+        local first, last = baked:FindGlyph(str:byte(1)), baked:FindGlyph(str:byte(-1))
+        local before = #str > 1 and imgui.CalcTextSize(str:sub(1, -2)) or 0
+        return (first.X0 + before + last.X1) / 2, (first.Y0 + first.Y1) / 2
+    end)
+    M.pop()
+    if not ok then
+        local w, h = M.measure(str, fonts.semi, SMALL)
+        mx, my = w / 2, h / 2
+    end
+    local x, y = math.floor(cx - mx + 0.5), math.floor(cy - my + 0.5)
+    M.circle(dl, x + mx, y + my, S(9), circle_color, alpha)
+    M.text(dl, x, y, str, color, fonts.semi, SMALL, alpha)
+end
+
 -- a preset: its number, its name, Delete and its switch; then When (the condition and its names); then its addons, the
 -- names in one column, the boxes in another
 local function draw_preset(row, id, lx, right, y, alpha)
@@ -845,8 +865,7 @@ local function draw_preset(row, id, lx, right, y, alpha)
     local ix, iright, bx = lx + S(PAD), right - S(PAD), lx + c.x
     local cy = y + c.name_y + S(FIELD_H) / 2
     -- the number (what /addons preset takes), in a small circle
-    M.circle(dl, ix + S(9), cy, S(9), p.on and P.accent or P.seg, alpha)
-    M.text_centred(dl, ix, cy - S(9), S(18), S(18), tostring(row.index), p.on and P.ink or P.text2, fonts.semi, SMALL, alpha)
+    number_in_circle(dl, ix + S(9), cy, tostring(row.index), p.on and P.ink or P.text2, p.on and P.accent or P.seg, alpha)
     if M.over(ix, cy - S(9), S(18), S(18)) then
         M.tooltip('/addons preset ' .. row.index .. ' switches it on or off')
     end
