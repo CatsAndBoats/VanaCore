@@ -362,8 +362,10 @@ static const char SKY_HLSL[] =
     "    float3 p = u * (t0 + (k + j) * dt);\n"
     "    float den = density(p, true);\n"
     "    if (den <= 0.003) continue;\n"
-    // toward the light: 6 steps, each 1.7 times the last (1.4 km in all), each at its own place in its step (no terraces)
-    "    float od = 0.0, at = 0.0, jl = frac(j * 7.31 + k * 0.618);\n"
+    // toward the light: 6 steps, each 1.7 times the last (1.4 km in all), each at its own place in its step (no terraces):
+    // j's pattern moved on at a pace of its own, never j times something (that isn't even over 3 x 3 texels any more, and what
+    // was left of it after sky_ps was fine lines woven over the clouds)
+    "    float od = 0.0, at = 0.0, jl = frac(j + frame.x * (140.0 / 1024.0) + k * 0.618);\n"
     "    [unroll] for (int m = 0; m < 6; ++m) {\n"
     "      float seg = 0.04 * pow(1.7, m);\n"
     "      at += seg;\n"
@@ -406,7 +408,9 @@ static const char SKY_HLSL[] =
     "  uint n = (uint)info.z;\n"
     "  float b = bearing(d);\n"
     "  float3 dm = dome(-d.y, b, n).rgb;\n"
-    "  float j = frac(52.9829189 * frac(dot(px + frame.x * 5.588238, float2(0.06711056, 0.00583715))));\n"
+    // where in its step each step is taken: a pattern over the texels that's even over any 3 x 3 of them (sky_ps evens it out so),
+    // moved on every frame by the golden section (633 of 1024: frame.x comes round whole), so the frames kept fill a step evenly
+    "  float j = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))) + frame.x * (633.0 / 1024.0));\n"
     "  float3 L = normalize(float3(sun.x, -sun.y, sun.z));\n"
     "  float up = saturate(L.y * 4.0 + 0.3); // (the hour's: the real sun's height)\n"
     // the shell under the camera is seen from above, its sunlit tops toward the camera: with the sun high it's a white
@@ -471,15 +475,16 @@ static const char SKY_HLSL[] =
     "  if (n < 2 || (!sheet && (s < ring[0].x || s > ring[n - 1].x))) discard; // where the dome drew nothing\n"
     "  float4 dm = dome(s, bearing(d), n);\n"
     "  if (!sheet) return dm;\n"
-    // the clouds' layer, its texels about it weighed in (1 2 1 each way): each pixel's march starts at its own depth (j), a
-    // grain the frames before even out and the upscaler after them - which a moving camera stops, and the grain showed
+    // the clouds' layer, the 3 x 3 texels about it weighed alike: each pixel's march starts at its own depth (j), a grain the
+    // frames before even out and the upscaler after them - which a moving camera stops, and the grain showed. Alike, as j's
+    // pattern is even over 3 x 3 of them (1 2 1 each way left lines of it)
     "  uint cw, ch;\n"
     "  tx2[ti[0].x].GetDimensions(cw, ch);\n"
     "  float2 tx = 1.0 / float2(cw, ch);\n"
     "  float4 c = 0.0;\n"
     "  [unroll] for (int y = -1; y <= 1; ++y)\n"
     "    [unroll] for (int x = -1; x <= 1; ++x)\n"
-    "      c += tx2[ti[0].x].SampleLevel(smp[si[0].x], i.uv + float2(x, y) * tx, 0) * ((2 - abs(x)) * (2 - abs(y)) / 16.0);\n"
+    "      c += tx2[ti[0].x].SampleLevel(smp[si[0].x], i.uv + float2(x, y) * tx, 0) / 9.0;\n"
     "  return float4(dm.rgb * c.a + c.rgb * cloud.w, dm.a);\n"
     "}\n"
     // the game's sun and moon, drawn alone into a layer of the scene's size (input 0), onto the scene: each pixel less what
