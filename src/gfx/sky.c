@@ -16,7 +16,8 @@
  * (gfx_d3d12_sky.h), carried by the wind: as much of the sky covered, as dark and of the kind the weather makes them (small
  * heaps in fair weather, a flat deck in rain, towers in thunder; high wisps over them in fair and windy weather; eased as it
  * changes), lit in the game's sun's or moon's colour. With them the whole view is drawn, not the dome's bands alone (the horizon's colour
- * carries on below it), and the game's own cloud layers, mostly opaque over the whole sky, are left out (sky_hides). */
+ * carries on below it), and the game's own cloud layers, mostly opaque over the whole sky, are left out (sky_hides). How many,
+ * how fast, big and high they are is drawn at each zone-in between each setting's least and most (clouds_roll). */
 #include "sky.h"
 
 #include <math.h>
@@ -50,7 +51,7 @@
  * to 1 all), how dark they are (0 white to 1 storm), what kind (0 a flat deck, 0.5 heaps, 1 towers), how many high wisps over
  * them (0 none to 1), and how many cloudlets (small clouds in rows) and veils (thin streaked sheets) between the two at a dawn
  * or a dusk (dusk_build) */
-static const float k_cover[20] = { 0.25f, 0.10f, 0.68f, 0.80f, 0.15f, 0.10f, 0.86f, 0.95f, 0.50f, 0.70f,
+static const float k_cover[20] = { 0.25f, 0.04f, 0.68f, 0.80f, 0.15f, 0.10f, 0.86f, 0.95f, 0.50f, 0.70f,
                                    0.40f, 0.55f, 0.80f, 0.95f, 0.70f, 0.85f, 0.20f, 0.15f, 0.75f, 0.90f };
 static const float k_type[20] = { 0.50f, 0.40f, 0.35f, 0.12f, 0.45f, 0.40f, 0.15f, 0.30f, 0.30f, 0.25f,
                                   0.45f, 0.40f, 0.15f, 0.15f, 0.90f, 1.00f, 0.50f, 0.45f, 0.30f, 0.30f };
@@ -93,7 +94,8 @@ static struct
     float small, thin;         /* ... the cloudlets and the veils a dawn or a dusk has */
     float dusk;                /* how low and warm the sun is, 0 to 1 (eased): 0 a high sun, the moon */
     int dusk_on, dusk_thin;    /* ... one is on (begun over 0.05, over under 0.02), and it's the thin sheets' (not the main clouds') */
-    uint32_t dusk_roll;        /* ... the draw's last number (xorshift) */
+    uint32_t dice;             /* the last number drawn (roll: xorshift) */
+    float pick[5];             /* this zone's draws, 0 to 1: where between its least and its most each setting is (PICK_AMOUNT on) */
     float phase;               /* the wisps' slow change, 0 to 1 and round */
     double wind[4];            /* how far the wind has carried them (x, z), and their finer detail */
     uint64_t last_ns;          /* the last sky built */
@@ -104,10 +106,43 @@ static struct
     uint32_t scene;                           /* the scenes begun (sky_scene_draw's first draws) */
     const GfxTex* cloud_tex[SKY_CLOUD_TEX];   /* the textures the game's cloud dishes were drawn with (cloud_note) */
     uint32_t cloud_at[SKY_CLOUD_TEX];         /* ... and the scene each was last */
-} g = { .weather = -1 };
+} g = { .weather = -1, .pick = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f } };
 
 void sky_weather(int weather) { g.weather = weather >= 0 && weather < 20 ? weather : -1; }
-void sky_zone(int zone) { g.zone = zone; }
+
+/* a number by chance, 0 to 1 */
+static float roll(void)
+{
+    if (!g.dice)
+        g.dice = (uint32_t)gfx_now_ns() | 1u;
+    g.dice ^= g.dice << 13, g.dice ^= g.dice >> 17, g.dice ^= g.dice << 5;
+    return (float)(g.dice >> 8) * (1.0f / 16777216.0f);
+}
+
+/* this zone's value of a setting with a least and a most: kept as a share of the way between, so a pin moved shows at once */
+enum { PICK_AMOUNT, PICK_SPEED, PICK_SIZE, PICK_HEIGHT, PICK_STREAKS };
+static float picked(const float range[2], int which) { return range[0] + (range[1] - range[0]) * g.pick[which]; }
+
+/* A zone-in: each setting's place between its least and its most drawn again, and the clouds start as the weather has them
+ * (clouds_build), not eased from the last zone's */
+static void clouds_roll(void)
+{
+    for (int i = 0; i < 5; ++i)
+        g.pick[i] = roll();
+    g.last_ns = 0;
+    if (g.set.log)
+        rt_log("[recomp] sky: zone %d's clouds: amount %.2f, speed %.2f, size %.2f, height %.2f, streaks %.2f\n", g.zone,
+            picked(g.set.amount, PICK_AMOUNT), picked(g.set.speed, PICK_SPEED), picked(g.set.size, PICK_SIZE),
+            picked(g.set.height, PICK_HEIGHT), picked(g.set.streaks, PICK_STREAKS));
+}
+
+void sky_zone(int zone)
+{
+    const int in = zone != g.zone && zone != 0; /* (a Mog House has its city's zone: the sky outside is the one left) */
+    g.zone = zone;
+    if (in)
+        clouds_roll();
+}
 
 /* The Sky zone whose ground floats above the clouds: Ru'Aun Gardens (130). Not Al'Taieu: that's Sea. */
 static int is_sky_zone(int zone) { return zone == 130; }
@@ -126,10 +161,7 @@ static float dusk_build(int sun, float k)
         g.dusk_on = 0;
     else if (!g.dusk_on && g.dusk > 0.05f)
     {
-        if (!g.dusk_roll)
-            g.dusk_roll = (uint32_t)gfx_now_ns() | 1u;
-        g.dusk_roll ^= g.dusk_roll << 13, g.dusk_roll ^= g.dusk_roll >> 17, g.dusk_roll ^= g.dusk_roll << 5;
-        g.dusk_on = 1, g.dusk_thin = (float)(g.dusk_roll >> 8) * (1.0f / 16777216.0f) < SKY_DUSK_THIN;
+        g.dusk_on = 1, g.dusk_thin = roll() < SKY_DUSK_THIN;
     }
     return g.dusk * g.dusk * (g.dusk_thin ? 1.0f + SKY_DUSK_MORE : 1.0f - SKY_DUSK_FEW);
 }
@@ -142,19 +174,20 @@ static void clouds_build(void)
     const int fresh = !g.last_ns;
     g.last_ns = now;
     const int w = g.weather >= 0 ? g.weather : 0;
-    const float want_cover = fminf(k_cover[w] * g.set.amount, 1.0f), want_dark = k_dark[w];
+    const float want_cover = fminf(k_cover[w] * picked(g.set.amount, PICK_AMOUNT), 1.0f), want_dark = k_dark[w];
     const float k = fresh ? 1.0f : 1.0f - expf(-dt / SKY_EASE);
     g.cover += (want_cover - g.cover) * k, g.dark += (want_dark - g.dark) * k;
-    g.type += (k_type[w] - g.type) * k, g.high += (fminf(k_high[w] * g.set.streaks, 2.0f) - g.high) * k;
+    g.type += (k_type[w] - g.type) * k, g.high += (fminf(k_high[w] * picked(g.set.streaks, PICK_STREAKS), 2.0f) - g.high) * k;
     g.small += (fminf(k_small[w] * g.set.cloudlets, 2.0f) - g.small) * k;
     g.thin += (fminf(k_thin[w] * g.set.veils, 2.0f) - g.thin) * k;
+    const float speed = picked(g.set.speed, PICK_SPEED);
     /* the wind: from the north-east, wandering some 25 degrees either side over minutes */
     const float heading = 0.7f + 0.45f * sinf((float)fmod((double)now * 1e-9 / 97.0, (double)SKY_TAU));
     /* ... and the finer detail on a drift of its own, faster and across it, so the shapes change as they go */
     for (int a = 0; a < 4; ++a)
     {
         const float head = a < 2 ? heading : heading + 1.1f, fast = a < 2 ? 1.0f : 1.8f;
-        g.wind[a] = fmod(g.wind[a] + (double)(dt * SKY_WIND * fast * g.set.speed * (a & 1 ? sinf(head) : cosf(head))), SKY_WIND_WRAP);
+        g.wind[a] = fmod(g.wind[a] + (double)(dt * SKY_WIND * fast * speed * (a & 1 ? sinf(head) : cosf(head))), SKY_WIND_WRAP);
         g.sky.cloud_wind[a] = (float)g.wind[a];
     }
     float dir[3] = { 0.0f, -1.0f, 0.0f }, col[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -171,9 +204,10 @@ static void clouds_build(void)
     g.sky.clouds = g.set.clouds;
     g.sky.cloud_cover = g.cover * (g.dusk_thin ? 1.0f - SKY_DUSK_LESS * g.dusk * fminf(fmaxf(g.small, g.thin), 1.0f) : 1.0f);
     g.sky.cloud_dark = g.dark, g.sky.cloud_type = g.type, g.sky.cloud_high = g.high;
-    g.phase = fmodf(g.phase + dt * g.set.speed / SKY_WISP_TURN, 1.0f); /* (they stand still: only their shapes change) */
+    g.phase = fmodf(g.phase + dt * speed / SKY_WISP_TURN, 1.0f); /* (they stand still: only their shapes change) */
     g.sky.cloud_phase = g.phase;
-    g.sky.cloud_size = g.set.size, g.sky.cloud_bright = g.set.brightness, g.sky.cloud_height = g.set.height;
+    g.sky.cloud_size = picked(g.set.size, PICK_SIZE), g.sky.cloud_height = picked(g.set.height, PICK_HEIGHT);
+    g.sky.cloud_bright = g.set.brightness, g.sky.cloud_decks = g.set.parallax;
     g.sky.cloud_hide = g.set.hide_upper && is_sky_zone(g.zone) ? 1.0f : 0.0f;
     g.sky.cloud_below = g.set.below >= 2 || (g.set.below == 1 && is_sky_zone(g.zone)) ? 1.0f : 0.0f;
     g.sky.cloud_below_sun = g.set.below_sun;

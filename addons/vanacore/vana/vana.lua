@@ -2021,9 +2021,9 @@ function M.row_reset(row, id, x, cy, enabled, alpha)
     return S(M.RESET_W)
 end
 
--- the number box opened for a slider's typed value
-local function open_number(row, id, y)
-    st.picker = { kind = 'number', row = row, id = id, y = y, seen = true }
+-- the number box opened for a slider's typed value; `title` in place of the row's name (a two-pin slider's: which pin)
+local function open_number(row, id, y, title)
+    st.picker = { kind = 'number', row = row, id = id, y = y, seen = true, title = title }
     st.number = { M.format_value(row, M.read(row)) }
     st.number_focus = true
 end
@@ -2093,7 +2093,8 @@ function M.range_text(row, lo, hi)
 end
 
 -- A two-pin slider row's control at sx (data.lua's pinned: its parts the least's setting and the most's), as a slider's: its
--- reset (both back), the track, then its values. Each pin written as it's dragged, as a slider is; no typed number.
+-- reset (both back), the track, then its values (a press on either opens a typed number for it). Each pin written as it's
+-- dragged, as a slider is.
 local function draw_range(row, id, sx, cy, enabled, alpha, width, value_w)
     local lo_row, hi_row = row.parts[1], row.parts[2]
     local lo, hi = M.read(lo_row), M.read(hi_row)
@@ -2103,7 +2104,7 @@ local function draw_range(row, id, sx, cy, enabled, alpha, width, value_w)
     if st.drag ~= nil and st.drag.id == id and st.sliding == id then
         lo, hi = st.drag.lo, st.drag.hi
     end
-    local nlo, nhi, moved, released, reset_clicked = M.range_slider(id, sx, cy, lo, hi, row.min, row.max, row.step, enabled,
+    local nlo, nhi, moved, released, reset_clicked, value_clicked = M.range_slider(id, sx, cy, lo, hi, row.min, row.max, row.step, enabled,
         { text = M.range_text(row, lo, hi), reset = true, can_reset = M.differs(lo_row, lo) or M.differs(hi_row, hi),
           alpha = alpha, width = width, value_w = value_w })
     if moved then
@@ -2120,9 +2121,20 @@ local function draw_range(row, id, sx, cy, enabled, alpha, width, value_w)
         changed(hi_row, nhi, true)
         st.drag = nil
     end
+    if value_clicked ~= nil then
+        local part = row.parts[value_clicked]
+        if st.picker ~= nil and st.picker.id == id and st.picker.row == part then
+            st.picker = nil
+        else
+            open_number(part, id, cy, row.label .. (value_clicked == 1 and ', lowest' or ', highest'))
+        end
+    end
     if reset_clicked then
         M.put_back(row)
         st.picker = nil
+    end
+    if st.picker ~= nil and st.picker.id == id then
+        st.picker.y, st.picker.seen = cy, true
     end
 end
 
@@ -5409,7 +5421,7 @@ local function draw_pickers(wx, wy, ww, wh, screen_w, screen_h)
         imgui.End()
     else
         if imgui.Begin('##vana_number', nil, M.POPUP_WINDOW) then
-            imgui.Text(row.label)
+            imgui.Text(p.title or row.label)
             imgui.SetNextItemWidth(S(150))
             if st.number_focus then
                 imgui.SetKeyboardFocusHere()

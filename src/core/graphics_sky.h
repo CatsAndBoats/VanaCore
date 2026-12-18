@@ -1,26 +1,36 @@
 // True Sky: [graphics] sky* read into a VanaSky for the graphics (vanacore_gfx_set_sky), from apply_live.
 // An include unit of graphics.cpp (its readers are in scope), as graphics_rain.h is.
 
+// a cloud setting's least and most (sky.clouds.<what>.min and .max: the /vana panel's two-pin sliders), each low to high
+static void read_sky_pins(const wchar_t* what, float lo, float hi, float low, float high, float* out)
+{
+    birds_pins((std::wstring(L"sky.clouds.") + what).c_str(), lo, hi, low, high, out); // (graphics_birds.h)
+}
+
 static void read_sky(When when)
 {
     // [graphics] sky=0|1 (off by default): VanaCore's sky in place of the game's dome (src/gfx/sky.c; Direct3D 12): the dome's own
     // colours drawn again (True Sky's first phase, research/true-sky.md), and over them, with sky.clouds (on), VanaCore's clouds,
-    // moving with the wind, as many and as dark as the weather makes them: sky.clouds.amount (0 to 2, times the weather's),
-    // sky.clouds.speed (0 to 10), sky.clouds.size (0.25 to 4), sky.clouds.brightness (0 to 2),
+    // moving with the wind, as many and as dark as the weather makes them. Five have a least and a most (.min, .max), each
+    // zone-in's clouds picked between them (sky.c clouds_roll): sky.clouds.amount (0 to 2, times the weather's),
+    // sky.clouds.speed (0 to 10), sky.clouds.size (0.1 to 4),
     // sky.clouds.height (0.5 to 3, how high they seem: higher, smaller overhead and more squeezed toward the horizon),
-    // sky.clouds.streaks (0 to 3, the high curling streaks, times the weather's). sky.gameclouds=1 keeps the game's
+    // sky.clouds.streaks (0 to 3, the high curling streaks, times the weather's). (One value each till 2026-12-18, under the key
+    // alone: not read, as presets and resets wrote it whether or not the player had picked it.) sky.clouds.brightness (0 to 2).
+    // sky.clouds.parallax (on): three decks of clouds, the higher the slower, in place of the one. sky.gameclouds=1 keeps the game's
     // own cloud layers over them (off: left out, they cover the whole sky). sky.clouds.below (0 to 2, 1: the Sky zones only).
     // sky.log=1: a line as it takes the dome or not
     VanaSky sky{};
     sky.enabled = flag(L"sky", false) ? 1 : 0;
     sky.log = flag(L"sky.log", false) ? 1 : 0;
     sky.clouds = flag(L"sky.clouds", true) ? 1 : 0;
-    sky.amount = number(L"sky.clouds.amount", 1.0f, 0.0f, 2.0f);
-    sky.speed = number(L"sky.clouds.speed", 1.0f, 0.0f, 10.0f);
-    sky.size = number(L"sky.clouds.size", 1.0f, 0.25f, 4.0f);
+    read_sky_pins(L"amount", 0.4f, 1.0f, 0.0f, 2.0f, sky.amount);
+    read_sky_pins(L"speed", 0.5f, 1.5f, 0.0f, 10.0f, sky.speed);
+    read_sky_pins(L"size", 0.5f, 1.0f, 0.1f, 4.0f, sky.size);
+    read_sky_pins(L"height", 0.9f, 1.45f, 0.5f, 3.0f, sky.height);
+    read_sky_pins(L"streaks", 0.5f, 1.25f, 0.0f, 3.0f, sky.streaks);
     sky.brightness = number(L"sky.clouds.brightness", 1.0f, 0.0f, 2.0f);
-    sky.height = number(L"sky.clouds.height", 1.0f, 0.5f, 3.0f);
-    sky.streaks = number(L"sky.clouds.streaks", 1.0f, 0.0f, 3.0f);
+    sky.parallax = flag(L"sky.clouds.parallax", true) ? 1 : 0;
     sky.gameclouds = flag(L"sky.gameclouds", false) ? 1 : 0;
     // sky.clouds.below (1 as made): clouds under the camera too, seen looking down, in the Sky zones (Ru'Aun Gardens),
     // where the ground floats above them; 0 none, 2 in every zone (for looking at them)

@@ -9,15 +9,18 @@ extern "C" {
 #endif
 
 /* [graphics] sky: enabled; log 1: a line in the log as the sky takes the dome, or lets it be (sky.log); clouds 1: VanaCore's
- * clouds (sky.clouds) and their amount (times the weather's cover), speed, size, brightness and height, and how
- * many high streaks (times the weather's); gameclouds 1: the game's own cloud layers kept over them
+ * clouds (sky.clouds) and their amount (times the weather's cover), speed, size and height, and how many
+ * high streaks (times the weather's), each a least and a most, picked between at each zone-in (sky_zone); their brightness;
+ * parallax 1: three decks of them, the higher the slower (sky.clouds.parallax); gameclouds 1: the game's own cloud layers kept over them
  * (sky.gameclouds; 0 left out while VanaCore's are drawn: sky_hides) */
 typedef struct SkySettings
 {
     int enabled;
     int log;
     int clouds;
-    float amount, speed, size, brightness, height, streaks;
+    float amount[2], speed[2], size[2], height[2], streaks[2];
+    float brightness;
+    int parallax;
     int gameclouds;
     int below; /* clouds under the camera too: 0 never, 1 in the Sky zones (sky_zone), 2 in every zone */
     int hide_upper; /* in the Sky zones, the clouds overhead left out (their wisps too): the ones below stay */

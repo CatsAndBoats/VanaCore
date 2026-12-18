@@ -944,8 +944,9 @@ void vanacore_gfx_birds_count(unsigned* birds, unsigned* flocks) { d3d8_fe_sync(
 void vanacore_gfx_set_sky(const VanaSky* in)
 {
     d3d8_fe_sync();
-    const SkySettings s = { in->enabled, in->log, in->clouds, in->amount, in->speed, in->size, in->brightness, in->height,
-        in->streaks, in->gameclouds, in->below, in->hide_upper, in->below_sun, in->below_streaks, in->cloudlets, in->veils,
+    const SkySettings s = { in->enabled, in->log, in->clouds, { in->amount[0], in->amount[1] }, { in->speed[0], in->speed[1] },
+        { in->size[0], in->size[1] }, { in->height[0], in->height[1] }, { in->streaks[0], in->streaks[1] }, in->brightness,
+        in->parallax, in->gameclouds, in->below, in->hide_upper, in->below_sun, in->below_streaks, in->cloudlets, in->veils,
         in->sunset };
     sky_configure(&s);
 }

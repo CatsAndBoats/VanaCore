@@ -913,7 +913,8 @@ end
 -- A slider with two pins, a least and a most (vana.lua's kind 'range': MassBirds' Bird size, each flock its own between them):
 -- the track lit between them, each pin dragged on its own, never past the other. A press takes the nearer pin (the one on its
 -- side when they're together) and drags it. `opts` as M.slider's: text, reset, can_reset, alpha, width, value_w. Returns lo, hi,
--- changed (while dragged), released (the drag ended), reset_clicked.
+-- changed (while dragged), released (the drag ended), reset_clicked, value_clicked (the values' text pressed, for a typed
+-- number: 1 on the least's half, 2 on the most's, nil neither).
 function M.range_slider(id, x, cy, lo, hi, min, max, step, enabled, opts)
     opts = opts or {}
     local dl = imgui.GetWindowDrawList()
@@ -964,9 +965,20 @@ function M.range_slider(id, x, cy, lo, hi, min, max, step, enabled, opts)
         local held = active and M.st.range_pin == pin
         circle(dl, x + track_w * at, cy, kr + S(1) * lit, held and P.accent2 or mix(P.knob, P.accent2, lit * 0.5), alpha)
     end
-    text_right_mid(dl, x + track_w + S(8) + value_w, cy, opts.text or (tostring(lo) .. ' - ' .. tostring(hi)), P.text2, fonts.text,
-                   SMALL + 0.5, alpha)
-    return lo, hi, changed, released, reset_clicked
+    local shown = opts.text or (tostring(lo) .. ' - ' .. tostring(hi))
+    local vx, vw = x + track_w + S(8), measure(shown, fonts.text, SMALL + 0.5) + S(4)
+    vx = vx + value_w - vw + S(2)
+    local value_clicked = nil
+    for pin = 1, 2 do
+        local px = vx + (pin - 1) * vw / 2
+        local vhov, vclick = hit(id .. '.value' .. pin, px, cy - S(10), vw / 2, S(20))
+        if vhov and enabled then
+            fill(dl, px, cy - S(10), vw / 2, S(20), P.hover, S(3))
+        end
+        value_clicked = vclick and enabled and pin or value_clicked
+    end
+    text_right_mid(dl, vx + vw - S(2), cy, shown, P.text2, fonts.text, SMALL + 0.5, alpha)
+    return lo, hi, changed, released, reset_clicked, value_clicked
 end
 
 M.SEG_SIZE = BODY - 1 -- the segments' text

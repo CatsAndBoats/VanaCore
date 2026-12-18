@@ -2080,7 +2080,7 @@ end
 local TIPS = {}
 
 -- A slider with two pins (vana.lua's kind 'range', draw.lua M.range_slider), a least and a most: the settings <key>.min and
--- <key>.max, each flock (Mass Birds) its own between them. Its parts are plain sliders, read, written and reset as one is; its
+-- <key>.max, each flock (Mass Birds) or zone-in (True Sky) its own between them. Its parts are plain sliders, read, written and reset as one is; its
 -- tip is <key>'s. (M.pinned, not a local: M.rebuild is at LuaJIT's upvalue limit)
 function M.pinned(label, section, key, lo, hi, min, max, step, fmt)
     local function part(which, default)
@@ -2095,6 +2095,14 @@ function M.pinned(label, section, key, lo, hi, min, max, step, fmt)
         for _, p in ipairs(row.parts) do
             vana.config.set(p.section, p.key, nil)
         end
+    end
+    return row
+end
+
+-- ... whose typed numbers go beyond the slider's ends, from `low` to `high` (free, for each pin)
+function M.free_pins(row, low, high)
+    for _, part in ipairs(row.parts) do
+        free(part, low, high)
     end
     return row
 end
@@ -2670,6 +2678,12 @@ TIPS.rows = {
     ['graphics.birds.size'] = 'How big the birds are. Each flock picks its own between the two pins.',
     ['graphics.birds.height'] = 'How high the birds fly. Each flock picks its own between the two pins.',
     ['graphics.birds.speed'] = 'How fast the birds fly. Each flock picks its own between the two pins.',
+    ['graphics.sky.clouds.parallax'] = 'Low, middle and high clouds, each moving slower than the ones below it.',
+    ['graphics.sky.clouds.amount'] = 'How many clouds there are, on top of what the weather brings. Each zone you enter picks its own between the two pins.',
+    ['graphics.sky.clouds.speed'] = 'How fast the clouds move. Each zone you enter picks its own between the two pins.',
+    ['graphics.sky.clouds.size'] = 'How big the clouds are. Each zone you enter picks its own between the two pins. Click a number to type one, up to 4.',
+    ['graphics.sky.clouds.height'] = 'How high the clouds are. Each zone you enter picks its own between the two pins.',
+    ['graphics.sky.clouds.streaks'] = 'How many thin streaks there are high in the sky. Each zone you enter picks its own between the two pins.',
     ['graphics.birds.range'] = 'How far from you, in yalms, the birds are fully seen. They fade in from farther out and fade out as they leave.',
     ['graphics.birds.circling'] = 'Birds of prey come too, circling high over you for a while.',
     ['graphics.birds.night'] = 'Birds fly at night too. Off, they keep to the day.',
@@ -5716,12 +5730,14 @@ local TABS = {
                                         set = function (on) vana.config.set('graphics', 'sky', on and '1' or '0') end } }),
                 callout('Experimental', 'Still being worked on. Expect it to change.', 'warning'),
                 needs_dx12(toggle('Clouds', 'graphics', 'sky.clouds', true)),
-                needs_dx12(slider('Cloud amount', 'graphics', 'sky.clouds.amount', 1, 0, 2, 0.05)),
-                needs_dx12(slider('Cloud speed', 'graphics', 'sky.clouds.speed', 1, 0, 10, 0.5)),
-                needs_dx12(slider('Cloud size', 'graphics', 'sky.clouds.size', 1, 0.25, 4, 0.05)),
+                needs_dx12(toggle('Parallaxing clouds', 'graphics', 'sky.clouds.parallax', true)),
+                -- (two pins each, a least and a most: each zone-in's clouds between them, src/gfx/sky.c clouds_roll)
+                needs_dx12(M.pinned('Cloud amount', 'graphics', 'sky.clouds.amount', 0.4, 1, 0, 2, 0.05)),
+                needs_dx12(M.pinned('Cloud speed', 'graphics', 'sky.clouds.speed', 0.5, 1.5, 0, 10, 0.25)),
+                needs_dx12(M.free_pins(M.pinned('Cloud size', 'graphics', 'sky.clouds.size', 0.5, 1, 0.1, 2, 0.05), 0.1, 4)),
+                needs_dx12(M.pinned('Cloud height', 'graphics', 'sky.clouds.height', 0.9, 1.45, 0.5, 3, 0.05)),
+                needs_dx12(M.pinned('Cloud streaks', 'graphics', 'sky.clouds.streaks', 0.5, 1.25, 0, 3, 0.05)),
                 needs_dx12(slider('Cloud brightness', 'graphics', 'sky.clouds.brightness', 1, 0, 2, 0.05)),
-                needs_dx12(slider('Cloud height', 'graphics', 'sky.clouds.height', 1, 0.5, 3, 0.05)),
-                needs_dx12(slider('Cloud streaks', 'graphics', 'sky.clouds.streaks', 1, 0, 3, 0.05)),
                 needs_dx12(slider('Small clouds', 'graphics', 'sky.clouds.cloudlets', 1, 0, 3, 0.05)),
                 needs_dx12(slider('Thin clouds', 'graphics', 'sky.clouds.veils', 1, 0, 3, 0.05)),
                 needs_dx12(slider('Sunset colours', 'graphics', 'sky.clouds.sunset', 1, 0, 2, 0.05)),

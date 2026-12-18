@@ -397,13 +397,16 @@ int vanacore_gfx_birds_send(int kind);
 void vanacore_gfx_birds_count(unsigned* birds, unsigned* flocks);
 /* VanaCore's sky (VanaCore.ini [graphics] sky, sky.*): drawn in place of the game's dome (sky.c; Direct3D 12). enabled; log 1: a line
  * as it takes the dome or leaves it; clouds 1: VanaCore's clouds over the dome's colours, their amount (times the weather's cover),
- * speed, size, brightness and height, and how many high streaks (times the weather's); gameclouds 1: the game's own cloud layers kept over them (0: left out) */
+ * speed, size and height, and how many high streaks (times the weather's), each a least and a most picked between at each zone-in;
+ * their brightness; gameclouds 1: the game's own cloud layers kept over them (0: left out) */
 typedef struct VanaSky
 {
     int enabled;
     int log;
     int clouds;
-    float amount, speed, size, brightness, height, streaks;
+    float amount[2], speed[2], size[2], height[2], streaks[2]; /* sky.clouds.<key>.min and .max, the least first */
+    float brightness;
+    int parallax; /* sky.clouds.parallax: three decks of clouds, the higher the slower */
     int gameclouds;
     int below; /* sky.clouds.below: clouds under the camera too: 0 never, 1 in the Sky zones (Ru'Aun Gardens), 2 in every zone */
     int hide_upper; /* sky.clouds.hide_upper: in the Sky zones, the clouds overhead left out (the ones below stay) */
