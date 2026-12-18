@@ -49,7 +49,12 @@ static void read_rain(When when)
     // the rain is under the Water Shader heading in /vana: [graphics] water=0 (its switch off) turns it off with the water, the
     // rain, the characters' wet look, the wet ground and the lens's drops (their own settings kept as they are). rain.force=-1 holds all the same:
     // the game's own rain is left out
-    if (!flag(L"water", false))
+    // VanaCam's Rain or Squall (weather.held) rains all the same
+    const int held = weather_held();
+    const bool held_wet = held == 6 || held == 7;
+    if (held_wet)
+        rain.rain = 1;
+    if (!flag(L"water", false) && !held_wet)
         rain.rain = 0, rain.wet = 0, rain.ground = 0, rain.lens_on = 0, rain.force = rain.force < 0 ? -1 : 0, rain.view = 0;
     g_rain_shelter = rain.rain != 0; // the drops want the zone's floors to land on; the shelter its collision as well
     static VanaRain was{};

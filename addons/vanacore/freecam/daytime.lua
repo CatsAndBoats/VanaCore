@@ -90,6 +90,12 @@ function T.held()
     return st.held
 end
 
+-- whether something else (VanaCam's Time, a cutscene) has set the clock since the hour held here was
+function T.moved()
+    check()
+    return st.held ~= nil and fn.clock[0] ~= st.ticks
+end
+
 -- the minute of the day the game draws now (its Vana'diel clock), or nil
 function T.now()
     local f = calls()

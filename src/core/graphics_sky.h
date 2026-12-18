@@ -25,6 +25,8 @@ static void read_sky(When when)
     sky.log = flag(L"sky.log", false) ? 1 : 0;
     sky.clouds = flag(L"sky.clouds", true) ? 1 : 0;
     read_sky_pins(L"amount", 0.4f, 1.0f, 0.0f, 2.0f, sky.amount);
+    if (weather_held() >= 0) // VanaCam's weather: its own cover, not /vana's more or fewer
+        sky.amount[0] = sky.amount[1] = 1.0f;
     read_sky_pins(L"speed", 0.5f, 1.5f, 0.0f, 10.0f, sky.speed);
     read_sky_pins(L"size", 0.5f, 1.0f, 0.1f, 4.0f, sky.size);
     read_sky_pins(L"height", 0.9f, 1.45f, 0.5f, 3.0f, sky.height);

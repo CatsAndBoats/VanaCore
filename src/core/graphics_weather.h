@@ -70,6 +70,27 @@ static void read_weather(When when)
     for (const auto& w : lies)
         wx.settle_in |= flag(w.key, w.as_made) ? w.bits : 0u;
     wx.settle_zones = flag(L"weather.snow.zones", false) ? 1 : 0;
+    // weather.held=<0x057's id> (VanaCam's Weather, this session only): that weather over a Weather preview and Randomise,
+    // in any zone, as it is named - its particles there even with weather=0 or that kind at 0, and no snow in one that isn't snow
+    const int held = weather_held();
+    if (held >= 0) {
+        static const signed char kind_of[20] = {-1, -1, -1, -1, 0, 0, -1, -1, 1, 1, 2, 2, 3, 3, -1, -1, 4, 4, 5, 5};
+        wx.on = 1, wx.preview = held;
+        wx.settle_in &= 1u << 12 | 1u << 13, wx.settle_zones = 0;
+        if (kind_of[held] >= 0 && wx.amount[kind_of[held]] <= 0.0f)
+            wx.amount[kind_of[held]] = 1.0f;
+    }
+    // weather.snow.force=1 (0 off): snow falls whatever the weather, rain and thunder too, outdoors in any zone, over the ticks
+    // above, weather.snow.zones and a weather.snow of 0 (VanaCam's Falling snow); it settles as weather.snow.settle has it.
+    // -1: none of VanaCore's snow falls or lies, in snow and blizzards too
+    const int force = static_cast<int>(number(L"weather.snow.force", 0.0f, -1.0f, 1.0f));
+    wx.snow_force = force > 0 ? 1 : 0;
+    if (force < 0)
+        wx.settle_in = 0, wx.amount[3] = 0.0f;
+    if (wx.snow_force) {
+        wx.settle_in = 0xFFFFFu, wx.settle_zones = 0;
+        wx.amount[3] = wx.amount[3] > 0.0f ? wx.amount[3] : 1.0f;
+    }
     // Randomise on zone in (weather.random, off; vana\weatherpreview.lua rolls at each zone-in, weather.random.chance percent
     // of the time): the roll's weather shown as a preview's is (a Weather preview picked wins), its particles times
     // weather.roll.amount, its wind times weather.roll.wind along weather.roll.dir. The weather.roll.* keys are this session's only
@@ -87,7 +108,7 @@ static void read_weather(When when)
     // weather.sky=0|1 (on): a weather the zone's files have no sky, fog and light for (a Weather preview, or the server's) takes
     // another zone's that has it (zoneweather::look): its sky and fog colour, and its fog's distance and its light as they change
     // there from a clear sky
-    g_weather_borrow = flag(L"weather.sky", true);
+    g_weather_borrow = flag(L"weather.sky", true) || held >= 0;
     static VanaWeather was{};
     static bool said = false;
     if (!said || std::memcmp(&was, &wx, sizeof wx) != 0) {

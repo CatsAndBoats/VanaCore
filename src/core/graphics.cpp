@@ -407,6 +407,13 @@ bool indoor_lighting_key(const std::wstring& key)
     return key == L"indoor_light" || key == L"elight_lamp";
 }
 
+// [graphics] weather.held=<0x057's id>: the weather VanaCam holds while its camera is on (this session only: ini::session_only),
+// -1 none. It is shown as it is named, over /vana's weather, rain and cloud settings (graphics_weather.h, _rain.h, _sky.h)
+int weather_held()
+{
+    return static_cast<int>(number(L"weather.held", -1.0f, -1.0f, 19.0f));
+}
+
 // [graphics.effects] fog_glow=low|medium|high in place of a number (Henyey-Greenstein's g: 0.95 a small halo, 0.6 wide)
 bool effect_word(const char* key, const std::wstring& text, float& value)
 {
@@ -835,7 +842,9 @@ void apply_live(When when)
     g_distance.fog = _wcsicmp(fog.c_str(), L"game") == 0       ? distance::Fog::Game
                      : _wcsicmp(fog.c_str(), L"custom") == 0 ? distance::Fog::Custom
                                                              : distance::Fog::Distance;
-    if (g_distance.fog == distance::Fog::Distance && _wcsicmp(fog.c_str(), L"distance") != 0)
+    if (weather_held() == 3) // VanaCam's Fog: as near as the game puts it, however far the zone is drawn
+        g_distance.fog = distance::Fog::Game;
+    else if (g_distance.fog == distance::Fog::Distance && _wcsicmp(fog.c_str(), L"distance") != 0)
         log::write(L"Graphics: fog=%ls isn't distance, game or custom; distance", fog.c_str());
     g_distance.fog_start = number(L"fog.start", 100.0f, 0.0f, 5000.0f);
     g_distance.fog_end = number(L"fog.end", 400.0f, 0.0f, 5000.0f);

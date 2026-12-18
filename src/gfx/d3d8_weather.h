@@ -182,6 +182,8 @@ static int wx_indoors(void)
 
 static int wx_snow_too(int weather)
 {
+    if (g_wx_set.snow_force) /* whatever the weather; beside a snow the zone has no files for too, which is none of its own */
+        return weather >= 0 && weather <= 19 && g_rain_zone != 206 && !wx_indoors() && !(wx_kind_of(weather) == 3 && wx_zone_has(weather));
     if (!g_wx_set.settle || weather < 0 || weather > 19 || wx_kind_of(weather) == 3 || !(g_wx_set.settle_in >> weather & 1u))
         return 0;
     if (g_rain_zone == 206 || wx_indoors())

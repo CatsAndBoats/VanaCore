@@ -733,7 +733,7 @@ end
 -- Play (the Time of Day bar's play button, vana.lua M.hy.time_bar): the held hour run on through the day, a whole day every
 -- PLAY_S seconds, round and round, the window open or not (vana.lua's present). M.daytime.play while it plays: the minute it
 -- started from, when, and the last one set. Pause leaves the hour held where it is. It ends by itself when the held hour is
--- given up (the bar's reset, a zone change, a cutscene's end).
+-- given up (the bar's reset, a zone change, a cutscene's end) or something else sets the clock (VanaCam's Time).
 M.daytime.PLAY_S = 60
 function M.daytime.play_set(on)
     local lib = M.daytime.lib()
@@ -752,8 +752,8 @@ function M.daytime.tick()
         return
     end
     local lib = M.daytime.lib()
-    if lib == nil or lib.held() == nil then
-        M.daytime.play = nil
+    if lib == nil or lib.held() == nil or (lib.moved ~= nil and lib.moved()) then
+        M.daytime.play = nil -- (moved: VanaCam holds an hour of its own, which wins)
         return
     end
     local minute = math.floor(play.from + (vana.time.clock() - play.since) / M.daytime.PLAY_S * 1440) % 1440
