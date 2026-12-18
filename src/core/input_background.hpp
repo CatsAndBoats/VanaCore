@@ -79,15 +79,27 @@ int read_switch_code(const BYTE* game, InactiveSwitch& out)
 }
 
 // Looked for from a controller read or a live apply, from when FFXiMain.dll is there until its code is ready to say
-// (read_switch_code).
+// (read_switch_code). The switch is FFXiMain.dll's, so it's only held to while that FFXiMain.dll is loaded: in retail
+// PlayOnline goes on reading the controller after the game has closed, until pol.exe ends with it (a second or so,
+// end_with_game), and a read of the switch there faulted in the unloaded DLL (issue 88). With FFXiMain.dll gone there's
+// no switch, as before the game loads, and one loaded again elsewhere is looked in again.
 const InactiveSwitch& inactive_switch()
 {
     static InactiveSwitch found;
-    static std::atomic<int> state{0}; // 0 not looked for (or not yet), 1 found, 2 not this client's
+    static const InactiveSwitch none;
+    static std::atomic<int> state{0};                   // 0 not looked for (or not yet), 1 found, 2 not this client's
+    static std::atomic<const BYTE*> found_in{nullptr}; // FFXiMain.dll's base when it was looked in
+    const auto* game = reinterpret_cast<const BYTE*>(GetModuleHandleW(L"FFXiMain.dll"));
+    if (game == nullptr) {
+        found_in.store(nullptr, std::memory_order_release); // loaded again, even at the same base: looked in again
+        return none;
+    }
+    if (state.load(std::memory_order_acquire) != 0 && found_in.load(std::memory_order_acquire) != game) {
+        found = InactiveSwitch{};
+        state.store(0, std::memory_order_release);
+    }
     if (state.load(std::memory_order_acquire) == 0) {
-        const auto* game = reinterpret_cast<const BYTE*>(GetModuleHandleW(L"FFXiMain.dll"));
-        if (game == nullptr)
-            return found;
+        found_in.store(game, std::memory_order_release);
         InactiveSwitch read;
         const int result = read_switch_code(game, read);
         if (result == 0)
@@ -102,6 +114,19 @@ const InactiveSwitch& inactive_switch()
     return found;
 }
 
+// The switch as the game acts on it, or -1 with none. PlayOnline's thread reads the controller while the game's closing:
+// FFXiMain.dll can unload between inactive_switch's look and this read, so a fault here is no switch too.
+int switch_now(const volatile BYTE* now)
+{
+    if (now == nullptr)
+        return -1;
+    __try {
+        return *now;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 std::atomic<bool> g_logged_quiet{false};
 
 // True: the game's controllers read as let go now (the game in the background, its switch off; or gamepads disabled).
@@ -109,8 +134,7 @@ bool controllers_quiet()
 {
     if (g_pads_off.load(std::memory_order_relaxed))
         return true;
-    const InactiveSwitch& found = inactive_switch();
-    if (found.now == nullptr || *found.now != 0 || !window::in_background())
+    if (switch_now(inactive_switch().now) != 0 || !window::in_background())
         return false;
     once(g_logged_quiet, L"the game is in the background with its gamepad switch \"works while inactive\" off: its "
                          L"controllers read as let go until it's in front again");
