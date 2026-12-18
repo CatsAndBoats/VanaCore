@@ -41,7 +41,11 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <Link>
-      <SubSystem>Console</SubSystem>
+      <!-- A windowed program: Windows gives a console program its window before any of its code runs. VanaCore makes one only
+           when there's something in it for the player: a question, an error, attached=1's log, a bootloader's lines (prompt.cpp) -->
+      <SubSystem>Windows</SubSystem>
+      <!-- main.cpp's wmain -->
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
       <!-- It's also the game's process (its own login): FFXI with HD packs needs more than 2 GB -->
       <LargeAddressAware>true</LargeAddressAware>
     </Link>

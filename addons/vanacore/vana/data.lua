@@ -2252,8 +2252,8 @@ TIPS.rows = {
         .. '/screenshot hide takes one without them and /screenshot show one with them, whatever this says.',
     ['screenshots.clipboard'] = 'Each screenshot is also put on the clipboard, ready to paste into Discord or an image editor. '
         .. 'The chat log says so.',
-    ['client.attached'] = "VanaCore's console window (the one that starts the game) stays open while you play, showing VanaCore's log.\n"
-        .. 'Closing it closes the game, and the other way round. Off, it closes once the game is up. Needs a restart.',
+    ['client.attached'] = "VanaCore's console window opens as the game starts and stays open while you play, showing VanaCore's log.\n"
+        .. 'Closing it closes the game, and the other way round. Off, it only opens for an error or a question. Needs a restart.',
     ['client.ini.upstream'] = "Off: the game reads its settings file as it starts and only writes it after that. On: edits made to "
         .. 'the file by anything else (a hand edit, the launcher) apply while the game runs.',
     ['client.autoclose'] = 'With the console window kept open, it closes by itself when the game ends instead of waiting for a key.\n'
@@ -4592,12 +4592,12 @@ local TABS = {
                 -- and Ashita, so /alias //dismount /dismount doesn't run itself (on by default, asked for, 2026-12-14)
                 subheader('Commands'),
                 toggle('Allow // commands', 'client', 'doubleslash', true),
-                -- VanaCore.exe's console ([client] attached / autoclose, src/launcher/main.cpp): kept open with the game's
-                -- log, and whether it then waits for a key when the game ends (it closes by itself once the game is up
-                -- otherwise, so autoclose locks while attached is off)
+                -- VanaCore.exe's console ([client] attached / autoclose, src/launcher/main.cpp): shown from the start and
+                -- kept open with the game's log, and whether it then waits for a key when the game ends (off, VanaCore.exe
+                -- has no console unless there's an error or a question, so autoclose locks while attached is off)
                 subheader('Console window'),
                 (function (row) row.rebuild = true return row end)(
-                    toggle('Keep the console window open', 'client', 'attached', false, true)),
+                    toggle('Show the console window', 'client', 'attached', false, true)),
                 (function (row)
                     row.sub = true
                     row.lock_if = function () return (tonumber(vana.config.get('client', 'attached') or '') or 0) == 0 end

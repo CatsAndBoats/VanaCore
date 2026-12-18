@@ -162,9 +162,10 @@ int refuse(const std::wstring& message, int code)
     return code;
 }
 
-// VanaCore.exe again with administrator rights, which Windows asks the user for (a window of its own: an elevated process
-// can't share this console), and its exit code. PlayOnline's pol.exe asks for them in its manifest, as the retail game has
-// always run; Windower's launcher runs it as the invoking user instead and stands in for what it then can't write.
+// VanaCore.exe again with administrator rights, which Windows asks the user for (started as this one was, minimized or
+// not: it makes a console of its own when it needs one), and its exit code. PlayOnline's
+// pol.exe asks for them in its manifest, as the retail game has always run; Windower's launcher runs it as the invoking
+// user instead and stands in for what it then can't write.
 int run_elevated()
 {
     say(stdout, L"PlayOnline asks for administrator rights: Windows will ask for them for VanaCore.", kGrey);
@@ -178,7 +179,7 @@ int run_elevated()
     info.lpFile = path.c_str();
     info.lpParameters = arguments.c_str();
     info.lpDirectory = directory.c_str();
-    info.nShow = SW_SHOWNORMAL;
+    info.nShow = vanacore::prompt::start_show();
     if (!ShellExecuteExW(&info) || info.hProcess == nullptr) {
         const DWORD error = GetLastError();
         return fail(error == ERROR_CANCELLED ? L"administrator rights were refused, so PlayOnline can't start."
@@ -765,6 +766,8 @@ int run(int argc, wchar_t** argv, const std::wstring& settings_ini)
     vanacore::Settings settings = vanacore::load_settings(dir, settings_ini);
     if (!apply_start_arguments(argc, argv, settings))
         return 1;
+    if (settings.attached)
+        vanacore::prompt::reveal(true); // (from the start: attached=1, /vana > Developer's console window, is for its log)
     Target target;
     vanacore::GameLogin login{};
     bool logged_in = false; // VanaCore's own login: the game process is VanaCore.exe again
@@ -793,6 +796,10 @@ int run(int argc, wchar_t** argv, const std::wstring& settings_ini)
     if (refused != 0)
         return refused;
     add_passthrough(argc, argv, target);
+    // The console's made for what shares it and is to be watched: a bootloader's or another program's lines and questions.
+    // PlayOnline, and the game after VanaCore's own login, need nothing of it with attached=0.
+    if (!target.retail && !logged_in)
+        vanacore::prompt::reveal(true);
 
     // The command line itself holds the password: only the program goes in the log.
     note(L"starting " + target.executable + (settings.attached ? L" (attached=1)" : L" (attached=0)"));
@@ -868,6 +875,39 @@ int run(int argc, wchar_t** argv, const std::wstring& settings_ini)
     return static_cast<int>(code);
 }
 
+// VanaCore.exe /?: what it takes, on a console of its own to be read (or where the starter gave its output)
+void usage()
+{
+    wchar_t text[2048];
+    swprintf_s(text,
+        L"usage: VanaCore.exe [--server S] [--user U --password P] [--otp CODE] [--trust]\n"
+        L"                    [--lang JP|US|EU] [--loginversion 2.1.2] [--fingerprint SHA256:...]\n"
+        L"                    [--authport N] [--dataport N] [--viewport N] [--profileport N]\n"
+        L"                    [--hairpin] [--hide] [--json FILE]\n"
+        L"                                                 logs in as xiloader 3.0 does and starts the game,\n"
+        L"                                                 from vanacore.ini (default server %ls).\n"
+        L"                                                 Without a username or password: xiloader's menu\n"
+        L"                                                 (accounts, passwords, one-time passwords). A\n"
+        L"                                                 one-time password is asked for when it's needed\n"
+        L"       VanaCore.exe --diagnose [--server S]      the server's key, login version, lobby and\n"
+        L"                                                 PlayOnline ports, without logging in\n"
+        L"       VanaCore.exe --retail                     (or [client] retail=1) PlayOnline as installed: the\n"
+        L"                                                 registry's pol.exe, no login of VanaCore's own\n"
+        L"       VanaCore.exe [bootloader arguments...]    the same through [client] bootloader=\n"
+        L"       VanaCore.exe <executable> [arguments...]  any other program, with VanaCore.Core loaded\n"
+        L"       any of them with --ini <file>             that settings file in place of vanacore.ini (from\n"
+        L"                                                 VanaCore's folder unless a full path; it must be there)\n"
+        L"       any of them with --pid-file <file>        the game's process ID written there once it starts\n"
+        L"                                                 (from VanaCore's folder unless a full path)",
+               vanacore::kDefaultServer);
+    vanacore::out::show(stderr, text, kGrey);
+    vanacore::prompt::reveal();
+    if (owns_console_window()) {
+        say(stdout, L"Press any key to close this window.", kGrey);
+        _getwch();
+    }
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv)
@@ -876,28 +916,13 @@ int wmain(int argc, wchar_t** argv)
     const std::wstring first = argc > 1 ? argv[1] : L"";
     // The game process of VanaCore's own login: VanaCore.Core has set up already (its crash
     // handler and log too).
-    if (first == vanacore::kGameHostArgument)
+    if (first == vanacore::kGameHostArgument) {
+        vanacore::prompt::join_parent_console();
         return run_game();
+    }
+    vanacore::prompt::quiet_start(); // (no console until one is needed)
     if (first == L"/?" || first == L"-h") {
-        std::fwprintf(stderr,
-                      L"usage: VanaCore.exe [--server S] [--user U --password P] [--otp CODE] [--trust]\n"
-                      L"                    [--lang JP|US|EU] [--loginversion 2.1.2] [--fingerprint SHA256:...]\n"
-                      L"                    [--authport N] [--dataport N] [--viewport N] [--profileport N]\n"
-                      L"                    [--hairpin] [--hide] [--json FILE]\n"
-                      L"                                                 logs in as xiloader 3.0 does and starts the game,\n"
-                      L"                                                 from vanacore.ini (default server %ls).\n"
-                      L"                                                 Without a username or password: xiloader's menu\n"
-                      L"                                                 (accounts, passwords, one-time passwords). A\n"
-                      L"                                                 one-time password is asked for when it's needed\n"
-                      L"       VanaCore.exe --diagnose [--server S]      the server's key, login version, lobby and\n"
-                      L"                                                 PlayOnline ports, without logging in\n"
-                      L"       VanaCore.exe --retail                     (or [client] retail=1) PlayOnline as installed: the\n"
-                      L"                                                 registry's pol.exe, no login of VanaCore's own\n"
-                      L"       VanaCore.exe [bootloader arguments...]    the same through [client] bootloader=\n"
-                      L"       VanaCore.exe <executable> [arguments...]  any other program, with VanaCore.Core loaded\n"
-                      L"       any of them with --ini <file>             that settings file in place of vanacore.ini (from\n"
-                      L"                                                 VanaCore's folder unless a full path; it must be there)\n",
-                      vanacore::kDefaultServer);
+        usage();
         return 2;
     }
     // the settings file: --ini's, else vanacore.ini
@@ -911,12 +936,7 @@ int wmain(int argc, wchar_t** argv)
          std::to_wstring(GetCurrentProcessId()) + L")");
     // A click in the console window starts a text selection ("Select" in its title), which freezes every write to the
     // console until a key is pressed: VanaCore.exe would then never print or exit. Selection by click is off.
-    {
-        const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
-        DWORD mode = 0;
-        if (GetConsoleMode(input, &mode))
-            SetConsoleMode(input, (mode & ~static_cast<DWORD>(ENABLE_QUICK_EDIT_MODE)) | ENABLE_EXTENDED_FLAGS);
-    }
+    vanacore::prompt::no_selection();
     say(stdout, L"Welcome to CatsEyeXI VanaCore!", kMagenta);
     const int result = run(argc, argv, settings_ini);
     note(L"exiting with code " + describe_exit(static_cast<DWORD>(result)));
@@ -924,7 +944,10 @@ int wmain(int argc, wchar_t** argv)
     // Not after detaching: the game is running, and the window is meant to go. Not with
     // [client] autoclose=1 after a normal exit either; errors and crashes still wait.
     const bool autoclose = vanacore::load_settings(exe_dir(), settings_ini).autoclose && result == 0;
-    if (!g_detached && !g_refused && !autoclose && owns_console_window()) {
+    const bool wait = !g_detached && !g_refused && !autoclose;
+    if (wait)
+        vanacore::prompt::reveal(); // (what it said is to be read: a console of its own for it)
+    if (wait && owns_console_window()) {
         say(stdout, L"Press any key to close this window.", kGrey);
         FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)); // drop keys typed while playing
         _getwch();

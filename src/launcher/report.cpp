@@ -1,5 +1,7 @@
 #include "report.hpp"
 
+#include <vector>
+
 namespace vanacore::out {
 
 LogFile& log()
@@ -13,9 +15,41 @@ void note(const std::wstring& message)
     log().write(L"[VanaCore.exe] " + message);
 }
 
+namespace {
+
+struct Held {
+    bool error;
+    std::wstring message;
+    WORD color;
+};
+
+std::vector<Held>& held()
+{
+    static std::vector<Held> lines;
+    return lines;
+}
+
+} // namespace
+
 void show(const FILE* stream, const std::wstring& message, WORD color)
 {
-    write_console_line(GetStdHandle(stream == stderr ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE), message, color);
+    const HANDLE out = GetStdHandle(stream == stderr ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+    if (out == nullptr || out == INVALID_HANDLE_VALUE) { // (no console yet)
+        if (held().size() < 200)
+            held().push_back({stream == stderr, message, color});
+        return;
+    }
+    write_console_line(out, message, color);
+}
+
+void replay()
+{
+    std::vector<Held> lines;
+    lines.swap(held());
+    for (Held& line : lines) {
+        show(line.error ? stderr : stdout, line.message, line.color);
+        SecureZeroMemory(line.message.data(), line.message.size() * sizeof(wchar_t)); // (show's lines may be secrets)
+    }
 }
 
 void say(const FILE* stream, const std::wstring& message, WORD color)

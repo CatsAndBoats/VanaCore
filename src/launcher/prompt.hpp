@@ -3,12 +3,36 @@
 #include <initializer_list>
 #include <string>
 
-// Questions for the player in VanaCore.exe's console (a one-time password, xiloader's menus). The launchers start
-// VanaCore.exe with a console window of its own, which it brings to the front to ask.
+// Questions for the player in VanaCore.exe's console (a one-time password, xiloader's menus). VanaCore.exe is a windowed
+// program: it makes its console when it's first needed, and brings it to the front to ask.
 namespace vanacore::prompt {
 
 // True if there's a console the player can type in (not a redirected or missing one)
 bool interactive();
+
+// Mouse selection off in VanaCore's console: a click starts a text selection ("Select" in its title), which freezes every
+// write to the console until a key is pressed, and VanaCore.exe would then never print or exit
+void no_selection();
+
+// VanaCore.exe starts with no console: it makes one (shown, or minimized if it was started minimized) the first time it
+// has something for the player (reveal), with what it said before on it. Not when the program starting it gave it its
+// standard handles (a pipe, a file): what it says goes there, and it asks nothing. Call it before anything else.
+void quiet_start();
+
+// VanaCore.exe as the game's process (its own login): on the console of the VanaCore.exe that started it, when that has one
+// (attached=1, or it asked something)
+void join_parent_console();
+
+// True after quiet_start(): the console's made when it's needed
+bool quiet();
+
+// How the window was asked to start, for a copy of VanaCore.exe started in its place (SW_SHOWNORMAL unless quiet)
+int start_show();
+
+// The console made and shown: `as_started` for what's to be watched (attached=1's log, a bootloader's or another program's
+// lines: a minimized start's on the taskbar), else in front, for a question or an error. Nothing when VanaCore wasn't
+// quiet, or once it's shown.
+void reveal(bool as_started = false);
 
 // While one lives, the console takes typing and mouse selection (main.cpp turns selection off for the game's sake: a
 // click would freeze the console's output), and the window is brought to the front

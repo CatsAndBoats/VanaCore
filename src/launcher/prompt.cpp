@@ -35,16 +35,117 @@ void to_front()
     }
 }
 
+bool g_quiet = false;
+int g_start_show = SW_SHOWNORMAL; // STARTUPINFO's, while quiet
+
+bool minimized(int show)
+{
+    return show == SW_SHOWMINIMIZED || show == SW_MINIMIZE || show == SW_SHOWMINNOACTIVE || show == SW_FORCEMINIMIZE;
+}
+
+bool given(HANDLE handle)
+{
+    return handle != nullptr && handle != INVALID_HANDLE_VALUE;
+}
+
+// The standard handles on the console just made or joined, where Windows didn't give them (it does to a program without any)
+void console_handles()
+{
+    if (!given(GetStdHandle(STD_OUTPUT_HANDLE)) || !given(GetStdHandle(STD_ERROR_HANDLE))) {
+        const HANDLE out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                       OPEN_EXISTING, 0, nullptr);
+        SetStdHandle(STD_OUTPUT_HANDLE, out);
+        SetStdHandle(STD_ERROR_HANDLE, out);
+    }
+    if (!given(input()))
+        SetStdHandle(STD_INPUT_HANDLE, CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                                   nullptr, OPEN_EXISTING, 0, nullptr));
+}
+
+// A console of VanaCore's own, made when it's first needed, with what was said before it on it
+bool open_console()
+{
+    if (!AllocConsole())
+        return false;
+    console_handles();
+    no_selection();
+    out::replay();
+    return true;
+}
+
 } // namespace
 
 bool interactive()
 {
     DWORD mode = 0;
+    if (g_quiet && GetConsoleWindow() == nullptr && !given(input()))
+        return true; // (reveal makes one)
     return GetConsoleWindow() != nullptr && GetConsoleMode(input(), &mode) != FALSE;
+}
+
+void join_parent_console()
+{
+    if (GetConsoleWindow() == nullptr && AttachConsole(ATTACH_PARENT_PROCESS))
+        console_handles();
+}
+
+void no_selection()
+{
+    const HANDLE in = input();
+    DWORD mode = 0;
+    if (GetConsoleMode(in, &mode))
+        SetConsoleMode(in, (mode & ~static_cast<DWORD>(ENABLE_QUICK_EDIT_MODE)) | ENABLE_EXTENDED_FLAGS);
+}
+
+void quiet_start()
+{
+    // A program that gave VanaCore its standard handles (a pipe, a file) reads what it says there, and asks nothing
+    if (GetConsoleWindow() != nullptr || given(GetStdHandle(STD_OUTPUT_HANDLE)))
+        return;
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    GetStartupInfoW(&startup);
+    const int show = (startup.dwFlags & STARTF_USESHOWWINDOW) != 0 ? startup.wShowWindow : SW_SHOWNORMAL;
+    // No console yet: reveal makes one, as the start asked for it (minimized, else shown)
+    g_quiet = true;
+    g_start_show = minimized(show) ? show : SW_SHOWNORMAL;
+}
+
+bool quiet()
+{
+    return g_quiet;
+}
+
+int start_show()
+{
+    return g_quiet ? g_start_show : SW_SHOWNORMAL;
+}
+
+void reveal(bool as_started)
+{
+    if (!g_quiet)
+        return;
+    HWND window = GetConsoleWindow();
+    bool made = false;
+    if (window == nullptr) { // (the first)
+        if (!open_console() || (window = GetConsoleWindow()) == nullptr)
+            return;
+        made = true;
+    } else if (IsWindowVisible(window)) {
+        return;
+    }
+    const bool taskbar = as_started && minimized(g_start_show);
+    const int show = taskbar ? SW_SHOWMINNOACTIVE : SW_SHOWNORMAL;
+    ShowWindow(window, show);
+    if (made)
+        ShowWindow(window, show); // (the process's first ShowWindow may be given the start's show in place of this one)
+    if (!as_started)
+        to_front();
 }
 
 Session::Session()
 {
+    reveal(); // (first: VanaCore has no console before it)
     DWORD mode = 0;
     if (GetConsoleMode(input(), &mode)) {
         mode_ = mode;
@@ -64,6 +165,7 @@ Session::~Session()
 bool line(const std::wstring& question, std::wstring& answer, bool hidden)
 {
     answer.clear();
+    reveal(); // (a quiet start's window, before anything is asked in it)
     DWORD mode = 0;
     if (!GetConsoleMode(input(), &mode))
         return false;

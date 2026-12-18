@@ -27,6 +27,9 @@ void note(const std::wstring& message);
 // its output. For what mustn't be in a log (a recovery code, a one-time password's secret) too.
 void show(const FILE* stream, const std::wstring& message, WORD color);
 
+// VanaCore.exe's lines said before it has a console (show keeps them, up to 200): put on the console it has just made.
+void replay();
+
 // The same, and logged too.
 void say(const FILE* stream, const std::wstring& message, WORD color);
 
