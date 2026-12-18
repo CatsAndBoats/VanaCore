@@ -18,7 +18,7 @@ local M = ...
 
 local W
 do
-    local chunk = loadfile(vana.paths.addons .. '\vanacore\freecam\weather.lua')
+    local chunk = loadfile(vana.paths.addons .. '\\vanacore\\freecam\\weather.lua')
     if chunk ~= nil then
         local ok, got = pcall(chunk)
         if ok and type(got) == 'table' then
