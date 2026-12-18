@@ -297,6 +297,7 @@ exit /b 0</Command>
     <ClCompile Include="hwmon.cpp" />
     <ClCompile Include="sampler.cpp" />
     <ClCompile Include="stats.cpp" />
+    <ClCompile Include="steam.cpp" />
     <ClCompile Include="vanaui.cpp" />
     <ClCompile Include="mousediag.cpp" />
     <ClCompile Include="gamepad.cpp" />
@@ -421,6 +422,7 @@ exit /b 0</Command>
     <ClInclude Include="hwmon.hpp" />
     <ClInclude Include="sampler.hpp" />
     <ClInclude Include="stats.hpp" />
+    <ClInclude Include="steam.hpp" />
     <ClInclude Include="stats_report.hpp" />
     <ClInclude Include="stats_plots.hpp" />
     <ClInclude Include="vanaui.hpp" />

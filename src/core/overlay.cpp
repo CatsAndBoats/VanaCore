@@ -115,6 +115,7 @@
 #include "screenshot.hpp"
 #include "session.hpp"
 #include "settings.hpp"
+#include "steam.hpp"
 #include "text.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
@@ -1243,6 +1244,7 @@ HRESULT __stdcall create_device(void* d3d, UINT adapter, DWORD type, HWND focus,
 
 void* WINAPI direct3d_create(UINT sdk_version)
 {
+    steam::start(g_ini.c_str()); // Steam's overlay and playtime (retail through Steam): before any device or swap chain
     // [graphics] renderer=d3d12: VanaCore's own Direct3D 8, on Direct3D 12 (hooked below like the real one)
     texmips::install(GetModuleHandleW(L"FFXiMain.dll")); // the game's DXT mipmaps made by VanaCore, before any texture
     void* d3d = graphics::direct3d_create();

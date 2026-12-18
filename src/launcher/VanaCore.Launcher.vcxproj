@@ -73,6 +73,7 @@
     <ClInclude Include="prompt.hpp" />
     <ClInclude Include="report.hpp" />
     <ClInclude Include="settings.hpp" />
+    <ClInclude Include="steam_env.hpp" />
     <ClInclude Include="text.hpp" />
     <ClInclude Include="trust.hpp" />
   </ItemGroup>

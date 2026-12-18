@@ -27,6 +27,7 @@
 #include "prompt.hpp"
 #include "report.hpp"
 #include "settings.hpp"
+#include "steam_env.hpp"
 
 namespace {
 
@@ -169,7 +170,7 @@ int run_elevated()
     say(stdout, L"PlayOnline asks for administrator rights: Windows will ask for them for VanaCore.", kGrey);
     const std::wstring path = exe_path();
     const std::wstring directory = exe_dir();
-    const std::wstring arguments = arguments_text();
+    const std::wstring arguments = arguments_text() + vanacore::steam_env::arguments(); // (not inherited by this start)
     SHELLEXECUTEINFOW info{};
     info.cbSize = sizeof(info);
     info.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -820,6 +821,7 @@ int run(int argc, wchar_t** argv, const std::wstring& settings_ini)
 
 int wmain(int argc, wchar_t** argv)
 {
+    vanacore::steam_env::take(argc, argv); // (Steam's ids, handed on to the administrator start: back in the environment)
     const std::wstring first = argc > 1 ? argv[1] : L"";
     // The game process of VanaCore's own login: VanaCore.Core has set up already (its crash
     // handler and log too).
