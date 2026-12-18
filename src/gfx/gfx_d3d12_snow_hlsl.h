@@ -55,7 +55,7 @@ static float g_snow_relief;
     "  float4 snowe[16]; // ... the characters nearest the camera, each its own snow: x, z, how far it has built, its body's radius\n" \
     SNOWP_U_HLSL \
     "  float4 snowb;  // ... x weather.snow.brightness, y weather.snow.relief.scale\n" \
-    "  float4 snowfade; // xy: snow relief fade start and end in yalms\n"
+    "  float4 snowfade; // xy: snow relief fade start and end in yalms; z weather.snow.opacity to 1, w what it has over 1 (1: no ground seen through)\n"
 
 /* the shelter map's texel (d3d8_rain.h g_cover: the roof's height in red and green), by its heap slot + 1 in u.snow.w. Among
  * the helpers Direct3D 11 swaps for its own (gfx_d3d11.c fx_source's BIND: open sky). Behind a real branch (SLOT_READS_HLSL) */
@@ -88,7 +88,7 @@ static float g_snow_relief;
  * shows through, gone by half */
 #define SNOW_REFL_HLSL \
     "  if (!chr && u.snow.x > 0.001) {\n" \
-    "    float3 sn_; float sl_, sr_, sg_; float sk = snow_lies2(0, px, P, sn_, sl_, sr_, sg_);\n" \
+    "    float3 sn_; float sl_, sr_, sg_; float sk = snow_lies2(0, px, P, sn_, sl_, sr_, sg_) * u.snowfade.z * (1.0 + u.snowfade.w);\n" \
     "    if (sk >= 0.5) return float4(0.0, 0.0, 0.0, 0.0);\n" \
     "    flat_ *= 1.0 - saturate(sk * 2.0);\n" \
     "  }\n"
@@ -214,6 +214,8 @@ static float g_snow_relief;
     "    if (Ns.w <= 0.0) return -1.0;\n" \
     "    N = (cut ? dot(Ns.xyz, up) < 0.0 : dot(Ns.xyz, P) > 0.0) ? -Ns.xyz : Ns.xyz;\n" \
     "  }\n" \
+    /* (weather.snow.opacity over 1: the stones' bumps filled in, the snow lit and laid by the surface's own plane) */ \
+    "  if (paved && u.snowfade.w > 0.0) N = normalize(lerp(N, G, u.snowfade.w));\n" \
     "  float fs = dot(N, up);\n" \
     /* (a two-sided cut-out - a tree's leaves and branch cards, its smooth normal four or five long - goes by its face to the \
      * sky alone: the depth's slope is the face the camera sees, and through the gaps in the leaves no slope at all. fg 1 \
@@ -288,6 +290,20 @@ static float g_snow_relief;
     "  }\n" \
     "  return lip;\n" \
     "}\n" \
+    /* how bright the ground round the pixel is (the square of its mean root), for weather.snow.opacity over 1: the snow lit by \
+     * the ground's light - a lamp's pool - and not by its texture. Twelve taps over some 0.9 of a yalm, none of them on \
+     * another surface's depth or a character */ \
+    "float snow_ground(float2 fpx, float z, float lp) {\n" \
+    "  float r = clamp(0.45 * abs(u.proj.x) * u.vp.z / max(abs(z), 0.1), 3.0, 60.0), s = sqrt(max(lp, 0.0)), n = 1.0;\n" \
+    "  [loop] for (int k = 0; k < 12; ++k) {\n" \
+    "    float a = 2.3999632 * k; float2 q = fpx + float2(cos(a), sin(a)) * (r * sqrt((k + 0.5) / 12.0));\n" \
+    "    int2 t = int2(clamp(q, u.vp.xy, u.vp.xy + u.vp.zw - 1.0));\n" \
+    "    float tz = view_z(texel(2, t).r);\n" \
+    "    if (tz == 0.0 || abs(tz - z) > 0.8 + 0.08 * abs(z) || (u.aoc.w > 0.0 && texel(10, t).r > 0.5)) continue;\n" \
+    "    s += sqrt(max(dot(texel(6, t).rgb, LUMA), 0.0)); n += 1.0;\n" \
+    "  }\n" \
+    "  s /= n; return s * s;\n" \
+    "}\n" \
     /* the scene's colour c at the pixel with its snow, and in alpha how much of it is snow (the occlusion leaves that much) */ \
     "float4 snow_coat(float3 c, float2 fpx, float z) {\n" \
     "  float3 P = view_pos(fpx, z), up = -u.snowy.xyz, N;\n" \
@@ -320,22 +336,31 @@ static float g_snow_relief;
     "    [branch] if (cover < 0.98 && u.snow.x > 0.001 && fg <= 0.7 && fg >= -0.3) lip = snow_lip(fpx, P);\n" \
     "  }\n" \
     "  lip = saturate(lip - cover);\n" \
-    "  cover = cover * rel + lip;\n" \
+    "  float full = chr ? 0.0 : u.snowfade.w;\n" /* (weather.snow.opacity over 1, on the world: 1 no ground seen through) */ \
+    "  cover = cover * lerp(rel, 1.0, full) + lip;\n" \
     "  if (cover <= 0.0) return float4(c, 0.0);\n" \
     "  float3 Nn = normalize(lerp(N, up, 0.5));\n" \
     "  float ndl = u.sun.w > 0.0 ? saturate(dot(Nn, u.sun.xyz) * 0.6 + 0.4) : 0.0;\n" \
     "  float3 L = u.snowc.rgb + u.suncol.rgb * (ndl * u.snowm.z);\n" \
     "  float lm = max(max(L.r, L.g), max(L.b, 1e-3));\n" \
-    "  float lp = dot(c, LUMA);\n" \
+    "  float lp = dot(c, LUMA), lq = lp, show = 1.0;\n" \
+    /* (... what is far brighter than the ground round it, a spell or a falling flake, still shows over the snow) */ \
+    "  [branch] if (full > 0.0) {\n" \
+    "    float lg = snow_ground(fpx, z, lp);\n" \
+    "    lq = lerp(lp, lg, full); show = lerp(1.0, smoothstep(1.2, 1.8, lp / max(lg, 1e-3)), full);\n" \
+    "  }\n" \
     /* (0.78: at eight tenths it stood out of a dusk as the brightest thing in it, at seven it was grey by day; the night's own \
      * dimming is in u.snowc and u.snowm.z; the lamps' own ceiling on a pale surface is fx_elc's light_ease) */ \
-    "  float lit = min(max(dot(L, LUMA) * 0.78, sqrt(max(lp, 0.0)) * 0.74), 0.78);\n" \
+    "  float lit = min(max(dot(L, LUMA) * 0.78, sqrt(max(lq, 0.0)) * 0.74), 0.78);\n" \
     "  float3 S = float3(0.92, 0.95, 1.0) * lerp(float3(1.0, 1.0, 1.0), L / lm, 0.5) * lit * (0.95 + 0.1 * lump);\n" \
     /* (the world's keeps a share of what it lies on: ground that is snow already - a snowfield's own texture, the prints \
      * pressed into it - shows through, and it lies thinner on dark rock; the lip's underside a little darker) */ \
-    "  if (!chr) S *= (0.72 + 0.28 * saturate(lp / max(lit, 1e-3))) * (1.0 - 0.12 * lip / cover);\n" \
+    "  if (!chr) S *= lerp(0.72 + 0.28 * saturate(lp / max(lit, 1e-3)), 1.0, full) * (1.0 - 0.12 * lip / cover);\n" \
     "  S *= u.snowb.x;\n" /* (weather.snow.brightness) */ \
-    "  return float4(lerp(c, max(c, S), cover), cover);\n" \
+    /* (weather.snow.opacity: the whole coat fainter, the world's and the characters', so the occlusion, the player's light, \
+     * the prints and the paths take it for as much less snow) */ \
+    "  cover = saturate(cover * u.snowfade.z * (1.0 + full * (grs ? 0.1 : 1.0)));\n" \
+    "  return float4(lerp(c, max(c * show, S), cover), cover);\n" \
     "}\n" \
     SNOWP_FUNCS_HLSL
 

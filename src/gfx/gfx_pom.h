@@ -91,6 +91,7 @@ static inline int gfx_pom_refl_on(const GfxFsKey* fs, float refl, float pom, flo
     "      float4 np = normal_depth(2, i.pos.xy, Pn);\n"                                            \
     "      if (np.w > 0.0 && dot(np.xyz, nb.xyz) > 0.64) {\n"                                       \
     "        float ng = clamp(1.0 + 0.8 * (dot(nb.xyz, u.sun.xyz) - dot(np.xyz, u.sun.xyz)), 0.625, 1.6);\n" \
+    "        ng = lerp(ng, 1.0, snowk * u.snowfade.w);\n" /* (none on snow the ground isn't seen through) */  \
     "        float vis = saturate((u.smap.x > 0.0 ? os.y : 1.0) * (u.shadow.x > 0.0 ? os.z : 1.0));\n" \
     "        c.rgb *= lerp(1.0 / ng, 1.0, vis);\n"                                                  \
     "      }\n"                                                                                     \

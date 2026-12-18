@@ -510,6 +510,7 @@ typedef struct VanaWeather
     int settle_zones;                 /* 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
     float canopy_start, canopy_end;    /* tree clearing fade distances in yalms */
     float relief_start, relief_end;    /* snow on paving: fade distances in yalms */
+    float snow_opacity;                /* the settled snow: how solid, 0 unseen, 1 as made, 2 nothing seen through it (weather.snow.opacity) */
 } VanaWeather;
 void vanacore_gfx_set_weather_fx(const VanaWeather* settings);
 /* [logging] extra: the settling snow's comings and goings in the log, and the rule behind each (d3d8_snowfall.h); off at first */

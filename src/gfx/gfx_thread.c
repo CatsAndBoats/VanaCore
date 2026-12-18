@@ -712,7 +712,7 @@ static void run_rest(const Rec* r)
     case OP_FLOORS: g_real->scene_floors((GfxTex*)a->p[0], (GfxTex*)a->p[1], a->i[0]); break;
     case OP_RAIN: g_real->scene_rain_mask((GfxTex*)a->p[0], a->f[0], a->f[1], a->f[2]); break;
     case OP_SNOW:
-        g_real->scene_snow(a->f[0], a->f[1], (GfxTex*)a->p[0], a->i[0] ? extra : NULL, a->i[1] ? extra + 13 : NULL);
+        g_real->scene_snow(a->f[0], a->f[1], (GfxTex*)a->p[0], a->i[0] ? extra : NULL, a->i[1] ? extra + GFX_SNOW_AT : NULL);
         break;
     case OP_GLOW: g_real->glow((GfxTex*)a->p[0], a->i[0] ? a->f : NULL); break;
     case OP_GLOW_GRASS: g_real->glow_over_grass((GfxTex*)a->p[0], (GfxTex*)a->p[1]); break;
@@ -1166,7 +1166,7 @@ static void th_scene_rain_mask(GfxTex* mask, float wet, float reflect, float pud
 static int th_scene_rain_mask_wanted(void) { return fe_asks() ? g_pub.rain : g_real->scene_rain_mask_wanted(); }
 static void th_scene_snow(float world, float chars, GfxTex* shelter, const float* at, const float* ents)
 {
-    const uint32_t extra = (13u + 4u * GFX_SNOW_ENTS) * 4u;
+    const uint32_t extra = (GFX_SNOW_AT + 4u * GFX_SNOW_ENTS) * 4u;
     uint8_t* p = fe_here() ? rec_begin(OP_SNOW, 0, (uint32_t)sizeof(AGen) + extra) : NULL;
     if (!p)
     {
@@ -1179,9 +1179,9 @@ static void th_scene_snow(float world, float chars, GfxTex* shelter, const float
     a.f[0] = world, a.f[1] = chars, a.i[0] = at != NULL, a.i[1] = ents != NULL;
     memcpy(p, &a, sizeof a);
     if (at)
-        memcpy(p + sizeof a, at, 13u * 4u);
+        memcpy(p + sizeof a, at, GFX_SNOW_AT * 4u);
     if (ents)
-        memcpy(p + sizeof a + 13u * 4u, ents, 4u * GFX_SNOW_ENTS * 4u);
+        memcpy(p + sizeof a + GFX_SNOW_AT * 4u, ents, 4u * GFX_SNOW_ENTS * 4u);
     rec_end();
 }
 static int th_scene_snow_prints(GfxTex* prints, GfxTex* paths, const float* at)

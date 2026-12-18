@@ -182,6 +182,7 @@ typedef struct WeatherSettings
     int settle_zones;          /* ... 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
     float canopy_start, canopy_end;
     float relief_start, relief_end;
+    float snow_opacity; /* ... how solid it is, 0 unseen, 1 as made, 2 nothing seen through it (weather.snow.opacity) */
 } WeatherSettings;
 void d3d8_set_weather_fx(const WeatherSettings* settings);
 /* A weather's look borrowed from another zone's files (d3d8_weather_look.h; vanacore_gfx.h VanaWeatherLook, field for field),

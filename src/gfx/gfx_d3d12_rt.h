@@ -248,7 +248,7 @@ static int32_t rt_blur_pass(FxU* u, int ssr, int rl_lv)
 /* The reflections' layer's size: with the ray tracing on, 25 to 100% of the scene's each way (refl_rt_res; half by default: a ray in
  * each pixel through the zone's tree was 8 ms a frame at 3440x1440, 2026-11-26, and what they show is soft). The composite reads it
  * by the nearest depth of its texels (lay_at), against the depth level nearest its size: that level's index.
- * Under the settling snow (snow: how far the world's has built, u.snow.x), its smallest, a quarter each way, once most of the open
+ * Under the settling snow (snow: how far the world's has built, u.snow.x, times its opacity), its smallest, a quarter each way, once most of the open
  * ground is under it: what still reflects then is a bare patch and the floors under a roof, and the layer was 3.4 ms at three
  * quarters and 0.8 at a quarter (Lower Jeuno's home point at night, 2560x1600, the snow at 0.7, 2026-12-11). Taken up at 0.6 and
  * let go under 0.5, so a snow that stays about one of them isn't a layer made again each frame */

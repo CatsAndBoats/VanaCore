@@ -267,7 +267,8 @@ static void sf_tick(void)
 static void snowfall_pass(const GfxScene* s)
 {
     sf_tick();
-    const float world = g_sf_world * saturate_f(g_wx_set.cover), chars = g_sf_chars * saturate_f(g_wx_set.chars);
+    const float solid = fminf(fmaxf(g_wx_set.snow_opacity, 0.0f), 2.0f), seen = solid > 0.0f ? 1.0f : 0.0f; /* (unseen: none is laid) */
+    const float world = seen * g_sf_world * saturate_f(g_wx_set.cover), chars = seen * g_sf_chars * saturate_f(g_wx_set.chars);
     float inv[16];
     if (!(world + chars > 0.0f) || !g_scene.cam || !water_affine_inv(inv, s->view))
     {
@@ -286,8 +287,8 @@ static void snowfall_pass(const GfxScene* s)
      * in Lower Jeuno, white under every lamp) */
     float kd, ka, nd, na;
     d3d8_brighten(&kd, &ka), night_dim(&nd, &na);
-    const float at[13] = { g_cover.ox, g_cover.oy, g_cover.oz, COVER_N * COVER_CELL, ka * na, kd * nd, saturate_f(g_wx_set.relief),
-                           fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), fminf(fmaxf(g_wx_set.bright, 0.5f), 1.5f), g_wx_set.canopy_start, g_wx_set.canopy_end, g_wx_set.relief_start, g_wx_set.relief_end };
+    const float at[GFX_SNOW_AT] = { g_cover.ox, g_cover.oy, g_cover.oz, COVER_N * COVER_CELL, ka * na, kd * nd, saturate_f(g_wx_set.relief),
+                           fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), fminf(fmaxf(g_wx_set.bright, 0.5f), 1.5f), g_wx_set.canopy_start, g_wx_set.canopy_end, g_wx_set.relief_start, g_wx_set.relief_end, solid };
     float ents[GFX_SNOW_ENTS][4];
     sf_chars_near(inv[12], inv[14], saturate_f(g_wx_set.chars), ents);
     if (g_sf_title) /* title models have no zone entity; snow_on uses the title's common amount */

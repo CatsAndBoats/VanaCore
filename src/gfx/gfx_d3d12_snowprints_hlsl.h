@@ -92,7 +92,7 @@
     "    float w = snowq_at(W) * (1.0 - smoothstep(50.0, 58.0, fo));\n" \
     "    [branch] if (w > 0.004) {\n" \
     "      float n = lerp(snow_noise(W.xz * 0.9 + 9.0) * 0.6 + snow_noise(W.xz * 2.7 + 3.0) * 0.4, 0.5, smoothstep(25.0, 45.0, length(P)));\n" \
-    "      float thin = 0.85 * u.snowq.z * smoothstep(0.12, 0.85, w * (0.6 + 0.8 * n));\n" \
+    "      float thin = 0.85 * (1.0 - u.snowfade.w) * u.snowq.z * smoothstep(0.12, 0.85, w * (0.6 + 0.8 * n));\n" \
     "      c = lerp(c * (1.0 - 0.08 * saturate(k) * smoothstep(0.03, 0.3, w)), c0, thin);\n" \
     "      k *= 1.0 - thin;\n" \
     "    }\n" \

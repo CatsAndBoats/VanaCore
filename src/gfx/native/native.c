@@ -988,7 +988,7 @@ void vanacore_gfx_set_weather_fx(const VanaWeather* in)
 {
     d3d8_fe_sync();
     WeatherSettings s = { in->on, { 0 }, in->preview, in->wind_dir, in->wind, in->drift, in->fixed,
-                          in->settle, in->settle_cover, in->settle_chars, in->settle_build, in->settle_melt, in->prints, in->prints_fill, in->paths, in->paths_fill, in->relief, in->relief_scale, in->bright, in->settle_in, in->settle_zones, in->canopy_start, in->canopy_end, in->relief_start, in->relief_end };
+                          in->settle, in->settle_cover, in->settle_chars, in->settle_build, in->settle_melt, in->prints, in->prints_fill, in->paths, in->paths_fill, in->relief, in->relief_scale, in->bright, in->settle_in, in->settle_zones, in->canopy_start, in->canopy_end, in->relief_start, in->relief_end, in->snow_opacity };
     for (int i = 0; i < WX_KINDS; ++i)
         s.amount[i] = in->amount[i];
     d3d8_set_weather_fx(&s);

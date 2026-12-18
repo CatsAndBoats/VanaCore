@@ -7358,7 +7358,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * it) and shines down, a soft pool round them; m = how far in its cone. At night what is in the cone is lit by how it faces
      * the light (the normal from the depth, input 2, the nearer side each way), what already glows is left: a gain on the
      * scene's own light (the composite's sun). By day the gain is 0 and the composite darkens what is outside it (plight2.w) */
-    "float3 player_light(float2 px, float3 P, float3 c, out float m) {\n"
+    "float3 player_light(float2 px, float3 P, float3 c, float bumps, out float m) {\n"
     "  float r = u.plight.w, h = max(0.8 * r, 3.0);\n"
     "  float3 v = P - (u.plight.xyz + u.up.xyz * h);\n"
     "  float d = length(v), D = sqrt(h * h + r * r);\n"
@@ -7371,7 +7371,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     /* (which way the surface faces: a normal map's normal, else the game's own smooth one (smooth_at: the sun's, Direct3D 12
      * with sun shadows on), else the depth's. The depth's is one per polygon: a character's showed each of them, a flat patch
      * lit or dark beside the next ("it's not smoothing around characters", 2026-11-04), so by it the facing counts for less) */
-    "  float4 Nn = normal_det(u.clar.w, px, P);\n"
+    "  float4 Nn = normal_det(u.clar.w * bumps, px, P);\n"
     "  float lo = 0.3, ndl = 1.0;\n"
     "  if (Nn.w <= 0.0) Nn = smooth_at(px, P);\n"
     "  if (Nn.w <= 0.0) { Nn = normal_depth(2, px, P); lo = 0.75; }\n"
@@ -7448,7 +7448,7 @@ static const char FX_HLSL_3[] = "float4 fx_cmask(FO i) : SV_Target { return floa
     "  float3 pl = float3(0.0, 0.0, 0.0);\n"
     "  float pm = 1.0;\n"
     "  if (u.plight.w > 0.0 && z != 0.0) {\n"
-    "    pl = player_light(i.pos.xy, view_pos(i.pos.xy, z), c.rgb, pm);\n"
+    "    pl = player_light(i.pos.xy, view_pos(i.pos.xy, z), c.rgb, snowk * u.snowfade.w > 0.5 ? 0.0 : 1.0, pm);\n"
     "    pm = lerp(1.0 - u.plight2.w, 1.0, pm);\n"
     "  }\n"
     GFX_FX_NM_SHADOW_HLSL /* the bumps' sun light taken off where the shadows have the sun blocked (gfx_pom.h) */
@@ -16615,7 +16615,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
              * default): a ray in each pixel through the zone's tree was 8 ms a frame at 3440x1440 (2026-11-26), and what they show is
              * soft; the composite reads it by the nearest depth of its texels (lay_at), against the depth level nearest its size */
             uint32_t rl_w, rl_h;
-            const int rl_lv = rt_layer_size(aw, ah, u.snow[0], &rl_w, &rl_h); /* (the depth level nearest its size: lz[rl_lv]; its smallest under the settling snow) */
+            const int rl_lv = rt_layer_size(aw, ah, u.snow[0] * u.snowfade[2], &rl_w, &rl_h); /* (the depth level nearest its size: lz[rl_lv]; its smallest under the settling snow) */
             if ((ssr || gi) && g_fx.by_fmt[fmt].refl && g_fx.pso[FX_SSR] && g_fx.pso[FX_GI] && g_fx.pso[FX_GITEMP] &&
                 (!gi || g_fx.pso[FX_LOWPASS]) && (lz_ok || fx_lz(aw, ah)) && (!ssr || fx_tex(&g_fx.rl, RGBA, rl_w, rl_h)) &&
                 (!gi || (fx_tex(&g_fx.gi, RGBA, (uint32_t)u.bounce[0], (uint32_t)u.bounce[1]) &&

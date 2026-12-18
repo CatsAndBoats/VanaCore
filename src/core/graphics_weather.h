@@ -51,6 +51,9 @@ static void read_weather(When when)
     wx.relief_scale = number(L"weather.snow.relief.scale", 1.0f, 0.25f, 4.0f);
     // weather.snow.brightness (0.5 to 1.5, 1 as made): the settled snow's colour, times
     wx.bright = number(L"weather.snow.brightness", 1.0f, 0.5f, 1.5f);
+    // weather.snow.opacity (0 unseen to 2, 1 as made): how solid the settled snow is. Under 1 what it lies on shows through, the
+    // world's and the players'; over 1 less and less of the ground does (its texture, its joints, a worn path), none at 2
+    wx.snow_opacity = number(L"weather.snow.opacity", 1.0f, 0.0f, 2.0f);
     wx.canopy_start = number(L"weather.snow.canopy.min", 50.0f, 0.0f, 100.0f);
     wx.canopy_end = std::max(wx.canopy_start, number(L"weather.snow.canopy.max", 100.0f, 0.0f, 100.0f));
     wx.relief_start = number(L"weather.snow.relief.fade.min", 25.0f, 0.0f, 200.0f);
