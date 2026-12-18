@@ -501,6 +501,13 @@ under each.
 **CatsEyeXI address:** all in FUN_1001EC70 (`FFXiMain.dll+0x1EC70`, `camera_walls.h:127`); individual addresses not recorded. Source mentions the global `[10454C0Ch]` (`FFXiMain.dll+0x454C0C`) only in a comment.
 **Retail:** `??` over the collision global and call operands only; none listed as missing from retail. Fragile: the patterns contain hard-coded stack offsets (`esp+8Ch`, `esp+12Ch`, `esp+0E4h`) and `edi+44h` / `ebx+44h` (camera eye field `+0x44`) from this one function, so a different compiler layout drops that site (counted in the log, that check then runs on the unmoved camera). The camera's eye `+0x44` and look-at `+0x50` offsets, `ebx/edi+0x48/0x4C` etc. are hard-coded game structure offsets.
 
+#### The camera past a ship that isn't in (`src/core/camera_ships.h`)
+
+**Setting:** none; in a zone with a docked ship's collision, with a character in the world.
+**What it does:** No signature of its own: it reads the collision global and ray function `kWallRay` finds. The ray function must start `81 C1 <imm32>` (`add ecx,178h`), the zone's collision in that object; there `+0x04` is the loaded sub-area (-1: none), `+0x08` the ZoneDef's data (placements at `+0x20`, 100 bytes each: name, place at `+0x10`), `+0x64` the placements' count and `+0x68` their matrices (0xC0 each: place at `+0x30`, sub-area at `+0xBC`). The ray, floor and ceiling checks leave out a matrix whose sub-area is the loaded one, so while the game's camera update (`view_follow`) or VanaCore's `wall_ray` runs, the pieces of a ship that isn't in are given it, then put back.
+**CatsEyeXI address:** ray `FFXiMain.dll+0x180070`; the sub-area test at `+0x169E81` (ray) and `+0x16809B` (floor).
+**Retail:** a ray function that doesn't start so, or placements whose matrices aren't at their places: no pieces found, the camera as the game has it.
+
 #### Camera lock and swing behind (`src/core/camera.cpp`)
 
 **Setting:** `[camera] lock` (default 0), `[camera] behind` (default 0), `behind.speed`, `behind.delay`; patched while either `lock` or `behind` is on and a character is in the world.

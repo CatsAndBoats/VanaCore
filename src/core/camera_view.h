@@ -8,8 +8,9 @@
 // view_follow() / view_first(), which build the view again once the update has moved the camera, as the game's build does (its
 // view() takes the camera's new eye as the one it was built from, so the build at the frame's end finds it unmoved and skips, unless
 // something has moved it since). From xi-on-anything's 3340fb5 (host/frame.c's frame_view, the patterns of its
-// tools/version/frame_sites.py). camera.cpp includes this inside its anonymous namespace, after camera_stick.h; it is no file of
-// its own.
+// tools/version/frame_sites.py). view_follow() is also where the update's checks go past the ships that aren't in (camera_ships.h),
+// so the calls are ours in a zone with ships' collision whatever view.fresh is. camera.cpp includes this inside its anonymous
+// namespace, after camera_stick.h; it is no file of its own.
 #pragma once
 
 // The camera's update for an actor: push esi; call camera (no arguments); mov ecx,eax; call update (thiscall, the actor on the
@@ -69,14 +70,19 @@ void view_build(void* camera)
 // stack, popped by the callee
 void __fastcall view_follow(void* camera, void*, std::uint32_t actor)
 {
-    g_view_update[kViewThird](camera, actor);
-    view_build(camera);
+    {
+        const ShipsPassed passed;
+        g_view_update[kViewThird](camera, actor);
+    }
+    if (g_settings.view_fresh)
+        view_build(camera);
 }
 
 void __fastcall view_first(void* camera, void*, std::uint32_t actor)
 {
     g_view_update[kViewFirst](camera, actor);
-    view_build(camera);
+    if (g_settings.view_fresh)
+        view_build(camera);
 }
 
 // The sites: third person's two calls of the camera's update, first person's in the same function before its third person's, and
@@ -167,10 +173,10 @@ bool view_fresh_setting(bool first)
     return on;
 }
 
-// on_frame's: the calls patched in or out as view.fresh is
+// on_frame's: the calls patched in or out as view.fresh is, and in for the zone's ships
 void view_frame()
 {
-    const bool on = g_settings.view_fresh;
+    const bool on = g_settings.view_fresh || g_ship_count != 0;
     if (on == g_view_patched || g_view_failed)
         return;
     if (!g_view_searched)
@@ -189,7 +195,7 @@ void view_frame()
         return;
     }
     g_view_patched = on;
-    if (on)
+    if (g_settings.view_fresh)
         log::write(L"Camera: the view is built once the camera's moved, so each frame is drawn with its own camera ([camera] "
                    L"view.fresh), through the calls at FFXiMain.dll+0x%X, +0x%X and +0x%X",
                    static_cast<unsigned>(g_view_site[kViewThird] - game), static_cast<unsigned>(g_view_site[kViewThirdNext] - game),

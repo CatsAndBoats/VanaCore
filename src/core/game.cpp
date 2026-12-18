@@ -386,6 +386,28 @@ unsigned gm_places(float* out, unsigned most, float within)
     return n;
 }
 
+unsigned ship_places(float* out, unsigned most)
+{
+    resolve();
+    static std::uint32_t pointers[0x400]; // the zone's own entities; players and what they summon are above
+    if (g_entities == 0 || g_entity_count < 0x400 || !copy(pointers, g_entities, sizeof(pointers)))
+        return 0;
+    using namespace entity_field;
+    unsigned n = 0;
+    for (unsigned index = 0; index < 0x400 && n < most; ++index) {
+        unsigned char raw[kRenderFlags + 4];
+        if (pointers[index] == 0 || !copy(raw, pointers[index], sizeof(raw)) || raw[kType] != 5 ||
+            get<std::uint32_t>(raw, kTargetIndex) != index)
+            continue;
+        // a ship keeps its entity when it leaves, with 0x4000 set (Whitegate's, seen leaving on 2026-12-18)
+        if ((get<std::uint32_t>(raw, kRenderFlags) & 0x4200) != 0x200)
+            continue;
+        float* at = out + n++ * 3;
+        at[0] = get<float>(raw, kX), at[1] = get<float>(raw, kZ), at[2] = get<float>(raw, kY);
+    }
+    return n;
+}
+
 bool party(PartyMember (&members)[18], Alliance& alliance)
 {
     resolve();

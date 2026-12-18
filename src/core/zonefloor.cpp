@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 
 #include "dat_buf.hpp"
@@ -382,6 +383,24 @@ bool read_mesh(const Buf& b, std::size_t ds, std::uint32_t mesh_rel, Floors& out
 }
 
 } // namespace
+
+bool ship_name(const char* name)
+{
+    char text[17] = {};
+    for (std::size_t i = 0; i < 16 && name[i] != '\0' && name[i] != ' '; ++i)
+        text[i] = name[i];
+    if (std::strstr(text, "ship") == nullptr || std::strstr(text, "_step") != nullptr)
+        return false;
+    for (const char* part = text; part != nullptr; part = std::strchr(part, '_')) {
+        part += *part == '_' ? 1 : 0;
+        const std::size_t length = std::strcspn(part, "_");
+        if (length == 4 && (std::strncmp(part, "room", 4) == 0 || std::strncmp(part, "path", 4) == 0))
+            return true;
+        if (std::strncmp(part, "id", 2) == 0 && 2 + std::strspn(part + 2, "0123456789") == length)
+            return true;
+    }
+    return false;
+}
 
 bool read_floors(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, Floors& out, bool walls)
 {

@@ -71,6 +71,9 @@ unsigned entity_places(float* out, unsigned most, float within, unsigned char* p
 // 12-14) and aren't hidden or invisible (Flags2 0x1C0), up to `most`: 4 floats each into out, x, height (Entity's z), y,
 // then the race (1-8). Light enough for every frame. How many.
 unsigned gm_places(float* out, unsigned most, float within);
+// Where the ships and lifts the server has in the zone are (entity type 5: the ferries and airships at their docks), up to
+// `most`: 3 floats each into out, x, height (Entity's z), y. One the game isn't drawing (a ship that has left) is left out. How many.
+unsigned ship_places(float* out, unsigned most);
 // How many entity slots the game has (0x900), or 0 before FFXiMain.dll is found.
 unsigned entity_count();
 // The target index of the live entity with this server id: 0 for none. Looks at every slot (as Ashita's GetEntityIndexById

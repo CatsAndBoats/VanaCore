@@ -9,7 +9,7 @@ float g_view_eye[3] = {}; // the game's camera when its view was last built (shi
 
 // The game's collision ray from `from` to `to`: true and `hit` where it first meets the zone (false if it faulted: the zone's
 // collision going away under it)
-bool wall_ray(const float* from, const float* to, float* hit)
+bool zone_ray(const float* from, const float* to, float* hit)
 {
     __try {
         void* const collision = *g_wall_collision;
@@ -17,6 +17,13 @@ bool wall_ray(const float* from, const float* to, float* hit)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// ... past the collision of a ship that isn't in (camera_ships.h)
+bool wall_ray(const float* from, const float* to, float* hit)
+{
+    const ShipsPassed passed;
+    return zone_ray(from, to, hit);
 }
 
 // walls: the view `m` (the camera's, `camera`, as drawn: the offset's already in it) pulled in toward the point the camera looks

@@ -27,6 +27,7 @@
 #include "scan.hpp"
 #include "smoothfps.hpp"
 #include "window.hpp"
+#include "zonefloor.hpp"
 
 namespace vanacore::camera {
 namespace {
@@ -1253,6 +1254,7 @@ void fly_frame(bool world)
         g_game.clear_wheel();
 }
 
+#include "camera_ships.h" // ships_frame, ShipsPassed: the camera past a ship's collision while the ship isn't in
 #include "camera_walls.h" // wall_ray, keep_out, drawn_eye, wall_room, find_walls, patch_walls: walls, and the game's checks on its camera with an offset
 #include "camera_stick.h" // stick_turn, find_stick, stick_frame: [camera] stick.ramp, stick.stop
 #include "camera_view.h"  // view_follow, view_first, find_view, view_frame: [camera] view.fresh
@@ -2286,6 +2288,7 @@ void on_frame()
         }
     }
     stick_frame(world);
+    ships_frame(world);
     view_frame();
     const bool view_reset = world && g_settings.view_reset;
     if (g_behind_site != 0 && view_reset != g_behind_patched) {

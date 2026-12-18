@@ -476,6 +476,7 @@ exit /b 0</Command>
     <ClInclude Include="shutdown.hpp" />
     <ClInclude Include="gamesave.hpp" />
     <ClInclude Include="camera.hpp" />
+    <ClInclude Include="camera_ships.h" />
     <ClInclude Include="camera_walls.h" />
     <ClInclude Include="camera_stick.h" />
     <ClInclude Include="camera_view.h" />

@@ -53,6 +53,13 @@ struct Floors {
 // A wall's mark in Floors::terrain, over its ground
 constexpr std::uint8_t kWall = 0x10;
 
+// Whether a placement's name (16 characters, ended by a space or a NUL if it's shorter) is one of the pieces of a ferry's or an
+// airship's collision at a dock: "ship" and, between its underscores, "id" (and a number), "room" or "path": id_ship_path and
+// id_ship_room (Aht Urhgan Whitegate, Nashmau), ship_id and ship_room (Selbina, Mhaura), ship_id1 (Bibiki Bay), ship_f_id and
+// ship_f_room (the airships' four ports and Kazham), ship_id_add (Port Jeuno). No zone draws anything by these names. Not the
+// step up to an airship (ship_f_id_step), nor Port Bastok's own ship (ship_in, ship_com).
+bool ship_name(const char* name);
+
 // The floors from the collision in the DAT's ZoneDef section (`table1` as find_floors). False if it has none. `walls`: the
 // walls too, kWall in their terrain: the whole collision, for /vana debug's collision view ([graphics] collision.show).
 bool read_floors(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, Floors& out, bool walls = false);

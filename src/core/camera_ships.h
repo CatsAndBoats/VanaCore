@@ -1,0 +1,179 @@
+// The collision of a ship that isn't in (camera.cpp). A dock's ferry or airship is an entity the server brings and takes away,
+// but its collision, the planks and cabins you walk on once aboard, is in the zone's DAT, placed at the dock all the time with
+// nothing drawn for it (zonefloor::ship_name). With no ship in, the camera ran into that unseen ship: at the Port Al Zahbi end of
+// Aht Urhgan Whitegate it was pulled in to the character at the foot of the ramp. While the camera looks for what's in its way
+// (ShipsPassed: the game's camera update, view_follow(), and VanaCore's own wall_ray()), such a ship's pieces are made ones the
+// game's checks go past, and put back after, so walking and everything else meet them as ever. With the ship in they aren't
+// touched: it's there to be seen, and stops the camera.
+// How a check is made to go past one: a placement's matrix has the sub-area it's in at +0xBC, and the checks (the ray, the floor,
+// the ceiling) leave out those of the sub-area that is loaded, as its own collision stands in for them.
+// camera.cpp includes this inside its anonymous namespace, before camera_walls.h; it is no file of its own.
+#pragma once
+
+// The ray's function: add ecx,178h (the zone's collision in the object it's called on); jmp to the ray itself
+constexpr std::uint8_t kShipRay[] = {0x81, 0xC1};
+constexpr std::uint32_t kShipInnerMost = 0x1000;
+// In that collision: the sub-area loaded (-1: none), the ZoneDef's data, its placements' count and their matrices
+constexpr std::size_t kShipLoaded = 0x04, kShipData = 0x08, kShipCount = 0x64, kShipMatrices = 0x68;
+constexpr std::size_t kShipRecords = 0x20, kShipRecord = 100, kShipRecordAt = 0x10; // a placement: its name (16), then its place
+constexpr std::size_t kShipMatrix = 0xC0, kShipMatrixAt = 0x30, kShipMatrixArea = 0xBC;
+constexpr std::uint32_t kShipCountMost = 20000; // the zones have up to 6,000 or so
+constexpr unsigned kShipsMost = 32;             // Port Jeuno's four docks have 12
+constexpr float kShipReach = 6.0f;              // a ship this near a piece's place is the one it's for (the cabins' places are 4 off)
+constexpr ULONGLONG kShipLook = 250;            // ms between looks for the ships
+constexpr ULONGLONG kShipSearch = 5000;         // ... and for the pieces, in a zone with none found (or not all there yet)
+
+struct ShipPiece {
+    std::uint8_t* matrix; // the game's
+    float at[3];          // its place, as found: checked before it's touched
+    bool away;            // its ship isn't in
+    bool passed;          // made one the checks go past, its sub-area kept:
+    std::uint32_t area;
+};
+ShipPiece g_ships[kShipsMost];
+unsigned g_ship_count = 0;
+std::uint8_t* g_ship_zone = nullptr; // the collision they were found in, its data and matrices
+std::uint32_t g_ship_data = 0, g_ship_matrices = 0;
+ULONGLONG g_ship_looked = 0, g_ship_searched = 0;
+int g_ship_depth = 0; // ShipsPassed within one
+
+template <typename T>
+T& ship_field(std::uint8_t* at, std::size_t offset)
+{
+    return *reinterpret_cast<T*>(at + offset);
+}
+
+// The zone's collision as the ray has it: nullptr with none, or the ray's function not as it was read
+std::uint8_t* ship_zone()
+{
+    const auto* code = reinterpret_cast<const std::uint8_t*>(g_wall_ray);
+    if (code == nullptr || g_wall_collision == nullptr || *g_wall_collision == nullptr || std::memcmp(code, kShipRay, sizeof kShipRay) != 0)
+        return nullptr;
+    std::uint32_t inner = 0;
+    std::memcpy(&inner, code + sizeof kShipRay, sizeof inner);
+    return inner < kShipInnerMost ? static_cast<std::uint8_t*>(*g_wall_collision) + inner : nullptr;
+}
+
+bool ship_same_place(const float* a, const float* b)
+{
+    return std::fabs(a[0] - b[0]) < 0.01f && std::fabs(a[1] - b[1]) < 0.01f && std::fabs(a[2] - b[2]) < 0.01f;
+}
+
+// The zone's ships' pieces: placements by a ship's name whose matrix is where the placement says
+void find_ships(std::uint8_t* zone)
+{
+    g_ship_count = 0;
+    g_ship_zone = zone;
+    g_ship_data = ship_field<std::uint32_t>(zone, kShipData);
+    g_ship_matrices = ship_field<std::uint32_t>(zone, kShipMatrices);
+    const std::uint32_t count = ship_field<std::uint32_t>(zone, kShipCount);
+    if (g_ship_data == 0 || g_ship_matrices == 0 || count > kShipCountMost)
+        return;
+    auto* const records = reinterpret_cast<std::uint8_t*>(g_ship_data) + kShipRecords;
+    auto* const matrices = reinterpret_cast<std::uint8_t*>(g_ship_matrices);
+    for (std::uint32_t i = 0; i < count && g_ship_count < kShipsMost; ++i) {
+        std::uint8_t* const record = records + i * kShipRecord;
+        std::uint8_t* const matrix = matrices + i * kShipMatrix;
+        if (!zonefloor::ship_name(reinterpret_cast<const char*>(record)))
+            continue;
+        const float* const at = &ship_field<float>(record, kShipRecordAt);
+        if (!ship_same_place(at, &ship_field<float>(matrix, kShipMatrixAt)))
+            continue;
+        ShipPiece& piece = g_ships[g_ship_count++];
+        piece = {matrix, {at[0], at[1], at[2]}, false, false, 0};
+    }
+}
+
+// The pieces found again if the zone's collision isn't the one they're of
+void ships_search(ULONGLONG now)
+{
+    __try {
+        std::uint8_t* const zone = ship_zone();
+        if (zone == nullptr) {
+            g_ship_count = 0;
+            g_ship_zone = nullptr;
+            return;
+        }
+        const bool same = zone == g_ship_zone && ship_field<std::uint32_t>(zone, kShipData) == g_ship_data &&
+                          ship_field<std::uint32_t>(zone, kShipMatrices) == g_ship_matrices;
+        if (same && (g_ship_count != 0 || now - g_ship_searched < kShipSearch))
+            return;
+        g_ship_searched = now;
+        find_ships(zone);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_ship_count = 0; // the zone's collision going away under it: looked for again
+        g_ship_zone = nullptr;
+    }
+}
+
+// on_frame's: which pieces' ships are in, four times a second
+void ships_frame(bool world)
+{
+    const ULONGLONG now = GetTickCount64();
+    if (now - g_ship_looked < kShipLook)
+        return;
+    g_ship_looked = now;
+    const unsigned had = g_ship_count;
+    if (world)
+        ships_search(now);
+    else
+        g_ship_count = 0, g_ship_zone = nullptr;
+    if (g_ship_count == 0)
+        return;
+    if (had == 0)
+        log::write(L"Camera: this zone has a ship's collision at its docks (%u pieces); the camera goes past it while no ship is in",
+                   g_ship_count);
+    float in[16 * 3];
+    const unsigned ships = game::ship_places(in, 16);
+    for (unsigned i = 0; i < g_ship_count; ++i) {
+        ShipPiece& piece = g_ships[i];
+        piece.away = true;
+        for (unsigned k = 0; k < ships; ++k) {
+            const float dx = in[k * 3] - piece.at[0], dz = in[k * 3 + 2] - piece.at[2];
+            if (dx * dx + dz * dz < kShipReach * kShipReach)
+                piece.away = false;
+        }
+    }
+}
+
+// The pieces whose ship isn't in made ones the game's checks go past (`on`), or put back
+void ships_pass(bool on)
+{
+    __try {
+        std::uint8_t* const zone = ship_zone();
+        // (found in another zone's: gone, their memory with it)
+        const bool same = zone != nullptr && zone == g_ship_zone && ship_field<std::uint32_t>(zone, kShipData) == g_ship_data &&
+                          ship_field<std::uint32_t>(zone, kShipMatrices) == g_ship_matrices;
+        for (unsigned i = 0; i < g_ship_count; ++i) {
+            ShipPiece& piece = g_ships[i];
+            if (on && same && piece.away && ship_same_place(piece.at, &ship_field<float>(piece.matrix, kShipMatrixAt))) {
+                piece.area = ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea);
+                ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea) = ship_field<std::uint32_t>(zone, kShipLoaded);
+                piece.passed = true;
+            } else if (!on && piece.passed) {
+                piece.passed = false;
+                if (same)
+                    ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea) = piece.area;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_ship_count = 0;
+        g_ship_zone = nullptr;
+    }
+}
+
+// While one stands, the camera's checks go past the ships that aren't in
+struct ShipsPassed {
+    ShipsPassed()
+    {
+        if (g_ship_depth++ == 0 && g_ship_count != 0)
+            ships_pass(true);
+    }
+    ~ShipsPassed()
+    {
+        if (--g_ship_depth == 0 && g_ship_count != 0)
+            ships_pass(false);
+    }
+    ShipsPassed(const ShipsPassed&) = delete;
+    ShipsPassed& operator=(const ShipsPassed&) = delete;
+};
