@@ -184,6 +184,8 @@ do
         addons_tab.rows = function ()
             if M.layout.page == 'layout' then
                 return M.layout.rows()
+            elseif M.layout.page == 'presets' and M.apresets ~= nil then
+                return M.apresets.rows() -- (addonpresets.lua, loaded after this file)
             end
             local rows = list_rows('addon', true)
             table.insert(rows, 1, { kind = 'extension_filter', what = 'addon' })

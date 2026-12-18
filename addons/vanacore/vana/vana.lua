@@ -110,6 +110,7 @@ load_module('draw')
 load_module('data')
 load_module('share') -- a preset as a string, and addons' windows fitted to another screen
 load_module('addons') -- the Addons and Plugins pages' list (in data.lua's place) and each one's help
+load_module('addonpresets') -- the Addons page's Presets: named sets of addons, loaded by hand or by zone, battlefield or job
 load_module('weatherpreview') -- Weather preview's weather held through the game too: its sky, fog and light
 load_module('install') -- the addon package prompt (a .vcaddon opened, or dropped in addons\install)
 load_module('debug') -- the Debug window (/vana debug): debug views, DLSS crash tests, frame recording
@@ -414,9 +415,10 @@ end
 -- A page's sub-tabs: its sections with a heading, when it has two or more (the list shows them under the page, and the
 -- page only the one picked). Returns them and the one picked (the first if none is, or the one picked has gone).
 local ADDONS_ALL = { title = 'List', all = true } -- (the addons' list; each addon after it in italics)
+M.ADDONS_PRESETS = { title = 'Presets', all = true } -- (after List: the addon presets, addonpresets.lua)
 local addons_layout = { at = -1, rows = {} } -- Layout's rows for the list while List is shown, built twice a second
 
--- The Addons page's: List, then each addon with a window on Layout, named without its kind ("partyfinder"), even one.
+-- The Addons page's: List, Presets, then each addon with a window on Layout, named without its kind ("partyfinder"), even one.
 -- List is picked on List; an addon clicked shows Layout at it; on Layout, none picked shows every addon's windows.
 local function addons_subtabs(page)
     local on_layout = M.layout.page == 'layout'
@@ -429,7 +431,7 @@ local function addons_subtabs(page)
         addons_layout.rows = ok and built or {}
         rows = addons_layout.rows
     end
-    local subs = { ADDONS_ALL }
+    local subs = { ADDONS_ALL, M.ADDONS_PRESETS }
     for _, sec in ipairs(sections_of(page, rows)) do
         local windows = false
         for _, row in ipairs(sec.rows) do
@@ -441,10 +443,10 @@ local function addons_subtabs(page)
         end
     end
     if not on_layout then
-        return subs, ADDONS_ALL -- (List is picked on List)
+        return subs, M.layout.page == 'presets' and M.ADDONS_PRESETS or ADDONS_ALL -- (List is picked on List)
     end
     for _, sec in ipairs(subs) do
-        if sec ~= ADDONS_ALL and sec.title == st.sub[page.id] then
+        if sec ~= ADDONS_ALL and sec ~= M.ADDONS_PRESETS and sec.title == st.sub[page.id] then
             return subs, sec
         end
     end
@@ -1638,6 +1640,8 @@ local function row_height(row, sec, room)
         return S(ROW_H) + sub_room(row, sec) + S(8) -- room above it (sub_room) and below it (8): draw_row
     elseif row.kind == 'extension_filter' then
         return S(ROW_H) + S(FILTER_GAP) -- room above it, at the top of the page
+    elseif M.apresets ~= nil and M.apresets.KINDS[row.kind] then
+        return M.apresets.height(row, room + S(20)) -- the Addons page's Presets (addonpresets.lua): a card a preset (note_width's 20 back)
     elseif row.kind == 'columns' then
         -- (draw_row's columns: a title line, then each slider's name over its track, the longest column's)
         local n = 0
@@ -3191,7 +3195,7 @@ local function draw_row(page, sec, row, x, y, w, ctx)
     local hovered = M.over(x, y, w, h)
     -- no hover band on a sub-panel's heading, nor on the Addons and Plugins pages' search row (controls, not a setting)
     if hovered and row.kind ~= 'subheader' and row.kind ~= 'extension_filter' and row.kind ~= 'controls' and row.kind ~= 'columns'
-        and not M.BANNER_KINDS[row.kind] and not row.big then
+        and not M.BANNER_KINDS[row.kind] and not row.big and not (M.apresets ~= nil and M.apresets.KINDS[row.kind]) then
         M.fill(dl, x + S(4), y, w - S(8), h, P.hover, S(3), 0, 0.8)
         if row.window ~= nil and vana.layout ~= nil then
             vana.layout.highlight(row.window) -- a Layout window's row: it's outlined in the game
@@ -3643,6 +3647,9 @@ local function draw_row(page, sec, row, x, y, w, ctx)
         return h
     elseif M.chars ~= nil and M.chars.KINDS[row.kind] then
         M.chars.draw(row, id, lx, right, y, h, cy, alpha) -- Client > Characters' list, groups and copies (characters.lua)
+        return h
+    elseif M.apresets ~= nil and M.apresets.KINDS[row.kind] then
+        M.apresets.draw(row, id, lx, right, y, h, cy, alpha) -- the Addons page's Presets (addonpresets.lua)
         return h
     elseif row.kind == 'overlay' then
         draw_overlay(row, id, lx, right, cy, alpha)
@@ -4725,7 +4732,7 @@ function M.hy.nav(x, top, w, bottom, searching)
                     st.search[1] = ''
                     st.picker = nil
                     -- (List is the addons' list; an addon's windows are on Layout)
-                    local want = sec == ADDONS_ALL and 'list' or 'layout'
+                    local want = sec == ADDONS_ALL and 'list' or sec == M.ADDONS_PRESETS and 'presets' or 'layout'
                     if page.id == 'addons' and M.layout.page ~= want then
                         M.layout.page = want
                         M.rebuild()
@@ -4739,7 +4746,7 @@ function M.hy.nav(x, top, w, bottom, searching)
                     M.fill(cdl, gx - S(1), ny0 + S(4), S(3), sh - S(8), P.cyan, S(1.5))
                 end
                 local full = sec.nav or sec.title
-                local an_addon = page.id == 'addons' and sec ~= ADDONS_ALL
+                local an_addon = page.id == 'addons' and sec ~= ADDONS_ALL and sec ~= M.ADDONS_PRESETS
                 local nav_icon = sec.head ~= nil and sec.head.nav_icon or nil
                 local font = an_addon and fonts.italic or fonts.text
                 local sub_color = on and P.cyan or (shov and P.text or P.dim)
@@ -6740,6 +6747,17 @@ vana.events.on('command', function (e)
         if value == '0' or value == 'off' or value == 'false' then -- (as commands.cpp reads it)
             return false
         end
+    end
+    -- /addons preset <number or name> [on|off]: an addon preset switched (addonpresets.lua); /addons preset alone, the
+    -- window at the Presets
+    if name == 'addons' and words[2] ~= nil and (words[2]:lower() == 'preset' or words[2]:lower() == 'presets') and M.apresets ~= nil then
+        if words[3] ~= nil then
+            M.apresets.command(table.concat(words, ' ', 3))
+            return true
+        end
+        M.layout.page = 'presets'
+        st.sub.addons = M.ADDONS_PRESETS.title
+        M.rebuild()
     end
     -- /addons, /plugins and /pivot: the window at that page
     if name == 'addons' or name == 'plugins' or name == 'pivot' then
