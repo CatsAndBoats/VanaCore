@@ -38,7 +38,8 @@ void sky_weather(int weather);
 void sky_zone(int zone);
 /* A weather's sky borrowed from another zone's files (d3d8_weather_look.h): the dome's colours laid over the game's by `k` (0 none
  * to 1 all), from 8 slices' colours (0 to 1) at their heights (0 the horizon, 1 the zenith). While k is over 0 the dome is taken
- * and drawn by VanaCore as [graphics] sky does, whatever that's set to (Direct3D 12; Direct3D 11 keeps the game's dome) */
+ * and drawn by VanaCore as [graphics] sky does, whatever that's set to (Direct3D 12; Direct3D 11 keeps the game's dome), but VanaCore's clouds
+ * only with that on: with it off the game's own stay */
 void sky_set_look(const float slice[8][3], const float elev[8], float k);
 
 /* The matrices a draw is made with (Direct3D's world, view and projection, 16 floats each, by rows) */

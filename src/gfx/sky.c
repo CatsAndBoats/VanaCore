@@ -166,6 +166,10 @@ static float dusk_build(int sun, float k)
     return g.dusk * g.dusk * (g.dusk_thin ? 1.0f + SKY_DUSK_MORE : 1.0f - SKY_DUSK_FEW);
 }
 
+/* VanaCore's clouds are drawn: True Sky on, and its clouds. A borrowed weather's sky (sky_set_look) has the dome drawn here with
+ * True Sky off too: its colours alone, under the game's own clouds */
+static int clouds_on(void) { return g.set.enabled && g.set.clouds; }
+
 /* the clouds into the sky (sky_build): eased toward the weather's, moved on by the wind, lit by the game's sun or moon */
 static void clouds_build(void)
 {
@@ -201,7 +205,7 @@ static void clouds_build(void)
     for (int a = 0; a < 3; ++a)
         g.sky.sun_dir[a] = dir[a], g.sky.sun_col[a] = fminf(fmaxf(col[a], 0.0f), 2.0f);
     const float sheets = dusk_build(sun, k);
-    g.sky.clouds = g.set.clouds;
+    g.sky.clouds = clouds_on();
     g.sky.cloud_cover = g.cover * (g.dusk_thin ? 1.0f - SKY_DUSK_LESS * g.dusk * fminf(fmaxf(g.small, g.thin), 1.0f) : 1.0f);
     g.sky.cloud_dark = g.dark, g.sky.cloud_type = g.type, g.sky.cloud_high = g.high;
     g.phase = fmodf(g.phase + dt * speed / SKY_WISP_TURN, 1.0f); /* (they stand still: only their shapes change) */
@@ -551,7 +555,7 @@ void sky_flush(const float* view)
         gfx_work(-1);
     }
     say(drawn ? 1 : 3);
-    g.clouds_drawn = drawn && g.set.clouds;
+    g.clouds_drawn = drawn && clouds_on();
     g.taken = 0;
 }
 
