@@ -249,9 +249,10 @@ under each.
 | [Home key and Change View button (`src/core/camera.cpp`)](#home-key-and-change-view-button-srccorecameracpp) | 2 |
 | [Camera offset, walls and free camera (`src/core/camera.cpp`, `src/core/camera_walls.h`)](#camera-offset-walls-and-free-camera-srccorecameracpp-srccorecamera_wallsh) | 4 |
 | [The game's own camera wall checks follow the offset (`src/core/camera_walls.h`)](#the-games-own-camera-wall-checks-follow-the-offset-srccorecamera_wallsh) | 7 |
-| [Camera lock and swing behind (`src/core/camera.cpp`)](#camera-lock-and-swing-behind-srccorecameracpp) | 2 |
+| [Camera lock and swing behind (`src/core/camera.cpp`, `src/core/camera_behind.h`)](#camera-lock-and-swing-behind-srccorecameracpp-srccorecamera_behindh) | 3 |
 | [Mouse edge turn and left-drag turn (`src/core/camera.cpp`)](#mouse-edge-turn-and-left-drag-turn-srccorecameracpp) | 2 |
 | [Free look (`/freelook`) (`src/core/camera.cpp`)](#free-look-freelook-srccorecameracpp) | 1 |
+| [Running straight on slopes (`src/core/walkline.cpp`)](#running-straight-on-slopes-srccorewalklinecpp) | 1 |
 | [Draw distance (`src/core/distance.cpp`)](#draw-distance-srccoredistancecpp) | 1 |
 | [Fog (`src/core/distance.cpp`)](#fog-srccoredistancecpp) | 1 |
 | [Target check for far characters (`src/core/distance.cpp`)](#target-check-for-far-characters-srccoredistancecpp) | 2 |
@@ -508,18 +509,19 @@ under each.
 **CatsEyeXI address:** ray `FFXiMain.dll+0x180070`; the sub-area test at `+0x169E81` (ray) and `+0x16809B` (floor).
 **Retail:** a ray function that doesn't start so, or placements whose matrices aren't at their places: no pieces found, the camera as the game has it.
 
-#### Camera lock and swing behind (`src/core/camera.cpp`)
+#### Camera lock and swing behind (`src/core/camera.cpp`, `src/core/camera_behind.h`)
 
 **Setting:** `[camera] lock` (default 0), `[camera] behind` (default 0), `behind.speed`, `behind.delay`; patched while either `lock` or `behind` is on and a character is in the world.
-**What it does:** Rewrites the `call` that copies the camera's look-at point (before the game eases it toward the character) to a stub calling `lock_follow(float* at)`, which moves the look-at point and the eye by the character's step since last frame (so the game's leash never pulls), eases the camera back out after a wall push, and (behind) swings the camera round behind the character. Undone (original call) when both are off.
+**What it does:** Rewrites the `call` that copies the camera's look-at point (before the game eases it toward the character) to a stub calling `lock_follow(float* at)`, which moves the look-at point and the eye by the character's step since last frame (so the game's leash never pulls), eases the camera back out after a wall push, and (behind) swings the camera round behind the character. Undone (original call) when both are off. With `behind` on, StepControl's one call of the game's walk (FUN_100A77A0, FreeMove) also goes through `walk_by_camera`, which keeps the way the walk gave (x, z) before StepControl lays it along the ground; the swing is toward that way, not the one the character went.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
 | `kLock` (`camera.cpp:190`) | `call camera; add eax,50h; lea ecx,[esp+5Ch]; push eax; push ecx; call copy; add esp,8; cmp bl,1; jne` | `E8 ?? ?? ?? ?? 83 C0 50 8D 4C 24 5C 50 51 E8 ?? ?? ?? ?? 83 C4 08 80 FB 01 75` | call at `match+14` (`kLockCopy`) rewritten to a stub (`push [esp+8]; call lock_follow; add esp,4; jmp copy`); original target kept |
 | `kLockActor` (`camera.cpp:194`) | where the camera code reads the character's position: `mov edx,[esi]; mov ecx,esi; call [edx+1BCh]; push eax; push offset; call copy; mov eax,[esi]; add esp,8` | `8B 16 8B CE FF 92 BC 01 00 00 50 68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 06 83 C4 08` | `g_lock_actor` = the `push offset` operand at `match+12` (the character's x,y,z floats, read each frame) |
+| `kWalkStart` (`camera_behind.h`) | the start of the game's walk, 8 bytes before `kFreeLook`'s second match | `83 EC 70 53 56 57 8B F1` | the one `E8` to it in the 0x1000 bytes before `kFreeLook`'s first match is rewritten to `walk_by_camera` |
 
-**CatsEyeXI address:** not recorded.
-**Retail:** `??` over operands; not listed as moved. Both must be found or "the game's camera follow wasn't found; lock does nothing". Hard-coded: vtable slot `+0x1BC` (inside the pattern), camera look-at `+0x50` / eye `+0x44` (`at - 3` floats), the 20-unit "jump" guard.
+**CatsEyeXI address:** the walk's call `+0xA6A87`, the walk `+0xA77A0`; the rest not recorded.
+**Retail:** the walk's call `+0xA6177`, the walk `+0xA6E90` (the client of 2026-12-14); not found: "the game's walk wasn't found", and the swing goes by the way the character went. `??` over operands; not listed as moved. `kLock` and `kLockActor` must both be found or "the game's camera follow wasn't found; lock does nothing". Hard-coded: vtable slot `+0x1BC` (inside the pattern), camera look-at `+0x50` / eye `+0x44` (`at - 3` floats), the 20-unit "jump" guard.
 
 #### Mouse edge turn and left-drag turn (`src/core/camera.cpp`)
 
@@ -545,6 +547,18 @@ under each.
 
 **CatsEyeXI address:** FUN_100A77A0 (`+0xA77A0`) and FUN_100A6040 (`+0xA6040`) (source comment); the two sites are "0x9CE apart" (comment, `kFreeSites`).
 **Retail:** `??` over call targets; not listed as moved. Fragile: the second site must lie within `0x4000` bytes after the first; hard-coded camera view fields `+0x24` and `+0x2C` (`_31`, `_33`) written into our camera copy. Missing: "the game's walking by the camera wasn't found; /freelook does nothing".
+
+#### Running straight on slopes (`src/core/walkline.cpp`)
+
+**Setting:** none; always on.
+**What it does:** The player's step (FUN_100A6040, StepControl) lays the way asked for along the ground by crossing it with the ground's normal twice, which turns it sideways on ground sloping to one side. The second cross's `call` goes to `along_ground`, which keeps the way's x and z and works out only its climb; the game normalises it and puts its length back after. Ground steeper than a normal of 0.3 up is left to the game. Patched once, not restored.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kGround` (`walkline.cpp`) | the two crosses and their normalises | `8D 4C 24 30 50 51 E8 ?? ?? ?? ?? 8D 54 24 38 52 E8 ?? ?? ?? ?? 8B 16 83 C4 10 8D 44 24 2C 8B CE 50 FF 92 10 02 00 00 50 8D 44 24 20 50 E8 ?? ?? ?? ?? 8D 4C 24 24 51 E8` | the calls at `match+6` and `match+45` must have one target; the second is rewritten |
+
+**CatsEyeXI address:** the second call `+0xA6BD5`, cross `+0x27360`.
+**Retail:** the second call `+0xA62C5`, cross `+0x26950` (the client of 2026-12-14). Fragile: the stack offsets and the vtable slot `+0x210` in the pattern. Missing: "the game's step over the ground wasn't found", and running drifts as the game has it.
 
 #### Draw distance (`src/core/distance.cpp`)
 

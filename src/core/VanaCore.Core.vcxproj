@@ -95,6 +95,7 @@ exit /b 0</Command>
     <ClCompile Include="partylist.cpp" />
     <ClCompile Include="partyrows.cpp" />
     <ClCompile Include="mousewalk.cpp" />
+    <ClCompile Include="walkline.cpp" />
     <ClCompile Include="windowfx.cpp" />
     <ClCompile Include="noblink.cpp" />
     <ClCompile Include="skinbuf.cpp" />
@@ -447,6 +448,7 @@ exit /b 0</Command>
     <ClInclude Include="partylist.hpp" />
     <ClInclude Include="partyrows.hpp" />
     <ClInclude Include="mousewalk.hpp" />
+    <ClInclude Include="walkline.hpp" />
     <ClInclude Include="windowfx.hpp" />
     <ClInclude Include="noblink.hpp" />
     <ClInclude Include="skinbuf.hpp" />
@@ -476,6 +478,7 @@ exit /b 0</Command>
     <ClInclude Include="shutdown.hpp" />
     <ClInclude Include="gamesave.hpp" />
     <ClInclude Include="camera.hpp" />
+    <ClInclude Include="camera_behind.h" />
     <ClInclude Include="camera_ships.h" />
     <ClInclude Include="camera_walls.h" />
     <ClInclude Include="camera_stick.h" />

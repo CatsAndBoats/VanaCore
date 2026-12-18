@@ -201,21 +201,6 @@ constexpr float kLockEase = 6.0f; // pushed in by a wall, the camera eases back 
 // looks at meets one; easing out through the wall had the game put it back each few frames, the camera shaking in and out
 constexpr float kLockWallGap = 0.6f;
 
-// behind: as the character moves, the camera swings round behind it (from lock_follow(), so the lock's at-once follow comes with
-// it: the game's leash would turn the camera as it drags it, which reads as the player's turn). The way it's going (not its
-// facing: the game moves the character the way the keys say from the camera), unless that's toward the camera (walking backward,
-// down the screen). It holds off for behind.delay seconds after the camera was turned other than by the swing (the mouse, the
-// stick, the keys, a wall it slid along) and while locked on, where the game turns it to keep the target in view. Not with free
-// look on (/freelook), where the camera's yours to turn as the character walks.
-constexpr float kBehindRate = 2.0f;    // the swing at full speed: 1 - e^-2 of the way a second, times behind.speed
-constexpr float kBehindMoving = 0.5f;  // units a second: slower is standing
-constexpr float kBehindFull = 4.0f;    // units a second: the swing's full rate from here (a walk swings it slower)
-constexpr float kBehindAhead = -0.2f;  // the way it's going against the camera's (cos): less is toward the camera
-constexpr float kBehindTurned = 0.002f; // radians since the last frame that weren't the swing's: the camera was turned
-constexpr ULONGLONG kBehindStill = 300; // ms not moving: moving again is setting off, and behind.delay counts from it
-constexpr float kBehindSpeed[2] = {0.1f, 10.0f};
-constexpr float kBehindDelay[2] = {0.0f, 10.0f};
-
 // mouse.edgeturn=0: the mouse's frame (FUN_10124700; the mouse object's, [0x104DFBDC]) turns the camera while the cursor is within a pixel
 // of the window's edges ([0x105ECC14]: left, top, right, bottom). Past its key 0x8F and a mode check ([0x1062DACC]+0x44 == 2, FUN_1025C600)
 // it compares the cursor with the edges: call; test al,al; jnz past them (75 54). jmp there instead (EB): no edge, no turn, no edge arrow.
@@ -1394,47 +1379,7 @@ float wrap(float angle)
     return angle;
 }
 
-// behind: the camera (`eye`) swung round the point it looks at toward behind the way the character went this frame (`moved`, in
-// `seconds`), about the up and down (the vertical is the second of the three), keeping its height and its distance across
-void swing_behind(const float* at, float* eye, const float* moved, float seconds)
-{
-    const float x = eye[0] - at[0], z = eye[2] - at[2];
-    const float across = std::sqrt(x * x + z * z);
-    if (!(across > 0.01f)) {
-        g_behind_left = NAN;
-        return;
-    }
-    const float angle = std::atan2(z, x);
-    const ULONGLONG now = GetTickCount64();
-    // turned since the last frame, not by us: the player's (or the game's, locked on); waits behind.delay
-    if (g_behind_locked || (!std::isnan(g_behind_left) && std::fabs(wrap(angle - g_behind_left)) > kBehindTurned))
-        g_behind_turned = now;
-    g_behind_left = angle;
-    const float step = std::sqrt(moved[0] * moved[0] + moved[2] * moved[2]);
-    const float speed = seconds > 0 ? step / seconds : 0.0f;
-    // setting off (after standing kBehindStill, or a pause): behind.delay counts from here too, so the camera you turned while
-    // standing stays put that long as you go
-    if (speed >= kBehindMoving) {
-        if (g_behind_moving == 0 || now - g_behind_moving > kBehindStill)
-            g_behind_turned = now;
-        g_behind_moving = now;
-    }
-    if (!g_settings.behind || g_free_on || speed < kBehindMoving ||
-        now - g_behind_turned < static_cast<ULONGLONG>(g_settings.behind_delay * 1000.0f))
-        return;
-    // the way it went against the camera's own (from it to the point it looks at): toward the camera, left alone
-    if (-(moved[0] * x + moved[2] * z) / (step * across) < kBehindAhead)
-        return;
-    const float want = std::atan2(-moved[2], -moved[0]);
-    const float share = (1.0f - std::exp(-kBehindRate * g_settings.behind_speed * seconds)) *
-                        (speed < kBehindFull ? speed / kBehindFull : 1.0f);
-    const float next = angle + wrap(want - angle) * share;
-    eye[0] = at[0] + across * std::cos(next);
-    eye[2] = at[2] + across * std::sin(next);
-    g_behind_left = next;
-    if (g_game.controlled != nullptr)
-        *g_game.controlled = 10;
-}
+#include "camera_behind.h" // swing_behind, walk_frame: [camera] behind
 
 // The point the camera looks at (`at`, the camera's +0x50; the camera itself at +0x44) before the game eases it toward the
 // character: both moved as far as the character went since the last frame (its height too, so the camera's angle stays on a slope),
@@ -2287,6 +2232,7 @@ void on_frame()
                        static_cast<unsigned>(g_lock_site - game));
         }
     }
+    walk_frame(world);
     stick_frame(world);
     ships_frame(world);
     view_frame();

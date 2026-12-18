@@ -27,6 +27,7 @@
 #include "tipicons.hpp"
 #include "winimage.hpp"
 #include "mousewalk.hpp"
+#include "walkline.hpp"
 #include "windowfx.hpp"
 #include "noblink.hpp"
 #include "portfix.hpp"
@@ -1113,6 +1114,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         tpbar::on_frame();
         partylist::on_frame(); // [client] party.names.upper, party.hp.color: the lists' row code patched
         mousewalk::on_frame(); // [input] mouse.noleftwalk: the game's left-button walk patched
+        walkline::on_frame(); // running keeps its line on sloping ground: the game's step over it patched
         windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
         noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
         skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
