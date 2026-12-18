@@ -17,7 +17,14 @@
  * sun_seen: how much of the sun the world leaves in view, 0 to 1, for the height fog's sun glow (fx_comp): the share of sky in
  * the depth (input k) over a small disc round its place on screen. The glow went by the angle to the sun alone and stood on
  * whatever hid it (a bright spot on the front of San d'Oria's cathedral, 2026-11-30). A sun past the view's edge is taken from
- * the edge, and as in view the further out it is (sunuv.z; behind the camera 1) */
+ * the edge, and as in view the further out it is (sunuv.z; behind the camera 1)
+ * fog_run: how much of the height fog a view ray goes through in its first d, bd = the falloff times how far that takes it up
+ * (fx_comp): the density, 1 at the camera's height and exp(-b * height above it), integrated; below the camera it thickens only
+ * down to fog_floor (up.w = b * fog_floor), as thick as that from there on down: low water, a harbour or a valley seen from above
+ * once drowned in a fog that grew without limit with the drop (issue 93)
+ * fog_len: fog_run over the part of the view ray to P that has fog: none of it nearer than fog_start (suncol.w), and none under
+ * the fog's bottom (wup.w: how far over the camera's height it is, gfx_fog_bottom; -1e30 none), where a zone's ground is seen
+ * through the floor walked on */
 #define FX_RAYS_HLSL \
     "float4 fx_raymask(FO i) : SV_Target {\n" \
     "  float2 px = floor(u.vp.xy + i.uv * u.vp.zw) + 0.5;\n" \
@@ -48,6 +55,17 @@
     "    n += view_z(texel(k, int2(u.vp.xy + saturate(q) * (u.vp.zw - 1.0))).r) == 0.0 ? 1.0 : 0.0;\n" \
     "  }\n" \
     "  return lerp(1.0, smoothstep(0.0, 1.0, n / 32.0), saturate(u.sunuv.z));\n" \
+    "}\n" \
+    "float fog_run(float d, float bd) {\n" \
+    "  float k = abs(bd) > 1e-4 ? (1.0 - exp(-bd)) / bd : 1.0;\n" \
+    "  if (bd < -u.up.w) { float ef = exp(u.up.w); k = (ef - 1.0 + (-bd - u.up.w) * ef) / -bd; }\n" \
+    "  return d * k;\n" \
+    "}\n" \
+    "float fog_len(float3 P) {\n" \
+    "  float d = length(P), hp = dot(P, u.up.xyz), hb = u.wup.w, t0 = 0.0, t1 = 1.0;\n" \
+    "  if (hb <= 0.0) { if (hp < hb) t1 = hb / hp; } else if (hp <= hb) t1 = 0.0; else t0 = hb / hp;\n" \
+    "  float d0 = max(min(u.suncol.w, d), t0 * d), d1 = max(t1 * d, d0), bd = u.fogp.x * hp / max(d, 1e-5);\n" \
+    "  return fog_run(d1, bd * d1) - fog_run(d0, bd * d0);\n" \
     "}\n" \
     "float4 fx_rays(FO i) : SV_Target {\n" \
     "  const int NS = 64;\n" \

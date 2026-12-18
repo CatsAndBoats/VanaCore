@@ -2555,7 +2555,8 @@ TIPS.rows = {
     -- Height fog
     ['graphics.effects.fog'] = 'How thick the fog is.',
     ['graphics.effects.fog_falloff'] = 'How quickly the fog thins as you go higher.',
-    ['graphics.effects.fog_height'] = 'How far below the camera the fog is thickest.',
+    ['graphics.effects.fog_start'] = 'How far away from the camera the fog starts. Nothing nearer than this is fogged.',
+    ['graphics.effects.fog_height'] = 'How far below the camera the fog lies. Higher numbers make it thinner around you.',
     ['graphics.effects.fog_floor'] = 'How far below the camera the fog keeps thickening; lower down it stays that thick, so a harbour seen from above is not drowned.',
     ['graphics.effects.fog_max'] = 'The most fog that can ever cover something.',
     ['graphics.effects.fog_sunlight'] = 'How much the sun lights up the fog.',
@@ -5326,7 +5327,9 @@ local TABS = {
                 trimmed(shown_as(slider('Density', FX, 'fog', 20, 0, 100, 1, '%d'), 2000)),
                 slider('Thickness', FX, 'fog_max', 0.6, 0, 1, 0.05),
                 trimmed(free(shown_as(slider('Thinning', FX, 'fog_falloff', 16, 0, 100, 1, '%d'), 200), 0, 1000)),
-                slider('Distance from Camera', FX, 'fog_height', 2.0, 0, 20, 0.5, '%.1f'),
+                -- (2026-12-18) fog_start; till then this was fog_height's name, a height, which thinned the fog near and far alike
+                slider('Distance from Camera', FX, 'fog_start', 0, 0, 100, 1, '%d'),
+                slider('Distance below Camera', FX, 'fog_height', 2.0, 0, 20, 0.5, '%.1f'),
                 subheader('Light'),
                 trimmed(slider('Sunlight', FX, 'fog_sunlight', 2.5, 0, 10, 0.5, '%.1f')),
                 -- the glow's spread: fog_glow=low, medium or high (0.95, 0.75, 0.6: Henyey-Greenstein's g, graphics.cpp

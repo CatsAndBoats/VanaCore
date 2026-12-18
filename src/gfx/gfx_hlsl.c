@@ -832,8 +832,10 @@ static void emit_pool(Sb* b, const char* col)
 /* GfxFsKey.hfog: a world draw after the effects ran (d3d8_casters.h late_pool) given the height fog as the composite (gfx_d3d12.c,
  * its fog) laid it over the draws before, over its finished colour: the density falling off with the height above the camera,
  * integrated along the view ray, and the sun's glow scattered in (Henyey-Greenstein). Texture matrix 4 holds it (gfx_height_fog):
- * the fog's colour and density, then its floor (falloff x fog_floor), most fog, g and the glow's red; up times the falloff and
- * its green; the sun and its blue. Where the composite takes the pixel's place from the depth, this takes the draw's own
+ * the fog's colour and density, then its floor (falloff x fog_floor), most fog (in thousandths) with g after the point, its
+ * bottom (times the falloff) and the glow's red; up times the falloff and its green; the way to the sun, 1 + fog_start long, and
+ * its blue. None of it is nearer the camera than fog_start, and none under its bottom (hf_q: the share of the ray over it, to x
+ * from y): what a ray goes through to there is taken off (fx_comp's fog_len). Where the composite takes the pixel's place from the depth, this takes the draw's own
  * (vin.pp, view space). Below the camera it thickens only down to the floor, as the composite's does: without that the water
  * seen from above went to the most fog there is while the shore beside it kept the composite's (2026-12-04).
  * mode: GfxFsKey.hfog */
@@ -843,11 +845,20 @@ static void emit_hfog(Sb* b, const char* col, int mode)
         "  {\n"
         "    float4x4 hf_t = transpose(u.texm[4]);\n"
         "    float3 hf_P = vin.pp;\n"
-        "    float hf_d = length(hf_P), hf_bd = dot(hf_P, hf_t[2].xyz);\n"
-        "    float hf_k = abs(hf_bd) > 1e-4 ? (1.0 - exp(-hf_bd)) / hf_bd : 1.0;\n"
-        "    if (hf_bd < -hf_t[1].x) { float hf_e = exp(hf_t[1].x); hf_k = (hf_e - 1.0 + (-hf_bd - hf_t[1].x) * hf_e) / -hf_bd; }\n"
-        "    float hf_f = min(1.0 - exp(-hf_t[0].a * hf_d * hf_k), hf_t[1].y);\n"
-        "    float hf_g = hf_t[1].z, hf_cs = dot(hf_P / max(hf_d, 1e-5), hf_t[3].xyz);\n"
+        "    float hf_d = length(hf_P), hf_sl = length(hf_t[3].xyz), hf_h = dot(hf_P, hf_t[2].xyz), hf_hb = hf_t[1].z;\n"
+        "    float2 hf_q = float2(1.0, 0.0);\n"
+        "    if (hf_hb <= 0.0) { if (hf_h < hf_hb) hf_q.x = hf_hb / hf_h; } else if (hf_h <= hf_hb) hf_q.x = 0.0; else hf_q.y = hf_hb / hf_h;\n"
+        "    float2 hf_r = float2(0.0, max(clamp(hf_sl - 1.0, 0.0, hf_d), hf_q.y * hf_d));\n"
+        "    hf_r.x = max(hf_q.x * hf_d, hf_r.y);\n"
+        "    float2 hf_bd = hf_h * hf_r / max(hf_d, 1e-5);\n"
+        "    float hf_e = exp(hf_t[1].x);\n"
+        "    [unroll] for (int hf_i = 0; hf_i < 2; ++hf_i) {\n"
+        "      float hf_b = hf_bd[hf_i], hf_k = abs(hf_b) > 1e-4 ? (1.0 - exp(-hf_b)) / hf_b : 1.0;\n"
+        "      if (hf_b < -hf_t[1].x) hf_k = (hf_e - 1.0 + (-hf_b - hf_t[1].x) * hf_e) / -hf_b;\n"
+        "      hf_r[hf_i] *= hf_k;\n"
+        "    }\n"
+        "    float hf_f = min(1.0 - exp(-hf_t[0].a * (hf_r.x - hf_r.y)), floor(hf_t[1].y) * 0.001);\n"
+        "    float hf_g = frac(hf_t[1].y), hf_cs = dot(hf_P / max(hf_d, 1e-5), hf_t[3].xyz / max(hf_sl, 1e-5));\n"
         "    float hf_s = pow((1.0 - hf_g) * (1.0 - hf_g) / max(1.0 + hf_g * hf_g - 2.0 * hf_g * hf_cs, 1e-5), 1.5);\n"
         "    float3 hf_c = hf_t[0].rgb + float3(hf_t[1].w, hf_t[2].w, hf_t[3].w) * hf_s;\n");
     if (mode == 2) /* adding light: the fog takes it away, as it hides what's behind */

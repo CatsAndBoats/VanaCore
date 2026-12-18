@@ -846,6 +846,7 @@ static void q_grass_zone(const uint32_t* a, const void* b)
     sand_set_zone(zone);   /* ... and the sand (sand.c) */
     birds_set_zone(zone);  /* ... and the birds in the sky (birds.c) */
     zonemesh_set_zone(zone); /* ... and the sun's shadows the zone's own meshes (zonemesh.c) */
+    gfx_fog_zone(zone);      /* ... and the height fog's bottom (gfx_shared.c) */
 }
 void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* in)
 {

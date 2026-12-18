@@ -440,7 +440,7 @@ static char g_fps_text[32] = "-- FPS";
  * (gfx_scene_done, fx_reload), or gfx_fx_set. fx = 0 is the game as it was. As gfx_metal.m. */
 typedef struct FxSettings
 {
-    float fx, ao, radius, grade, sat, contrast, sharpen, filter, aniso, tex_sharp, fog, fog_falloff, fog_height, fog_max, fog_floor, fog_sun,
+    float fx, ao, radius, grade, sat, contrast, sharpen, filter, aniso, tex_sharp, fog, fog_falloff, fog_height, fog_max, fog_floor, fog_start, fog_sun,
         fog_g, bloom, threshold, rays, rays_decay, rays_length, light, sun, sun_distance, sun_soft,
         sun_face, sun_min, sun_direct, sun_dusk, sun_casters, sun_near, temporal, debug;
     float ao_quality; /* the occlusion's taps a pixel a frame: 0 low (6), 1 medium (10), 2 high (16), 3 ultra (24), 4 max (32);
@@ -4924,7 +4924,7 @@ static const char FX_HLSL_1[] =
     "  float4 hand;   // P23: 1 for a left-handed projection, -1 for a right-handed one\n"
     "  float4 up;     // world up in view space: height above the camera = dot(P, up.xyz); w = fog_falloff * fog_floor\n"
     "  float4 sun;    // view space, toward the light; w = 1 when the scene has one\n"
-    "  float4 suncol; // its color\n"
+    "  float4 suncol; // its color; w = how far from the camera the height fog starts (fog_start)\n"
     "  float4 sunuv;  // its place in the viewport (0..1), z = how much of it shows (0 behind the camera); w 1 when the detail\n"
     "                 // target holds the scene's smooth normals (vn_replay: smooth_at)\n"
     "  float4 fogc;   // fog color, a = density at the camera's height\n"
@@ -7477,13 +7477,8 @@ static const char FX_HLSL_3[] = "float4 fx_cmask(FO i) : SV_Target { return floa
     "  float f = 0.0;\n"
     "  if (u.fogc.a > 0.0 && z != 0.0) {\n"
     "    float3 P = view_pos(i.pos.xy, z);\n"
-    "    float d = length(P), bd = u.fogp.x * dot(P, u.up.xyz);\n"
-    /* density a * exp(-b * height above the camera), integrated from the camera to P; below the camera it thickens
-     * only down to fog_floor (up.w = b * fog_floor), as thick as that from there on down: low water, a harbour or a
-     * valley seen from above once drowned in a fog that grew without limit with the drop (issue 93) */
-    "    float k = abs(bd) > 1e-4 ? (1.0 - exp(-bd)) / bd : 1.0;\n"
-    "    if (bd < -u.up.w) { float ef = exp(u.up.w); k = (ef - 1.0 + (-bd - u.up.w) * ef) / -bd; }\n"
-    "    f = min(1.0 - exp(-u.fogc.a * d * k), u.fogp.y);\n"
+    "    float d = length(P);\n" /* (fog_len: none of it nearer than fog_start or under its bottom, gfx_d3d12_rays_hlsl.h) */
+    "    f = min(1.0 - exp(-u.fogc.a * fog_len(P)), u.fogp.y);\n"
     /* the sun's light scattered toward the camera (Henyey-Greenstein, 1 looking straight at it) */
     "    float g = u.fogp.w, cs = dot(P / max(d, 1e-5), u.sun.xyz);\n"
     "    float sunk = u.sun.w * u.fogp.z * pow((1.0 - g) * (1.0 - g) / max(1.0 + g * g - 2.0 * g * cs, 1e-5), 1.5);\n"
@@ -8340,6 +8335,7 @@ static const struct
     { "fog_falloff", offsetof(FxSettings, fog_falloff), 0.08f },
     { "fog_height", offsetof(FxSettings, fog_height), 2.0f },
     { "fog_floor", offsetof(FxSettings, fog_floor), 4.0f },
+    { "fog_start", offsetof(FxSettings, fog_start), 0.0f },
     { "fog_max", offsetof(FxSettings, fog_max), 0.6f },
     { "fog_sunlight", offsetof(FxSettings, fog_sun), 2.5f }, /* (fog_sun till 2026-11-27, 0 to 2: now 0 to 10, as /vana shows it) */
     { "fog_glow", offsetof(FxSettings, fog_g), 0.95f }, /* (fog_g till 2026-11-27; low, medium, high are graphics.cpp effect_word's) */
@@ -16162,6 +16158,8 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             u.fogc[3] = g_fxs.fog * g_fx.fog_on * expf(-g_fxs.fog_falloff * g_fxs.fog_height);
             u.fogp[0] = g_fxs.fog_falloff, u.fogp[1] = g_fxs.fog_max, u.fogp[2] = g_fxs.fog_sun * 0.2f; /* (fog_sunlight, 0 to 10) */
             u.fogp[3] = fminf(fmaxf(g_fxs.fog_g, 0.0f), 0.95f);
+            u.suncol[3] = fmaxf(g_fxs.fog_start, 0.0f); /* how far from the camera the fog starts (suncol.w) */
+            u.wup[3] = gfx_fog_bottom(vinv);            /* ... and how far over the camera its bottom is (wup.w) */
         }
         /* the sun, kept in the world: the zone's shader draws carry no light, so a frame gives one
          * only when a lit draw (a character) is in view - the shadows hold the last one rather than
@@ -16271,7 +16269,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
                 u.sunuv[2] = fminf(fmaxf(1.0f - out / 0.5f, 0.0f), 1.0f) * fminf(cw / 0.3f, 1.0f);
             }
         }
-        gfx_height_fog_keep(u.fogc, u.fogp, u.up, u.sun, u.suncol); /* for the world's draws after the effects (late_pool) */
+        gfx_height_fog_keep(u.fogc, u.fogp, u.up, u.sun, u.suncol, u.wup[3]); /* for the world's draws after the effects (late_pool) */
         int use_cm = 0; /* the occlusion's share on characters by the stencil's mask (cmask_pass), not their depth drawn again */
 #ifdef VANACORE
         /* outline_width_chars: the characters' own lines. Which pixels are a character's is the characters' depth from the camera

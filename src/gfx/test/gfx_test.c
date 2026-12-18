@@ -666,6 +666,13 @@ static void test_scene_fog(void)
     uint32_t far_g = spx(64, 40, 8), near_g = spx(64, 126, 8), far_r = spx(64, 40, 16);
     CHECK(far_r >= 250 && far_g <= 200, "fog: far wall %u/%u (want red)", far_r, far_g);
     CHECK(near_g >= far_g + 25, "fog: near floor green %u, far wall %u (want less fog near)", near_g, far_g);
+    /* fog_start past the wall: none of it */
+    gfx_fx_set("fog_start", 100.0f);
+    scene_begin(1, 0xFF000000u);
+    wall_and_floor(0xFFFFFFFFu);
+    scene_end(NULL, 0xFFFF0000u);
+    CHECK(spx(64, 40, 8) >= 250, "fog: far wall green %u with the fog starting past it (want it clear)", spx(64, 40, 8));
+    gfx_fx_set("fog_start", 0.0f);
     /* falloff: more fog below the camera than above it, at the wall */
     gfx_fx_set("fog_falloff", 0.5f), gfx_fx_set("fog_height", 0.0f);
     scene_begin(1, 0xFF000000u);

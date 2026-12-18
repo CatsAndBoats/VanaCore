@@ -43,7 +43,7 @@ void vanacore_gfx_set_fps_max(int fps);
 void vanacore_gfx_framegen_zone_hold(int hold); /* render thread, before Present */
 
 /* A scene-effect setting by its key (fx, ao, radius, grade, sat, contrast, brightness, shadows, highlights, sharpen, filter, aniso,
- * fog, fog_falloff, fog_height, fog_max, bloom, threshold, rays, rays_decay, rays_length, light, shadow,
+ * fog, fog_falloff, fog_height, fog_start, fog_max, bloom, threshold, rays, rays_decay, rays_length, light, shadow,
  * sun, ..., debug: gfx_d3d12.c's FX_SETTINGS). NaN puts it back to its default. */
 void vanacore_gfx_fx_set(const char* key, float value);
 /* The scene effects' shaders compiled again from the end of this frame (Client > VanaCore > Recompile shaders): every one

@@ -753,18 +753,44 @@ void gfx_player_pool_keep(const float plight[4], const float plight2[4], const f
 
 void gfx_player_pool_forget(void) { g_pool[3] = 0.0f, g_hfog[3] = 0.0f; }
 
+/* The height fog's bottom: the world height (FFXI's y, which points down) under which there's none of it, in a zone whose ground
+ * is seen through the floor walked on. Al'Taieu (33): the floor is a grid at y 0 with the sea's bed 2 to 8 below it, seen
+ * through its gaps. The fog is measured along the line of sight to what's seen, so a look across the floor ran three to five
+ * times further through it to reach the bed than to the floor beside it: bed 6 yalms away took the fog of ground 20 away, and
+ * from 15 yalms on all of it was the fog's colour, with the grid's lines dark across it (2026-12-18) */
+static const struct { int zone; float y; } FOG_BOTTOM[] = { { 33, 0.0f } };
+static int g_fog_zone;
+
+void gfx_fog_zone(int zone) { g_fog_zone = zone; }
+
+float gfx_fog_bottom(const float vinv[16])
+{
+    for (size_t i = 0; i < sizeof FOG_BOTTOM / sizeof FOG_BOTTOM[0]; ++i)
+        if (FOG_BOTTOM[i].zone == g_fog_zone) /* (up is the world's y the way the camera's own up points: the back ends' sign) */
+            return (vinv[5] < 0.0f ? -1.0f : 1.0f) * (FOG_BOTTOM[i].y - vinv[13]);
+    return GFX_FOG_NO_BOTTOM;
+}
+
 /* up: world up in view space and (up[3]) the fog's floor, falloff x fog_floor, as the composite has them (FxU.up). Kept as up
- * times the falloff, so the row's first is free for the floor */
-void gfx_height_fog_keep(const float fogc[4], const float fogp[4], const float up[4], const float sun[4], const float suncol[3])
+ * times the falloff (no less than a ten-thousandth: the way up is needed with none too), so the row's first is free for the
+ * floor. How far from the camera it starts (fog_start, suncol[3]) is in the length of the way to the sun: 1 more than it; with
+ * no sun, any way at all (its glow is 0). The most fog and g share a float, the most in thousandths in its whole part (g is under
+ * 1), which leaves one for the fog's bottom (gfx_fog_bottom's), times the falloff as up is */
+void gfx_height_fog_keep(const float fogc[4], const float fogp[4], const float up[4], const float sun[4], const float suncol[4],
+    float bottom)
 {
     memset(g_hfog, 0, sizeof g_hfog);
     if (!(fogc[3] > 0.0f))
         return;
-    const float glow = sun[3] * fogp[2];
+    const float glow = sun[3] * fogp[2], b = fmaxf(fogp[0], 1e-4f);
     memcpy(g_hfog, fogc, 4 * sizeof(float));
-    g_hfog[4] = up[3], g_hfog[5] = fogp[1], g_hfog[6] = fogp[3], g_hfog[7] = suncol[0] * glow;
-    g_hfog[8] = up[0] * fogp[0], g_hfog[9] = up[1] * fogp[0], g_hfog[10] = up[2] * fogp[0], g_hfog[11] = suncol[1] * glow;
-    g_hfog[12] = sun[0], g_hfog[13] = sun[1], g_hfog[14] = sun[2], g_hfog[15] = suncol[2] * glow;
+    g_hfog[4] = up[3], g_hfog[5] = floorf(fminf(fmaxf(fogp[1], 0.0f), 1.0f) * 1000.0f + 0.5f) + fminf(fmaxf(fogp[3], 0.0f), 0.95f);
+    g_hfog[6] = bottom <= GFX_FOG_NO_BOTTOM ? GFX_FOG_NO_BOTTOM : bottom * b, g_hfog[7] = suncol[0] * glow;
+    g_hfog[8] = up[0] * b, g_hfog[9] = up[1] * b, g_hfog[10] = up[2] * b, g_hfog[11] = suncol[1] * glow;
+    const float len = sqrtf(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]), far1 = 1.0f + suncol[3];
+    for (int j = 0; j < 3; ++j)
+        g_hfog[12 + j] = len > 0.0f ? sun[j] / len * far1 : j == 2 ? far1 : 0.0f;
+    g_hfog[15] = suncol[2] * glow;
 }
 
 int gfx_height_fog(float m[16])

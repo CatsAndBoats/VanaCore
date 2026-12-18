@@ -16,7 +16,7 @@
 /* FxU's two (the last of it: Direct3D 11's FxU has them, 0) */
 #define WATER_U_HLSL \
     "  float4 wref;   // Water Style Game (gfx_d3d12_water_hlsl.h): x the game's water's reflection (0 none), y how far, z its ripples\n" \
-    "  float4 wup;    // ... the world's up in view space, this frame's (u.up is eased)\n"
+    "  float4 wup;    // ... the world's up in view space, this frame's (u.up is eased); w the height fog's bottom (fog_len)\n"
 
 /* before fx_ssr: how far its ray goes (g_rrange): refl_dist for the floors (u.refl.w), water.mirror.reach for the water */
 #define WATER_FUNCS_HLSL "static float g_rrange = 0.0;\n"

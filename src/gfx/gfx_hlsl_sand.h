@@ -446,13 +446,19 @@ static const char k_sand_wall_fns[] =
     "  return sd_bil(p) * 0.5 + sd_bil(p2) * 0.27 + sd_bil(p3) * 0.14 + sd_bil(p4) * 0.07; }\n"
     /* the height fog the composite lays over the scene after this pass (texm[4], gfx_height_fog's values, as gfx_hlsl.c's
      * emit_hfog reads them): its colour and how much of it at a place in the view's space. All 0 with no such fog */
-    "float4 sd_hfog(float3 P, float4x4 H) {\n"
-    "  float d = length(P), bd = dot(P, H[2].xyz);\n"
+    "float sd_fogrun(float d, float bd, float fl) {\n"
     "  float k = abs(bd) > 1e-4 ? (1.0 - exp(-bd)) / bd : 1.0;\n"
-    "  if (bd < -H[1].x) { float e = exp(H[1].x); k = (e - 1.0 + (-bd - H[1].x) * e) / -bd; }\n"
-    "  float g = H[1].z, cs = dot(P / max(d, 1e-5), H[3].xyz);\n"
+    "  if (bd < -fl) { float e = exp(fl); k = (e - 1.0 + (-bd - fl) * e) / -bd; }\n"
+    "  return d * k;\n"
+    "}\n"
+    "float4 sd_hfog(float3 P, float4x4 H) {\n"
+    "  float d = length(P), bd = dot(P, H[2].xyz), sl = length(H[3].xyz), hb = H[1].z, t0 = 0.0, t1 = 1.0;\n"
+    "  if (hb <= 0.0) { if (bd < hb) t1 = hb / bd; } else if (bd <= hb) t1 = 0.0; else t0 = hb / bd;\n"
+    "  float d0 = max(clamp(sl - 1.0, 0.0, d), t0 * d), d1 = max(t1 * d, d0), q = bd / max(d, 1e-5);\n"
+    "  float run = sd_fogrun(d1, q * d1, H[1].x) - sd_fogrun(d0, q * d0, H[1].x);\n"
+    "  float g = frac(H[1].y), cs = dot(P / max(d, 1e-5), H[3].xyz / max(sl, 1e-5));\n"
     "  float s = pow((1.0 - g) * (1.0 - g) / max(1.0 + g * g - 2.0 * g * cs, 1e-5), 1.5);\n"
-    "  return float4(H[0].rgb + float3(H[1].w, H[2].w, H[3].w) * s, H[0].a > 0.0 ? min(1.0 - exp(-H[0].a * d * k), H[1].y) : 0.0);\n"
+    "  return float4(H[0].rgb + float3(H[1].w, H[2].w, H[3].w) * s, H[0].a > 0.0 ? min(1.0 - exp(-H[0].a * run), floor(H[1].y) * 0.001) : 0.0);\n"
     "}\n"
     /* where the view ray from ro meets the wall: it stands on a ring round the zone's sand, outside it (O its middle, at the
      * sand's mean height; rad its radius: sand.c ring), so it keeps its place in the world as the camera zooms and the player

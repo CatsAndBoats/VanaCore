@@ -218,7 +218,7 @@ static ID3D11PixelShader* g_cas_ps; /* the frame sharpened at Present (the scene
  * (VanaCore's vanacore.ini) or FFXI_FX_FILE. gfx_d3d12.c's, key for key. */
 typedef struct FxSettings
 {
-    float fx, ao, radius, grade, sat, contrast, sharpen, filter, aniso, tex_sharp, fog, fog_falloff, fog_height, fog_max, fog_floor, fog_sun,
+    float fx, ao, radius, grade, sat, contrast, sharpen, filter, aniso, tex_sharp, fog, fog_falloff, fog_height, fog_max, fog_floor, fog_start, fog_sun,
         fog_g, bloom, threshold, rays, rays_decay, rays_length, light, sun, sun_distance, sun_soft,
         sun_face, sun_min, sun_direct, sun_dusk, sun_casters, sun_near, temporal, debug;
     float ao_quality; /* the occlusion's taps a pixel a frame: 0 low (6), 1 medium (10), 2 high (16), 3 ultra (24), 4 max (32);
@@ -2545,7 +2545,7 @@ typedef struct FxU
         snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], snowfade[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's settling snow (gfx_d3d12_snow_hlsl.h): 0 here
         smap3[4], smapn3[4], smapm3[4], /* the maps' own squares in their still layers (sun_square); smapm3 and their w Direct3D 12's: 0 here */
         smapc[4], smapl[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's characters' shadows' own softness (sun_soft_movers): 0 here, no layers to tell them by
-        wref[4], wup[4]; // cppcheck-suppress unusedStructMember ; Direct3D 12's Water Style Game (gfx_d3d12_water_hlsl.h): 0 here
+        wref[4], wup[4]; // cppcheck-suppress unusedStructMember ; Direct3D 12's Water Style Game (gfx_d3d12_water_hlsl.h): 0 here, but wup's w, the height fog's bottom
 } FxU;
 
 /* the sun's shadow map: 32-bit depth, read through its view */
@@ -2722,6 +2722,7 @@ static const struct
     { "fog_falloff", offsetof(FxSettings, fog_falloff), 0.08f },
     { "fog_height", offsetof(FxSettings, fog_height), 2.0f },
     { "fog_floor", offsetof(FxSettings, fog_floor), 4.0f },
+    { "fog_start", offsetof(FxSettings, fog_start), 0.0f },
     { "fog_max", offsetof(FxSettings, fog_max), 0.6f },
     { "fog_sunlight", offsetof(FxSettings, fog_sun), 2.5f }, /* (fog_sun till 2026-11-27, 0 to 2: now 0 to 10, as /vana shows it) */
     { "fog_glow", offsetof(FxSettings, fog_g), 0.95f }, /* (fog_g till 2026-11-27; low, medium, high are graphics.cpp effect_word's) */
@@ -5832,6 +5833,8 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             u.fogc[3] = g_fxs.fog * g_fx.fog_on * expf(-g_fxs.fog_falloff * g_fxs.fog_height);
             u.fogp[0] = g_fxs.fog_falloff, u.fogp[1] = g_fxs.fog_max, u.fogp[2] = g_fxs.fog_sun * 0.2f; /* (fog_sunlight, 0 to 10) */
             u.fogp[3] = fminf(fmaxf(g_fxs.fog_g, 0.0f), 0.95f);
+            u.suncol[3] = fmaxf(g_fxs.fog_start, 0.0f); /* how far from the camera the fog starts (suncol.w) */
+            u.wup[3] = gfx_fog_bottom(vinv);            /* ... and how far over the camera its bottom is (wup.w) */
         }
         /* the sun, kept in the world: the zone's shader draws carry no light, so a frame gives one
          * only when a lit draw (a character) is in view - the shadows hold the last one rather than
@@ -5926,7 +5929,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
                 u.sunuv[2] = fminf(fmaxf(1.0f - out / 0.5f, 0.0f), 1.0f) * fminf(cw / 0.3f, 1.0f);
             }
         }
-        gfx_height_fog_keep(u.fogc, u.fogp, u.up, u.sun, u.suncol); /* for the world's draws after the effects (late_pool) */
+        gfx_height_fog_keep(u.fogc, u.fogp, u.up, u.sun, u.suncol, u.wup[3]); /* for the world's draws after the effects (late_pool) */
         /* the frame before, for the temporal pass: its camera, if it was the frame just before, at this
          * size, and not a jump away */
         {

@@ -100,7 +100,7 @@ constexpr std::uintptr_t kSceneShape = 0x74C, kSceneM11 = 0x2EC, kSceneM22 = 0x3
 // [graphics.effects]: upstream's scene-effect settings, by the same keys (xi-on-mac fx.txt: the effects,
 // then the lighting and the sun's shadows), then the cel look's and depth of field's (VanaCore's own)
 constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "grade",      "sat",     "contrast", "brightness", "shadows", "highlights", "warmth", "sharpen",
-                                       "filter",  "aniso",       "fog",        "fog_falloff", "fog_height", "fog_floor", "fog_max",
+                                       "filter",  "aniso",       "fog",        "fog_falloff", "fog_height", "fog_floor", "fog_start", "fog_max",
                                        "fog_sunlight", "fog_glow",
                                        "bloom",   "threshold",   "rays",       "rays_decay",  "rays_length", "debug",
                                        "light",   "sun",   "sun_distance", "sun_near", "sun_mid", "sun_handoff",

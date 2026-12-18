@@ -485,10 +485,17 @@ int gfx_player_pool(float m[16]);
  * layers, drawn after them, had none and stood out unfogged against the fogged shore). The back ends keep it from the
  * composite's uniforms (fogc, fogp, up, sun, suncol: the same as FxU's), gfx_scene_done forgets it first (with the pool).
  * gfx_height_fog gives it as a draw's texture matrix 4 (GfxFsKey.hfog): fog colour and density at the camera's height;
- * falloff, most fog, scattering g, then the sun glow's colour (suncol times sun.w times fog_sunlight / 5) in the 4th of each of the
- * last three rows; up; the sun's direction. 0 and nothing written when this frame's composite laid no fog. */
-void gfx_height_fog_keep(const float fogc[4], const float fogp[4], const float up[4], const float sun[4], const float suncol[3]);
+ * falloff, most fog with scattering g, the fog's bottom, then the sun glow's colour (suncol times sun.w times fog_sunlight / 5) in
+ * the 4th of each of the last three rows; up; the sun's direction. 0 and nothing written when this frame's composite laid no fog. */
+void gfx_height_fog_keep(const float fogc[4], const float fogp[4], const float up[4], const float sun[4], const float suncol[4],
+    float bottom);
 int gfx_height_fog(float m[16]);
+/* The height fog's bottom (gfx_shared.c): the zone the player is in, each frame (0 none), and for a scene's inverse view matrix
+ * how far over the camera's height the bottom of that zone's fog is (under it: less than 0), GFX_FOG_NO_BOTTOM in a zone
+ * with none. No fog lies under it (FxU.wup.w, fx_comp's fog_len). */
+#define GFX_FOG_NO_BOTTOM (-1e30f)
+void gfx_fog_zone(int zone);
+float gfx_fog_bottom(const float vinv[16]);
 /* The camera and light of a frame's 3D scene, as the scene effects need them. */
 /* the most zone lines a scene carries (the zone's; the effects draw the nearest) */
 #define GFX_ZONELINES 64

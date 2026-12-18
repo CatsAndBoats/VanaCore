@@ -94,7 +94,7 @@
     "      }\n" \
     "      rc *= max(lerp(1.0, sm, u.smap.x), 0.15);\n" \
     "    }\n" \
-    "    rc = lerp(rc, u.fogc.rgb, u.fogc.a > 0.0 ? min(1.0 - exp(-u.fogc.a * th), u.fogp.y) : 0.0);\n" \
+    "    rc = lerp(rc, u.fogc.rgb, u.fogc.a > 0.0 ? min(1.0 - exp(-u.fogc.a * max(th - u.suncol.w, 0.0)), u.fogp.y) : 0.0);\n" \
     /* the screen's own picture of the point, where the screen shows it: it has the shadows, the lamps and the grade */ \
     "    float3 hq = to_px(P + R * th);\n" \
     "    if (hq.z > 0.1 && in_view(hq.xy)) {\n" \

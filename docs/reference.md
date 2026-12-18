@@ -555,8 +555,9 @@ In `[graphics.effects]` (xi-on-mac's `fx.txt` keys; each 0 turns that effect off
 | `ao_soft_chars` | 0.5 | How far the occlusion is smoothed across a character's own surface, world units each way: a low-polygon model's facets shade each other in flat patches the game's lighting hides. Over the characters' pixels only, on their surface (not across their edge). `0` is off. /vana > Graphics > Ambient Occlusion > **Character Smoothing** (Off 0, Low 0.1, High 0.5) |
 | `fog` | 0.01 | Height fog's density `fog_height` below the camera (about the ground's height) |
 | `fog_falloff` | 0.08 | How fast it thins with height |
-| `fog_height` | 2.0 | How far below the camera `fog` is measured |
-| `fog_floor` | 4 | How far below the camera the fog goes on thickening; from there on down it is as thick as it gets (0: even everywhere below the camera). Without it low water, a harbour or a valley seen from above drowned. /vana > Graphics > Height fog > **Thickening stops below** |
+| `fog_height` | 2.0 | How far below the camera `fog` is measured: higher is thinner everywhere round the camera. /vana > Graphics > Height Fog > **Distance below Camera** |
+| `fog_start` | 0 | How far from the camera the height fog starts, world units (0 to 100 in /vana): nothing nearer is fogged, and past it the fog builds up from nothing. 0: right from the camera. /vana > Graphics > Height Fog > **Distance from Camera** |
+| `fog_floor` | 4 | How far below the camera the fog goes on thickening; from there on down it is as thick as it gets (0: even everywhere below the camera). Without it low water, a harbour or a valley seen from above drowned. In Al'Taieu, where the sea's bed is seen through the floor walked on, there is no fog under that floor: the bed takes the fog of the floor over it. /vana > Graphics > Height fog > **Thickening stops below** |
 | `fog_max` | 0.6 | The most fog anywhere |
 | `fog_sunlight` | 2.5 | How much the sun lights the fog when you look toward it, 0 to 10. Was `fog_sun`, 0 to 2: an old one is moved over, times 5 |
 | `fog_glow` | low | How that glow spreads: `low` a small halo round the sun, `medium`, `high` a wide glow; or a number, 0 everywhere to 0.95 (`low`'s). Was `fog_g`, moved over |

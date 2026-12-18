@@ -363,7 +363,7 @@
     "            if (ta > 0.0) rtc *= lerp(1.0, 0.5, saturate(u.ao.y));\n" \
     "          }\n" \
     /* the zone's fog over what is far, as the world has it */ \
-    "          rtc = lerp(rtc, u.fogc.rgb, u.fogc.a > 0.0 ? min(1.0 - exp(-u.fogc.a * th), u.fogp.y) : 0.0);\n" \
+    "          rtc = lerp(rtc, u.fogc.rgb, u.fogc.a > 0.0 ? min(1.0 - exp(-u.fogc.a * max(th - u.suncol.w, 0.0)), u.fogp.y) : 0.0);\n" \
     "          rtc = lerp(rtc, scol, sbw);\n" \
     /* Render visual 33's colour of a pixel the tree's ray shows: red its own colour, yellow the screen's picture of the same \
      * point, orange between the two (it turns with the camera); white two surfaces at one place, magenta the walk ran out of \
