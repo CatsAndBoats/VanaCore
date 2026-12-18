@@ -190,8 +190,18 @@ void d3d8_set_water_zone_depths(const uint16_t* zones, const float* depths, unsi
     if (g_water_zone_now >= 0)
         water_set_zone(g_water_zone_now);
 }
+/* Aht Urhgan Whitegate (zone 50) alone: a chunk of the ground's water (own 0) at the very level of the collision's water floors at the
+ * zone's rim is the sea's, told by the one chunk. A chunk is noted once, as it's first drawn, where a tile is every draw, and the
+ * jetty looks out on one chunk: the count stayed at 1 until the camera had turned to three more, with no plane and the game's bare
+ * sea floor (water_m) drawn in its place (2026-12-18) */
+static int sea_agrees(float y)
+{
+    return g_wfloor.zone == 50 && g_wfloor.rim_n && fabsf(y - g_wfloor.rim_y) <= 0.1f;
+}
+
 static void sea_note(const float lo[3], const float hi[3], int own)
 {
+    const int agrees = !own && sea_agrees(hi[1]);
     if (g_water_ship)
     {
         if (!own || (hi[0] - lo[0] < SEA_SHIP_LEAST && hi[2] - lo[2] < SEA_SHIP_LEAST))
@@ -199,7 +209,7 @@ static void sea_note(const float lo[3], const float hi[3], int own)
     }
     else if (own ? !g_wfloor.zone || !(g_wfloor.zlo[0] <= g_wfloor.zhi[0]) : !sea_zone())
         return;
-    else if (lo[0] > g_wfloor.zlo[0] + SEA_RIM && hi[0] < g_wfloor.zhi[0] - SEA_RIM && lo[2] > g_wfloor.zlo[2] + SEA_RIM &&
+    else if (!agrees && lo[0] > g_wfloor.zlo[0] + SEA_RIM && hi[0] < g_wfloor.zhi[0] - SEA_RIM && lo[2] > g_wfloor.zlo[2] + SEA_RIM &&
              hi[2] < g_wfloor.zhi[2] - SEA_RIM)
         return;
     const float y = hi[1]; /* the lowest point: a tile's one height; a sea chunk's wave troughs, which the horizon's sheet lies under */
@@ -235,6 +245,8 @@ static void sea_note(const float lo[3], const float hi[3], int own)
         if (++g_sea.n == SEA_LEAST)
             ++g_sea.gen;
     }
+    if (agrees && g_sea.n < SEA_LEAST && fabsf(y - g_sea.y) <= 1.0f)
+        g_sea.n = SEA_LEAST, ++g_sea.gen;
 }
 
 /* water.sea: a level surface of the game's own water (lo, hi its box) that is the sea's - at the sea's level (sea_level's tiles),
