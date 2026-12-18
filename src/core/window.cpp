@@ -211,6 +211,9 @@ bool any_button_down()
             return true;
     return false;
 }
+
+#include "window_buttons.hpp"
+
 HHOOK g_mouse_hook = nullptr;
 DWORD g_hook_thread = 0; // hook_thread's id
 
@@ -255,7 +258,8 @@ LRESULT CALLBACK mouse_hook(int code, WPARAM message, LPARAM info)
     const bool release = message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP ||
                          message == WM_XBUTTONUP;
     const bool wheel = message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL;
-    if (!press && !release && !wheel)
+    const unsigned button = button_of(message, event->mouseData);
+    if ((!press && !release && !wheel) || hook_out_of_step(press, release, button))
         return CallNextHookEx(nullptr, code, message, info);
     // The game in the background: a press or wheel turn is only its when its window is the one under the
     // mouse (not another in front of it). A press there over VanaCore's windows is taken too: it's the
@@ -294,7 +298,6 @@ LRESULT CALLBACK mouse_hook(int code, WPARAM message, LPARAM info)
         if (wheel && !over)
             over = mapwin::wheel_over(in_ui.x, in_ui.y);
     }
-    const unsigned button = button_of(message, event->mouseData);
     // The keybinds window's "press a key" (binds::capture_mouse): a mouse button pressed, or the wheel turned or tilted,
     // over the game in front is its answer, over the capture box as anywhere, and neither it nor a button's release goes
     // any further
@@ -313,17 +316,7 @@ LRESULT CALLBACK mouse_hook(int code, WPARAM message, LPARAM info)
         mousediag::on_taken(static_cast<UINT>(message), "a key bind (the wheel)", at.x, at.y);
         return 1;
     }
-    bool ours = false;
-    if (press && over) {
-        g_ui_buttons |= button;
-        ours = true;
-    } else if (release && (g_ui_buttons & button) != 0) {
-        g_ui_buttons &= ~button;
-        ours = true;
-    } else if (wheel && over) {
-        ours = true;
-    }
-    if (!ours)
+    if (!hook_takes(press, release, button, over))
         return CallNextHookEx(nullptr, code, message, info);
     if (press && !in_front)
         PostThreadMessageW(GetCurrentThreadId(), kToFront, 0, 0); // once this returns: Windows waits on the hook
@@ -342,6 +335,9 @@ DWORD WINAPI hook_thread(void*)
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&mouse_hook), &self);
+    // Windows gives up on a hook that's slow to answer and sends the click on (hook_out_of_step): ahead of whatever else
+    // keeps the processor busy (shaders compiling)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, &mouse_hook, self, 0);
     log::write(L"Window: Ctrl+V pastes and Ctrl+C copies in the chat line");
     if (g_mouse_hook == nullptr)
@@ -497,8 +493,6 @@ bool close_as_shutdown(HWND window)
     chat::run(chat::kDefaultMode, "/shutdown");
     return true;
 }
-
-#include "window_buttons.hpp"
 
 LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
