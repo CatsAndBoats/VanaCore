@@ -263,10 +263,18 @@ static int moon_hours(float indoors)
     return m > 0.0f && (m >= 1080.0f || m < 360.0f) && indoors < 0.99f;
 }
 
+/* The most a channel of a light can be and still be the sky's, well over any seen (Al'Taieu's own is 2.56 at its most): a light
+ * the game makes something glow by can be thousands */
+#define SUN_COLOR_MAX 16.0f
+
 /* one vote for the directional light w points toward (the world's, unit), its diffuse colour, from a lit draw (`draw`: g_scene.draws)
- * - the same light as one already counted within 2 degrees, else the weakest of the others */
+ * - the same light as one already counted within 2 degrees, else the weakest of the others. A glow's light gets none: Al'Taieu has
+ * one of (2969 10000 5469) from due east, where the sun rises at 06:00 and the moon at 18:00, so the clock took it for them
+ * (clock_light) and kept it on from there (clock_pick), and the height fog's sun glow turned the world white (2026-12-18) */
 void d3d8_sun_vote(const float w[3], const float color[4], float weight, uint32_t draw)
 {
+    if (!(fmaxf(fmaxf(color[0], color[1]), color[2]) <= SUN_COLOR_MAX))
+        return;
     int at = -1, low = -1;
     for (int k = 0; k < SUN_VOTES; ++k)
     {
