@@ -495,7 +495,7 @@ static int water_sheet(GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t up_d
     return water_keepable(d) ? 2 : 0;
 }
 
-static void water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data); /* below */
+static int water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data); /* below */
 static int water_ground_under(const float lo[3], const float hi[3]);                                            /* below */
 
 /* The water's own draws, after decal_pull (a tile pushed back is pushed back); model is water_model's for the draw, lo and hi
@@ -535,9 +535,7 @@ static int water_draw_other(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t 
     if (water_over(d, prim, count, nverts, up_data))
         return 1;
     const int sheet = water_sheet(d, prim, nverts, up_data);
-    if (!sheet)
-        water_ground(d, prim, count, nverts, up_data);
-    return sheet;
+    return sheet ? sheet : water_ground(d, prim, count, nverts, up_data);
 }
 
 /* An additive level surface of the game's (source alpha, destination one) that stays the game's own: one with the zone's
@@ -615,6 +613,43 @@ static int water_stretched(const GfxDraw* d, uint32_t nverts, const float* W, co
     return g_wstretch[i].grows || g_wstretch[i].same < WSTRETCH_SAME;
 }
 
+/* water_draw's level surface of a water model's, blended (mode 1): dropped for the sea's plane (1), made VanaCore's water kept
+ * for its pass (2), or the game's (0) */
+static int water_draw_surface(GfxDraw* d, uint32_t nverts, const float lo[3], const float hi[3], const float W[16], const float* V)
+{
+    /* the sea's own sheet while VanaCore's sea plane is drawn is the plane's, whatever its world matrix does: Nashmau's sea is two
+     * effect meshes a generator scales 10 times and turns, taken by water_stretched for ripples and left the game's, drawn under
+     * the plane and showing through it as the camera turned (2026-12-17) */
+    if (sea_own(lo, hi))
+        return 1;
+    if (water_stretched(d, nverts, W, lo, hi))
+        return 0;
+    /* an additive layer (source alpha, destination one) is light laid over the bed, not a surface: Rabao's pond, whose bed is
+     * a hand under it and whose collision floors bake to no ground water. Made VanaCore's water it came out as its sunlit sand
+     * bed with a sheen (the pass's bed-through look), where the game's layer reads plainly as a pale blue pond: the game's own */
+    if (d->pipe.src == 5 && d->pipe.dst == 2 && water_additive_game(lo, hi))
+        return 0;
+    if (water_covered(lo, hi))
+        return 1;
+    /* a layer made VanaCore's water itself, solid: a pond's or a river's, 16 yalms each way as a tile is - not a fountain's
+     * basin or a shallow stream, whose bed would go under it */
+    if (hi[0] - lo[0] < 16.0f || hi[2] - lo[2] < 16.0f)
+        return 0;
+    water_shade(d, lo, hi, W, V, 1);
+    sea_note(lo, hi, 1);
+    if (sea_own(lo, hi))
+        return 1;
+    const int keep = water_keepable(d);
+    if (g_water_set.log && !keep)
+    {
+        static uint32_t said;
+        if (said < 8)
+            ++said, rt_log("[recomp] water: a water model's surface x %.0f..%.0f z %.0f..%.0f made VanaCore's water in its place, not keepable: pass %d, kept %u, data %u bytes, indices %s\n",
+                lo[0], hi[0], lo[2], hi[2], g_water_set.pass, g_water_kept_n, d->data[0] ? d->size[0] : 0, d->indices ? (d->ibuf ? "in a static buffer" : "the game's memory") : "none");
+    }
+    return keep ? 2 : 0;
+}
+
 static int water_draw(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data, int model, const float lo[3], const float hi[3])
 {
     float tlo[3], thi[3], W[16];
@@ -660,34 +695,7 @@ static int water_draw(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts
         }
         return 0;
     }
-    if (g_water_mode != 1)
-        return 0;
-    if (water_stretched(d, nverts, W, lo, hi))
-        return 0;
-    /* an additive layer (source alpha, destination one) is light laid over the bed, not a surface: Rabao's pond, whose bed is
-     * a hand under it and whose collision floors bake to no ground water. Made VanaCore's water it came out as its sunlit sand
-     * bed with a sheen (the pass's bed-through look), where the game's layer reads plainly as a pale blue pond: the game's own */
-    if (d->pipe.src == 5 && d->pipe.dst == 2 && water_additive_game(lo, hi))
-        return 0;
-    if (water_covered(lo, hi))
-        return 1;
-    /* a layer made VanaCore's water itself, solid: a pond's or a river's, 16 yalms each way as a tile is - not a fountain's
-     * basin or a shallow stream, whose bed would go under it */
-    if (hi[0] - lo[0] < 16.0f || hi[2] - lo[2] < 16.0f)
-        return 0;
-    water_shade(d, lo, hi, W, V, 1);
-    sea_note(lo, hi, 1);
-    if (sea_own(lo, hi))
-        return 1;
-    const int keep = water_keepable(d);
-    if (g_water_set.log && !keep)
-    {
-        static uint32_t said;
-        if (said < 8)
-            ++said, rt_log("[recomp] water: a water model's surface x %.0f..%.0f z %.0f..%.0f made VanaCore's water in its place, not keepable: pass %d, kept %u, data %u bytes, indices %s\n",
-                lo[0], hi[0], lo[2], hi[2], g_water_set.pass, g_water_kept_n, d->data[0] ? d->size[0] : 0, d->indices ? (d->ibuf ? "in a static buffer" : "the game's memory") : "none");
-    }
-    return keep ? 2 : 0;
+    return g_water_mode == 1 ? water_draw_surface(d, nverts, lo, hi, W, V) : 0;
 }
 
 /* One of the game's own layers over the water (mode 1, after a tile drawn this frame): unlit, blended, fogged, a static
@@ -1204,20 +1212,36 @@ said:;
 #include "d3d8_water_bake.h" /* the ground's draws looked at and found again (bake_find), bake_one_sheet, water_ground_under */
 #include "d3d8_water_over.h" /* a surface over a bed of tiles (water_over, water_bed) */
 
+/* A flat sheet of the ground at the sea's level while VanaCore's sea plane is drawn (sea_own): the game's own sea, its solid
+ * floor-coloured sheet. Nashmau's harbour is 80- and 40-yalm squares of one (water_m), drawn solid at 3.36 under its blended
+ * sheets at 3.30, each square by the camera's distance. The sea's level came from them, so the plane lay exactly on them and
+ * they took the depth test in turn as the camera moved, and a chunk's own water was drawn 3 cm over both: hard-edged squares
+ * fighting the sea. They're dropped, and their water with them: the plane is the sea there. One with water: flat as a sea chunk
+ * is (its waves). One without (most of Nashmau's: no collision water under them): level, within SEA_SHEET of the sea's level */
+#define SEA_SHEET 0.1f
+static int bake_sea_sheet(const WaterBake* b)
+{
+    const float dx = b->hi[0] - b->lo[0], dz = b->hi[2] - b->lo[2], rise = b->hi[1] - b->lo[1];
+    if (dx < 8.0f || dz < 8.0f || !sea_own(b->lo, b->hi))
+        return 0;
+    return b->n ? rise <= fmaxf(0.3f, 0.03f * fmaxf(dx, dz)) : rise <= 0.05f && fabsf(b->hi[1] - g_sea.y) <= SEA_SHEET;
+}
+
 /* From water_draw, for a draw that's neither a tile, a water model's nor a sheet: a lit static chunk of the zone's ground
  * reaching the collision's water, looked at once at each place it's drawn (the cache by its vertices, indices and place), and
- * its water triangles marked for this frame's pass; an additive layer's, its pond's (bake_flood). Never changes the draw. */
-static void water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data)
+ * its water triangles marked for this frame's pass; an additive layer's, its pond's (bake_flood). The draw is unchanged, but 1
+ * for a solid sheet of the game's sea under VanaCore's plane (bake_sea_sheet): dropped. */
+static int water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data)
 {
     const GfxElem* e = &d->vs.el[GFX_R_POSITION];
     ++g_bake_calls;
     const int kind = g_wfloor.n ? bake_ground_draw(d, prim, count, nverts, up_data) : 0;
     if (!kind)
-        return;
+        return 0;
     float W[16];
     water_frames(W);
     if (g_water_folded < 0) /* the world can't be told this frame: looked at another time */
-        return;
+        return 0;
     g_bake_folded += g_water_folded != 0;
     const uintptr_t key = (uintptr_t)d->cpu[e->stream] ^ ((uintptr_t)d->indices << 1);
     WaterBake* b = bake_find(key, count, prim, &W[12]);
@@ -1227,19 +1251,19 @@ static void water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32
     {
         float lo[3], hi[3];
         if (count < BAKE_LEAST)
-            return;
+            return 0;
         if (g_bake_n >= BAKE_ENTRIES)
         {
             bake_left(d, prim, count, nverts, up_data, "no entry left");
-            return;
+            return 0;
         }
         if (!water_extent(d, nverts, W, lo, hi))
         {
             bake_left(d, prim, count, nverts, up_data, "no extent");
-            return;
+            return 0;
         }
         if (kind == 1 && bake_moving(key, count, prim, &W[12], lo, hi)) /* (an additive layer's copies round a pond may lie close) */
-            return;
+            return 0;
         bake_index(g_bake_n, key, count, prim);
         b = &g_bake[g_bake_n++];
         b->key = key, b->count = count, b->prim = prim, b->at = 0, b->n = 0, b->seen = 0, b->gen = g_sea.gen, b->seed = kind == 2;
@@ -1261,6 +1285,7 @@ static void water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32
     }
     if (b->n)
         b->seen = g_scene.frame;
+    return !d->pipe.blend && d->depth.zwrite && bake_sea_sheet(b);
 }
 
 /* One fixed-function draw in the world for the ground's water and the sea's horizon sheet (the identity rides in texture
@@ -1339,6 +1364,8 @@ static void water_ground_pass(const GfxScene* s, int copies, GfxTex* colour_copy
     {
         const WaterBake* b = &g_bake[g_bake_wet[i]];
         if (!b->n)
+            continue;
+        if (bake_sea_sheet(b)) /* the sea's own sheet: VanaCore's plane is its water */
             continue;
         /* every chunk with water, whether or not the game drew it this frame: they don't move, there are a few a zone, and the
          * game draws West Ronfaure's stream sheet after the effects once the zone is in (seen by the ground path at zone-in
