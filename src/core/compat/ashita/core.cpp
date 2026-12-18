@@ -1168,18 +1168,15 @@ struct KeyboardImpl {
         const UINT scan = (key & 0x7F) | ((key & 0x80) != 0 ? 0xE000 : 0);
         return MapVirtualKeyA(scan, MAPVK_VSC_TO_VK_EX);
     }
-    static const char* D2S(void*, uint32_t key)
-    {
-        static thread_local char name[64];
-        const LONG lparam = static_cast<LONG>(((key & 0x7F) << 16) | ((key & 0x80) != 0 ? (1 << 24) : 0));
-        if (GetKeyNameTextA(lparam, name, sizeof(name)) <= 0)
-            name[0] = '\0';
-        return name;
-    }
+    // Ashita's own key names (NUMPAD+, PAGEUP, ESC...), as its table has them (binds::dik_named): Windows' ("Num +"),
+    // which these were, gave an addon's ^NUMPAD+ no key and so no bind (issue 86). A name only Windows has is still taken.
+    static const char* D2S(void*, uint32_t key) { return binds::dik_name(key); }
     static uint32_t S2D(void*, const char* text)
     {
         if (text == nullptr || text[0] == '\0')
             return 0;
+        if (const unsigned key = binds::dik_named(text); key != 0)
+            return key;
         for (uint32_t key = 1; key < 0x100; ++key) {
             char name[64] = {};
             const LONG lparam = static_cast<LONG>(((key & 0x7F) << 16) | ((key & 0x80) != 0 ? (1 << 24) : 0));

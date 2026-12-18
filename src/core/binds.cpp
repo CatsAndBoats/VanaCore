@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -129,7 +130,21 @@ std::string lower(std::string_view text)
     return out;
 }
 
-// A key's name (without modifiers): its virtual-key code, 0 if it isn't one
+#include "binds_ashita_keys.h" // kAshitaKeys: Ashita's own names, by DirectInput key code
+
+unsigned from_dik(unsigned dik);
+
+// Ashita's name for a key: its DirectInput key code, 0 if it isn't one
+unsigned ashita_dik(std::string_view name)
+{
+    for (const AshitaKey& key : kAshitaKeys)
+        if (ashita_names_hold(key.names, name))
+            return key.dik;
+    return 0;
+}
+
+// A key's name (without modifiers): its virtual-key code, 0 if it isn't one. Ashita's names (kAshitaKeys) are all taken,
+// as its /bind takes them (BACK, CAPITAL, PRTSCR, NUMPAD=, ...).
 unsigned key_named(const std::string& text)
 {
     const std::string name = lower(text);
@@ -148,7 +163,11 @@ unsigned key_named(const std::string& text)
     for (const KeyName& entry : kNames)
         if (name == entry.name)
             return entry.key;
-    return 0;
+    // a symbol alone that isn't a key's name here (~ and *) stays a symbol typed with Shift (parse_key), as Windower's
+    if (name.size() == 1)
+        return 0;
+    const unsigned dik = ashita_dik(name);
+    return dik != 0 ? from_dik(dik) : 0;
 }
 
 // "^!f1": the modifiers in front, then the key. False if the key isn't one VanaCore knows.
@@ -773,6 +792,26 @@ unsigned key_code(std::string_view name)
 {
     const unsigned key = key_named(std::string(name));
     return is_mouse_key(key) ? 0 : key;
+}
+
+unsigned dik_named(std::string_view name)
+{
+    return ashita_dik(name);
+}
+
+const char* dik_name(unsigned dik)
+{
+    for (const AshitaKey& key : kAshitaKeys) {
+        if (key.dik != dik)
+            continue;
+        // the first name, alone (D2S's)
+        static thread_local std::string first;
+        const std::string_view names = key.names;
+        first = std::string(names.substr(0, names.find(' ')));
+        return first.c_str();
+    }
+    // Ashita's table has every code below 0xF0, most without a name
+    return dik < 0xF0 ? "(Missing)" : "(Unknown)";
 }
 
 namespace {

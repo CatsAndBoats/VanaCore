@@ -102,6 +102,11 @@ void run_pending();
 // (kNumpadEnter for numpadenter), 0 if it isn't one VanaCore knows or is a mouse button.
 unsigned key_code(std::string_view name);
 
+// Ashita's IKeyboard::S2D and D2S, by Ashita's own table of names (binds_ashita_keys.h): a name's DirectInput key code (0
+// if it isn't one), either case; a code's first name, "(Missing)" for a code Ashita has no name for, "(Unknown)" past 0xEF.
+unsigned dik_named(std::string_view name);
+const char* dik_name(unsigned dik);
+
 // Ashita plugins' binds (IKeyboard::Bind and the rest): `key` a DirectInput key code (DIK_*), its modifiers as the bits
 // above, on its release if `up`, `when` as Entry's (4.30's requireInputClosed is 'c', its requireInputOpened 'o').
 void add(unsigned dik, unsigned modifiers, bool up, const std::string& command, char when = 'a');
