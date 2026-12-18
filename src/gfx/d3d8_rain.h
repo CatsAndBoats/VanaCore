@@ -71,11 +71,12 @@ static int rain_thunder_dry(int zone)
 }
 
 /* how heavily it rains by the weather the server gave: rain 1, squall 1.6, thunder 0.6 and thunderstorms 1.4 (a look alone,
- * rain.thunder; not where rain_thunder_dry leaves it dry), 0 none and in a zone with no rain (rain_zone_dry); rain.force as rain */
+ * rain.thunder; not where rain_thunder_dry leaves it dry), 0 none and in a zone with no rain (rain_zone_dry); rain.force as rain,
+ * and -1 none */
 static float rain_heaviness(void)
 {
     if (g_rain_set.force)
-        return 1.0f;
+        return g_rain_set.force > 0 ? 1.0f : 0.0f;
     if (!g_rain_weather_known)
         return 0.0f;
     switch (g_rain_weather)
@@ -123,7 +124,8 @@ static void rain_tick(void)
 }
 
 /* The game's own rain (6 dynamic draws round the camera, additive, texture 53942d980fab7902: research/true-sky.md) left out
- * while VanaCore's rain draws (rain.game 0), so two rains don't fight; the snow and the sand storms are other textures */
+ * while VanaCore's rain draws (rain.game 0), so two rains don't fight; left out too while
+ * there's to be no rain (rain.force -1). The snow and the sand storms are other textures */
 #define RAIN_GAME_TEX 0x53942d980fab7902ull
 /* one of the game's rain draws: additive, in the world, its texture (d3d8.c marks it rain_fx, for the reflections' effects) */
 static int rain_game_tex(const GfxDraw* d, uint32_t tex0)
@@ -135,7 +137,7 @@ static int rain_game_tex(const GfxDraw* d, uint32_t tex0)
 }
 static int rain_game_skip(const GfxDraw* d, uint32_t tex0)
 {
-    if (g_rain_set.game || !g_rain_set.rain || g_rain_fall <= 0.001f)
+    if (g_rain_set.force >= 0 && (g_rain_set.game || !g_rain_set.rain || g_rain_fall <= 0.001f))
         return 0;
     return d->rain_fx;
 }

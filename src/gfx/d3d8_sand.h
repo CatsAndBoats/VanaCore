@@ -7,7 +7,8 @@
 #pragma once
 
 /* how wet the rain has the sand: its own, not the rain's (g_rain_wet stays where it was while the rain isn't drawn, and read 1 in
- * a desert's dust storm): up over half a minute while it rains outdoors (rain, squall, the thunder weathers), dry over four */
+ * a desert's dust storm): up over half a minute while it rains outdoors (rain, squall, the thunder weathers; rain.force's, and
+ * none at -1), dry over four */
 static float sand_rain_wet(int weather)
 {
     static float wet;
@@ -15,7 +16,8 @@ static float sand_rain_wet(int weather)
     const uint64_t now = gfx_now_ns();
     const float dt = last ? fminf((float)((double)(now - last) * 1e-9), 0.25f) : 0.0f;
     last = now;
-    const int raining = (weather == 6 || weather == 7 || weather == 14 || weather == 15) && !wx_indoors();
+    const int wet_weather = weather == 6 || weather == 7 || weather == 14 || weather == 15;
+    const int raining = (g_rain_set.force ? g_rain_set.force > 0 : wet_weather) && !wx_indoors();
     wet += raining ? dt / 30.0f : -dt / 240.0f;
     wet = wet < 0.0f ? 0.0f : wet > 1.0f ? 1.0f : wet;
     return wet;

@@ -108,7 +108,7 @@ void d3d8_set_grass_zone(int zone);
  * rains (0x057's rain and squall), 0 none; sheen (0 to 3) how much darker and glossier they go, with the sky in them; drops (0 to 3)
  * how strongly the drops are seen landing on them (rings spreading on what faces up, runnels down their sides); dry the seconds
  * they take to dry once the rain stops; force 1 is as if it rained, whatever the weather (for looking at it), 2 that and the
- * look's parts shown as colours (d3d8_rain.h) */
+ * look's parts shown as colours (d3d8_rain.h), -1 no rain at all, the game's own left out too */
 typedef struct RainSettings
 {
     int wet;

@@ -9,14 +9,15 @@ static void read_rain(When when)
 {
     // [graphics] rain.wet=0|1 (on by default): the characters drawn wet while it rains - darker and glossier, the sky in them
     // (rain.sheen, 0 to 3), the drops seen landing on them, rings spreading on what faces up and runnels down their sides
-    // (rain.drops, 0 to 3), drying off over rain.dry seconds once it stops. rain.force=1 is as if it rained, whatever the weather; 2 that and
+    // (rain.drops, 0 to 3), drying off over rain.dry seconds once it stops. rain.force=1 is as if it rained, whatever the weather;
+    // -1 no rain, whatever the weather, the game's own left out too; 2 is 1 and
     // the look's parts shown as colours (for checking its geometry).
     VanaRain rain{};
     rain.wet = flag(L"rain.wet", true) ? 1 : 0;
     rain.sheen = number(L"rain.sheen", 1.0f, 0.0f, 3.0f);
     rain.drops = number(L"rain.drops", 1.0f, 0.0f, 3.0f);
     rain.dry = number(L"rain.dry", 45.0f, 1.0f, 600.0f);
-    rain.force = static_cast<int>(number(L"rain.force", 0.0f, 0.0f, 4.0f)); // 1 as if it rained; 2 that and the look's parts as colours
+    rain.force = static_cast<int>(number(L"rain.force", 0.0f, -1.0f, 4.0f)); // 1 as if it rained; 2 that and the look's parts as colours; -1 no rain at all
     // [graphics] rain=0|1 (on): VanaCore's own rain - streaks the world and the characters hide, splashes where the drops land
     // on what faces up with a crown rising off it, the ground's wet sheen; rain.density (0.2 to 3) how much falls, rain.splash
     // (0 to 3), rain.shelter=1 keeps it out from under roofs, bridges and caves (the zone's collision, read as the collision
@@ -46,9 +47,10 @@ static void read_rain(When when)
     const long dv = dview.empty() ? 0 : std::lround(std::wcstof(dview.c_str(), nullptr));
     rain.view = dv == 31 ? 1 : dv == 32 ? 2 : 0;
     // the rain is under the Water Shader heading in /vana: [graphics] water=0 (its switch off) turns it off with the water, the
-    // rain, the characters' wet look, the wet ground and the lens's drops (their own settings kept as they are)
+    // rain, the characters' wet look, the wet ground and the lens's drops (their own settings kept as they are). rain.force=-1 holds all the same:
+    // the game's own rain is left out
     if (!flag(L"water", false))
-        rain.rain = 0, rain.wet = 0, rain.ground = 0, rain.lens_on = 0, rain.force = 0, rain.view = 0;
+        rain.rain = 0, rain.wet = 0, rain.ground = 0, rain.lens_on = 0, rain.force = rain.force < 0 ? -1 : 0, rain.view = 0;
     g_rain_shelter = rain.rain != 0; // the drops want the zone's floors to land on; the shelter its collision as well
     static VanaRain was{};
     static bool said = false;
@@ -56,7 +58,7 @@ static void read_rain(When when)
         if (when != When::Quiet)
             log::write(L"Graphics: the rain %ls (density %.2f, splash %.2f, spatter %.2f, shelter %ls, thunder %ls); the characters' wet look %ls (sheen %.2f, drops %.2f, dry %.0f s)%ls",
                        rain.rain ? L"on" : L"off", rain.density, rain.splash, rain.spatter, rain.shelter ? L"on" : L"off", rain.thunder ? L"on" : L"off",
-                       rain.wet ? L"on" : L"off", rain.sheen, rain.drops, rain.dry, rain.force ? L", forced" : L"");
+                       rain.wet ? L"on" : L"off", rain.sheen, rain.drops, rain.dry, rain.force > 0 ? L", forced" : rain.force < 0 ? L", none falls" : L"");
         was = rain, said = true;
     }
     vanacore_gfx_set_rain(&rain);

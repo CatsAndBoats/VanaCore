@@ -453,7 +453,7 @@ int vanacore_gfx_write_png(const wchar_t* path, const uint32_t* argb, unsigned w
  * (vanacore_gfx_water_loading), 2 either. view 1 is the debug view: the water found drawn in colour, the water left as the
  * game draws it meanwhile. */
 /* [graphics] rain* (graphics_rain.h): the rain on the characters - the wet look (wet, sheen), the drops seen landing (drops), how
- * long they take to dry (dry, seconds), and force (as if it rained, for looking at it) */
+ * long they take to dry (dry, seconds), and force (as if it rained, for looking at it; -1 no rain, the game's own left out too) */
 typedef struct VanaRain
 {
     int wet;
