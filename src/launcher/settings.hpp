@@ -25,6 +25,9 @@ struct Settings {
     std::wstring retail_pol; // [client] retail.pol= PlayOnline's folder in place of the registry's; empty: the registry's
     bool retail_large_memory = true; // [client] retail.largememory= 0: pol.exe's large address aware flag cleared (2 GB);
                                      //                   default 1: set before it starts (4 GB), large_memory.hpp
+    bool retail_admin = true; // [client] retail.admin= 0: pol.exe starts with VanaCore.exe's own rights (RunAsInvoker), no
+                              //                   administrator prompt; default 1: Windows is asked for them, as pol.exe's
+                              //                   manifest says
     std::wstring pol;        // [client] pol=   PlayOnline's folder (VanaCore.Core loads it; --diagnose looks at it), absolute
     std::wstring ffxi;       // [client] ffxi=  FINAL FANTASY XI's, the same; empty: the registry's install
     std::wstring server;     // [server] server=     default: server.catseyexi.com

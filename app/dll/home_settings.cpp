@@ -50,6 +50,8 @@ constexpr Row kRows[] = {
     {Row::kSwitch, L"client", L"retail.mouse", L"1", L"Smooth mouse in other programs", L"Retail: PlayOnline's mouse hook on every program is left out"},
     // VanaCore.exe at Start Game (src\launcher\large_memory.hpp): pol.exe's large address aware flag
     {Row::kSwitch, L"client", L"retail.largememory", L"1", L"Use 4 GB of memory", L"Retail: pol.exe is marked to use 4 GB in place of 2, as the 4GB Patch does"},
+    // VanaCore.exe at Start Game (src\launcher\inject.cpp): off starts pol.exe with Windows' RunAsInvoker layer
+    {Row::kSwitch, L"client", L"retail.admin", L"1", L"Run as administrator", L"Retail: Windows asks for administrator rights at each start. Off: no prompt"},
     // [app] autostart.gap (the App's own vanacore.ini): home_autostart.cpp's gap between two starts
     {Row::kDropDown, L"app", L"autostart.gap", L"2", L"Multi-Account delay", L"Retail: how long Multi-Account waits after one PlayOnline comes up before it starts the next", -1, 10},
 };

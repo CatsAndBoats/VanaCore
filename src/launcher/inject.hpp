@@ -16,6 +16,8 @@ struct LaunchOptions {
     const GameLogin* login = nullptr; // VanaCore's own login: the core starts the game with it (VanaCoreRunGame)
     bool retail = false;       // [client] retail=1 or --retail: handed to the core through BootInfo
     std::wstring server;       // the server's host: handed to the core through BootInfo
+    bool as_invoker = false;   // [client] retail.admin=0: started with Windows' RunAsInvoker layer, so a program whose
+                               // manifest asks for administrator rights (retail's pol.exe) runs with VanaCore.exe's own
 };
 
 // launch_and_inject's `error` when Windows won't start the executable without administrator rights (retail's pol.exe asks

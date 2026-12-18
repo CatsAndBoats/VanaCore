@@ -750,7 +750,9 @@ int run(int argc, wchar_t** argv, const std::wstring& settings_ini)
     note(L"starting " + target.executable + (settings.attached ? L" (attached=1)" : L" (attached=0)"));
     const vanacore::LaunchOptions options{target.executable, target.command_line, dir + L"\\VanaCore.Core.dll", dir,
                                           settings_ini, settings.attached, logged_in ? &login : nullptr, settings.retail,
-                                          server_host(argc, argv, settings)};
+                                          server_host(argc, argv, settings), target.retail && !settings.retail_admin};
+    if (options.as_invoker)
+        note(L"PlayOnline starts with VanaCore.exe's own rights, without asking for administrator rights ([client] retail.admin=0)");
     void* process = nullptr;
     std::wstring error;
     if (!vanacore::launch_and_inject(options, process, error))

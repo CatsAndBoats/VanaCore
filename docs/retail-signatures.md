@@ -113,7 +113,9 @@ Done the way Windower (Fenestra, MIT) does it; its launcher and `core/src/hooks`
 - **Administrator rights**: pol.exe's manifest says `requireAdministrator` (checked in this machine's copy), so `CreateProcessW`
   from an ordinary VanaCore.exe fails with 740. `launch_failed` then runs VanaCore.exe again with `runas` and returns its exit
   code. Windower instead runs pol.exe as the invoking user (the `RUNASINVOKER` compatibility flag under
-  `HKCU\...\AppCompatFlags\Layers`) and makes the folders writable, and answers the game's registry calls itself; not done here.
+  `HKCU\...\AppCompatFlags\Layers`) and makes the folders writable, and answers the game's registry calls itself.
+  `[client] retail.admin=0` does the first (`__COMPAT_LAYER=RunAsInvoker` in pol.exe's environment, `inject.cpp`), not the
+  rest: Windows' VirtualStore takes the writes a user can't make.
 - **In the game** (`client.hpp`): `retail()` turns off `game_files` (the COM/folder redirect), registry's stand-in keys and
   defaults, and pivot's `catseyexi` overlay. `[ffxi]` and `[ffxi.registry]` still serve what they name, and the window mode is
   read from the real registry when `[ffxi] mode` isn't set.

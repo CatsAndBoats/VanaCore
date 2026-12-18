@@ -28,6 +28,7 @@ Settings load_settings(const std::wstring& vanacore_dir, const std::wstring& ini
     if (!retail_pol.empty())
         settings.retail_pol = (dir / retail_pol).lexically_normal().wstring();
     settings.retail_large_memory = GetPrivateProfileIntW(L"client", L"retail.largememory", 1, ini.c_str()) != 0;
+    settings.retail_admin = GetPrivateProfileIntW(L"client", L"retail.admin", 1, ini.c_str()) != 0;
     // as VanaCore.Core takes them (game_files.cpp): from VanaCore's folder unless absolute, no trailing backslash
     const auto folder = [&](const wchar_t* key) {
         const std::wstring value = ini_read(ini, L"client", key);

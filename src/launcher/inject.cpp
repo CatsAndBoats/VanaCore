@@ -5,7 +5,9 @@
 #include <vanacore/boot_info.hpp>
 
 #include <cstdint>
+#include <cwchar>
 #include <memory>
+#include <string_view>
 
 namespace vanacore {
 namespace {
@@ -58,6 +60,48 @@ DWORD install_export_rva(const std::wstring& dll)
     return rva;
 }
 
+// __COMPAT_LAYER's layers with RunAsInvoker in place of any that asks for administrator rights (RunAsAdmin, RunAsHighest):
+// "RunAsInvoker" when there were none. Windows applies the variable to the program started with it, as it would its own
+// compatibility settings, so a manifest's requireAdministrator gives way to the rights VanaCore.exe has.
+std::wstring invoker_layers(std::wstring_view layers)
+{
+    std::wstring kept;
+    size_t at = 0;
+    while (at < layers.size()) {
+        size_t end = layers.find(L' ', at);
+        if (end == std::wstring_view::npos)
+            end = layers.size();
+        const std::wstring layer(layers.substr(at, end - at));
+        at = end + 1;
+        if (layer.empty() || _wcsicmp(layer.c_str(), L"RunAsAdmin") == 0 || _wcsicmp(layer.c_str(), L"RunAsHighest") == 0 ||
+            _wcsicmp(layer.c_str(), L"RunAsInvoker") == 0)
+            continue;
+        kept += layer + L' ';
+    }
+    return kept + L"RunAsInvoker";
+}
+
+// VanaCore.exe's environment block with __COMPAT_LAYER from invoker_layers, for CreateProcessW (CREATE_UNICODE_ENVIRONMENT).
+std::wstring invoker_environment()
+{
+    constexpr std::wstring_view kName = L"__COMPAT_LAYER=";
+    std::wstring block;
+    std::wstring_view layers;
+    wchar_t* const strings = GetEnvironmentStringsW();
+    for (const wchar_t* entry = strings; entry != nullptr && *entry != L'\0'; entry += wcslen(entry) + 1) {
+        const std::wstring_view line(entry);
+        if (line.size() >= kName.size() && _wcsnicmp(entry, kName.data(), kName.size()) == 0)
+            layers = line.substr(kName.size());
+        else
+            block.append(line).push_back(L'\0');
+    }
+    block.append(kName).append(invoker_layers(layers)).push_back(L'\0');
+    if (strings != nullptr)
+        FreeEnvironmentStringsW(strings);
+    block.push_back(L'\0');
+    return block;
+}
+
 } // namespace
 
 bool launch_and_inject(const LaunchOptions& options, void*& game, std::wstring& error)
@@ -81,8 +125,10 @@ bool launch_and_inject(const LaunchOptions& options, void*& game, std::wstring& 
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION info{};
     std::wstring command_line = options.command_line; // CreateProcessW may write to this buffer
-    if (!CreateProcessW(full_path, command_line.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr,
-                        working_dir.c_str(), &startup, &info)) {
+    std::wstring environment = options.as_invoker ? invoker_environment() : std::wstring();
+    const DWORD flags = CREATE_SUSPENDED | (options.as_invoker ? CREATE_UNICODE_ENVIRONMENT : 0);
+    if (!CreateProcessW(full_path, command_line.data(), nullptr, nullptr, FALSE, flags,
+                        options.as_invoker ? environment.data() : nullptr, working_dir.c_str(), &startup, &info)) {
         error = GetLastError() == ERROR_ELEVATION_REQUIRED ? std::wstring(kElevationRequired) : win32_error(L"CreateProcessW");
         return false;
     }
