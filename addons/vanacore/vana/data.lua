@@ -3453,7 +3453,7 @@ TIPS.rows = {
     ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character picked here (1 is the first in the list) and Yes. Once per game start. Hold Shift at the title screen to stop it.',
     ['client.title.snow'] = 'Snow falling over the title screen and the character select, behind the menus, and lying on the ground (DirectX 12).',
     ['vana.scale'] = 'How big this window is. /vana scale 2 in the chat does it too.',
-    ['vana.hud.grid'] = 'While this page (not its Presets) or the HUD Manager is open, a grid over the whole game screen to line the windows up by, laid out from the screen\'s centre, which two 3-pixel lines mark.',
+    ['vana.hud.grid'] = 'While the HUD Manager is open, a grid over the whole game screen to line the windows up by, laid out from the screen\'s centre, which two 3-pixel lines mark.',
     ['vana.hud.grid.size'] = 'How far apart the grid lines are, in screen pixels.',
     ['vana.hud.grid.color'] = 'The colour of the grid lines.',
     ['vana.hud.grid.opacity'] = 'How solid the grid lines are.',
@@ -3514,7 +3514,7 @@ TIPS.rows = {
     ['client.gamesettings.extended'] = "Config > Gameplay gets Action (footsteps, combat, spells), Ambient (weather, water, doors) and Interface (menus) Sounds Volume under Music Volume. English menus only. Applies once the window is closed.",
     ['client.macrooptions.equipfirst'] = "An equip set's options (Edit, Copy ... Style Lock) with Equip at the top, the cursor starting on it. Applies the next time the box opens.",
     ['vana.hud.names'] = "Writes each window's name in its box's top left corner.",
-    ['vana.hud.autosave'] = 'The HUD preset you loaded is kept up to date: every change to the HUD and Game Options settings is saved back into it.',
+    ['vana.hud.autosave'] = 'The preset you loaded is kept up to date: every change to the HUD Layout and Game Options settings is saved back into it. Its GFX only changes when you press Update.',
     ['vana.hud.snap'] = 'A window moved with Shift + drag snaps to the grid: the edge nearer a line goes to it. Works with the grid hidden too.',
 }
 -- Every True Font size goes down to 0, which leaves its letters out (chatfont.cpp read_want): said on each one's tooltip

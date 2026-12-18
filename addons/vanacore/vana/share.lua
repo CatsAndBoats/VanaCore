@@ -113,10 +113,13 @@ local function valid_key(key)
     return key:match('^[%w_%-%.]+$') ~= nil and key:find('.', 1, true) ~= nil
 end
 
--- A preset as its string. `data`: { name, saved, values = { ['section.key'] = 'text' }, screen = { w, h } and
+-- A preset as its string. `data`: { name, saved, parts = 'gfx,options,hud' (what it holds; nil in an older string), values = { ['section.key'] = 'text' }, screen = { w, h } and
 -- windows = { { name, x, y, w, h, scale } } (both or neither) }.
 function share.pack(data)
     local lines = { MAGIC, 'n\t' .. esc(data.name or ''), 'd\t' .. esc(data.saved or '') }
+    if data.parts ~= nil then
+        lines[#lines + 1] = 'p\t' .. esc(data.parts)
+    end
     if data.windows ~= nil and #data.windows > 0 and data.screen ~= nil then
         lines[#lines + 1] = 'r\t' .. num(data.screen[1]) .. 'x' .. num(data.screen[2])
     end
@@ -166,6 +169,8 @@ function share.unpack(text)
             data.name = f[2] or ''
         elseif kind == 'd' then
             data.saved = f[2] or ''
+        elseif kind == 'p' then
+            data.parts = f[2]
         elseif kind == 'r' then
             local w, h = (f[2] or ''):match('^(%d+%.?%d*)x(%d+%.?%d*)$')
             if w ~= nil then

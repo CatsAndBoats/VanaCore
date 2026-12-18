@@ -3,7 +3,7 @@ vana\hud.lua: the HUD Manager (/hud, or Open Manager under the /vana window's HU
 every game window's box is up in it (vana.lua's hud.boxes: Shift + drag moves one, a click picks it here). Loaded by
 vana.lua with the shared table M; drawn each frame it's open, the /vana window hidden till it's closed (hud.open_manager).
 
-  title line   its name, the HUD presets (the one picked is loaded), their edit (the Presets window) and the HUD's settings
+  title line   its name, the HUD presets (the one picked is loaded), their edit (/vana's Presets page) and the HUD's settings
                (the Settings window), Addon View, Open only and the HUD page's Grid, Snap and Names switches as icons, and close
   element      the game windows (the HUD page's element sections, data.lua) in a drop-down, < and > stepping through
                them (with Open only, only those open in the game now); the one picked has its box picked in the game
@@ -15,7 +15,7 @@ in place of the game windows' blue ones (vana.lua's hud.addon_boxes); the drop-d
 picked one's windows, each's X, Y and Scale as Addons > Layout has them (hud.addon_section).
 
 What the mouse does to the boxes is the Settings window's Controls, at its top (the HUD page's Settings, data.lua).
-The Settings and Presets windows are the HUD page's Settings section and its presets, drawn here (side_window): the page
+The Settings window is the HUD page's Settings section, drawn here (side_window): the page
 isn't in /vana's list of pages.
 --]]
 
@@ -27,8 +27,8 @@ local st = M.st
 
 -- pick: the element shown (its section's title), nil for none; back: the /vana window's page, hidden while this is open;
 -- addon: the Addon View's addon shown (its owner, 'ashita/xiui'), nil for none; view: the view drawn last frame
--- settings_open, presets_open: the Settings and Presets windows (beside this one), opened by the icons on its title line
-M.hudman = { open = false, pick = nil, back = nil, addon = nil, view = nil, settings_open = false, presets_open = false }
+-- settings_open: the Settings window (beside this one), opened by the gear on its title line
+M.hudman = { open = false, pick = nil, back = nil, addon = nil, view = nil, settings_open = false }
 local hm = M.hudman
 
 local WIN_W = 384
@@ -654,24 +654,23 @@ local function rows_height(view)
 end
 
 -------------------------------------------------------------------------------
--- The Settings and Presets windows: beside the HUD Manager, each its title, a close and a body that scrolls
+-- The Settings window: beside the HUD Manager, its title, a close and a body that scrolls
 -------------------------------------------------------------------------------
 
-local SETTINGS_W, PRESETS_W = 400, 470
+local SETTINGS_W = 400
 local SIDE_MAX = 560 -- a window's height before its body scrolls
 local SETTINGS_H = 330  -- the Settings window's body, first opened
-local PRESETS_H = 170   -- the Presets window's body, when it's first opened (then it's the player's: dragged at its corner)
 local sizes = {}     -- a resizable window's size, dragged at its corner { w, h }
 local sides = {}     -- the windows' rectangles as last drawn { x, y, w, h }, for a picker's place
 
--- A window `key` ('settings', 'presets') `pw` wide and `body_h` high under its title line, put beside the HUD Manager (at
+-- A window `key` ('settings') `pw` wide and `body_h` high under its title line, put beside the HUD Manager (at
 -- x, y, the first time). `body(bx, by, bw)` draws it and returns its height. Returns whether its close was clicked.
 local function side_window(key, title, pw, body_h, x, y, k, body, resizable)
     local screen_w, screen_h = vana.ui.screen()
     screen_w, screen_h = (screen_w and screen_w > 0) and screen_w or 1920, (screen_h and screen_h > 0) and screen_h or 1080
     local dw, dh = M.display(screen_w, screen_h)
     local ph = S(TITLE_H) + math.max(S(48), math.min(body_h, S(SIDE_MAX), screen_h - S(TITLE_H) - S(40)))
-    imgui.SetNextWindowPos({ math.max(0, x - (pw + S(12)) * k), y + (key == 'presets' and S(24) * k or 0) }, M.FIRST_USE_EVER)
+    imgui.SetNextWindowPos({ math.max(0, x - (pw + S(12)) * k), y }, M.FIRST_USE_EVER)
     local flags = M.WINDOW_FLAGS + ((st.open and not st.minimised) and UNDER_VANA or 0)
     if resizable then -- (dragged at its bottom right corner, three lines as /vana's: the size kept here between frames)
         sizes[key] = sizes[key] or { pw, ph }
@@ -756,9 +755,6 @@ local function side_window(key, title, pw, body_h, x, y, k, body, resizable)
                 M.tooltip('Drag to resize')
             end
         end
-        if key == 'presets' then
-            M.hud.presets_dialog(wx, wy, pw, ph) -- (its Export, Import and Load dialog, over it)
-        end
         if clipped then
             imgui.PopClipRect()
         end
@@ -771,7 +767,7 @@ local function side_window(key, title, pw, body_h, x, y, k, body, resizable)
     return closed
 end
 
--- the Settings window and the Presets window, when each is open (`x`, `y`: the HUD Manager's place, k its scale); returns
+-- the Settings window, when it's open (`x`, `y`: the HUD Manager's place, k its scale); returns
 -- whether a picker (a colour's, a typed number) of the Settings window was drawn, beside that window
 function M.draw_side_windows(x, y, k, screen_w, screen_h)
     if hm.settings_open then
@@ -792,15 +788,6 @@ function M.draw_side_windows(x, y, k, screen_w, screen_h)
         end
     else
         sides.settings = nil
-    end
-    if hm.presets_open then
-        local closed = side_window('presets', 'HUD Presets', S(PRESETS_W), S(PRESETS_H), x, y, k,
-                                   function (bx, by, bw)
-                                       return M.hud.presets_body(bx, by, bw)
-                                   end, true)
-        hm.presets_open = hm.presets_open and not closed
-    else
-        sides.presets = nil
     end
     local p = st.picker
     if p ~= nil and M.hud_owns(p) and p.id:sub(1, 15) == '##hudm.Settings' and sides.settings ~= nil then
@@ -950,10 +937,9 @@ function M.draw_hud(now)
         -- (the edit is one more of the icons: a step left of the first, as far apart as they are)
         local edit_x = switches_x + S(11) - S(TOGGLE_W)
         M.hud.preset_pick('##hudm.preset', px, ty, edit_x - S(EDIT_GAP) - px)
-        local edit_clicked, over_edit = M.icon_button('##hudm.edit', edit_x, ty, 'pen', 11,
-                                                      hm.presets_open and P.hud or P.text)
+        local edit_clicked, over_edit = M.icon_button('##hudm.edit', edit_x, ty, 'pen', 11, P.text)
         if over_edit then
-            M.tooltip('The HUD presets: load, save, update, export, import and delete them (a window)')
+            M.tooltip('Save, update, export, import and delete presets (/vana presets)')
         end
         local settings_clicked, over_settings = M.icon_button('##hudm.settings', close_x - S(TOGGLE_W), ty, 'gear', 11,
                                                               hm.settings_open and P.hud or P.text)
@@ -961,7 +947,7 @@ function M.draw_hud(now)
             M.tooltip("The HUD's settings: what the mouse does to the boxes, the grid, snapping, names and auto save (a window)")
         end
         if edit_clicked then
-            hm.presets_open = not hm.presets_open
+            M.hud.edit_presets()
         end
         if settings_clicked then
             hm.settings_open = not hm.settings_open

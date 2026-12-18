@@ -14,9 +14,10 @@ In game (//vana works the same):
   /vana toggle shadows    switches one of them from the chat, a bind or a macro (on or off after it sets it; alone, the names)
   /vana gamepad           the Client page's Gamepads (/gamepad too)
   /vana pivot             the Pivot page: the DAT overlays (/pivot too)
-  /vana hud               the HUD page: the grid and the HUD presets
-  /vana preset <name>     loads the Graphics preset of that name (a scripts\boot.txt line can); alone, Presets
-  /vana hudpreset <name>  loads the HUD and Game Options preset of that name; alone, the HUD page at its Presets
+  /vana hud               the HUD Manager, as /hud
+  /vana presets           the Presets page: save, load and export presets (/vana import: its Import)
+  /vana preset <name>     loads the preset of that name, all it holds (a scripts\boot.txt line can); alone, Presets
+  /vana hudpreset <name>  loads the Game Options and HUD Layout of the preset of that name; alone, Presets
   /hud [element]          the HUD Manager (hud.lua): every game window's box, and the one picked's settings
   /hud addons             the HUD Manager in its Addon View: the addons' windows' boxes; /hud <addon> at that one
   /vana hud manager       the HUD Manager opened or closed, as /hud (the game's Config > HUD runs it)
@@ -32,8 +33,9 @@ In game (//vana works the same):
                           are VanaCore's own (addons.cpp)
 
 [vana] scale sizes the window; the screen's height sets the rest. Folded sections are kept in
-config\addons\vana\settings.lua. Presets (named sets of settings) go to vanacore.presets.ini (Graphics) and vanacore.hudpresets.ini (HUD, Game Options' interface) beside vanacore.ini; Export
-shows one as a string to copy (or saves a .json), Import takes either, with the addons' window places if asked (share.lua).
+config\addons\vana\settings.lua. Presets (named sets of settings: GFX, Game Options, HUD Layout) go to
+config\vanacore\presets.ini; Export shows one as a string to copy (or saves a .json), Import takes either, with the addons'
+window places if asked (share.lua).
 --]]
 
 addon.name    = 'vana'
@@ -82,7 +84,8 @@ local st = {
     live = {},         -- row -> { text, aside, mine, at }: a live value (About's, a status row's), read twice a second
     flash = nil,       -- { name, what, at }: "saved" / "loaded" by a preset for a moment
     confirm = nil,     -- { name, at }: a preset's Delete asked once
-    presets = { list = {}, read = false, name = { '' } }, -- the user's presets of the kind shown (use_presets)
+    presets = { name = { '' }, parts = { gfx = true, options = true, hud = true } }, -- the Presets page: the name typed, and what's ticked to save
+    import = nil,      -- the Presets page's Import: what's in its box (presets.draw_import)
     number = nil,      -- the number box's buffer: { text }, and focus
     layout_next = 0,   -- when the Layout page looks at the windows again
     dlss5_next = 0,    -- when the Graphics page's DLSS 5 rows are checked against vana.graphics.info() again
@@ -142,17 +145,17 @@ local function clock()
 end
 
 -------------------------------------------------------------------------------
--- The pages: the old window's tabs (Presets is Graphics' first sub-tab)
+-- The pages: the old window's tabs, then Mods and Presets
 -------------------------------------------------------------------------------
 
--- a tab's page: its id (/vana <id>), icon and group; `presets` shows the Presets sub-tab
+-- a tab's page: its id (/vana <id>), icon and group
 local PAGE_META = {
     Client = { id = 'client', icon = 'chip', group = 'Settings' }, -- (VanaCore, with About's banner and Info, is its first sub-tab: data.lua)
-    Graphics = { id = 'graphics', icon = 'display', group = 'Settings', presets = true, preset_pick = true },
-    -- (the HUD page isn't in the list: its Settings and Presets are windows of the HUD Manager's, hud.lua; its sections are the
+    Graphics = { id = 'graphics', icon = 'display', group = 'Settings' },
+    -- (the HUD page isn't in the list: its Settings are a window of the HUD Manager's, hud.lua; its sections are the
     -- HUD Manager's elements)
-    HUD = { id = 'hud', icon = 'hud', group = 'Settings', color = P.hud, preset_pick = true, hidden = true },
-    ['Game Options'] = { id = 'options', icon = 'sliders', group = 'Settings', preset_pick = true },
+    HUD = { id = 'hud', icon = 'hud', group = 'Settings', color = P.hud, hidden = true },
+    ['Game Options'] = { id = 'options', icon = 'sliders', group = 'Settings' },
     Pivot = { id = 'pivot', icon = 'layers', group = 'System' },
     Addons = { id = 'addons', icon = 'puzzle', group = 'System' },
     Plugins = { id = 'plugins', icon = 'plug', group = 'System' },
@@ -169,12 +172,8 @@ do
     end
     local function add(tab)
         local meta = PAGE_META[tab.name] or { id = tab.name:lower(), icon = 'gear', group = 'Settings' }
-        local page = { id = meta.id, name = tab.name, icon = meta.icon, color = meta.color, tab = tab, presets = meta.presets, preset_pick = meta.preset_pick, aliases = tab.aliases or {},
+        local page = { id = meta.id, name = tab.name, icon = meta.icon, color = meta.color, tab = tab, aliases = tab.aliases or {},
                        hidden = meta.hidden, buttons = meta.buttons }
-        if meta.id == 'graphics' then
-            -- /vana presets: Graphics at its Presets sub-tab
-            page.aliases = { 'presets', 'preset', unpack(page.aliases) }
-        end
         PAGES[#PAGES + 1] = page
         local pages = by_group[meta.group].pages
         if not meta.hidden then
@@ -191,9 +190,14 @@ do
             -- Options' Loading Screen, moved
             -- here (MOVED_PANELS, MOVED_OPTIONS); a tab in the header
             local mods = { id = 'mods', name = 'Mods', icon = 'wand', tab = M.tab_named('graphics'), virtual = true,
-                           aliases = { 'grass', 'snow', 'weather', 'water', 'sky', 'loadscreen', 'zonelines', 'zones', 'zone', 'zonename', 'birds' }, buttons = {}, preset_pick = true }
+                           aliases = { 'grass', 'snow', 'weather', 'water', 'sky', 'loadscreen', 'zonelines', 'zones', 'zone', 'zonename', 'birds' }, buttons = {} }
             PAGES[#PAGES + 1] = mods
             pages[#pages + 1] = mods
+            -- Presets, the last tab: GFX, Game Options and HUD Layout saved under a name (presets.draw_list), and Import. No rows
+            -- of its own (no tab)
+            local saved = { id = 'presets', name = 'Presets', icon = 'save', aliases = { 'preset' }, buttons = {} }
+            PAGES[#PAGES + 1] = saved
+            pages[#pages + 1] = saved
         end
     end
 end
@@ -211,7 +215,7 @@ local MOVED_PANELS = { ['Snow Trails'] = { 'mods', 2 }, ['Mass Grass'] = { 'mods
                        ['Portfix'] = { 'mods', 9 } } -- (2026-12-16: voetre's portfix, plugins\mods)
 -- the Game Options tab's sections shown on the Mods page instead, by their heading (after the Graphics tab's)
 local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true, ['???'] = true }
--- the pages showing them, which a Graphics preset reads too (preset_keys)
+-- the pages showing them, which a preset's GFX reads too (presets.keys)
 local PANEL_HOSTS = {}
 for _, to in pairs(MOVED_PANELS) do
     PANEL_HOSTS[to[1]] = true
@@ -350,7 +354,7 @@ local function page_rows(page)
         for _, c in ipairs(chunks) do
             local into = moved[c.page]
             for _, row in ipairs(c) do
-                -- a Graphics preset's, filed as the Experimental page's wherever it's shown (preset_keys, load_preset)
+                -- a Graphics preset's, filed as the Experimental page's wherever it's shown (presets.keys, presets.load)
                 row.preset_page = 'experimental'
                 if row.asset ~= nil then
                     row.asset.preset_page = 'experimental' -- (a library asset's switch: with_assets)
@@ -362,8 +366,8 @@ local function page_rows(page)
         return page.virtual and moved.experimental or kept
     end
     if page.id == 'options' then
-        -- the sections shown on the Mods page (MOVED_OPTIONS): a heading and its rows to the next, out of this page's; a HUD
-        -- preset's still (row.preset_page, as the Graphics panels' are filed as Graphics presets')
+        -- the sections shown on the Mods page (MOVED_OPTIONS): a heading and its rows to the next, out of this page's; a
+        -- preset's Game Options still (row.preset_page, as the Graphics panels' are filed as its GFX)
         local kept, moved, into = {}, {}, nil
         for _, row in ipairs(rows) do
             if row.kind == 'header' then
@@ -453,13 +457,16 @@ local function addons_subtabs(page)
     return subs, nil -- (Layout with every addon's windows)
 end
 
--- Graphics' first sub-tab: the user's presets (draw_presets_page), not one of its sections
-local PRESETS_SUB = { title = 'Presets', presets = true, head = { nav_icon = 'bullet', nav_color = P.hud } }
--- ... and over its Settings, not a page: the HUD Manager window opened (hud.lua), this one hidden till it's closed
+-- the Presets page's two, in its list: drawn by `draw` (presets.draw_list and presets.draw_import), not sections of rows
+local PRESET_SUBS = { { title = 'Presets', draw = 'draw_list' }, { title = 'Import', draw = 'draw_import' } }
+-- Game Options' first, not a page: the HUD Manager window opened (hud.lua), this one hidden till it's closed
 local HUD_OPEN_SUB = { title = 'HUD Manager', rows = {}, head = { nav_icon = 'open', nav_color = P.hud },
                        tip = "Every game window's box, to move it, and its settings (/hud)", run = function () M.hud.open_manager() end }
 
 local function subtabs_of(page)
+    if page.id == 'presets' and st.search[1] == '' then
+        return PRESET_SUBS, st.sub.presets == 'Import' and PRESET_SUBS[2] or PRESET_SUBS[1]
+    end
     -- (Pivot's Overlays and Available are one page, no sub-tabs)
     if page.tab == nil or page.id == 'pivot' or st.search[1] ~= '' then
         return nil, nil
@@ -476,13 +483,11 @@ local function subtabs_of(page)
     if #subs < 2 and page.id ~= 'hud' then
         return nil, nil
     end
-    local first = subs[1] -- (shown when none is picked: Graphics' first section, not Presets or Toggles)
+    local first = subs[1] -- (shown when none is picked: Graphics' first section, not Toggles)
     if page.id == 'graphics' and first.title == 'Toggles' and subs[2] ~= nil then
         first = subs[2]
     end
-    if page.id == 'graphics' then
-        table.insert(subs, 1, PRESETS_SUB)
-    elseif page.id == 'options' then
+    if page.id == 'options' then
         table.insert(subs, 1, HUD_OPEN_SUB) -- (first in Game Options' list, in yellow: opens the HUD Manager)
     end
     for _, sec in ipairs(subs) do
@@ -764,90 +769,77 @@ local function apply_quality(i)
 end
 
 -------------------------------------------------------------------------------
--- The user's presets, two kinds, each its own list: the Graphics and Experimental settings under a name, in
--- vanacore.presets.ini ([vana] preset the one loaded), and the HUD's and the interface's (Game Options' but what was
--- Options: `without`), in vanacore.hudpresets.ini ([vana] hud.preset). A section each: saved=<when>, then section.key=value for every setting of its pages, as vanacore.ini
--- has it, a setting left at its default written out as that default (so loading or importing one sets what it says,
--- whatever the other install has); a setting no row can give a default for (a colour picked or not) is left out when unset.
--- The kind is the page shown's (use_presets); what's below works on st.presets, the kind's list.
+-- The user's presets: named sets of settings, one list, each holding the parts ticked when it was saved (asked 2026-12-18;
+-- till then two lists, vanacore.presets.ini Graphics' and vanacore.hudpresets.ini the HUD's with Game Options'):
+--   gfx      GFX           the Graphics page's settings and the Graphics tab's panels on Mods
+--   options  Game Options  Game Options' but what was Options' (`without`)
+--   hud      HUD Layout    the HUD Manager's: the windows' places, scales and Hide switches, its grid
+-- In config\vanacore\presets.ini, shared by every character: a section each, parts=gfx,options,hud and saved=<when>, then
+-- section.key=value for every setting of its parts, as vanacore.ini has it, a setting left at its default written out as
+-- that default (so loading or importing one sets what it says, whatever the other install has); a setting no row can give
+-- a default for (a colour picked or not) is left out when unset. The file is read again before each write, so two games
+-- open at once don't undo each other's. With no such file the two old ones are taken in, and left as they were.
+-- Which preset each part was loaded from is the account's: [vana] preset (gfx), options.preset and hud.preset.
 -------------------------------------------------------------------------------
 
-local PRESET_KINDS = {
-    graphics = { pages = { graphics = true, experimental = true }, file = 'vanacore.presets.ini', key = 'preset', state = st.presets,
-                 ext = 'gfx', note = 'Named sets of the Graphics settings.', what = 'Graphics', where = 'Graphics' },
-    hud = { pages = { hud = true, options = true }, without = 'Options', file = 'vanacore.hudpresets.ini', key = 'hud.preset', ext = 'hud',
-            state = { list = {}, read = false, name = { '' } }, note = 'Named sets of the HUD and interface settings.',
-            what = 'HUD and interface', where = 'HUD' },
+local presets = {
+    FOLDER = vana.paths.install .. '\\config\\vanacore',
+    FILE = vana.paths.install .. '\\config\\vanacore\\presets.ini',
+    PARTS = {
+        { id = 'gfx', label = 'GFX', key = 'preset', pages = { graphics = true, experimental = true },
+          tip = 'Every Graphics setting (not Display: the resolution, the window, the frame rate), and Mass Grass, weather,\nwater and the other graphics on Mods.' },
+        { id = 'options', label = 'Game Options', key = 'options.preset', pages = { options = true }, without = 'Options',
+          tip = 'How the chat, menus, buttons, letters, items and nameplates look.' },
+        { id = 'hud', label = 'HUD Layout', key = 'hud.preset', pages = { hud = true },
+          tip = 'Where the game\'s windows are, their scale and which are hidden: what the HUD Manager sets.' },
+    },
+    UI = { options = true, hud = true }, -- what a HUD preset was, and what the HUD Manager's list loads
+    -- the old files: what each one's presets hold, and what goes after a name both files have
+    OLD = { { file = 'vanacore.presets.ini', parts = { gfx = true } },
+            { file = 'vanacore.hudpresets.ini', parts = { options = true, hud = true }, suffix = ' HUD' } },
+    NONE = '*',    -- options.preset for none loaded (unset, it goes by hud.preset, from when the two were one)
+    list = {},     -- { name, saved, parts = { gfx = true, ... }, values = { ['section.key'] = text } }
+    fresh = false, -- the list has been read
+    shown_at = -10, -- when the page last drew the list (read again as it comes up: another game may have saved one)
+    loaded = {},   -- part id -> the preset it was loaded from (false: none), looked up once
+    base = {},     -- part id -> { name, values }: the settings Auto save last saw, for the preset loaded
 }
-local preset_kind = PRESET_KINDS.graphics
-local PRESET_PAGES = preset_kind.pages
-
--- the presets of `kind` made the ones the rest works on (each kind keeps its own list and the one loaded)
-local function use_kind(kind)
-    if kind == preset_kind then
-        return
-    end
-    preset_kind.loaded, preset_kind.loaded_read = st.loaded_preset, st.preset_read
-    preset_kind = kind
-    st.presets, PRESET_PAGES = kind.state, kind.pages
-    st.loaded_preset, st.preset_read = kind.loaded, kind.loaded_read
-end
-
--- ... `page`'s kind: the HUD's and Game Options', else Graphics'
-local function use_presets(page)
-    use_kind((page ~= nil and (page.id == 'hud' or page.id == 'options')) and PRESET_KINDS.hud or PRESET_KINDS.graphics)
-end
 -- not a preset's: what's this machine's or this install's
 local PRESET_SKIP = { ['graphics.renderer'] = true, ['ffxi.gamepad.guid'] = true, ['window.position'] = true, ['mcp.enabled'] = true,
                       ['mcp.port'] = true, ['client.ini.upstream'] = true, ['vana.scale'] = true,
                       ['vana.hud.autosave'] = true, ['vana.tile.x'] = true, ['vana.tile.y'] = true }
--- still a preset's, on a page its kind doesn't hold: settings moved there from one it does (none now: Game Options'
--- nameplates are the HUD presets')
-local PRESET_MOVED = {}
 
-local function preset_moved(page_id, full)
-    for _, prefix in ipairs(PRESET_MOVED[page_id] or {}) do
-        if full:sub(1, #prefix) == prefix then
-            return true
+-- the parts a preset holds in words: "GFX, Game Options and HUD Layout"
+function presets.words(parts)
+    local names = {}
+    for _, part in ipairs(presets.PARTS) do
+        if parts[part.id] then
+            names[#names + 1] = part.label
         end
     end
-    return false
+    local last = table.remove(names)
+    return #names > 0 and (table.concat(names, ', ') .. ' and ' .. last) or last or 'no'
 end
 
-local function presets_file()
-    return vana.paths.install .. '\\' .. preset_kind.file
-end
-
-local function read_presets()
-    local presets = st.presets
-    presets.read = true
-    presets.list = {}
-    local file = io.open(presets_file(), 'rb')
-    if file == nil then
-        return
-    end
-    local entry = nil
-    for raw in file:lines() do
-        local line = raw:gsub('\r$', '')
-        local name = line:match('^%[(.-)%]%s*$')
-        if name ~= nil then
-            entry = { name = name, saved = '', values = {} }
-            presets.list[#presets.list + 1] = entry
-        elseif entry ~= nil and not line:match('^%s*;') then
-            local key, value = line:match('^([^=]-)%s*=%s*(.-)%s*$')
-            if key ~= nil and key ~= '' then
-                if key == 'saved' then
-                    entry.saved = value
-                else
-                    entry.values[key] = value
-                end
-            end
+-- 'gfx,options,hud' as a set (the ones there are), and back
+function presets.parse_parts(text)
+    local parts = {}
+    for _, part in ipairs(presets.PARTS) do
+        if (',' .. (text or ''):gsub('%s', '') .. ','):find(',' .. part.id .. ',', 1, true) then
+            parts[part.id] = true
         end
     end
-    file:close()
-    for _, e in ipairs(presets.list) do
-        M.old_preset_keys(e.values)
+    return parts
+end
+
+function presets.parts_text(parts)
+    local ids = {}
+    for _, part in ipairs(presets.PARTS) do
+        if parts[part.id] then
+            ids[#ids + 1] = part.id
+        end
     end
+    return table.concat(ids, ',')
 end
 
 -- A preset's keys from before (2026-11-27) as they are now, as registry.cpp move_old_keys moves vanacore.ini's: the height
@@ -877,50 +869,175 @@ function M.old_preset_keys(values)
     return values
 end
 
--- the preset the account has loaded: [vana] preset in its settings file, kept across sessions. Nil if none, or if the
--- preset has been deleted since.
-local function current_preset()
-    if st.loaded_preset == nil and not st.preset_read then
-        st.preset_read = true -- once: the setting file isn't read every frame
-        local name = vana.config.get('vana', preset_kind.key)
-        if name ~= nil and name ~= '' then
-            for _, entry in ipairs(st.presets.list) do
-                if entry.name:lower() == name:lower() then
-                    st.loaded_preset = entry.name
-                end
+-- a presets file's text as a list; `parts`: what its presets hold when they don't say (the old files')
+function presets.parse(text, parts)
+    local list, entry = {}, nil
+    for raw in (text .. '\n'):gmatch('([^\n]*)\n') do
+        local line = raw:gsub('\r$', '')
+        local name = line:match('^%[(.-)%]%s*$')
+        if name ~= nil then
+            entry = { name = name, saved = '', parts = {}, values = {} }
+            for id in pairs(parts or {}) do
+                entry.parts[id] = true
+            end
+            list[#list + 1] = entry
+        elseif entry ~= nil and not line:match('^%s*;') then
+            local key, value = line:match('^([^=]-)%s*=%s*(.-)%s*$')
+            if key == 'saved' then
+                entry.saved = value
+            elseif key == 'parts' then
+                entry.parts = presets.parse_parts(value)
+            elseif key ~= nil and key ~= '' then
+                entry.values[key] = value
             end
         end
     end
-    return st.loaded_preset
-end
-
-local function set_current_preset(name)
-    st.loaded_preset = name
-    vana.config.set('vana', preset_kind.key, name) -- nil clears it
-end
-
-local function write_presets()
-    local path = presets_file()
-    local file, why = io.open(path, 'wb')
-    if file == nil then
-        print('VanaCore: can\'t write ' .. path .. ': ' .. tostring(why))
-        return false
+    for _, e in ipairs(list) do
+        M.old_preset_keys(e.values)
     end
-    file:write('; VanaCore presets, saved by the /vana window: a section each, every setting as vanacore.ini has it (defaults too).\n')
-    for _, entry in ipairs(st.presets.list) do
-        file:write('\n[' .. entry.name .. ']\n')
-        file:write('saved=' .. entry.saved .. '\n')
+    return list
+end
+
+-- The preset of a name (in any case). With `part`, one that holds it: a HUD preset whose name a Graphics one had too got
+-- " HUD" after it as the two files became one, and its old name still finds it (the account's hud.preset, a boot.txt line).
+function presets.find(name, part)
+    local function named(want)
+        for _, e in ipairs(presets.list) do
+            if e.name:lower() == want and (part == nil or e.parts[part]) then
+                return e
+            end
+        end
+        return nil
+    end
+    name = (name or ''):lower()
+    return named(name) or (part ~= nil and part ~= 'gfx' and named(name .. presets.OLD[2].suffix:lower())) or nil
+end
+
+-- the list into the file, whole or not at all
+function presets.write()
+    local out = { '; VanaCore presets, saved by the /vana window: a section each, what it holds (parts), then every setting as vanacore.ini has it (defaults too).' }
+    for _, entry in ipairs(presets.list) do
+        out[#out + 1] = '\n[' .. entry.name .. ']'
+        out[#out + 1] = 'parts=' .. presets.parts_text(entry.parts)
+        out[#out + 1] = 'saved=' .. entry.saved
         local keys = {}
         for key in pairs(entry.values) do
             keys[#keys + 1] = key
         end
         table.sort(keys)
         for _, key in ipairs(keys) do
-            file:write(key .. '=' .. entry.values[key] .. '\n')
+            out[#out + 1] = key .. '=' .. entry.values[key]
         end
     end
-    file:close()
+    vana.fs.create_dir(presets.FOLDER)
+    if not vana.fs.write(presets.FILE, table.concat(out, '\n') .. '\n') then
+        print('VanaCore: couldn\'t save the presets (' .. presets.FILE .. ').')
+        return false
+    end
     return true
+end
+
+-- The list read from the file (the old two, when there's none yet). False when the file is there and can't be read: the
+-- list stays as it was, and nothing may be written over the file.
+function presets.read()
+    local function text_of(path)
+        local file = io.open(path, 'rb')
+        if file == nil then
+            return nil
+        end
+        local text = file:read('*a')
+        file:close()
+        return text
+    end
+    local text = text_of(presets.FILE)
+    if text == nil and vana.fs.exists(presets.FILE) then
+        return false
+    end
+    presets.fresh, presets.loaded = true, {}
+    if text ~= nil then
+        presets.list = presets.parse(text)
+        presets.sort()
+        return true
+    end
+    presets.list = {}
+    for _, old in ipairs(presets.OLD) do
+        for _, entry in ipairs(presets.parse(text_of(vana.paths.install .. '\\' .. old.file) or '', old.parts)) do
+            local name, n = entry.name, 1
+            while presets.find(entry.name) ~= nil do
+                entry.name = name .. (old.suffix or '') .. (n > 1 and ' ' .. n or '')
+                n = n + 1
+            end
+            presets.list[#presets.list + 1] = entry
+        end
+    end
+    presets.sort()
+    if #presets.list > 0 then
+        presets.write()
+    end
+    return true
+end
+
+function presets.ready()
+    if not presets.fresh then
+        presets.read()
+    end
+end
+
+-- the newest saved first (asked 2026-12-18), those saved in the same minute as they were in the list
+function presets.sort()
+    local place = {}
+    for i, entry in ipairs(presets.list) do
+        place[entry] = i
+    end
+    table.sort(presets.list, function (a, b)
+        if a.saved ~= b.saved then
+            return a.saved > b.saved -- ('2026-12-18 13:44')
+        end
+        return place[a] < place[b]
+    end)
+end
+
+-- the list read again, changed by `change` and written; false when it couldn't be
+function presets.edit(change)
+    if not presets.read() then
+        print('VanaCore: couldn\'t read the presets (' .. presets.FILE .. '): nothing was saved.')
+        return false
+    end
+    change(presets.list)
+    presets.sort()
+    presets.loaded = {}
+    return presets.write()
+end
+
+-- the name of the preset a part was last loaded from, or false (none, or it's deleted or no longer holds that part)
+function presets.current(id)
+    local now = presets.loaded[id]
+    if now == nil then
+        presets.ready()
+        local key = id == 'gfx' and 'preset' or id .. '.preset'
+        local name = vana.config.get('vana', key)
+        if id == 'options' and (name == nil or name == '') then
+            name = vana.config.get('vana', 'hud.preset')
+        end
+        local entry = name ~= nil and name ~= '' and presets.find(name, id) or nil
+        now = entry ~= nil and entry.name or false
+        presets.loaded[id] = now
+    end
+    return now
+end
+
+-- `parts` are now from the preset `name` (nil: from none)
+function presets.set_current(parts, name)
+    if parts.hud and not parts.options then -- (an options.preset not set goes by hud.preset: kept as it is)
+        vana.config.set('vana', 'options.preset', presets.current('options') or presets.NONE)
+    end
+    for _, part in ipairs(presets.PARTS) do
+        if parts[part.id] then
+            vana.config.set('vana', part.key, name or (part.id == 'options' and presets.NONE or nil))
+            presets.loaded[part.id] = name or false
+            presets.base[part.id] = nil
+        end
+    end
 end
 
 -- a preset's name: letters, digits, spaces, - and _ (it names the file an export writes)
@@ -943,20 +1060,27 @@ local function with_assets(rows)
     return out
 end
 
--- the keys a preset holds: every setting of its pages that resets, but PRESET_SKIP's and the kind's `without` tab's (`all`:
--- that tab's too, for Characters' copies); a Graphics panel shown on another page (Game Options' Mass Grass) is the page
--- its row.preset_page names. Never a row.no_preset's (Graphics > Display, Game Options > Settings: data.lua)
-local function preset_keys(all)
+-- the keys `parts` hold: every setting of their pages that resets, but PRESET_SKIP's and a part's `without` tab's (`all`:
+-- that tab's too, for Characters' copies); a Graphics panel shown on another page (Mods' Mass Grass) is the page its
+-- row.preset_page names. Never a row.no_preset's (Graphics > Display, Game Options > Settings: data.lua)
+function presets.keys(parts, all)
+    local homes = {} -- page id -> the part's, for the parts asked for
+    for _, part in ipairs(presets.PARTS) do
+        for id in pairs(parts[part.id] and part.pages or {}) do
+            homes[id] = part
+        end
+    end
     local keys, seen = {}, {}
     for _, page in ipairs(PAGES) do
-        if PRESET_PAGES[page.id] or PRESET_MOVED[page.id] or PANEL_HOSTS[page.id] then
+        if homes[page.id] or PANEL_HOSTS[page.id] then
             for _, whole in ipairs(with_assets(page_rows(page))) do
                 local home = whole.preset_page or page.id
-                for _, row in ipairs(whole.parts or { whole }) do -- (a chat window's place: its sliders and switch)
+                local part = homes[home]
+                for _, row in ipairs(part ~= nil and (whole.parts or { whole }) or {}) do -- (a chat window's place: its sliders and switch)
                     if M.resettable(row) and row.section ~= 'layout' and row.section ~= 'gamepads' and not whole.no_preset
-                       and (all or whole.old_tab == nil or whole.old_tab ~= preset_kind.without) then
+                       and (all or whole.old_tab == nil or whole.old_tab ~= part.without) then
                         local full = row.section .. '.' .. row.key
-                        if (PRESET_PAGES[home] or preset_moved(page.id, full)) and not PRESET_SKIP[full] and not seen[full] then
+                        if not PRESET_SKIP[full] and not seen[full] then
                             seen[full] = true
                             keys[#keys + 1] = { section = row.section, key = row.key, effect = row.effect, row = row, page = home }
                         end
@@ -968,25 +1092,19 @@ local function preset_keys(all)
     return keys
 end
 
--- Client > Characters' copies (copy.lua): the settings each sends. 'graphics': a Graphics preset's (the Graphics and
+-- Client > Characters' copies (copy.lua): the settings each sends. 'graphics': a preset's GFX (the Graphics and
 -- Experimental pages, Mass Grass) and Graphics > Display's renderer, background resolution, frame rate and picture rows (not the
--- window's mode, resolution or place: the Alt's own). 'options': a HUD preset's and the rest of Game Options (the world,
--- camera, trusts, zone lines and damage numbers rows a HUD preset leaves out). With each, the loaded preset's name.
--- { { section, key, restart } }, an effect's switch (<key>.enabled) after its strength.
-local COPY_EXTRA = {
+-- window's mode, resolution or place: the Alt's own). 'options': a preset's Game Options and HUD Layout and the rest of Game
+-- Options (the world, camera, trusts, zone lines and damage numbers rows a preset leaves out). With each, the loaded
+-- presets' names. { { section, key, restart } }, an effect's switch (<key>.enabled) after its strength.
+presets.COPY_EXTRA = {
     graphics = { { 'graphics', 'renderer', true }, { 'graphics', 'background', true }, { 'client', 'fps.max' },
                  { 'client', 'fps.cutscene' }, { 'client', 'cutscene.speed' }, { 'client', 'fps.background' }, { 'graphics', 'vsync' }, { 'graphics', 'vsync.cutscene' },
                  { 'graphics', 'antialias' }, { 'graphics', 'aspect' }, { 'vana', 'preset' } },
-    options = { { 'vana', 'hud.preset' } },
+    options = { { 'vana', 'hud.preset' }, { 'vana', 'options.preset' } },
 }
 function M.copy_keys(kind)
-    local was = preset_kind
-    use_kind(kind == 'graphics' and PRESET_KINDS.graphics or PRESET_KINDS.hud)
-    local ok, keys = pcall(preset_keys, true)
-    use_kind(was)
-    if not ok then
-        error(keys, 0)
-    end
+    local keys = presets.keys(kind == 'graphics' and { gfx = true } or presets.UI, true)
     local out, seen = {}, {}
     local function add(section, key, restart)
         local full = section .. '.' .. key
@@ -1001,20 +1119,15 @@ function M.copy_keys(kind)
             add(k.section, k.key .. '.enabled')
         end
     end
-    for _, k in ipairs(COPY_EXTRA[kind] or {}) do
+    for _, k in ipairs(presets.COPY_EXTRA[kind] or {}) do
         add(k[1], k[2], k[3])
     end
     return out
 end
 
--- [vana] preset and hud.preset read again (a copy from the Main changed them), and the presets' lists with them
+-- the loaded presets' names read again (a copy from the Main changed them), and the list with them
 function M.presets_reread()
-    for _, kind in pairs(PRESET_KINDS) do
-        kind.loaded, kind.loaded_read = nil, false
-        kind.state.read = false
-    end
-    st.loaded_preset, st.preset_read = nil, false
-    st.presets.read = false
+    presets.fresh, presets.loaded, presets.base = false, {}, {}
 end
 
 -- what a setting left unset runs with, as vanacore.ini's text; nil where its row can't say (kept elsewhere than the ini,
@@ -1030,57 +1143,80 @@ local function default_text(row)
     return nil
 end
 
--- the settings a preset of the kind holds, as they are now: every one, a setting left unset as its default
-local function preset_values()
-    local values = {}
-    for _, k in ipairs(preset_keys()) do
+-- the settings `parts` hold, as they are now: every one, a setting left unset as its default; and the list of their keys
+-- ('section.key'), those with nothing to say too
+function presets.values(parts)
+    local values, keys = {}, {}
+    for _, k in ipairs(presets.keys(parts)) do
+        local full = k.section .. '.' .. k.key
         local text = vana.config.get(k.section, k.key)
         if text == nil or text == '' then
             text = default_text(k.row)
         end
+        keys[#keys + 1] = full
         if text ~= nil and text ~= '' then
-            values[k.section .. '.' .. k.key] = text
+            values[full] = text
         end
         if k.effect then
             local on = vana.config.get(k.section, k.key .. '.enabled')
             if on == nil or on == '' then
                 on = '1' -- an effect's switch is on unless it says 0
             end
-            values[k.section .. '.' .. k.key .. '.enabled'] = on
+            keys[#keys + 1] = full .. '.enabled'
+            values[full .. '.enabled'] = on
         end
     end
-    return values
+    return values, keys
 end
 
-local function save_preset(name)
+-- The settings as they are now saved as `name`, `parts` of them (one of that name is replaced). Returns whether it was.
+function presets.save(name, parts)
     name = clean_name(name)
-    if name == '' then
-        return
+    if name == '' or next(parts) == nil then
+        return false
     end
     M.flush()
-    local values = preset_values()
-    local entry = nil
-    for _, e in ipairs(st.presets.list) do
-        if e.name:lower() == name:lower() then
-            entry = e
-        end
+    local entry = { name = name, saved = os.date('%Y-%m-%d %H:%M'), parts = {}, values = (presets.values(parts)) }
+    for id in pairs(parts) do
+        entry.parts[id] = true
     end
-    if entry == nil then
-        entry = { name = name }
-        st.presets.list[#st.presets.list + 1] = entry
+    if not presets.put(entry) then
+        return false
     end
-    entry.saved = os.date('%Y-%m-%d %H:%M')
-    entry.values = values
-    if write_presets() then
-        st.flash = { name = entry.name, what = 'saved', at = clock() }
-    end
+    st.flash = { name = entry.name, what = 'saved', at = clock() }
+    return true
 end
 
--- a preset's settings written: every key it names, and every other key of its pages back to the default; except the
--- Experimental page's when the preset holds none of them (one saved before that page was part of a preset): those stay as they are
-local function load_preset(entry)
+-- `entry` into the file, for the one of its name (whose spelling it keeps)
+function presets.put(entry)
+    local ok = presets.edit(function (list)
+        for i, e in ipairs(list) do
+            if e.name:lower() == entry.name:lower() then
+                entry.name = e.name
+                table.remove(list, i)
+                break
+            end
+        end
+        table.insert(list, 1, entry)
+    end)
+    for id, base in pairs(presets.base) do
+        if base.name == entry.name then
+            presets.base[id] = nil -- (Auto save goes on from what it holds now)
+        end
+    end
+    return ok
+end
+
+-- A preset's settings written (`only`: just these of its parts): every key it names, and every other key of those parts
+-- back to the default; except the Mods page's graphics when the preset holds none of them (one saved before they were part
+-- of a preset): those stay as they are
+function presets.load(entry, only)
     M.flush()
-    local keys = preset_keys()
+    local parts = {}
+    for id in pairs(entry.parts) do
+        parts[id] = (only == nil or only[id]) and true or nil
+    end
+    local keys = presets.keys(parts)
     local has_experimental = false
     for _, k in ipairs(keys) do
         local full = k.section .. '.' .. k.key
@@ -1100,23 +1236,62 @@ local function load_preset(entry)
     end
     vana.graphics.reload()
     M.rebuild()
-    set_current_preset(entry.name)
+    presets.set_current(parts, entry.name)
     st.flash = { name = entry.name, what = 'loaded', at = clock() }
 end
 
--- Vanilla UI (the HUD presets' save row): every setting a HUD preset holds back to its default, the game's own look: the
--- HUD Manager's windows' places, sizes, frames, Hide and Solid buttons switches, and Game Options' interface (the windows'
--- and buttons' looks, True Font, chat, menus, items, nameplates...); but the HUD Manager's own ([vana]: the grid, snap,
--- anchors). Until 2026-11-06 only the places, a few sizes and the Hide switches, so a flat button style or a hidden
--- frame stayed. No HUD preset is loaded after, so Auto save leaves the one that was as it is.
+-- Auto save ([vana] hud.autosave): the presets HUD Layout and Game Options were loaded from take what changed here since
+-- the last look (hud.autosave says when). Only what changed is written: another game's changes to the same preset stay.
+function presets.autosave()
+    local changed, any = {}, false -- preset name -> { ['section.key'] = text or false }
+    local seen = {}
+    for id in pairs(presets.UI) do
+        local name = presets.current(id)
+        local entry = name and presets.find(name, id) or nil
+        if entry ~= nil then
+            local base = presets.base[id]
+            local was = base ~= nil and base.name == name and base.values or entry.values
+            local values, keys = presets.values({ [id] = true })
+            for _, full in ipairs(keys) do
+                if values[full] ~= was[full] then
+                    changed[name] = changed[name] or {}
+                    changed[name][full] = values[full] or false
+                    any = true
+                end
+            end
+            seen[id] = { name = name, values = values }
+        end
+    end
+    if any and not presets.edit(function ()
+        for name, keys in pairs(changed) do
+            local entry = presets.find(name)
+            if entry ~= nil then
+                for full, text in pairs(keys) do
+                    entry.values[full] = text or nil
+                end
+                entry.saved = os.date('%Y-%m-%d %H:%M')
+            end
+        end
+    end) then
+        return -- (not saved: looked at again at the next change)
+    end
+    for id, base in pairs(seen) do
+        presets.base[id] = base
+    end
+end
+
+-- Vanilla UI (the Presets page's button): every Game Options and HUD Layout setting a preset holds back to its default, the
+-- game's own look: the HUD Manager's windows' places, sizes, frames, Hide and Solid buttons switches, and Game Options'
+-- interface (the windows' and buttons' looks, True Font, chat, menus, items, nameplates...); but the HUD Manager's own
+-- ([vana]: the grid, snap, anchors). Until 2026-11-06 only the places, a few sizes and the Hide switches, so a flat button
+-- style or a hidden frame stayed. No preset is loaded for them after, so Auto save leaves the one that was as it is.
 -- True Font off too: each area's switch at the end of its font line ([client] menu.font, buttons.font, chat.font... sharp or
--- game) taken out, which is off (the game's letters; chatfont.cpp read_want), on every page a HUD preset reads, Options'
--- rows too. A line's own reset and a preset leave a switch alone, so Vanilla UI kept True Font on (2026-11-10). Not
--- the nameplates' or the damage numbers' ([graphics] nameplates.font, damage.font): theirs stay as they are.
-local function vanilla_ui()
+-- game) taken out, which is off (the game's letters; chatfont.cpp read_want), on both pages, Options' rows too. A line's own
+-- reset and a preset leave a switch alone, so Vanilla UI kept True Font on (2026-11-10). Not the nameplates' or the damage
+-- numbers' ([graphics] nameplates.font, damage.font): theirs stay as they are.
+function presets.vanilla_ui()
     M.flush()
-    use_kind(PRESET_KINDS.hud) -- (its button is on the HUD presets' row: already the kind)
-    for _, k in ipairs(preset_keys()) do
+    for _, k in ipairs(presets.keys(presets.UI)) do
         if k.section ~= 'vana' then
             vana.config.set(k.section, k.key, nil)
             if k.effect then
@@ -1126,7 +1301,7 @@ local function vanilla_ui()
     end
     local switched_off = {}
     for _, page in ipairs(PAGES) do
-        if PRESET_PAGES[page.id] then
+        if page.id == 'hud' or page.id == 'options' then
             for _, whole in ipairs(page_rows(page)) do
                 for _, row in ipairs({ whole, unpack(whole.parts or {}) }) do
                     local switch = row.switch
@@ -1140,21 +1315,41 @@ local function vanilla_ui()
     end
     vana.graphics.reload() -- (the nameplates' settings are [graphics])
     M.rebuild()
-    set_current_preset(nil)
-    st.flash = { name = '', what = 'vanilla', at = clock() }
+    presets.set_current(presets.UI, nil)
+    st.flash = { name = 'Vanilla UI', what = 'loaded', at = clock() }
 end
 
-local function delete_preset(entry)
-    for i, e in ipairs(st.presets.list) do
-        if e == entry then
-            table.remove(st.presets.list, i)
-            break
+function presets.delete(name)
+    local was = {} -- (the parts loaded from it: from none now)
+    for _, part in ipairs(presets.PARTS) do
+        was[part.id] = presets.current(part.id) == name or nil
+    end
+    if presets.edit(function (list)
+        for i, e in ipairs(list) do
+            if e.name == name then
+                table.remove(list, i)
+                break
+            end
         end
+    end) and next(was) ~= nil then
+        presets.set_current(was, nil)
     end
-    if st.loaded_preset == entry.name then
-        set_current_preset(nil)
+end
+
+-- What a preset from before parts were kept holds (an older export), by whose settings most of its keys are: it was a
+-- Graphics preset or a HUD one (Game Options with it), never a mix.
+function presets.guess_parts(values)
+    local function count(parts)
+        local n = 0
+        for _, k in ipairs(presets.keys(parts)) do
+            n = n + (values[k.section .. '.' .. k.key] ~= nil and 1 or 0)
+        end
+        return n
     end
-    write_presets()
+    if count({ gfx = true }) >= count(presets.UI) then
+        return { gfx = true }
+    end
+    return { options = true, hud = true }
 end
 
 -- Export and import: a preset as <install>\presets\<name>.json ({ "name", "saved", "settings": { "section.key": "value" } }),
@@ -1315,9 +1510,9 @@ local function layout_now()
 end
 M.layout_now = layout_now -- (Characters' Copy Addons/Plugins sends them: copy.lua)
 
--- what an export carries: the preset, and with `windows` the addons' windows as they are now (if any have been placed)
+-- what an export carries: the preset and the parts it holds, and with `windows` the addons' windows as they are now (if any have been placed)
 local function share_data(entry, windows)
-    local data = { name = entry.name, saved = entry.saved, values = entry.values }
+    local data = { name = entry.name, saved = entry.saved, parts = presets.parts_text(entry.parts), values = entry.values }
     if windows then
         local screen, list = layout_now()
         if list ~= nil and #list > 0 then
@@ -1327,10 +1522,11 @@ local function share_data(entry, windows)
     return data
 end
 
--- the JSON of an export: { name, saved, screen: [w, h], windows: [ { name, x, y, w, h, scale } ], settings: { key: value } }
+-- the JSON of an export: { name, saved, parts: 'gfx,options,hud', screen: [w, h], windows: [ { name, x, y, w, h, scale } ], settings: { key: value } }
 local function json_text(data)
     local num = M.share.num
-    local out = { '{\n  "name": ' .. json_string(data.name) .. ',\n  "saved": ' .. json_string(data.saved) }
+    local out = { '{\n  "name": ' .. json_string(data.name) .. ',\n  "saved": ' .. json_string(data.saved)
+                  .. ',\n  "parts": ' .. json_string(data.parts) }
     if data.windows ~= nil then
         out[#out + 1] = ',\n  "screen": [' .. num(data.screen[1]) .. ', ' .. num(data.screen[2]) .. '],\n  "windows": ['
         for i, w in ipairs(data.windows) do
@@ -1352,10 +1548,10 @@ local function json_text(data)
     return table.concat(out)
 end
 
--- a preset as <install>\presets\<name>.<ext>.json (ext: gfx or hud; with `windows`, the addons' windows too), the folder opened
-local function export_preset(entry, windows, ext)
+-- a preset as <install>\presets\<name>.json (with `windows`, the addons' windows too), the folder opened
+local function export_preset(entry, windows)
     vana.fs.create_dir(PRESETS_DIR)
-    local path = PRESETS_DIR .. '\\' .. entry.name .. '.' .. ext .. '.json'
+    local path = PRESETS_DIR .. '\\' .. entry.name .. '.json'
     local file, why = io.open(path, 'wb')
     if file == nil then
         print('VanaCore: can\'t write ' .. path .. ': ' .. tostring(why))
@@ -1426,7 +1622,7 @@ local function read_text(path)
 end
 
 -- A preset in text: the string Export shows (share.lua's) or the .json it writes ({ name, saved, settings }, or a flat object
--- of settings; "screen" and "windows" when it carries the addons' windows). { name, saved, values, screen, windows } and how
+-- of settings; "screen" and "windows" when it carries the addons' windows). { name, saved, parts, values, screen, windows } and how
 -- many settings, or nil and what's wrong (nil, nil for nothing yet). `fallback`: the name for one that gives none.
 local function parse_preset(text, fallback)
     text = (text or ''):gsub('^%s+', ''):gsub('%s+$', '')
@@ -1440,7 +1636,8 @@ local function parse_preset(text, fallback)
             return nil, 'That JSON can\'t be read: ' .. tostring(problem or 'not an object') .. '.'
         end
         local settings = type(object.settings) == 'table' and object.settings or object
-        data = { name = type(object.name) == 'string' and object.name or fallback or '', saved = type(object.saved) == 'string' and object.saved or '', values = {} }
+        data = { name = type(object.name) == 'string' and object.name or fallback or '', saved = type(object.saved) == 'string' and object.saved or '',
+                 parts = type(object.parts) == 'string' and object.parts or nil, values = {} }
         for key, value in pairs(settings) do
             if type(key) == 'string' and key:find('.', 1, true) and (type(value) == 'string' or type(value) == 'number' or type(value) == 'boolean') then
                 data.values[key] = type(value) == 'boolean' and (value and '1' or '0') or tostring(value)
@@ -1473,6 +1670,11 @@ local function parse_preset(text, fallback)
     if n == 0 and data.windows == nil then
         return nil, 'That preset holds no settings.'
     end
+    M.old_preset_keys(data.values)
+    data.parts = presets.parse_parts(data.parts)
+    if n > 0 and next(data.parts) == nil then
+        data.parts = presets.guess_parts(data.values) -- (from before an export said)
+    end
     data.name = clean_name(data.name)
     if data.name == '' then
         data.name = clean_name(fallback or '') ~= '' and clean_name(fallback) or 'Imported'
@@ -1483,27 +1685,13 @@ local function parse_preset(text, fallback)
     return data, nil, n
 end
 
-local function preset_named(name)
-    for _, e in ipairs(st.presets.list) do
-        if e.name:lower() == name:lower() then
-            return e
-        end
-    end
-    return nil
-end
-
--- a parsed preset kept with the user's (one of the same name is replaced)
+-- a parsed preset kept with the user's (one of the same name is replaced); nil when it couldn't be
 local function store_preset(data)
-    local entry = preset_named(data.name)
-    if entry == nil then
-        entry = { name = data.name }
-        st.presets.list[#st.presets.list + 1] = entry
+    local entry = { name = data.name, saved = os.date('%Y-%m-%d %H:%M'), parts = data.parts, values = data.values } -- (the newest: on top)
+    if not presets.put(entry) then
+        return nil
     end
-    entry.saved = data.saved
-    entry.values = M.old_preset_keys(data.values)
-    if write_presets() then
-        st.flash = { name = entry.name, what = 'imported', at = clock() }
-    end
+    st.flash = { name = entry.name, what = 'imported', at = clock() }
     return entry
 end
 
@@ -4117,80 +4305,113 @@ end
 
 
 -------------------------------------------------------------------------------
--- The Presets page
+-- The Presets page: its Presets (save, the saved ones, the bundled ones) and its Import, the two in its list
 -------------------------------------------------------------------------------
 
--- Bundled presets: Low, Medium, High and Max (QUALITY) as a list under the saved ones on the Presets page, each with
--- a Load; the one the settings are at in cyan, as the loaded saved preset is. Returns the height drawn.
-local BUNDLED_WORDS = {
+-- Bundled presets: Low, Medium, High and Max (QUALITY: some of GFX) as a list under the saved ones; the one the graphics
+-- settings are at with a green tick, as a loaded saved preset has. Returns the height drawn.
+presets.BUNDLED_WORDS = {
     'Effects off, draw distance 1x',
     'Lighter shadows, draw distance 3x',
     "VanaCore's defaults",
     'Everything up, draw distance 8x, FXAA',
 }
 
-local function draw_bundled_presets(x, y, w)
+function presets.draw_bundled(x, y, w)
     local dl = imgui.GetWindowDrawList()
     local now = clock()
     local lx, right = x + S(LEFT), x + w - S(RIGHT)
     local at = y
-    local title = M.hy.caps('Bundled presets')
-    M.text_mid(dl, lx, at + S(HEAD_H) / 2 + S(2), title, P.white, head_font())
+    M.text_mid(dl, lx, at + S(HEAD_H) / 2 + S(2), M.hy.caps('Bundled presets'), P.white, head_font())
     at = at + S(HEAD_H) + S(2) + S(M.hy.TITLE_PAD)
     local now_at = quality_now()
-    local enabled = M.effects_available()
-    for i, name in ipairs(QUALITY.names) do
+    -- a line: its name loads it (white and underlined under the mouse), then its words; what it sets at the right
+    local function line(name, words, ticked, enabled, tip)
         local cy = at + S(ROW_H) / 2
         if M.over(x, at, w, S(ROW_H)) then
             M.fill(dl, x + S(4), at, w - S(8), S(ROW_H), P.hover, S(3), 0, 0.8)
         end
-        -- its name loads it, as a saved preset's does: white and underlined under the mouse
         local name_w = M.measure(name, fonts.text, BODY)
-        local name_over, name_click = M.hit('##bundled.' .. name .. '.name', lx - S(4), at, name_w + S(8), S(ROW_H))
-        local colour = (name_over and enabled) and P.white or P.cyan
+        local over, clicked = M.hit('##bundled.' .. name .. '.name', lx - S(4), at, name_w + S(8), S(ROW_H))
+        local colour = (over and enabled) and P.white or P.cyan
         M.text_mid(dl, lx, cy, name, colour, fonts.text, BODY)
-        if i == now_at then -- (the settings as they are: a green tick after its name)
+        if ticked then -- (the settings as they are: a green tick after its name)
             M.icon_centred(dl, lx + name_w + S(10), cy, 'check', P.green, 11)
             name_w = name_w + S(16)
         end
-        if name_over then
+        if over then
             if enabled then
                 M.hline(dl, lx, lx + name_w, cy + S(BODY) / 2 + S(1), colour, 0.7)
             end
-            M.tooltip(enabled and ('Load ' .. name .. ': shadows, occlusion, fog, bloom, god rays, reflections, texture filtering, draw distance, anti-aliasing and glow together.\nNot the resolution, DLSS or the renderer.')
-                      or "Needs VanaCore's renderer")
+            M.tooltip(tip)
         end
-        M.text_mid(dl, lx + name_w + S(8), cy, BUNDLED_WORDS[i], P.faint, fonts.text, SMALL)
+        M.text_mid(dl, lx + name_w + S(8), cy, words, P.faint, fonts.text, SMALL)
         local flash = st.flash
-        if flash ~= nil and flash.name == name and flash.what == 'loaded' and now - flash.at < 2.5 then
-            M.text_right_mid(dl, right - S(10), cy, 'loaded', P.teal, fonts.text, SMALL)
-        end
-        if name_click and enabled then
+        local loaded = flash ~= nil and flash.name == name and flash.what == 'loaded' and now - flash.at < 2.5
+        M.text_right_mid(dl, right - S(4), cy, loaded and 'loaded' or 'GFX', loaded and P.teal or P.faint, fonts.text, SMALL)
+        at = at + S(ROW_H)
+        return clicked and enabled
+    end
+    local enabled = M.effects_available()
+    for i, name in ipairs(QUALITY.names) do
+        if line(name, presets.BUNDLED_WORDS[i], i == now_at, enabled,
+                enabled and ('Load ' .. name .. ': shadows, occlusion, fog, bloom, god rays, reflections, texture filtering, draw distance, anti-aliasing and glow together.\nNot the resolution, DLSS or the renderer.')
+                or "Needs VanaCore's renderer") then
             apply_quality(i)
             st.flash = { name = name, what = 'loaded', at = now }
         end
-        at = at + S(ROW_H)
     end
     return at - y
 end
 
-local SAVE_H = 30 -- the name field and its buttons
-
-local function draw_save_row(id, lx, right, cy)
+-- Vanilla UI, a button of its own under them (asked 2026-12-18): Game Options and HUD Layout back to the game's own look, asked
+-- twice, as Delete is. Returns the height drawn.
+function presets.draw_vanilla(x, y, w)
     local dl = imgui.GetWindowDrawList()
     local now = clock()
-    -- the name field in a well of its own, then Save, Import and (the HUD presets') Vanilla UI at the end of the line,
-    -- all one height
+    local lx, right = x + S(LEFT), x + w - S(RIGHT)
+    M.text_mid(dl, lx, y + S(HEAD_H) / 2 + S(2), M.hy.caps('Reset'), P.white, head_font())
+    local at = y + S(HEAD_H) + S(2) + S(M.hy.TITLE_PAD)
+    local cy = at + S(presets.SAVE_H) / 2
+    local flash, confirm = st.flash, st.confirm
+    local asking = confirm ~= nil and confirm.name == '##vanilla' and now - confirm.at < 3
+    local done = flash ~= nil and flash.name == 'Vanilla UI' and now - flash.at < 2.5
+    local vw = M.button_width('Vanilla UI', 'reset') + S(8)
+    M.text_mid(dl, lx, cy, done and 'UI back to vanilla' or 'Puts your Game Options and HUD Layout back to the defaults.', done and P.teal or P.text2,
+               fonts.text, SMALL + 0.5)
+    local clicked = M.button('##presets.vanilla', right - vw, cy, asking and 'Sure?' or 'Vanilla UI', 'reset', asking and 'danger' or 'neutral',
+                             true, nil, presets.SAVE_H, vw)
+    if imgui.IsItemHovered() then
+        M.tooltip(asking and 'Click again to put the UI back to the game\'s own'
+                  or 'Windows in the game\'s own places, frames shown, buttons and letters the game\'s.\nThe HUD Manager\'s grid and snap stay, and so do your graphics. Save a preset first to come back to this one.')
+    end
+    if clicked then
+        if asking then
+            st.confirm = nil
+            presets.vanilla_ui()
+        else
+            st.confirm = { name = '##vanilla', at = now }
+        end
+    end
+    return at + S(presets.SAVE_H) - y
+end
+
+presets.SAVE_H = 30  -- the name field and Save
+presets.TICKS_H = 30 -- the checkboxes' line under them
+presets.ENTRY_H = 46 -- a saved preset: its name, then what it holds and when it was saved under it
+
+-- the name field in a well of its own and Save at the end of the line, all one height; what to save under them
+function presets.draw_save(id, lx, right, y)
+    local dl = imgui.GetWindowDrawList()
+    local now = clock()
     local gap = S(10)
-    local iw = M.button_width('Import', 'downloading') + S(8)
+    local cy = y + S(presets.SAVE_H) / 2
     local sw_ = M.button_width('Save', 'check') + S(8)
-    local vanilla = preset_kind == PRESET_KINDS.hud
-    local vw = vanilla and M.button_width('Vanilla UI', 'reset') + S(8) or 0
-    local fh = S(SAVE_H)
-    local input_w = right - lx - sw_ - iw - gap * 2 - (vanilla and vw + gap or 0) -- (the same gap between each)
+    local fh = S(presets.SAVE_H)
+    local input_w = right - lx - sw_ - gap
     local fy = cy - fh / 2
     M.fill(dl, lx, fy, input_w, fh, P.well, S(5))
-    M.outline(dl, lx, fy, input_w, fh, P.text2, S(5), 0, 1, 0.45) -- (as bright as Vanilla UI's)
+    M.outline(dl, lx, fy, input_w, fh, P.text2, S(5), 0, 1, 0.45)
     local text_h = S(BODY - 0.5)
     imgui.SetCursorScreenPos({ lx + S(4), fy + 1 })
     imgui.SetNextItemWidth(input_w - S(8))
@@ -4207,125 +4428,269 @@ local function draw_save_row(id, lx, right, cy)
     M.pop()
     imgui.PopStyleVar(3)
     imgui.PopStyleColor(3)
-    local named = clean_name(st.presets.name[1]) ~= ''
-    local clicked = M.button(id .. '.save', lx + input_w + gap, cy, 'Save', 'check', 'success', named, nil, SAVE_H, sw_)
-    if clicked or (entered and named) then
-        save_preset(st.presets.name[1])
+    local parts = st.presets.parts
+    local can = clean_name(st.presets.name[1]) ~= '' and next(parts) ~= nil
+    local clicked = M.button(id .. '.save', right - sw_, cy, 'Save', 'check', 'success', can, nil, presets.SAVE_H, sw_)
+    if imgui.IsItemHovered() and next(parts) == nil then
+        M.tooltip('Tick something to include')
+    end
+    if (clicked or entered) and can and presets.save(st.presets.name[1], parts) then
         st.presets.name[1] = ''
     end
-    -- Import: a pasted string, or a .json picked with Windows' dialog (the dialog below)
-    local import = M.button(id .. '.import', lx + input_w + gap + sw_ + gap, cy, 'Import', 'downloading', 'secondary', true, nil, SAVE_H, iw)
-    if imgui.IsItemHovered() then
-        M.tooltip('A preset from a string someone gave you, or from a .json file (one Export wrote, in ' .. PRESETS_DIR .. ')')
-    end
-    if import then
-        st.dialog = { kind = 'import', text = { '' }, place = true, opens = true, focus = true }
-    end
-    -- Vanilla UI: asked twice, as Delete is
-    if vanilla then
-        local confirm = st.confirm
-        local asking = confirm ~= nil and confirm.name == '##vanilla' and now - confirm.at < 3
-        local reset = M.button(id .. '.vanilla', right - vw, cy, asking and 'Sure?' or 'Vanilla UI', 'reset', asking and 'danger' or 'neutral',
-                               true, nil, SAVE_H, vw)
-        if imgui.IsItemHovered() then
-            M.tooltip(asking and 'Click again to put the UI back to the game\'s own'
-                      or 'Every HUD and interface setting back to its default: windows in the game\'s own places, frames shown,\nbuttons and letters the game\'s. The HUD Manager\'s grid and snap stay. Save a preset first to come back to this one.')
-        end
-        if reset then
-            if asking then
-                st.confirm = nil
-                vanilla_ui()
-            else
-                st.confirm = { name = '##vanilla', at = now }
-            end
-        end
-    end
     local flash = st.flash
-    if flash ~= nil and (flash.what == 'saved' or flash.what == 'vanilla') and now - flash.at < 2.5 then
+    if flash ~= nil and flash.what == 'saved' and now - flash.at < 2.5 then
         -- in the name field's well, at its right (the field is empty after a save)
-        M.text_right_mid(dl, lx + input_w - S(10), cy, flash.what == 'vanilla' and 'UI back to vanilla' or 'saved ' .. flash.name, P.teal, fonts.text, SMALL)
+        M.text_right_mid(dl, lx + input_w - S(10), cy, 'saved ' .. flash.name, P.teal, fonts.text, SMALL)
     end
+    -- what goes in it, each a checkbox
+    local ty = y + fh + S(4) + S(presets.TICKS_H) / 2
+    local tx = lx + S(2)
+    M.text_mid(dl, tx, ty, 'Include', P.dim, fonts.text, SMALL + 0.5)
+    tx = tx + M.measure('Include', fonts.text, SMALL + 0.5) + S(14)
+    for _, part in ipairs(presets.PARTS) do
+        local width = M.checkbox_width(part.label)
+        local on, flipped = M.checkbox(id .. '.part.' .. part.id, tx, ty, part.label, parts[part.id] == true, true)
+        if flipped then
+            parts[part.id] = on or nil
+        end
+        if M.over(tx, ty - S(10), width, S(20)) then
+            M.tooltip(part.tip)
+        end
+        tx = tx + width + S(18)
+    end
+    return fh + S(4) + S(presets.TICKS_H)
 end
 
-local function preset_count(entry)
-    local n = 0
-    for _ in pairs(entry.values) do
-        n = n + 1
-    end
-    return n
-end
-
-local function draw_preset_row(id, entry, lx, right, cy)
+function presets.draw_entry(id, entry, lx, right, y)
     local dl = imgui.GetWindowDrawList()
     local now = clock()
-    -- its name loads it, asked first (the dialog below): white and underlined under the mouse, the loaded one cyan
-    local name_w = M.measure(entry.name, fonts.text, BODY)
-    local name_over, name_click = M.hit(id .. '.name', lx - S(4), cy - S(ROW_H) / 2, name_w + S(8), S(ROW_H))
-    local active = entry.name == current_preset()
+    local cy, cy2 = y + S(15), y + S(33)
+    -- its name loads it, asked first (the dialog below): white and underlined under the mouse
+    local name = M.fit(entry.name, right - lx - S(230), fonts.text, BODY)
+    local name_w = M.measure(name, fonts.text, BODY)
+    local name_over, name_click = M.hit(id .. '.name', lx - S(4), cy - S(12), name_w + S(8), S(24))
     local colour = name_over and P.white or P.cyan
-    M.text_mid(dl, lx, cy, entry.name, colour, fonts.text, BODY)
-    if active then -- (the loaded one: a green tick after its name)
-        M.icon_centred(dl, lx + name_w + S(10), cy, 'check', P.green, 11)
-        name_w = name_w + S(16)
-    end
+    M.text_mid(dl, lx, cy, name, colour, fonts.text, BODY)
     if name_over then
         M.hline(dl, lx, lx + name_w, cy + S(BODY) / 2 + S(1), colour, 0.7)
         M.tooltip('Load ' .. entry.name)
     end
     if name_click then
-        st.dialog = { kind = 'load', entry = entry, presets = preset_kind, opens = true }
+        st.dialog = { kind = 'load', entry = entry, opens = true }
     end
-    M.text_mid(dl, lx + name_w + S(8), cy, entry.saved .. '  ·  ' .. preset_count(entry) .. ' settings', P.faint, fonts.text, SMALL)
+    -- what it holds, in green where your settings are from it (and a green tick after its name), then when it was saved
+    local tx, active = lx, false
+    for _, part in ipairs(presets.PARTS) do
+        if entry.parts[part.id] then
+            local from_it = presets.current(part.id) == entry.name
+            active = active or from_it
+            if tx > lx then
+                M.text_mid(dl, tx, cy2, '·', P.faint, fonts.text, SMALL)
+                tx = tx + M.measure('·', fonts.text, SMALL) + S(5)
+            end
+            M.text_mid(dl, tx, cy2, part.label, from_it and P.green or P.text2, fonts.text, SMALL)
+            tx = tx + M.measure(part.label, fonts.text, SMALL) + S(5)
+        end
+    end
+    M.text_mid(dl, tx + S(6), cy2, entry.saved, P.faint, fonts.text, SMALL)
+    if active then
+        M.icon_centred(dl, lx + name_w + S(10), cy, 'check', P.green, 11)
+    end
     -- its buttons, icons only, no frame (each its tooltip), from the right: Delete (asked twice), Export, and Update first,
     -- in green; each brightens under the mouse (Load is the name)
     local confirm = st.confirm
     local asking = confirm ~= nil and confirm.name == entry.name and now - confirm.at < 3
     local step, size = S(28), 13
+    local by = y + S(presets.ENTRY_H) / 2
     local cx = right - S(10)
-    local del, del_over = M.icon_button(id .. '.delete', cx, cy, 'trash', size, '#FF8A9A', asking and '#FF8A9A' or P.rose)
+    local del, del_over = M.icon_button(id .. '.delete', cx, by, 'trash', size, '#FF8A9A', asking and '#FF8A9A' or P.rose)
     if del_over then
         M.tooltip(asking and 'Click again to delete ' .. entry.name or 'Delete ' .. entry.name)
     end
     cx = cx - step
-    local export, export_over = M.icon_button(id .. '.export', cx, cy, 'share', size, P.white, P.text2)
+    local export, export_over = M.icon_button(id .. '.export', cx, by, 'share', size, P.white, P.text2)
     if export_over then
         M.tooltip('Export: shows ' .. entry.name .. ' as a string to copy, or saves it as a .json file in ' .. PRESETS_DIR)
     end
     cx = cx - step
-    local update, update_over = M.icon_button(id .. '.update', cx, cy, 'save', size, P.white, P.green)
+    local update, update_over = M.icon_button(id .. '.update', cx, by, 'save', size, P.white, P.green)
     if update_over then
-        M.tooltip('Update: saves the settings you have now into ' .. entry.name)
+        M.tooltip('Update: saves the ' .. presets.words(entry.parts) .. ' settings you have now into ' .. entry.name)
     end
     local at = cx - S(10)
-    if asking then
-        M.text_right_mid(dl, at - S(4), cy, 'Click the bin again to delete', P.rose, fonts.text, SMALL)
-    end
     local flash = st.flash
-    if not asking and flash ~= nil and flash.name == entry.name and flash.what ~= 'saved' and now - flash.at < 2.5 then
-        M.text_right_mid(dl, at - S(4), cy, flash.what, P.teal, fonts.text, SMALL)
+    if asking then
+        M.text_right_mid(dl, at - S(4), by, 'Click the bin again to delete', P.rose, fonts.text, SMALL)
+    elseif flash ~= nil and flash.name == entry.name and flash.what ~= 'saved' and now - flash.at < 2.5 then
+        M.text_right_mid(dl, at - S(4), by, flash.what, P.teal, fonts.text, SMALL)
     end
-    if update then
-        save_preset(entry.name)
+    if update and presets.save(entry.name, entry.parts) then
         st.flash = { name = entry.name, what = 'updated', at = now }
     end
     if export then
-        st.dialog = { kind = 'export', entry = entry, windows = false, text = { '' }, opens = true, ext = preset_kind.ext }
+        st.dialog = { kind = 'export', entry = entry, windows = false, text = { '' }, opens = true }
     end
     if del then
         if asking then
             st.confirm = nil
-            delete_preset(entry)
+            presets.delete(entry.name)
         else
             st.confirm = { name = entry.name, at = now }
         end
     end
 end
 
+-- The page's Presets: Save, the saved presets, the bundled ones, then Vanilla UI; returns the height drawn
+function presets.draw_list(x, y, w)
+    local dl = imgui.GetWindowDrawList()
+    if not presets.fresh or clock() - presets.shown_at > 1 then
+        presets.read() -- (just come up: what another game saved meanwhile is in it)
+    end
+    presets.shown_at = clock()
+    local lx, right = x + S(LEFT), x + w - S(RIGHT)
+    local at = y + S(6)
+    at = at + presets.draw_save('##presets.save', lx, right, at) + S(8)
+    M.text_mid(dl, lx, at + S(HEAD_H) / 2 + S(2), M.hy.caps('Saved presets'), P.white, head_font())
+    at = at + S(HEAD_H) + S(2) + S(M.hy.TITLE_PAD)
+    if #presets.list == 0 then
+        M.icon_centred(dl, lx + S(6), at + S(ROW_H) / 2, 'info', P.dim, 10)
+        M.text_mid(dl, lx + S(20), at + S(ROW_H) / 2, 'No presets yet: name the settings you have now and save them.', P.text2, fonts.text, BODY - 1)
+        at = at + S(ROW_H)
+    end
+    for _, entry in ipairs(presets.list) do -- (a delete or an update puts a new list in its place: this frame draws the old one)
+        if M.over(x, at, w, S(presets.ENTRY_H)) then
+            M.fill(dl, x + S(4), at, w - S(8), S(presets.ENTRY_H), P.hover, S(3), 0, 0.8)
+        end
+        presets.draw_entry('##preset.' .. entry.name, entry, lx, right, at)
+        at = at + S(presets.ENTRY_H)
+    end
+    at = at + S(10)
+    at = at + presets.draw_bundled(x, at, w) + S(14)
+    at = at + presets.draw_vanilla(x, at, w)
+    return at - y + S(4)
+end
+
+-- "2560 x 1440"
+local function size_text(size)
+    return M.share.num(size[1]) .. ' x ' .. M.share.num(size[2])
+end
+
+-- The page's Import: a string pasted, or a .json opened; what's in it under the box, and the addons' windows it carries placed
+-- if asked. st.import: { text = { the box }, place (the addons' windows too), parsed_for, data, problem, count }. Once it's
+-- in, the page goes to its Presets, where it is. Returns the height drawn.
+function presets.draw_import(x, y, w)
+    local dl = imgui.GetWindowDrawList()
+    presets.ready()
+    st.import = st.import or { text = { '' }, place = true }
+    local d = st.import
+    local lx, right = x + S(LEFT), x + w - S(RIGHT)
+    local at = y
+    local function line(text, color)
+        M.text_mid(dl, lx, at + S(10), text, color, fonts.text, SMALL + 0.5)
+        at = at + S(20)
+    end
+    M.text_mid(dl, lx, at + S(HEAD_H) / 2 + S(2), M.hy.caps('Import a preset'), P.white, head_font())
+    at = at + S(HEAD_H) + S(2) + S(M.hy.TITLE_PAD)
+    line('Paste a preset string, or open a .json file that Export saved.', P.dim)
+    at = at + S(6)
+    local bh = S(150)
+    dialog_box('##import.text', lx, at, right - lx, bh, d.text, 65536, 0)
+    if d.text[1] == '' then
+        M.text_mid(dl, lx + S(12), at + S(16), 'Paste the string here', P.faint, fonts.text, SMALL + 0.5)
+    end
+    at = at + bh + S(10)
+    if d.parsed_for ~= d.text[1] then
+        d.parsed_for = d.text[1]
+        d.data, d.problem, d.count = parse_preset(d.text[1], d.file_name)
+    end
+    -- the buttons, at the box's foot: Paste and Open file at the left, Clear and Import at the right
+    local data = d.data
+    local cy = at + S(14)
+    local pw_ = M.button_width('Paste', 'paste') + S(8)
+    local fw = M.button_width('Open file', 'folder') + S(8)
+    local cw = M.button_width('Clear', nil) + S(8)
+    local iw = M.button_width('Import', 'downloading') + S(8)
+    if M.button('##import.paste', lx, cy, 'Paste', 'paste', 'secondary', true, nil, 28, pw_) then
+        d.text[1], d.file_name = (imgui.GetClipboardText() or ''):sub(1, 60000), nil
+    end
+    if imgui.IsItemHovered() then
+        M.tooltip('The text you last copied, into the box')
+    end
+    if M.button('##import.file', lx + pw_ + S(8), cy, 'Open file', 'folder', 'ghost', true, nil, 28, fw) then
+        d.pick = true
+    end
+    if imgui.IsItemHovered() then
+        M.tooltip('A .json file Export saved (in ' .. PRESETS_DIR .. ')')
+    end
+    -- the dialog once the click is let go (it's taken on the press): Windows' own loop mustn't open with a button held
+    if d.pick and not imgui.IsMouseDown(0) then
+        d.pick = nil
+        local path = pick_file()
+        local text = path ~= nil and read_text(path) or nil
+        if text ~= nil then
+            d.text[1] = text:sub(1, 60000)
+            d.file_name = path:match('([^\\/]+)%.%w+$')
+            d.file_name = d.file_name and (d.file_name:gsub('%.gfx$', ''):gsub('%.hud$', ''))
+            d.parsed_for = nil
+        end
+    end
+    if M.button('##import.clear', right - iw - S(8) - cw, cy, 'Clear', nil, 'ghost', d.text[1] ~= '', nil, 28, cw) then
+        st.import = nil
+        return at + S(28) - y
+    end
+    local import = M.button('##import.go', right - iw, cy, 'Import', 'downloading', 'accent', data ~= nil, nil, 28, iw) and data ~= nil
+    at = at + S(28) + S(12)
+    -- what's in the box
+    if data ~= nil then
+        line('"' .. data.name .. '": ' .. d.count .. (d.count == 1 and ' setting' or ' settings')
+             .. (data.windows ~= nil and (', ' .. #data.windows .. (#data.windows == 1 and ' addon window' or ' addon windows')) or ''), P.teal)
+        if next(data.parts) ~= nil then
+            line('Holds ' .. presets.words(data.parts) .. '.', P.text2)
+        end
+        if presets.find(data.name) ~= nil then
+            line('Replaces your preset of the same name.', P.amber)
+        end
+    elseif d.problem ~= nil then
+        line(d.problem, P.rose)
+    end
+    -- the addons' windows it carries: placed now, in proportion to this screen
+    if data ~= nil and data.windows ~= nil then
+        at = at + S(6)
+        local on, switched = M.switch('##import.place', lx, at + S(10), d.place, true)
+        if switched then
+            d.place = on
+        end
+        M.text_mid(dl, lx + S(M.SW_W) + S(10), at + S(10), 'Place the addon windows too', P.text, fonts.text, BODY - 1)
+        at = at + S(22)
+        local sw, sh = vana.ui.screen()
+        local _, factor = M.share.fit({}, data.screen[1], data.screen[2], sw or 0, sh or 0)
+        line(size_text(data.screen) == size_text({ sw or 0, sh or 0 }) and 'Made on the same resolution as yours.'
+             or ('Made on ' .. size_text(data.screen) .. '; this is ' .. size_text({ sw or 0, sh or 0 }) .. ', sizes x' .. M.share.num(factor) .. '.'), P.faint)
+    end
+    if import then
+        local stored = next(data.parts) == nil or store_preset(data) ~= nil -- (an export of addons' windows alone has no preset to keep)
+        if stored and d.place and data.windows ~= nil then
+            local placed, factor, kept = place_windows(data)
+            if placed ~= nil then
+                print('VanaCore: ' .. placed .. (placed == 1 and ' addon window' or ' addon windows') .. ' placed for this screen ('
+                      .. size_text(data.screen) .. ' to ' .. size_text({ vana.ui.screen() }) .. ').'
+                      .. (kept ~= nil and (' The layout before is in config\\' .. kept .. '.') or ''))
+            else
+                print('VanaCore: ' .. tostring(factor))
+            end
+        end
+        if stored then
+            st.import = nil
+            st.sub.presets = 'Presets'
+        end
+    end
+    return at - y + S(4)
+end
+
 -------------------------------------------------------------------------------
--- Export and Import: the dialog over the window (st.dialog)
+-- Export and Load: the dialog over the window (st.dialog)
 --   { kind = 'export', entry, windows (the box ticked) }  the preset as a string to copy, or a .json to save
---   { kind = 'import', text = { the box }, place (the box ticked) }  a string pasted, or a .json opened
---   { kind = 'load', entry, presets (its kind) }  a saved preset's name clicked: "Load the preset: <name>", Cancel or Load
+--   { kind = 'load', entry }  a saved preset's name clicked: "Load the preset: <name>", Cancel or Load
 -------------------------------------------------------------------------------
 
 local DIALOG_W, DIALOG_H = 560, 372
@@ -4333,11 +4698,6 @@ local DIALOG_W, DIALOG_H = 560, 372
 local DIALOG_FLAGS = 1 + 2 + 4 + 8 + 16 + 32 + 256
 local B64_SAMPLE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 local INPUT_READ_ONLY = 512 -- (ImGui 1.92's number)
-
--- "2560 x 1440"
-local function size_text(size)
-    return M.share.num(size[1]) .. ' x ' .. M.share.num(size[2])
-end
 
 -- `text` broken into lines of `n` characters (the box doesn't wrap: a string is one line that scrolls); Base64 decoding
 -- ignores the breaks, so what's copied from the box by hand works as well as the Copy button's
@@ -4356,7 +4716,7 @@ end
 -- Load's question, a small dialog: its two lines, its size (as wide as the name needs), then its contents (true when
 -- it's answered)
 local function load_question(d)
-    return 'Load the preset: ' .. d.entry.name, 'Sets your ' .. d.presets.what .. ' settings to the ' .. preset_count(d.entry) .. ' it holds.'
+    return 'Load the preset: ' .. d.entry.name, 'Sets your ' .. presets.words(d.entry.parts) .. ' settings to the ones it holds.'
 end
 
 local function load_size(d)
@@ -4380,8 +4740,7 @@ local function draw_load_dialog(d, px, py, dw, dh)
         done = true
     end
     if M.button('##dlg.load', right - lw, button_cy, 'Load', 'download', 'accent', true, nil, 28, lw) then
-        use_kind(d.presets) -- (the kind the name was clicked in: the page's)
-        load_preset(d.entry)
+        presets.load(d.entry)
         done = true
     end
     return done
@@ -4398,11 +4757,10 @@ local function draw_dialog(wx, wy, ww, wh)
     if d.kind == 'load' then
         dw, dh = load_size(d)
     end
-    local export = d.kind == 'export'
     if d.opens then
         d.opens = false
         imgui.OpenPopup('##presetdlg')
-        if export then
+        if d.kind == 'export' then
             local screen, list = layout_now()
             d.screen, d.count = screen, list ~= nil and #list or 0
         end
@@ -4432,139 +4790,55 @@ local function draw_dialog(wx, wy, ww, wh)
         local option_cy = info_cy + S(30)
         local button_cy = py + dh - S(32)
 
-        M.text_mid(dl, x, py + S(26), export and ('Export "' .. d.entry.name .. '"') or 'Import a preset', P.text, fonts.semi, BODY + 1)
-        M.text_mid(dl, x, py + S(50), export and 'Copy the string and send it. Import, on Graphics > Presets, turns it back into this preset.'
-                                      or 'Paste a preset string, or open a .json file that Export saved.', P.dim, fonts.text, SMALL)
+        M.text_mid(dl, x, py + S(26), 'Export "' .. d.entry.name .. '"', P.text, fonts.semi, BODY + 1)
+        M.text_mid(dl, x, py + S(50), 'Copy the string and send it. Presets > Import turns it back into this preset.', P.dim, fonts.text, SMALL)
         if M.icon_button('##dlg.close', right - S(2), py + S(26), 'close', 11, P.rose) then
             done = true
         end
 
-        if export then
-            local inner = bw - S(4) - S(16) - S(12)
-            local per_line = math.max(16, math.floor(inner / (M.measure(B64_SAMPLE, fonts.text, SMALL + 0.5) / #B64_SAMPLE)) - 1)
-            if d.state ~= tostring(d.windows) .. '/' .. per_line then
-                export_refresh(d, per_line)
-            end
-            dialog_box('##dlg.text', x, by, bw, bh, d.text, #d.text[1] + 16, INPUT_READ_ONLY)
-            M.text_mid(dl, x, info_cy, #d.packed .. ' characters  ·  ' .. (d.windows and d.count > 0 and 'settings and addon positions' or 'settings only'), P.faint, fonts.text, SMALL)
-            if d.copied and clock() - d.copied < 2.5 then
-                M.text_right_mid(dl, right, info_cy, 'copied', P.teal, fonts.text, SMALL)
-            end
-            -- the addons' windows: ticked to go with it (only if some are showing or have been placed)
-            local can = d.count > 0
-            local on, switched = M.switch('##dlg.windows', x, option_cy, d.windows and can, can)
-            if switched then
-                d.windows = on
-            end
-            local label_x = x + S(M.SW_W) + S(10)
-            M.text_mid(dl, label_x, option_cy, 'Include addon positions', can and P.text or P.dim, fonts.text, BODY - 1)
-            local label_w = M.measure('Include addon positions', fonts.text, BODY - 1)
-            M.text_mid(dl, label_x + label_w + S(8), option_cy,
-                       can and ('(' .. d.count .. (d.count == 1 and ' window' or ' windows') .. ' placed on ' .. size_text(d.screen) .. ')')
-                           or '(no addon window is showing)', P.faint, fonts.text, SMALL)
-            if M.over(x, option_cy - S(10), bw, S(20)) then
-                M.tooltip('Where the addons\' windows are, and the resolution they are placed on. Whoever imports it gets them in the same\nplaces in proportion to their screen, and sized for it.')
-            end
+        local inner = bw - S(4) - S(16) - S(12)
+        local per_line = math.max(16, math.floor(inner / (M.measure(B64_SAMPLE, fonts.text, SMALL + 0.5) / #B64_SAMPLE)) - 1)
+        if d.state ~= tostring(d.windows) .. '/' .. per_line then
+            export_refresh(d, per_line)
+        end
+        dialog_box('##dlg.text', x, by, bw, bh, d.text, #d.text[1] + 16, INPUT_READ_ONLY)
+        M.text_mid(dl, x, info_cy, #d.packed .. ' characters  ·  ' .. (d.windows and d.count > 0 and 'settings and addon positions' or 'settings only'), P.faint, fonts.text, SMALL)
+        if d.copied and clock() - d.copied < 2.5 then
+            M.text_right_mid(dl, right, info_cy, 'copied', P.teal, fonts.text, SMALL)
+        end
+        -- the addons' windows: ticked to go with it (only if some are showing or have been placed)
+        local can = d.count > 0
+        local on, switched = M.switch('##dlg.windows', x, option_cy, d.windows and can, can)
+        if switched then
+            d.windows = on
+        end
+        local label_x = x + S(M.SW_W) + S(10)
+        M.text_mid(dl, label_x, option_cy, 'Include addon positions', can and P.text or P.dim, fonts.text, BODY - 1)
+        local label_w = M.measure('Include addon positions', fonts.text, BODY - 1)
+        M.text_mid(dl, label_x + label_w + S(8), option_cy,
+                   can and ('(' .. d.count .. (d.count == 1 and ' window' or ' windows') .. ' placed on ' .. size_text(d.screen) .. ')')
+                       or '(no addon window is showing)', P.faint, fonts.text, SMALL)
+        if M.over(x, option_cy - S(10), bw, S(20)) then
+            M.tooltip('Where the addons\' windows are, and the resolution they are placed on. Whoever imports it gets them in the same\nplaces in proportion to their screen, and sized for it.')
+        end
 
-            local cw = M.button_width('Copy', 'copy') + S(8)
-            local jw = M.button_width('Save JSON', 'save') + S(8)
-            local xw = M.button_width('Close', nil) + S(8)
-            if M.button('##dlg.close2', right - xw, button_cy, 'Close', nil, 'ghost', true, nil, 28, xw) then
+        local cw = M.button_width('Copy', 'copy') + S(8)
+        local jw = M.button_width('Save JSON', 'save') + S(8)
+        local xw = M.button_width('Close', nil) + S(8)
+        if M.button('##dlg.close2', right - xw, button_cy, 'Close', nil, 'ghost', true, nil, 28, xw) then
+            done = true
+        end
+        if M.button('##dlg.json', right - xw - S(8) - jw, button_cy, 'Save JSON', 'save', 'success', true, nil, 28, jw) then
+            if export_preset(d.entry, d.windows and can) then
                 done = true
             end
-            if M.button('##dlg.json', right - xw - S(8) - jw, button_cy, 'Save JSON', 'save', 'success', true, nil, 28, jw) then
-                if export_preset(d.entry, d.windows and can, d.ext) then
-                    done = true
-                end
-            end
-            if imgui.IsItemHovered() then
-                M.tooltip('Writes ' .. d.entry.name .. '.' .. d.ext .. '.json to ' .. PRESETS_DIR .. ' and opens the folder')
-            end
-            if M.button('##dlg.copy', right - xw - S(8) - jw - S(8) - cw, button_cy, 'Copy', 'copy', 'accent', true, nil, 28, cw) then
-                imgui.SetClipboardText(d.packed)
-                d.copied = clock()
-            end
-        else
-            dialog_box('##dlg.text', x, by, bw, bh, d.text, 65536, 0, d.focus)
-            d.focus = false
-            if d.text[1] == '' then
-                M.text_mid(dl, x + S(12), by + S(16), 'Paste the string here', P.faint, fonts.text, SMALL + 0.5)
-            end
-            if d.parsed_for ~= d.text[1] then
-                d.parsed_for = d.text[1]
-                d.data, d.problem, d.count = parse_preset(d.text[1], d.file_name)
-            end
-            local data = d.data
-            if data ~= nil then
-                local here = preset_named(data.name) ~= nil
-                M.text_mid(dl, x, info_cy, '"' .. data.name .. '": ' .. d.count .. (d.count == 1 and ' setting' or ' settings')
-                                         .. (data.windows ~= nil and (', ' .. #data.windows .. (#data.windows == 1 and ' addon window' or ' addon windows')) or ''), P.teal, fonts.text, SMALL + 0.5)
-                if here then
-                    M.text_right_mid(dl, right, info_cy, 'replaces your preset of the same name', P.amber, fonts.text, SMALL)
-                end
-            elseif d.problem ~= nil then
-                M.text_mid(dl, x, info_cy, d.problem, P.rose, fonts.text, SMALL + 0.5)
-            end
-            -- the addons' windows it carries: placed now, in proportion to this screen
-            if data ~= nil and data.windows ~= nil then
-                local sw, sh = vana.ui.screen()
-                local on, switched = M.switch('##dlg.place', x, option_cy, d.place, true)
-                if switched then
-                    d.place = on
-                end
-                local label_x = x + S(M.SW_W) + S(10)
-                M.text_mid(dl, label_x, option_cy, 'Place the addon windows too', P.text, fonts.text, BODY - 1)
-                local label_w = M.measure('Place the addon windows too', fonts.text, BODY - 1)
-                local _, factor = M.share.fit({}, data.screen[1], data.screen[2], sw or 0, sh or 0)
-                local note = size_text(data.screen) == size_text({ sw or 0, sh or 0 }) and '(same resolution as yours)'
-                             or ('(made on ' .. size_text(data.screen) .. '; this is ' .. size_text({ sw or 0, sh or 0 }) .. ', sizes x' .. M.share.num(factor) .. ')')
-                M.text_mid(dl, label_x + label_w + S(8), option_cy, note, P.faint, fonts.text, SMALL)
-            end
-
-            local pw_ = M.button_width('Paste', 'paste') + S(8)
-            local fw = M.button_width('Open file', 'folder') + S(8)
-            local cw = M.button_width('Cancel', nil) + S(8)
-            local iw = M.button_width('Import', 'downloading') + S(8)
-            if M.button('##dlg.paste', x, button_cy, 'Paste', 'paste', 'secondary', true, nil, 28, pw_) then
-                d.text[1] = (imgui.GetClipboardText() or ''):sub(1, 60000)
-            end
-            if imgui.IsItemHovered() then
-                M.tooltip('The text you last copied, into the box')
-            end
-            if M.button('##dlg.file', x + pw_ + S(8), button_cy, 'Open file', 'folder', 'ghost', true, nil, 28, fw) then
-                d.pick = true
-            end
-            -- the dialog once the click is let go (it's taken on the press): Windows' own loop mustn't open with a button held
-            if d.pick and not imgui.IsMouseDown(0) then
-                d.pick = nil
-                local path = pick_file()
-                local text = path ~= nil and read_text(path) or nil
-                if text ~= nil then
-                    d.text[1] = text:sub(1, 60000)
-                    d.file_name = path:match('([^\\/]+)%.%w+$')
-                    d.file_name = d.file_name and (d.file_name:gsub('%.gfx$', ''):gsub('%.hud$', ''))
-                end
-            end
-            if imgui.IsItemHovered() then
-                M.tooltip('A .json file Export saved (in ' .. PRESETS_DIR .. ')')
-            end
-            if M.button('##dlg.cancel', right - iw - S(8) - cw, button_cy, 'Cancel', nil, 'ghost', true, nil, 28, cw) then
-                done = true
-            end
-            if M.button('##dlg.import', right - iw, button_cy, 'Import', 'downloading', 'accent', data ~= nil, nil, 28, iw) and data ~= nil then
-                local entry = store_preset(data)
-                if d.place and data.windows ~= nil then
-                    local placed, factor, kept = place_windows(data)
-                    if placed ~= nil then
-                        print('VanaCore: ' .. placed .. (placed == 1 and ' addon window' or ' addon windows') .. ' placed for this screen ('
-                              .. size_text(data.screen) .. ' to ' .. size_text({ vana.ui.screen() }) .. ').'
-                              .. (kept ~= nil and (' The layout before is in config\\' .. kept .. '.') or ''))
-                    else
-                        print('VanaCore: ' .. tostring(factor))
-                    end
-                end
-                done = entry ~= nil
-            end
+        end
+        if imgui.IsItemHovered() then
+            M.tooltip('Writes ' .. d.entry.name .. '.json to ' .. PRESETS_DIR .. ' and opens the folder')
+        end
+        if M.button('##dlg.copy', right - xw - S(8) - jw - S(8) - cw, button_cy, 'Copy', 'copy', 'accent', true, nil, 28, cw) then
+            imgui.SetClipboardText(d.packed)
+            d.copied = clock()
         end
         if done then
             imgui.CloseCurrentPopup()
@@ -4576,39 +4850,6 @@ local function draw_dialog(wx, wy, ww, wh)
         st.dialog = nil -- (or closed by Escape)
         block_game_mouse(false) -- the game gets the mouse back after half a second, every button up
     end
-end
-
--- the Presets page's sections: Save, the saved presets, then the bundled ones; returns the height drawn
-local function draw_presets_page(page, x, y, w)
-    local dl = imgui.GetWindowDrawList()
-    if not st.presets.read then
-        read_presets()
-    end
-    local lx, right = x + S(LEFT), x + w - S(RIGHT)
-    local at = y + S(6)
-    draw_save_row('##presets.save', lx, right, at + S(SAVE_H) / 2)
-    at = at + S(SAVE_H) + S(14)
-    local title = M.hy.caps('Saved presets')
-    M.text_mid(dl, lx, at + S(HEAD_H) / 2 + S(2), title, P.white, head_font())
-    at = at + S(HEAD_H) + S(2) + S(M.hy.TITLE_PAD)
-    if #st.presets.list == 0 then
-        M.icon_centred(dl, lx + S(6), at + S(ROW_H) / 2, 'info', P.dim, 10)
-        M.text_mid(dl, lx + S(20), at + S(ROW_H) / 2, 'No presets yet: name the settings you have now and save them.', P.text2, fonts.text, BODY - 1)
-        at = at + S(ROW_H)
-    end
-    for _, entry in ipairs(st.presets.list) do
-        local cy = at + S(ROW_H) / 2
-        if M.over(x, at, w, S(ROW_H)) then
-            M.fill(dl, x + S(4), at, w - S(8), S(ROW_H), P.hover, S(3), 0, 0.8)
-        end
-        draw_preset_row('##preset.' .. entry.name, entry, lx, right, cy)
-        at = at + S(ROW_H)
-    end
-    if page.presets then
-        at = at + S(10)
-        at = at + draw_bundled_presets(x, at, w)
-    end
-    return at - y + S(4)
 end
 
 -------------------------------------------------------------------------------
@@ -5025,13 +5266,11 @@ local function draw_page(x, y, w, h)
     local searching = query ~= ''
     local results = searching and search_results(query) or nil
     local rows = page.tab ~= nil and page_rows(page) or {}
-    -- with sub-tabs, the one picked (Graphics' Presets is the presets page)
+    -- with sub-tabs, the one picked
     local subs, shown = nil, nil
     if not searching then
         subs, shown = subtabs_of(page)
     end
-    local on_presets = shown ~= nil and shown.presets == true
-    use_presets(page)
 
     -- the header above has the title line's jobs, but the page's own buttons (Refresh ...) are drawn in a line at the top
     -- of the page
@@ -5087,8 +5326,8 @@ local function draw_page(x, y, w, h)
             for _, r in ipairs(results) do
                 at = at + section(r.page, r.section, r.page.name .. ' ›', r.rows)
             end
-        elseif on_presets then
-            at = at + draw_presets_page(page, cx, at, cw)
+        elseif shown ~= nil and shown.draw ~= nil then -- (the Presets page's two)
+            at = at + presets[shown.draw](cx, at, cw)
         else
             for _, sec in ipairs(sections_of(page, rows)) do
                 if shown == nil or shown.all or sec.head == nil or sec.title == shown.title then
@@ -5401,9 +5640,9 @@ function M.hy.header(dl, x, y, pw, radius)
             end
         end
     end
-    local FS = 12.5
+    local FS, TAB_PAD, TAB_GAP = 12.5, S(10), S(6) -- (TAB_PAD: a tab's room each side of its icon and name; TAB_GAP: between the two)
     local function width(tab, full)
-        return S(14) + S(14) + (full and (S(8) + M.text_spaced(nil, 0, 0, tab.label, P.white, fonts.semi, FS, 1, S(1.2))) or 0) + S(14)
+        return TAB_PAD + S(14) + (full and (TAB_GAP + M.text_spaced(nil, 0, 0, tab.label, P.white, fonts.semi, FS, 1, S(1.2))) or 0) + TAB_PAD
     end
     local start = x + S(M.hy.PAD - 2) -- (a tab's lit patch begins 2 in: in line with the list's search box)
     local room = rx - S(12) - start
@@ -5440,9 +5679,9 @@ function M.hy.header(dl, x, y, pw, radius)
             M.fill(dl, at + S(2), cy - S(14), tw - S(4), S(28), P.hover, S(5), 0, 0.7)
         end
         local color = active and P.cyan or (hov and P.white or P.dim)
-        M.icon_centred(dl, at + S(14) + S(6), cy, tab.page.icon, color, 12)
+        M.icon_centred(dl, at + TAB_PAD + S(6), cy, tab.page.icon, color, 12)
         if full then
-            M.text_spaced(dl, at + S(14) + S(14) + S(8), cy, tab.label, color, fonts.semi, FS, 1, S(1.2))
+            M.text_spaced(dl, at + TAB_PAD + S(14) + TAB_GAP, cy, tab.label, color, fonts.semi, FS, 1, S(1.2))
         elseif hov then
             M.tooltip(tab.page.name)
         end
@@ -5575,9 +5814,7 @@ local function draw_window()
 
         M.hy.time_bar(dl, x, y + S(M.hy.H), pw, timebar)
         M.hy.header(dl, x, y, pw, radius) -- (with its minimize and close)
-        if st.dialog == nil or st.dialog.host ~= 'hud' then -- (the HUD Manager's Presets window has its own: hud.presets_body)
-            draw_dialog(x, y, pw, ph) -- Export and Import over the window, if one is open
-        end
+        draw_dialog(x, y, pw, ph) -- Export or Load over the window, if one is open
         M.draw_size_keep(x, y, pw, ph, DIALOG_FLAGS) -- a typed resolution's Keep or Revert, while it waits
         if clipped then
             imgui.PopClipRect()
@@ -5690,48 +5927,16 @@ function hud.on(key)
     return (tonumber(vana.config.get('vana', key) or '') or (hud.ON[key] and 1 or 0)) ~= 0
 end
 
--- Auto save ([vana] hud.autosave, on by default): the HUD preset loaded ([vana] hud.preset) takes every change of its
--- settings (the HUD's and Game Options'), checked while /vana or the HUD Manager is open: as either opens, and after this
--- state writes a setting (hud.changed), at most every second and a half; none loaded, none saved. The kind of presets
--- shown is put back after. A check reads every one of those settings (~700, ~60 ms), so it isn't run on a timer.
+-- Auto save ([vana] hud.autosave, on by default): the presets HUD Layout and Game Options were loaded from take every change
+-- of those settings (presets.autosave), checked while /vana or the HUD Manager is open: as either opens, and after this state
+-- writes a setting (hud.changed), at most every second and a half; none loaded, none saved. Not GFX: that's saved by its
+-- Update alone. A check reads every one of those settings (~700, ~60 ms), so it isn't run on a timer.
 function hud.autosave()
-    if not hud.on('hud.autosave') then
-        return
-    end
-    local was = preset_kind
-    use_kind(PRESET_KINDS.hud)
-    local ok, why = pcall(function ()
-        if not st.presets.read then
-            read_presets()
+    if hud.on('hud.autosave') then
+        local ok, why = pcall(presets.autosave)
+        if not ok then
+            print('VanaCore: HUD auto save: ' .. tostring(why))
         end
-        local name = current_preset()
-        local entry = name ~= nil and preset_named(name) or nil
-        if entry == nil then
-            return
-        end
-        local values = preset_values()
-        local same = true
-        for key, value in pairs(values) do
-            if entry.values[key] ~= value then
-                same = false
-                break
-            end
-        end
-        for key in pairs(entry.values) do
-            if values[key] == nil then
-                same = false
-                break
-            end
-        end
-        if not same then
-            entry.values = values
-            entry.saved = os.date('%Y-%m-%d %H:%M')
-            write_presets()
-        end
-    end)
-    use_kind(was)
-    if not ok then
-        print('VanaCore: HUD auto save: ' .. tostring(why))
     end
 end
 
@@ -5826,45 +6031,33 @@ function hud.elements()
     return list
 end
 
--- the HUD Manager's preset drop-down (hud.lua), as a page's title line has it: the HUD presets, the one picked loaded.
--- The kind of presets shown is put back after. Returns the box's right edge.
+-- the HUD Manager's preset drop-down (hud.lua): the presets that hold HUD Layout or Game Options, the one picked loaded (those
+-- two of its parts, never its GFX). Returns the box's right edge.
 function hud.preset_pick(id, x, cy, w)
-    local was = preset_kind
-    use_kind(PRESET_KINDS.hud)
-    local right = x + w
-    local ok, why = pcall(function ()
-        if not st.presets.read then
-            read_presets()
-        end
-        local options = {}
-        for _, entry in ipairs(st.presets.list) do
+    presets.ready()
+    local options = {}
+    for _, entry in ipairs(presets.list) do
+        if entry.parts.hud or entry.parts.options then
             options[#options + 1] = { entry.name, entry.name }
         end
-        local none = #options == 0
-        if none then
-            options[1] = { '', 'No presets saved' }
-        end
-        local picked, moved
-        picked, moved, right = M.dropdown(id, x, cy, w, options, current_preset() or (none and '' or 'None'), not none, nil, true)
-        if moved then
-            for _, entry in ipairs(st.presets.list) do
-                if entry.name == picked then
-                    load_preset(entry)
-                end
-            end
-        end
-    end)
-    use_kind(was)
-    if not ok then
-        error(why, 0)
+    end
+    local none = #options == 0
+    if none then
+        options[1] = { '', 'No presets saved' }
+    end
+    local now = presets.current('hud') or presets.current('options') or (none and '' or 'None')
+    local picked, moved, right = M.dropdown(id, x, cy, w, options, now, not none, nil, true)
+    local entry = moved and presets.find(picked) or nil
+    if entry ~= nil then
+        presets.load(entry, presets.UI)
     end
     return right
 end
 
--- each frame /vana or the HUD Manager is open: the grid over the game while the HUD page (not at its Presets) or the HUD
+-- each frame /vana or the HUD Manager is open: the grid over the game while the HUD page or the HUD
 -- Manager is shown; the grid size a dragged box snaps to (vana.layout.outline's second argument), or nil
 function hud.grid()
-    local page = st.open and st.page ~= nil and st.page.id == 'hud' and (st.sub.hud ~= 'Presets' or st.search[1] ~= '')
+    local page = st.open and st.page ~= nil and st.page.id == 'hud'
     local shown = (page or M.hudman.open) and hud.on('hud.grid')
     local snap = hud.on('hud.snap')
     if not shown and not snap then
@@ -6443,13 +6636,11 @@ function hud.close_manager()
     M.hudman.back = nil
 end
 
--- the HUD Manager's Presets window (hud.lua), over it: its edit button's, /vana hudpreset's. The HUD Manager is opened
--- first when it isn't (the window belongs to it).
+-- the HUD Manager's presets button (hud.lua): this window at its Presets page, the HUD Manager left open
 function hud.edit_presets()
-    if not M.hudman.open then
-        hud.open_manager()
-    end
-    M.hudman.presets_open = true
+    st.search[1] = ''
+    st.sub.presets = 'Presets'
+    open(page_named('presets'))
 end
 
 -- The HUD page's Settings, the section the HUD Manager's Settings window draws (nil: the page has none)
@@ -6461,39 +6652,6 @@ function hud.settings_section()
         end
     end
     return nil
-end
-
--- the HUD presets (the list, Save and Import, each a row) as the Presets page has them, in the HUD Manager's window at
--- x, y, w; returns the height drawn. The kind of presets shown is put back after.
-function hud.presets_body(x, y, w)
-    local was = preset_kind
-    use_kind(PRESET_KINDS.hud)
-    local ok, height = pcall(function ()
-        local h = draw_presets_page({}, x, y, w)
-        if st.dialog ~= nil and st.dialog.host == nil then
-            st.dialog.host = 'hud' -- (opened here: drawn here, not over the /vana window)
-        end
-        return h
-    end)
-    use_kind(was)
-    if not ok then
-        error(height, 0)
-    end
-    return height
-end
-
--- ... and its Export, Import and Load dialog, over the window at wx, wy, ww, wh
-function hud.presets_dialog(wx, wy, ww, wh)
-    if st.dialog == nil or st.dialog.host ~= 'hud' then
-        return
-    end
-    local was = preset_kind
-    use_kind(PRESET_KINDS.hud)
-    local ok, why = pcall(draw_dialog, wx, wy, ww, wh)
-    use_kind(was)
-    if not ok then
-        error(why, 0)
-    end
 end
 
 -- /vana reload: the addon reloaded (/addon reload vana waits for the game's Present, so a /vana after it would reach
@@ -6585,34 +6743,35 @@ local function scale_command(size)
     print('VanaCore: window scale ' .. percent .. '% ([vana] scale)' .. (st.open and '.' or '; /vana opens it.'))
 end
 
--- /vana preset <name> (a Graphics and Effects preset) and /vana hudpreset <name> (a HUD and Game Options one): the preset
--- of that name loaded, as its Load in the window does, so a line in scripts\boot.txt or a macro can load one (asked
--- 2026-10-24). The name is the rest of the line, in any case; one that isn't saved lists those that are. The kind of
--- presets shown is put back after (hud.autosave's way), so the window's own list stays as it was.
-local function preset_command(kind, name)
-    local was = preset_kind
-    use_kind(kind)
+-- /vana preset <name> (all the preset holds) and /vana hudpreset <name> (`only` its Game Options and HUD Layout, as when
+-- those were presets of their own): loaded as its Load in the window does, so a line in scripts\boot.txt or a macro can load
+-- one (asked 2026-10-24). The name is the rest of the line, in any case; one that isn't saved lists those that are.
+function presets.command(name, only)
     local ok, why = pcall(function ()
-        if not st.presets.read then
-            read_presets()
+        presets.ready()
+        local entry = nil
+        if only ~= nil then
+            entry = presets.find(name, 'hud') or presets.find(name, 'options')
+        else
+            entry = presets.find(name)
         end
-        local entry = preset_named(name)
         if entry ~= nil then
-            load_preset(entry)
-            print('VanaCore: ' .. kind.what .. ' preset ' .. entry.name .. ' loaded.')
+            presets.load(entry, only)
+            print('VanaCore: preset ' .. entry.name .. ' loaded.')
             return
         end
         local names = {}
-        for _, e in ipairs(st.presets.list) do
-            names[#names + 1] = e.name
+        for _, e in ipairs(presets.list) do
+            if only == nil or e.parts.hud or e.parts.options then
+                names[#names + 1] = e.name
+            end
         end
         if #names == 0 then
-            print('VanaCore: no ' .. kind.what .. ' preset is saved yet: save one at /vana > ' .. kind.where .. ' > Presets.')
+            print('VanaCore: no ' .. (only ~= nil and 'HUD ' or '') .. 'preset is saved yet: save one at /vana > Presets.')
         else
-            print('VanaCore: ' .. name .. ' isn\'t a saved ' .. kind.what .. ' preset. Saved: ' .. table.concat(names, ', ') .. '.')
+            print('VanaCore: ' .. name .. ' isn\'t a saved ' .. (only ~= nil and 'HUD ' or '') .. 'preset. Saved: ' .. table.concat(names, ', ') .. '.')
         end
     end)
-    use_kind(was)
     if not ok then
         print('VanaCore: preset: ' .. tostring(why))
     end
@@ -6633,13 +6792,13 @@ local function print_commands(command, unknown)
         { ' toggle <name> [on|off]', 'switch one from a bind or macro (toggle shadows)' },
         { ' gamepad', 'the gamepads (or /gamepad)' },
         { ' pivot', 'the DAT overlays (or /pivot)' },
-        { ' hud', 'the HUD page: grid and presets (/hud [element]: the HUD Manager)' },
+        { ' hud', 'the HUD Manager (/hud [element])' },
         { ' hud manager', 'open or close the HUD Manager, as /hud does' },
         { ' commands', 'VanaCore\'s commands, each switched on or off' },
         { ' boot', 'edit scripts\\boot.txt, what runs at each start' },
         { ' install [file]', 'install an addon or plugin package (.vcaddon), shown first' },
-        { ' preset <name>', 'load a Graphics preset (a boot.txt line can)' },
-        { ' hudpreset <name>', 'load a HUD and Game Options preset' },
+        { ' preset <name>', 'load a preset (a boot.txt line can)' },
+        { ' hudpreset <name>', 'load only its Game Options and HUD Layout' },
         { ' reset ui', 'every addon\'s window to the top-left corner' },
         { ' close', 'close the window' },
         { ' minimize', 'shrink it to a tile (the logo) that opens it again' },
@@ -6885,10 +7044,10 @@ vana.events.on('command', function (e)
     elseif what == 'hud' and (words[3] or ''):lower() == 'manager' then
         -- the HUD Manager opened or closed, as /hud does (the game's Config > HUD runs this: /hud may be switched off)
         if M.hudman.open then hud.close_manager() else hud.open_manager() end
-    elseif (what == 'preset' or what == 'presets') and words[3] ~= nil then -- alone: the Graphics page at its Presets
-        preset_command(PRESET_KINDS.graphics, table.concat(words, ' ', 3))
-    elseif (what == 'hudpreset' or what == 'hudpresets') and words[3] ~= nil then -- alone: the HUD page at its Presets
-        preset_command(PRESET_KINDS.hud, table.concat(words, ' ', 3))
+    elseif (what == 'preset' or what == 'presets') and words[3] ~= nil then -- alone: the Presets page
+        presets.command(table.concat(words, ' ', 3))
+    elseif (what == 'hudpreset' or what == 'hudpresets') and words[3] ~= nil then -- alone: the Presets page
+        presets.command(table.concat(words, ' ', 3), presets.UI)
     elseif what == 'install' then
         -- /vana install [path]: an addon package's prompt (install.lua); alone, Windows' Open dialog asks for one
         M.install.command(e.command:match('^%S+%s+%S+%s+(.+)$'))
@@ -6938,15 +7097,15 @@ vana.events.on('command', function (e)
         end
     else
         local asked = what == 'help' or what == '?'
-        local hud_presets = what == 'hudpreset' or what == 'hudpresets' -- alone: the HUD page at its Presets
+        local on_presets = what == 'preset' or what == 'presets' or what == 'hudpreset' or what == 'hudpresets'
         local dlss = what == 'dlss' or what == 'fsr' -- alone: the Graphics page at its DLSS / FSR
-        local page = not asked and page_named(hud_presets and 'hud' or dlss and 'graphics' or what) or nil
-        if not asked and (what or '') ~= '' and not (page ~= nil and (page.id == what or page.name:lower() == what)) then
+        local page = not asked and page_named(on_presets and 'presets' or dlss and 'graphics' or what) or nil
+        if not asked and not on_presets and (what or '') ~= '' and not (page ~= nil and (page.id == what or page.name:lower() == what)) then
             -- a sub-tab's name alone (/vana windows, /vana shadows, /vana game): its page at it
             st.search[1] = ''
             local found = false
             for _, candidate in ipairs(PAGES) do
-                for _, sub in ipairs(candidate.tab ~= nil and subtabs_of(candidate) or {}) do
+                for _, sub in ipairs(subtabs_of(candidate) or {}) do
                     -- (a name of two words without the space: /vana drawdistance)
                     if not found and sub.run == nil and (sub.title:lower() == what or sub.title:lower():gsub('[%s/]+', '') == what) then
                         page, st.sub[candidate.id], found = candidate, sub.title, true
@@ -6955,11 +7114,7 @@ vana.events.on('command', function (e)
             end
         end
         if page ~= nil and page.hidden then -- (the HUD page: the HUD Manager's windows now)
-            if hud_presets then
-                hud.edit_presets()
-            else
-                hud.open_manager()
-            end
+            hud.open_manager()
         elseif page ~= nil then
             st.search[1] = ''
             if what == 'about' or what == 'vanacore' then
@@ -6974,8 +7129,8 @@ vana.events.on('command', function (e)
                 st.sub[page.id] = 'Boot.txt' -- the Client page at its Boot.txt
             elseif dlss then
                 st.sub[page.id] = 'DLSS / FSR'
-            elseif what == 'presets' or what == 'preset' or hud_presets then
-                st.sub[page.id] = 'Presets' -- the Graphics page at its Presets, or the HUD page at its
+            elseif on_presets then
+                st.sub[page.id] = 'Presets' -- the Presets page at its Presets (not Import)
             elseif what == 'truefont' or what == 'font' or what == 'fonts' then
                 st.sub[page.id] = 'True Font' -- Game Options at its True Font
             elseif what == 'inventory' or what == 'items' then
