@@ -32,6 +32,7 @@
 #include "portfix.hpp"
 #include "skinbuf.hpp"
 #include "skinsse.hpp"
+#include "loginfade.hpp"
 #include "x87.hpp"
 #include "dxvk.hpp"
 #include "fishing.hpp"
@@ -1121,6 +1122,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
         fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
         autologin::on_frame(); // [client] autologin: the title screen's windows answered
+        loginfade::on_frame(); // the fade to black after the character select left out: the game logs in sooner
         chatpages::on_frame(); // the chat log pages named after this process (two games, one install)
         helpbar::on_frame();
         targetwin::on_frame(); // [client] target.move: the Target window placed

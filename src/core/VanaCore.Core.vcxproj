@@ -100,6 +100,7 @@ exit /b 0</Command>
     <ClCompile Include="skinbuf.cpp" />
     <ClCompile Include="portfix.cpp" />
     <ClCompile Include="skinsse.cpp" />
+    <ClCompile Include="loginfade.cpp" />
     <ClCompile Include="x87.cpp" />
     <ClCompile Include="dxvk.cpp" />
     <ClCompile Include="fishing.cpp" />
@@ -449,6 +450,7 @@ exit /b 0</Command>
     <ClInclude Include="skinbuf.hpp" />
     <ClInclude Include="portfix.hpp" />
     <ClInclude Include="skinsse.hpp" />
+    <ClInclude Include="loginfade.hpp" />
     <ClInclude Include="x87.hpp" />
     <ClInclude Include="dxvk.hpp" />
     <ClInclude Include="fishing.hpp" />

@@ -2378,6 +2378,18 @@ Also uses `uispace::find(game)` (another file's pattern).
 **CatsEyeXI address:** DoLicenseWindow `FFXiMain.dll+0x23C7B0`, LobbyMenuProc `+0x23EC60`, SelectMenuProc `+0x241B80`, IwYesNoMenuConst2 `+0x23C900`. Owner globals: logged at runtime, not recorded.
 **Retail:** `??` over the owner globals and call displacements, but **`kYesNo` has `E1 A5 00 00` and `E0 A5 00 00` fixed (offsets 0xA5E1 and 0xA5E0 into the Yes/No owner)**. The retail doc lists the big object shifts at +8 only for `0x4630-0x2D608`; these are owner fields, not that object, but they are exactly the kind of offset that moves; if they do, the pattern fails, "yes/no 0" is logged and auto login is off. Other fixed values: structure offsets flag +0x1C/+0x30, answer +0x18, lobby button on +0x20, character list first +0x34 stride 0xB0 enabled +0x34, message +0x18 == 0xD, vtable slot 6, owner +8 control.
 
+#### Login fade after the character select (`src/core/loginfade.cpp`)
+
+**Setting:** none; looked for in the first frame.
+**What it does:** No code is patched. The app object's state (+0x44) is 5 for the title screen and lobby (step at +4: 1), then for the wait after them: step 2 sets the screen's colour (+0x334) to 0x80808080 and a countdown to 60, step 3 counts it down and goes on to state 6 if the drawn colour (+0x31C) is 0x80808080, else back to 2. From step 2, for 3 seconds (and at least until state 0xA), a live screen fade that ends darker than full gets full as its end colour (+0x44) and no change (+0x3C, 8 bytes), and a dark +0x334 with no fade live is put back to full. The countdown stays the game's: with it at 0 the world stayed black on CatsEyeXI, as a fade's black end is written when it finishes, is replaced or is destroyed, and the zone-in's fade back (+0x1480D) is skipped at login (app +9 set).
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kFadeMade` (`loginfade.cpp`) | the scheduler's 0x51, a screen fade being made | `C7 47 48 51 00 00 00 8A 53 08 88 57 46 8A 43 09 88 47 45 8A 4B 0A 88 4F 44 8A 53 0B 88 57 47 8B 0D ?? ?? ?? ?? 85 C9 74 07 8B 01 6A 01 FF 50 18 8B 0D ?? ?? ?? ?? 89 3D ?? ?? ?? ??` | `operand` at +33 = the live fade's global (+56 must be the same), at +50 = the app object's |
+
+**CatsEyeXI address:** match `+0x58DF3`, live fade `+0x479DBC`, app `+0x45478C`; the fade's step `+0x603F0`, destructor `+0x60560`; state 5 `+0x13970`, steps 2 and 3 `+0x13BE0`, `+0x13C16`.
+**Retail:** one match each in the unpacked builds in `build\sigverify`: `6ae818b4` `+0x58FE3`, `6b113b4b` `+0x590E3`, both live fade `+0x47D0DC`, app `+0x457AAC`. Hard-coded: the offsets in the app object and the fade. Missing: "the game's screen fade wasn't found"; the game's own wait stays.
+
 #### Packet hooks for plugins (`src/core/packets.cpp`)
 
 **Setting:** always installed once, on the first frame after FFXiMain.dll is loaded; `[client] packets.keepactions` only changes what is done with packets.
