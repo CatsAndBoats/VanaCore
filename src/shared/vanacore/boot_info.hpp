@@ -50,7 +50,8 @@ inline constexpr char kRunGameExport[] = "VanaCoreRunGame";
 inline constexpr wchar_t kGameHostArgument[] = L"--vanacore-game";
 
 // Named event the core signals once the game is up (its Direct3D device exists), so VanaCore.exe
-// can detach (attached=0). Formatted with the game's process ID.
+// can detach (attached=0). Formatted with the game's process ID. Other programs wait on it too
+// (docs\reference.md, "For other programs"): keep its name and meaning.
 inline constexpr wchar_t kGameStartedEvent[] = L"Local\\VanaCore.GameStarted.%lu";
 
 // VanaCore.exe's exit codes for a game that never started, for the CatsEyeXI launcher.

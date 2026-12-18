@@ -206,14 +206,12 @@ std::uint32_t region(const std::wstring& text)
     return 1;
 }
 
-// --ini <file>: the settings file to use in place of vanacore.ini, from VanaCore's folder unless it's a full path (the
-// launcher passes the account's: vanacore.<hash of the username>.ini). VanaCore.exe and the game read it alone, in whichever
-// way the game is started, and it never goes on to a bootloader or a program. "" when it isn't given.
-std::wstring ini_argument(int argc, wchar_t** argv, const std::wstring& dir)
+// The file `option` (--ini, --pid-file) names, from VanaCore's folder unless it's a full path. "" when it isn't given.
+std::wstring file_argument(int argc, wchar_t** argv, const wchar_t* option, const std::wstring& dir)
 {
     std::wstring name;
     for (int i = 1; i + 1 < argc; ++i)
-        if (_wcsicmp(argv[i], L"--ini") == 0)
+        if (_wcsicmp(argv[i], option) == 0)
             name = argv[++i];
     if (name.empty())
         return name;
@@ -221,9 +219,56 @@ std::wstring ini_argument(int argc, wchar_t** argv, const std::wstring& dir)
     return full ? name : dir + L"\\" + name;
 }
 
-bool is_ini_argument(const wchar_t* argument)
+// --ini <file>: the settings file to use in place of vanacore.ini (the launcher passes the account's:
+// vanacore.<hash of the username>.ini). VanaCore.exe and the game read it alone, in whichever way the game is started, and
+// it never goes on to a bootloader or a program.
+std::wstring ini_argument(int argc, wchar_t** argv, const std::wstring& dir)
 {
-    return _wcsicmp(argument, L"--ini") == 0;
+    return file_argument(argc, argv, L"--ini", dir);
+}
+
+// VanaCore.exe's own options that name a file, never passed on to a bootloader or a program
+bool is_file_option(const wchar_t* argument)
+{
+    return _wcsicmp(argument, L"--ini") == 0 || _wcsicmp(argument, L"--pid-file") == 0;
+}
+
+// --pid-file <file>: the game's process ID, for other programs (a playtime counter, a stream scene switcher) to wait on
+// its Local\VanaCore.GameStarted.<pid> event and then on the process. The file goes as VanaCore.exe starts, so one left
+// from an earlier start is never read, and is written once the game's process is: the ID in decimal and a line end,
+// through a file beside it renamed over it, so it's never read half written. Nothing is said to the player when it
+// can't be written: the log has it.
+void clear_pid_file(const std::wstring& file)
+{
+    if (!file.empty())
+        DeleteFileW(file.c_str());
+}
+
+void write_pid_file(const std::wstring& file, unsigned long pid)
+{
+    if (file.empty())
+        return;
+    const std::string text = std::to_string(pid) + "\r\n";
+    const std::wstring partial = file + L".partial";
+    const HANDLE handle =
+        CreateFileW(partial.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD written = 0;
+    bool ok = handle != INVALID_HANDLE_VALUE &&
+              WriteFile(handle, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) &&
+              written == text.size();
+    DWORD error = ok ? 0 : GetLastError();
+    if (handle != INVALID_HANDLE_VALUE)
+        CloseHandle(handle);
+    if (ok && !MoveFileExW(partial.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        ok = false;
+        error = GetLastError();
+    }
+    if (ok) {
+        note(L"--pid-file: the game's process ID written to " + file);
+        return;
+    }
+    note(L"--pid-file: couldn't write " + file + L" (error " + std::to_wstring(error) + L")");
+    DeleteFileW(partial.c_str());
 }
 
 bool has_argument(int argc, wchar_t** argv, const wchar_t* name)
@@ -434,7 +479,8 @@ void read_login_arguments(int argc, wchar_t** argv, LoginArguments& login)
             options.trust = true;
         else if (_wcsicmp(argument.c_str(), L"--hairpin") == 0)
             login.hairpin = true;
-        else if (is({L"--ini"}) || is({L"--loginversion"}) || is({L"--json"}) || is({L"--json-file"}) || is({L"--email"}))
+        else if (is({L"--ini"}) || is({L"--pid-file"}) || is({L"--loginversion"}) || is({L"--json"}) || is({L"--json-file"}) ||
+                 is({L"--email"}))
             ++i; // wmain's, apply_start_arguments', or xiloader's that's left out (--email)
         else if (is({L"--profileport"}))
             login.profile_port = port_of(argv[++i], L"--profileport", login.profile_port);
@@ -661,7 +707,7 @@ int bootloader_target(const vanacore::Settings& settings, const std::wstring& se
 void add_passthrough(int argc, wchar_t** argv, Target& target)
 {
     for (int i = target.passthrough; i < argc; ++i) {
-        if (is_ini_argument(argv[i]) || _wcsicmp(argv[i], L"--loginversion") == 0) {
+        if (is_file_option(argv[i]) || _wcsicmp(argv[i], L"--loginversion") == 0) {
             ++i; // VanaCore's own, not the target's
             continue;
         }
@@ -710,6 +756,8 @@ int run(int argc, wchar_t** argv, const std::wstring& settings_ini)
 {
     const std::wstring first = argc > 1 ? argv[1] : L"";
     const std::wstring dir = exe_dir();
+    const std::wstring pid_file = file_argument(argc, argv, L"--pid-file", dir);
+    clear_pid_file(pid_file);
     if (const int missing = missing_settings(argc, argv, dir, settings_ini); missing != 0)
         return missing;
     if (settings_ini != dir + L"\\vanacore.ini")
@@ -758,6 +806,7 @@ int run(int argc, wchar_t** argv, const std::wstring& settings_ini)
     if (!vanacore::launch_and_inject(options, process, error))
         return launch_failed(error, target.executable);
     note(L"game process " + std::to_wstring(GetProcessId(process)) + L" started with VanaCore.Core");
+    write_pid_file(pid_file, GetProcessId(process));
     if (logged_in) // (until its window shows, this one would say nothing more)
         say(stdout, L"Starting FFXI...", kGrey);
 
