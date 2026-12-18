@@ -158,80 +158,15 @@ BOOL CALLBACK record_search(LPCDIDEVICEINSTANCEA device, LPVOID context)
     return DIENUM_CONTINUE;
 }
 
-// FFXiMain's "is this DirectInput controller an XInput one" (FUN_10008990 in the 2025-12-26 client: Microsoft's
-// IsXInputDevice sample, a WMI query over every PnP device), which the search callback (FUN_100057d0) runs for each
-// controller listed while the XInput switch is on. Its answer for a product is kept: it runs once per product.
-// __cdecl, the product GUID (DIDEVICEINSTANCE::guidProduct). Found from the callback's two calls to it, which must agree,
-// and checked by its first bytes: the calls are at the same place in retail's 2026-09 and 2026-11 clients, the function
-// itself 0x120 on (FUN_10008AB0).
-constexpr BYTE kIsXInputHead[] = {0x81, 0xEC, 0x84, 0x00, 0x00, 0x00, 0x53, 0x55, 0x56, 0x57, 0x33, 0xDB,
-                                  0xB9, 0x13, 0x00, 0x00, 0x00};
-constexpr DWORD kIsXInputCalls[] = {0x580D, 0x587A};
-constexpr size_t kIsXInputPrologue = 6; // SUB ESP,0x84
-using IsXInputFn = BOOL(__cdecl*)(const GUID*);
-IsXInputFn g_is_xinput = nullptr; // the game's, through the trampoline
-std::atomic<bool> g_is_xinput_tried{false};
-std::mutex g_xinput_answers_lock;
-std::vector<std::pair<GUID, BOOL>> g_xinput_answers;
-
-BOOL __cdecl is_xinput_device(const GUID* product)
-{
-    if (product == nullptr)
-        return g_is_xinput(product);
-    {
-        const std::lock_guard lock(g_xinput_answers_lock);
-        for (const auto& [known, answer] : g_xinput_answers)
-            if (IsEqualGUID(known, *product))
-                return answer;
-    }
-    const BOOL answer = g_is_xinput(product);
-    const std::lock_guard lock(g_xinput_answers_lock);
-    g_xinput_answers.emplace_back(*product, answer);
-    return answer;
-}
-
-// The game's IsXInputDevice, or nullptr if the code isn't the one VanaCore knows.
-BYTE* find_is_xinput(BYTE* game)
-{
-    __try {
-        BYTE* target = nullptr;
-        for (const DWORD call : kIsXInputCalls) {
-            LONG offset = 0;
-            std::memcpy(&offset, game + call + 1, sizeof offset);
-            BYTE* const called = game + call + 5 + offset;
-            if (game[call] != 0xE8 || (target != nullptr && called != target))
-                return nullptr;
-            target = called;
-        }
-        return std::memcmp(target, kIsXInputHead, sizeof kIsXInputHead) == 0 ? target : nullptr;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return nullptr;
-    }
-}
-
-// From the game's first controller search, on its thread: nothing runs the check meanwhile.
-void hook_is_xinput()
-{
-    BYTE* game = reinterpret_cast<BYTE*>(GetModuleHandleW(L"FFXiMain.dll"));
-    BYTE* const check = game != nullptr ? find_is_xinput(game) : nullptr;
-    if (check == nullptr) {
-        log::write(L"Input: this client's XInput check isn't the one VanaCore knows; each controller search still asks WMI");
-        return;
-    }
-    if (!imports::detour(reinterpret_cast<IsXInputFn>(check), kIsXInputPrologue, &is_xinput_device,
-                         g_is_xinput)) {
-        log::write(L"Input: the game's XInput check couldn't be hooked; each controller search still asks WMI");
-        return;
-    }
-    log::write(L"Input: the game's XInput check (a slow WMI query) runs once per controller product");
-}
+#include "input_xinput.hpp" // the game's XInput check, asked once per controller product
 
 HRESULT STDMETHODCALLTYPE enum_devices(IDirectInput8A* self, DWORD type, LPDIENUMDEVICESCALLBACKA callback,
                                        LPVOID context, DWORD flags)
 {
     if (!pads_off() && callback != nullptr) {
         const bool pads_only = type == DI8DEVCLASS_GAMECTRL || is_controller(type);
-        if (pads_only && !g_is_xinput_tried.exchange(true))
+        const bool by_game = pads_only && searched_by_game(callback);
+        if (by_game && !g_is_xinput_tried.exchange(true))
             hook_is_xinput();
         const ULONGLONG retry_ms = g_retry_ms.load(std::memory_order_relaxed);
         if (!pads_only || retry_ms == 0)
@@ -271,7 +206,9 @@ HRESULT STDMETHODCALLTYPE enum_devices(IDirectInput8A* self, DWORD type, LPDIENU
             g_searches.push_back({type, flags, epoch, now, std::move(record.devices)});
         }
         if (g_logged_searches.fetch_add(1) < 6)
-            log::write(L"Input: the game's controller search (type 0x%X, flags 0x%X) found %u controller(s) in %llu ms",
+            log::write(L"Input: %ls (type 0x%X, flags 0x%X) found %u controller(s) in %llu ms",
+                       by_game ? L"the game's controller search"
+                               : L"a controller search from outside the game (in retail, PlayOnline's before it starts)",
                        type, flags, static_cast<unsigned>(found), GetTickCount64() - now);
         return result;
     }

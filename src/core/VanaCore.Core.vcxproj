@@ -597,6 +597,7 @@ exit /b 0</Command>
     <ClInclude Include="input_nowinkey.h" />
     <ClInclude Include="input_winstate.h" />
     <ClInclude Include="input_background.hpp" />
+    <ClInclude Include="input_xinput.hpp" />
     <ClInclude Include="loader.hpp" />
     <ClInclude Include="lod.hpp" />
     <ClInclude Include="nameplates.hpp" />
