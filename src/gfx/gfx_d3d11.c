@@ -3977,7 +3977,7 @@ static int live_left_out(const Caster* cs, const SunCascade* k, const float* cli
 {
     /* sun_casters 1: characters alone cast - the zone's shadows are baked into its colours already, and the game tints them for
      * the hour and the weather; 2: the zone alone (the game's own shadows stay under characters) */
-    if (cs->dead || (g_fxs.sun_casters == 1.0f && cs->fixed) || (g_fxs.sun_casters == 2.0f && !cs->fixed))
+    if (cs->dead || (g_fxs.sun_casters == 1.0f && (cs->fixed || cs->own)) /* (own: a tree the game sways by rewriting it) */ || (g_fxs.sun_casters == 2.0f && !cs->fixed))
         return 1;
     const int still = !cs->mover && (cs->fixed || cs->own);
     if ((part == SUN_STILL && !still) || (part == SUN_MOVING && still))

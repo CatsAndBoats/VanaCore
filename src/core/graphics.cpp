@@ -443,10 +443,10 @@ void fx_set(const char* key, float value)
 }
 
 // Promyvion (Holla, Dem, Mea, Vahzl): a black sky and dark sheets for a ceiling, which the reflections laid over the pale
-// floor, all of it black (Promyvion - Mea, 2026-11-30)
+// floor, all of it black (Promyvion - Mea, 2026-11-30). And the Phanauet Channel (1), where the whole zone slides past the barge
 bool no_refl_zone(unsigned zone)
 {
-    return zone == 16 || zone == 18 || zone == 20 || zone == 22;
+    return zone == 1 || zone == 16 || zone == 18 || zone == 20 || zone == 22;
 }
 
 // each frame, before the floors and the meshes the reflections want are asked for
@@ -456,7 +456,7 @@ void track_refl_zone(unsigned zone)
         return;
     g_refl_off = !g_refl_off;
     fx_set("refl", g_refl);
-    log::write(g_refl_off ? L"Graphics: zone %u: reflections left off there (Promyvion)" : L"Graphics: zone %u: reflections as the settings have them", zone);
+    log::write(g_refl_off ? L"Graphics: zone %u: reflections left off there" : L"Graphics: zone %u: reflections as the settings have them", zone);
 }
 
 // aspect=auto|original|off|<w:h>; `original` true for original (which returns 0, the window's shape)
@@ -673,27 +673,7 @@ int read_fsr_framegen(bool report)
     return 0;
 }
 
-// The boats' zones (the Phanauet Channel barge, the Manaclipper, Ship bound for Selbina / Mhaura and their pirate versions, the
-// Open sea routes to Al Zahbi / Mhaura, the Silver Sea routes to Nashmau / Al Zahbi): the character stands still and the whole
-// zone slides and turns past them for the ride. The sun shadows keep the zone's pieces where they were last seen (gfx_sun_cache.h:
-// the cache, and the copies of the trees that sway), so they took the coast going by as new pieces every frame and the game fell
-// to 1-3 FPS (a stats recording on a ferry, 2026-10-29: 98% of the frame in sun_cache_update). The zone's shadows (sun_casters 0
-// and 2) are left out there; characters keep theirs. A boat's zone DAT has two ZoneDefs (0x1C), the scenery and the boat, and a path.
-bool g_ship_zone = false;
-bool g_throne_room = false;
-
-bool ship_zone(unsigned zone)
-{
-    switch (zone) {
-    case 1: case 3:                                // Phanauet Channel, Manaclipper
-    case 46: case 47:                              // Open sea routes
-    case 58: case 59:                              // Silver Sea routes
-    case 220: case 221: case 227: case 228:        // Ship bound for Selbina / Mhaura, and with pirates
-        return true;
-    default:
-        return false;
-    }
-}
+#include "graphics_rides.h" // ship_zone, airship_zone: the boats' and the airships' zones, and g_ship_zone
 
 // Startup, the device made, vanacore.ini changed on disk, or reload() (the /vana window: no log).
 enum class When { Startup, Device, Reload, Quiet };
@@ -823,7 +803,7 @@ void apply_live(When when)
     // drawdistance.ship: the zone's on a ferry (g_ship_zone; the panel's Boat rides), 1 (the game's) when not set: the whole
     // zone moves past the boat with no view lists, so the game draws all of it in view out to the distance. Read again as
     // the player boards or leaves one (apply_live from the zone's watch)
-    if (g_ship_zone && distance_on)
+    if (g_ship_zone && !g_airship && distance_on)
         g_distance.scenery = number(L"drawdistance.ship", 1.0f, 0.0f, 100.0f);
     if (g_throne_room)
         g_distance.scenery = 1.0f;
@@ -2283,11 +2263,11 @@ void track_focus()
                 zone = 0;
         }
     }
-    const bool ship = ship_zone(zone), throne = zone == 165;
-    if (ship != g_ship_zone) {
-        g_ship_zone = ship;
-        log::write(g_ship_zone ? L"Graphics: zone %u is a boat ride, the whole zone moves: the zone's shadows are left out there (sun_casters)"
-                               : L"Graphics: zone %u isn't a boat ride: sun_casters as the settings have it",
+    const bool airship = airship_zone(zone), ship = airship || ship_zone(zone), throne = zone == 165;
+    if (ship != g_ship_zone || airship != g_airship) {
+        g_ship_zone = ship, g_airship = airship;
+        log::write(g_ship_zone ? L"Graphics: zone %u is a boat or airship ride, the whole zone moves: the zone's shadows are left out there (sun_casters)"
+                               : L"Graphics: zone %u isn't a boat or airship ride: sun_casters as the settings have it",
                    zone);
         g_throne_room = throne;
         apply_live(When::Quiet);

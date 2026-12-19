@@ -10096,6 +10096,9 @@ static int caster_left_out(const Caster* cs, int chars)
         return 1;
     if ((chars || g_fxs.sun_casters == 1.0f) && cs->fixed)
         return 1;
+    /* (... and what the game sways by rewriting it, a tree: not fixed, so with sun_casters 1 it cast as a character does) */
+    if (!chars && g_fxs.sun_casters == 1.0f && (cs->own || cs->plant) && !cs->chr)
+        return 1;
     if (!chars && g_fxs.sun_casters == 2.0f && !cs->fixed)
         return 1;
     /* the zone's from the caster pass alone while it draws (sun_pass_only): not the game's own draws of it */
