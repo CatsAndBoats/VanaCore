@@ -31,33 +31,38 @@ static void read_weather(When when)
     // weather.snow.settle=0|1 (on by default; Direct3D 12 with the effects on): the snow that falls settles - a coat of snow builds
     // up on the world's rocks, roofs and ledges and on players (not NPCs or monsters) where they're open to the sky, over
     // weather.snow.build seconds (the characters' three times as fast), and thaws over weather.snow.melt once it stops.
-    // weather.snow.cover and weather.snow.chars (0 none to 1): how far it builds on the world and on the characters
+    // weather.snow.cover (0 none to 2) and weather.snow.chars (0 none to 1): how far it builds on the world and on the characters;
+    // over 1 the paving's thin stretches and joints fill in
     wx.settle = flag(L"weather.snow.settle", true) ? 1 : 0;
-    wx.settle_cover = number(L"weather.snow.cover", 1.0f, 0.0f, 1.0f);
+    wx.settle_cover = number(L"weather.snow.cover", 1.0f, 0.0f, 2.0f);
     wx.settle_chars = number(L"weather.snow.chars", 1.0f, 0.0f, 1.0f);
     wx.settle_build = number(L"weather.snow.build", 90.0f, 5.0f, 3600.0f);
     wx.settle_melt = number(L"weather.snow.melt", 120.0f, 5.0f, 3600.0f);
     // weather.snow.prints (0 none to 1, 1 as made): players, NPCs and monsters leave prints in the settled snow as they walk, this
     // deep; the snow fills one in again over weather.snow.prints.fill seconds (180). weather.snow.paths (0 none to 1): where many
-    // walk the snow wears thin, this far toward bare; it lies whole again weather.snow.paths.fill seconds (600) after the last step
+    // walk the snow wears thin, this far toward bare; it lies whole again weather.snow.paths.fill seconds (30) after the last step
     wx.prints = number(L"weather.snow.prints", 1.0f, 0.0f, 1.0f);
     wx.prints_fill = number(L"weather.snow.prints.fill", 180.0f, 5.0f, 3600.0f);
     wx.paths = number(L"weather.snow.paths", 1.0f, 0.0f, 1.0f);
-    wx.paths_fill = number(L"weather.snow.paths.fill", 600.0f, 30.0f, 7200.0f);
-    // weather.snow.relief (0 an even blanket to 1, 0.7 as made): on Stone Relief's paving the snow lies on the stones and thins
+    wx.paths_fill = number(L"weather.snow.paths.fill", 30.0f, 30.0f, 7200.0f);
+    // weather.snow.relief (0 an even blanket to 1, 1 as made): on Stone Relief's paving the snow lies on the stones and thins
     // out down the joints between them, by a pattern in the world: drifted full in one stretch, the joints bare in the next
-    wx.relief = number(L"weather.snow.relief", 0.7f, 0.0f, 1.0f);
-    // weather.snow.relief.scale (0.25 to 4, 1 as made): how big those stretches are - the pattern's noise drawn this much larger
-    wx.relief_scale = number(L"weather.snow.relief.scale", 1.0f, 0.25f, 4.0f);
-    // weather.snow.brightness (0.5 to 1.5, 1 as made): the settled snow's colour, times
-    wx.bright = number(L"weather.snow.brightness", 1.0f, 0.5f, 1.5f);
-    // weather.snow.opacity (0 unseen to 2, 1 as made): how solid the settled snow is. Under 1 what it lies on shows through, the
-    // world's and the players'; over 1 less and less of the ground does (its texture, its joints, a worn path), none at 2
-    wx.snow_opacity = number(L"weather.snow.opacity", 1.0f, 0.0f, 2.0f);
-    wx.canopy_start = number(L"weather.snow.canopy.min", 50.0f, 0.0f, 100.0f);
+    wx.relief = number(L"weather.snow.relief", 1.0f, 0.0f, 1.0f);
+    // weather.snow.relief.scale (0.25 to 4, 2.3 as made): how big those stretches are - the pattern's noise drawn this much larger
+    wx.relief_scale = number(L"weather.snow.relief.scale", 2.3f, 0.25f, 4.0f);
+    // weather.snow.relief.soft (0 crisp to 3, 1 as made): how gradually one stretch blends into the next, and the stones into the
+    // joints. weather.snow.relief.detail (0 to 3, 0.6 as made): how much fine noise breaks up the stretches' line, 0 big smooth shapes
+    wx.relief_soft = number(L"weather.snow.relief.soft", 1.0f, 0.0f, 3.0f);
+    wx.relief_detail = number(L"weather.snow.relief.detail", 0.6f, 0.0f, 3.0f);
+    // weather.snow.brightness (0.5 to 1.5, 1.25 as made): the settled snow's colour, times
+    wx.bright = number(L"weather.snow.brightness", 1.25f, 0.5f, 1.5f);
+    // weather.snow.opacity (0 unseen to 2, 2 as made): how solid the settled snow is. Under 1 what it lies on shows through, the
+    // world's and the players'; over 1 less and less of the ground does where it lies thick, none at 2 (thin stretches stay thin)
+    wx.snow_opacity = number(L"weather.snow.opacity", 2.0f, 0.0f, 2.0f);
+    wx.canopy_start = number(L"weather.snow.canopy.min", 55.0f, 0.0f, 100.0f);
     wx.canopy_end = std::max(wx.canopy_start, number(L"weather.snow.canopy.max", 100.0f, 0.0f, 100.0f));
     wx.relief_start = number(L"weather.snow.relief.fade.min", 25.0f, 0.0f, 200.0f);
-    wx.relief_end = std::max(wx.relief_start, number(L"weather.snow.relief.fade.max", 60.0f, 0.0f, 200.0f));
+    wx.relief_end = std::max(wx.relief_start, number(L"weather.snow.relief.fade.max", 79.0f, 0.0f, 200.0f));
     // weather.snow.in.<weather>=0|1: the weathers the snow lies in. snow (snow and blizzards) and clouds, on as made, and off
     // as made: clear, sun, fog, wind (wind and gales), light (auroras, stellar glare), dark (gloom, darkness). In one that is
     // not snow, snow falls too and settles as in a snowfall (d3d8_weather.h wx_snow_too). weather.snow.zones=1 (off as
@@ -82,9 +87,10 @@ static void read_weather(When when)
     }
     // weather.snow.force=1 (0 off): snow falls whatever the weather, rain and thunder too, outdoors in any zone, over the ticks
     // above, weather.snow.zones and a weather.snow of 0 (VanaCam's Falling snow); it settles as weather.snow.settle has it.
-    // -1: none of VanaCore's snow falls or lies, in snow and blizzards too
+    // -1: no snow falls, in snow and blizzards too, the game's own (gamesnow.cpp) and VanaCore's, and none of VanaCore's lies
     const int force = static_cast<int>(number(L"weather.snow.force", 0.0f, -1.0f, 1.0f));
     wx.snow_force = force > 0 ? 1 : 0;
+    g_snow_kept_out = force < 0;
     if (force < 0)
         wx.settle_in = 0, wx.amount[3] = 0.0f;
     if (wx.snow_force) {

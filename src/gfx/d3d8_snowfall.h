@@ -15,7 +15,7 @@
  *     once they have stood still, out of battle, a moment: each of the entities near the player (g_chars) is followed from
  *     frame to frame by where it stands, and the GFX_SNOW_ENTS nearest the camera handed over with their own (sf_chars_near);
  *     the rest have none. A coat that only follows the facing would come and go on an arm as it swings;
- *   - weather.snow.cover and weather.snow.chars (0 none to 1) how far each builds at most;
+ *   - weather.snow.cover (0 none to 2) and weather.snow.chars (0 none to 1) how far each builds at most;
  *   - at the title screen and the character select ([client] title.snow, d3d8_set_title_snow) it lies whole on their scene
  *     from the first frame, whatever the weather and weather.snow.settle, and is gone the frame they go.
  * d3d8.c includes this after d3d8_weather.h (its settings, its kinds, the rain's zone and shelter) and calls snowfall_pass
@@ -268,7 +268,7 @@ static void snowfall_pass(const GfxScene* s)
 {
     sf_tick();
     const float solid = fminf(fmaxf(g_wx_set.snow_opacity, 0.0f), 2.0f), seen = solid > 0.0f ? 1.0f : 0.0f; /* (unseen: none is laid) */
-    const float world = seen * g_sf_world * saturate_f(g_wx_set.cover), chars = seen * g_sf_chars * saturate_f(g_wx_set.chars);
+    const float world = seen * g_sf_world * fminf(fmaxf(g_wx_set.cover, 0.0f), 2.0f), chars = seen * g_sf_chars * saturate_f(g_wx_set.chars);
     float inv[16];
     if (!(world + chars > 0.0f) || !g_scene.cam || !water_affine_inv(inv, s->view))
     {
@@ -288,7 +288,8 @@ static void snowfall_pass(const GfxScene* s)
     float kd, ka, nd, na;
     d3d8_brighten(&kd, &ka), night_dim(&nd, &na);
     const float at[GFX_SNOW_AT] = { g_cover.ox, g_cover.oy, g_cover.oz, COVER_N * COVER_CELL, ka * na, kd * nd, saturate_f(g_wx_set.relief),
-                           fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), fminf(fmaxf(g_wx_set.bright, 0.5f), 1.5f), g_wx_set.canopy_start, g_wx_set.canopy_end, g_wx_set.relief_start, g_wx_set.relief_end, solid };
+                           fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), fminf(fmaxf(g_wx_set.bright, 0.5f), 1.5f), g_wx_set.canopy_start, g_wx_set.canopy_end, g_wx_set.relief_start, g_wx_set.relief_end, solid,
+                           fminf(fmaxf(g_wx_set.relief_soft, 0.0f), 3.0f), fminf(fmaxf(g_wx_set.relief_detail, 0.0f), 3.0f) };
     float ents[GFX_SNOW_ENTS][4];
     sf_chars_near(inv[12], inv[14], saturate_f(g_wx_set.chars), ents);
     if (g_sf_title) /* title models have no zone entity; snow_on uses the title's common amount */

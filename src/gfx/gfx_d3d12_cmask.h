@@ -76,4 +76,17 @@ static void cmask_pass(GfxTex* depth, FxTex* to)
     g_fx_dsv = NULL;
     fx_state(to, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
+
+/* the stencil reference a draw writes or tests by, where its depth surface has one */
+static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, const GfxTex* ds)
+{
+    uint32_t sref = d->stencil_ref;
+    int suse = ds && ds->has_stencil && d->depth.stencil;
+    if (!d->depth.stencil && d->is_char && cmask_usable(ds)) /* its pipeline writes the characters' bit (pipeline) */
+        suse = 1, sref = CHAR_STENCIL;
+    else if (!d->depth.stencil && d->game_water && wmask_usable(ds)) /* ... the game's water's */
+        suse = 1, sref = d->game_water == 2 ? 0 : WATER_STENCIL;
+    if (suse && sref != g_drawn.stencil_ref)
+        ID3D12GraphicsCommandList_OMSetStencilRef(l, sref), g_drawn.stencil_ref = sref;
+}
 #endif

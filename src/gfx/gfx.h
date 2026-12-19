@@ -301,9 +301,11 @@ typedef struct GfxDraw
                       * meets whole, 1 too wide to lay its cover in them, 2 too wide for its light too (the sky's domes, a haze dish) */
     uint8_t is_char; /* a character's draw (players, NPCs, monsters and what they wear: d3d8.c is_character): the back end marks its
                       * pixels in the stencil while ao_chars needs them told from the world (gfx_d3d12.c cmask_usable) */
-    uint8_t game_water; /* a draw of the game's own water models (a pond's or a river's layers, a waterfall: d3d8.c water_model): the
-                         * back end marks its pixels in the stencil while the settling snow lies, and the snow lies on none of
-                         * them, nor on the bed seen through them (gfx_d3d12.c WATER_STENCIL, cmask_pass; gfx_d3d12_snow_hlsl.h) */
+    uint8_t game_water; /* 1: a draw of water, the game's own water models (a pond's or a river's layers, a waterfall: d3d8.c
+                         * water_model) and tiles, and VanaCore's (d3d8_water.h: tiles, the ground's, the sea): the back end marks
+                         * its pixels in the stencil while the settling snow lies, and the snow lies on none of them, nor on the
+                         * bed seen through them (gfx_d3d12.c WATER_STENCIL, cmask_pass; gfx_d3d12_snow_hlsl.h). 2: VanaCore's
+                         * grass, which clears the mark where it's in front of water */
     uint8_t sought; /* a piece of the zone round the player, drawn by the game for the sun's maps alone whatever the camera sees
                      * (d3d8.c seek_note, VanaCore's caster pass): kept as a caster (gfx_d3d12.c caster_only), never drawn into
                      * the scene; 2 in world space (u.wvp its world matrix alone: a fixed-function draw), 1 through the camera */
@@ -671,13 +673,13 @@ int gfx_scene_rain_mask_wanted(void);
  * and the rain's shelter map (NULL none) with at its corner's x, its reference height, its corner's z and its width in world
  * units, then what the world's lit draws keep of the game's ambient and of its sun's or moon's light (Night: night_light)
  * and weather.snow.relief, weather.snow.relief.scale, weather.snow.brightness, the canopy and relief fade distances
- * and weather.snow.opacity (at[GFX_SNOW_AT] in all);
+ * and weather.snow.opacity, .relief.soft and .relief.detail (at[GFX_SNOW_AT] in all);
  * ents the GFX_SNOW_ENTS players nearest the camera, and who stands by them, 4 floats each (NULL none): its x and z in the world, its own snow
  * (what a player shed while they moved or fought is off it, anyone else's is 0), its body's radius. A character that is none of
  * them has none; with the first's radius under 0 (the title screen) all have the common `chars`. Direct3D
  * 12's composite lays the coat (gfx_d3d12_snow_hlsl.h); called each scene, 0 and 0 with none */
 #define GFX_SNOW_ENTS 16
-#define GFX_SNOW_AT 14
+#define GFX_SNOW_AT 16
 void gfx_scene_snow(float world, float chars, GfxTex* shelter, const float* at, const float* ents);
 /* ... and the prints characters left in it and the paths they wore (d3d8_snowprints.h): the two maps (NULL none of that) with
  * at[5] the shown middle's x and z in the world, the prints' clock and the paths' in ticks, and how much of the snow a bare

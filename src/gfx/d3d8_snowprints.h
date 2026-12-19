@@ -580,7 +580,7 @@ static void snowprints_pass(float cx, float cz, float world)
     const float fill = fminf(fmaxf(g_wx_set.prints_fill, 5.0f), 3600.0f), wfill = fminf(fmaxf(g_wx_set.paths_fill, 30.0f), 7200.0f);
     g_sp_prints.clock += dt * SP_LIFE / fill, g_sp_paths.clock += dt * SP_LIFE / wfill;
     const unsigned tick = (unsigned)fmod(g_sp_prints.clock, 256.0), wtick = (unsigned)fmod(g_sp_paths.clock, 256.0);
-    /* no print in a dusting, and nothing worn: the coat lies whole on level ground from about two thirds built (snow_lies) */
+    /* no print in a dusting, and nothing worn: the coat lies whole on level ground from about two thirds built (snow_lies2) */
     const float built = sp_smooth(0.3f, 0.7f, world);
     sp_walk(deep * built, worn > 0.0f ? SP_TREAD * built : 0.0f, tick, wtick);
     GfxTex* prints = sp_keep(&g_sp_prints, (float)dt, fill, cx, cz, tick);

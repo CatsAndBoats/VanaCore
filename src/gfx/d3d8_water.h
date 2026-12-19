@@ -679,6 +679,7 @@ static int water_draw(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts
             return 0;
         if (g_water_mode == 0)
         {
+            d->game_water = 1;
             float pull = -g_water_tile_back;
             if (pull < 0.0f)
                 memcpy(&d->u.pad0[2], &pull, 4);
@@ -696,6 +697,13 @@ static int water_draw(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts
         return 0;
     }
     return g_water_mode == 1 ? water_draw_surface(d, nverts, lo, hi, W, V) : 0;
+}
+
+/* Whether a draw is water for the settling snow, which lies on none (GfxDraw game_water): the game's, as it was told already, or
+ * one made VanaCore's, in its place or kept for its pass (kept: water_draw's answer) */
+static uint8_t water_marked(const GfxDraw* d, int kept)
+{
+    return (uint8_t)(d->game_water || d->fs.water || (kept == 2 && !g_water_as_is));
 }
 
 /* One of the game's own layers over the water (mode 1, after a tile drawn this frame): unlit, blended, fogged, a static
@@ -1323,6 +1331,7 @@ static void water_ground_setup(GfxDraw* d, const GfxScene* s, int copies, GfxTex
     /* blended by its alpha: the shader fades the ground's water out where its bed reaches the surface, so a chunk's water
      * triangle ending on the bank (West Ronfaure's: a pale triangle of foam) has no edge of its own */
     d->pipe.blend = 1, d->pipe.src = 5, d->pipe.dst = 6, d->pipe.op = 1;
+    d->game_water = 1; /* no settling snow on it (gfx.h) */
     d->cull = 1; /* NONE: the chunks' winding is theirs */
     d->fill = 3;
     d->prim = GFX_TRIANGLELIST;

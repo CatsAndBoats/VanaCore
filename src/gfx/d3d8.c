@@ -6177,10 +6177,11 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         return;
     decal_pull(d, up_data);
     /* after decal_pull: a tile pushed back is pushed back; 2: VanaCore's water to keep for its pass (water_keep, below) */
+    d->game_water = d->water != 0; /* no settling snow under it (gfx.h); water_draw may say so of a tile too */
     const int water_kept = water_draw(d, prim, count, nverts, up_data, d->water, water_lo, water_hi);
     if (water_kept == 1)
         return;
-    d->game_water = d->water != 0; /* no settling snow under it (gfx.h) */
+    d->game_water = water_marked(d, water_kept);
     uncentre_half_pixels(d);
 #ifdef VANACORE
     const uint32_t scene_was = g_scene.draws;

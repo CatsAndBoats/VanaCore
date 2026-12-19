@@ -3517,7 +3517,7 @@ static ID3D12PipelineState* pipeline_for(const PipeKey* k, const uint32_t* vs_to
  * is cleared with it each frame (gfx_clear). Where the depth has no stencil, or the game uses the stencil itself, it's the
  * characters' depth drawn again (sun_map_view) as it was. */
 #define CHAR_STENCIL 0x80
-/* ... and the game's water's (GfxDraw game_water), while the settling snow lies: its pixels the mask's green (cmask_pass), where
+/* ... and the water's, the game's and VanaCore's (GfxDraw game_water), while the settling snow lies: its pixels the mask's green (cmask_pass), where
  * the snow lies on nothing. A stream the game draws as layers over a bed painted as water had the snow lying on the bed under
  * them, white from bank to bank (Jugner Forest, 2026-12-08): the bed is drawn with its normals, as a bank is */
 #define WATER_STENCIL 0x40
@@ -3553,7 +3553,7 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
         }
         if (!k.depth.stencil && d->is_char && cmask_usable(ds))
             k.depth.stencil = 1, k.depth.sfail = k.depth.szfail = 1, k.depth.spass = 3, k.depth.sfunc = 8, k.depth.sread = 0xFF,
-            k.depth.swrite = CHAR_STENCIL; /* KEEP, KEEP, REPLACE, ALWAYS: our bit only */
+            k.depth.swrite = CHAR_STENCIL | WATER_STENCIL; /* KEEP, KEEP, REPLACE, ALWAYS: our bits only (theirs set, any water's behind them cleared) */
         else if (!k.depth.stencil && d->game_water && wmask_usable(ds))
             k.depth.stencil = 1, k.depth.sfail = k.depth.szfail = 1, k.depth.spass = 3, k.depth.sfunc = 8, k.depth.sread = 0xFF,
             k.depth.swrite = WATER_STENCIL;
@@ -4041,6 +4041,7 @@ static void scene_mips(const GfxDraw* d)
 static void draw_encode(const GfxDraw* d);
 static void caster_only(const GfxDraw* d);
 #ifdef VANACORE
+static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, const GfxTex* ds); /* (gfx_d3d12_cmask.h) */
 static int nout_wanted(const GfxDraw* d);
 static float g_vn_f[4];  /* the smooth normals' sun_f (vn_replay): the projection's 1/P00, 1/P11 and P23, from the scene before */
 static int nout_begin(void);
@@ -4291,18 +4292,7 @@ static void draw_encode(const GfxDraw* d)
     set_pso(p);
     set_topology(topology(d->prim));
     set_viewport(d->vp);
-    {
-        uint32_t sref = d->stencil_ref;
-        int suse = ds && ds->has_stencil && d->depth.stencil;
-#ifdef VANACORE
-        if (!d->depth.stencil && d->is_char && cmask_usable(ds)) /* its pipeline writes the characters' bit (pipeline) */
-            suse = 1, sref = CHAR_STENCIL;
-        else if (!d->depth.stencil && d->game_water && wmask_usable(ds)) /* ... the game's water's */
-            suse = 1, sref = WATER_STENCIL;
-#endif
-        if (suse && sref != g_drawn.stencil_ref)
-            ID3D12GraphicsCommandList_OMSetStencilRef(l, sref), g_drawn.stencil_ref = sref;
-    }
+    draw_stencil_ref(l, d, ds);
     if (memcmp(bind, g_drawn.bind, sizeof bind))
         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_BIND, 16, bind, 0), memcpy(g_drawn.bind, bind, sizeof bind);
 
@@ -8069,7 +8059,7 @@ typedef struct FxU
         rtx[4], rbf[4], /* the ray-traced reflections (refl_rt_blur): x the blur's radius in texels of their layer; rbf: refl_bump_near */
         lpos[GFX_POINT_LIGHTS][4], lcolr[GFX_POINT_LIGHTS][4], lsha[GFX_POINT_LIGHTS][4], /* the point lights (el_lights, pl_upload) */
         llc2[4], lchar[GFX_LAMP_CHARS][4], llc3[4], lsm[10][4], // cppcheck-suppress unusedStructMember ; their layer and characters (lsm: LAMP_TILES / 4)
-        snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], snowfade[4], /* the settling snow (snow_coat_u, gfx_d3d12_snow_hlsl.h) */
+        snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], snowfade[4], snowmix[4], /* the settling snow (snow_coat_u, gfx_d3d12_snow_hlsl.h) */
         smap3[4], smapn3[4], smapm3[4], /* the far, sharp and middle maps' own squares in their still layers (sun_square) */
         smapc[4], smapl[4], /* the characters' shadows' softness (sun_soft_movers), the layers that tell them (sun_tell_layers) */
         wref[4], wup[4]; /* Water Style Game (gfx_d3d12_water_hlsl.h): the game's water's reflection, the world's up this frame */

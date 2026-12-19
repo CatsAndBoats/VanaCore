@@ -39,6 +39,7 @@
 #include "zonebatch.hpp"
 #include "dats.hpp"
 #include "distance.hpp"
+#include "gamesnow.hpp"
 #include "framerate.hpp"
 #include "game.hpp"
 #include "gmicons.hpp"
@@ -187,6 +188,7 @@ bool g_grass_floors = false;    // grass, and grass.walkable or grass.nowater: t
 unsigned g_grass_zone = 0;      // the zone the grass's settings were last given for (its dirt level: track_focus)
 bool g_grass_outdoors = true;   // ... and whether it's outdoors (a sky, not a Mog House): grass.dry only there
 bool g_grass_freecam = true;    // grass.freecam: while the free camera is on, the grass grows round it, not the player (track_grass_centre)
+bool g_snow_kept_out = false;   // weather.snow.force=-1: the game's own falling snow left out too (gamesnow)
 bool g_snow_floors = false;     // snow: the zone's floors are read for the footprints too (track_focus)
 bool g_water_floors = false;    // water with water.detect=2: the zone's floors are read for the water's sheets (d3d8_water.h water_sheet)
 bool g_snow_floors_said = false; // ... and whether the log has said it's on
@@ -2348,6 +2350,7 @@ void on_frame()
     }
     lod::apply();
     distance::apply(g_distance);
+    gamesnow::hide(g_snow_kept_out);
     crowd::apply(g_crowd);
     bumpmap::apply(g_bump);
     const bool sharp_names = g_want_sharp_names && !xihdui::yielding;

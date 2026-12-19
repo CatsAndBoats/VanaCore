@@ -3497,6 +3497,7 @@ static void kept_draw(GfxTex* color, GfxTex* depth, const GfxScene* s, float t)
     gfx_scene_world_depth(depth);
     static GfxDraw d;
     kept_state(&d, s);
+    d.game_water = 2; /* a tuft in front of water isn't water: the settling snow lies on it (gfx.h) */
     gfx_set_targets(color, 0, 0, depth);
     float pl[4][4];
     view_planes(s, pl);

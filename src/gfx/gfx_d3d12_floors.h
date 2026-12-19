@@ -49,7 +49,7 @@ int gfx_scene_rain_mask_wanted(void)
 static struct
 {
     GfxTex* shelter;
-    float world, chars, at[GFX_SNOW_AT]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade; 11,12 relief fade; 13 opacity */
+    float world, chars, at[GFX_SNOW_AT]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade; 11,12 relief fade; 13 opacity; 14,15 relief softness, detail */
     float ents[GFX_SNOW_ENTS][4];
     uint64_t serial;
 } g_snow_in;
@@ -65,7 +65,7 @@ void gfx_scene_snow(float world, float chars, GfxTex* shelter, const float* at, 
     for (int k = 0; k < GFX_SNOW_ENTS && !ents; ++k) /* none followed: each far off, where no pixel is */
         g_snow_in.ents[k][0] = g_snow_in.ents[k][1] = 1e9f, g_snow_in.ents[k][2] = g_snow_in.ents[k][3] = 0.0f;
     g_fx_snow = world + chars; /* (the characters' mask: cmask_usable, from the next frame's draws on) */
-    grass_set_snow(g_dev && g_fxs.fx != 0.0f && at ? world * fminf(at[13], 1.0f) : 0.0f); /* VanaCore's grass stands lower in it (grass_vs.h), less in a fainter one */
+    grass_set_snow(g_dev && g_fxs.fx != 0.0f && at ? fminf(world, 1.0f) * fminf(at[13], 1.0f) : 0.0f); /* VanaCore's grass stands lower in it (grass_vs.h), less in a fainter one */
 }
 
 /* gfx.h: the prints in it and the paths worn this frame (d3d8_snowprints.h), for the composite (gfx_d3d12_snowprints_hlsl.h) */
@@ -90,6 +90,7 @@ static void snow_coat_u(FxU* u, const GfxScene* s)
 {
     memset(u->snow, 0, sizeof u->snow), memset(u->snowp, 0, sizeof u->snowp), memset(u->snowq, 0, sizeof u->snowq);
     u->snowb[0] = u->snowb[1] = 1.0f, u->snowb[2] = u->snowb[3] = 0.0f, u->snowfade[2] = 1.0f, u->snowfade[3] = 0.0f;
+    u->snowmix[0] = u->snowmix[1] = 1.0f, u->snowmix[2] = u->snowmix[3] = 0.0f;
     float vinv[16];
     if (g_snow_in.serial != g_serial || !(g_snow_in.world + g_snow_in.chars > 0.0f) || !mat_inverse(vinv, s->view))
         return;
@@ -103,6 +104,7 @@ static void snow_coat_u(FxU* u, const GfxScene* s)
     u->snowb[0] = g_snow_in.at[8], u->snowb[1] = g_snow_in.at[7];
     u->snowb[2] = g_snow_in.at[9], u->snowb[3] = g_snow_in.at[10];
     u->snowfade[0] = g_snow_in.at[11], u->snowfade[1] = g_snow_in.at[12], u->snowfade[2] = fminf(g_snow_in.at[13], 1.0f), u->snowfade[3] = fmaxf(g_snow_in.at[13] - 1.0f, 0.0f);
+    u->snowmix[0] = g_snow_in.at[14], u->snowmix[1] = g_snow_in.at[15];
     GfxTex* m = g_snow_in.shelter;
     if (m && m->srv >= 0 && g_snow_in.at[3] > 0.0f)
     {

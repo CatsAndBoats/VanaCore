@@ -500,7 +500,7 @@ typedef struct VanaWeather
     int drift;      /* 1: the heading wanders some 45 degrees either side of wind_dir (weather.wind.drift) */
     int fixed;      /* 1: every weather blows along wind_dir; 0 each new weather picks its own (weather.wind.fixed) */
     int settle;     /* weather.snow.settle */
-    float settle_cover, settle_chars; /* how far it builds at most, 0 none to 1: the world (weather.snow.cover), the characters (weather.snow.chars) */
+    float settle_cover, settle_chars; /* how far it builds at most, 0 none to 1: the world (weather.snow.cover, to 2), the characters (weather.snow.chars) */
     float settle_build, settle_melt;  /* seconds to build on the world while it snows (weather.snow.build) and to thaw after (weather.snow.melt) */
     float prints, prints_fill;        /* the prints characters leave in it: how deep, 0 none to 1 (weather.snow.prints), and the seconds one takes to fill in (weather.snow.prints.fill) */
     float paths, paths_fill;          /* the paths they wear in it: how far toward bare, 0 none to 1 (weather.snow.paths), and the seconds untrodden until it lies whole again (weather.snow.paths.fill) */
@@ -511,8 +511,9 @@ typedef struct VanaWeather
     int settle_zones;                 /* 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
     float canopy_start, canopy_end;    /* tree clearing fade distances in yalms */
     float relief_start, relief_end;    /* snow on paving: fade distances in yalms */
-    float snow_opacity;                /* the settled snow: how solid, 0 unseen, 1 as made, 2 nothing seen through it (weather.snow.opacity) */
+    float snow_opacity;                /* the settled snow: how solid, 0 unseen, 1 the ground faintly through it, 2 nothing seen through it where it lies thick (weather.snow.opacity) */
     int snow_force;                    /* 1: snow falls whatever the weather, outdoors (weather.snow.force) */
+    float relief_soft, relief_detail;  /* relief's stretches: how gradually one blends into the next (weather.snow.relief.soft), how much fine noise breaks up their line (weather.snow.relief.detail), each 0 to 3, 1 as made */
 } VanaWeather;
 void vanacore_gfx_set_weather_fx(const VanaWeather* settings);
 /* [logging] extra: the settling snow's comings and goings in the log, and the rule behind each (d3d8_snowfall.h); off at first */
