@@ -3,6 +3,7 @@
 
 #include "app_api.h"
 #include "home.h"
+#include "steam_art.h"
 
 extern "C" unsigned __cdecl VanaCoreAppApi()
 {
@@ -17,6 +18,7 @@ extern "C" int __cdecl VanaCoreAppRun(const VanaCoreAppHost* host, int argc, wch
         return 1;
     if (host->splash_cancelled())
         return 0;
+    vcapp::steam_art::start(host->dir);
     vcapp::Home home(*host);
     return home.run();
 }

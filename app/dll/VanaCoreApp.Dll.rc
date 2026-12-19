@@ -17,6 +17,11 @@ SERVER_CATSEYEXI RCDATA "..\\res\\server_catseyexi.png"
 SERVER_UNBOUNDXI RCDATA "..\\res\\server_unboundxi.png"
 // PlayOnline's globe (assets\pol.png): faint in the corner of Retail's Overview
 POL RCDATA "..\\res\\pol.png"
+// the pictures a shortcut to the App gets in a Steam library (steam_art.cpp), from assets\ by res\make_steam.py
+STEAM_COVER RCDATA "..\\res\\steam\\cover.jpg"
+STEAM_WIDE RCDATA "..\\res\\steam\\wide.jpg"
+STEAM_HERO RCDATA "..\\res\\steam\\hero.jpg"
+STEAM_LOGO RCDATA "..\\res\\steam\\logo.png"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION VCAPP_DLL_VERSION_NUM

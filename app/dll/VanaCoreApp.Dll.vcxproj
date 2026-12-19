@@ -56,6 +56,7 @@
     <ClCompile Include="home_settings.cpp" />
     <ClCompile Include="home_update.cpp" />
     <ClCompile Include="migrate.cpp" />
+    <ClCompile Include="steam_art.cpp" />
     <ClCompile Include="support.cpp" />
     <ClCompile Include="..\exe\json.cpp" />
     <ClCompile Include="..\shared\net.cpp" />
@@ -69,6 +70,7 @@
     <ClInclude Include="signin.h" />
     <ClInclude Include="directory.h" />
     <ClInclude Include="migrate.h" />
+    <ClInclude Include="steam_art.h" />
     <ClInclude Include="support.h" />
     <ClInclude Include="..\exe\json.h" />
     <ClInclude Include="..\shared\app_api.h" />
@@ -82,6 +84,7 @@
     <None Include="..\res\pol.png" />
     <None Include="..\res\themes.rc" />
     <None Include="..\res\make_themes.py" />
+    <None Include="..\res\make_steam.py" />
     <None Include="..\res\symbols.ttf" />
     <None Include="..\res\ptserif_bold.ttf" />
     <None Include="..\res\ptserif_OFL.txt" />

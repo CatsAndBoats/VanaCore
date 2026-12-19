@@ -189,11 +189,18 @@ copied to `addons\windower\libs`: a library from elsewhere (HealBot's `lor\`). L
 can't load into VanaCore's LuaJIT. `boot.txt` gets the lines at its end under a `# From ...`
 comment, without the addons and plugins it loads already, and is first kept as `boot.txt.before-migrate` (once).
 
+## In a Steam library
+
+Add VanaCoreApp.exe (or VanaCore.exe) to Steam with Games > Add a Non-Steam Game, then start it once: the App gives that
+shortcut a cover, a header, a logo and a wide picture. Restart Steam if they don't show. Pictures you've set yourself are left
+alone, and ones you take away stay away (`cache\steam_art.txt` remembers which shortcuts have had theirs; delete it to get them
+again).
+
 ## Layout
 
 | Folder | What's in it |
 |---|---|
 | `exe/` | VanaCoreApp.exe: `main.cpp` (start, update check, loading the DLL), `splash.cpp` |
-| `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the addon updates) |
+| `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the addon updates), `steam_art.cpp` (the pictures in a Steam library) |
 | `shared/` | `app_api.h` (exe and DLL), `ui.cpp` (the .vcaddon card's look, compiled into both), `version.h` |
-| `res/` | VanaCore's icon and logo, and `themes\` (the backgrounds, one picked at random each start: `make_themes.py` makes them and `themes.rc` from `assets\appthemes`, so a picture added there is in after running it and rebuilding) |
+| `res/` | VanaCore's icon and logo, and `themes\` (the backgrounds, one picked at random each start: `make_themes.py` makes them and `themes.rc` from `assets\appthemes`, so a picture added there is in after running it and rebuilding), and `steam\` (the pictures for a Steam library, made from `assets\` by `make_steam.py`) |
