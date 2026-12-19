@@ -140,6 +140,12 @@ constexpr std::size_t kEffectReachSize = 7;
 // lost its extended distance to that (0.8.164, players' reports); ships' zones keep theirs (their sea and coast). Any
 // other zone without lists is logged as it loads, for this list
 constexpr std::uint16_t kLargeZones[] = {33}; // Al'Taieu
+// With drawdistance.large_off=0 such a zone is drawn at yours, and what it costs is small pieces far off: past the game's own
+// distances (the zone's, and a piece's own far) a piece narrower than kWholeSize of its distance is left out, the hills,
+// towers and shores kept. Al'Taieu at 5x from its ground, over its own file (2026-12-18): 1,240 pieces in view on average
+// and 2,860 at most came to 600 and 1,090, the game's own distance having 360 and 600
+constexpr float kWholeSize = 0.06f;
+constexpr std::uintptr_t kHasFar = 0x0B, kFarSq = 0xD0; // a piece's own far: whether it has one, and it squared
 constexpr ULONGLONG kWholeLinger = 1500; // ms the zone stays held after its quadtree was last walked (zoning, a frame unwalked)
 
 // One of the game's multipliers, and ours in its place.
@@ -672,6 +678,27 @@ bool far_hidden(Twins& t, std::uintptr_t renderer, std::uintptr_t chunk)
     return near_sq > cap_sq;
 }
 
+// A zone drawn whole, past the game's own distance (kWholeSize): true leaves the piece undrawn
+bool whole_small(std::uintptr_t renderer, std::uintptr_t chunk)
+{
+    const float mult = g_scenery.field != nullptr ? *g_scenery.field : 0.0f;
+    if (mult <= 1.0f)
+        return false;
+    const auto* eye = reinterpret_cast<const float*>(renderer + kCameraEye);
+    const Box box = chunk_box(chunk);
+    float near_sq = 0.0f, size_sq = 0.0f;
+    for (int k = 0; k < 3; ++k) {
+        const float d = eye[k] < box.lo[k] ? box.lo[k] - eye[k] : eye[k] > box.hi[k] ? eye[k] - box.hi[k] : 0.0f;
+        near_sq += d * d;
+        size_sq += (box.hi[k] - box.lo[k]) * (box.hi[k] - box.lo[k]);
+    }
+    if (size_sq >= kWholeSize * kWholeSize * near_sq)
+        return false;
+    const float own_sq = *reinterpret_cast<const float*>(renderer + kDrawDistanceSq) / (mult * mult);
+    const bool has_far = *reinterpret_cast<const std::uint8_t*>(chunk + kHasFar) != 0;
+    return near_sq > own_sq || (has_far && near_sq > *reinterpret_cast<const float*>(chunk + kFarSq));
+}
+
 // From the stub in the quadtree's chunk loop: true leaves the chunk undrawn
 bool __stdcall twin_hidden(std::uintptr_t renderer, std::uintptr_t chunk)
 {
@@ -705,6 +732,8 @@ bool __stdcall twin_hidden(std::uintptr_t renderer, std::uintptr_t chunk)
         // all it is ever drawn from, and holding that to the game's reach left the sea and the coast out of the boat ride
         const bool listed = camera != 0 && *reinterpret_cast<const int*>(camera) != 0;
         if (s == 0 && !listed && t.list_count > 1 && !g_list_skipped && far_hidden(t, renderer, chunk))
+            return true;
+        if (t.whole && whole_small(renderer, chunk))
             return true;
         // far off and behind what was drawn, as the renderer's last tests found it ([graphics] occl)
         if (s == 0 && occlusion::hidden(renderer, chunks, count, i))
