@@ -212,6 +212,7 @@ local MOVED_PANELS = { ['Snow Trails'] = { 'mods', 2 }, ['Mass Grass'] = { 'mods
                        ['True Sky'] = { 'mods', 6 }, -- (2026-11-29)
                        ['Mass Birds'] = { 'mods', 7 }, -- (2026-12-04)
                        ['Living Sand'] = { 'mods', 8 }, -- (2026-12-05)
+                       ['Snow Effects'] = { 'mods', 10 }, -- (2026-12-19: Settling snow, Weather Effects' before)
                        ['Portfix'] = { 'mods', 9 } } -- (2026-12-16: voetre's portfix, plugins\mods)
 -- the Game Options tab's sections shown on the Mods page instead, by their heading (after the Graphics tab's)
 local MOVED_OPTIONS = { ['Zones'] = true, ['Loading Screen'] = true, ['Sparkles'] = true, ['???'] = true }
@@ -257,7 +258,8 @@ local function page_rows(page)
         for _, list in ipairs({ st.rows.graphics_to_mods or {}, st.rows.options_to_mods or {} }) do
             for _, row in ipairs(list) do
                 if row.kind == 'header' then
-                    section = { name = (row.text or ''):lower(), at = #sections + 1 }
+                    -- (Snow Effects goes after Snow Trails, not before it)
+                    section = { name = row.text == 'Snow Effects' and 'snow trails' or (row.text or ''):lower(), at = #sections + 1 }
                     sections[#sections + 1] = section
                 end
                 local into = section or lead
