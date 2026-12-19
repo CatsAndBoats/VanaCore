@@ -257,8 +257,13 @@ static float g_snow_relief;
      * leaves it no lip, whose search runs up the face through those gaps) */ \
     "  if (cut) fg = 1.0;\n" \
     /* (a level face whose vertex normals lean far off it - a stair's tread shares them with its riser - is level: by the \
-     * normals it stayed bare beside a landing that was white, 2026-12-19. Paving's are its stones' bumps: further off) */ \
-    "  else fs = lerp(fs, max(fs, fg), smoothstep(0.9, 0.97, fg) * (paved ? smoothstep(0.25, 0.4, fg - fs) : smoothstep(0.08, 0.2, fg - fs)));\n" \
+     * normals it stayed bare beside a landing that was white, 2026-12-19. Paving's are its stones' bumps: further off. Its snow \
+     * is lit as level too: a deck's, its boards' normals leaning out at the rim, had its triangles in two shades) */ \
+    "  else {\n" \
+    "    float lev = smoothstep(0.9, 0.97, fg) * (paved ? smoothstep(0.25, 0.4, fg - fs) : smoothstep(0.08, 0.2, fg - fs));\n" \
+    "    fs = lerp(fs, max(fs, fg), lev);\n" \
+    "    if (!paved) N = normalize(lerp(N, G, lev));\n" \
+    "  }\n" \
     "  if (max(fs, cut ? fs : fg) <= 0.2) return 0.0;\n" \
     "  float3 W = snow_world(P);\n" \
     "  float amt = u.snow.x * snow_open(W, foot, false);\n" \
@@ -378,18 +383,20 @@ static float g_snow_relief;
     "}\n" \
     /* whether the surface at P (facing N) is wide enough for snow to lie on, 0 to 1: looked at 0.15 of a yalm off it both ways \
      * along six lines, how many have it on either side still. A tooth's or a claw's are one or two, a corner's three, and a \
-     * step's edge or a back against the sky has it along all six. What stands in front counts as neither; not told where the ring is under a few pixels, nor of leaves and paving */ \
+     * step's edge or a back against the sky has it along all six. What stands in front counts as neither; not told where the ring is under a few pixels, nor of leaves and paving. \
+     * On the surface is on its smooth plane or on the triangle's own (G): where the normals lean far off a level face, its own \
+     * points a hand off were off the smooth plane, and Carpenters' Landing's barge deck was bare in shapes that moved with the camera */ \
     "float snow_wide(float2 fpx, float3 P, float3 N) {\n" \
     "  float r = 0.15 * abs(u.proj.y) * 0.5 * u.vp.w / max(abs(P.z), 0.1), far_ = smoothstep(2.0, 4.0, r), on = 0.0, n = 0.0;\n" \
     "  float l2 = dot(detail_at(fpx).xyz, detail_at(fpx).xyz);\n" \
     "  if (far_ <= 0.0 || u.sunuv.w <= 0.0 || l2 < 2.0 || l2 > 12.25) return 1.0;\n" \
-    "  float tol = 0.07 + 0.0015 * length(P);\n" \
+    "  float tol = 0.07 + 0.0015 * length(P), foot; float3 G = snow_face(2, fpx, P, foot);\n" \
     "  [loop] for (int k = 0; k < 6; ++k) {\n" \
     "    float a = 0.5235988 * k + 0.2; float2 d = float2(cos(a), sin(a)) * r; bool seen = true, has = false;\n" \
     "    [unroll] for (int s = -1; s <= 1; s += 2) {\n" \
     "      float2 q = floor(fpx + d * s) + 0.5; float3 Q = pos_at(2, q); bool sky = abs(Q.z) < 1e-6;\n" \
     "      if (any(q < u.vp.xy) || any(q > u.vp.xy + u.vp.zw) || (!sky && abs(Q.z) < abs(P.z) - 0.4)) seen = false;\n" \
-    "      else if (!sky && abs(dot(Q - P, N)) < tol) has = true;\n" \
+    "      else if (!sky && min(abs(dot(Q - P, N)), abs(dot(Q - P, G))) < tol) has = true;\n" \
     "    }\n" \
     "    if (has || seen) { n += 1.0; on += has ? 1.0 : 0.0; }\n" \
     "  }\n" \
