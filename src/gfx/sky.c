@@ -47,12 +47,12 @@
 #define SKY_DUSK_FEW 0.7f
 #define SKY_TURN_MOST 0.5f /* the cosine of the most the camera turns between the dome's draws and the world's first (view_now): 60 degrees */
 
-/* Each weather's clouds (0x057's id: none, sunshine, clouds, fog, hot spell, heat wave, rain, squall, dust storm, sand storm, wind,
- * gales, snow, blizzards, thunder, thunderstorms, auroras, stellar glare, gloom, darkness): how much of the sky they cover (0 none
- * to 1 all), how dark they are (0 white to 1 storm), what kind (0 a flat deck, 0.5 heaps, 1 towers), how many high wisps over
- * them (0 none to 1), and how many cloudlets (small clouds in rows) and veils (thin streaked sheets) between the two at a dawn
- * or a dusk (dusk_build). k_lone: 1, its clouds are a few big ones far apart (about a sixth of the sky) and not many small ones,
- * whatever its cover */
+/* Each weather's clouds (0x057's id: none, sunshine, clouds, fog, hot spell, heat wave, rain, squall, dust storm, sand storm,
+ * wind, gales, snow, blizzards, thunder, thunderstorms, auroras, stellar glare, gloom, darkness): how much of the sky they
+ * cover (0 none to 1 all), how dark they are (0 white to 1 storm; near 0.5 and over, an overcast sky: the sun lights next to
+ * none of them), what kind (0 a flat deck, 0.5 heaps, 1 towers), how many high wisps over them (0 none to 1), and how many
+ * cloudlets (small clouds in rows) and veils (thin streaked sheets) between the two at a dawn or a dusk (dusk_build). k_lone:
+ * 1, its clouds are a few big ones far apart (about a sixth of the sky) and not many small ones, whatever its cover */
 static const float k_cover[20] = { 0.25f, 0.04f, 0.68f, 0.80f, 0.15f, 0.10f, 0.86f, 0.95f, 0.50f, 0.70f,
                                    0.40f, 0.55f, 0.80f, 0.95f, 0.70f, 0.85f, 0.20f, 0.15f, 0.75f, 0.90f };
 static const float k_type[20] = { 0.50f, 0.40f, 0.35f, 0.12f, 0.45f, 0.40f, 0.15f, 0.30f, 0.30f, 0.25f,
@@ -64,8 +64,8 @@ static const float k_small[20] = { 0.80f, 0.90f, 0.70f, 0.00f, 0.80f, 0.60f, 0.2
                                    0.90f, 0.70f, 0.20f, 0.00f, 0.20f, 0.00f, 0.50f, 0.50f, 0.20f, 0.10f };
 static const float k_thin[20] = { 0.80f, 1.00f, 0.70f, 0.00f, 0.90f, 0.70f, 0.20f, 0.00f, 0.30f, 0.10f,
                                   0.90f, 0.80f, 0.20f, 0.00f, 0.30f, 0.10f, 0.50f, 0.40f, 0.30f, 0.10f };
-static const float k_dark[20] = { 0.00f, 0.00f, 0.15f, 0.25f, 0.00f, 0.00f, 0.50f, 0.65f, 0.20f, 0.30f,
-                                  0.05f, 0.15f, 0.20f, 0.35f, 0.70f, 0.85f, 0.00f, 0.00f, 0.60f, 0.80f };
+static const float k_dark[20] = { 0.00f, 0.00f, 0.42f, 0.44f, 0.00f, 0.00f, 0.50f, 0.65f, 0.30f, 0.38f,
+                                  0.05f, 0.15f, 0.30f, 0.42f, 0.70f, 0.85f, 0.00f, 0.00f, 0.60f, 0.80f };
 
 typedef struct SkyRing
 {

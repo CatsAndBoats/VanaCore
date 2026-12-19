@@ -126,6 +126,10 @@ static const char SKY_HLSL[] =
     // wind, extinction a km; g_kind: cover, type, 1 / size, its step count against the lower's; g_off: its field's own place
     "static float4 g_at = 0.0, g_kind = 0.0;\n"
     "static float2 g_off = 0.0;\n"
+    // Where in its step each step toward the light is taken (march): a pattern as j's, turned a quarter and at a pace of its own.
+    // Not j times something (that isn't even over 3 x 3 texels any more: fine lines woven over the clouds), nor j and a number the
+    // same all over the sky that changes by the frame (the whole sky's shade pulsed with it)
+    "static float g_jl = 0.0;\n"
     // how far the deck's clouds are a few big ones far apart (thin2.x; never the ones under the camera)
     "static float g_lone = 0.0;\n"
     "void deck(int i) {\n"
@@ -371,10 +375,8 @@ static const char SKY_HLSL[] =
     "    float3 p = u * (t0 + (k + j) * dt);\n"
     "    float den = density(p, true);\n"
     "    if (den <= 0.003) continue;\n"
-    // toward the light: 6 steps, each 1.7 times the last (1.4 km in all), each at its own place in its step (no terraces):
-    // j's pattern moved on at a pace of its own, never j times something (that isn't even over 3 x 3 texels any more, and what
-    // was left of it after sky_ps was fine lines woven over the clouds)
-    "    float od = 0.0, at = 0.0, jl = frac(j + frame.x * (140.0 / 1024.0) + k * 0.618);\n"
+    // toward the light: 6 steps, each 1.7 times the last (1.4 km in all), each at its own place in its step (g_jl; no terraces)
+    "    float od = 0.0, at = 0.0, jl = frac(g_jl + k * 0.618);\n"
     "    [unroll] for (int m = 0; m < 6; ++m) {\n"
     "      float seg = 0.04 * pow(1.7, m);\n"
     "      at += seg;\n"
@@ -420,6 +422,7 @@ static const char SKY_HLSL[] =
     // where in its step each step is taken: a pattern over the texels that's even over any 3 x 3 of them (sky_ps evens it out so),
     // moved on every frame by the golden section (633 of 1024: frame.x comes round whole), so the frames kept fill a step evenly
     "  float j = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))) + frame.x * (633.0 / 1024.0));\n"
+    "  g_jl = frac(52.9829189 * frac(dot(float2(-px.y, px.x) + 4096.0, float2(0.06711056, 0.00583715))) + frame.x * (773.0 / 1024.0));\n"
     "  float3 L = normalize(float3(sun.x, -sun.y, sun.z));\n"
     "  float up = saturate(L.y * 4.0 + 0.3); // (the hour's: the real sun's height)\n"
     // the shell under the camera is seen from above, its sunlit tops toward the camera: with the sun high it's a white
@@ -434,8 +437,14 @@ static const char SKY_HLSL[] =
     "  float3 sunl = (sm > 0.02 ? lerp(suncol.rgb / sm, 1.0, 0.3) : 1.0) * min(lum * 2.2, 1.0) * up * lo;\n"
     // ... reddened as the sun gets low (lowcol, as the thin sheets' is), in a warm hour's light alone
     "  sunl *= lerp(1.0, lowcol(L.y * sg + 0.02) * 1.5, saturate((suncol.r - suncol.b) * 2.5) * saturate(thin.w));\n"
-    // the shade's light: the sky's, greyer and lifted (a cloud's own lit parts and the ground light its shade too)
-    "  float3 shade = skym * 0.75 + lum * 0.35 + sunl * 0.12;\n"
+    // ... and hardly there under an overcast sky (cloud.y, how dark the weather's clouds are): the sun is behind all of it, so no
+    // cloud has a sunlit side. The dome is as bright a grey then as it is a blue in fair weather (Fog's by noon is 0.66), and with
+    // the whole sun on them besides the clouds were white all over
+    "  float oc = smoothstep(0.0, 0.5, cloud.y);\n"
+    "  sunl *= lerp(1.0, 0.12, oc);\n"
+    // the shade's light: the sky's, greyer and lifted (a cloud's own lit parts and the ground light its shade too), less of it
+    // the darker the weather's clouds: they're between the light and their own undersides
+    "  float3 shade = (skym * 0.75 + lum * 0.35) * lerp(1.0, 0.74, oc) + sunl * 0.12;\n"
     "  float3 S = 0.0;\n"
     "  float T = 1.0;\n"
     // each deck of clouds behind those under it
@@ -459,6 +468,13 @@ static const char SKY_HLSL[] =
     "    if (g_below) S = lerp(S, max(wi.rgb, shade * 1.15), wi.a);\n"
     "    else S += T * wi.a * wi.rgb;\n"
     "    T *= 1.0 - wi.a;\n"
+    "  }\n"
+    // behind it all in an overcast sky, a veil of more cloud: a clear gap let the dome's grey through, as bright as a fair sky's
+    // blue, and the game's sun with its glow (skyobj_ps). None at the horizon, whose colour the far ground fades into
+    "  if (!g_below) {\n"
+    "    float v = 0.9 * oc * smoothstep(0.0, 0.35, u.y);\n"
+    "    S += T * v * dm * 0.6;\n"
+    "    T *= 1.0 - v;\n"
     "  }\n"
     // the brightest roll off toward white (a shoulder from 0.8 that never turns down)
     "  float mx = max(S.r, max(S.g, S.b));\n"
@@ -617,7 +633,7 @@ static int sky_clouds(SkyU* u, const GfxSky* s, const D3D12_VIEWPORT* v, uint32_
         !fx_tex(&g_sk.hist[1], DXGI_FORMAT_R16G16B16A16_FLOAT, hw, hh))
         return -1;
     const int keep = g_sk.serial && g_sk.serial + 1 == g_serial && had[0] == g_sk.hist[0].res && had[1] == g_sk.hist[1].res;
-    u->frame[0] = (float)(g_serial % 1024u), u->frame[1] = keep ? 0.9f : 0.0f, u->frame[2] = s->cloud_high, u->frame[3] = s->cloud_phase;
+    u->frame[0] = (float)(g_serial % 1024u), u->frame[1] = keep ? 0.95f : 0.0f, u->frame[2] = s->cloud_high, u->frame[3] = s->cloud_phase;
     if (!keep || !mat_inverse(&u->prevm[0][0], g_sk.prev_inv))
         u->frame[1] = 0.0f;
     const int now = g_sk.at ^ 1;
