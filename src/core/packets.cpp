@@ -251,6 +251,8 @@ constexpr ULONGLONG kZoneInPatience = 60000;
 // alike; the zone id is the city's either way), as a LandSandBoat server sends it (from XI on Anything,
 // rubymatrix/xi-on-anything, host64.c moghouse_tap). The next zone-in, leaving it, clears it.
 constexpr size_t kMogHouse = 0x80;
+// The Mog Garden, which the packet flags as a Mog House too (its room 724): a zone of its own, outdoors, under the sun
+constexpr std::uint16_t kMogGarden = 280;
 std::atomic<bool> g_in_mog_house{false};
 // ... and which room it is (its MyroomMapNo: 0x120 the Windurst rental one), whose model DAT is file 100 + it
 constexpr size_t kMogHouseRoom = 0xAA;
@@ -263,7 +265,7 @@ constexpr ULONGLONG kWarpLongest = 15000; // ms: no zone-out by then (the server
 void zone_in(const std::uint8_t* packet, size_t length)
 {
     if (length > kMogHouse)
-        g_in_mog_house = packet[kMogHouse] == 1; // 1 in it, 2 elsewhere: not merely nonzero
+        g_in_mog_house = packet[kMogHouse] == 1 && word(packet + 0x30) != kMogGarden; // 1 in it, 2 elsewhere: not merely nonzero
     g_mog_house_room = length >= kMogHouseRoom + 2 ? word(packet + kMogHouseRoom) : 0;
     if (length < 0x34)
         return;

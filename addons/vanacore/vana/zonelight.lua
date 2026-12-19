@@ -38,6 +38,8 @@ local KEYS = {
     { FX, 'sun_haze' }, { FX, 'sun_haze_size' }, { FX, 'sun_haze_line' }, { FX, 'sun_haze_speed' }, { FX, 'sun_shimmer' },
 }
 
+local MOG_GARDEN = 280 -- the zone-in packet flags it as a Mog House too, but it's an outdoor zone with its own lighting
+
 local zl = { here = nil, name = nil } -- the place you're in ('245', 'mog'; nil before login) and its name
 
 local function section(where) return 'lighting.zone.' .. where end
@@ -87,7 +89,7 @@ end
 local function arrive(zone)
     if zone == nil or zone == 0 then
         apply(nil, nil)
-    elseif in_mog_house() then
+    elseif in_mog_house() and zone ~= MOG_GARDEN then
         apply('mog', 'Mog House')
     else
         apply(tostring(zone), zone_name(zone))
