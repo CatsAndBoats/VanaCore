@@ -198,6 +198,7 @@ exit /b 0</Command>
     <ClCompile Include="crash.cpp" />
     <ClCompile Include="createload.cpp" />
     <ClCompile Include="crowd.cpp" />
+    <ClCompile Include="resmem.cpp" />
     <!-- renderer=d3d9: every Direct3D call the game makes runs through it, so optimized in Debug too
          (as VanaCore.Gfx is) -->
     <ClCompile Include="d3d9.cpp">
@@ -566,6 +567,7 @@ exit /b 0</Command>
     <ClInclude Include="crash.hpp" />
     <ClInclude Include="createload.hpp" />
     <ClInclude Include="crowd.hpp" />
+    <ClInclude Include="resmem.hpp" />
     <ClInclude Include="d3d8.hpp" />
     <ClInclude Include="d3d9.hpp" />
     <ClInclude Include="ini.hpp" />

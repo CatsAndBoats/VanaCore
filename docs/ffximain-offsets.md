@@ -364,6 +364,7 @@ under each.
 | [Equipment window stats (`src/core/equipstats.cpp`)](#equipment-window-stats-srccoreequipstatscpp) | 7 |
 | [Check window stats (`src/core/equipstats_check.h`, included by `equipstats.cpp`)](#check-window-stats-srccoreequipstats_checkh-included-by-equipstatscpp) | 1 |
 | [Gear parts that fail to load, logged (`src/core/gearload.cpp`)](#gear-parts-that-fail-to-load-logged-srccoregearloadcpp) | 2 |
+| [Resource memory grows when it's full (`src/core/resmem.cpp`)](#resource-memory-grows-when-its-full-srccoreresmemcpp) | 4 |
 | [HUD window placing and Menu Content (`src/core/hudwin.cpp`)](#hud-window-placing-and-menu-content-srccorehudwincpp) | 4 |
 | [HUD window draw, destroy and background removal (`src/core/hudwin.cpp`)](#hud-window-draw-destroy-and-background-removal-srccorehudwincpp) | 2 |
 | [Quests window button layout (`src/core/hudwin.cpp`)](#quests-window-button-layout-srccorehudwincpp) | 5 |
@@ -1756,6 +1757,21 @@ Values read back from code after `kPartLoaded`: from the actor getter at `+9` (`
 - Actor: setup stamp `+0x9EC`.
 - Request (0x20 bytes): `+0` stamp, `+4` weak link (`+8` target index, `+0xC` server id), `+0x10` sub-actor, `+0x18` model (`slot << 12 | id`), `+0x1C` DAT file id.
 - Resource handle: first dword is the resource; heap block: `+4` in use, `+8` next block, `+0x10` list link, `0x20` header.
+
+#### Resource memory grows when it's full (`src/core/resmem.cpp`)
+
+**Setting:** always (installed on the first frame, from `overlay.cpp`'s `resmem::on_frame`; no setting).
+**What it does:** The game's loaded models, textures and animations share one block made at start (heaps 0 and 1: 192 MB, from the PC's memory counted up to 256 MB). When an allocation there fails, 64 MB more is joined on after its last block (up to 4 times), and the allocation is made again. The two texture kinds, which wrote to a null resource when they got no memory, go back to the game's own "free 4 old ones and try again", as every other kind does.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kAllocate` | the allocator (FUN_10028de0, cdecl: size, heap, 0) | `8B 44 24 04 8B 15 ?? ?? ?? ?? 03 D0 8B 44 24 08 83 F8 06 89 15 ?? ?? ?? ?? 0F 87 ?? ?? ?? ?? FF 24 85 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 6A 00 51 52 6A 20 E8` | `imports::detour(at, 10, ...)`; `site + 0x28` the global of the last block, `+ 0x2E` of the first |
+| `kRetry` | in the resource loader (FUN_10071080), where it frees old ones and tries again | `53 E8 ?? ?? ?? ?? 8D 0C 3F 83 C4 04 3B C1 7C 1A` | the target of the two jumps |
+| `kTexture`, `kTexture2` | within 0x200 of it, the two kinds with no check | `33 F6 8B 46 24 24 80 83 F0 1B 89 46 24 E9`, `33 F6 8B 56 24 83 E2 80 83 F2 5D 89 56 24 E9` | 5 bytes overwritten with a jump to `kRetry` |
+
+**CatsEyeXI address:** `FFXiMain.dll+0x28DE0`, `+0x710A8`, `+0x71139`, `+0x71182`.
+**Retail (2026-12-03):** `+0x28FD0`, `+0x71388`, `+0x71419`, `+0x71462`.
+**Hard-coded game structure offsets:** block header (0x20 bytes): used `+4`, next `+8`, previous `+0xC`, next free `+0x10`, previous free `+0x14`, flags `+0x18` (2: nothing in it to tell about the device).
 
 #### HUD window placing and Menu Content (`src/core/hudwin.cpp`)
 

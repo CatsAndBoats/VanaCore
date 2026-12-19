@@ -80,6 +80,7 @@
 #include "texmips.hpp"
 #include "texplain.hpp"
 #include "gearload.hpp"
+#include "resmem.hpp"
 #include "bighead.hpp"
 #include "createload.hpp"
 #include "freezewatch.hpp"
@@ -1053,6 +1054,70 @@ void title_and_screenshots()
     screenshot::on_frame();
 }
 
+// What VanaCore changes in the game itself: each looks for its part of the game's code once, then keeps it as its setting
+// says (timed together, /vana stats)
+void game_features()
+{
+    const stats::Scope timing(stats::kGameConfig);
+    game_config::on_frame();
+    camera::on_frame();
+    framepacing::on_frame();
+    packetflow::on_frame(); // [client] packetflow: the game sends sooner once the server has answered
+    packetwatch::on_frame(); // [client] packets.watch: the setting read, the line of counts
+    itemcount::on_frame();
+    gearload::on_frame(); // gear parts that don't load, logged with [logging] extra=1
+    resmem::on_frame(); // the game's memory for models and textures grows when it's full
+    bighead::on_frame(g_ini.c_str());
+    createload::on_frame(); // character creation's file loading: its allocator locked between its threads
+    itemlist::on_frame();
+    hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
+    spelllist::on_frame();
+    menusort::on_frame(); // vana.sort.magic, vana.sort.abilities
+    buttons::on_frame(); // [client] buttons.*: the menu buttons' style hooked, their nudge and flash written
+    itemslot::on_frame();
+    itemrarity::on_frame();
+    itemtips::on_frame(); // [client] tips.extended: the item details' pages hooked, their 12-row limits widened
+    tipicons::on_frame(); // [client] tips.icon.*, tips.badges.*: the item details' picture and badges moved
+    netstat::on_frame();
+    statuswindow::on_frame();
+    equipstats::on_frame(g_ini.c_str()); // [client] equip.stats: the Equipment window's drawing hooked, /checkparam's answer awaited
+    alliancelist::on_frame();
+    tpbar::on_frame();
+    partylist::on_frame(); // [client] party.names.upper, party.hp.color: the lists' row code patched
+    mousewalk::on_frame(); // [input] mouse.noleftwalk: the game's left-button walk patched
+    walkline::on_frame(); // running keeps its line on sloping ground: the game's step over it patched
+    windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
+    noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
+    skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
+    portfix::on_frame(g_ini.c_str()); // [graphics] portfix: voetre's portfix (plugins\mods), before boot.txt's plugins
+    skinbuf::on_frame(g_ini.c_str()); // [client] cpu.skin: on d3d8 and d3d9, characters skinned in ordinary memory
+    x87::on_frame(g_ini.c_str()); // [client] cpu.x87: the game's x87 code run as SSE2
+    dxvk::on_frame(); // [graphics] dxvk.fixes: on DXVK's d3d8, the read-back and vertex cache lock that waited
+    texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
+    fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
+    autologin::on_frame(); // [client] autologin: the title screen's windows answered
+    loginfade::on_frame(); // the fade to black after the character select left out: the game logs in sooner
+    chatpages::on_frame(); // the chat log pages named after this process (two games, one install)
+    helpbar::on_frame();
+    targetwin::on_frame(); // [client] target.move: the Target window placed
+    chattabs::on_frame();  // chattabs.font, chat.tabs.spacing: the chat log's tabs' drawing hooked
+    mapwin::on_frame();    // [client] map.move: the in-game map's limits and drawing hooked
+    buffwin::on_frame();   // [client] buffs.move: the status icons placed
+    macrobar::on_frame();
+    menuhover::on_frame(); // [client] menu.hovermove: the mouse picks a menu row only when it moves
+    gamewin::on_frame();   // vana.gameui.watch: watched windows that closed told (before the addons' frame below)
+    configmenu::on_frame(); // [client] configmenu: VanaCore's item in the game's Config list
+    gamesettings::on_frame(); // [client] gamesettings.extended: Config > Gameplay with VanaCore's rows
+    menubuttons::on_frame(); // [client] mainmenu.add, action.add: the player's and addons' buttons (the Action Menu's here)
+    singlemenu::on_frame(); // [client] singlemenu: the main menu's two pages as one list (and its buttons)
+    equipfirst::on_frame(); // [client] macrooptions.equipfirst: an equip set's options with Equip first
+    namechars::on_frame(g_ini.c_str()); // [client] macronames.extended: book and equip set names take spaces and symbols
+    menulog::on_frame();    // while Record Stats Report runs: the game's windows, menu keys and pad buttons logged
+    partymenu::on_frame();  // [client] partyfinder.findmember: Party > Find Member opens Party Finder
+    hideui::on_frame();
+    discord::on_frame(); // [discord]: every 2 s while Discord is there, the character and zone for its thread
+}
+
 HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HWND window, const RGNDATA* dirty)
 {
     freezewatch::frame();
@@ -1087,65 +1152,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     maxhp::on_frame();    // the server's answers to max HP requests reach their callbacks (maxhp_ask.hpp)
     mcp::on_frame(); // what the MCP server's tools asked of the game's thread
     title_and_screenshots();
-    {
-        const stats::Scope timing(stats::kGameConfig);
-        game_config::on_frame();
-        camera::on_frame();
-        framepacing::on_frame();
-        packetflow::on_frame(); // [client] packetflow: the game sends sooner once the server has answered
-        packetwatch::on_frame(); // [client] packets.watch: the setting read, the line of counts
-        itemcount::on_frame();
-        gearload::on_frame(); // gear parts that don't load, logged with [logging] extra=1
-        bighead::on_frame(g_ini.c_str());
-        createload::on_frame(); // character creation's file loading: its allocator locked between its threads
-        itemlist::on_frame();
-        hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
-        spelllist::on_frame();
-        menusort::on_frame(); // vana.sort.magic, vana.sort.abilities
-        buttons::on_frame(); // [client] buttons.*: the menu buttons' style hooked, their nudge and flash written
-        itemslot::on_frame();
-        itemrarity::on_frame();
-        itemtips::on_frame(); // [client] tips.extended: the item details' pages hooked, their 12-row limits widened
-        tipicons::on_frame(); // [client] tips.icon.*, tips.badges.*: the item details' picture and badges moved
-        netstat::on_frame();
-        statuswindow::on_frame();
-        equipstats::on_frame(g_ini.c_str()); // [client] equip.stats: the Equipment window's drawing hooked, /checkparam's answer awaited
-        alliancelist::on_frame();
-        tpbar::on_frame();
-        partylist::on_frame(); // [client] party.names.upper, party.hp.color: the lists' row code patched
-        mousewalk::on_frame(); // [input] mouse.noleftwalk: the game's left-button walk patched
-        walkline::on_frame(); // running keeps its line on sloping ground: the game's step over it patched
-        windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
-        noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
-        skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
-        portfix::on_frame(g_ini.c_str()); // [graphics] portfix: voetre's portfix (plugins\mods), before boot.txt's plugins
-        skinbuf::on_frame(g_ini.c_str()); // [client] cpu.skin: on d3d8 and d3d9, characters skinned in ordinary memory
-        x87::on_frame(g_ini.c_str()); // [client] cpu.x87: the game's x87 code run as SSE2
-        dxvk::on_frame(); // [graphics] dxvk.fixes: on DXVK's d3d8, the read-back and vertex cache lock that waited
-        texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
-        fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
-        autologin::on_frame(); // [client] autologin: the title screen's windows answered
-        loginfade::on_frame(); // the fade to black after the character select left out: the game logs in sooner
-        chatpages::on_frame(); // the chat log pages named after this process (two games, one install)
-        helpbar::on_frame();
-        targetwin::on_frame(); // [client] target.move: the Target window placed
-        chattabs::on_frame();  // chattabs.font, chat.tabs.spacing: the chat log's tabs' drawing hooked
-        mapwin::on_frame();    // [client] map.move: the in-game map's limits and drawing hooked
-        buffwin::on_frame();   // [client] buffs.move: the status icons placed
-        macrobar::on_frame();
-        menuhover::on_frame(); // [client] menu.hovermove: the mouse picks a menu row only when it moves
-        gamewin::on_frame();   // vana.gameui.watch: watched windows that closed told (before the addons' frame below)
-        configmenu::on_frame(); // [client] configmenu: VanaCore's item in the game's Config list
-        gamesettings::on_frame(); // [client] gamesettings.extended: Config > Gameplay with VanaCore's rows
-        menubuttons::on_frame(); // [client] mainmenu.add, action.add: the player's and addons' buttons (the Action Menu's here)
-        singlemenu::on_frame(); // [client] singlemenu: the main menu's two pages as one list (and its buttons)
-        equipfirst::on_frame(); // [client] macrooptions.equipfirst: an equip set's options with Equip first
-        namechars::on_frame(g_ini.c_str()); // [client] macronames.extended: book and equip set names take spaces and symbols
-        menulog::on_frame();    // while Record Stats Report runs: the game's windows, menu keys and pad buttons logged
-        partymenu::on_frame();  // [client] partyfinder.findmember: Party > Find Member opens Party Finder
-        hideui::on_frame();
-        discord::on_frame(); // [discord]: every 2 s while Discord is there, the character and zone for its thread
-    }
+    game_features();
     begin_gui_frame(device, desc); // addons and plugins draw with ImGui in their Present events (it's open already when
                                    // addons listening for scenes had one begin on the back buffer)
     titlesnow::draw(); // [client] title.snow: snow on ImGui's background at the title screen, before any window begins
