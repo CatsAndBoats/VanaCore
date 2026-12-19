@@ -673,17 +673,26 @@ int read_fsr_framegen(bool report)
     return 0;
 }
 
-// The ferries' zones (Ship bound for Selbina / Mhaura and their pirate versions, the Open sea routes to Al Zahbi / Mhaura): the
-// character stands still and the whole zone slides and turns past them for the ride's twelve minutes. The sun shadows' cache
-// keeps the zone's pieces where they were last seen, so it took the coast going by as new pieces every frame and the game fell
-// to 1-3 FPS (a stats recording, 2026-10-29: 98% of the frame in sun_cache_update). The zone's shadows (sun_casters 0 and 2)
-// are left out there; characters keep theirs.
+// The boats' zones (the Phanauet Channel barge, the Manaclipper, Ship bound for Selbina / Mhaura and their pirate versions, the
+// Open sea routes to Al Zahbi / Mhaura, the Silver Sea routes to Nashmau / Al Zahbi): the character stands still and the whole
+// zone slides and turns past them for the ride. The sun shadows keep the zone's pieces where they were last seen (gfx_sun_cache.h:
+// the cache, and the copies of the trees that sway), so they took the coast going by as new pieces every frame and the game fell
+// to 1-3 FPS (a stats recording on a ferry, 2026-10-29: 98% of the frame in sun_cache_update). The zone's shadows (sun_casters 0
+// and 2) are left out there; characters keep theirs. A boat's zone DAT has two ZoneDefs (0x1C), the scenery and the boat, and a path.
 bool g_ship_zone = false;
 bool g_throne_room = false;
 
 bool ship_zone(unsigned zone)
 {
-    return zone == 46 || zone == 47 || zone == 220 || zone == 221 || zone == 227 || zone == 228;
+    switch (zone) {
+    case 1: case 3:                                // Phanauet Channel, Manaclipper
+    case 46: case 47:                              // Open sea routes
+    case 58: case 59:                              // Silver Sea routes
+    case 220: case 221: case 227: case 228:        // Ship bound for Selbina / Mhaura, and with pirates
+        return true;
+    default:
+        return false;
+    }
 }
 
 // Startup, the device made, vanacore.ini changed on disk, or reload() (the /vana window: no log).
@@ -1171,7 +1180,7 @@ void apply_live(When when)
         fx_set(key, value);
         changed += L" " + wide + L"=" + text;
     }
-    // on a ferry, characters alone cast (g_ship_zone), by day and by night; the settings' own values are back with the next zone
+    // on a boat, characters alone cast (g_ship_zone), by day and by night; the settings' own values are back with the next zone
     if (g_ship_zone) {
         fx_set("sun_casters", 1.0f);
         fx_set("sun_moon_casters", 1.0f);
@@ -2277,8 +2286,8 @@ void track_focus()
     const bool ship = ship_zone(zone), throne = zone == 165;
     if (ship != g_ship_zone) {
         g_ship_zone = ship;
-        log::write(g_ship_zone ? L"Graphics: zone %u is a ferry, the whole zone moves: the zone's shadows are left out there (sun_casters)"
-                               : L"Graphics: zone %u isn't a ferry: sun_casters as the settings have it",
+        log::write(g_ship_zone ? L"Graphics: zone %u is a boat ride, the whole zone moves: the zone's shadows are left out there (sun_casters)"
+                               : L"Graphics: zone %u isn't a boat ride: sun_casters as the settings have it",
                    zone);
         g_throne_room = throne;
         apply_live(When::Quiet);

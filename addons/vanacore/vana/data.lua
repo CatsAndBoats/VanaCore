@@ -2414,7 +2414,7 @@ TIPS.rows = {
     ['graphics.drawdistance.mobs'] = 'How far away players, NPCs and monsters are drawn. 1x is the game\'s.',
     ['graphics.crowd'] = 'The most characters shown at once. The game shows the nearest and leaves the rest of a crowd out. 50 is the game\'s.',
     ['graphics.crowd.fps'] = 'Shows fewer characters, the farthest first, while the game runs under this frame rate.',
-    ['graphics.drawdistance.ship'] = 'How far away scenery is drawn on the ferries and the open sea routes, in place of Scenery. 1x is the game\'s.',
+    ['graphics.drawdistance.ship'] = 'How far away scenery is drawn on boats (the ferries, the Phanauet Channel barge, the Manaclipper), in place of Scenery. 1x is the game\'s.',
     ['graphics.drawdistance.target'] = 'How far away you can target them. As far as drawn reaches NPCs and doors behind walls.',
     ['graphics.drawdistance.full'] = 'Draws every piece of the zone in view out to the Scenery distance, instead of the game\'s '
         .. 'own lists of what can be seen from where you are.\n'
