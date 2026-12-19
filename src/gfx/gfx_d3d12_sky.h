@@ -40,6 +40,7 @@ static const char SKY_HLSL[] =
     "                  // z how much of the sun's light the shell under the camera takes with the sun overhead (0 to 1); w 1: its wisps\n"
     "  float4 thin;    // the thin sheets over the shell: x the cloudlets, y the veils (0 none to 2); z 1: three decks of clouds (deck);\n"
     "                  // w the low sun's colours (0 to 2)\n"
+    "  float4 thin2;   // x 1: the clouds overhead are a few big ones far apart (0 as many as cloud.x has: density)\n"
     "};\n"
     "cbuffer Bind : register(b1) { uint4 ti[2]; uint4 si[2]; };\n"
     "Texture2D tx2[] : register(t0, space1);\n"
@@ -125,18 +126,21 @@ static const char SKY_HLSL[] =
     // wind, extinction a km; g_kind: cover, type, 1 / size, its step count against the lower's; g_off: its field's own place
     "static float4 g_at = 0.0, g_kind = 0.0;\n"
     "static float2 g_off = 0.0;\n"
+    // how far the deck's clouds are a few big ones far apart (thin2.x; never the ones under the camera)
+    "static float g_lone = 0.0;\n"
     "void deck(int i) {\n"
     "  g_at = float4(layer.xy, 1.0, layer.z), g_kind = float4(saturate(cloud.x), saturate(layer.w), cloud.z, 1.0);\n"
     "  g_off = g_below ? float2(53.0, 29.0) : float2(0.0, 0.0);\n"
     // (sunny: next to none. The line alone leaves about half the sky speckled however little cloud.x is, the higher decks most)
     "  float few = 1.0 - smoothstep(0.02, 0.10, cloud.x);\n"
-    "  if (thin.z < 0.5) { g_kind.x -= 0.32 * few; return; }\n"
+    "  g_lone = g_below ? 0.0 : saturate(thin2.x);\n"
+    "  if (thin.z < 0.5) { g_kind.x -= 0.32 * few + 1.37 * g_lone; return; }\n"
     "  float km = layer.x / 1.2;\n"
     "  if (i == 1) g_at = float4(4.2 * km, 5.2 * km, 0.6, layer.z * 0.5), g_kind.yzw = float3(g_kind.y * 0.7, cloud.z * 1.5, 0.4), g_off += float2(131.0, -77.0);\n"
     "  if (i == 2) g_at = float4(6.4 * km, 7.1 * km, 0.15, layer.z * 0.3), g_kind.yzw = float3(g_kind.y * 0.5, cloud.z * 2.0, 0.3), g_off += float2(-211.0, 157.0);\n"
     "  g_kind.x = 1.0 - pow(1.0 - min(g_kind.x, 0.999), i == 0 ? lerp(0.5, 1.0, smoothstep(0.5, 0.85, g_kind.x)) : i == 1 ? 0.4 : 0.3);\n"
     "  if (i > 0) g_kind.x = lerp(i == 1 ? -0.4 : -0.15, 1.0, g_kind.x);\n"
-    "  g_kind.x -= (i == 0 ? 0.32 : i == 1 ? 0.8 : 1.0) * few;\n"
+    "  g_kind.x -= (i == 0 ? 0.32 : i == 1 ? 0.8 : 1.0) * few + (i == 0 ? 1.25 : 3.0) * g_lone; // (the small ones higher up: none)\n"
     "}\n"
     "float altitude(float3 p) {\n"
     "  float a = length(p + float3(0, PLANET, 0)) - PLANET;\n"
@@ -153,6 +157,8 @@ static const char SKY_HLSL[] =
     //  - D, domes: the line rises with the height as a circle's does (round tops), sharply at the floor (flat bases), and
     //    lets go again at the top of a tower (its anvil);
     //  - the cut where cloud.x of the sky is over the line (measured: cloud.x is the share they cover, whatever the type);
+    //  - g_lone, a few big clouds far apart: the line well up, the heaps half as much, and a field 14 km a tile over it alone
+    //    here and there, its middles big heaps. Its own field, faded in: a bigger tile would slide the sky as it eased;
     //  - (fine) the detail eaten out of the sum before the cut, so it shapes the outline: wisps low, billows high; evened
     //    out far away, where it's finer than a pixel
     "float st(float x, float a, float b) { return saturate((x - a) / (b - a)); }\n"
@@ -166,12 +172,15 @@ static const char SKY_HLSL[] =
     "  float tl = saturate(ty + (st(m1.g, 0.25, 0.7) - 0.5) * 0.5), tf = lerp(0.10, 1.0, tl), hn = h / tf, a = lerp(0.45, 0.7, tl);\n"
     "  float D = hn * hn * 0.6 + 0.5 * (1.0 - smoothstep(0.0, 0.04, h)) - 0.25 * smoothstep(0.8, 1.0, tl) * smoothstep(0.7, 0.92, h);\n"
     "  float F = cm * (0.85 - a) - D - (0.432 - 0.339 * cv + 0.247 * ty - 0.3 * pow(max(cv, 0.0), 8.0));\n"
-    "  if (F + a + 0.15 <= 0.0) return 0.0;\n"
+    "  F += 0.15 * g_lone * (cm - 1.0);\n"
+    "  if (F + a * (1.0 + 0.45 * g_lone) + 0.15 <= 0.0) return 0.0;\n"
+    "  if (g_lone > 0.0) F += g_lone * st(nz(float3(r.x / 14.0, alt / 9.0, r.y / 14.0) * sc + 0.5).r, 0.50, 0.72) * (0.15 + a);\n"
+    "  if (F + a * (1.0 - 0.55 * g_lone) + 0.15 * (1.0 - g_lone) <= 0.0) return 0.0;\n"
     "  float tw = smoothstep(0.6, 1.0, ty) * 0.5;\n"
     "  float3 q = float3(w.x, alt, w.y) / 3.1 * sc;\n"
     "  float4 n = nz(q);\n"
-    "  F += (st(n.r, 0.55, 0.80) * 0.6 + st(n.g * 0.625 + n.b * 0.25 + n.a * 0.125, 0.30, 0.70) * 0.4) * a * (1.0 - tw);\n"
-    "  F += st(nz(float3(r.x, alt * 0.8, r.y) / 7.13 * sc + 0.5).r, 0.55, 0.80) * (0.15 + a * tw);\n"
+    "  F += (st(n.r, 0.55, 0.80) * 0.6 + st(n.g * 0.625 + n.b * 0.25 + n.a * 0.125, 0.30, 0.70) * 0.4) * a * (1.0 - tw) * (1.0 - 0.55 * g_lone);\n"
+    "  F += st(nz(float3(r.x, alt * 0.8, r.y) / 7.13 * sc + 0.5).r, 0.55, 0.80) * (0.15 + a * tw) * (1.0 - g_lone);\n"
     "  if (F <= 0.0) return 0.0;\n"
     "  float e = 0.5;\n"
     "  if (fine) {\n"
@@ -432,6 +441,7 @@ static const char SKY_HLSL[] =
     // each deck of clouds behind those under it
     "  [loop] for (int i = 0; i < (thin.z > 0.5 ? 3 : 1); ++i) {\n"
     "    deck(i);\n"
+    "    if (i > 0 && g_lone > 0.99) break;\n"
     "    float4 c = deck_march(u, L, sg, j, mu, sunl, shade, dm);\n"
     "    S += T * c.rgb, T *= c.a;\n"
     "    if (T < 0.01) break;\n"
@@ -512,6 +522,7 @@ typedef struct SkyU
     float layer[4];
     float below[4];
     float thin[4];
+    float thin2[4];
 } SkyU;
 
 #define SKY_NOISE_SIDE 528 /* the noise cube's atlas: 8 slices across of 66 texels (64 and a border) */
@@ -720,6 +731,7 @@ int gfx_sky(const GfxSky* s)
     u.layer[3] = s->cloud_type;
     u.below[0] = s->cloud_below, u.below[1] = s->cloud_hide, u.below[2] = s->cloud_below_sun, u.below[3] = s->cloud_below_wisps;
     u.thin[0] = s->cloud_small, u.thin[1] = s->cloud_thin, u.thin[2] = s->cloud_decks ? 1.0f : 0.0f, u.thin[3] = s->cloud_sunset;
+    u.thin2[0] = s->cloud_lone;
     const int part_was = gpu_part_cur();
     gpu_part(GP_TRUESKY);
     uint32_t tw, th;

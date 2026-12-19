@@ -51,11 +51,13 @@
  * gales, snow, blizzards, thunder, thunderstorms, auroras, stellar glare, gloom, darkness): how much of the sky they cover (0 none
  * to 1 all), how dark they are (0 white to 1 storm), what kind (0 a flat deck, 0.5 heaps, 1 towers), how many high wisps over
  * them (0 none to 1), and how many cloudlets (small clouds in rows) and veils (thin streaked sheets) between the two at a dawn
- * or a dusk (dusk_build) */
+ * or a dusk (dusk_build). k_lone: 1, its clouds are a few big ones far apart (about a sixth of the sky) and not many small ones,
+ * whatever its cover */
 static const float k_cover[20] = { 0.25f, 0.04f, 0.68f, 0.80f, 0.15f, 0.10f, 0.86f, 0.95f, 0.50f, 0.70f,
                                    0.40f, 0.55f, 0.80f, 0.95f, 0.70f, 0.85f, 0.20f, 0.15f, 0.75f, 0.90f };
 static const float k_type[20] = { 0.50f, 0.40f, 0.35f, 0.12f, 0.45f, 0.40f, 0.15f, 0.30f, 0.30f, 0.25f,
                                   0.45f, 0.40f, 0.15f, 0.15f, 0.90f, 1.00f, 0.50f, 0.45f, 0.30f, 0.30f };
+static const float k_lone[20] = { 1.0f }; /* (clear skies alone) */
 static const float k_high[20] = { 0.60f, 0.80f, 0.55f, 0.00f, 0.65f, 0.50f, 0.15f, 0.00f, 0.30f, 0.15f,
                                   0.90f, 1.00f, 0.15f, 0.00f, 0.30f, 0.10f, 0.40f, 0.30f, 0.30f, 0.15f };
 static const float k_small[20] = { 0.80f, 0.90f, 0.70f, 0.00f, 0.80f, 0.60f, 0.20f, 0.00f, 0.30f, 0.10f,
@@ -93,6 +95,7 @@ static struct
     int hand;                  /* ... picked by hand: the clouds follow it at once */
     float cover, dark;         /* the clouds' now, eased toward the weather's */
     float type, high;          /* ... their kind and the high wisps */
+    float lone;                /* ... how far they're a few big ones far apart */
     float small, thin;         /* ... the cloudlets and the veils a dawn or a dusk has */
     float dusk;                /* how low and warm the sun is, 0 to 1 (eased): 0 a high sun, the moon */
     int dusk_on, dusk_thin;    /* ... one is on (begun over 0.05, over under 0.02), and it's the thin sheets' (not the main clouds') */
@@ -183,6 +186,7 @@ static void clouds_build(void)
     const float want_cover = fminf(k_cover[w] * picked(g.set.amount, PICK_AMOUNT), 1.0f), want_dark = k_dark[w];
     const float k = fresh ? 1.0f : 1.0f - expf(-dt / (g.hand ? SKY_EASE_PICKED : SKY_EASE));
     g.cover += (want_cover - g.cover) * k, g.dark += (want_dark - g.dark) * k;
+    g.lone += (k_lone[w] - g.lone) * k;
     g.type += (k_type[w] - g.type) * k, g.high += (fminf(k_high[w] * picked(g.set.streaks, PICK_STREAKS), 2.0f) - g.high) * k;
     g.small += (fminf(k_small[w] * g.set.cloudlets, 2.0f) - g.small) * k;
     g.thin += (fminf(k_thin[w] * g.set.veils, 2.0f) - g.thin) * k;
@@ -209,7 +213,7 @@ static void clouds_build(void)
     const float sheets = dusk_build(sun, k);
     g.sky.clouds = clouds_on();
     g.sky.cloud_cover = g.cover * (g.dusk_thin ? 1.0f - SKY_DUSK_LESS * g.dusk * fminf(fmaxf(g.small, g.thin), 1.0f) : 1.0f);
-    g.sky.cloud_dark = g.dark, g.sky.cloud_type = g.type, g.sky.cloud_high = g.high;
+    g.sky.cloud_dark = g.dark, g.sky.cloud_type = g.type, g.sky.cloud_lone = g.lone, g.sky.cloud_high = g.high;
     g.phase = fmodf(g.phase + dt * speed / SKY_WISP_TURN, 1.0f); /* (they stand still: only their shapes change) */
     g.sky.cloud_phase = g.phase;
     g.sky.cloud_size = picked(g.set.size, PICK_SIZE), g.sky.cloud_height = picked(g.set.height, PICK_HEIGHT);
