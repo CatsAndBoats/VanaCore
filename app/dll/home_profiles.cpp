@@ -69,7 +69,7 @@ std::vector<Home::Error> Home::errors() const
                        kTab + kAccounts, L"Profiles"});
     if (!s.retail() && !exists(server_ini(s)))
         out.push_back({s.name + L"'s settings are missing",
-                       L"servers\\" + s.id + L"\\vanacore.ini isn't in VanaCore's folder any more, and VanaCore won't start without "
+                       server_ini(s).substr(dir_.size() + 1) + L" isn't in VanaCore's folder any more, and VanaCore won't start without "
                                              L"it. Save the server on its Config tab to make it again.",
                        kTab + kConfig, L"Config"});
     if (!error_.empty())

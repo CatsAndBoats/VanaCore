@@ -1,10 +1,10 @@
 #pragma once
 // The app's first view: VanaCore's card over the background picture. Down its left, the server rail: VanaCore's logo, Retail
 // and each private server the player added (its icon, else its initials), and + to add one. Right of it, the server picked:
-// its name and line (VanaCore's own settings, the gear, beside the close X), its tabs (Overview, Accounts, Addons, Pivot,
-// Graphics; Errors, red, when something's wrong) and their page, and under the page a glass bar floating like it: the account
+// its name and line (VanaCore's own settings, the gear, beside the close X), its tabs (Overview, Accounts, Addons, Pivot;
+// Errors, red, when something's wrong) and their page, and under the page a glass bar floating like it: the account
 // (a private server's; Retail's profile, or Multi-Account with two or more) and START.
-// The pages: home_pages.cpp (Overview, Graphics, Pivot), home_servers.cpp (the servers, Accounts, Add a server: Directory,
+// The pages: home_pages.cpp (Overview, Pivot, an account's Graphics), home_servers.cpp (the servers, Accounts, Add a server: Directory,
 // From an install, By hand), home_addons.cpp, home_settings.cpp and home_profiles.cpp (VanaCore's Settings and Logs; Errors),
 // home_bundled.cpp (the bundled addons, on the Addons tab), home_autostart.cpp (Multi-Account: the Multi Start profiles at once).
 
@@ -63,9 +63,9 @@ private:
         kLocate = 24,
         kPad,
         kFfxiFolder,
-        kFfxiConfig, // the Graphics tab's: the game's own settings tool
+        kFfxiConfig, // an account's Graphics': the game's own settings tool
         kRenderer = 30, // + the choice
-        kVsync = 40, // the Graphics tab's switches
+        kVsync = 40, // an account's Graphics' switches
         kFpsCounter,
         kPivotOn = 50,
         kPivotRoot,
@@ -90,7 +90,7 @@ private:
         kMenuManage = 99,
         kRow = 100,
         kAccountRow = 1000, // the Accounts (Retail: Profiles) tab's rows: + row * kAccountParts + part (0 pick, 1 edit, 2 delete,
-                            // 3 shortcut, 4 duplicate, 5 a profile's Multi Start switch)
+                            // 3 shortcut, 4 duplicate, 5 a profile's Multi Start switch, 6 its graphics)
         kDrop = 5000,       // the drop-downs: + the drop-down
         kSetting = 5300,    // the Settings tab's rows: + the row
         kDirRow = 5400,     // the Directory's Add buttons: + the listing
@@ -102,14 +102,16 @@ private:
         kOpenAddons,
         kBundledCheck = 5920, // the Addons tab's: a bundled addon's status, to check again
         kOtpGuide = 5930,     // Retail's profile form's Open Instructions: the One-Time Password key's setup page (GitHub)
+        kFormDetails = 5935,  // an account's or profile's two pages: its name and login, its graphics
+        kFormGraphics,
         kScrollBar = 5950,  // a scroll bar under the mouse: + its place in bars_
         kLogRow = 6000,     // the Logs tab's rows: + the log
         kRail = 8000,       // the rail's servers: + the server (0 Retail)
         kAddonRow = 9000,   // the Addons tab's switches: + the addon
         kDropItem = 100000, // the open drop-down's list: + the choice (above them all: the font list has hundreds)
     };
-    static constexpr int kAccountParts = 6; // (kAccountRow's ids a row)
-    // the Graphics tab's six (kMode to kBackgroundFps), then the Settings tab's, then the server form's, then the Settings
+    static constexpr int kAccountParts = 7; // (kAccountRow's ids a row)
+    // an account's Graphics' six (kMode to kBackgroundFps), then the Settings tab's, then the server form's, then the Settings
     // tab's VanaCore version
     enum Drop { kMode, kResolution, kUiResolution, kMaxFps, kCutsceneFps, kBackgroundFps, kAddonFont, kLoginVersion, kVanaCoreVersion, kPolSlot, kAutoGap, kPolRegion, kDrops };
     // A drop-down's choice: what's written, what's shown; sep: a line between groups
@@ -120,7 +122,7 @@ private:
     };
     // What's right of the rail: a server, Add a server (or Edit), VanaCore's own settings
     enum View { kServerView, kAddView, kAppView };
-    enum Tab { kOverview, kUpdates, kAccounts, kAddons, kPivot, kGraphics, kConfig, kErrors, kTabs }; // (Config: a private server's own)
+    enum Tab { kOverview, kUpdates, kAccounts, kAddons, kPivot, kConfig, kErrors, kTabs }; // (Config: a private server's own)
     enum AddTab { kDirectory, kInstall, kByHand };
     enum AppTab { kAppSettings, kAppLogs, kAppTabs };
     // The text fields: the server form's, then the account form's
@@ -143,7 +145,8 @@ private:
         std::wstring name;
         bool on = false;
     };
-    // A private server's account: its name, its password sealed for this Windows user (DPAPI, as hex). Retail's are its
+    // A private server's account: its name, its password sealed for this Windows user (DPAPI, as hex), its settings file in the
+    // server's folder (`file`: vanacore.<hash of its name>.ini, make_account_file's). Retail's are its
     // profiles (PlayOnline does the login): a name and a settings file of its own (`file`, in VanaCore's folder: vanacore.ini,
     // vanacore.profile-<n>.ini), its PlayOnline member slot as its file has it ([client] retail.slot, "" none), and whether
     // Multi-Account starts it, its Multi Start switch ([app.autostart] lists their files)
@@ -153,7 +156,7 @@ private:
         bool autostart = false;
     };
     // A server: Retail (always the first: id "", vanacore.ini, PlayOnline's login) or a private one, servers\<id>\ (its
-    // server.ini, its settings file vanacore.ini, its icon). `version`: the XI Loader version its login reports ("" Auto);
+    // server.ini, its accounts' settings files and the vanacore.ini they're copied from, its icon). `version`: the XI Loader version its login reports ("" Auto);
     // `own`: its own client, `folder` its FINAL FANTASY XI folder (else the retail install); `icon`: "res:NAME", a full path, or "".
     // `signin`: the website a server's own launcher signs in on (its origin, "https://host"; "" none, a name and password):
     // its accounts are signed-in sessions, the name the website shows and the session's key sealed (signin.h)
@@ -244,12 +247,15 @@ private:
     int bar_at(D2D1_POINT_2F p) const; // the scroll bar under `p` (its place in bars_), -1 none
     void drag_bar(float y);            // the dragged bar's thumb to the mouse at `y`
 
-    // home_pages.cpp: what's installed, the settings files, and the Overview, Graphics and Pivot pages
+    // home_pages.cpp: what's installed, the settings files, the Overview and Pivot pages, and an account's Graphics
     void detect();
     void load_pivot();
     void save_pivot();
     std::wstring ini_get(const wchar_t* section, const wchar_t* key, const wchar_t* fallback = L"") const;
     void ini_set(const wchar_t* section, const wchar_t* key, const std::wstring* value);
+    std::wstring form_ini() const; // the settings file of the account or profile whose page is open
+    std::wstring form_get(const wchar_t* section, const wchar_t* key, const wchar_t* fallback = L"") const;
+    void form_set(const wchar_t* section, const wchar_t* key, const std::wstring* value) { set_in(form_ini(), section, key, value); }
     void set_in(const std::wstring& file, const wchar_t* section, const wchar_t* key, const std::wstring* value);
     std::wstring pick_folder(const wchar_t* title) const;
     void locate();
@@ -325,12 +331,17 @@ private:
     void save_server(const Server& s);
     void use_server(int index);
     void use_account(int index);
+    void show_settings();
     std::vector<std::wstring> settings_files(bool retail_install) const; // every server's (and Retail profile's) file
     void make_shortcut(int index);
     void write_launch(const std::wstring& file, const std::wstring& profile);
     Server& current() { return servers_[server_]; }
     const Server& current() const { return servers_[server_]; }
-    std::wstring server_ini(const Server& s) const; // its settings file, full path
+    std::wstring server_ini(const Server& s) const; // the settings file START uses (its account's), full path
+    std::wstring account_ini(const Server& s, const Account& a) const;
+    std::wstring ini_arg(const Server& s) const; // START's --ini for it
+    void make_account_file(const Server& s, Account& a, const std::wstring& from) const;
+    bool recycle(const std::wstring& path) const;
     std::wstring server_dir(const Server& s) const;
     void open_add();
     void open_config();
@@ -343,6 +354,7 @@ private:
     void draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hint, bool secret, bool kept = false);
     void page_accounts(const D2D1_RECT_F& r);
     void page_account_form(const D2D1_RECT_F& r);
+    bool form_graphics() const { return account_graphics_ && account_form_ >= 0; } // (the account being edited: its graphics showing)
     void page_directory(const D2D1_RECT_F& r);
     void page_install(const D2D1_RECT_F& r);
     void page_server_form(const D2D1_RECT_F& r);
@@ -432,7 +444,7 @@ private:
     void page_logs(const D2D1_RECT_F& r);
 
     const VanaCoreAppHost& host_;
-    std::wstring dir_, app_ini_, ini_; // the app's folder, its vanacore.ini (Retail's, and the app's own [app] keys), the server's file
+    std::wstring dir_, app_ini_, ini_; // the app's folder, its vanacore.ini (Retail's, and the app's own [app] keys), the picked account's file
     std::wstring game_;                // VanaCore.exe beside the app, "" when it isn't there
     std::wstring vanacore_;            // its version (VanaCore.Core.dll's ProductVersion), "" when it has none
     std::wstring error_;               // what went wrong starting it (the Errors tab says)
@@ -461,6 +473,7 @@ private:
     std::shared_ptr<SignIn> signin_;      // the website sign-in under way (null: none)
     // the account form: -2 shut, -1 a new account, else the account being edited; its name and password (plain, till saved)
     int account_form_ = -2;
+    bool account_graphics_ = false; // the account being edited: its graphics, not its name and login
     std::wstring account_user_, account_password_;
     std::wstring account_slot_; // a Retail profile's PlayOnline member slot ("" none, "1" to "20"): [client] retail.slot
     std::wstring account_region_; // ... its [client] retail.region ("us", "eu", "jp"; "" the first installed)

@@ -172,20 +172,22 @@ std::wstring Home::boot_in(const std::wstring& ini)
     return ok ? name : L"boot.txt";
 }
 
-// A private server's own boot script: [addons] boot=boot.<id>.txt in its settings file (`fresh`: even when it names another,
+// A private server's own boot script: [addons] boot=boot.<id>.txt in its vanacore.ini, which its accounts' settings files are
+// copied from, so they all load the same (`fresh`: even when it names another,
 // a new server's copy of Retail's having Retail's), made from Retail's boot.txt when it isn't there, so it starts with what
 // Retail loads (`blank`: an empty one, for a server whose own install's boot script it gets instead)
 void Home::ensure_boot(const Server& s, bool fresh, bool blank)
 {
-    if (s.retail() || !exists(server_ini(s)))
+    const std::wstring ini = server_dir(s) + L"\\vanacore.ini";
+    if (s.retail() || !exists(ini))
         return;
     wchar_t text[MAX_PATH] = {};
-    GetPrivateProfileStringW(L"addons", L"boot", L"", text, MAX_PATH, server_ini(s).c_str());
+    GetPrivateProfileStringW(L"addons", L"boot", L"", text, MAX_PATH, ini.c_str());
     if (fresh || text[0] == 0) {
         const std::wstring name = L"boot." + s.id + L".txt";
-        set_in(server_ini(s), L"addons", L"boot", &name);
+        set_in(ini, L"addons", L"boot", &name);
     }
-    const std::wstring scripts = dir_ + L"\\scripts", path = scripts + L"\\" + boot_name(s);
+    const std::wstring scripts = dir_ + L"\\scripts", path = scripts + L"\\" + boot_in(ini);
     if (exists(path))
         return;
     CreateDirectoryW(scripts.c_str(), nullptr);

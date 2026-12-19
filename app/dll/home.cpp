@@ -119,7 +119,7 @@ bool Home::can_play() const
     return !game_.empty() && !install_.pol.empty() && (!s.accounts.empty() || !s.signin.empty()) && settings; // (a website sign-in: START signs in)
 }
 
-// VanaCore.exe --retail (PlayOnline as installed), or a private server's login (home_servers.cpp), with the server's settings
+// VanaCore.exe --retail (PlayOnline as installed), or a private server's login (home_servers.cpp), with its account's settings
 // file (--ini; none for Retail's vanacore.ini); Windows asks for administrator rights as its manifest says
 bool Home::play()
 {
@@ -127,10 +127,7 @@ bool Home::play()
     std::wstring args = L"--retail";
     if (!s.retail() && !server_args(args))
         return false;
-    if (!s.retail())
-        args += L" --ini \"servers\\" + s.id + L"\\vanacore.ini\"";
-    else if (!s.accounts.empty() && _wcsicmp(s.accounts[s.account].file.c_str(), L"vanacore.ini") != 0)
-        args += L" --ini \"" + s.accounts[s.account].file + L"\""; // (Retail's profile)
+    args += ini_arg(s);
     if (!s.accounts.empty() || !s.retail())
         write_launch(server_ini(s), s.retail() ? s.accounts[s.account].user : s.name);
     return launch(args, nullptr);
@@ -182,9 +179,9 @@ void Home::render()
     draw_footer();
     if (menu_)
         draw_menu();
-    const bool drops = (view_ == kServerView && tab_ == kGraphics) || (view_ == kAppView && app_tab_ == kAppSettings) ||
+    const bool drops = (view_ == kAppView && app_tab_ == kAppSettings) ||
                        (view_ == kAddView && add_tab_ == kByHand) || (view_ == kServerView && tab_ == kConfig) ||
-                       (view_ == kServerView && tab_ == kAccounts); // (a profile's PlayOnline slot)
+                       (view_ == kServerView && tab_ == kAccounts); // (an account's graphics, a profile's PlayOnline slot)
     if (drop_ >= 0 && drops)
         draw_drop();
     else
@@ -491,7 +488,7 @@ void Home::draw_tabs(float x, float y)
     };
     std::vector<Item> items;
     if (view_ == kServerView) {
-        static const wchar_t* const kNames[kTabs] = {L"OVERVIEW", L"UPDATES", L"ACCOUNTS", L"ADDONS", L"PIVOT", L"GRAPHICS", L"CONFIG", L"ERRORS"};
+        static const wchar_t* const kNames[kTabs] = {L"OVERVIEW", L"UPDATES", L"ACCOUNTS", L"ADDONS", L"PIVOT", L"CONFIG", L"ERRORS"};
         const std::size_t wrong = errors().size();
         for (int t = 0; t < kTabs; ++t) {
             if ((t == kErrors && wrong == 0) || (t == kConfig && current().retail())) // (Retail's isn't one to change)

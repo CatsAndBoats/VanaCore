@@ -2,8 +2,9 @@
 // servers the player adds, which VanaCore logs in to itself as XI Loader does (VanaCore.exe --server --user --password, and
 // --loginversion for a version picked). Each private server has a folder, servers\<id>\: server.ini (its name, host, XI Loader
 // version, link, icon, game files, and its accounts as <n>=<user>|<password>, the password sealed for this Windows user:
-// DPAPI, as hex), its settings file vanacore.ini (a copy of Retail's when it's made: its graphics and Pivot its own), and its
-// icon. vanacore.ini's [app.servers] lists their folders in order, [app] server the one picked ("" Retail).
+// DPAPI, as hex), its vanacore.ini (a copy of Retail's when it's made), a settings file for each account (vanacore.<hash>.ini, a
+// copy of that when it's made: its graphics and Pivot its own; START's --ini), and its icon. The App's vanacore.ini lists their
+// folders in order in [app.servers], [app] server the one picked ("" Retail).
 //
 // Add a server: the directory (directory.h, res\server_directory.json: a server's name, host, link and icon filled in), another launcher's install (its
 // game files, server, XI Loader, Pivot overlays and Ashita / Windower addons found; the addons copied into VanaCore when it's
@@ -15,6 +16,7 @@
 #include "version.h"
 #include "../exe/json.h"
 
+#include <bcrypt.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -33,6 +35,7 @@
 
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "bcrypt.lib")
 
 namespace vcapp {
 
@@ -218,6 +221,38 @@ bool unseal(const std::wstring& hex, std::wstring& text)
     return true;
 }
 
+// The settings file of a private server's account, named as the CatsEyeXI Launcher names its accounts': vanacore.<first 12 hex
+// digits of the SHA-256 of the name, trimmed and lowercased>.ini. A hash, not the name: players send their settings files and
+// screenshots for support. "" when Windows can't make one (the server's vanacore.ini is used then).
+std::wstring account_file(const std::wstring& user)
+{
+    const std::wstring name = trimmed(user);
+    if (name.empty())
+        return {};
+    std::wstring low(name.size() * 2, L'\0');
+    const int letters = LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, name.c_str(), static_cast<int>(name.size()), low.data(),
+                                      static_cast<int>(low.size()), nullptr, nullptr, 0);
+    std::string bytes(low.size() * 3, '\0');
+    const int size = letters > 0 ? WideCharToMultiByte(CP_UTF8, 0, low.c_str(), letters, bytes.data(), static_cast<int>(bytes.size()), nullptr, nullptr) : 0;
+    if (size <= 0)
+        return {};
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    unsigned char digest[32] = {};
+    const bool ok = BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 && BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) == 0 &&
+                    BCryptHashData(hash, reinterpret_cast<PUCHAR>(bytes.data()), static_cast<ULONG>(size), 0) == 0 &&
+                    BCryptFinishHash(hash, digest, sizeof digest, 0) == 0;
+    if (hash != nullptr)
+        BCryptDestroyHash(hash);
+    if (alg != nullptr)
+        BCryptCloseAlgorithmProvider(alg, 0);
+    if (!ok)
+        return {};
+    wchar_t hex[13] = {};
+    swprintf_s(hex, L"%02x%02x%02x%02x%02x%02x", digest[0], digest[1], digest[2], digest[3], digest[4], digest[5]);
+    return std::wstring(L"vanacore.") + hex + L".ini";
+}
+
 // One argument as the C runtime reads it back (CommandLineToArgvW's rules): in quotes, a quote and the backslashes before it
 // escaped
 std::wstring quoted(const std::wstring& arg)
@@ -324,16 +359,56 @@ std::wstring Home::server_dir(const Server& s) const
     return dir_ + L"\\servers\\" + s.id;
 }
 
-// Its settings file: a private server's, or Retail's profile picked (vanacore.ini, vanacore.profile-<n>.ini)
+// The settings file of the account START uses: Retail's profile's, a private server's account's (the server's vanacore.ini while
+// it has no account)
 std::wstring Home::server_ini(const Server& s) const
 {
-    if (s.retail())
-        return s.account >= 0 && s.account < static_cast<int>(s.accounts.size()) ? dir_ + L"\\" + s.accounts[s.account].file : app_ini_;
-    return server_dir(s) + L"\\vanacore.ini";
+    if (s.account >= 0 && s.account < static_cast<int>(s.accounts.size()))
+        return account_ini(s, s.accounts[s.account]);
+    return s.retail() ? app_ini_ : server_dir(s) + L"\\vanacore.ini";
 }
 
-// Every settings file: vanacore.ini, Retail's other profiles', and each private server's (`retail_install`: only those
-// playing on the retail install)
+// An account's or Retail profile's settings file, full path
+std::wstring Home::account_ini(const Server& s, const Account& a) const
+{
+    if (s.retail())
+        return dir_ + L"\\" + a.file;
+    return server_dir(s) + L"\\" + (a.file.empty() ? L"vanacore.ini" : a.file);
+}
+
+// --ini and that file, from VanaCore's folder; nothing for Retail's vanacore.ini (VanaCore.exe reads it by itself)
+std::wstring Home::ini_arg(const Server& s) const
+{
+    const std::wstring ini = server_ini(s);
+    return same(ini, app_ini_) ? L"" : L" --ini \"" + ini.substr(dir_.size() + 1) + L"\"";
+}
+
+// A private server's account's settings file named, and made when it isn't there: a copy of `from` ("" none), else of the
+// server's vanacore.ini. One already there is the account's from before (signed out and in again): kept as it is.
+void Home::make_account_file(const Server& s, Account& a, const std::wstring& from) const
+{
+    a.file = account_file(a.user);
+    const std::wstring path = account_ini(s, a);
+    if (a.file.empty() || exists(path) || (!from.empty() && CopyFileW(from.c_str(), path.c_str(), TRUE)))
+        return;
+    CopyFileW((server_dir(s) + L"\\vanacore.ini").c_str(), path.c_str(), TRUE); // (not there either: the Errors tab says so)
+}
+
+// A file or folder to the Recycle Bin: false when Windows didn't
+bool Home::recycle(const std::wstring& path) const
+{
+    std::wstring from = path;
+    from.push_back(L'\0'); // (SHFileOperation's list: double-null ended)
+    SHFILEOPSTRUCTW op{};
+    op.hwnd = window_;
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.c_str();
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    return SHFileOperationW(&op) == 0;
+}
+
+// Every settings file: vanacore.ini, Retail's other profiles', and each private server's and its accounts' (`retail_install`:
+// only those playing on the retail install)
 std::vector<std::wstring> Home::settings_files(bool retail_install) const
 {
     std::vector<std::wstring> out{app_ini_};
@@ -343,7 +418,10 @@ std::vector<std::wstring> Home::settings_files(bool retail_install) const
                 if (!same(a.file, L"vanacore.ini"))
                     out.push_back(dir_ + L"\\" + a.file);
         } else if (!retail_install || !s.own) {
-            out.push_back(server_ini(s));
+            out.push_back(server_dir(s) + L"\\vanacore.ini");
+            for (const Account& a : s.accounts)
+                if (std::none_of(out.begin(), out.end(), [&](const std::wstring& had) { return same(had, account_ini(s, a)); }))
+                    out.push_back(account_ini(s, a));
         }
     }
     return out;
@@ -428,6 +506,8 @@ void Home::load_servers()
             hash = hash * 31 + c;
         s.colour = kTiles[hash % 6][0], s.ink = kTiles[hash % 6][1];
         ensure_boot(s, false); // (one from before servers had their own boot script: its own now, Retail's copied)
+        for (Account& a : s.accounts) // (one from before accounts had their own settings: a copy of the server's)
+            make_account_file(s, a, L"");
         servers_.push_back(s);
     }
     for (const std::wstring& line : old) { // host|user|version|sealed
@@ -451,8 +531,10 @@ void Home::load_servers()
         SecureZeroMemory(password.data(), password.size() * sizeof(wchar_t));
         close_form(true);
         Server& made = servers_.back();
-        if (!parts[1].empty() && opened)
+        if (!parts[1].empty() && opened) {
             made.accounts.push_back({parts[1], parts[3]});
+            make_account_file(made, made.accounts.back(), L"");
+        }
         save_server(made);
     }
     if (!old.empty())
@@ -521,16 +603,26 @@ void Home::use_server(int index)
     if (index < 0 || index >= static_cast<int>(servers_.size()))
         return;
     server_ = index;
-    ini_ = server_ini(current());
     ini_set(L"app", L"server", &current().id);
     menu_ = false;
     account_form_ = -2;
     field_ = -1;
-    pivot_scroll_ = account_scroll_ = addons_scroll_ = 0;
+    account_scroll_ = 0;
     note_.clear();
+    show_settings();
+}
+
+// The tabs show the picked account's settings file, and write it
+void Home::show_settings()
+{
+    const View view = view_;
+    view_ = kServerView; // (ini_get reads vanacore.ini while VanaCore's own settings are open)
+    ini_ = server_ini(current());
+    pivot_scroll_ = addons_scroll_ = 0;
     detect();
     load_pivot();
     load_addons();
+    view_ = view;
 }
 
 // The game's version as its install's patch.cfg has it: the last line of its first block (`file patch.txt { ... }`, a
@@ -579,7 +671,7 @@ void Home::write_launch(const std::wstring& file, const std::wstring& profile)
     }
 }
 
-// The account START uses; Retail's profile: its settings on the tabs too
+// The account (or Retail's profile) START uses, its settings on the tabs too
 void Home::use_account(int index)
 {
     Server& s = current();
@@ -587,13 +679,7 @@ void Home::use_account(int index)
         return;
     s.account = index;
     save_server(s);
-    if (!s.retail())
-        return;
-    ini_ = server_ini(s);
-    pivot_scroll_ = addons_scroll_ = 0;
-    detect();
-    load_pivot();
-    load_addons();
+    show_settings();
 }
 
 // A shortcut on the desktop, "FFXI <name>", that starts the game with Retail's profile (VanaCore.exe --retail --ini <its
@@ -691,7 +777,7 @@ void Home::close_form(bool save)
         CreateDirectoryW((dir_ + L"\\servers").c_str(), nullptr);
         CreateDirectoryW(server_dir(s).c_str(), nullptr);
         // its settings file: a copy of Retail's, without the App's own sections (an empty one, UTF-16 as VanaCore's, without one)
-        const std::wstring ini = server_ini(s);
+        const std::wstring ini = server_dir(s) + L"\\vanacore.ini";
         if (!exists(ini)) {
             if (CopyFileW(app_ini_.c_str(), ini.c_str(), TRUE)) {
                 for (const wchar_t* section : {L"app", L"app.servers", L"app.profiles"})
@@ -712,6 +798,11 @@ void Home::close_form(bool save)
             for (const auto& found : import_->installs)
                 own_boot = own_boot || !found->lines.empty();
         ensure_boot(s, fresh, own_boot);
+        for (Account& a : s.accounts) { // (its accounts' settings files: made again when one's gone, the same game files)
+            make_account_file(s, a, L"");
+            set_in(account_ini(s, a), L"client", L"pol", s.own ? &pol : nullptr);
+            set_in(account_ini(s, a), L"client", L"ffxi", s.own ? &s.folder : nullptr);
+        }
         // its icon: one from elsewhere (the directory's, a picked file) copied into its folder, a new name each time
         const std::wstring folder = server_dir(s) + L"\\";
         if (!s.icon.empty() && _wcsnicmp(s.icon.c_str(), folder.c_str(), folder.size()) != 0) {
@@ -780,14 +871,7 @@ void Home::delete_server()
     const std::wstring ask = L"Delete the server \x201C" + s.name + L"\x201D?\n\nIts accounts and settings (servers\\" + s.id + L") go to the Recycle Bin.";
     if (MessageBoxW(window_, ask.c_str(), L"VanaCore", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK)
         return;
-    std::wstring from = server_dir(s);
-    from.push_back(L'\0'); // (SHFileOperation's list: double-null ended)
-    SHFILEOPSTRUCTW op{};
-    op.hwnd = window_;
-    op.wFunc = FO_DELETE;
-    op.pFrom = from.c_str();
-    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
-    if (is_folder(server_dir(s)) && SHFileOperationW(&op) != 0)
+    if (is_folder(server_dir(s)) && !recycle(server_dir(s)))
         return;
     servers_.erase(servers_.begin() + editing_);
     editing_ = -1;
@@ -829,6 +913,11 @@ bool Home::form_key(UINT message, WPARAM wparam)
     const bool account_form = view_ == kServerView && tab_ == kAccounts && account_form_ != -2;
     if (!server_form && !account_form)
         return false;
+    if (!server_form && form_graphics()) { // (no fields there: Enter is Done, Esc leaves)
+        if (message == WM_KEYDOWN && (wparam == VK_RETURN || wparam == VK_ESCAPE))
+            press_servers(wparam == VK_RETURN ? kFormSave : kFormCancel);
+        return true;
+    }
     const int first = server_form ? kFieldName : kFieldUser;
     const int last = server_form ? kFieldLink : !current().retail() ? kFieldPassword : account_slot_.empty() ? kFieldUser : kFieldOtp; // (a profile's password and One-Time Password key: with a slot)
     if (message == WM_KEYDOWN) {
@@ -996,8 +1085,9 @@ void Home::signin_finished()
     if (it == servers_.end()) // (deleted meanwhile)
         return;
     Server& s = *it;
-    if (job->expired && !s.accounts.empty() && job->key.empty())
-        s.accounts.erase(s.accounts.begin() + s.account), s.account = 0;
+    const std::wstring from = server_ini(s); // (a new account's settings: a copy of the one's in use)
+    if (job->expired && !s.accounts.empty() && job->key.empty()) // (its settings file stays, for when it signs in again)
+        s.accounts.erase(s.accounts.begin() + s.account), s.account = 0, account_form_ = -2;
     if (!job->key.empty()) {
         const std::wstring sealed = seal(std::wstring(job->key.begin(), job->key.end()));
         SecureZeroMemory(job->key.data(), job->key.size());
@@ -1009,12 +1099,15 @@ void Home::signin_finished()
             s.accounts[s.account] = a; // (the session that ran out, replaced)
         else
             s.accounts.push_back(a), s.account = static_cast<int>(s.accounts.size()) - 1;
+        make_account_file(s, s.accounts[s.account], from);
         if (!sealed.empty())
             save_server(s);
         note_ = L"Signed in as " + job->name;
     } else if (job->expired) {
         save_server(s);
     }
+    if (&s == &current())
+        show_settings();
     if (!job->error.empty()) {
         error_ = job->error;
         if (!job->stop) {
@@ -1062,7 +1155,7 @@ bool Home::launch_signed_in(const Server& s, const std::string& user, const std:
         args += L" --lang JP";
     else if (same(install_.region, L"eu"))
         args += L" --lang EU";
-    args += L" --ini \"servers\\" + s.id + L"\\vanacore.ini\"";
+    args += ini_arg(s);
     write_launch(server_ini(s), s.name);
     if (launch(args, nullptr))
         return true;
@@ -1197,21 +1290,52 @@ void Home::draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hin
 
 // The form on the Accounts tab, in the list's place: USERNAME and PASSWORD, Cancel and Save; a profile's: its NAME, its
 // PlayOnline's region (more than one installed), its PlayOnline member slot, and with one that slot's password and One-Time
-// Password key (Windows Credential Manager)
+// Password key (Windows Credential Manager). One being edited has two pages, picked at the top: that, and its Graphics
+// (page_graphics; a website session has only those), written as they're picked, so Done only leaves them
 void Home::page_account_form(const D2D1_RECT_F& r)
 {
     const Server& s = current();
-    const bool profiles = s.retail(), edit = account_form_ >= 0;
-    float y = r.top + 10;
-    const std::wstring title = std::wstring(edit ? L"EDIT " : L"ADD ") + (profiles ? L"PROFILE" : L"ACCOUNT");
-    canvas_.text(title, ui::Font::Label, r.left, y, ui::rgb(ui::pal::dim));
-    if (profiles) { // (its settings file, at the heading's right)
+    const bool profiles = s.retail(), edit = account_form_ >= 0, graphics = form_graphics();
+    float y = r.top + 10, x = r.left;
+    if (edit && s.signin.empty()) {
+        const struct {
+            int hit;
+            const wchar_t* name;
+            bool on;
+        } kPages[] = {{kFormDetails, profiles ? L"PROFILE" : L"ACCOUNT", !graphics}, {kFormGraphics, L"GRAPHICS", graphics}};
+        for (const auto& page : kPages) {
+            const float pw = canvas_.text_width(page.name, ui::Font::Label) + 24;
+            const bool over = hover_ == page.hit;
+            if (page.on || over)
+                canvas_.fill(x, y - 13, pw, 26, 13, ui::rgb(page.on ? ui::pal::accent : ui::pal::white, page.on ? 0.22f : 0.08f));
+            canvas_.outline(x, y - 13, pw, 26, 13, ui::rgb(page.on ? ui::pal::accent : ui::pal::white, page.on ? 0.7f : 0.14f));
+            canvas_.text_centred(page.name, ui::Font::Label, x + pw / 2, y, ui::rgb(page.on ? ui::pal::white : over ? ui::pal::text : ui::pal::text2));
+            hits_.add(page.hit, D2D1::RectF(x, y - 13, x + pw, y + 13));
+            x += pw + 6;
+        }
+        x += 8;
+    } else {
+        const std::wstring title = graphics ? L"GRAPHICS" : std::wstring(L"ADD ") + (profiles ? L"PROFILE" : L"ACCOUNT");
+        canvas_.text(title, ui::Font::Label, x, y, ui::rgb(ui::pal::dim));
+        x += canvas_.text_width(title, ui::Font::Label) + 14;
+    }
+    if (graphics) { // (whose they are, and Done)
+        const std::wstring done = L"Done";
+        const D2D1_RECT_F b = D2D1::RectF(r.right - canvas_.button_width(done, ui::icon::check), y - ui::kButtonH / 2, r.right, y + ui::kButtonH / 2);
+        canvas_.text(canvas_.fit(s.accounts[account_form_].user, ui::Font::Body, b.left - 12 - x, false), ui::Font::Body, x, y - 1, ui::rgb(ui::pal::white));
+        canvas_.button(b, done, ui::Button::Accent, t_of(kFormSave), true, ui::icon::check);
+        hits_.add(kFormSave, b);
+    } else if (edit || !s.accounts.empty()) { // (its settings file, at the heading's right)
         const std::wstring file = canvas_.fit(edit ? L"Its settings stay in " + s.accounts[account_form_].file : L"Its settings start as a copy of " + s.accounts[s.account].user + L"'s",
-                                              ui::Font::Small, r.right - r.left - 130, false);
+                                              ui::Font::Small, r.right - x, false);
         canvas_.text(file, ui::Font::Small, r.right - canvas_.text_width(file, ui::Font::Small), y, ui::rgb(ui::pal::dim));
     }
     y += 22;
     canvas_.line(r.left, y, r.right, y, ui::rgb(ui::pal::white, 0.08f));
+    if (graphics) {
+        page_graphics(D2D1::RectF(r.left, y + 14, r.right, r.bottom));
+        return;
+    }
     const float gap = 16, w = (r.right - r.left - gap) / 2, right = r.left + w + gap;
     y += 18;
     const auto label = [&](const wchar_t* text, float x) { canvas_.text(text, ui::Font::Label, x, y, ui::rgb(ui::pal::dim)); };
@@ -1264,7 +1388,7 @@ void Home::page_account_form(const D2D1_RECT_F& r)
         hits_.add(kFormSave, sb);
 }
 
-// The Accounts tab: Add Account and the server's accounts (the one START uses ticked; edit, delete), or while one's being added
+// The Accounts tab: Add Account and the server's accounts (the one START uses ticked; edit, graphics, delete), or while one's being added
 // or edited its form alone (page_account_form)
 void Home::page_accounts(const D2D1_RECT_F& r)
 {
@@ -1303,8 +1427,8 @@ void Home::page_accounts(const D2D1_RECT_F& r)
         if (over || picked)
             canvas_.fill(r.left - 6, cy - row / 2 + 1, r.right - r.left + 12, row - 2, 4, ui::rgb(picked ? ui::pal::accent : ui::pal::white, picked ? 0.1f : 0.04f));
         canvas_.glyph(picked ? ui::icon::check : ui::icon::circle, ui::Font::IconBig, r.left + 10, cy, ui::rgb(picked ? ui::pal::teal : ui::pal::faint));
-        const float nx = r.left + 32, buttons = r.right - (profiles ? 120 : 60);
-        const float name_room = profiles ? 200 : buttons - 12 - nx;
+        const float nx = r.left + 32, buttons = r.right - (profiles ? 150 : 90);
+        const float name_room = profiles ? 170 : buttons - 12 - nx;
         canvas_.text(canvas_.fit(s.accounts[i].user, ui::Font::Body, name_room, false), ui::Font::Body, nx, cy - 1,
                      ui::rgb(picked || over ? ui::pal::white : ui::pal::text2));
         if (profiles) { // its settings file, then (two profiles or more) its Multi Start switch before the buttons
@@ -1313,7 +1437,7 @@ void Home::page_accounts(const D2D1_RECT_F& r)
             const bool several = count >= 2;
             const float lw = canvas_.text_width(label, ui::Font::Small), sx = several ? buttons - 14 - lw - 36 : buttons;
             const bool lit = hover_ == id + 5;
-            canvas_.text(canvas_.fit(p.file, ui::Font::Small, sx - 16 - (nx + 212), true), ui::Font::Small, nx + 212, cy, ui::rgb(ui::pal::faint));
+            canvas_.text(canvas_.fit(p.file, ui::Font::Small, sx - 16 - (nx + 182), true), ui::Font::Small, nx + 182, cy, ui::rgb(ui::pal::faint));
             if (several) {
                 canvas_.toggle(sx, cy, p.autostart, lit);
                 canvas_.text(label, ui::Font::Small, sx + 36, cy, ui::rgb(p.autostart || lit ? ui::pal::white : ui::pal::dim));
@@ -1323,13 +1447,13 @@ void Home::page_accounts(const D2D1_RECT_F& r)
             }
         }
         hits_.add(id, D2D1::RectF(r.left - 6, cy - row / 2, buttons - 4, cy + row / 2));
-        // a profile's desktop shortcut and duplicate, then edit, delete (not vanacore.ini's)
-        static const int kAccountButtons[] = {1, 2}, kProfileButtons[] = {3, 4, 1, 2};
+        // a profile's desktop shortcut and duplicate, then edit, graphics, delete (not vanacore.ini's)
+        static const int kAccountButtons[] = {1, 6, 2}, kProfileButtons[] = {3, 4, 1, 6, 2};
         const int* parts = profiles ? kProfileButtons : kAccountButtons;
-        for (int n = 0; n < (profiles ? 4 : 2); ++n) {
+        for (int n = 0; n < (profiles ? 5 : 3); ++n) {
             const int part = parts[n];
             if ((part == 2 && profiles && same(s.accounts[i].file, L"vanacore.ini")) || (part == 1 && website))
-                continue; // (a website session has nothing to edit)
+                continue; // (a website session has no name or password to edit)
             const D2D1_RECT_F b = D2D1::RectF(buttons + n * 30, cy - 12, buttons + n * 30 + 26, cy + 12);
             const bool on = hover_ == id + part;
             if (on)
@@ -1343,6 +1467,14 @@ void Home::page_accounts(const D2D1_RECT_F& r)
                 canvas_.line(x - 3, cy + 6, x - 3, cy - 4, ink, w);
                 canvas_.line(x - 6, cy + 3, x - 6, cy - 7, ink, w);
                 canvas_.line(x - 6, cy - 7, x + 2, cy - 7, ink, w);
+            } else if (part == 6) { // (a screen on its stand, drawn too)
+                const float x = b.left + 13, w = 1.5f;
+                canvas_.line(x - 7, cy - 6, x + 7, cy - 6, ink, w);
+                canvas_.line(x + 7, cy - 6, x + 7, cy + 3, ink, w);
+                canvas_.line(x + 7, cy + 3, x - 7, cy + 3, ink, w);
+                canvas_.line(x - 7, cy + 3, x - 7, cy - 6, ink, w);
+                canvas_.line(x, cy + 3, x, cy + 6, ink, w);
+                canvas_.line(x - 4, cy + 6, x + 4, cy + 6, ink, w);
             } else {
                 canvas_.glyph(part == 3 ? ui::icon::shortcut : part == 1 ? ui::icon::edit : ui::icon::trash, ui::Font::Icon, b.left + 13, cy, ink);
             }
@@ -1350,6 +1482,7 @@ void Home::page_accounts(const D2D1_RECT_F& r)
             tip(id + part, part == 3   ? L"Desktop shortcut: starts FFXI with " + s.accounts[i].user
                            : part == 4 ? L"Duplicate: a new profile with " + s.accounts[i].user + L"'s settings"
                            : part == 1 ? L"Edit"
+                           : part == 6 ? L"Graphics for " + s.accounts[i].user
                                        : L"Delete " + s.accounts[i].user);
         }
     }
@@ -1578,6 +1711,7 @@ bool Home::press_servers(int hit)
     }
     if (hit == kFormSave && s.retail()) { // Retail's profile form: a new profile (a copy of the one in use's settings), or a new name
         if (trimmed(account_user_).empty()) {
+            account_graphics_ = false;
             field_ = kFieldUser;
             return true;
         }
@@ -1625,15 +1759,26 @@ bool Home::press_servers(int hit)
     if (hit == kFormSave) { // the account form's: a new account (picked), or the one edited (its password kept when none's typed)
         const std::wstring user = trimmed(account_user_);
         if (user.empty() || (account_form_ < 0 && account_password_.empty())) {
+            account_graphics_ = false;
             field_ = user.empty() ? kFieldUser : kFieldPassword;
             return true;
         }
         Account a{user, account_password_.empty() && account_form_ >= 0 ? s.accounts[account_form_].sealed : seal(account_password_)};
-        if (account_form_ < 0 || account_form_ >= static_cast<int>(s.accounts.size()))
+        if (account_form_ < 0 || account_form_ >= static_cast<int>(s.accounts.size())) { // (its settings: a copy of the one's in use)
+            make_account_file(s, a, server_ini(s));
             s.accounts.push_back(a), s.account = static_cast<int>(s.accounts.size()) - 1;
-        else
+        } else { // (a new name: its settings file goes with it, unless the old name's there twice)
+            const Account was = s.accounts[account_form_];
+            const std::wstring had = account_ini(s, was);
+            a.file = account_file(a.user);
+            if (!was.file.empty() && !a.file.empty() && !exists(account_ini(s, a)) &&
+                std::count_if(s.accounts.begin(), s.accounts.end(), [&](const Account& o) { return same(o.file, was.file); }) == 1)
+                MoveFileW(had.c_str(), account_ini(s, a).c_str());
+            make_account_file(s, a, had);
             s.accounts[account_form_] = a;
+        }
         save_server(s);
+        show_settings();
         SecureZeroMemory(account_password_.data(), account_password_.size() * sizeof(wchar_t));
         account_password_.clear();
         account_user_.clear();
@@ -1653,6 +1798,11 @@ bool Home::press_servers(int hit)
             account_slot_.clear();
             field_ = -1;
         }
+        return true;
+    }
+    if (hit == kFormDetails || hit == kFormGraphics) {
+        account_graphics_ = hit == kFormGraphics;
+        field_ = -1;
         return true;
     }
     if (hit == kFormDelete) {
@@ -1717,14 +1867,15 @@ bool Home::press_servers(int hit)
             return true;
         if (part == 0) {
             use_account(i);
-        } else if (part == 1) {
+        } else if (part == 1 || part == 6) {
             account_form_ = i;
+            account_graphics_ = part == 6;
             account_user_ = s.accounts[i].user;
             account_password_.clear();
             account_otp_.clear();
             account_slot_ = s.retail() ? trimmed(read_ini(dir_ + L"\\" + s.accounts[i].file, L"client", L"retail.slot")) : L"";
             account_region_ = s.retail() ? trimmed(read_ini(dir_ + L"\\" + s.accounts[i].file, L"client", L"retail.region")) : L"";
-            field_ = s.retail() ? kFieldUser : kFieldPassword;
+            field_ = part == 6 ? -1 : s.retail() ? kFieldUser : kFieldPassword;
         } else if (part == 3) {
             make_shortcut(i);
         } else if (part == 5 && s.retail()) { // its Multi Start switch: the second one on picks Multi-Account
@@ -1750,21 +1901,20 @@ bool Home::press_servers(int hit)
             const std::wstring ask = L"Delete the profile \x201C" + p.user + L"\x201D?\n\nIts settings (" + p.file + L") go to the Recycle Bin.";
             if (MessageBoxW(window_, ask.c_str(), L"VanaCore", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK)
                 return true;
-            std::wstring from = dir_ + L"\\" + p.file;
-            from.push_back(L'\0'); // (SHFileOperation's list: double-null ended)
-            SHFILEOPSTRUCTW op{};
-            op.hwnd = window_;
-            op.wFunc = FO_DELETE;
-            op.pFrom = from.c_str();
-            op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
-            if (exists(dir_ + L"\\" + p.file) && SHFileOperationW(&op) != 0)
+            if (exists(dir_ + L"\\" + p.file) && !recycle(dir_ + L"\\" + p.file))
                 return true;
             s.accounts.erase(s.accounts.begin() + i);
             use_account(s.account == i ? 0 : s.account > i ? s.account - 1 : s.account);
             account_form_ = -2;
         } else if (part == 2) {
-            const std::wstring ask = L"Delete the account \x201C" + s.accounts[i].user + L"\x201D from " + s.name + L"?";
+            // (its settings file too, unless the same name's there twice)
+            const std::wstring file = s.accounts[i].file, path = account_ini(s, s.accounts[i]);
+            const bool own = !file.empty() && std::count_if(s.accounts.begin(), s.accounts.end(), [&](const Account& o) { return same(o.file, file); }) == 1;
+            const std::wstring ask = L"Delete the account \x201C" + s.accounts[i].user + L"\x201D from " + s.name + L"?" +
+                                     (own ? L"\n\nIts settings (" + file + L") go to the Recycle Bin." : L"");
             if (MessageBoxW(window_, ask.c_str(), L"VanaCore", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) == IDOK) {
+                if (own && exists(path) && !recycle(path))
+                    return true;
                 std::wstring key;
                 if (!s.signin.empty() && unseal(s.accounts[i].sealed, key)) // (a website session: signed out there too)
                     std::thread([site = s.signin, k = key_text(key)] { signin::sign_out(site, k); }).detach();
@@ -1772,6 +1922,7 @@ bool Home::press_servers(int hit)
                 s.accounts.erase(s.accounts.begin() + i);
                 s.account = std::max(0, std::min(s.account - (s.account > i ? 1 : 0), static_cast<int>(s.accounts.size()) - 1));
                 save_server(s);
+                show_settings();
                 account_form_ = -2;
             }
         }

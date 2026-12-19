@@ -64,7 +64,7 @@ Wherever VanaCore.exe is beside the App (a zip's VanaCore too), and never while 
 version and how it went (one that failed: press it to check again).
 
 That tab lists every addon, the ones VanaCore comes with first (`kOwn` in `dll/home_addons.cpp`). `vana` (always on, no switch),
-`vanastore` and `keybinds` load by themselves: their switch writes `[addons] <name>=1` or `0` in the server's settings file.
+`vanastore` and `keybinds` load by themselves: their switch writes `[addons] <name>=1` or `0` in the picked account's settings file.
 
 Another addon is another line in the list: its folder, its name, and whether VanaCore comes with it.
 
@@ -89,12 +89,13 @@ exe again and only the DLL is new. Raise `VCAPP_EXE_VERSION` when the exe has to
 
 ## Servers
 
-The rail down the left picks the server, and everything right of it is that server's: its Overview, Accounts, Addons, Pivot
-and Graphics, and START. Retail is always first (PlayOnline as installed, with its own login: `VanaCore.exe --retail`).
+The rail down the left picks the server, and everything right of it is that server's: its Overview, Accounts, Addons and
+Pivot, and START. Retail is always first (PlayOnline as installed, with its own login: `VanaCore.exe --retail`).
 PlayOnline does Retail's login, so in place of accounts it has profiles, picked beside START the same way: a name and a
 settings file each (`vanacore.ini`, always there, then `vanacore.profile-<n>.ini`, each made as a copy of the one in use),
 listed in `[app.profiles]` as `<n>=<name>|<file>`, `[app] profile` the one picked; START passes `--ini <file>`, and each can
-have a desktop shortcut. A profile's PlayOnline slot (`[client] retail.slot` in its file) has VanaCore log in to that member of
+have a desktop shortcut. Graphics are each profile's and account's own: the screen button on its row, or Graphics on its
+Edit page, opens them, written to that one's settings file whichever is picked. A profile's PlayOnline slot (`[client] retail.slot` in its file) has VanaCore log in to that member of
 PlayOnline's list, with the slot's password and, for an account with two-step login, its One-Time Password key (what its
 authenticator app was set up with: VanaCore makes the six digits), both typed in the profile's form and kept in Windows
 Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot <n>/otp`), never in a file; with more than one PlayOnline
@@ -117,13 +118,19 @@ A private server lives in `servers\<id>\`:
   (`own` or `retail`), folder (its own client's FINAL FANTASY XI folder) and account (the one picked); `[accounts]`
   `<n>=<user>|<password>`, the password sealed for the Windows user (DPAPI, as hex: another user or PC can't open it, and
   the account asks for it again).
-- `vanacore.ini`: its settings file, a copy of Retail's when it's made, without the App's `[app]` sections. Its own client's
-  `[client] pol=` and `ffxi=` are set in it; on the retail install they're taken out (the registry's).
+- `vanacore.ini`: a copy of Retail's when it's made, without the App's `[app]` sections; what its accounts' settings files
+  start from, and used itself only while there's no account.
+- `vanacore.<hash>.ini`: an account's settings file, the one its game plays with (the hash: the first 12 hex digits of the
+  SHA-256 of the account's name, lowercased, as the CatsEyeXI Launcher names them). The first account's, and every account's
+  from before they had their own, starts as a copy of the server's `vanacore.ini`, a later one's as a copy of the picked
+  account's. Renaming the account renames it, deleting the account puts it in the Recycle Bin.
+- In all of them, its own client's `[client] pol=` and `ffxi=` are set; on the retail install they're taken out (the
+  registry's). Their `[addons] boot=` names one boot script, the server's, so its accounts load the same addons.
 - its icon, copied in (`icon-<n>.png`).
 
 The App's `vanacore.ini` lists them in order in `[app.servers]` (`<n>=<id>`), and `[app] server` is the one picked (empty:
 Retail). START logs in as XI Loader does: `VanaCore.exe --server <host> --user <user> --password <password>`,
-`--loginversion` for a version picked, `--lang JP` or `EU` for such an install, `--ini servers\<id>\vanacore.ini`.
+`--loginversion` for a version picked, `--lang JP` or `EU` for such an install, `--ini servers\<id>\vanacore.<hash>.ini`.
 
 An account with a one-time password (two-factor) needs nothing from the App: VanaCore.exe asks for the code in its own
 console window (which it brings to the front) when the server wants it, and offers to trust the computer for 30 days.
@@ -131,7 +138,7 @@ VanaCore.exe also takes XI Loader's `--otp <code>`, `--trust`, `--fingerprint SH
 present; otherwise the first one seen is kept in `login\servers.ini`), `--authport`, `--dataport`, `--viewport` and `--profileport` (a
 server's own ports; the last its PlayOnline profile server's, for 2.2 and up) and `--hairpin`, which the App doesn't pass
 yet; a server with other ports, a key to hold it to or the hairpin fix can have them as `[server] authport=`,
-`dataport=`, `viewport=`, `profileport=`, `fingerprint=` and `hairpin=1` in its `vanacore.ini` meanwhile. Started with no `--user` or `--password`, VanaCore.exe shows XI Loader's menu (make an
+`dataport=`, `viewport=`, `profileport=`, `fingerprint=` and `hairpin=1` in its account's settings file meanwhile. Started with no `--user` or `--password`, VanaCore.exe shows XI Loader's menu (make an
 account, change a password, set up a one-time password) in its console.
 
 Add a server (the rail's +) fills the form from the directory (`res\server_directory.json`, built in as a resource;

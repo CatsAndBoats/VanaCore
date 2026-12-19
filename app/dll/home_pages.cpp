@@ -1,6 +1,6 @@
 // The server's tabs: what's installed (FFXI from the registry, else where Locate found it, or a server's own client; VanaCore
 // beside the app), and the settings to make before the game starts in the server's settings file ([graphics], [pivot],
-// [pivot.order]): the Overview, Graphics and Pivot pages, and the drop-downs.
+// [pivot.order]): the Overview and Pivot pages, an account's Graphics, and the drop-downs.
 #include "directory.h"
 #include "home.h"
 
@@ -70,7 +70,7 @@ constexpr Region kRegions[] = {{L"us", L"PlayOnlineUS", L"ToolsUS", L"North Amer
                                {L"eu", L"PlayOnlineEU", L"ToolsEU", L"Europe"},
                                {L"jp", L"PlayOnline", L"Tools", L"Japan"}};
 
-// The renderers the Graphics tab offers: [graphics] renderer's value, its name
+// The renderers an account's Graphics offers: [graphics] renderer's value, its name
 struct Renderer {
     const wchar_t *value, *name;
 };
@@ -80,7 +80,7 @@ constexpr Renderer kRenderers[] = {{L"d3d12", L"DirectX 12"}, {L"d3d11", L"Direc
 
 // --- vanacore.ini ------------------------------------------------------------------------------------------------------
 
-// The server's settings file, or vanacore.ini for the app's own sections ([app], [app.servers]); VanaCore's own settings
+// The picked account's settings file, or vanacore.ini for the app's own sections ([app], [app.servers]); VanaCore's own settings
 // (its Settings tab) read vanacore.ini and are written to every server's file
 std::wstring Home::ini_get(const wchar_t* section, const wchar_t* key, const wchar_t* fallback) const
 {
@@ -100,6 +100,21 @@ void Home::ini_set(const wchar_t* section, const wchar_t* key, const std::wstrin
     } else {
         set_in(ini_, section, key, value);
     }
+}
+
+// The settings file of the account or profile whose page is open (the picked one's while none is), and a value of it: what its
+// Graphics shows and writes, whichever one's picked
+std::wstring Home::form_ini() const
+{
+    const Server& s = current();
+    return account_form_ >= 0 && account_form_ < static_cast<int>(s.accounts.size()) ? account_ini(s, s.accounts[account_form_]) : ini_;
+}
+
+std::wstring Home::form_get(const wchar_t* section, const wchar_t* key, const wchar_t* fallback) const
+{
+    wchar_t text[2048] = {};
+    GetPrivateProfileStringW(section, key, fallback, text, 2048, form_ini().c_str());
+    return text;
 }
 
 // `value` null: the key taken out. A new file is made UTF-16 (as VanaCore writes vanacore.ini), so Windows keeps it so.
@@ -370,9 +385,6 @@ void Home::draw_page(const D2D1_RECT_F& r)
     case kPivot:
         page_pivot(in);
         break;
-    case kGraphics:
-        page_graphics(in);
-        break;
     case kConfig: // (the form, filled with the server picked)
         if (editing_ != server_)
             open_config();
@@ -482,9 +494,10 @@ void Home::page_overview(const D2D1_RECT_F& r)
     tip(kDiscord, s.retail() ? L"VanaCore's Discord" : s.link);
 }
 
+// An account's or profile's Graphics, on its page (page_account_form): its own settings file's, written as they're picked
 void Home::page_graphics(const D2D1_RECT_F& r)
 {
-    std::wstring now = ini_get(L"graphics", L"renderer", L"d3d8");
+    std::wstring now = form_get(L"graphics", L"renderer", L"d3d8");
     float y = r.top + 6;
     canvas_.text(L"RENDERER", ui::Font::Label, r.left, y, ui::rgb(ui::pal::dim));
     y += 28;
@@ -522,8 +535,8 @@ void Home::page_graphics(const D2D1_RECT_F& r)
         int hit;
         const wchar_t* label;
         bool on;
-    } kSwitches[] = {{kVsync, L"V-Sync", ini_get(L"graphics", L"vsync", L"0") == L"1"},
-                     {kFpsCounter, L"FPS counter", ini_get(L"client", L"fps.display", L"1") != L"0"}};
+    } kSwitches[] = {{kVsync, L"V-Sync", form_get(L"graphics", L"vsync", L"0") == L"1"},
+                     {kFpsCounter, L"FPS counter", form_get(L"client", L"fps.display", L"1") != L"0"}};
     float sx = r.left;
     for (const auto& s : kSwitches) {
         canvas_.toggle(sx, by, s.on, hover_ == s.hit);
@@ -542,7 +555,7 @@ void Home::page_graphics(const D2D1_RECT_F& r)
     tip(kFfxiConfig, L"FINAL FANTASY XI's own settings");
 }
 
-// --- the drop-downs (the Graphics tab's, the Settings tab's, the server form's) --------------------------------------------
+// --- the drop-downs (an account's Graphics', the Settings tab's, the server form's) --------------------------------------------
 
 // A drop-down's field showing `shown` (a size after " - " left out when it's too long); it opens from here (`hit` false: the
 // caller adds its hit)
@@ -589,17 +602,17 @@ std::wstring Home::drop_value(int d) const
         return std::to_wstring(auto_gap());
     if (d >= kMaxFps) {
         const FpsKey& k = kFpsKeys[d - kMaxFps];
-        const std::wstring v = trimmed(ini_get(L"client", k.key, k.fallback));
+        const std::wstring v = trimmed(form_get(L"client", k.key, k.fallback));
         return v.empty() ? k.fallback : v;
     }
     if (d == kMode) {
-        std::wstring mode = ini_get(L"ffxi", L"mode");
+        std::wstring mode = form_get(L"ffxi", L"mode");
         mode.erase(std::remove_if(mode.begin(), mode.end(), [](wchar_t c) { return c == L' ' || c == L'_' || c == L'-'; }), mode.end());
         for (wchar_t& c : mode)
             c = static_cast<wchar_t>(std::towlower(c));
         return mode.empty() ? L"borderlessfullscreen" : mode == L"0" ? L"fullscreen" : mode == L"1" ? L"windowed" : mode == L"2" ? L"borderless" : mode == L"3" ? L"borderlessfullscreen" : mode;
     }
-    std::wstring v = ini_get(L"ffxi", d == kResolution ? L"resolution.game" : L"resolution.ui");
+    std::wstring v = form_get(L"ffxi", d == kResolution ? L"resolution.game" : L"resolution.ui");
     v.erase(std::remove(v.begin(), v.end(), L' '), v.end());
     for (wchar_t& c : v)
         c = static_cast<wchar_t>(std::towlower(c));
@@ -755,7 +768,7 @@ void Home::draw_drop()
     std::stable_partition(hits_.list.begin(), hits_.list.end(), [](const auto& hit) { return hit.first >= kDropItem; });
 }
 
-// A pick from the open drop-down: written to the profile's file (a resolution pick also takes out [window] lastsize, the size
+// A pick from the open drop-down: a Graphics one written to its account's file (a resolution pick also takes out [window] lastsize, the size
 // the window's edges were dragged to, as /vana does, so the window is the size picked)
 void Home::pick(int index)
 {
@@ -778,13 +791,13 @@ void Home::pick(int index)
     } else if (drop_ == kAutoGap) { // (the default: the key taken out)
         ini_set(L"app", L"autostart.gap", value == std::to_wstring(kAutoGapUnset) ? nullptr : &value);
     } else if (drop_ >= kMaxFps) {
-        ini_set(L"client", kFpsKeys[drop_ - kMaxFps].key, value.empty() ? nullptr : &value);
+        form_set(L"client", kFpsKeys[drop_ - kMaxFps].key, value.empty() ? nullptr : &value);
     } else if (drop_ == kMode) {
-        ini_set(L"ffxi", L"mode", &value);
+        form_set(L"ffxi", L"mode", &value);
     } else {
-        ini_set(L"ffxi", drop_ == kResolution ? L"resolution.game" : L"resolution.ui", value.empty() ? nullptr : &value);
+        form_set(L"ffxi", drop_ == kResolution ? L"resolution.game" : L"resolution.ui", value.empty() ? nullptr : &value);
         if (drop_ == kResolution)
-            ini_set(L"window", L"lastsize", nullptr);
+            form_set(L"window", L"lastsize", nullptr);
     }
 }
 
@@ -884,14 +897,14 @@ bool Home::press_page(int hit)
     }
     if (hit == kVsync || hit == kFpsCounter) {
         const bool vsync = hit == kVsync;
-        const bool on = vsync ? ini_get(L"graphics", L"vsync", L"0") == L"1" : ini_get(L"client", L"fps.display", L"1") != L"0";
+        const bool on = vsync ? form_get(L"graphics", L"vsync", L"0") == L"1" : form_get(L"client", L"fps.display", L"1") != L"0";
         const std::wstring value = on ? L"0" : L"1";
-        ini_set(vsync ? L"graphics" : L"client", vsync ? L"vsync" : L"fps.display", &value);
+        form_set(vsync ? L"graphics" : L"client", vsync ? L"vsync" : L"fps.display", &value);
         return true;
     }
     if (hit >= kRenderer && hit < kRenderer + 4) {
         const std::wstring value = kRenderers[hit - kRenderer].value;
-        ini_set(L"graphics", L"renderer", &value);
+        form_set(L"graphics", L"renderer", &value);
         return true;
     }
     if (hit == kPivotOn) {
