@@ -137,6 +137,9 @@ typedef struct GfxVsKey
  * of a pixel is */
 #define GFX_MO_WEIGH 64
 
+/* GfxFsKey.water: a draw of the water into the target of what it mirrors, ray traced (d3d8_water_rays.h, gfx_hlsl_water_rays.h) */
+#define GFX_WATER_RAYS 5
+
 typedef struct GfxStage
 {
     uint8_t cop, ca1, ca2, ca0, aop, aa1, aa2, aa0, result;
@@ -163,7 +166,7 @@ typedef struct GfxFsKey
                     * world position and the time ride in texture matrix 7, the settings after them and in matrix 6 (d3d8_water.h
                     * water_shade). 1 in its place in the world, opaque; 2 the water pass (water_pass): drawn after the world with
                     * copies of the scene's colour and depth in stages 6 and 7, read for the depth under the surface and what
-                    * shows through it */
+                    * shows through it; 3 the ground's water, 4 the open sea's (gfx_hlsl_water.h); GFX_WATER_RAYS below */
     uint8_t text_shadow; /* a text shadow (gfx_dispatch.c text_flush): black, its alpha the ink of the texture's glyph (the
                           * less of its alpha and its brightest channel) times u.tfactor.a, in place of the stages' colour */
     uint8_t pool; /* a world draw after the effects ran (d3d8_casters.h late_pool): the player light's pool, which the composite laid

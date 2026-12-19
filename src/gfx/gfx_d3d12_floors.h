@@ -175,12 +175,16 @@ static float rt_blur_wet(float wet)
 int gfx_scene_floors_wanted(void)
 {
     if (!g_dev || g_fxs.fx == 0.0f)
+    {
+        gfx_set_water_rays_ready(0); /* (no effects, no sky map) */
         return 0;
+    }
     /* the lamp lights' and the spell lights' shadows are traced through the trees (gfx_d3d12_lamp_hlsl.h), reflections or not */
     /* (the lamps' and the player's shadows as strong as the sun's, Graphics > Shadows' Strength: gfx_d3d12_lights.h) */
     const int lamps = (((g_fxs.elight_lamp > 0.0f || g_fxs.player_light > 0.0f) && !(g_fxs.sun <= 0.0f)) ||
                        (g_fxs.elight_spell > 0.0f && g_fxs.elight_spell_block > 0.0f)) ? 6 : 0;
-    const int gear = gear_wanted() && g_fxs.gear_reflect > 0.0f ? 6 : 0; /* ... and shiny gear's reflection (gfx_d3d12_gear.h) */
+    const int gear = (gear_wanted() && g_fxs.gear_reflect > 0.0f) || water_rays_wanted() ? 6 : 0; /* ... and shiny gear's reflection
+                                                          * (gfx_d3d12_gear.h), and what VanaCore's water mirrors (gfx_d3d12_wrays.h) */
     if (!refl_wanted()) /* (the floors' reflections, or the game's water's: Water Style Game) */
         return lamps | gear;
     /* bit 1: the floors' layer (refl_floors); bit 2: the zone's collision for the ray-traced reflections (refl_rt); bit 4: the zone's meshes for them (refl_rt 2: zonemesh.c);

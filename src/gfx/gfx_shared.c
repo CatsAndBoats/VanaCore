@@ -278,6 +278,12 @@ void gfx_set_water_refl(float strength, float reach, float ripples)
 }
 const float* gfx_water_refl(void) { return g_water_refl; }
 
+static volatile int g_water_rays, g_water_rays_ready; /* (the second written on the back end's thread, read on the game's) */
+void gfx_set_water_rays(int wanted) { g_water_rays = wanted; }
+int gfx_water_rays(void) { return g_water_rays; }
+void gfx_set_water_rays_ready(int ready) { g_water_rays_ready = ready; }
+int gfx_water_rays_ready(void) { return g_water_rays_ready; }
+
 const float* gfx_placed_light(unsigned id)
 {
     return id >= GFX_PLACED_ID && id - GFX_PLACED_ID < g_placed_n ? g_placed[id - GFX_PLACED_ID] : NULL;

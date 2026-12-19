@@ -654,6 +654,7 @@ static FxSettings g_fxs;
 /* the reflections' pass wanted: for the floors (refl) or the game's water (Water Style Game: gfx_d3d12_water_hlsl.h) */
 static int water_reflects(void) { return gfx_water_refl()[0] > 0.0f; }
 static int refl_wanted(void) { return g_fxs.refl > 0.0f || water_reflects(); }
+static int water_rays_wanted(void) { return gfx_water_rays() && g_fxs.refl_rt >= 2.0f; } /* (Custom's: gfx_d3d12_wrays.h) */
 static GfxTex* g_rts; /* every color target (depth_seen) */
 static ID3D12PipelineState* g_present_cas_pso;
 #ifdef VANACORE
@@ -4041,6 +4042,7 @@ static void scene_mips(const GfxDraw* d)
 static void draw_encode(const GfxDraw* d);
 static void caster_only(const GfxDraw* d);
 #ifdef VANACORE
+static int water_rays_bind(ID3D12GraphicsCommandList* l, const GfxDraw* d); /* (gfx_d3d12_wrays.h) */
 static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, const GfxTex* ds); /* (gfx_d3d12_cmask.h) */
 static int nout_wanted(const GfxDraw* d);
 static float g_vn_f[4];  /* the smooth normals' sun_f (vn_replay): the projection's 1/P00, 1/P11 and P23, from the scene before */
@@ -4287,6 +4289,10 @@ static void draw_encode(const GfxDraw* d)
             g_enc.tex[i] = t;
 #endif
     }
+#ifdef VANACORE
+    if (d->fs.water == GFX_WATER_RAYS && !water_rays_bind(l, d))
+        return;
+#endif
     if (g_targets_bound == 0 || g_rt->state != D3D12_RESOURCE_STATE_RENDER_TARGET)
         bind_targets();
     set_pso(p);
@@ -15901,6 +15907,7 @@ int gfx_wait_step(unsigned bit, char* words, int size)
 
 #include "gfx_d3d12_mirror.h" /* gfx_scene_mirror: the world mirrored in the water ([graphics] water.mirror) */
 #include "gfx_d3d12_rt.h"
+#include "gfx_d3d12_wrays.h" /* what VanaCore's water mirrors, ray traced (water_rays_bind) */
 #include "gfx_d3d12_rtfx.h"   /* the game's effects in the ray-traced reflections, mirrored (refl_rt_fx) */     /* the ray-traced reflections: an acceleration structure of the zone's collision (gfx_scene_rt_geometry) */
 #include "gfx_d3d12_gear.h" /* shiny gear: its layer drawn (gear_replay) and laid over the scene (gear_lay) */
 #include "gfx_d3d12_floors.h" /* the glow over the grass, the floors and the rain's mask for the reflections (gfx_scene_floors) */
@@ -17447,6 +17454,7 @@ int gfx_shutdown(void)
     gfx_tex_destroy(g_snap_color), gfx_tex_destroy(g_snap_depth), gfx_tex_destroy(g_snap2_color), gfx_tex_destroy(g_snap2_depth), g_snap_color = g_snap_depth = g_snap2_color = g_snap2_depth = NULL;
     shot_release();
     mirror_release();
+    gfx_set_water_rays_ready(0), g_skymap_ok = 0;
     gfx_tex_destroy(g_skyc.tex), g_skyc.tex = NULL, g_skyc.serial = 0, sky_copy_reap(1); /* (the water's sky: gfx_d3d12_sky.h) */
     mfx_release();
     g_fx.glow_kept_serial = 0;

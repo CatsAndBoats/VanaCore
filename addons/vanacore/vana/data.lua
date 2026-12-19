@@ -5466,7 +5466,7 @@ local TABS = {
                 custom_water(needs_dx(slider('Sun and moon glint', 'graphics', 'water.glint', 1, 0, 3, 0.05))),
                 custom_water(needs_dx(slider('Glint size', 'graphics', 'water.glint.size', 1, 0.2, 4, 0.05))),
                 needs_dx(slider('World mirror', 'graphics', 'water.mirror', 1, 0, 2, 0.05)),
-                note("The shore, trees, walls and cliffs mirrored in the water, upside down and broken up by the waves, and the sky as it is (clouds, a dusk's colours), where the water showed two sky colours alone. Custom mirrors one level of water at a time, the lake, pond or sea nearest the camera, and needs the water pass. Game mirrors all deep water, ray traced with Reflections' Method at Ray Tracing. 0 is off."),
+                note("The shore, trees, walls and cliffs mirrored in the water, upside down and broken up by the waves, and the sky as it is (clouds, a dusk's colours), where the water showed two sky colours alone. Custom needs the water pass. With Reflections' Method at Ray Tracing, all water mirrors the zone. Without it, Custom mirrors one level at a time, the lake, pond or sea nearest the camera. 0 is off."),
                 custom_water(needs_dx(slider('Mirror detail', 'graphics', 'water.mirror.scale', 0.5, 0.25, 1, 0.05))),
                 needs_dx(slider('Mirror reach', 'graphics', 'water.mirror.reach', 300, 0, 2000, 10, '%d')),
                 needs_dx(slider('Mirror ripple', 'graphics', 'water.mirror.waves', 1, 0, 4, 0.05)),

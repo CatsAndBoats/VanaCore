@@ -7,9 +7,14 @@
 
 #define WATER_TRIS_BIAS 2 /* the edges' depth bias toward the camera (D3D8 ZBIAS steps): drawn over their own triangles */
 
-/* d drawn: as it is, or with the triangles view on, flat and then its edges */
+/* d drawn: as it is, into the rays' target while that is drawn, or with the triangles view on, flat and then its edges */
 static void water_tris_draw(GfxDraw* d)
 {
+    if (g_wrays.drawing) /* the pass's draws gone through for what they mirror (d3d8_water_rays.h) */
+    {
+        water_rays_draw(d);
+        return;
+    }
     if (!g_water_set.tris || !d->fs.water)
     {
         gfx_draw(d);

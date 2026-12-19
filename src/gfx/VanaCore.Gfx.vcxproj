@@ -109,6 +109,7 @@
     <ClInclude Include="d3d8_water_light.h" />
     <ClInclude Include="d3d8_water_level.h" />
     <ClInclude Include="d3d8_water_mirror.h" />
+    <ClInclude Include="d3d8_water_rays.h" />
     <ClInclude Include="d3d8_water_sea.h" />
     <ClInclude Include="d3d8_water_ocean.h" />
     <ClInclude Include="d3d8_water_tris.h" />
@@ -149,6 +150,8 @@
     <ClInclude Include="gfx_backend.h" />
     <ClInclude Include="gfx_hlsl_water.h" />
     <ClInclude Include="gfx_hlsl_water_mirror.h" />
+    <ClInclude Include="gfx_hlsl_water_rays.h" />
+    <ClInclude Include="gfx_rt_bvh_hlsl.h" />
     <ClInclude Include="gfx_d3d11_backdrop.h" />
     <ClInclude Include="gfx_d3d11_glow.h" />
     <ClInclude Include="gfx_d3d11_mirror.h" />
@@ -162,6 +165,7 @@
     <ClInclude Include="gfx_d3d12_gi_clock.h" />
     <ClInclude Include="gfx_d3d12_floors.h" />
     <ClInclude Include="gfx_d3d12_rt.h" />
+    <ClInclude Include="gfx_d3d12_wrays.h" />
     <ClInclude Include="gfx_d3d12_rtfx.h" />
     <ClInclude Include="gfx_d3d12_mo_fill.h" />
     <ClInclude Include="gfx_d3d12_mo_match.h" />

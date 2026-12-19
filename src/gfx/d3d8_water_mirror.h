@@ -8,7 +8,8 @@
  * about by the waves' slopes, in place of the sky's colour wherever the world was drawn in it: the shore, the trees, walls
  * and cliffs upside down in the water, broken up by the swell. One mirror a frame, about the level of the water nearest the
  * camera (a lake's, a pond's, the sea's); water at another level keeps the sky (the pixel function fades the mirror out with
- * the surface's height from the level). Nothing with the camera under the level, in the debug view, or without the pass. */
+ * the surface's height from the level), or with the rays (d3d8_water_rays.h) the zone in it without its characters. Nothing with the
+ * camera under the level, in the debug view, or without the pass. */
 #pragma once
 
 #define MIRROR_SAME 0.3f  /* yalms: water within this of the mirror's level is at it */
@@ -19,7 +20,7 @@
 static struct
 {
     GfxTex* tex;    /* the mirror (the back end's), NULL none */
-    uint32_t frame; /* the scene's frame it was made in */
+    uint32_t frame; /* the scene's frame it was made in (or asked for: tex NULL with nothing to draw in it) */
     float level;    /* the level it mirrors about (the world's y) */
     int held;       /* a level is held (the frame before's: water_mirror_level) */
     GfxTex* sky;    /* the sky alone, before the world was drawn over it (gfx_sky_copy), NULL none */
@@ -169,8 +170,8 @@ static void water_mirror(const GfxTex* color, const GfxScene* s, int has_sea, fl
     g_wmirror.sky = gfx_sky_copy(1); /* (asked for again each frame there's a mirror: taken as the next frames' skies are drawn) */
     if (!water_mirror_level(s, &inv[12], has_sea, sea_y, &level))
         return;
-    g_wmirror.tex = gfx_scene_mirror(color, s, level, g_water_set.mirror_scale, g_water_set.mirror_reach);
     g_wmirror.frame = g_scene.frame;
+    g_wmirror.tex = gfx_scene_mirror(color, s, level, g_water_set.mirror_scale, g_water_set.mirror_reach);
     if (g_water_set.log)
     {
         static uint64_t said_ns;
@@ -184,14 +185,20 @@ static void water_mirror(const GfxTex* color, const GfxScene* s, int has_sea, fl
 /* The mirror on one of the water's draws (after water_pass_draw): stage 3 (clamped, filtered), and texture matrix 2's bytes 0-4 its
  * strength (water.mirror), its level, how far the waves push it about (water.mirror.waves) and the projection's x and y
  * scales (the pixel function finds the sky a level surface mirrors on the screen by them). This frame's, or the frame
- * before's for a water draw that comes after the frame counter moved on (water_keep's late ones) */
+ * before's for a water draw that comes after the frame counter moved on (water_keep's late ones). And the rays' picture in stage 0,
+ * with the mirror or without */
 static void water_mirror_bind(GfxDraw* d)
 {
-    if (!g_wmirror.tex || g_wmirror_lost || g_wmirror.frame + 1 < g_scene.frame)
+    if ((!g_wmirror.tex && !g_wrays.ready) || g_wmirror_lost || g_wmirror.frame + 1 < g_scene.frame)
         return;
-    d->tex[3] = g_wmirror.tex;
-    d->fs.st[3].tex = 1, d->fs.st[3].ncoord = 2;
-    d->samp[3] = (GfxSampler){ 3, 3, 3, 2, 2, 0, 1, 0, 0, 0, { 0, 0 }, 0 }; /* CLAMP, LINEAR, no mips */
+    if (g_wrays.ready)
+        water_rays_bind(d);
+    if (g_wmirror.tex)
+    {
+        d->tex[3] = g_wmirror.tex;
+        d->fs.st[3].tex = 1, d->fs.st[3].ncoord = 2;
+        d->samp[3] = (GfxSampler){ 3, 3, 3, 2, 2, 0, 1, 0, 0, 0, { 0, 0 }, 0 }; /* CLAMP, LINEAR, no mips */
+    }
     float* m = d->u.texm[2];
     memset(m, 0, 64);
     m[0] = g_water_set.mirror, m[1] = g_wmirror.level, m[2] = g_water_set.mirror_waves;
@@ -202,4 +209,21 @@ static void water_mirror_bind(GfxDraw* d)
         d->fs.st[1].tex = 1, d->fs.st[1].ncoord = 2;
         d->samp[1] = (GfxSampler){ 3, 3, 3, 2, 2, 0, 1, 0, 0, 0, { 0, 0 }, 0 }; /* CLAMP, LINEAR, no mips */
     }
+}
+
+/* ... on a water draw that comes after the pass (water_keep), of prim and count: the rays' target has the pass's water, not this
+ * draw's, so it's drawn into it alone first. The game's targets are bound again after */
+static void water_mirror_late(GfxDraw* d, uint32_t prim, uint32_t count)
+{
+    water_mirror_bind(d);
+    if (g_wmirror_lost || g_wmirror.frame + 1 < g_scene.frame || !water_rays_begin(d->vp))
+        return;
+    const uint32_t was_prim = d->prim, was_count = d->count;
+    d->prim = prim, d->count = count;
+    water_rays_draw(d);
+    d->prim = was_prim, d->count = was_count;
+    water_rays_end();
+    apply_targets();
+    water_mirror_bind(d);
+    g_wrays.ready = 0;
 }

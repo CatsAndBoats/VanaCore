@@ -53,6 +53,8 @@ void gfx_scene_rt_geometry(const void* data, uint32_t bytes, uint32_t node_bytes
         node_bytes);
 }
 
+static uint32_t* rt_words(D3D12_GPU_VIRTUAL_ADDRESS at[2], const float view[16], const float ambient[3], uint32_t sky, int traced, int meshes);
+
 /* before fx_ssr: its two root views, the tree (or, with none, the frame's words again, which it never reads) and the frame's
  * words: the view's inverse (16 floats), then 1 (the collision's tree) or 2 (the meshes') and where the triangles start when a
  * tree is bound, else 0. Both are always set while the reflections run, since the pipeline reads them under a branch */
@@ -64,10 +66,21 @@ static void rt_bind(ID3D12GraphicsCommandList* l, const GfxScene* s, int sky_ok)
 /* ... for a view (the lamp lights' shadows, lamp_layer): traced or not, by the meshes' tree where there is one. 0: not bound */
 static int rt_bind_view(ID3D12GraphicsCommandList* l, const float view[16], const float ambient[3], int sky_ok, int traced, int meshes)
 {
+    D3D12_GPU_VIRTUAL_ADDRESS at[2];
+    if (!rt_words(at, view, ambient, sky_ok, traced, meshes))
+        return 0;
+    ID3D12GraphicsCommandList_SetGraphicsRootShaderResourceView(l, ROOT_RT, at[0]);
+    ID3D12GraphicsCommandList_SetGraphicsRootShaderResourceView(l, ROOT_RTV, at[1]);
+    return 1;
+}
+
+/* The two views' addresses, the words written: at[0] the tree's, at[1] the words'. sky: their word 19. The words, or NULL */
+static uint32_t* rt_words(D3D12_GPU_VIRTUAL_ADDRESS at[2], const float view[16], const float ambient[3], uint32_t sky, int traced, int meshes)
+{
     const uint32_t nslot = g_rtx.tex ? g_rtx.ntex : 0;
     Alloc a = ring(96 + 4 * nslot, 16);
     if (!a.cpu)
-        return 0;
+        return NULL;
     memset(a.cpu, 0, 96 + 4 * nslot);
     float inv[16];
     const int k = meshes && g_rtx.bvh[1] ? 1 : 0;
@@ -93,7 +106,7 @@ static int rt_bind_view(ID3D12GraphicsCommandList* l, const float view[16], cons
                 w |= (uint32_t)(fminf(fmaxf(ambient[j], 0.0f), 2.0f) * 511.0f + 0.5f) << (10 * j);
             ((uint32_t*)a.cpu)[23] = w;
         }
-        ((uint32_t*)a.cpu)[16] = 1u + (uint32_t)k, ((uint32_t*)a.cpu)[17] = g_rtx.node_bytes[k], ((uint32_t*)a.cpu)[19] = sky_ok ? 1u : 0u;
+        ((uint32_t*)a.cpu)[16] = 1u + (uint32_t)k, ((uint32_t*)a.cpu)[17] = g_rtx.node_bytes[k], ((uint32_t*)a.cpu)[19] = sky;
         if (k)
         {
             /* the meshes' textures: their heap slots, read by index (word 24 on), each in the state a pixel shader reads it in */
@@ -108,9 +121,8 @@ static int rt_bind_view(ID3D12GraphicsCommandList* l, const float view[16], cons
         /* (read by a pixel shader: its state beside the vertex reads' the buffers have) */
         buf_state(g_rtx.bvh[k], BUF_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
-    ID3D12GraphicsCommandList_SetGraphicsRootShaderResourceView(l, ROOT_RT, on ? g_rtx.bvh[k]->gpu : a.gpu);
-    ID3D12GraphicsCommandList_SetGraphicsRootShaderResourceView(l, ROOT_RTV, a.gpu);
-    return 1;
+    at[0] = on ? g_rtx.bvh[k]->gpu : a.gpu, at[1] = a.gpu;
+    return (uint32_t*)a.cpu;
 }
 
 /* The sky map (gfx_d3d12_rt_hlsl.h SKY_MAP_HLSL), two kept in turn (this frame's, read by the reflections, and the last): made by
@@ -177,13 +189,15 @@ static void sky_map_pass(const FxU* u, int32_t depth_srv, const FxTex* sky, cons
 }
 
 /* The sky's colour, one texel from this frame's scene (and the last frame's, to ease from), for the height fog (fog_color=sky: the
- * composite's eighth input) and the ray-traced reflections' sky (fx_ssr's input 11, rt_sky_input); with them, the sky map too */
+ * composite's eighth input) and the ray-traced reflections' sky (fx_ssr's input 11, rt_sky_input); with them, the sky map too, which
+ * VanaCore's own water reads (gfx_d3d12_wrays.h), the floors reflecting or not */
 static void sky_colour_pass(FxU* u, int32_t depth_srv, int32_t* comp_in, const GfxScene* s)
 {
     const int fogsky = g_fxs.fog_mode == 1.0f && g_fxs.fog > 0.0f;
-    const int rtsky = g_fxs.refl_rt >= 2.0f && refl_wanted();
+    const int rtsky = g_fxs.refl_rt >= 2.0f && refl_wanted(), wsky = water_rays_wanted();
+    gfx_set_water_rays_ready(wsky && g_rtx.bvh[1]);
     g_rt_sky = 0, g_skymap_ok = 0, u->rtx[2] = 0.0f;
-    if (!(fogsky || rtsky) || !g_fx.skycol_pso || !fx_tex(&g_fx.sky[0], DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1) || !fx_tex(&g_fx.sky[1], DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1))
+    if (!(fogsky || rtsky || wsky) || !g_fx.skycol_pso || !fx_tex(&g_fx.sky[0], DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1) || !fx_tex(&g_fx.sky[1], DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1))
         return;
     FxTex* last_sky = &g_fx.sky[g_fx.sky_i];
     FxTex* sky = &g_fx.sky[g_fx.sky_i ^ 1];
@@ -202,11 +216,11 @@ static void sky_colour_pass(FxU* u, int32_t depth_srv, int32_t* comp_in, const G
     if (fogsky)
         comp_in[7] = sky->srv, u->grade2[3] = 1.0f;
     g_rt_sky = rtsky;
-    if (rtsky)
-    {
+    if (rtsky || wsky)
         sky_map_pass(&ku, depth_srv, sky, s);
+    if (rtsky)
         u->rtx[2] = g_skymap_ok ? 1.0f : 0.0f;
-    }
+    gfx_set_water_rays_ready(wsky && (g_rtx.bvh[1] || g_skymap_ok)); /* (the next frame's water: d3d8_water_rays.h) */
 }
 
 /* fx_ssr's input 11: the sky's colour, where the ray-traced reflections want it and sky_colour_pass made it this frame (1); its

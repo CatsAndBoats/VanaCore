@@ -135,6 +135,7 @@ void d3d8_set_water(const WaterSettings* s)
     g_water_mode = s->enabled && s->style && !g_water_zone_off ? 1 : 0;
     /* Water Style Game (style 0): the game's own water, reflecting by the scene effects (gfx_shared.h gfx_set_water_refl) */
     gfx_set_water_refl(s->enabled && !s->style ? s->mirror : 0.0f, s->mirror_reach, s->mirror_waves);
+    gfx_set_water_rays(g_water_mode == 1 && s->pass && s->mirror > 0.0f); /* ... and VanaCore's own, by rays (d3d8_water_rays.h) */
     g_water_turn[0] = cosf(s->direction * 0.01745329252f), g_water_turn[1] = sinf(s->direction * 0.01745329252f);
 }
 
@@ -310,6 +311,7 @@ static void water_view(GfxDraw* d, uint32_t rgb)
         d->pipe.src = 5, d->pipe.dst = 6, d->pipe.op = 1; /* SRCALPHA, INVSRCALPHA, ADD */
 }
 #include "d3d8_water_light.h" /* the sun, the moon and the ambient the water is shaded by (water_lights, water_sun, water_shade) */
+#include "d3d8_water_rays.h" /* what the water mirrors, ray traced (water_rays_begin, water_rays_draw) */
 #include "d3d8_water_tris.h" /* the triangles debug view (water_tris_draw; debug=34) */
 
 
@@ -773,6 +775,7 @@ static struct
 } g_water_late;
 static void water_pass_draw(GfxDraw* d, GfxTex* colour_copy, GfxTex* depth_copy, uint32_t w, uint32_t h, const GfxScene* s);
 static void water_mirror_bind(GfxDraw* d); /* d3d8_water_mirror.h: the world mirrored in the water, on one of the pass's draws */
+static void water_mirror_late(GfxDraw* d, uint32_t prim, uint32_t count); /* ... on one after the pass */
 static void rain_water_bind(GfxDraw* d);   /* d3d8_rain.h: the rain's drops landing on it, after water_mirror_bind */
 static int g_wmirror_lost; /* ... the device was lost since its mirror was made: the back end's texture went with it */
 static uint32_t g_water_late_at; /* the scene's frame a water draw last came after the pass (water_keep): water_mirror */
@@ -859,7 +862,7 @@ static int water_keep(GfxDraw* d, uint32_t prim, uint32_t count, int kind)
         if (cc)
         {
             water_pass_draw(d, cc, dc, w, h, &g_scene.s);
-            water_mirror_bind(d);
+            water_mirror_late(d, prim, count);
             rain_water_bind(d);
             g_water_as_is = 0;
             return 0;
@@ -1082,6 +1085,7 @@ static void water_device_lost(void)
     gfx_buf_destroy(g_bake_buf), g_bake_buf = NULL, g_bake_dirty = 1;
     ocean_lost();
     g_wmirror_lost = 1;
+    water_rays_free();
 }
 
 /* the CPU row of index slot i of the draw (its own row for a draw without indices) */
@@ -1352,7 +1356,6 @@ static void water_ground_setup(GfxDraw* d, const GfxScene* s, int copies, GfxTex
  * scene's copies when the pass has them. No rect (the game's layers over it are its own water's). */
 static void water_ground_pass(const GfxScene* s, int copies, GfxTex* colour_copy, GfxTex* depth_copy, uint32_t w, uint32_t h)
 {
-    flood_pump(); /* a flood that stopped in open water carried on, a piece a frame (d3d8_water_fill.h) */
     if (g_bake_dirty && g_bake_nv)
     {
         gfx_buf_destroy(g_bake_buf);
@@ -1390,7 +1393,7 @@ static void water_ground_pass(const GfxScene* s, int copies, GfxTex* colour_copy
     }
     static uint64_t said_ns;
     const uint64_t now = gfx_now_ns();
-    if (g_water_set.log && now - said_ns > 2000000000ull) /* every two seconds: what the pass drew */
+    if (g_water_set.log && !g_wrays.drawing && now - said_ns > 2000000000ull) /* every two seconds: what the pass drew */
     {
         said_ns = now;
         /* the water's light as the shader sees it: the view's up, the sun's direction (view space), their dot (the sun's share),
@@ -1416,6 +1419,39 @@ static void water_ground_pass(const GfxScene* s, int copies, GfxTex* colour_copy
 #include "d3d8_water_sea.h" /* the sea drawn on to the horizon (water_horizon_pass) */
 #include "d3d8_water_mirror.h" /* the world mirrored in the water (water_mirror, water_mirror_bind; water.mirror) */
 
+/* The pass's water, once for what it mirrors (d3d8_water_rays.h) and once for itself: the frame's kept draws into the scene's target
+ * (color), then the ground's baked water (floors) and the sea (horizon) */
+typedef struct WaterPass
+{
+    const GfxTex* color;
+    const GfxScene* s;
+    GfxTex *colour_copy, *depth_copy; /* the scene's, w by h, with copies */
+    uint32_t w, h;
+    int copies, floors, horizon;
+} WaterPass;
+static void water_pass_draws(const WaterPass* p)
+{
+    for (uint32_t i = 0; i < g_water_kept_n; ++i)
+    {
+        WaterKept* k = &g_water_kept[i];
+        if (k->rt != p->color || k->as_is)
+            continue;
+        GfxDraw* d = &k->d;
+        d->caster = 0, d->sought = 0, d->piece = 0, d->piece_draw = 0;
+        if (p->copies)
+        {
+            water_pass_draw(d, p->colour_copy, p->depth_copy, p->w, p->h, p->s);
+            water_mirror_bind(d);
+            rain_water_bind(d);
+        }
+        water_tris_draw(d);
+    }
+    if (p->floors)
+        water_ground_pass(p->s, p->copies, p->colour_copy, p->depth_copy, p->w, p->h);
+    if (p->horizon) /* after the tiles and the ground's water, which it lies under */
+        water_horizon_pass(p->s, p->copies, p->colour_copy, p->depth_copy, p->w, p->h);
+}
+
 /* The pass: the frame's kept draws into the scene's target (color, with its depth), each over the scene as it is - the game's
  * world, VanaCore's grass - from scene_finish once the world is done, before the scene effects. From the ones the pass can't
  * draw over the scene (gfx_scene_snapshot gives no copies), the look they'd have had in their place. Then the ground's baked
@@ -1431,6 +1467,8 @@ static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
     GfxTex *colour_copy = NULL, *depth_copy = NULL;
     uint32_t w = 0, h = 0;
     const int copies = gfx_scene_snapshot(color, &colour_copy, &depth_copy, &w, &h);
+    if (floors)
+        flood_pump(); /* a flood that stopped in open water carried on, a piece a frame (d3d8_water_fill.h) */
     /* the sun's shadows off the water (water.shadows 0): the depth copy is the scene before the water, which the effects tell it by */
     g_scene.s.water_noshadow = copies && !g_water_set.shadows ? 1u : 0u;
     if (copies) /* kept for a water draw that comes after the scene is done (water_keep) */
@@ -1438,27 +1476,17 @@ static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
         g_water_late.c = colour_copy, g_water_late.d = depth_copy, g_water_late.w = w, g_water_late.h = h, g_water_late.frame = g_scene.frame;
         water_mirror(color, s, horizon, sea_y); /* the world mirrored in the nearest water's level, for the draws below (water_pass_draw) */
     }
+    const WaterPass pass = { color, s, colour_copy, depth_copy, w, h, copies, floors, horizon };
+    g_wrays.ready = 0;
+    if (copies && g_wmirror.frame == g_scene.frame && water_rays_begin(s->vp)) /* (as the mirror: none while no water shows) */
+    {
+        water_pass_draws(&pass);
+        water_rays_end();
+    }
     gfx_set_targets(color, 0, 0, depth);
     gfx_seen_begin(); /* does any of the pass's water show: the mirror is left out while none does (water_mirror) */
-    for (uint32_t i = 0; i < g_water_kept_n; ++i)
-    {
-        WaterKept* k = &g_water_kept[i];
-        if (k->rt != color || k->as_is)
-            continue;
-        GfxDraw* d = &k->d;
-        d->caster = 0, d->sought = 0, d->piece = 0, d->piece_draw = 0;
-        if (copies)
-        {
-            water_pass_draw(d, colour_copy, depth_copy, w, h, s);
-            water_mirror_bind(d);
-            rain_water_bind(d);
-        }
-        water_tris_draw(d);
-    }
-    if (floors)
-        water_ground_pass(s, copies, colour_copy, depth_copy, w, h);
-    if (horizon) /* after the tiles and the ground's water, which it lies under */
-        water_horizon_pass(s, copies, colour_copy, depth_copy, w, h);
+    water_pass_draws(&pass);
+    g_wrays.ready = 0; /* (a late draw has its own: water_keep) */
     for (uint32_t i = 0; i < g_water_kept_n; ++i) /* the game's shimmer over the ground's water, as the game draws it */
     {
         WaterKept* k = &g_water_kept[i];

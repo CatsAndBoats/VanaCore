@@ -203,6 +203,13 @@ int gfx_placed_shadows_wanted(void);
  * how far it reflects in yalms (water.mirror.reach; 0 as far as the reflections reach) and its ripples (water.mirror.waves) */
 void gfx_set_water_refl(float strength, float reach, float ripples);
 const float* gfx_water_refl(void);
+/* VanaCore's own water (Custom) mirrors by rays too (d3d8_water_rays.h): whether it's asked for (d3d8_set_water: water.mirror over
+ * 0), and whether the back end has what the rays need, the zone's meshes' tree or the sky map (Direct3D 12 with Reflections' Method
+ * at Ray Tracing, gfx_d3d12_wrays.h; else 0). From the frame before: both are made after the water is drawn */
+void gfx_set_water_rays(int wanted);
+int gfx_water_rays(void);
+void gfx_set_water_rays_ready(int ready);
+int gfx_water_rays_ready(void);
 /* A placed flame entry ([11] 2: lights.json's "flame") within GFX_PLACED_FLAME of the flame light at `at` (the world's) across the
  * ground, the nearest: its tint (rgb, 1 1 1 when it has no colour) and its intensity times the flame's (w). Returns its entry, NULL if none. */
 #define GFX_PLACED_FLAME 3.0f

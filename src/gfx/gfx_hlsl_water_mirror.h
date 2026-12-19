@@ -4,6 +4,16 @@
  * the size of the scene's viewport or a share of it, its alpha 0 where the world was drawn and 1 where nothing was. */
 #pragma once
 
+#include "gfx_hlsl_water_rays.h" /* emit_water_rays_read: what the water mirrors, ray traced (stage 0) */
+
+/* what the draw has to mirror (emit_water_fs's look) */
+enum
+{
+    WATER_HAS_WORLD = 1, /* the world mirrored about one level, in stage 3 */
+    WATER_HAS_SKY = 2,   /* the sky alone, in stage 1 (else the scene's copy, stage 6) */
+    WATER_HAS_RAYS = 4   /* the rays' picture, in stage 0 (gfx_hlsl_water_rays.h) */
+};
+
 /* Into `sky` (what the surface mirrors) and `F` (how much of it shows), before the pixel's colour is put together.
  *   The sky first: the surface's sky was two colours by the mirrored ray's height (emit_water_light), so under a pink dusk
  * the lake mirrored navy. The sky is as good as endlessly far, so what a level surface mirrors of it is the sky in the
@@ -27,9 +37,12 @@
  * mirrored shape is drawn out toward the viewer on moving water), less far off. Texture matrix 2's bytes 0-4: the strength
  * (water.mirror), the mirror's level (water more than 0.3 yalms from it loses the mirrored world over the next 1.2: it's
  * another level's picture), how far the waves push it (water.mirror.waves), and the projection's x and y scales (the
- * direction's place on the screen). Not with the camera under the surface (hs) */
-static void emit_water_mirror(Sb* b, int sky)
+ * direction's place on the screen). Not with the camera under the surface (hs).
+ *   With the rays (WATER_HAS_RAYS) their picture goes on first: the sky off the screen from the kept sky map, and the zone at any
+ * level. The screen's own sky, sharper, goes over it where they met no zone, and the mirror over both */
+static void emit_water_mirror(Sb* b, int has)
 {
+    const int sky = has & WATER_HAS_SKY;
     char mt[32], ms[32], ct[32], cs[32], dt[32], ds[32];
     water_tex(mt, ms, sizeof mt, 3);
     if (sky)
@@ -44,6 +57,18 @@ static void emit_water_mirror(Sb* b, int sky)
         "    float mk = mall * (1.0 - smoothstep(0.3, 1.5, abs(p.y - mq.y)));\n"
         "    if (mall > 0.001 && hs < 0.0) {\n"
         "      float2 mo = float2(dn.x, -dn.y * 2.5) * (0.12 * mq.z * min(1.0, 20.0 / dist));\n"
+        "      float zcov = 0.0;\n"); /* how much of what's mirrored here is the zone's, for F */
+    if (has & WATER_HAS_RAYS)
+    {
+        emit_water_rays_read(b);
+        sb_printf(b,
+            "      rval *= mall;\n"
+            "      zcov = rval * rcov;\n"
+            "      sky = lerp(sky, rc, rval);\n");
+    }
+    else
+        sb_printf(b, "      float3 rc = sky;\n      float rval = 0.0, rcov = 0.0;\n");
+    sb_printf(b,
         "      float3 mr = reflect(-V, up);\n"
         "      float mrw = mr.z * zp.z;\n"
         "      if (mrw > 0.02) {\n"
@@ -75,8 +100,13 @@ static void emit_water_mirror(Sb* b, int sky)
             dt, ds, ct, cs);
     sb_printf(b,
         "        hsk = sk * mall;\n" /* (the far sea's fog takes it: emit_water_depth wfog) */
-        "        sky = lerp(sky, hsky, hsk);\n"
+        "        sky = lerp(sky, hsky, hsk * (1.0 - zcov));\n"
         "      }\n"
+        /* ... and the rays' sky where the screen's fades out */
+        "      float rsk = rval * (1.0 - rcov);\n"
+        "      if (rsk > hsk) { hsky = lerp(rc, hsky, hsk / rsk); hsk = rsk; }\n");
+    if (has & WATER_HAS_WORLD)
+        sb_printf(b,
         "      float mw, mh;\n"
         "      %s.GetDimensions(mw, mh);\n"
         "      float2 muv = clamp((vin.pos.xy - u.vp.xy) / u.vp.zw + mo, 0.002, 0.998);\n"
@@ -88,7 +118,9 @@ static void emit_water_mirror(Sb* b, int sky)
         "      mc += %s.SampleLevel(%s, muv + mtx * float2(0.4, -1.0), 0) * 0.16;\n"
         "      float mcov = saturate(1.0 - mc.a);\n"
         "      sky = lerp(sky, sky * (1.0 - mcov) + mc.rgb, mk);\n"
-        "      F = lerp(F, max(F, saturate(0.55 * mq.x) * edge * (1.0 - foot)), mcov * mk);\n"
-        "    } }\n",
+        "      zcov = max(zcov, mcov * mk);\n",
         mt, mt, ms, mt, ms, mt, ms, mt, ms, mt, ms);
+    sb_printf(b,
+        "      F = lerp(F, max(F, saturate(0.55 * mq.x) * edge * (1.0 - foot)), zcov);\n"
+        "    } }\n");
 }

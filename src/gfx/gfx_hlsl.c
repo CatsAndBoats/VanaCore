@@ -1051,9 +1051,15 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
         emit_fs_tail(b, k, vk, "col", 0);
         return;
     }
+    if (k->water == GFX_WATER_RAYS && !depth_only(vk) && !vk->rhw) /* what the water mirrors, into the rays' target: it returns */
+    {
+        emit_water_rays_fs(b, vk, k->fog, k->st[3].tex != 0);
+        return;
+    }
     if (k->water && !depth_only(vk) && !vk->rhw)
     {
-        emit_water_fs(b, vk, k->water, k->fog, (k->st[3].tex != 0) | (k->st[2].tex != 0) << 1 | (k->st[1].tex != 0) << 2);
+        emit_water_fs(b, vk, k->water, k->fog,
+            (k->st[3].tex != 0) | (k->st[2].tex != 0) << 1 | (k->st[1].tex != 0) << 2 | (k->water >= 2 && k->st[0].tex != 0) << 3);
         emit_fs_tail(b, k, vk, "col", 1);
         return;
     }
@@ -1181,7 +1187,11 @@ char* gfx_hlsl_generate(const GfxVsKey* vk, const GfxFsKey* fk, const uint32_t* 
     else
         emit_ff_vs(&b, vk, water, pool, lens);
     if (water && !depth_only(vk)) /* the water's own functions, before the pixel function (gfx_hlsl_water.h) */
+    {
         emit_water_functions(&b);
+        if (fk->water == GFX_WATER_RAYS)
+            emit_water_rays_functions(&b);
+    }
     if (fk->wet && !fk->prog && pixel_lit(vk) && !depth_only(vk) && !vk->motion && fk->nmap < 4) /* the rain's (gfx_hlsl_rain.h) */
         emit_rain_functions(&b);
     if (fk->sand && !fk->prog && !vk->prog && !depth_only(vk)) /* Living Sand's (gfx_hlsl_sand.h) */
