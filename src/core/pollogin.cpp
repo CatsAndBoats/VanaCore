@@ -19,7 +19,9 @@ namespace vanacore::pollogin {
 namespace {
 
 // app.dll (PlayOnline Viewer 1.18.15f, US), as offsets from its base. Checked before use (the count method's bytes, each
-// object's class), so another build ends the login with a line rather than reading the wrong things.
+// object's class), so another build ends the login with a line rather than reading the wrong things. EU's appEU.dll (Steam's
+// edition outside North America is the EU one) is the same code at the same places: the two 1.18.15f files, compared byte
+// for byte, differ in one byte of code, none of it used here.
 // - the member list's adapter (what PlayOnline's list control draws from): its class's methods, the item count the ninth.
 //   +0x18 the list control, +0x1C/+0x20 a vector whose first item points at the member list
 // - the member list: its class, then a vector of members (+0x4 begin, +0x8 end), in the order the screen shows them
@@ -225,10 +227,11 @@ bool read(std::uintptr_t address, T& out)
 // The member list's adapter's count method taken over (its class's table, in app.dll's read-only data), after checking it
 bool patch()
 {
-    const HMODULE app = GetModuleHandleW(L"app.dll");
+    HMODULE app = GetModuleHandleW(L"app.dll");
+    if (app == nullptr)
+        app = GetModuleHandleW(L"appEU.dll");
     if (app == nullptr) {
-        finish(GetModuleHandleW(L"appEU.dll") != nullptr ? L"not for the EU PlayOnline yet; PlayOnline asks as usual"
-                                                          : L"app.dll isn't loaded; PlayOnline asks as usual");
+        finish(L"app.dll (EU: appEU.dll) isn't loaded; PlayOnline asks as usual");
         return false;
     }
     g_base = reinterpret_cast<std::uintptr_t>(app);
@@ -236,7 +239,7 @@ bool patch()
     std::uintptr_t now = 0;
     if (!read(reinterpret_cast<std::uintptr_t>(slot), now) || now != g_base + kCount || !readable(now, sizeof kCountBytes) ||
         std::memcmp(reinterpret_cast<const void*>(now), kCountBytes, sizeof kCountBytes) != 0) {
-        finish(L"this PlayOnline's member list isn't the one VanaCore knows (app.dll 1.18.15f); PlayOnline asks as usual");
+        finish(L"this PlayOnline's member list isn't the one VanaCore knows (app.dll or appEU.dll 1.18.15f); PlayOnline asks as usual");
         return false;
     }
     DWORD old = 0;
@@ -282,7 +285,8 @@ HWND pol_window()
         DWORD process = 0;
         GetWindowThreadProcessId(window, &process);
         wchar_t name[64] = {};
-        if (process != GetCurrentProcessId() || GetClassNameW(window, name, 64) == 0 || std::wcscmp(name, L"PlayOnlineUS") != 0)
+        if (process != GetCurrentProcessId() || GetClassNameW(window, name, 64) == 0 ||
+            (std::wcscmp(name, L"PlayOnlineUS") != 0 && std::wcscmp(name, L"PlayOnlineEU") != 0))
             return TRUE;
         g_window = window;
         return FALSE;
@@ -517,6 +521,10 @@ std::uintptr_t dialog_to_call(ULONGLONG now)
     if (now - g_dialog_seen < kFadeMs)
         return 0;
     g_by_keys = true;
+    if (!connect_known()) { // (first: otp_field calls app.dll's code too)
+        log::write(L"PlayOnline login (slot %d): this PlayOnline's Connect isn't the one VanaCore knows (app.dll 1.18.15f); the password typed", g_slot);
+        return 0;
+    }
     const int otp = otp_field(dialog);
     char code[8] = {};
     g_otp = otp == 1 && slot_code(code);
@@ -524,10 +532,6 @@ std::uintptr_t dialog_to_call(ULONGLONG now)
     if (otp != 0 && !g_otp) {
         log::write(L"PlayOnline login (slot %d): the account has a One-Time Password and the slot has no key for it (VanaCore App: "
                    L"the profile's One-Time Password key); the password typed, the One-Time Password left to you", g_slot);
-        return 0;
-    }
-    if (!connect_known()) {
-        log::write(L"PlayOnline login (slot %d): this PlayOnline's Connect isn't the one VanaCore knows (app.dll 1.18.15f); the password typed", g_slot);
         return 0;
     }
     return dialog;
