@@ -9,11 +9,9 @@ run-name: VanaCore App release
 #
 #   build     the version (the patch number up when it's on GitHub already, committed), the build, signing, and a
 #             GitHub pre-release of it (testers take its zip; the App's own update check skips pre-releases)
-#   approve   the production environment's required reviewers (Settings > Environments > production). Never approved,
-#             it stays a pre-release and players never get it
-#   publish   the pre-release's own files go into the vanacore build on R2 and the latest VanaCore release's zip, the
-#             release is published (not latest), older App pre-releases are deleted, and the latest VanaCore
-#             release's installer is made again
+#   publish   straight after it, with nothing to approve: the pre-release's own files go into the vanacore
+#             build on R2 and the latest VanaCore release's zip, the release is published (not latest), older App
+#             pre-releases are deleted, and the latest VanaCore release's installer is made again
 #
 # The exe is changed rarely on purpose: a new signed file starts its reputation (SmartScreen) over. While
 # VCAPP_EXE_VERSION (app/shared/version.h) is the last published App's, its exe is used again as it was released and only
@@ -25,7 +23,6 @@ on:
 
 permissions:
   contents: write
-  actions: read # (the production environment's rules)
 
 jobs:
   build:
@@ -40,19 +37,6 @@ jobs:
       version: ${{ steps.version.outputs.version }}
 
     steps:
-      # The approve job's gate is the production environment's required reviewers. GitHub makes an environment that
-      # isn't there on first use, with none, and the run would go straight through to players: stop before the build.
-      - name: Check the approval gate
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $environment = gh api "repos/${{ github.repository }}/environments/production" | ConvertFrom-Json
-          if ($LASTEXITCODE) { throw 'No production environment (or it could not be read): make it in Settings > Environments with a required reviewer. Nothing built or released' }
-          $reviewers = @($environment.protection_rules | Where-Object type -eq 'required_reviewers' | ForEach-Object { $_.reviewers })
-          if ($reviewers.Count -eq 0) { throw 'The production environment has no required reviewer (Settings > Environments > production): the App would reach players unapproved. Nothing built or released' }
-          "Approval gate: production, $($reviewers.Count) required reviewer(s)"
-
       - name: Checkout code
         uses: actions/checkout@v7
         with:
@@ -190,7 +174,7 @@ jobs:
           [IO.File]::WriteAllText((Join-Path (Resolve-Path build/app/VanaCoreApp) app.json), $json, [Text.UTF8Encoding]::new($false))
           Compress-Archive -Path build/app/VanaCoreApp/* -DestinationPath "build/app/VanaCoreApp-$env:VERSION.zip"
 
-      # ---- Pre-release, for publish to release once approved
+      # ---- Pre-release, for publish to release
       - name: Pre-release
         shell: pwsh
         env:
@@ -213,25 +197,11 @@ jobs:
             build/app/VanaCoreApp/app.json --prerelease --latest=false `
             --target (git rev-parse HEAD) --title "VanaCoreApp $env:VERSION" --notes-file build/app/notes.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "Pre-release VanaCoreApp $env:VERSION made: approve the production deployment to give it to players." >> $env:GITHUB_STEP_SUMMARY
-
-  # The gate: the production environment's required reviewers approve (or reject) this run's pre-release here
-  approve:
-    name: Approve VanaCore App ${{ needs.build.outputs.version }} for players
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment:
-      name: production
-      url: https://github.com/${{ github.repository }}/releases/tag/app-v${{ needs.build.outputs.version }}
-    permissions: {}
-    steps:
-      - name: Approved
-        run: echo "VanaCore App ${{ needs.build.outputs.version }} approved for players"
+          "Pre-release VanaCoreApp $env:VERSION made: it goes to players next." >> $env:GITHUB_STEP_SUMMARY
 
   publish:
     name: VanaCore App ${{ needs.build.outputs.version }} to players
-    needs: [build, approve]
+    needs: build
     runs-on: windows-latest # push_build.py compares the build's paths as Windows ones
     timeout-minutes: 30
     # one writer of R2's builds at a time, with release.yaml's publish
@@ -268,7 +238,7 @@ jobs:
           if (-not $release) { throw "No release $env:TAG" }
           if ($release.draft -or -not $release.prerelease) { throw "$($release.name) isn't a pre-release any more: nothing published" }
           "name=$($release.name)" >> $env:GITHUB_OUTPUT
-          # the App's older pre-releases, never approved: this one supersedes them
+          # the App's older pre-releases, never published: this one supersedes them
           "older=$(($releases | Where-Object { $_.prerelease -and -not $_.draft -and $_.tag_name -like 'app-v*' -and $_.tag_name -ne $env:TAG -and
             [datetime]$_.created_at -lt [datetime]$release.created_at } | ForEach-Object id) -join ' ')" >> $env:GITHUB_OUTPUT
 

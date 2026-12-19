@@ -3,7 +3,7 @@
 # The App is released on its own (app.yaml), and VanaCore always carries its newest published one:
 #
 #   release.yaml build    -Folder build/package/VanaCore           the package it zips onto the pre-release
-#   release.yaml publish  -Build vanacore/vanacore -Release <tag>  once approved: the build's copy may be older than the newest
+#   release.yaml publish  -Build vanacore/vanacore -Release <tag>  published: the build's copy may be older than the newest
 #   app.yaml publish      -App <tag> -Build vanacore/vanacore -Release latest
 #                                                                  a new App into the VanaCore players have, no VanaCore release
 #

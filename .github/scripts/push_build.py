@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pushes a build folder to R2 the way CatsEyeXI-Manager's Build Release > PUSH does, for .github/workflows/release.yaml
-(an approved release's files, to vanacore) and .github/workflows/app.yaml (the App's two files, to vanacore).
+(a release's files, to vanacore) and .github/workflows/app.yaml (the App's two files, to vanacore).
 
     push_build.py vanacore/vanacore --folder <dir>    push the folder as the vanacore build (what every player gets)
     push_build.py vanacore/vanacore --folder <dir> --partial
@@ -15,8 +15,8 @@
     --deletes                                         also remove files the folder no longer has
 
 A build is its launcher.json entry's tag/name (vanacore/vanacore, vcdev/vanacore), or its name when that's unique.
-vanacore is what every player gets: release.yaml pushes a GitHub pre-release's own files to it once the release is
-approved. vcdev, the old test build (testers set the launcher's custom game build to vcdev), is no longer pushed to by
+vanacore is what every player gets: release.yaml pushes a GitHub pre-release's own files to it in the
+same run. vcdev, the old test build (testers set the launcher's custom game build to vcdev), is no longer pushed to by
 any workflow: testers take the pre-release instead.
 
 The same steps as push-build.py, in the Manager's order:

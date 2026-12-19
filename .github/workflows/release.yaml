@@ -2,25 +2,22 @@ name: VanaCore Release
 run-name: VanaCore release (${{ inputs.deploy }})
 
 # Builds VanaCore as build-release.bat does (x86 Release, packaged as a player's VanaCore folder), signs it and publishes
-# it as a GitHub pre-release. Players get it only once it's approved: the same run then waits on the production
-# environment, and an approval pushes the pre-release's files to the vanacore build on R2 (what the CatsEyeXI launcher
-# installs) and marks the release latest (the README's Download button, the launcher's GitHub fallback, the App).
+# it as a GitHub pre-release. A release run then gives it to players with nothing to approve: the same run pushes the
+# pre-release's files to the vanacore build on R2 (what the CatsEyeXI launcher installs) and marks the release latest
+# (the README's Download button, the launcher's GitHub fallback, the App).
 #
 #   version   src/shared/vanacore/version.hpp's: the build, the release and its tag (v<version>) are named by it
 #             alone. A version already on GitHub (released or pre-released) isn't built again: a release run takes the
 #             next patch number (0.9.9 -> 0.9.10), commits it with a CHANGELOG.md section made from the commits, then
 #             builds. Minor and major are set by hand in version.hpp
 #   build     build-release.bat, the newest published VanaCore App, then signing
-#   deploy    "release" zips the package onto a GitHub pre-release (never latest) with its installer, then waits for
-#             approval. "dry run" lists what the package would change on the vanacore build and releases nothing.
+#   deploy    "release" zips the package onto a GitHub pre-release (never latest) with its installer, then
+#             publishes it. "dry run" lists what the package would change on the vanacore build and releases nothing.
 #             "build" only builds and signs
-#   approve   the production environment's required reviewers (Settings > Environments > production). Rejected, or
-#             never approved, the pre-release stays one and players never get it; the next release run builds the
-#             next version past it
-#   publish   after approval: the pre-release's own zip, the exact files released, to the vanacore build on R2 (what
+#   publish   the pre-release's own zip, the exact files released, to the vanacore build on R2 (what
 #             other repositories publish there, CatsEyeXI's plugins and addons, left alone: push_build.py's EXTERNAL),
 #             then the release marked latest, then the newest published App into both, then the installer made again.
-#             Older VanaCore pre-releases, never approved, are deleted (their tags are kept)
+#             Older VanaCore pre-releases, never published, are deleted (their tags are kept)
 #
 # A release never has an unsigned build: without the signing secrets it stops.
 #
@@ -33,12 +30,12 @@ run-name: VanaCore release (${{ inputs.deploy }})
 #            CLOUDFLARE_API_TOKEN
 #
 # On GitHub's own Windows runners: free for a public repository, and nothing from a pull request ever runs on a
-# machine of ours. A run waiting for approval holds no runner.
+# machine of ours.
 on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: release (pre-release, then players after approval), dry run (list what would change on R2) or build
+        description: release (pre-release, then straight to players), dry run (list what would change on R2) or build
         type: choice
         options: [release, dry run, build]
         default: release
@@ -62,23 +59,8 @@ jobs:
       bumped: ${{ steps.version.outputs.bumped }}
     permissions:
       contents: read
-      actions: read # (the production environment's rules)
 
     steps:
-      # The approve job's gate is the production environment's required reviewers. GitHub makes an environment that
-      # isn't there on first use, with none, and the run would go straight through to players: stop before the build.
-      - name: Check the approval gate
-        if: inputs.deploy == 'release'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $environment = gh api "repos/${{ github.repository }}/environments/production" | ConvertFrom-Json
-          if ($LASTEXITCODE) { throw 'No production environment (or it could not be read): make it in Settings > Environments with a required reviewer. Nothing built or released' }
-          $reviewers = @($environment.protection_rules | Where-Object type -eq 'required_reviewers' | ForEach-Object { $_.reviewers })
-          if ($reviewers.Count -eq 0) { throw 'The production environment has no required reviewer (Settings > Environments > production): the release would reach players unapproved. Nothing built or released' }
-          "Approval gate: production, $($reviewers.Count) required reviewer(s)"
-
       - name: Checkout version.hpp
         uses: actions/checkout@v7
         with:
@@ -286,7 +268,7 @@ jobs:
           gh release create $tag "build/package/VanaCore-$version.zip" --prerelease --latest=false `
             --target (git rev-parse HEAD) --title "VanaCore $version" --notes-file build/package/notes.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "Pre-release VanaCore $version made: approve the production deployment to give it to players." >> $env:GITHUB_STEP_SUMMARY
+          "Pre-release VanaCore $version made: it goes to players next." >> $env:GITHUB_STEP_SUMMARY
 
   # The pre-release's VanaCoreInstaller.exe (installer.yaml), made from the zip just put on it, so testers can install it
   installer:
@@ -298,25 +280,10 @@ jobs:
       tag: v${{ needs.version.outputs.version }}
     secrets: inherit
 
-  # The gate: the production environment's required reviewers approve (or reject) this run's pre-release here. Its own
-  # job, holding nothing, so a run waiting for approval keeps no R2 lock and no runner.
-  approve:
-    name: Approve VanaCore ${{ needs.version.outputs.version }} for players
-    needs: [version, build, installer]
-    if: inputs.deploy == 'release'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment:
-      name: production
-      url: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.version.outputs.version }}
-    permissions: {}
-    steps:
-      - name: Approved
-        run: echo "VanaCore ${{ needs.version.outputs.version }} approved for players"
-
   publish:
     name: VanaCore ${{ needs.version.outputs.version }} to players
-    needs: [version, approve]
+    needs: [version, build, installer]
+    if: inputs.deploy == 'release'
     # push_build.py compares the build's paths as Windows ones
     runs-on: windows-latest
     timeout-minutes: 60
@@ -346,7 +313,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The run's pre-release, still one, and not older than the latest release (an old run approved late would put an
+      # The run's pre-release, still one, and not older than the latest release (a run held up would put an
       # older build in front of players). Its zip, unzipped: the files players get.
       - name: The pre-release
         id: release
@@ -381,7 +348,7 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "name=$($release.name)" >> $env:GITHUB_OUTPUT
           "folder=$(Join-Path $unzipped VanaCore)" >> $env:GITHUB_OUTPUT
-          # VanaCore's older pre-releases, never approved: this one supersedes them
+          # VanaCore's older pre-releases, never published: this one supersedes them
           "older=$(($releases | Where-Object { $_.prerelease -and -not $_.draft -and $_.tag_name -match '^v\d' -and $_.tag_name -ne $tag -and
             [datetime]$_.created_at -lt [datetime]$release.created_at } | ForEach-Object id) -join ' ')" >> $env:GITHUB_OUTPUT
 
