@@ -7,6 +7,22 @@ static void read_sky_pins(const wchar_t* what, float lo, float hi, float low, fl
     birds_pins((std::wstring(L"sky.clouds.") + what).c_str(), lo, hi, low, high, out); // (graphics_birds.h)
 }
 
+// sky.clouds.held=<amount> <size> <height> <streaks> <dusk> (this session only, ini::session_only): the clouds of a moment kept in
+// VanaCam (vana.graphics.clouds), shown as they were over the pins above, while it holds a weather. dusk as VanaSky.dusk
+static void hold_sky_clouds(VanaSky& sky)
+{
+    const std::wstring text = read(L"graphics", L"sky.clouds.held");
+    float amount = 0.0f, size = 0.0f, height = 0.0f, streaks = 0.0f;
+    int dusk = -1;
+    if (text.empty() || swscanf_s(text.c_str(), L"%f %f %f %f %d", &amount, &size, &height, &streaks, &dusk) != 5)
+        return;
+    sky.amount[0] = sky.amount[1] = std::clamp(amount, 0.0f, 2.0f);
+    sky.size[0] = sky.size[1] = std::clamp(size, 0.1f, 4.0f);
+    sky.height[0] = sky.height[1] = std::clamp(height, 0.5f, 3.0f);
+    sky.streaks[0] = sky.streaks[1] = std::clamp(streaks, 0.0f, 3.0f);
+    sky.dusk = std::clamp(dusk, -1, 1);
+}
+
 static void read_sky(When when)
 {
     // [graphics] sky=0|1 (off by default): VanaCore's sky in place of the game's dome (src/gfx/sky.c; Direct3D 12): the dome's own
@@ -51,6 +67,9 @@ static void read_sky(When when)
     sky.cloudlets = number(L"sky.clouds.cloudlets", 1.0f, 0.0f, 3.0f);
     sky.veils = number(L"sky.clouds.veils", 1.0f, 0.0f, 3.0f);
     sky.sunset = number(L"sky.clouds.sunset", 1.0f, 0.0f, 2.0f);
+    sky.dusk = -1;
+    if (weather_held() >= 0)
+        hold_sky_clouds(sky);
     static int said = 0;
     if (sky.enabled != said && when != When::Quiet)
         log::write(sky.enabled ? L"Graphics: VanaCore's sky on (sky)" : L"Graphics: VanaCore's sky off (sky)");

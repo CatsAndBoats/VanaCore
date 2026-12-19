@@ -28,6 +28,7 @@ typedef struct SkySettings
     int below_streaks; /* the high wisps over the clouds below too */
     float cloudlets, veils; /* how many small clouds in rows and thin streaked sheets at dawn and dusk (each times the weather's) */
     float sunset;      /* the low sun's colours on the clouds (0 none to 2) */
+    int dusk;          /* a dawn's or dusk's clouds: -1 by chance, 1 the thin sheets', 0 the main clouds' (sky.clouds.held) */
 } SkySettings;
 
 void sky_configure(const SkySettings* settings);
@@ -35,6 +36,9 @@ void sky_configure(const SkySettings* settings);
  * much of the sky the clouds cover and how dark they are; by_hand: one picked (VanaCam's, a Weather preview), which the clouds
  * change to in a couple of seconds instead of some twenty */
 void sky_weather(int weather, int by_hand);
+/* The clouds as they're drawn now, for a moment kept and shown again (VanaCam): this zone's amount, size, height and streaks, and
+ * whose the dawn or dusk is (as SkySettings.dusk; -1 none is on). 0: VanaCore's clouds aren't on */
+int sky_clouds_now(float out[5]);
 /* The zone the player is in (d3d8_set_grass_zone), for the clouds under the camera in the Sky zones (sky.clouds.below) */
 void sky_zone(int zone);
 /* A weather's sky borrowed from another zone's files (d3d8_weather_look.h): the dome's colours laid over the game's by `k` (0 none

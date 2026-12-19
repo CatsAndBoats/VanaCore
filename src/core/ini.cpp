@@ -791,7 +791,7 @@ bool session_only(const std::wstring& section, const std::wstring& key)
     const std::wstring s = lowered(section), k = lowered(key);
     return (s == L"graphics.effects" && (k == L"debug" || k == L"sun_gate" || k == L"normalmap_view")) ||
            (s == L"graphics" && (k == L"grass.rings.show" || k == L"grass.cover.show" || k == L"collision.show" || k == L"collision.camera" || k == L"rain.freeze" ||
-                                    k == L"weather.preview" || k == L"weather.held" || k.rfind(L"weather.roll.", 0) == 0));
+                                    k == L"weather.preview" || k == L"weather.held" || k == L"sky.clouds.held" || k.rfind(L"weather.roll.", 0) == 0));
 }
 
 } // namespace vanacore::ini

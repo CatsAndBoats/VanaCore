@@ -106,6 +106,7 @@ local g = vana.graphics.info()
 vana.graphics.reload()      -- applies vanacore.ini's live graphics settings now (after vana.config.set)
 vana.graphics.retry()       -- DLSS or FSR that stopped tried again
 vana.graphics.recompile()   -- the scene effects' shaders compiled again; false without VanaCore's renderer
+vana.graphics.sky_clouds()  -- True Sky's clouds as they're drawn now, as text for [graphics] sky.clouds.held; nil when they're off
 vana.graphics.damage_test(kind) -- numbers VanaCore makes over the player to show how damage numbers are placed ('hit', 'round', 'barrage'); false for another kind
 ```
 

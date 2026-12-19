@@ -948,9 +948,10 @@ void vanacore_gfx_set_sky(const VanaSky* in)
     const SkySettings s = { in->enabled, in->log, in->clouds, { in->amount[0], in->amount[1] }, { in->speed[0], in->speed[1] },
         { in->size[0], in->size[1] }, { in->height[0], in->height[1] }, { in->streaks[0], in->streaks[1] }, in->brightness,
         in->parallax, in->gameclouds, in->below, in->hide_upper, in->below_sun, in->below_streaks, in->cloudlets, in->veils,
-        in->sunset };
+        in->sunset, in->dusk };
     sky_configure(&s);
 }
+int vanacore_gfx_sky_clouds(float out[5]) { d3d8_fe_sync(); return sky_clouds_now(out); }
 void vanacore_gfx_sky_weather(int weather, int by_hand) { IN_TURN(sky_weather, (uint32_t)weather, (uint32_t)by_hand); }
 int vanacore_gfx_floors_wanted(void) { /* (the back end's answer: no wait for the front end) */ return gfx_scene_floors_wanted(); }
 void vanacore_gfx_set_grass_light(float k) { IN_TURN(grass_set_light, fbits(k)); }

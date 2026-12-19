@@ -1314,7 +1314,7 @@ int graphics_grass_reload(lua_State*)
     return 0;
 }
 
-#include "lua_api_mods.h" // graphics.birds_send, birds_count (Mass Birds) and sand_here (Living Sand)
+#include "lua_api_mods.h" // graphics.birds_send, birds_count (Mass Birds), sky_clouds (True Sky) and sand_here (Living Sand)
 
 // camera.preview(key, value): a [camera] setting as the /vana window's slider is dragged, applied without
 // vanacore.ini (the window writes it when the slider is let go)
@@ -3905,6 +3905,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "grass_pathpad", &graphics_grass_pathpad);
     set_function(L, "birds_send", &graphics_birds_send);
     set_function(L, "birds_count", &graphics_birds_count);
+    set_function(L, "sky_clouds", &graphics_sky_clouds);
     set_function(L, "sand_here", &graphics_sand_here);
     lua_setfield(L, -2, "graphics");
 

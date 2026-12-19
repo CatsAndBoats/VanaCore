@@ -11,6 +11,7 @@
 #include <thread>
 #include <windowsx.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

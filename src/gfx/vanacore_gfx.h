@@ -416,8 +416,12 @@ typedef struct VanaSky
     float cloudlets;   /* sky.clouds.cloudlets: how many small clouds in rows (a mackerel sky) at dawn and dusk, times the weather's */
     float veils;       /* sky.clouds.veils: how many thin streaked sheets at dawn and dusk, times the weather's */
     float sunset;      /* sky.clouds.sunset: the low sun's colours on the clouds (0 none to 2) */
+    int dusk;          /* a dawn's or dusk's clouds: -1 by chance, 1 the thin sheets', 0 the main clouds' (sky.clouds.held's last) */
 } VanaSky;
 void vanacore_gfx_set_sky(const VanaSky* settings);
+/* The clouds as they're drawn now: this zone's amount, size, height and streaks, and whose the dawn or dusk is (as VanaSky.dusk; -1
+ * none is on). 0: VanaCore's clouds aren't on */
+int vanacore_gfx_sky_clouds(float out[5]);
 /* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known), for the sky's clouds; by_hand: one
  * picked, changed to quickly */
 void vanacore_gfx_sky_weather(int weather, int by_hand);
