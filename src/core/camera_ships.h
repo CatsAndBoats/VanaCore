@@ -31,7 +31,10 @@ constexpr float kGateNear = 1.0f;   // a door this near one of kDockGates is it
 constexpr float kGateReach = 22.0f; // the gates are 13 to 21 from their ships' places, 34 or more from the next dock's
 constexpr unsigned kGatesMost = 4;  // a zone's: Port Jeuno's
 // The docks' gates: where each one's box is (x, z), from the zones' DATs. The doors, lifts and steps near them are left alone
-constexpr float kDockGates[][2] = {
+struct DockGate {
+    float x, z;
+};
+constexpr DockGate kDockGates[] = {
     {232.5f, -529.9f}, {-134.9f, 63.1f}, {-301.2f, 507.1f},                    // Carpenters' Landing: _02s, _02t, _02u
     {489.6f, 708.0f}, {-393.8f, -384.7f},                                      // Bibiki Bay: _04s, _04t
     {-11.7f, -144.4f}, {12.1f, 144.4f}, {12.2f, -104.5f},                      // Aht Urhgan Whitegate: _1es, _1et; Nashmau: _1hs
@@ -161,14 +164,14 @@ void find_gates()
         const auto* const cells = reinterpret_cast<const std::uint32_t*>(ship_field<std::uint32_t>(zone, kShipCells));
         if (cells == nullptr)
             return;
-        for (const auto& gate : kDockGates) {
-            if (!gate_shut(gate[0], gate[1]))
+        for (const DockGate& gate : kDockGates) {
+            if (!gate_shut(gate.x, gate.z))
                 continue;
-            const int cx = static_cast<int>(std::floor(gate[0] / kShipCell)) + across / 2;
-            const int cz = static_cast<int>(std::floor(gate[1] / kShipCell)) + down / 2;
+            const int cx = static_cast<int>(std::floor(gate.x / kShipCell)) + across / 2;
+            const int cz = static_cast<int>(std::floor(gate.z / kShipCell)) + down / 2;
             for (int z = std::max(cz - 1, 0); z <= std::min(cz + 1, down - 1); ++z)
                 for (int x = std::max(cx - 1, 0); x <= std::min(cx + 1, across - 1); ++x)
-                    cell_gates(cells[z * across + x], gate[0], gate[1]);
+                    cell_gates(cells[z * across + x], gate.x, gate.z);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_gate_count = 0;

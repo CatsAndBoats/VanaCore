@@ -43,18 +43,22 @@ std::wstring steam_folder()
     return folder;
 }
 
+// Steam's DLLs, kept loaded until the process ends: Steam tracks the process by the first, the second has hooked the drawing
+HMODULE g_client = nullptr;
+HMODULE g_overlay = nullptr;
+
 // Steam's count: a pipe to the Steam client and its signed-in user, through steamclient.dll's own exports (cdecl). Steam
 // tracks the process from the connection until the process ends; there's nothing to close. "" when it's made, else why not.
 std::wstring connect(const std::wstring& folder)
 {
     // LOAD_WITH_ALTERED_SEARCH_PATH: the DLLs it needs are beside it, in Steam's folder
-    const HMODULE client = LoadLibraryExW((folder + L"\\steamclient.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-    if (client == nullptr)
+    g_client = LoadLibraryExW((folder + L"\\steamclient.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (g_client == nullptr)
         return L"steamclient.dll didn't load (error " + std::to_wstring(GetLastError()) + L")";
     using CreatePipe = int(__cdecl*)();
     using ConnectUser = int(__cdecl*)(int);
-    const auto create_pipe = reinterpret_cast<CreatePipe>(GetProcAddress(client, "Steam_CreateSteamPipe"));
-    const auto connect_user = reinterpret_cast<ConnectUser>(GetProcAddress(client, "Steam_ConnectToGlobalUser"));
+    const auto create_pipe = reinterpret_cast<CreatePipe>(GetProcAddress(g_client, "Steam_CreateSteamPipe"));
+    const auto connect_user = reinterpret_cast<ConnectUser>(GetProcAddress(g_client, "Steam_ConnectToGlobalUser"));
     if (create_pipe == nullptr || connect_user == nullptr)
         return L"steamclient.dll has no Steam_CreateSteamPipe or Steam_ConnectToGlobalUser";
     const int pipe = create_pipe();
@@ -91,12 +95,12 @@ void start(const wchar_t* ini)
     set_if_missing(L"SteamOverlayGameId", id.c_str());
     set_if_missing(L"ENABLE_VK_LAYER_VALVE_steam_overlay_1", L"1");
     // pol.exe is 32-bit: GameOverlayRenderer.dll, not ...64.dll. Nothing in it is called: it hooks as it loads.
-    const HMODULE overlay = LoadLibraryW((folder + L"\\GameOverlayRenderer.dll").c_str());
-    const DWORD overlay_error = overlay != nullptr ? 0 : GetLastError();
+    g_overlay = LoadLibraryW((folder + L"\\GameOverlayRenderer.dll").c_str());
+    const DWORD overlay_error = g_overlay != nullptr ? 0 : GetLastError();
     const std::wstring refused = connect(folder);
     log::write(L"Steam: game %ls (%ls), overlay %ls, playtime %ls", id.c_str(),
                given.empty() ? L"retail.steam=1" : L"started by Steam",
-               overlay != nullptr ? L"loaded" : (L"not loaded (error " + std::to_wstring(overlay_error) + L")").c_str(),
+               g_overlay != nullptr ? L"loaded" : (L"not loaded (error " + std::to_wstring(overlay_error) + L")").c_str(),
                refused.empty() ? L"counted" : (L"not counted: " + refused).c_str());
 }
 

@@ -193,7 +193,7 @@ void made_up(const std::vector<std::uint8_t>& table)
 // The follow-up's retail items, read as the game's item help reads them: what help_input gives it, and its pairs (text,
 // value) for that input as the 2026 client's own code wrote them (the help called on each word)
 struct Helped {
-    std::uint16_t word;
+    std::uint16_t word = 0;
     std::vector<std::uint32_t> pairs;
 };
 int sum_of(const char* stat, std::initializer_list<Helped> words)
@@ -206,7 +206,9 @@ int sum_of(const char* stat, std::initializer_list<Helped> words)
             int sign = 0;
             const char* name = aug::stat_of(lines[i].text, sign);
             check(name != nullptr, "every line of these augments is a stat");
-            if (name != nullptr && std::strcmp(name, stat) == 0)
+            if (name == nullptr)
+                std::fprintf(stderr, "  (a line of augment %d)\n", h.word & 0x7FF);
+            else if (std::strcmp(name, stat) == 0)
                 total += lines[i].value * sign;
         }
     }

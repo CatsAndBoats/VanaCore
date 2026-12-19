@@ -48,18 +48,24 @@ bool given(HANDLE handle)
     return handle != nullptr && handle != INVALID_HANDLE_VALUE;
 }
 
+// The console's handles console_handles opened: the standard ones from then on, never closed
+HANDLE g_console_out = nullptr;
+HANDLE g_console_in = nullptr;
+
 // The standard handles on the console just made or joined, where Windows didn't give them (it does to a program without any)
 void console_handles()
 {
     if (!given(GetStdHandle(STD_OUTPUT_HANDLE)) || !given(GetStdHandle(STD_ERROR_HANDLE))) {
-        const HANDLE out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                       OPEN_EXISTING, 0, nullptr);
-        SetStdHandle(STD_OUTPUT_HANDLE, out);
-        SetStdHandle(STD_ERROR_HANDLE, out);
+        g_console_out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                    OPEN_EXISTING, 0, nullptr);
+        SetStdHandle(STD_OUTPUT_HANDLE, g_console_out);
+        SetStdHandle(STD_ERROR_HANDLE, g_console_out);
     }
-    if (!given(input()))
-        SetStdHandle(STD_INPUT_HANDLE, CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                                   nullptr, OPEN_EXISTING, 0, nullptr));
+    if (!given(input())) {
+        g_console_in = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                   OPEN_EXISTING, 0, nullptr);
+        SetStdHandle(STD_INPUT_HANDLE, g_console_in);
+    }
 }
 
 // A console of VanaCore's own, made when it's first needed, with what was said before it on it

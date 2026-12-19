@@ -18,9 +18,9 @@ void note(const std::wstring& message)
 namespace {
 
 struct Held {
-    bool error;
+    bool error = false;
     std::wstring message;
-    WORD color;
+    WORD color = 0;
 };
 
 std::vector<Held>& held()
@@ -48,7 +48,8 @@ void replay()
     lines.swap(held());
     for (Held& line : lines) {
         show(line.error ? stderr : stdout, line.message, line.color);
-        SecureZeroMemory(line.message.data(), line.message.size() * sizeof(wchar_t)); // (show's lines may be secrets)
+        wchar_t* const text = line.message.data();
+        SecureZeroMemory(text, line.message.size() * sizeof(wchar_t)); // (show's lines may be secrets)
     }
 }
 
