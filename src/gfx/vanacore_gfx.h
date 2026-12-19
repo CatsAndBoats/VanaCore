@@ -418,8 +418,9 @@ typedef struct VanaSky
     float sunset;      /* sky.clouds.sunset: the low sun's colours on the clouds (0 none to 2) */
 } VanaSky;
 void vanacore_gfx_set_sky(const VanaSky* settings);
-/* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known), for the sky's clouds */
-void vanacore_gfx_sky_weather(int weather);
+/* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known), for the sky's clouds; by_hand: one
+ * picked, changed to quickly */
+void vanacore_gfx_sky_weather(int weather, int by_hand);
 /* The light on the grass, each frame: its brightness times k (0.05 to 1; 1 as set), for the time of day
  * ([graphics] grass.brightness.auto); with grass.match only the share the match leaves (none at 1: the ground's own light dims the
  * tufts then), the flowers all of it. Nothing is made again for it. */

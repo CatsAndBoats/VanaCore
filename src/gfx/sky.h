@@ -32,8 +32,9 @@ typedef struct SkySettings
 
 void sky_configure(const SkySettings* settings);
 /* Each frame: the weather shown (0x057's id: the server's, or a Weather preview's; -1 not known, taken as clear), which sets how
- * much of the sky the clouds cover and how dark they are */
-void sky_weather(int weather);
+ * much of the sky the clouds cover and how dark they are; by_hand: one picked (VanaCam's, a Weather preview), which the clouds
+ * change to in a couple of seconds instead of some twenty */
+void sky_weather(int weather, int by_hand);
 /* The zone the player is in (d3d8_set_grass_zone), for the clouds under the camera in the Sky zones (sky.clouds.below) */
 void sky_zone(int zone);
 /* A weather's sky borrowed from another zone's files (d3d8_weather_look.h): the dome's colours laid over the game's by `k` (0 none

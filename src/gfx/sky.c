@@ -36,6 +36,7 @@
 #define SKY_WIND 0.02f     /* km a second the wind carries the clouds at sky.clouds.speed 1 */
 #define SKY_WIND_WRAP 4096.0 /* ... wrapped at this (km), as floats lose detail far out: a jump some 57 hours of wind apart */
 #define SKY_EASE 8.0f      /* seconds the clouds take to follow a change of weather (most of the way) */
+#define SKY_EASE_PICKED 0.7f /* ... to a weather picked by hand (sky_weather): there as the game's sky has faded to it, some 2.5 s */
 #define SKY_WISP_TURN 3600.0f /* seconds the high wisps take to change through all their shapes: each streak comes and goes twice in it */
 /* A low warm sun (dawn, dusk): the thin sheets (cloudlets, veils) are only its, none under a high sun or the moon. Each one is
  * the thin sheets' or the main clouds', drawn as it begins. The thin sheets': the main clouds cover this much less of the sky
@@ -89,6 +90,7 @@ static struct
     uint32_t said_strips, said_rings;
     float look[8][3], look_el[8], look_k; /* a borrowed weather's sky (sky_set_look) */
     int weather;               /* the weather shown (sky_weather), -1 not known */
+    int hand;                  /* ... picked by hand: the clouds follow it at once */
     float cover, dark;         /* the clouds' now, eased toward the weather's */
     float type, high;          /* ... their kind and the high wisps */
     float small, thin;         /* ... the cloudlets and the veils a dawn or a dusk has */
@@ -108,7 +110,7 @@ static struct
     uint32_t cloud_at[SKY_CLOUD_TEX];         /* ... and the scene each was last */
 } g = { .weather = -1, .pick = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f } };
 
-void sky_weather(int weather) { g.weather = weather >= 0 && weather < 20 ? weather : -1; }
+void sky_weather(int weather, int by_hand) { g.weather = weather >= 0 && weather < 20 ? weather : -1, g.hand = by_hand; }
 
 /* a number by chance, 0 to 1 */
 static float roll(void)
@@ -179,7 +181,7 @@ static void clouds_build(void)
     g.last_ns = now;
     const int w = g.weather >= 0 ? g.weather : 0;
     const float want_cover = fminf(k_cover[w] * picked(g.set.amount, PICK_AMOUNT), 1.0f), want_dark = k_dark[w];
-    const float k = fresh ? 1.0f : 1.0f - expf(-dt / SKY_EASE);
+    const float k = fresh ? 1.0f : 1.0f - expf(-dt / (g.hand ? SKY_EASE_PICKED : SKY_EASE));
     g.cover += (want_cover - g.cover) * k, g.dark += (want_dark - g.dark) * k;
     g.type += (k_type[w] - g.type) * k, g.high += (fminf(k_high[w] * picked(g.set.streaks, PICK_STREAKS), 2.0f) - g.high) * k;
     g.small += (fminf(k_small[w] * g.set.cloudlets, 2.0f) - g.small) * k;

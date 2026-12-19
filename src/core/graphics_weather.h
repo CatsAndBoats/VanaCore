@@ -141,7 +141,13 @@ static void track_weather_look(unsigned zone)
     std::uint32_t server = 0, weather = 0;
     windower::state_world(server, weather);
     const int shown = g_weather_preview >= 0 ? g_weather_preview : server != 0 ? static_cast<int>(weather) : -1;
-    vanacore_gfx_sky_weather(shown); // the sky's clouds as this weather has them ([graphics] sky.clouds)
+    // the sky's clouds as this weather has them ([graphics] sky.clouds); quickly while one is picked (VanaCam's, a Weather preview),
+    // and for the few seconds the zone's takes to come back after it
+    static ULONGLONG picked_at = 0;
+    const ULONGLONG tick = GetTickCount64();
+    if (g_weather_preview >= 0)
+        picked_at = tick;
+    vanacore_gfx_sky_weather(shown, picked_at != 0 && tick - picked_at < 5000 ? 1 : 0);
     vanacore_gfx_set_lamp_weather(weather_dark(shown));
     double minute = vanaclock::server_minute(server);
     vanaclock::held_minute(minute);

@@ -951,7 +951,7 @@ void vanacore_gfx_set_sky(const VanaSky* in)
         in->sunset };
     sky_configure(&s);
 }
-void vanacore_gfx_sky_weather(int weather) { IN_TURN(sky_weather, (uint32_t)weather); }
+void vanacore_gfx_sky_weather(int weather, int by_hand) { IN_TURN(sky_weather, (uint32_t)weather, (uint32_t)by_hand); }
 int vanacore_gfx_floors_wanted(void) { /* (the back end's answer: no wait for the front end) */ return gfx_scene_floors_wanted(); }
 void vanacore_gfx_set_grass_light(float k) { IN_TURN(grass_set_light, fbits(k)); }
 void vanacore_gfx_set_grass_centre(float x, float y, float z, int known) { IN_TURN(grass_set_centre, fbits(x), fbits(y), fbits(z), (uint32_t)known); }
