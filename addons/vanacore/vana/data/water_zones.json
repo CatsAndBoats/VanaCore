@@ -1,5 +1,6 @@
 {
   "zones": {
+    "2": { "name": "Carpenters' Landing", "river": 0.01 },
     "7": { "name": "Attohwa Chasm", "water": false },
     "8": { "name": "Boneyard Gully", "water": false },
     "9": { "name": "Pso'Xja", "water": false },

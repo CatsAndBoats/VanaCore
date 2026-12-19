@@ -1,6 +1,6 @@
 /* d3d8_water_bake.h: an include unit of d3d8_water.h (in its scope: WaterBake, g_bake, g_wfloor, BAKE_*, obj, g_dev). Which of
  * the world's draws water_ground looks at as ground (bake_ground_draw, bake_left), the entry one has had (bake_find), one of two
- * sheets over each other let go (bake_one_sheet) and a sheet lying on the ground's water (water_ground_under) */
+ * sheets over each other let go (bake_one_sheet), a sheet lying on the ground's water (water_ground_under) and one that is the sea's (bake_sea_sheet) */
 
 /* water.log: why a draw of the world's wasn't looked at as ground (the first BAKE_SAID a zone, chunk-sized draws only) */
 static void bake_left(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data, const char* why)
@@ -60,6 +60,7 @@ static void bake_forget(void)
 {
     memset(g_bake_ix, 0, sizeof g_bake_ix);
     flood_reset();
+    river_forget();
 }
 
 /* entry i (about to be made, for that mesh) into the index */
@@ -167,4 +168,19 @@ static int water_ground_under(const float lo[3], const float hi[3])
             return 1;
     }
     return 0;
+}
+
+/* A flat sheet of the ground at the sea's level while VanaCore's sea plane is drawn (sea_own): the game's own sea, its solid
+ * floor-coloured sheet. Nashmau's harbour is 80- and 40-yalm squares of one (water_m), drawn solid at 3.36 under its blended
+ * sheets at 3.30, each square by the camera's distance. The sea's level came from them, so the plane lay exactly on them and
+ * they took the depth test in turn as the camera moved, and a chunk's own water was drawn 3 cm over both: hard-edged squares
+ * fighting the sea. They're dropped, and their water with them: the plane is the sea there. One with water: flat as a sea chunk
+ * is (its waves). One without (most of Nashmau's: no collision water under them): level, within SEA_SHEET of the sea's level */
+#define SEA_SHEET 0.1f
+static int bake_sea_sheet(const WaterBake* b)
+{
+    const float dx = b->hi[0] - b->lo[0], dz = b->hi[2] - b->lo[2], rise = b->hi[1] - b->lo[1];
+    if (dx < 8.0f || dz < 8.0f || !sea_own(b->lo, b->hi))
+        return 0;
+    return b->n ? rise <= fmaxf(0.3f, 0.03f * fmaxf(dx, dz)) : rise <= 0.05f && fabsf(b->hi[1] - g_sea.y) <= SEA_SHEET;
 }

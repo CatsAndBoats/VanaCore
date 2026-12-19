@@ -284,8 +284,8 @@ void read_zones(const std::wstring& dir)
     if (read && CompareFileTime(&time, &read_time) == 0)
         return;
     read = true, read_time = time;
-    std::vector<std::uint16_t> off, deep;
-    std::vector<float> depths;
+    std::vector<std::uint16_t> off, deep, rivers;
+    std::vector<float> depths, levels;
     std::ifstream f(path, std::ios::binary);
     std::ostringstream text;
     json::Value v;
@@ -304,14 +304,20 @@ void read_zones(const std::wstring& dir)
             const json::Value* depth = z.is_object() ? z.find("depth") : nullptr;
             if (id > 0 && id < 0x10000 && depth != nullptr && depth->is_number() && depth->number >= 0.5 && depth->number <= 20.0)
                 deep.push_back(static_cast<std::uint16_t>(id)), depths.push_back(static_cast<float>(depth->number));
+            // the level of a river nothing in the game's files tells as water (the world's y, which points down)
+            const json::Value* river = z.is_object() ? z.find("river") : nullptr;
+            if (id > 0 && id < 0x10000 && river != nullptr && river->is_number())
+                rivers.push_back(static_cast<std::uint16_t>(id)), levels.push_back(static_cast<float>(river->number));
         }
     vanacore_gfx_set_water_zones_off(off.empty() ? nullptr : off.data(), static_cast<unsigned>(off.size()));
     vanacore_gfx_set_water_zone_depths(deep.empty() ? nullptr : deep.data(), depths.empty() ? nullptr : depths.data(),
                                        static_cast<unsigned>(deep.size()));
+    vanacore_gfx_set_water_zone_rivers(rivers.empty() ? nullptr : rivers.data(), levels.empty() ? nullptr : levels.data(),
+                                       static_cast<unsigned>(rivers.size()));
     if (there)
-        log::write(L"Water: VanaCore's water off in %u zones, the game's own there, and seen into to a depth of their own in %u "
-                   L"(data\\water_zones.json)",
-                   static_cast<unsigned>(off.size()), static_cast<unsigned>(deep.size()));
+        log::write(L"Water: VanaCore's water off in %u zones, the game's own there, seen into to a depth of their own in %u, "
+                   L"a river laid by its level in %u (data\\water_zones.json)",
+                   static_cast<unsigned>(off.size()), static_cast<unsigned>(deep.size()), static_cast<unsigned>(rivers.size()));
 }
 
 } // namespace vanacore::water

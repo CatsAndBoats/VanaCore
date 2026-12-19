@@ -568,6 +568,10 @@ void vanacore_gfx_set_water_zones_off(const uint16_t* zones, unsigned n);
 /* The zones whose water is seen into to a depth of their own (yalms, as [graphics] water.depth, which it stands in for there):
  * data\water_zones.json's "depth" */
 void vanacore_gfx_set_water_zone_depths(const uint16_t* zones, const float* depths, unsigned n);
+/* The zones with a river nothing in the game's files tells as water, and its level (the world's y, which points down): VanaCore's
+ * water is laid at it over the river's bed, in place of the game's sheets, and no settling snow lies on the bed.
+ * data\water_zones.json's "river" */
+void vanacore_gfx_set_water_zone_rivers(const uint16_t* zones, const float* levels, unsigned n);
 /* The game's water models (from XI on Anything): 1 while the calling thread loads a map model or effect mesh that is water
  * (named, or under one of a zone DAT's water directories), 2 while it loads one that isn't, 0 when it's done; the vertex
  * buffers the thread makes or writes meanwhile are that water's (1) or not (2). Any thread (it sets the caller's own flag).

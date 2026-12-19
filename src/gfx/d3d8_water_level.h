@@ -159,6 +159,25 @@ static int g_water_zone_now = -1;
 #define WATER_DEPTHS_MOST 256
 static struct { uint16_t zone; float depth; } g_water_depths[WATER_DEPTHS_MOST];
 static unsigned g_water_depths_n;
+/* the zones whose river is laid by its level (d3d8_set_water_zone_rivers: data\water_zones.json's "river"), and the level of the one
+ * the player is in (the world's y): d3d8_water_river.h */
+#define WATER_RIVERS_MOST 64
+static struct { uint16_t zone; float y; } g_water_rivers[WATER_RIVERS_MOST];
+static unsigned g_water_rivers_n;
+static int g_river_on;
+static float g_river_y;
+static void river_forget(void);
+static void river_set_zone(int zone)
+{
+    const int was = g_river_on;
+    const float was_y = g_river_y;
+    g_river_on = 0, g_river_y = 0.0f;
+    for (unsigned i = 0; i < g_water_rivers_n; ++i)
+        if (g_water_rivers[i].zone == zone)
+            g_river_on = 1, g_river_y = g_water_rivers[i].y;
+    if (was != g_river_on || was_y != g_river_y)
+        river_forget();
+}
 static void water_set_zone(int zone)
 {
     g_water_zone_now = zone;
@@ -171,6 +190,7 @@ static void water_set_zone(int zone)
         if (g_water_depths[i].zone == zone)
             g_water_zone_depth = g_water_depths[i].depth;
     g_water_mode = g_water_set.enabled && g_water_set.style && !g_water_zone_off ? 1 : 0;
+    river_set_zone(zone);
 }
 
 void d3d8_set_water_zones_off(const uint16_t* zones, unsigned n)
@@ -187,6 +207,15 @@ void d3d8_set_water_zone_depths(const uint16_t* zones, const float* depths, unsi
     g_water_depths_n = 0;
     for (unsigned i = 0; zones && depths && i < n && g_water_depths_n < WATER_DEPTHS_MOST; ++i)
         g_water_depths[g_water_depths_n].zone = zones[i], g_water_depths[g_water_depths_n].depth = depths[i], ++g_water_depths_n;
+    if (g_water_zone_now >= 0)
+        water_set_zone(g_water_zone_now);
+}
+
+void d3d8_set_water_zone_rivers(const uint16_t* zones, const float* levels, unsigned n)
+{
+    g_water_rivers_n = 0;
+    for (unsigned i = 0; zones && levels && i < n && g_water_rivers_n < WATER_RIVERS_MOST; ++i)
+        g_water_rivers[g_water_rivers_n].zone = zones[i], g_water_rivers[g_water_rivers_n].y = levels[i], ++g_water_rivers_n;
     if (g_water_zone_now >= 0)
         water_set_zone(g_water_zone_now);
 }

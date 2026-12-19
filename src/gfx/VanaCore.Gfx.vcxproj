@@ -110,6 +110,7 @@
     <ClInclude Include="d3d8_water_level.h" />
     <ClInclude Include="d3d8_water_mirror.h" />
     <ClInclude Include="d3d8_water_rays.h" />
+    <ClInclude Include="d3d8_water_river.h" />
     <ClInclude Include="d3d8_water_sea.h" />
     <ClInclude Include="d3d8_water_ocean.h" />
     <ClInclude Include="d3d8_water_tris.h" />

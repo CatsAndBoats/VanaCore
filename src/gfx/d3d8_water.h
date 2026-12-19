@@ -518,6 +518,7 @@ static int water_ground_under(const float lo[3], const float hi[3]);            
 static uint32_t water_floors_zone(void); /* below: the zone whose floors are held (0 none) */
 static int water_bed(const float lo[3], const float hi[3]); /* d3d8_water_over.h: a tile that's the bed under a surface; the surface */
 static int water_over(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data);
+static int water_river(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data); /* d3d8_water_river.h */
 /* water_draw's debug view: a water model's level surface magenta, its other draws orange, a tile found by its shape green, and the
  * ground's water cyan (water_ground_pass) */
 static void water_draw_view(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data, int model, int shape)
@@ -525,13 +526,15 @@ static void water_draw_view(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t 
     if (model || shape)
         water_view(d, model == 1 ? 0xFF00FFu : model ? 0xFF8000u : 0x00FF00u);
     else if (g_water_mode == 1 && g_water_set.detect == 2)
-        water_ground(d, prim, count, nverts, up_data);
+        water_river(d, prim, count, nverts, up_data), water_ground(d, prim, count, nverts, up_data);
 }
 
-/* water_draw's draw that is neither a tile nor a water model's surface: a sheet of the zone's own meshes (water_sheet), else the
+/* water_draw's draw that is neither a tile nor a water model's surface: a zone's river (water_river), a sheet of its meshes (water_sheet), else the
  * ground's baked water (water_ground), with detect 2; what water_draw returns */
 static int water_draw_other(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, uint32_t up_data, int model)
 {
+    if (!model && water_river(d, prim, count, nverts, up_data))
+        return 1;
     if (g_water_mode != 1 || g_water_set.detect != 2 || model)
         return 0;
     if (water_over(d, prim, count, nverts, up_data))
@@ -702,10 +705,10 @@ static int water_draw(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts
 }
 
 /* Whether a draw is water for the settling snow, which lies on none (GfxDraw game_water): the game's, as it was told already, or
- * one made VanaCore's, in its place or kept for its pass (kept: water_draw's answer) */
+ * one made VanaCore's, in its place or kept for its pass (kept: water_draw's answer). 2: what's drawn over it (water_river) */
 static uint8_t water_marked(const GfxDraw* d, int kept)
 {
-    return (uint8_t)(d->game_water || d->fs.water || (kept == 2 && !g_water_as_is));
+    return d->game_water == 2 ? 2 : (uint8_t)(d->game_water || d->fs.water || (kept == 2 && !g_water_as_is));
 }
 
 /* One of the game's own layers over the water (mode 1, after a tile drawn this frame): unlit, blended, fogged, a static
@@ -1223,21 +1226,7 @@ said:;
 
 #include "d3d8_water_bake.h" /* the ground's draws looked at and found again (bake_find), bake_one_sheet, water_ground_under */
 #include "d3d8_water_over.h" /* a surface over a bed of tiles (water_over, water_bed) */
-
-/* A flat sheet of the ground at the sea's level while VanaCore's sea plane is drawn (sea_own): the game's own sea, its solid
- * floor-coloured sheet. Nashmau's harbour is 80- and 40-yalm squares of one (water_m), drawn solid at 3.36 under its blended
- * sheets at 3.30, each square by the camera's distance. The sea's level came from them, so the plane lay exactly on them and
- * they took the depth test in turn as the camera moved, and a chunk's own water was drawn 3 cm over both: hard-edged squares
- * fighting the sea. They're dropped, and their water with them: the plane is the sea there. One with water: flat as a sea chunk
- * is (its waves). One without (most of Nashmau's: no collision water under them): level, within SEA_SHEET of the sea's level */
-#define SEA_SHEET 0.1f
-static int bake_sea_sheet(const WaterBake* b)
-{
-    const float dx = b->hi[0] - b->lo[0], dz = b->hi[2] - b->lo[2], rise = b->hi[1] - b->lo[1];
-    if (dx < 8.0f || dz < 8.0f || !sea_own(b->lo, b->hi))
-        return 0;
-    return b->n ? rise <= fmaxf(0.3f, 0.03f * fmaxf(dx, dz)) : rise <= 0.05f && fabsf(b->hi[1] - g_sea.y) <= SEA_SHEET;
-}
+#include "d3d8_water_river.h" /* a river laid by its level over its bed (water_river) */
 
 /* From water_draw, for a draw that's neither a tile, a water model's nor a sheet: a lit static chunk of the zone's ground
  * reaching the collision's water, looked at once at each place it's drawn (the cache by its vertices, indices and place), and
@@ -1339,7 +1328,7 @@ static void water_ground_setup(GfxDraw* d, const GfxScene* s, int copies, GfxTex
     d->cull = 1; /* NONE: the chunks' winding is theirs */
     d->fill = 3;
     d->prim = GFX_TRIANGLELIST;
-    water_shade(d, g_wfloor.lo, g_wfloor.hi, I, s->view, 0);
+    water_shade(d, river_box(0), river_box(1), I, s->view, 0);
     if (g_water_set.view) /* the debug view: cyan */
         water_view(d, 0x00FFFFu);
     else if (copies)
