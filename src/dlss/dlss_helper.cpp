@@ -42,6 +42,7 @@
 #include "hw_ipc.h"
 #include "ngx_why.h"
 #include "../shared/vanacore/log_file.hpp"
+#include "../shared/vanacore/version.hpp"
 
 namespace {
 
@@ -535,6 +536,7 @@ void ts_collect(int turn)
 }
 
 bool g_nvidia = false; // the device is on an NVIDIA card (--check: DLSS is asked for only there)
+UINT g_device_id = 0;  // the card's PCI device id (notes::made: DLSS 5's cards)
 
 // The device: on the adapter with `luid` when there is one, else (--check) the first NVIDIA one, or the first other
 // graphics card where there's none (FSR's)
@@ -577,7 +579,11 @@ bool make_device(const LUID* luid, std::string& why)
     DXGI_ADAPTER_DESC1 desc;
     g_nvidia = SUCCEEDED(adapter->GetDesc1(&desc)) && desc.VendorId == 0x10DE;
     snprintf(g_card, sizeof g_card, "%s", adapter_name(adapter).c_str());
-    say("%s: on %s", g_who, g_card);
+    g_device_id = desc.DeviceId;
+    LARGE_INTEGER driver = {}; // 32.0.16.1692: NVIDIA's 616.92 is its last five digits
+    adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);
+    say("%s: on %s (device %04X, driver %u.%u.%u.%u), VanaCore %s", g_who, g_card, desc.DeviceId, HIWORD(driver.HighPart),
+        LOWORD(driver.HighPart), HIWORD(driver.LowPart), LOWORD(driver.LowPart), VANACORE_VERSION_TEXT);
     HRESULT hr = D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g.dev));
     adapter->Release();
     if (FAILED(hr)) {
@@ -695,8 +701,9 @@ NVSDK_NGX_Handle* g_feature = nullptr;
 
 // NGX's own log lines, into this log: DLSS 5's DLL says which network each model number gets ("DLSSNR: Created feature 1
 // (output 3840x2160, network ...x..., preset=0 -> name)", or that a number isn't in the DLL and what it falls back to), which is
-// how the numbers of /vana's "Model (to try)" are told apart. Every line NGX gives, the first 600 of a run, and only when this
-// log is on.
+// how the numbers of /vana's "Model (to try)" are told apart. The first 600 of a run, only when this log is on, and without
+// the lines NGX gives at every start on every card (ngx_noise: some 200 of them, which buried the rest); NGX's own
+// nvsdk_ngx.log, beside this one, has them all.
 //
 // Logging on or not, the lines that speak of an error or a failure are kept as well: NGX's own reason for refusing DLSS 5,
 // which /vana shows beside the result code. The last such line while a DLSS 5 feature is made or run, and failing that the
@@ -704,7 +711,7 @@ NVSDK_NGX_Handle* g_feature = nullptr;
 std::mutex g_why_lock;
 bool g_why_watch = false;
 std::string g_why;     // the last in the window why_watch opens
-std::string g_why_dll; // the first to name nvngx_dlssnr.dll
+std::string g_why_dll; // the first to name nvngx_dlssnr.dll, or to say a DLL is for a newer card
 
 void why_watch(bool on)
 {
@@ -741,12 +748,14 @@ void NVSDK_CONV ngx_log(const char* message, NVSDK_NGX_Logging_Level level, NVSD
             std::lock_guard<std::mutex> lock(g_why_lock);
             if (g_why_watch)
                 g_why = text;
-            if (g_why_dll.empty() && lower.find("dlssnr") != std::string::npos)
+            if (lower.find("newer gpu arch") != std::string::npos)
+                g_why_dll = "this nvngx_dlssnr.dll is for a newer graphics card than this one";
+            else if (g_why_dll.empty() && lower.find("dlssnr") != std::string::npos)
                 g_why_dll = text;
         }
     }
     static int count = 0;
-    if (g_log == nullptr || message == nullptr || count >= 600)
+    if (g_log == nullptr || message == nullptr || count >= 600 || ngx_noise(message))
         return;
     ++count;
     std::string line = message;
@@ -895,7 +904,8 @@ ID3D12Resource* texture(DXGI_FORMAT format, unsigned w, unsigned h, D3D12_RESOUR
     return FAILED(hr) ? nullptr : r;
 }
 
-// Whether there's a DLSS 5 to ask for: its DLL beside this program (NGX's answer comes when the feature is made)
+// Whether there's a DLSS 5 to ask for: its DLL beside this program (NGX's answer comes when the feature is made). The card
+// is the game's to check (gfx_d3d12.c dlss_card): its dlss5_any_card has it tried on any
 void nr_start()
 {
     wchar_t path[MAX_PATH];
@@ -912,7 +922,12 @@ void nr_start()
     }
     int listed = 0;
     NVSDK_NGX_Parameter_GetI(g_caps, "DLSSNR.Available", &listed);
-    say("DLSS helper: DLSS 5: nvngx_dlssnr.dll is here; NGX %s it among what this program can use", listed ? "lists" : "doesn't list");
+    HMODULE file = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    const std::wstring version = file ? crash::version_of(file) : L"";
+    if (file)
+        FreeLibrary(file);
+    say("DLSS helper: DLSS 5: nvngx_dlssnr.dll %ls is here; NGX %s it among what this program can use", version.c_str(),
+        listed ? "lists" : "doesn't list");
     g_nr_available = true;
 }
 
@@ -1845,6 +1860,8 @@ void nr_gone(VanaDlssShared* sh, const std::string& why)
     say("DLSS helper: DLSS 5: %s; DLSS alone", why.c_str());
 }
 
+#include "dlss_notes.h"
+
 // One of the game's handles (duplicated into this process): opened, then closed (the object stays while it's open)
 template <typename T>
 bool open(uint64_t handle, T*& out)
@@ -1912,8 +1929,9 @@ bool take_inputs(VanaDlssShared* sh, std::string& why)
         g_feature = nullptr;
         return false;
     }
-    say("DLSS helper: DLSS from up to %ux%u to %ux%u, quality %d, model %d (generation %u)", sh->in_w, sh->in_h, sh->out_w, sh->out_h,
-        sh->quality, sh->sr_preset, sh->generation);
+    say("DLSS helper: DLSS from up to %ux%u to %ux%u, quality %d (%s), model %d (generation %u)", sh->in_w, sh->in_h, sh->out_w,
+        sh->out_h, sh->quality, notes::quality(sh->quality), sh->sr_preset, sh->generation);
+    notes::made(sh);
     // DLSS 5, when the game asks (its colour then the format it takes). It alone gives up where NGX says no: the
     // game sees nr_available go and hands the colour over as before, DLSS goes on
     if (sh->nr && g_nr_available && sh->color_format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
@@ -2130,6 +2148,7 @@ void run_frame(VanaDlssShared* sh)
     if (sh->cpu_sync)
         SetEvent(g_game_done);
     note_frame(g_fsr_mode ? "FSR" : "DLSS", frame, posted, woke, evaluate, qpc() - from);
+    notes::frame(sh, nr_ran && NVSDK_NGX_SUCCEED(nr));
     // VANA_DLSS_DEBUG=1: the inputs' and the output's middle texels, the first few frames
     static int debugged = 0;
     if (getenv("VANA_DLSS_DEBUG") && debugged < 3 && frame > 20) {
@@ -2671,6 +2690,7 @@ int serve(DWORD pid, const wchar_t* log_path)
     drop_inputs();
     if (!g_fsr_mode)
         NVSDK_NGX_D3D12_Shutdown1(g.dev);
+    notes::end();
     say("%s: %s; done", g_who, let_go ? "the game let it go" : "the game's gone");
     return 0;
 }

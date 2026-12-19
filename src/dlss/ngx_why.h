@@ -45,8 +45,28 @@ std::string ngx_text(const char* message)
     return without_dirs(line);
 }
 
+// The lines NGX gives at every start whatever the card, which say nothing of what runs: its look in its own cache for each
+// feature's DLL (never there: the DLLs are VanaCore's), its settings file, its kernels, its log's own name. Never one that
+// says "error"
+bool ngx_noise(const char* message)
+{
+    std::string lower = message;
+    for (char& c : lower)
+        c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+    if (lower.find("error") != std::string::npos)
+        return false;
+    for (const char* word : {"from cache", "denial value 0 ", "ngxloadconfig", "loadmappingfiledata", "cubin", "ngxrayreconstruction",
+                             "paddedwindownetwork", "setlogfilename", "logging hooks"})
+        if (lower.find(word) != std::string::npos)
+            return true;
+    return false;
+}
+
 bool reads_as_why(const std::string& lower)
 {
+    // "Feature dlssnr failed to load ... from cache": said on every card, where DLSS 5 runs too (ngx_noise)
+    if (lower.find("from cache") != std::string::npos)
+        return false;
     for (const char* word : {"error", "fail", "unable", "unsupported", "not supported", "denied", "invalid", "refus", "signature",
                              "cannot", "can't", "couldn't", "not allowed", "not found", "out of memory", "mismatch"})
         if (lower.find(word) != std::string::npos)
