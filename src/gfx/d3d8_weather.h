@@ -129,10 +129,17 @@ static int wx_kind_of(int weather)
     }
 }
 
+/* a zone with no snow, falling or lying, whatever the weather or a preview: Qu'Bia Arena (206), inside the battlefield, and the
+ * Phanauet Channel (1): a boat ride, the whole zone sliding past the barge */
+static int wx_no_snow(void)
+{
+    return g_rain_zone == 206 || g_rain_zone == 1;
+}
+
 /* the zone has that weather in its model DAT (or it isn't known): none in a zone the server gives a weather it has no look for */
 static int wx_zone_has(int weather)
 {
-    if (g_rain_zone == 206 && wx_kind_of(weather) == 3) /* Qu'Bia Arena: no snow inside the battlefield */
+    if (wx_no_snow() && wx_kind_of(weather) == 3)
         return 0;
     if (g_wx_set.preview >= 0 || !(g_rain_zone_weathers & 0x80000000u))
         return 1;
@@ -183,10 +190,10 @@ static int wx_indoors(void)
 static int wx_snow_too(int weather)
 {
     if (g_wx_set.snow_force) /* whatever the weather; beside a snow the zone has no files for too, which is none of its own */
-        return weather >= 0 && weather <= 19 && g_rain_zone != 206 && !wx_indoors() && !(wx_kind_of(weather) == 3 && wx_zone_has(weather));
+        return weather >= 0 && weather <= 19 && !wx_no_snow() && !wx_indoors() && !(wx_kind_of(weather) == 3 && wx_zone_has(weather));
     if (!g_wx_set.settle || weather < 0 || weather > 19 || wx_kind_of(weather) == 3 || !(g_wx_set.settle_in >> weather & 1u))
         return 0;
-    if (g_rain_zone == 206 || wx_indoors())
+    if (wx_no_snow() || wx_indoors())
         return 0;
     return !g_wx_set.settle_zones || ((g_rain_zone_weathers & 0x80000000u) && (g_rain_zone_weathers & (1u << 12 | 1u << 13)));
 }
@@ -196,7 +203,7 @@ static void wx_tick(float dt)
 {
     const int weather = wx_weather();
     const int kind = g_wx_set.on && weather >= 0 && wx_zone_has(weather) ? wx_kind_of(weather) : -1;
-    if (g_rain_zone == 206)
+    if (wx_no_snow())
         g_wx_amt[3] = 0.0f; /* no lingering flakes on entry */
     /* a weather coming, or a new zone: its own heading (weather.wind.fixed off), so no two storms blow alike. The kind going
      * keeps the one it had as it fades */
