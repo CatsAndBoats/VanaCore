@@ -61,6 +61,15 @@ std::wstring install_value(const wchar_t* key_name, const wchar_t* value)
     return ok ? trimmed(text) : std::wstring();
 }
 
+// The PlayOnlines there can be, in the order VanaCore looks: [client] retail.region's value, its registry key, its tools' folder
+// in FINAL FANTASY XI's, its name
+struct Region {
+    const wchar_t *name, *key, *tools, *label;
+};
+constexpr Region kRegions[] = {{L"us", L"PlayOnlineUS", L"ToolsUS", L"North America"},
+                               {L"eu", L"PlayOnlineEU", L"ToolsEU", L"Europe"},
+                               {L"jp", L"PlayOnline", L"Tools", L"Japan"}};
+
 // The renderers the Graphics tab offers: [graphics] renderer's value, its name
 struct Renderer {
     const wchar_t *value, *name;
@@ -124,10 +133,6 @@ void Home::detect()
                 install_.pol = pol;
         }
     }
-    struct Region {
-        const wchar_t *name, *key, *tools;
-    };
-    static const Region kRegions[] = {{L"us", L"PlayOnlineUS", L"ToolsUS"}, {L"eu", L"PlayOnlineEU", L"ToolsEU"}, {L"jp", L"PlayOnline", L"Tools"}};
     const std::wstring wanted = ini_get(L"client", L"retail.region");
     // Retail's two more passes: an install whose FFXiMain.dll is gone (taken out to mend an update) while its folder and
     // PlayOnline are there, as VanaCore.exe --retail finds it, so START can open the PlayOnline that puts the file back
@@ -175,6 +180,28 @@ void Home::detect()
         static const wchar_t* const kMonths[] = {L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun", L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"};
         ffxi_date_ = std::to_wstring(local.wDay) + L" " + kMonths[(local.wMonth + 11) % 12] + L" " + std::to_wstring(local.wYear);
     }
+}
+
+// The PlayOnlines installed (as VanaCore.exe --retail finds them), and the one the profile form has when it isn't: the form
+// offers them when there's more than one
+std::vector<Home::Choice> Home::region_choices() const
+{
+    std::vector<Choice> out;
+    for (const Region& region : kRegions) {
+        const std::wstring pol = install_value(region.key, L"1000");
+        const bool there = !pol.empty() && exists(pol + L"\\pol.exe") && !install_value(region.key, L"0001").empty();
+        if (there || same(account_region_, region.name))
+            out.push_back({region.name, there ? std::wstring(region.label) : std::wstring(region.label) + L" (not installed)"});
+    }
+    return out;
+}
+
+std::wstring Home::account_region() const
+{
+    if (!account_region_.empty())
+        return account_region_;
+    const std::vector<Choice> list = region_choices();
+    return list.empty() ? L"" : list[0].value;
 }
 
 std::wstring Home::pick_folder(const wchar_t* title) const
@@ -552,6 +579,8 @@ std::wstring Home::drop_value(int d) const
         return form_.version;
     if (d == kPolSlot) // (Retail's profile form's: "" none)
         return account_slot_;
+    if (d == kPolRegion)
+        return account_region();
     if (d == kAddonFont) // ([client] imgui.font: unset, Agave)
         return trimmed(ini_get(L"client", L"imgui.font"));
     if (d == kVanaCoreVersion) // ([app] vanacore.version: unset, Auto)
@@ -597,6 +626,8 @@ std::vector<Home::Choice> Home::choices(int d) const
         return version_choices();
     if (d == kPolSlot)
         return slot_choices();
+    if (d == kPolRegion)
+        return region_choices();
     if (d == kVanaCoreVersion)
         return vanacore_choices();
     if (d == kAutoGap) { // (Multi-Account's gap; one the file has that isn't listed too)
@@ -738,6 +769,8 @@ void Home::pick(int index)
         form_.version = value;
     } else if (drop_ == kPolSlot) {
         account_slot_ = value;
+    } else if (drop_ == kPolRegion) {
+        account_region_ = value;
     } else if (drop_ == kAddonFont) {
         ini_set(L"client", L"imgui.font", value.empty() ? nullptr : &value);
     } else if (drop_ == kVanaCoreVersion) {

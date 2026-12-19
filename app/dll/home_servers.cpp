@@ -114,29 +114,31 @@ std::wstring read_ini(const std::wstring& ini, const wchar_t* section, const wch
 
 // A PlayOnline member slot's password, in Windows Credential Manager (a generic credential, this Windows user's, this PC's):
 // VanaCore reads it at PlayOnline's password prompt (src\core\pollogin.cpp, the same name). Slots, not profiles: two profiles
-// on one slot share it. Its One-Time Password key (what the account's authenticator app was set up with, for an account with
+// on one slot share it. Europe's and Japan's PlayOnline, picked in the profile ([client] retail.region), have slots of their
+// own ("EU/slot 1"): each PlayOnline has its own member list. Its One-Time Password key (what the account's authenticator app was set up with, for an account with
 // two-step login) is kept the same way beside it, `what` kOtp: VanaCore makes the six digits from it (src\core\totp.h).
 const wchar_t kOtp[] = L"/otp";
 // How to get the key and where to put it, in plain steps: the form's Open Instructions
 constexpr wchar_t kOtpGuidePage[] = L"https://github.com/" VCAPP_GITHUB_REPO L"/blob/main/docs/one-time-password.md";
 
-std::wstring slot_target(const std::wstring& slot, const wchar_t* what = L"")
+std::wstring slot_target(const std::wstring& region, const std::wstring& slot, const wchar_t* what = L"")
 {
-    return L"VanaCore/PlayOnline/slot " + slot + what;
+    const wchar_t* own = same(region, L"eu") ? L"EU/" : same(region, L"jp") ? L"JP/" : L"";
+    return std::wstring(L"VanaCore/PlayOnline/") + own + L"slot " + slot + what;
 }
 
-bool has_slot_password(const std::wstring& slot, const wchar_t* what = L"")
+bool has_slot_password(const std::wstring& region, const std::wstring& slot, const wchar_t* what = L"")
 {
     PCREDENTIALW found = nullptr;
-    if (slot.empty() || !CredReadW(slot_target(slot, what).c_str(), CRED_TYPE_GENERIC, 0, &found))
+    if (slot.empty() || !CredReadW(slot_target(region, slot, what).c_str(), CRED_TYPE_GENERIC, 0, &found))
         return false;
     CredFree(found);
     return true;
 }
 
-bool save_slot_password(const std::wstring& slot, const std::wstring& password, const wchar_t* what = L"")
+bool save_slot_password(const std::wstring& region, const std::wstring& slot, const std::wstring& password, const wchar_t* what = L"")
 {
-    std::wstring target = slot_target(slot, what), user = L"PlayOnline slot " + slot + (what[0] != 0 ? L" One-Time Password key" : L"");
+    std::wstring target = slot_target(region, slot, what), user = L"PlayOnline slot " + slot + (what[0] != 0 ? L" One-Time Password key" : L"");
     CREDENTIALW c{};
     c.Type = CRED_TYPE_GENERIC;
     c.TargetName = target.data();
@@ -1193,10 +1195,83 @@ void Home::draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hin
     hits_.add(kFormField + field, box);
 }
 
-// The Accounts tab: Add Account, its form (a name and a password) while it's open, then the server's accounts (the one START
-// uses ticked; edit, delete)
+// The form on the Accounts tab, in the list's place: USERNAME and PASSWORD, Cancel and Save; a profile's: its NAME, its
+// PlayOnline's region (more than one installed), its PlayOnline member slot, and with one that slot's password and One-Time
+// Password key (Windows Credential Manager)
+void Home::page_account_form(const D2D1_RECT_F& r)
+{
+    const Server& s = current();
+    const bool profiles = s.retail(), edit = account_form_ >= 0;
+    float y = r.top + 10;
+    const std::wstring title = std::wstring(edit ? L"EDIT " : L"ADD ") + (profiles ? L"PROFILE" : L"ACCOUNT");
+    canvas_.text(title, ui::Font::Label, r.left, y, ui::rgb(ui::pal::dim));
+    if (profiles) { // (its settings file, at the heading's right)
+        const std::wstring file = canvas_.fit(edit ? L"Its settings stay in " + s.accounts[account_form_].file : L"Its settings start as a copy of " + s.accounts[s.account].user + L"'s",
+                                              ui::Font::Small, r.right - r.left - 130, false);
+        canvas_.text(file, ui::Font::Small, r.right - canvas_.text_width(file, ui::Font::Small), y, ui::rgb(ui::pal::dim));
+    }
+    y += 22;
+    canvas_.line(r.left, y, r.right, y, ui::rgb(ui::pal::white, 0.08f));
+    const float gap = 16, w = (r.right - r.left - gap) / 2, right = r.left + w + gap;
+    y += 18;
+    const auto label = [&](const wchar_t* text, float x) { canvas_.text(text, ui::Font::Label, x, y, ui::rgb(ui::pal::dim)); };
+    const auto box = [&](float x) { return D2D1::RectF(x, y + 12, x + w, y + 42); };
+    const auto drop = [&](int d, float x) {
+        const std::wstring value = drop_value(d);
+        std::wstring shown = value;
+        for (const Choice& c : choices(d))
+            if (!c.sep && same(c.value, value))
+                shown = c.label;
+        draw_field(d, box(x), shown);
+    };
+    label(profiles ? L"NAME" : L"USERNAME", r.left);
+    draw_text_field(kFieldUser, box(r.left), profiles ? L"What to call it" : L"The account's name", false);
+    if (!profiles) {
+        label(L"PASSWORD", right);
+        draw_text_field(kFieldPassword, box(right), edit ? L"Empty: keep it as it is" : L"Kept for this Windows user only", true);
+    } else {
+        if (region_choices().size() > 1) {
+            label(L"PLAYONLINE REGION", right);
+            drop(kPolRegion, right);
+        }
+        y += 56;
+        label(L"PLAYONLINE SLOT", r.left);
+        drop(kPolSlot, r.left);
+        if (!account_slot_.empty()) {
+            label(L"PASSWORD", right);
+            draw_text_field(kFieldPassword, box(right), L"Kept in Windows Credential Manager", true, has_slot_password(account_region_, account_slot_));
+            y += 56; // (an account with two-step login's key; beside it, Open Instructions: its setup page)
+            label(L"ONE-TIME PASSWORD KEY", r.left);
+            draw_text_field(kFieldOtp, box(r.left), L"The authenticator's setup key, if the account has one", true,
+                            has_slot_password(account_region_, account_slot_, kOtp));
+            const std::wstring guide = L"Open Instructions";
+            const float gy = y + 27;
+            const D2D1_RECT_F gb = D2D1::RectF(right, gy - ui::kButtonH / 2, right + canvas_.button_width(guide, ui::icon::open), gy + ui::kButtonH / 2);
+            canvas_.button(gb, guide, ui::Button::Secondary, t_of(kOtpGuide), true, ui::icon::open);
+            hits_.add(kOtpGuide, gb);
+        }
+    }
+    y += 72;
+    const float h = ui::kButtonH / 2;
+    const std::wstring save = L"Save", cancel = L"Cancel";
+    const float sw = canvas_.button_width(save, ui::icon::check), cw = canvas_.button_width(cancel);
+    const D2D1_RECT_F sb = D2D1::RectF(r.right - sw, y - h, r.right, y + h), cb = D2D1::RectF(sb.left - 8 - cw, y - h, sb.left - 8, y + h);
+    const bool ready = !trimmed(account_user_).empty() && (profiles || edit || !account_password_.empty());
+    canvas_.button(cb, cancel, ui::Button::Secondary, t_of(kFormCancel));
+    hits_.add(kFormCancel, cb);
+    canvas_.button(sb, save, ui::Button::Accent, t_of(kFormSave), ready, ui::icon::check);
+    if (ready)
+        hits_.add(kFormSave, sb);
+}
+
+// The Accounts tab: Add Account and the server's accounts (the one START uses ticked; edit, delete), or while one's being added
+// or edited its form alone (page_account_form)
 void Home::page_accounts(const D2D1_RECT_F& r)
 {
+    if (account_form_ != -2) {
+        page_account_form(r);
+        return;
+    }
     Server& s = current();
     const bool profiles = s.retail(); // (Retail's: profiles, a name and a settings file each; PlayOnline does the login)
     float y = r.top + 10; // (the heading's row: its button as far from the panel's top as from the line under it)
@@ -1211,65 +1286,10 @@ void Home::page_accounts(const D2D1_RECT_F& r)
     hits_.add(kNewAccount, a);
     y += 22;
     canvas_.line(r.left, y, r.right, y, ui::rgb(ui::pal::white, 0.08f));
-    float top = y + 4;
-    if (account_form_ != -2) { // the form: USERNAME and PASSWORD (a profile: its NAME), Cancel and Save
-        const float gap = 16, w = (r.right - r.left - gap) / 2, fy = top + 14;
-        canvas_.text(profiles ? L"NAME" : L"USERNAME", ui::Font::Label, r.left, fy, ui::rgb(ui::pal::dim));
-        draw_text_field(kFieldUser, D2D1::RectF(r.left, fy + 12, r.left + w, fy + 42), profiles ? L"What to call it" : L"The account's name", false);
-        if (!profiles) {
-            canvas_.text(L"PASSWORD", ui::Font::Label, r.left + w + gap, fy, ui::rgb(ui::pal::dim));
-            draw_text_field(kFieldPassword, D2D1::RectF(r.left + w + gap, fy + 12, r.right, fy + 42),
-                            account_form_ >= 0 ? L"Empty: keep it as it is" : L"Kept for this Windows user only", true);
-        } else {
-            canvas_.text(canvas_.fit(account_form_ >= 0 ? L"Its settings stay in " + s.accounts[account_form_].file : L"Its settings start as a copy of " + s.accounts[s.account].user + L"'s",
-                                     ui::Font::Small, r.right - (r.left + w + gap), false),
-                         ui::Font::Small, r.left + w + gap, fy + 27, ui::rgb(ui::pal::dim));
-        }
-        float by = fy + 64;
-        if (profiles) { // its PlayOnline member slot, and with one that slot's password and One-Time Password key (Windows Credential Manager)
-            const float sy = fy + 56;
-            canvas_.text(L"PLAYONLINE SLOT", ui::Font::Label, r.left, sy, ui::rgb(ui::pal::dim));
-            std::wstring shown = account_slot_;
-            for (const Choice& c : slot_choices())
-                if (!c.sep && same(c.value, account_slot_))
-                    shown = c.label;
-            draw_field(kPolSlot, D2D1::RectF(r.left, sy + 12, r.left + w, sy + 42), shown);
-            if (!account_slot_.empty()) {
-                canvas_.text(L"PASSWORD", ui::Font::Label, r.left + w + gap, sy, ui::rgb(ui::pal::dim));
-                draw_text_field(kFieldPassword, D2D1::RectF(r.left + w + gap, sy + 12, r.right, sy + 42),
-                                L"Kept in Windows Credential Manager", true, has_slot_password(account_slot_));
-            }
-            by = sy + 64;
-            if (!account_slot_.empty()) { // (a row of its own under the slot and password: an account with two-step login;
-                                          // beside the key, Open Instructions: its setup page)
-                const float oy = sy + 56;
-                canvas_.text(L"ONE-TIME PASSWORD KEY", ui::Font::Label, r.left, oy, ui::rgb(ui::pal::dim));
-                draw_text_field(kFieldOtp, D2D1::RectF(r.left, oy + 12, r.left + w, oy + 42), L"The authenticator's setup key, if the account has one", true,
-                                has_slot_password(account_slot_, kOtp));
-                const std::wstring guide = L"Open Instructions";
-                const float gx = r.left + w + gap, gw = canvas_.button_width(guide, ui::icon::open), gy = oy + 27;
-                const D2D1_RECT_F gb = D2D1::RectF(gx, gy - ui::kButtonH / 2, gx + gw, gy + ui::kButtonH / 2);
-                canvas_.button(gb, guide, ui::Button::Secondary, t_of(kOtpGuide), true, ui::icon::open);
-                hits_.add(kOtpGuide, gb);
-                by = oy + 64;
-            }
-        }
-        const float h = ui::kButtonH / 2;
-        const std::wstring save = L"Save", cancel = L"Cancel";
-        const float sw = canvas_.button_width(save, ui::icon::check), cw = canvas_.button_width(cancel);
-        const D2D1_RECT_F sb = D2D1::RectF(r.right - sw, by - h, r.right, by + h), cb = D2D1::RectF(sb.left - 8 - cw, by - h, sb.left - 8, by + h);
-        const bool ready = !trimmed(account_user_).empty() && (profiles || account_form_ >= 0 || !account_password_.empty());
-        canvas_.button(cb, cancel, ui::Button::Secondary, t_of(kFormCancel));
-        hits_.add(kFormCancel, cb);
-        canvas_.button(sb, save, ui::Button::Accent, t_of(kFormSave), ready, ui::icon::check);
-        if (ready)
-            hits_.add(kFormSave, sb);
-        top = by + h + 10;
-        canvas_.line(r.left, top - 4, r.right, top - 4, ui::rgb(ui::pal::white, 0.08f));
-    }
+    const float top = y + 4;
     const float row = 30;
     const int rows = std::max(0, static_cast<int>((r.bottom - top) / row)), count = static_cast<int>(s.accounts.size());
-    if (count == 0 && account_form_ == -2) {
+    if (count == 0) {
         canvas_.text(website ? L"Not signed in yet: press " + directory::button(s.host) + L", or START, and finish in your browser"
                              : L"No accounts yet: add the one you log in to " + s.name + L" with",
                      ui::Font::Small, r.left, top + row / 2, ui::rgb(ui::pal::dim));
@@ -1329,7 +1349,7 @@ void Home::page_accounts(const D2D1_RECT_F& r)
             hits_.add(id + part, b);
             tip(id + part, part == 3   ? L"Desktop shortcut: starts FFXI with " + s.accounts[i].user
                            : part == 4 ? L"Duplicate: a new profile with " + s.accounts[i].user + L"'s settings"
-                           : part == 1 ? (profiles ? L"Rename" : L"Edit")
+                           : part == 1 ? L"Edit"
                                        : L"Delete " + s.accounts[i].user);
         }
     }
@@ -1544,6 +1564,7 @@ bool Home::press_servers(int hit)
         account_password_.clear();
         account_otp_.clear();
         account_slot_.clear();
+        account_region_ = s.retail() ? trimmed(read_ini(ini_, L"client", L"retail.region")) : L""; // (as its settings' copy has it)
         field_ = kFieldUser;
         return true;
     }
@@ -1578,13 +1599,16 @@ bool Home::press_servers(int hit)
         // its PlayOnline slot in its own file ([client] retail.slot, none taken out), the slot's password typed to Windows
         set_in(dir_ + L"\\" + s.accounts[saved].file, L"client", L"retail.slot", account_slot_.empty() ? nullptr : &account_slot_);
         s.accounts[saved].slot = account_slot_;
-        if (!account_slot_.empty() && !account_password_.empty() && !save_slot_password(account_slot_, account_password_))
+        set_in(dir_ + L"\\" + s.accounts[saved].file, L"client", L"retail.region", account_region_.empty() ? nullptr : &account_region_);
+        if (saved == s.account)
+            detect(); // (its PlayOnline may be another now)
+        if (!account_slot_.empty() && !account_password_.empty() && !save_slot_password(account_region_, account_slot_, account_password_))
             note_ = L"Windows didn't keep the password (Credential Manager): type it again";
         if (!account_slot_.empty() && !trimmed(account_otp_).empty()) { // (as its letters alone; an otpauth:// link's secret)
             std::wstring key = vanacore::totp::key_text(trimmed(account_otp_));
             if (key.empty())
                 note_ = L"That isn't a One-Time Password key (letters and the digits 2 to 7): not saved";
-            else if (!save_slot_password(account_slot_, key, kOtp))
+            else if (!save_slot_password(account_region_, account_slot_, key, kOtp))
                 note_ = L"Windows didn't keep the One-Time Password key (Credential Manager): type it again";
             SecureZeroMemory(key.data(), key.size() * sizeof(wchar_t));
         }
@@ -1699,6 +1723,7 @@ bool Home::press_servers(int hit)
             account_password_.clear();
             account_otp_.clear();
             account_slot_ = s.retail() ? trimmed(read_ini(dir_ + L"\\" + s.accounts[i].file, L"client", L"retail.slot")) : L"";
+            account_region_ = s.retail() ? trimmed(read_ini(dir_ + L"\\" + s.accounts[i].file, L"client", L"retail.region")) : L"";
             field_ = s.retail() ? kFieldUser : kFieldPassword;
         } else if (part == 3) {
             make_shortcut(i);

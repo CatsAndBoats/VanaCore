@@ -97,7 +97,9 @@ listed in `[app.profiles]` as `<n>=<name>|<file>`, `[app] profile` the one picke
 have a desktop shortcut. A profile's PlayOnline slot (`[client] retail.slot` in its file) has VanaCore log in to that member of
 PlayOnline's list, with the slot's password and, for an account with two-step login, its One-Time Password key (what its
 authenticator app was set up with: VanaCore makes the six digits), both typed in the profile's form and kept in Windows
-Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot <n>/otp`), never in a file; the form's Open
+Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot <n>/otp`), never in a file; with more than one PlayOnline
+installed the form has a PlayOnline Region too (`[client] retail.region`), Europe's and Japan's slots kept apart from North
+America's (`VanaCore/PlayOnline/EU/slot <n>`, `JP/`); the form's Open
 Instructions opens the player's guide to the key, [docs/one-time-password.md](../docs/one-time-password.md). With two profiles or more, each has a Multi Start switch, which puts its file in `[app.autostart]` (`<n>=<file>`), and the
 profile list beside START has Multi-Account at its top (`[app] multi=1` while it's picked, `0` once a profile is; switching
 a second profile's Multi Start on picks it, as does an App that finds two or more on and no `multi` yet): START then reads START (n) and

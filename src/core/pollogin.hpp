@@ -9,7 +9,8 @@
 // password from Windows Credential Manager ("VanaCore/PlayOnline/slot <n>", a generic credential the App saves) in place
 // of the dialog's field. An account with a One-Time Password (two-step) connects the same way when the slot has its key
 // ("VanaCore/PlayOnline/slot <n>/otp", what the authenticator app was set up with): the six digits are made from it as
-// the app makes them (totp.h) and go in with the password. Where Connect can't be called (another dialog) it types the
+// the app makes them (totp.h) and go in with the password. With [client] retail.region=eu or jp the names are
+// "VanaCore/PlayOnline/EU/slot <n>" and JP's: each PlayOnline has its own member list. Where Connect can't be called (another dialog) it types the
 // password, and the One-Time Password, on the dialog's software keyboards and presses Connect; with a One-Time Password
 // and no key saved, that one's keyboard is left open for the player. No password saved: PlayOnline asks as usual. From the
 // member list on, PlayOnline gets no mouse till it's done (the mouse is held still for it, its DirectInput mouse reads
@@ -19,7 +20,7 @@
 // line in the log; it never tries twice.
 namespace vanacore::pollogin {
 
-// Reads [client] retail.slot from `ini`. Retail only, from polviewer::install.
+// Reads [client] retail.slot and retail.region from `ini`. Retail only, from polviewer::install.
 void install(const wchar_t* ini);
 
 // Once a PlayOnline frame, on its thread (polviewer.cpp's frame wait)

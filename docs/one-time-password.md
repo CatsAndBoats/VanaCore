@@ -61,7 +61,8 @@ That's it. Press **START**: VanaCore types the password, makes the six digits an
 - **The box looks empty when I come back:** a saved key shows as six dots. Leave it alone to keep it, or paste a new
   key over it.
 - **To remove the key:** open Windows' **Credential Manager**, go to **Windows Credentials**, and remove
-  `VanaCore/PlayOnline/slot 1/otp` (the number is your slot).
+  `VanaCore/PlayOnline/slot 1/otp` (the number is your slot; `VanaCore/PlayOnline/EU/slot 1/otp` if you picked Europe
+  as the profile's PlayOnline Region).
 - **The code is refused:** check your PC's clock. The digits are made from the time, so a clock that is minutes out
   makes wrong ones. Windows Settings > Time & language > Date & time > **Sync now**.
 - **The key isn't saved:** a key is only the letters A to Z and the digits 2 to 7. If yours has other characters, it

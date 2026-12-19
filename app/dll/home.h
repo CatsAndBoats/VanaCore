@@ -111,7 +111,7 @@ private:
     static constexpr int kAccountParts = 6; // (kAccountRow's ids a row)
     // the Graphics tab's six (kMode to kBackgroundFps), then the Settings tab's, then the server form's, then the Settings
     // tab's VanaCore version
-    enum Drop { kMode, kResolution, kUiResolution, kMaxFps, kCutsceneFps, kBackgroundFps, kAddonFont, kLoginVersion, kVanaCoreVersion, kPolSlot, kAutoGap, kDrops };
+    enum Drop { kMode, kResolution, kUiResolution, kMaxFps, kCutsceneFps, kBackgroundFps, kAddonFont, kLoginVersion, kVanaCoreVersion, kPolSlot, kAutoGap, kPolRegion, kDrops };
     // A drop-down's choice: what's written, what's shown; sep: a line between groups
     struct Choice {
         std::wstring value, label;
@@ -264,6 +264,8 @@ private:
     std::vector<Choice> choices(int d) const;
     void draw_field(int d, const D2D1_RECT_F& field, std::wstring shown, bool hit = true);
     std::vector<Choice> slot_choices() const;
+    std::vector<Choice> region_choices() const;
+    std::wstring account_region() const; // the profile form's PlayOnline: the one picked, else the first installed
     void draw_drop();
     void pick(int index);
     float t_of(int hit) const;
@@ -340,6 +342,7 @@ private:
     std::wstring& field_text(int field);
     void draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hint, bool secret, bool kept = false);
     void page_accounts(const D2D1_RECT_F& r);
+    void page_account_form(const D2D1_RECT_F& r);
     void page_directory(const D2D1_RECT_F& r);
     void page_install(const D2D1_RECT_F& r);
     void page_server_form(const D2D1_RECT_F& r);
@@ -460,6 +463,7 @@ private:
     int account_form_ = -2;
     std::wstring account_user_, account_password_;
     std::wstring account_slot_; // a Retail profile's PlayOnline member slot ("" none, "1" to "20"): [client] retail.slot
+    std::wstring account_region_; // ... its [client] retail.region ("us", "eu", "jp"; "" the first installed)
     std::wstring account_otp_;  // ... and that slot's One-Time Password key as typed (plain, till saved; "" keeps the one saved)
     int field_ = -1; // the field being typed in (Field), -1 none
     std::wstring note_; // the Profiles tab's line after something was done (a shortcut made), till the tab's left

@@ -106,6 +106,7 @@ enum class Stage { Off, Patch, WaitList, Move, Opened, Prompt, Keyboard, Typed, 
 using CountFn = int(__thiscall*)(void* self);
 
 int g_slot = 0; // [client] retail.slot: 1 the first member
+const wchar_t* g_region = L""; // [client] retail.region eu or jp: "EU/", "JP/", before the slot in its saved password's name
 Stage g_stage = Stage::Off;
 std::uintptr_t g_base = 0;
 CountFn g_count = nullptr;
@@ -313,7 +314,7 @@ void press(UINT key)
 // Password key
 bool slot_kept(const wchar_t* what, std::wstring& text)
 {
-    const std::wstring target = L"VanaCore/PlayOnline/slot " + std::to_wstring(g_slot) + what;
+    const std::wstring target = std::wstring(L"VanaCore/PlayOnline/") + g_region + L"slot " + std::to_wstring(g_slot) + what;
     PCREDENTIALW found = nullptr;
     if (!CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &found))
         return false;
@@ -682,6 +683,9 @@ void install(const wchar_t* ini)
     if (slot < 1 || slot > 20)
         return;
     g_slot = slot;
+    wchar_t region[16] = {}; // (each PlayOnline has its own member list, so its own slots)
+    GetPrivateProfileStringW(L"client", L"retail.region", L"", region, 16, ini);
+    g_region = _wcsicmp(region, L"eu") == 0 ? L"EU/" : _wcsicmp(region, L"jp") == 0 ? L"JP/" : L"";
     g_stage = Stage::Patch;
     log::write(L"PlayOnline login: member slot %d is picked for you ([client] retail.slot)", slot);
 }
