@@ -60,7 +60,8 @@ constexpr std::uint8_t kShip = 0x40;
 // Whether a placement's name (16 characters, ended by a space or a NUL if it's shorter) is one of the pieces of a ferry's or an
 // airship's collision at a dock: "ship" and, between its underscores, "id" (and a number), "room" or "path": id_ship_path and
 // id_ship_room (Aht Urhgan Whitegate, Nashmau), ship_id and ship_room (Selbina, Mhaura), ship_id1 (Bibiki Bay), ship_f_id and
-// ship_f_room (the airships' four ports and Kazham), ship_id_add (Port Jeuno). No zone draws anything by these names. Not the
+// ship_f_room (the airships' four ports and Kazham), ship_id_add (Port Jeuno); or jag_k_ikada01, the barge's at its landings in
+// Carpenters' Landing (not Norg's drawn rafts, ikada01 to ikada15). No zone draws anything by these names. Not the
 // step up to an airship (ship_f_id_step), nor Port Bastok's own ship (ship_in, ship_com).
 bool ship_name(const char* name);
 

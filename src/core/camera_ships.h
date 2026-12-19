@@ -5,6 +5,8 @@
 // (ShipsPassed: the game's camera update, view_follow(), and VanaCore's own wall_ray()), such a ship's pieces are made ones the
 // game's checks go past, and put back after, so walking and everything else meet them as ever. With the ship in they aren't
 // touched: it's there to be seen, and stops the camera.
+// The Phanauet Channel barge's landings (Carpenters' Landing) have a gate besides, shut while no barge is in: a box 10 wide and 10
+// high across the jetty's end with nothing drawn for it, which stopped the camera as the raft's collision did. It goes with its raft.
 // How a check is made to go past one: a placement's matrix has the sub-area it's in at +0xBC, and the checks (the ray, the floor,
 // the ceiling) leave out those of the sub-area that is loaded, as its own collision stands in for them.
 // camera.cpp includes this inside its anonymous namespace, before camera_walls.h; it is no file of its own.
@@ -20,18 +22,28 @@ constexpr std::size_t kShipMatrix = 0xC0, kShipMatrixAt = 0x30, kShipMatrixArea 
 constexpr std::uint32_t kShipCountMost = 20000; // the zones have up to 6,000 or so
 constexpr unsigned kShipsMost = 32;             // Port Jeuno's four docks have 12
 constexpr float kShipReach = 6.0f;              // a ship this near a piece's place is the one it's for (the cabins' places are 4 off)
+// Its grid: cells of 4 yalms, 0,0 in the middle, each a pointer to a list: a head (its low 11 bits a count), that many pairs of a
+// matrix and a mesh, and the next list, where the zone's doors are, their matrices not the placements'
+constexpr std::size_t kShipAcross = 0x48, kShipDown = 0x4C, kShipCells = 0x60;
+constexpr float kShipCell = 4.0f;
+constexpr int kGateCells = 4, kGateLists = 8; // cells looked through each way from the raft's, lists in one
+constexpr float kGateReach = 16.0f;           // the gates are 13.9 from their rafts' places
+constexpr unsigned kGatesMost = 4;
 constexpr ULONGLONG kShipLook = 250;            // ms between looks for the ships
 constexpr ULONGLONG kShipSearch = 5000;         // ... and for the pieces, in a zone with none found (or not all there yet)
 
 struct ShipPiece {
     std::uint8_t* matrix; // the game's
     float at[3];          // its place, as found: checked before it's touched
+    bool gated;           // a raft of the barge's, with a gate (find_gates)
     bool away;            // its ship isn't in
     bool passed;          // made one the checks go past, its sub-area kept:
     std::uint32_t area;
 };
 ShipPiece g_ships[kShipsMost];
 unsigned g_ship_count = 0;
+ShipPiece g_gates[kGatesMost]; // the shut gates of the rafts that aren't in, found again at each look
+unsigned g_gate_count = 0;
 std::uint8_t* g_ship_zone = nullptr; // the collision they were found in, its data and matrices
 std::uint32_t g_ship_data = 0, g_ship_matrices = 0;
 ULONGLONG g_ship_looked = 0, g_ship_searched = 0;
@@ -80,7 +92,58 @@ void find_ships(std::uint8_t* zone)
         if (!ship_same_place(at, &ship_field<float>(matrix, kShipMatrixAt)))
             continue;
         ShipPiece& piece = g_ships[g_ship_count++];
-        piece = {matrix, {at[0], at[1], at[2]}, false, false, 0};
+        piece = {matrix, {at[0], at[1], at[2]}, std::strncmp(reinterpret_cast<const char*>(record), "jag_k_ikada01", 13) == 0, false, false, 0};
+    }
+}
+
+// A matrix of a list past a cell's first: a gate if it's near the raft's place
+void note_gate(const ShipPiece& raft, std::uint8_t* matrix)
+{
+    const float* const at = &ship_field<float>(matrix, kShipMatrixAt);
+    const float dx = at[0] - raft.at[0], dz = at[2] - raft.at[2];
+    if (!(dx * dx + dz * dz < kGateReach * kGateReach) || g_gate_count == kGatesMost)
+        return;
+    for (unsigned i = 0; i < g_gate_count; ++i)
+        if (g_gates[i].matrix == matrix)
+            return;
+    g_gates[g_gate_count++] = {matrix, {at[0], at[1], at[2]}, false, true, false, 0};
+}
+
+// The doors in one cell's lists (the first list is the placements')
+void cell_gates(const ShipPiece& raft, std::uint32_t list)
+{
+    for (int hop = 0; list != 0 && hop < kGateLists; ++hop) {
+        auto* const at = reinterpret_cast<std::uint8_t*>(list);
+        const std::uint32_t pairs = ship_field<std::uint32_t>(at, 0) & 0x7FF;
+        for (std::uint32_t k = 0; hop != 0 && k < pairs; ++k)
+            if (const std::uint32_t matrix = ship_field<std::uint32_t>(at, 4 + k * 8); matrix != 0)
+                note_gate(raft, reinterpret_cast<std::uint8_t*>(matrix));
+        list = ship_field<std::uint32_t>(at, 4 + pairs * 8);
+    }
+}
+
+// The gates of the rafts that aren't in
+void find_gates()
+{
+    g_gate_count = 0;
+    __try {
+        std::uint8_t* const zone = ship_zone();
+        if (zone == nullptr || zone != g_ship_zone)
+            return;
+        const int across = ship_field<int>(zone, kShipAcross), down = ship_field<int>(zone, kShipDown);
+        const auto* const cells = reinterpret_cast<const std::uint32_t*>(ship_field<std::uint32_t>(zone, kShipCells));
+        for (unsigned i = 0; cells != nullptr && i < g_ship_count; ++i) {
+            const ShipPiece& raft = g_ships[i];
+            if (!raft.gated || !raft.away)
+                continue;
+            const int cx = static_cast<int>(std::floor(raft.at[0] / kShipCell)) + across / 2;
+            const int cz = static_cast<int>(std::floor(raft.at[2] / kShipCell)) + down / 2;
+            for (int z = std::max(cz - kGateCells, 0); z <= std::min(cz + kGateCells, down - 1); ++z)
+                for (int x = std::max(cx - kGateCells, 0); x <= std::min(cx + kGateCells, across - 1); ++x)
+                    cell_gates(raft, cells[z * across + x]);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_gate_count = 0;
     }
 }
 
@@ -118,6 +181,7 @@ void ships_frame(bool world)
         ships_search(now);
     else
         g_ship_count = 0, g_ship_zone = nullptr;
+    g_gate_count = 0;
     if (g_ship_count == 0)
         return;
     if (had == 0)
@@ -134,6 +198,21 @@ void ships_frame(bool world)
                 piece.away = false;
         }
     }
+    find_gates();
+}
+
+// One piece made one the game's checks go past (`on`), or put back; `same`: the zone's collision is still the one it's of
+void ship_pass(ShipPiece& piece, std::uint8_t* zone, bool on, bool same)
+{
+    if (on && same && piece.away && ship_same_place(piece.at, &ship_field<float>(piece.matrix, kShipMatrixAt))) {
+        piece.area = ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea);
+        ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea) = ship_field<std::uint32_t>(zone, kShipLoaded);
+        piece.passed = true;
+    } else if (!on && piece.passed) {
+        piece.passed = false;
+        if (same)
+            ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea) = piece.area;
+    }
 }
 
 // The pieces whose ship isn't in made ones the game's checks go past (`on`), or put back
@@ -144,20 +223,12 @@ void ships_pass(bool on)
         // (found in another zone's: gone, their memory with it)
         const bool same = zone != nullptr && zone == g_ship_zone && ship_field<std::uint32_t>(zone, kShipData) == g_ship_data &&
                           ship_field<std::uint32_t>(zone, kShipMatrices) == g_ship_matrices;
-        for (unsigned i = 0; i < g_ship_count; ++i) {
-            ShipPiece& piece = g_ships[i];
-            if (on && same && piece.away && ship_same_place(piece.at, &ship_field<float>(piece.matrix, kShipMatrixAt))) {
-                piece.area = ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea);
-                ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea) = ship_field<std::uint32_t>(zone, kShipLoaded);
-                piece.passed = true;
-            } else if (!on && piece.passed) {
-                piece.passed = false;
-                if (same)
-                    ship_field<std::uint32_t>(piece.matrix, kShipMatrixArea) = piece.area;
-            }
-        }
+        for (unsigned i = 0; i < g_ship_count; ++i)
+            ship_pass(g_ships[i], zone, on, same);
+        for (unsigned i = 0; i < g_gate_count; ++i)
+            ship_pass(g_gates[i], zone, on, same);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_ship_count = 0;
+        g_ship_count = g_gate_count = 0;
         g_ship_zone = nullptr;
     }
 }

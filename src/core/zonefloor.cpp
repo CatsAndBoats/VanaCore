@@ -408,6 +408,8 @@ bool ship_name(const char* name)
     char text[17] = {};
     for (std::size_t i = 0; i < 16 && name[i] != '\0' && name[i] != ' '; ++i)
         text[i] = name[i];
+    if (std::strcmp(text, "jag_k_ikada01") == 0) // the Phanauet Channel barge's, at its three landings (ikada: a raft)
+        return true;
     if (std::strstr(text, "ship") == nullptr || std::strstr(text, "_step") != nullptr)
         return false;
     for (const char* part = text; part != nullptr; part = std::strchr(part, '_')) {
