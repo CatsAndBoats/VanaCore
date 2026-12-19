@@ -165,6 +165,7 @@
     <ClInclude Include="gfx_d3d12_cmask.h" />
     <ClInclude Include="gfx_d3d12_gi_clock.h" />
     <ClInclude Include="gfx_d3d12_floors.h" />
+    <ClInclude Include="gfx_d3d12_glow.h" />
     <ClInclude Include="gfx_d3d12_rt.h" />
     <ClInclude Include="gfx_d3d12_wrays.h" />
     <ClInclude Include="gfx_d3d12_rtfx.h" />
@@ -196,6 +197,7 @@
     <ClInclude Include="gfx_thread.h" />
     <ClInclude Include="gfx_thread_kept.h" />
     <ClInclude Include="gfx_thread_other.h" />
+    <ClInclude Include="gfx_thread_glow.h" />
     <ClInclude Include="gfx_gear.h" />
     <ClInclude Include="gfx_d3d12_gear.h" />
     <ClInclude Include="gfx_d3d12_gear_hlsl.h" />

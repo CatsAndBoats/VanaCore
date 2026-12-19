@@ -64,8 +64,8 @@
     X(int, scene_snow_prints, (GfxTex * prints, GfxTex* paths, const float* at), (prints, paths, at))                  \
     X(float, seek_reach, (float* stretch), (stretch))                                                                  \
     X(int, sun_record, (const char* path, uint32_t max_mb), (path, max_mb))                                            \
-    X(void, glow, (GfxTex * src, const float* tint), (src, tint))                                                      \
-    X(void, glow_over_grass, (GfxTex * color, GfxTex * depth), (color, depth))                                         \
+    X(void, glow, (GfxTex * src, const float* tint, const float* away), (src, tint, away))                             \
+    X(void, glow_over_grass, (GfxTex * color, GfxTex * depth, const float* lens), (color, depth, lens))                \
     X(int, sky, (const GfxSky* s), (s))                                                                                \
     X(GfxTex*, sky_copy, (int want), (want))                                                                           \
     X(int, work_part, (int work, int was), (work, was))                                                                \

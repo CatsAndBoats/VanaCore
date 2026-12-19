@@ -3550,8 +3550,13 @@ static void kept_draw(GfxTex* color, GfxTex* depth, const GfxScene* s, float t)
             }
         }
     }
-    /* the glow round an avatar or a trust, laid partway through the world, now under the tufts drawn over it: laid again over them */
-    gfx_glow_over_grass(color, depth);
+    /* the glow round an avatar or a trust, laid partway through the world, now under the tufts drawn over it: laid again over
+     * them, but not over those in front of it (gfx.h: the scene's lens) */
+    float lens[4] = { s->proj[11] < 0.0f ? -s->proj[10] : s->proj[10], s->proj[14], 0.0f, 1.0f };
+    memcpy(&lens[2], &s->vp[4], 2 * sizeof(float));
+    if (!(lens[3] > lens[2]))
+        lens[2] = 0.0f, lens[3] = 1.0f;
+    gfx_glow_over_grass(color, depth, lens);
 }
 
 /* //vana's Debug: the rings as flat bands round where the player stands, over everything (no depth test): ring 1 green, 2 yellow, 3

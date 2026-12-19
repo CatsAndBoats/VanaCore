@@ -1,31 +1,7 @@
-/* gfx_d3d12_floors.h: an include unit of gfx_d3d12.c (in its scope: g_fx, g_fxs, g_dev, g_serial, fx_draw). The glow laid again
- * over the grass (gfx_glow_over_grass), the zone's floors for the reflections (gfx_scene_floors) and the rain's wet-ground mask
+/* gfx_d3d12_floors.h: an include unit of gfx_d3d12.c (in its scope: g_fx, g_fxs, g_dev, g_serial, fx_draw). The
+ * zone's floors for the reflections (gfx_scene_floors) and the rain's wet-ground mask
  * they read too (gfx_scene_rain_mask, rain_reflects), and the settling snow's hand-over (gfx_scene_snow, snow_coat_u) */
 #pragma once
-
-/* gfx.h: VanaCore's glow round avatars and trusts, laid partway through the world as the game lays its own (gfx_glow), again over the
- * grass drawn over it once the world was done: the frame's glows (glow_kept) where the grass covers the scene, its depth not the depth
- * before it (gfx_scene_world_depth). The tufts in front of Carbuncle ate its glow (2026-11-04) */
-void gfx_glow_over_grass(GfxTex* color, GfxTex* depth)
-{
-    BATCH_SETTLE();
-    if (!g_dev || !color || !depth || g_fx.glow_kept_serial != g_serial || g_fx.wdepth_glow != depth || g_fx.wdepth_serial != g_serial ||
-        !g_fx.wdepth || g_fx.wdepth->srv < 0 || depth->srv < 0 || color->type != GFX_TEX_2D || !fx_ready())
-        return;
-    const int fmt = fx_by_fmt(color->dxfmt);
-    if (fmt < 0 || !g_fx.by_fmt[fmt].glowg)
-        return;
-    const int part_was = gpu_part_cur();
-    gpu_part(GP_GLOW);
-    tex_state(depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    tex_state(g_fx.wdepth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    tex_state(color, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    static FxU none; /* (it reads no uniforms) */
-    const int32_t in[3] = { g_fx.glow_kept.srv, depth->srv, g_fx.wdepth->srv };
-    const float vp[4] = { 0, 0, (float)color->w, (float)color->h };
-    fx_draw(target_view(color, 0, 0), color->w, color->h, g_fx.by_fmt[fmt].glowg, vp, &none, in, 3, 0, 0);
-    gpu_part(part_was);
-}
 
 /* gfx.h: the zone's floors drawn this frame as a layer (floors.c), for the reflections to keep to kinds of ground (refl_floors) */
 void gfx_scene_floors(GfxTex* id, GfxTex* depth, int state)

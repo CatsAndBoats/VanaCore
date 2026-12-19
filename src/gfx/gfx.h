@@ -704,12 +704,14 @@ float gfx_seek_reach(float* stretch);
 int gfx_sun_record(const char* path, uint32_t max_mb);
 /* VanaCore's glow round a character the game drew alone into src (a render target as large as the one being
  * drawn): src blurred, in the tint (rgb, and alpha times how strong), laid over the target being drawn. Nothing
- * without the scene effects' functions. */
-void gfx_glow(GfxTex* src, const float tint[4]);
+ * without the scene effects' functions. away (NULL: not known): how far from the camera the character starts, and its middle is */
+void gfx_glow(GfxTex* src, const float tint[4], const float* away);
 /* VanaCore's grass drawn into color and depth this frame over what gfx_glow laid partway through the world (grass.c, after
  * gfx_scene_world_depth): the frame's glows laid again over the pixels the grass covers, so the tufts in front of a glowing avatar
- * don't take its glow away. Nothing with no glow laid this frame. */
-void gfx_glow_over_grass(GfxTex* color, GfxTex* depth);
+ * don't take its glow away. Not on the grass well in front of it (gfx_glow's away), which hides it: told with lens, how a depth turns
+ * into a distance - the projection's two terms (a depth is the first plus the second over the distance), then the viewport's MinZ
+ * and MaxZ; NULL: over all of it. Nothing with no glow laid this frame. */
+void gfx_glow_over_grass(GfxTex* color, GfxTex* depth, const float* lens);
 /* VanaCore's sky ([graphics] sky, sky.c): drawn in place of the game's dome, whose draws come first in the frame's world and are
  * skipped. The dome is bands of colour round the camera from the horizon up, its vertices' colours alone; it is kept here as its
  * rings, each its height (the sine of its elevation) and its colour at GFX_SKY_BEARINGS bearings round it, and drawn into the

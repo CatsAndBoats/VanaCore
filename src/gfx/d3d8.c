@@ -1457,6 +1457,7 @@ static void chatfont_present(void), chatfont_lost(void), chatfont_flush(void); /
 static void winimage_lost(void);                                                /* d3d8_winimage.h */
 static void wc_present(void);                                                   /* d3d8_corners.h */
 static void glow_depth_present(void);                                           /* d3d8_glow_depth.h */
+static const float* glow_body_away(void);                                       /* ... */
 static void resize_targets(void);
 
 static void IDirect3DDevice8_Present(Guest* g)
@@ -5763,7 +5764,7 @@ static int glow_draw(GfxDraw* d)
             {
                 g_wf.glow_lays++, g_wf.glow_probes_at_lay = g_wf.glow_ui, g_wf.glow_draws_at_lay = g_scene.draws;
                 g_wf.glow_alpha = tint[3];
-                gfx_glow(full, tint);
+                gfx_glow(full, tint, glow_body_away());
             }
             g_glow_laid = 1;
         }

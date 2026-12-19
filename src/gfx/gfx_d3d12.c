@@ -5759,14 +5759,29 @@ static const char FX_HLSL_1[] =
     "float4 fx_glowc(FO i) : SV_Target {\n"
     "  float4 g = tap(0, i.uv);\n"
     "  float4 c = float4(saturate(g.rgb / max(g.a, 1e-4) * u.glow.rgb), saturate(g.a * u.glow.w));\n"
+    "  if (u.glow2.z > 0.0) c.rgb = float3(u.glow.xy, 0.0);\n" /* (glow_keep's second layer: how far off the body is, for fx_glowg) */
     "  return u.glow2.w > 0.0 ? float4(c.rgb * c.a, c.a) : c;\n" /* premultiplied: into Direct3D 11's layer of the frame's glows */
     "}\n"
     /* ... and again over VanaCore's grass, drawn over it (gfx_glow_over_grass): the frame's glows as they were laid, premultiplied
-     * (input 0, gfx_glow's layer), only where the grass covers the scene: its depth (input 1) isn't the depth before it (input 2) */
+     * (input 0, gfx_glow's layer), only where the grass covers the scene: its depth (input 1) isn't the depth before it (input 2).
+     * Not on grass in front of what glows, which hides it: a camera down in the grass (a cutscene's) had the blades before its lens
+     * painted with the avatars far behind them. The layers' second (input 3) is how far off the glowing body starts and its middle
+     * is; the glow goes as the grass stands up to a yalm (a quarter of the way, close by) in front of it, or of what's behind the
+     * grass there when that's nearer: the body itself. The tufts round a summon's feet keep it. No distance known: all of it */
+    "float glow_dist(float d) {\n" /* u.glow: the projection's two terms for a depth, and the viewport's MinZ and MaxZ */
+    "  d = (d - u.glow.z) / max(u.glow.w - u.glow.z, 1e-6);\n"
+    "  float w = u.glow.y / (d - u.glow.x);\n"
+    "  return d < 0.999999 && w > 0.0 ? w : 1e6;\n"
+    "}\n"
     "float4 fx_glowg(FO i) : SV_Target {\n"
     "  int2 px = int2(i.pos.xy);\n"
-    "  if (texel(1, px).r == texel(2, px).r) discard;\n"
-    "  return tap(0, i.uv);\n"
+    "  float g = texel(1, px).r, b = texel(2, px).r;\n"
+    "  if (g == b) discard;\n"
+    "  float4 c = tap(0, i.uv), n = tap(3, i.uv);\n"
+    "  float2 body = n.rg / max(n.a, 1e-4);\n"
+    "  if (u.glow.y == 0.0 || body.y <= 0.0) return c;\n"
+    "  float at = clamp(glow_dist(b), body.x, body.y);\n"
+    "  return c * smoothstep(at - clamp(0.25 * at, 0.01, 1.0), at, glow_dist(g));\n"
     "}\n"
     /* bloom's source: the scene at a quarter size (four bilinear taps), what is over the threshold,
      * with a soft knee */
@@ -8210,7 +8225,8 @@ static struct
     FxTex lz[4]; /* the occlusion's depth and its smaller levels (fx_linz) */
     FxTex glow[2]; /* VanaCore's glow's blur, across then down (gfx_glow) */
     FxTex glow_kept; /* ... the frame's glows as laid, premultiplied, at its size: laid again over the grass (gfx_glow_over_grass) */
-    uint64_t glow_kept_serial; /* the frame it holds */
+    FxTex glow_far;  /* ... and how far off each one's body starts and its middle is, laid the same way (fx_glowg) */
+    uint64_t glow_kept_serial; /* the frame they hold */
     FxTex cl[2];   /* clarity's blur (about a quarter size) */
     FxTex nrl[3];  /* DLSS 5's lights (dlss5_fx_light): the glow from the effects at a quarter of the viewport, then an eighth, blurred (and its across) */
     FxTex nrm[2];  /* ... and their mean, one texel, eased: this frame's and the last's (fx_dlssm, dlss5_fx_norm) */
@@ -10987,93 +11003,7 @@ static void fx_antialias(GfxTex* color, int fmt)
 }
 #endif
 
-/* VanaCore's glow ([graphics] glow=custom: d3d8.c glow_draw, in place of the game's): the character's picture
- * src, drawn alone by the game, blurred at a quarter of its size (its chain's level 2: a 9-tap gaussian across,
- * then down, its colour premultiplied) and laid over the target being drawn in the tint - one blended pass, where
- * the game laid its 256x256 copy down seven times */
-static uint32_t g_glow_calls; /* the glow laid this frame (gfx_glow), for the toggle finder */
-static float g_glow_alpha;
-
-/* VanaCore's glow just blurred (glow[1], w x h; its uniforms u) into the frame's layer of them too (cleared at the frame's first),
- * for the grass drawn over them once the world is done: the glow is laid partway through it (gfx_glow_over_grass) */
-static void glow_keep(uint32_t w, uint32_t h, const FxU* u)
-{
-    if (!g_fx.glow_keep)
-        return;
-    if (g_fx.glow_kept.w != w || g_fx.glow_kept.h != h)
-        g_fx.glow_kept_serial = 0;
-    if (!fx_tex(&g_fx.glow_kept, DXGI_FORMAT_R16G16B16A16_FLOAT, w, h))
-        return;
-    fx_state(&g_fx.glow_kept, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    const float none[4] = { 0, 0, 0, 0 }, vp[4] = { 0, 0, (float)w, (float)h };
-    if (g_fx.glow_kept_serial != g_serial)
-        ID3D12GraphicsCommandList_ClearRenderTargetView(list(), heap_cpu(&g_rtv, g_fx.glow_kept.rtv), none, 0, NULL);
-    fx_draw(heap_cpu(&g_rtv, g_fx.glow_kept.rtv), w, h, g_fx.glow_keep, vp, u, &g_fx.glow[1].srv, 1, 0, 0);
-    fx_state(&g_fx.glow_kept, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    g_fx.glow_kept_serial = g_serial;
-}
-
-void gfx_glow(GfxTex* src, const float tint[4])
-{
-    BATCH_SETTLE();
-    if (!g_dev || !src || !g_rt || src->type != GFX_TEX_2D || src->srv_mips < 0 || src->mips < 3 || !fx_ready())
-    {
-        static int said; /* why the glow is missing, once: it went quiet with DLSS on */
-        if (src && src->type == GFX_TEX_2D && (src->srv_mips < 0 || src->mips < 3) && !said)
-            said = 1, fprintf(stderr, "[recomp] gfx: the trusts' and avatars' glow (glow=custom) isn't drawn: the picture it's "
-                "made from (%ux%u) has no mip chain\n", src->w, src->h);
-        return;
-    }
-    int fmt = fx_by_fmt(g_rt->dxfmt);
-    ID3D12PipelineState* mp = fx_mip_pso(src->dxfmt);
-    if (fmt < 0 || !g_fx.by_fmt[fmt].glow || !mp)
-        return;
-    const int part_was = gpu_part_cur();
-    gpu_part(GP_GLOW);
-    g_glow_calls++, g_glow_alpha = tint[3];
-    if (!src->scene) /* its chain, from the picture as it is now */
-    {
-        fx_mips(src, mp);
-        src->scene = g_serial;
-    }
-    /* glow.size widens the blur's step; a step past the quality's limit (its taps then show as separate copies) is
-     * halved instead, one level further down the chain, whose texels are already averaged; higher qualities also
-     * blur again (glow.quality 0-3: step limit 2.5, 1.5, 1 and 0.75 texels, 1, 1, 2 and 3 rounds) */
-    static const float STEP_LIMIT[4] = { 2.5f, 1.5f, 1.0f, 0.75f };
-    const int q = (int)fminf(fmaxf(g_fxs.glow_quality + 0.5f, 0.0f), 3.0f);
-    float step = 1.5f * fminf(fmaxf(g_fxs.glow_size, 0.1f), 4.0f);
-    uint32_t lv = 2;
-    while (step > STEP_LIMIT[q] && lv < 6 && lv + 1 < (uint32_t)src->mips)
-        lv++, step *= 0.5f;
-    const uint32_t w = (src->w >> lv) ? (src->w >> lv) : 1, h = (src->h >> lv) ? (src->h >> lv) : 1;
-    const DXGI_FORMAT RGBA = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    if (!fx_tex(&g_fx.glow[0], RGBA, w, h) || !fx_tex(&g_fx.glow[1], RGBA, w, h))
-    {
-        gpu_part(part_was);
-        return;
-    }
-    FxU u;
-    memset(&u, 0, sizeof u);
-    memcpy(u.glow, tint, sizeof u.glow);
-    u.glow[3] *= fmaxf(g_fxs.glow_strength, 0.0f);
-    u.glow2[0] = (float)lv, u.glow2[1] = step, u.glow2[2] = 1.0f;
-    fx_pass(&g_fx.glow[0], FX_GLOWB, &u, &src->srv_mips, 1, 1, 0);
-    u.glow2[0] = 0.0f, u.glow2[2] = 0.0f;
-    fx_pass(&g_fx.glow[1], FX_GLOWB, &u, &g_fx.glow[0].srv, 1, 0, 1);
-    for (int again = 1; again < (q == 0 ? 1 : q); ++again) /* more rounds: smoother, over its own result */
-    {
-        fx_pass(&g_fx.glow[0], FX_GLOWB, &u, &g_fx.glow[1].srv, 1, 1, 0);
-        fx_pass(&g_fx.glow[1], FX_GLOWB, &u, &g_fx.glow[0].srv, 1, 0, 1);
-    }
-    glow_keep(w, h, &u);
-    uint32_t tw, th;
-    level_size(g_rt, g_rt_level, &tw, &th);
-    tex_state(g_rt, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    float vp[4] = { 0, 0, (float)tw, (float)th };
-    fx_draw(target_view(g_rt, g_rt_face, g_rt_level), tw, th, g_fx.by_fmt[fmt].glow, vp, &u, &g_fx.glow[1].srv, 1, 0, 0);
-    gpu_part(part_was);
-}
-
+#include "gfx_d3d12_glow.h" /* gfx_glow, gfx_glow_over_grass: VanaCore's glow round avatars and trusts, and again over the grass */
 #include "gfx_d3d12_sky.h" /* gfx_sky, sky_hlsl: VanaCore's sky in place of the game's dome */
 #include "gfx_d3d12_parts.h" /* gfx_work_part, and the profile's scopes, parts and features named (vanacore_gfx_part_name) */
 #include "gfx_d3d12_occl.h" /* occl_scene: the zone's pieces tested against the scene's depth ([graphics] occl) */
@@ -15927,7 +15857,7 @@ int gfx_wait_step(unsigned bit, char* words, int size)
 #include "gfx_d3d12_wrays.h" /* what VanaCore's water mirrors, ray traced (water_rays_bind) */
 #include "gfx_d3d12_rtfx.h"   /* the game's effects in the ray-traced reflections, mirrored (refl_rt_fx) */     /* the ray-traced reflections: an acceleration structure of the zone's collision (gfx_scene_rt_geometry) */
 #include "gfx_d3d12_gear.h" /* shiny gear: its layer drawn (gear_replay) and laid over the scene (gear_lay) */
-#include "gfx_d3d12_floors.h" /* the glow over the grass, the floors and the rain's mask for the reflections (gfx_scene_floors) */
+#include "gfx_d3d12_floors.h" /* the floors and the rain's mask for the reflections (gfx_scene_floors) */
 
 void gfx_scene_done(GfxTex* color, const GfxScene* s)
 {
@@ -17483,7 +17413,7 @@ int gfx_shutdown(void)
     g_fgn.nheld = 0;
     FxTex* fx[] = { &g_fx.src, &g_fx.ao0, &g_fx.ao1, &g_fx.b1a, &g_fx.b1b, &g_fx.b2a, &g_fx.b2b, &g_fx.ra, &g_fx.rb, &g_fx.sm,
         &g_fx.rl, &g_fx.rlb[0], &g_fx.rlb[1], &g_fx.cmask, &g_fx.amask[0], &g_fx.amask[1], &g_fx.gi, &g_fx.gic, &g_fx.lz[0], &g_fx.lz[1], &g_fx.lz[2], &g_fx.lz[3], &g_fx.glow[0], &g_fx.glow[1],
-        &g_fx.glow_kept, &g_fx.cl[0], &g_fx.cl[1], &g_fx.nrl[0], &g_fx.nrl[1], &g_fx.nrl[2], &g_fx.nrm[0], &g_fx.nrm[1], &g_fx.pp,
+        &g_fx.glow_kept, &g_fx.glow_far, &g_fx.cl[0], &g_fx.cl[1], &g_fx.nrl[0], &g_fx.nrl[1], &g_fx.nrl[2], &g_fx.nrm[0], &g_fx.nrm[1], &g_fx.pp,
         &g_fx.up1[0], &g_fx.up1[1], &g_fx.sky[0], &g_fx.sky[1], &g_skymap[0], &g_skymap[1], &g_fx.meas, &g_fx.d0, &g_fx.d1,
         &g_fx.foc[0], &g_fx.foc[1], &g_fx.hist[0], &g_fx.hist[1], &g_fx.gih[0], &g_fx.gih[1], &g_nd, &g_nh, &g_mo.t, &g_mo.m, &g_mfx.w, &g_mfx.c, &g_mfx.r, &g_bd.t[0], &g_bd.t[1], &g_bd.t[2], &g_bd.t[3], &g_bd.t[4] };
     for (size_t i = 0; i < sizeof fx / sizeof fx[0]; ++i)

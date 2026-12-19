@@ -40,7 +40,8 @@ static uint8_t gear_view_key(const GfxDraw* d, int replay)
         return 0;
     if ((int)g_fxs.debug == 37)
         return d->is_char && gear_stage(&d->fs) ? 2 : 1;
-    return d->is_char && d->caster && g_gear_rt && g_rt == g_gear_rt && g_gear_at + 1 == g_serial && gear_wanted() && gear_keys(&d->vs, &d->fs) ? 3 : 0;
+    /* (nor a glowing body's draw into the depth alone, d3d8_glow_depth.h: the one seen kept the game's picture) */
+    return d->is_char && d->caster && d->pipe.write_mask && g_gear_rt && g_rt == g_gear_rt && g_gear_at + 1 == g_serial && gear_wanted() && gear_keys(&d->vs, &d->fs) ? 3 : 0;
 }
 
 /* pipeline()'s pipeline for a key. A shiny gear's draw whose pipeline without the game's picture is still building is drawn

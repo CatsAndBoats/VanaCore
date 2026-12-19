@@ -695,6 +695,8 @@ static void run_clear(const Rec* r)
         a->has_vp ? a->vp : NULL);
 }
 
+#include "gfx_thread_glow.h" /* th_glow, th_glow_over_grass, run_glow */
+
 static void run_rest(const Rec* r)
 {
     const AGen* a = (const AGen*)(r + 1);
@@ -714,8 +716,8 @@ static void run_rest(const Rec* r)
     case OP_SNOW:
         g_real->scene_snow(a->f[0], a->f[1], (GfxTex*)a->p[0], a->i[0] ? extra : NULL, a->i[1] ? extra + GFX_SNOW_AT : NULL);
         break;
-    case OP_GLOW: g_real->glow((GfxTex*)a->p[0], a->i[0] ? a->f : NULL); break;
-    case OP_GLOW_GRASS: g_real->glow_over_grass((GfxTex*)a->p[0], (GfxTex*)a->p[1]); break;
+    case OP_GLOW: run_glow(a); break;
+    case OP_GLOW_GRASS: g_real->glow_over_grass((GfxTex*)a->p[0], (GfxTex*)a->p[1], a->i[0] ? a->f : NULL); break;
     case OP_SKY: g_real->sky((const GfxSky*)(r + 1)); break;
     case OP_SKY_WANT: g_real->sky_copy(1); break;
     case OP_FX_SET: g_real->fx_set((const char*)(a + 1), a->f[0]); break;
@@ -1201,20 +1203,6 @@ static int th_sun_record(const char* path, uint32_t max_mb)
 {
     SYNC(W_SUN_RECORD, sun_record(path, max_mb));
     return g_real->sun_record(path, max_mb);
-}
-static void th_glow(GfxTex* src, const float* tint)
-{
-    AGen a = { { src } };
-    if (tint)
-        memcpy(a.f, tint, sizeof a.f), a.i[0] = 1;
-    if (!fe_here() || !queued(OP_GLOW, &a, sizeof a))
-        g_real->glow(src, tint);
-}
-static void th_glow_over_grass(GfxTex* color, GfxTex* depth)
-{
-    AGen a = { { color, depth } };
-    if (!fe_here() || !queued(OP_GLOW_GRASS, &a, sizeof a))
-        g_real->glow_over_grass(color, depth);
 }
 /* drawn: as the back end said it could last (sky.c only logs what it answers; the game's dome is taken either way) */
 static int th_sky(const GfxSky* s)

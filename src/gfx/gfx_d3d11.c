@@ -2622,6 +2622,7 @@ static struct
     FxTex lz[4]; /* the occlusion's depth and its smaller levels (fx_linz) */
     FxTex glow[2]; /* VanaCore's glow's blur, across then down (gfx_glow) */
     FxTex glow_kept; /* ... the frame's glows as laid, premultiplied, at its size (gfx_glow_over_grass), and its frame */
+    FxTex glow_far; /* ... and how far off each one's body starts and its middle is, laid the same way (fx_glowg) */
     uint64_t glow_kept_serial;
     FxTex cl[2];   /* clarity's blur (about a quarter size) */
     FxTex d0, d1, foc[2]; /* depth of field: half size, and the focus distance (this frame's, the last) */

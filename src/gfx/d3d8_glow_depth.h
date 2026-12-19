@@ -13,7 +13,13 @@
  * the temporal pass, which keeps no history for what moved, laid their raw grain over the sand and grass seen through a
  * fading summon until it was gone (a player's report: a summon released in the Dunes by day). The body's alpha comes only
  * with its quad, after its draws, so each body's quad is noted (glow_body_laid) and the frame after takes its depth by it:
- * one frame late as a body starts to fade, and none on the first frame a body is seen. */
+ * one frame late as a body starts to fade, and none on the first frame a body is seen.
+ *
+ * In the depth it's a character of the world's, and it's handed over as one (GfxDraw.caster, scene_caster): else the sun's shading
+ * had no smooth normals for it (vn_replay draws the casters') and shaded it polygon by polygon, flat triangles with hard edges where
+ * the characters beside it are round (the avatars of a Rhapsodies cutscene, 2026-12-19). It casts its shadow with them too.
+ *
+ * Each body's distance from the camera goes with its glow (glow_body_away), for the grass in front of it (gfx_glow_over_grass). */
 #pragma once
 
 #define GLOW_BODIES 16    /* bodies noted a frame */
@@ -30,6 +36,44 @@ static GlowBody g_glow_bodies[2][GLOW_BODIES]; /* [0] this frame's, [1] the fram
 static int g_glow_nbodies[2];
 static int g_glow_body = -1;       /* this frame's body being drawn into the picture (an index into [0]), -1 none */
 static int g_glow_body_depth;      /* ... and whether its draws go into the world's depth */
+
+static float g_glow_away[3];       /* how far its vertices are: the nearest, then their sum and number */
+
+/* The distances of a draw's vertices (16 of them at most, spread over it) added to its body's */
+static void glow_body_reach(const GfxDraw* d)
+{
+    const GfxElem* e = &d->vs.el[GFX_R_POSITION];
+    if (d->vs.prog || !e->used || e->stream >= GFX_NSTREAMS || (e->type != GFX_FLOAT3 && e->type != GFX_FLOAT4))
+        return;
+    const uint8_t* p = (const uint8_t*)d->cpu[e->stream];
+    const uint32_t bytes = d->cpu_size[e->stream], stride = (uint32_t)d->u.stride[e->stream];
+    const int32_t at = d->u.offset[GFX_R_POSITION];
+    if (!p || !stride || at < 0 || bytes < (uint32_t)at + 12u)
+        return;
+    const uint32_t n = (bytes - (uint32_t)at - 12u) / stride + 1u, step = n > 16 ? n / 16 : 1;
+    const float* m = d->u.wvp;
+    for (uint32_t i = 0; i < n; i += step)
+    {
+        float v[3];
+        memcpy(v, p + at + (size_t)i * stride, sizeof v);
+        float w = v[0] * m[3] + v[1] * m[7] + v[2] * m[11] + m[15];
+        if (!(w < 1e5f)) /* (a NaN too) */
+            continue;
+        w = w > 0.05f ? w : 0.05f; /* (beside the camera or behind it) */
+        g_glow_away[0] = g_glow_away[2] == 0.0f || w < g_glow_away[0] ? w : g_glow_away[0];
+        g_glow_away[1] += w, g_glow_away[2] += 1.0f;
+    }
+}
+
+/* How far from the camera the body in the picture starts, and its middle is (gfx_glow's away); NULL not known */
+static const float* glow_body_away(void)
+{
+    static float away[2];
+    if (g_glow_away[2] == 0.0f)
+        return NULL;
+    away[0] = g_glow_away[0], away[1] = g_glow_away[1] / g_glow_away[2];
+    return away;
+}
 
 /* The frame before's alpha for the body whose first draw has `key` (the first not yet taken, for two of one model), or -1 */
 static int glow_body_before(uint32_t key)
@@ -48,6 +92,7 @@ static void glow_body_drawn(void)
 {
     if (g_glow_body >= 0)
         return;
+    memset(g_glow_away, 0, sizeof g_glow_away);
     if (g_glow_nbodies[0] >= GLOW_BODIES)
     {
         g_glow_body_depth = 0;
@@ -81,7 +126,8 @@ static void glow_depth_present(void)
     g_glow_nbodies[1] = g_glow_nbodies[0], g_glow_nbodies[0] = 0, g_glow_body = -1;
 }
 
-/* After each draw (draw_packet): a solid body's 3D into the picture drawn again into the world's depth, no colour */
+/* After each draw (draw_packet): a solid body's 3D into the picture drawn again into the world's depth, no colour, as the world's
+ * characters are: a caster when one of theirs would be */
 static void glow_depth(GfxDraw* d)
 {
     if (!g_glow_src)
@@ -98,6 +144,7 @@ static void glow_depth(GfxDraw* d)
     if (!into || into->guest != g_glow_src || !scene || g_dev.rt == g_scene_obj || pixels_of(scene) == into)
         return;
     glow_body_drawn();
+    glow_body_reach(d);
     if (!g_glow_body_depth || !d->depth.zenable || !d->depth.zwrite || !g_grass_depth || !g_scene.world || g_scene.done ||
         rt->width != scene->width || rt->height != scene->height)
         return;
@@ -108,9 +155,10 @@ static void glow_depth(GfxDraw* d)
     if (gfx_dlss_jitter(jit)) /* as the world's draws are moved (scene_note) */
         memcpy(&d->u.pad0[0], &jit[0], 4), memcpy(&d->u.pad0[1], &jit[1], 4);
     d->pipe.write_mask = 0;
+    scene_caster(d, g_scene.world, &g_dev.cur, &g_scene.s, 0, 0); /* (d3d8_casters.h) */
     gfx_set_targets(g_scene.world, 0, 0, g_grass_depth);
     gfx_draw(d);
-    d->pipe.write_mask = was_mask;
+    d->pipe.write_mask = was_mask, d->caster = 0;
     memcpy(d->u.pad0, was_jit, sizeof was_jit);
     apply_targets();
 }

@@ -5,26 +5,31 @@
 
 /* VanaCore's glow just blurred (glow[1], w x h; its uniforms u) into the frame's layer of them too, premultiplied (glow2.w) over
  * what's there (cleared at the frame's first), for the grass drawn over them once the world is done: the glow is laid partway
- * through it (gfx_glow_over_grass) */
-static void glow_keep(uint32_t w, uint32_t h, FxU* u)
+ * through it (gfx_glow_over_grass). away: how far off the body starts and its middle is, into a second layer beside it (NULL: not
+ * known) */
+static void glow_keep(uint32_t w, uint32_t h, FxU* u, const float* away)
 {
     if (!g_fx.ps[FX_GLOWG])
         return;
     if (g_fx.glow_kept.w != w || g_fx.glow_kept.h != h)
         g_fx.glow_kept_serial = 0;
-    if (!fx_tex(&g_fx.glow_kept, DXGI_FORMAT_R16G16B16A16_FLOAT, w, h))
+    if (!fx_tex(&g_fx.glow_kept, DXGI_FORMAT_R16G16B16A16_FLOAT, w, h) || !fx_tex(&g_fx.glow_far, DXGI_FORMAT_R16G16B16A16_FLOAT, w, h))
         return;
     const float none[4] = { 0, 0, 0, 0 }, vp[4] = { 0, 0, (float)w, (float)h };
     if (g_fx.glow_kept_serial != g_serial)
-        ID3D11DeviceContext_ClearRenderTargetView(g_ctx, g_fx.glow_kept.rtv, none);
+        ID3D11DeviceContext_ClearRenderTargetView(g_ctx, g_fx.glow_kept.rtv, none),
+            ID3D11DeviceContext_ClearRenderTargetView(g_ctx, g_fx.glow_far.rtv, none);
     u->glow2[3] = 1.0f, g_fx_blend = 2;
     fx_draw(g_fx.glow_kept.rtv, g_fx.ps[FX_GLOWC], vp, u, &g_fx.glow[1].srv, 1, 0, 0);
+    FxU far_u = *u; /* the second layer's: the distances in place of the colour, at the glow's own alpha (fx_glowc) */
+    far_u.glow[0] = away ? away[0] : 0.0f, far_u.glow[1] = away ? away[1] : 0.0f, far_u.glow2[2] = 1.0f;
+    fx_draw(g_fx.glow_far.rtv, g_fx.ps[FX_GLOWC], vp, &far_u, &g_fx.glow[1].srv, 1, 0, 0);
     u->glow2[3] = 0.0f, g_fx_blend = 0;
     g_fx.glow_kept_serial = g_serial;
 }
 
 /* VanaCore's glow: gfx_d3d12.c's, the blur's chain made by GenerateMips */
-void gfx_glow(GfxTex* src, const float tint[4])
+void gfx_glow(GfxTex* src, const float tint[4], const float* away)
 {
     if (!g_dev || !src || !g_rt || src->type != GFX_TEX_2D || !src->srv_mips || src->mips < 3 || !fx_ready() ||
         !g_fx.ps[FX_GLOWB] || !g_fx.ps[FX_GLOWC])
@@ -65,7 +70,7 @@ void gfx_glow(GfxTex* src, const float tint[4])
         fx_pass(&g_fx.glow[0], FX_GLOWB, &u, &g_fx.glow[1].srv, 1, 1, 0);
         fx_pass(&g_fx.glow[1], FX_GLOWB, &u, &g_fx.glow[0].srv, 1, 0, 1);
     }
-    glow_keep(w, h, &u);
+    glow_keep(w, h, &u, away);
     uint32_t tw, th;
     level_size(g_rt, g_rt_level, &tw, &th);
     float vp[4] = { 0, 0, (float)tw, (float)th };
@@ -76,15 +81,18 @@ void gfx_glow(GfxTex* src, const float tint[4])
 
 /* gfx.h: the glow again over the grass drawn over it (gfx_d3d12.c's): the frame's glows (glow_kept) where the grass covers the scene,
  * its depth not the depth before it (gfx_scene_world_depth) */
-void gfx_glow_over_grass(GfxTex* color, GfxTex* depth)
+void gfx_glow_over_grass(GfxTex* color, GfxTex* depth, const float* lens)
 {
     if (!g_dev || !color || !depth || g_fx.glow_kept_serial != g_serial || g_fx.wdepth_glow != depth || g_fx.wdepth_serial != g_serial ||
-        !g_fx.wdepth || !g_fx.wdepth->srv || !depth->srv || !g_fx.glow_kept.srv || color->type != GFX_TEX_2D || !fx_ready() ||
+        !g_fx.wdepth || !g_fx.wdepth->srv || !depth->srv || !g_fx.glow_kept.srv || !g_fx.glow_far.srv || color->type != GFX_TEX_2D || !fx_ready() ||
         !g_fx.ps[FX_GLOWG])
         return;
-    ID3D11ShaderResourceView* in[3] = { g_fx.glow_kept.srv, depth->srv, g_fx.wdepth->srv };
+    ID3D11ShaderResourceView* in[4] = { g_fx.glow_kept.srv, depth->srv, g_fx.wdepth->srv, g_fx.glow_far.srv };
+    static FxU u; /* (it reads u.glow alone) */
+    for (int k = 0; k < 4; ++k)
+        u.glow[k] = lens ? lens[k] : 0.0f;
     const float vp[4] = { 0, 0, (float)color->w, (float)color->h };
     g_fx_blend = 2;
-    fx_draw((ID3D11RenderTargetView*)target_view(color, 0, 0), g_fx.ps[FX_GLOWG], vp, NULL, in, 3, 0, 0);
+    fx_draw((ID3D11RenderTargetView*)target_view(color, 0, 0), g_fx.ps[FX_GLOWG], vp, &u, in, 4, 0, 0);
     g_fx_blend = 0;
 }

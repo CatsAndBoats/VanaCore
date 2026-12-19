@@ -435,15 +435,15 @@ int gfx_scene_snow_prints(GfxTex* prints, GfxTex* paths, const float* at)
 }
 float gfx_seek_reach(float* stretch) { return g_backend->seek_reach(stretch); }
 int gfx_sun_record(const char* path, uint32_t max_mb) { return g_backend->sun_record(path, max_mb); }
-void gfx_glow(GfxTex* src, const float tint[4])
+void gfx_glow(GfxTex* src, const float tint[4], const float* away)
 {
     quads_flush();
-    g_backend->glow(src, tint);
+    g_backend->glow(src, tint, away);
 }
-void gfx_glow_over_grass(GfxTex* color, GfxTex* depth)
+void gfx_glow_over_grass(GfxTex* color, GfxTex* depth, const float* lens)
 {
     quads_flush();
-    g_backend->glow_over_grass(color, depth);
+    g_backend->glow_over_grass(color, depth, lens);
 }
 int gfx_sky(const GfxSky* s)
 {
