@@ -2991,6 +2991,9 @@ local function draw_extension(row, id, x, w, lx, right, cy, alpha)
             M.help_open(row)
         end
     end
+    if row.what == 'addon' and not row.fixed and M.apresets ~= nil then
+        M.apresets.addon_menu(row, id, x, cy - S(ROW_H) / 2, w, S(ROW_H)) -- a right-click: Create Preset, Add to Preset
+    end
 end
 
 -- a Pivot overlay: its name; in use, arrows to move it and a switch to take it out; the server's own locked on
@@ -6637,6 +6640,15 @@ function hud.open_manager()
     M.hud_open()
 end
 
+-- the window at Addons > Presets (/addons preset; a preset made from the Addons list)
+function M.show_presets()
+    M.layout.page = 'presets'
+    st.sub.addons = M.ADDONS_PRESETS.title
+    st.search[1] = ''
+    M.rebuild()
+    open(page_named('addons'))
+end
+
 function hud.close_manager()
     if not M.hudman.open then
         return
@@ -6926,9 +6938,8 @@ vana.events.on('command', function (e)
             M.apresets.command(table.concat(words, ' ', 3))
             return true
         end
-        M.layout.page = 'presets'
-        st.sub.addons = M.ADDONS_PRESETS.title
-        M.rebuild()
+        M.show_presets()
+        return true
     end
     -- /addons, /plugins and /pivot: the window at that page
     if name == 'addons' or name == 'plugins' or name == 'pivot' then

@@ -12,6 +12,8 @@ vana\addonpresets.lua: the Addons page's Presets (/vana > Addons > Presets), nam
              a switch, /addon load) is never unloaded by a preset, and one that another preset still wants stays.
   the file   config\vanacore\addon_presets.txt in the install, shared by every character: VAP1, then a record each
              (copy.lua's: tab between fields, escaped): p, name, on (1/0), condition, its names, the addons.
+  the list   a right-click on an addon in the Addons list (ap.addon_menu): Create Preset makes one with that addon in it and
+             opens the window here with its name to type; Add to Preset has every preset, those with the addon in them ticked.
   commands   /addons preset <number or name> [on|off] switches one (without on or off: the other way); /addons preset
              alone opens the window at the Presets (vana.lua's command event hands them here: ap.command).
 
@@ -517,6 +519,40 @@ function ap.add(name)
     return true
 end
 
+-- a preset made from the Addons list, with that addon in it and its name (a number after it when there's one of that name)
+function ap.create_with(addon)
+    local name, n = addon, 1
+    while find(name) ~= nil do
+        n = n + 1
+        name = addon .. ' ' .. n
+    end
+    local list = presets()
+    local p = new_preset(name, false, '', '', addon)
+    list[#list + 1] = p
+    changed()
+    return p
+end
+
+function ap.has(p, addon)
+    for _, name in ipairs(names_of(p.addons)) do
+        if name:lower() == addon:lower() then
+            return true
+        end
+    end
+    return false
+end
+
+-- an addon put in a preset; one that holds now loads it at once
+function ap.put(p, addon)
+    if ap.has(p, addon) then
+        return
+    end
+    local names = names_of(p.addons)
+    names[#names + 1] = addon
+    p.addons = table.concat(names, ', ')
+    changed()
+end
+
 function ap.remove(p)
     local list = presets()
     for i, other in ipairs(list) do
@@ -579,6 +615,7 @@ ap.KINDS = { apreset = true, apreset_add = true }
 
 -- the box being typed in: key (uid.field) and its suggestions; focus: the box to have the keyboard at the next frame
 local ac = { key = nil, list = {}, focus = nil }
+local to_end = false -- the page scrolled to its last preset at the next frame (one just made from the Addons list)
 
 function ap.rows()
     local list = presets()
@@ -855,9 +892,10 @@ end
 
 -- a preset: its number, its name, Delete and its switch; then When (the condition and its names); then its addons, the
 -- names in one column, the boxes in another
-local function draw_preset(row, id, lx, right, y, alpha)
+local function draw_preset(row, lx, right, y, alpha)
     local dl = imgui.GetWindowDrawList()
     local p = row.preset
+    local id = '##apreset.' .. p.uid -- (its own: the page gives every preset's row the same one, and a When list opened on them all)
     local c = card_layout(p, right - lx)
     -- the card: as wide as the New preset line over it
     M.fill(dl, lx, y, right - lx, c.h, P.well, S(6), 0, 0.45 * alpha)
@@ -896,6 +934,10 @@ local function draw_preset(row, id, lx, right, y, alpha)
     -- the name
     local nw = tx - S(18) - bx
     well(bx, cy - S(FIELD_H) / 2, nw, S(FIELD_H), false, alpha)
+    if ac.focus == p.uid .. '.name' then
+        ac.focus = nil
+        imgui.SetKeyboardFocusHere() -- (the whole name picked: typing replaces it)
+    end
     local _, entered, left = typing('##ap.' .. p.uid .. '.name', bx + S(2), cy, nw - S(4), p.buf.name, 'Preset name')
     if entered or left then
         local name = trim(p.buf.name[1])
@@ -941,10 +983,48 @@ local function draw_add(row, id, lx, right, cy, alpha)
     end
 end
 
+-- The menu a right-click anywhere on an addon's row in the Addons list opens (vana.lua's draw_extension); (x, y, w, h): the row
+function ap.addon_menu(row, id, x, y, w, h)
+    local menu = id .. '.menu'
+    if imgui.IsMouseReleased(1) and M.over(x, y, w, h) then
+        imgui.OpenPopup(menu)
+    end
+    if not imgui.IsPopupOpen(menu) then
+        return
+    end
+    M.outline(imgui.GetWindowDrawList(), x + S(4), y, w - S(8), h, P.accent_lo, S(3), 0, 1) -- (whose menu it is)
+    M.push_popup_style()
+    if imgui.BeginPopup(menu) then
+        M.push(fonts.text, BODY - 0.5)
+        if imgui.MenuItem('Create Preset') then
+            ac.focus = ap.create_with(row.name).uid .. '.name'
+            to_end = true
+            M.show_presets()
+        end
+        local list = presets()
+        if imgui.BeginMenu('Add to Preset', #list > 0) then
+            for _, p in ipairs(list) do
+                local has = ap.has(p, row.name)
+                if imgui.MenuItem(M.fit(p.name, S(220), fonts.text, BODY - 0.5) .. '##' .. p.uid, nil, has, not has) then
+                    ap.put(p, row.name)
+                end
+            end
+            imgui.EndMenu()
+        end
+        M.pop()
+        imgui.EndPopup()
+    end
+    M.pop_popup_style()
+end
+
 function ap.draw(row, id, lx, right, y, h, cy, alpha)
     if row.kind == 'apreset' then
-        draw_preset(row, id, lx, right, y, alpha)
+        draw_preset(row, lx, right, y, alpha)
     elseif row.kind == 'apreset_add' then
+        if to_end then
+            to_end = false
+            imgui.SetScrollY(1000000) -- (ImGui stops it at the end)
+        end
         draw_add(row, id, lx, right, cy, alpha)
     end
 end
