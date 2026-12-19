@@ -1310,6 +1310,18 @@ void serve(Key key, const char* name, const std::wstring& text)
     g_values.push_back(std::move(value));
 }
 
+// Dark night ([graphics.effects] night) is on unless set since 2026-12-19: a file with Bright night on and no word on Dark night
+// has Dark night switched off, as it was there
+static void keep_bright_night(const wchar_t* ini)
+{
+    constexpr const wchar_t* kSection = L"graphics.effects";
+    wchar_t night[64] = {}, bright[64] = {};
+    GetPrivateProfileStringW(kSection, L"night", L"", night, 64, ini);
+    GetPrivateProfileStringW(kSection, L"night_bright", L"", bright, 64, ini);
+    if (night[0] == L'\0' && std::wcstod(bright, nullptr) > 0 && GetPrivateProfileIntW(kSection, L"night_bright.enabled", 1, ini) != 0)
+        WritePrivateProfileStringW(kSection, L"night.enabled", L"0", ini);
+}
+
 // The settings whose default changed, taken out once of a file that has them at the old default, so the new one applies.
 // [client] defaults is how many of these steps the file has had: a value set again after that is the player's, and stays.
 // 1: [graphics.effects] sun_near 25 to 50 (2026-11-21: past 25 thin shadows were the far map's coarse ones and popped in
@@ -1327,6 +1339,7 @@ void serve(Key key, const char* name, const std::wstring& text)
 // 13 to 26% more FPS in Lower Jeuno without it, issue 57; `force`)
 // 9: [graphics.effects] gear, at any value, to unset (= 0) (2026-12-12: Shiny gear, on by default since 0.9.49, costs 0.4 to
 // 1.1 ms of the graphics card's frame; whoever wants it turns it on again; `force`)
+// 10: [graphics.effects] night is 0.5 unset, where it was 0: keep_bright_night (2026-12-19)
 static void reset_old_defaults(const wchar_t* ini)
 {
     struct Reset {
@@ -1346,12 +1359,13 @@ static void reset_old_defaults(const wchar_t* ini)
         {8, L"logging", L"gpu", 1.0, true},
         {9, L"graphics.effects", L"gear", 1.0, true},
     };
-    constexpr int kSteps = 9;
+    constexpr int kSteps = 10;
     const int had = static_cast<int>(GetPrivateProfileIntW(L"client", L"defaults", 0, ini));
     if (had >= kSteps)
         return;
     if (had < 5)
         join_indoor_light(ini);
+    keep_bright_night(ini); // (step 10, the last: `had < 10` here once there's an 11)
     for (const Reset& reset : kResets) {
         wchar_t value[64] = {};
         GetPrivateProfileStringW(reset.section, reset.key, L"", value, 64, ini);

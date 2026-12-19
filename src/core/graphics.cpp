@@ -395,11 +395,11 @@ bool effect_enabled(const wchar_t* key)
     return ini::session_only(L"graphics.effects", key) || read_int(L"graphics.effects", (std::wstring(key) + L".enabled").c_str(), 1) != 0;
 }
 
-// [graphics.effects] indoor_lighting (0): the switch over the indoor light and the lamps ("Adjust Indoor & Dungeon Lighting"); off,
+// [graphics.effects] indoor_lighting (1): the switch over the indoor light and the lamps ("Adjust Indoor & Dungeon Lighting"); off,
 // they are 0 and keep their values
 bool indoor_lighting()
 {
-    return effect_enabled(L"indoor_lighting") && read_int(L"graphics.effects", L"indoor_lighting", 0) != 0;
+    return effect_enabled(L"indoor_lighting") && read_int(L"graphics.effects", L"indoor_lighting", 1) != 0;
 }
 
 bool indoor_lighting_key(const std::wstring& key)
@@ -1055,9 +1055,9 @@ void apply_live(When when)
     g_dlss5 = dlss5;
     vanacore_gfx_fx_set("dlss5", g_dlss5 && g_framegen_in_world ? 1.0f : 0.0f);
     apply_glow(when);
-    // [graphics] characters.brightness: the light on players, NPCs and monsters times this (1 the game's; 0 unlit)
+    // [graphics] characters.brightness: the light on players, NPCs and monsters times this (1.5; 1 the game's, 0 unlit)
     {
-        const float light = number(L"characters.brightness", 1.0f, 0.0f, 10.0f);
+        const float light = number(L"characters.brightness", 1.5f, 0.0f, 10.0f);
         static float said = 1.0f;
         if (light != said && when != When::Quiet)
             log::write(L"Graphics: characters lit %.2f times as brightly (characters.brightness)", light);

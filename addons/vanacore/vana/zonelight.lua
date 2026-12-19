@@ -73,6 +73,11 @@ local function apply(where, name)
                 held = held + 1
             end
         end
+        -- one saved with Bright night before Dark night was the default has no say on Dark night: it was off
+        local function own(key) return vana.config.get(section(where), FX .. '/' .. key) or '' end
+        if own('night') == '' and (tonumber(own('night_bright')) or 0) > 0 and tonumber(own('night_bright.enabled')) ~= 0 then
+            vana.config.hold(FX, 'night.enabled', '0')
+        end
     end
     if released > 0 or held > 0 then
         vana.graphics.reload()

@@ -503,7 +503,7 @@ int gfx_wait_step(unsigned bit, char* words, int size) { return g_backend->wait_
 float g_gfx_moon_size = 1.0f, g_gfx_moon_bright = 1.0f;
 float g_gfx_sun_disc = 0.0f, g_gfx_sun_disc_size = 1.0f, g_gfx_sun_disc_fade = 0.1f, g_gfx_sun_glow = 1.0f;
 float g_gfx_sun_haze = 0.6f, g_gfx_sun_haze_size = 5.0f, g_gfx_sun_haze_line = 0.6f, g_gfx_sun_haze_speed = 1.0f, g_gfx_sun_shimmer = 0.6f;
-float g_gfx_night = 0.0f, g_gfx_night_bright = 0.0f;
+float g_gfx_night = 0.5f, g_gfx_night_bright = 0.0f;
 float g_gfx_indoor_light = 0.0f, g_gfx_ambient_force = 0.0f, g_gfx_night_bright_ambient = 0.0f;
 float g_gfx_day_bright = 0.0f;
 
@@ -623,7 +623,7 @@ void gfx_fx_set(const char* key, float v)
     else if (!strcmp(key, "sun_shimmer")) /* ... and the heat shimmer through the disc */
         g_gfx_sun_shimmer = v == v ? fminf(fmaxf(v, 0.0f), 1.0f) : 0.6f;
     else if (!strcmp(key, "night"))
-        g_gfx_night = v == v ? fminf(fmaxf(v, 0.0f), 2.0f) : 0.0f;
+        g_gfx_night = v == v ? fminf(fmaxf(v, 0.0f), 2.0f) : 0.5f;
     else if (!strcmp(key, "night_bright"))
         g_gfx_night_bright = v == v ? fminf(fmaxf(v, 0.0f), 3.0f) : 0.0f;
     else if (!strcmp(key, "night_bright_ambient"))

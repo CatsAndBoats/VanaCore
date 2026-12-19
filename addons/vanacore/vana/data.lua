@@ -813,7 +813,7 @@ end
 -- A row of Adjust Indoor & Dungeon Lighting: moving it turns the switch on
 function M.indoor(row)
     row.changed = function ()
-        local on = (tonumber(vana.config.get(FX, 'indoor_lighting') or '') or 0) > 0 and tonumber(vana.config.get(FX, 'indoor_lighting.enabled') or '') ~= 0
+        local on = (tonumber(vana.config.get(FX, 'indoor_lighting') or '') or 1) > 0 and tonumber(vana.config.get(FX, 'indoor_lighting.enabled') or '') ~= 0
         if not on then
             vana.config.set(FX, 'indoor_lighting.enabled', nil)
             vana.config.set(FX, 'indoor_lighting', '1')
@@ -4773,8 +4773,9 @@ local TABS = {
             -- (gfx/d3d8_sun.c d3d8_brighten): the moon's light raised as strong as a sun's, its shadows with it, the ambient
             -- (General lighting) only if asked. Both fade in from 17:00 and out by 07:00; lamps and effects left. Their effect
             -- switches stay rows of their own, never drawn: a preset keeps night.enabled and night_bright.enabled by them (before
-            -- the sliders, so those keys are an effect's), and a reset keeps the night that's on, on
-            local night = { dark = effect_sub('Dark night', 'night', 0, 0.5), bright = effect_sub('Bright night', 'night_bright', 0, 1) }
+            -- the sliders, so those keys are an effect's), and a reset keeps the night that's on, on. Dark at 0.5 is the default
+            -- (2026-12-19)
+            local night = { dark = effect_sub('Dark night', 'night', 0.5, 0.5), bright = effect_sub('Bright night', 'night_bright', 0, 1) }
             night.dark.show_if = function () return false end
             night.bright.show_if = night.dark.show_if
             night.sliders = { slider('Darkness', FX, 'night', 0.5, 0, 2, 0.05), slider('Moonlight colour', FX, 'night_moon', 0, 0, 1, 0.05),
@@ -5101,11 +5102,12 @@ local TABS = {
                 M.unswitched(slider('Sun Strength', FX, 'day_bright', 0, 0, 3, 0.05), 'day_bright'),
                 -- the light on players, NPCs and monsters (VanaCore's renderer): they come up out of the dark, the zone stays as it is.
                 -- Under these since 2026-11-24 (they were the Characters sub-panel's rows)
-                needs_dx(free(slider('Character brightness', 'graphics', 'characters.brightness', 1, 0.5, 3, 0.05, '%.2f'), 0, 10)),
+                needs_dx(free(slider('Character brightness', 'graphics', 'characters.brightness', 1.5, 0.5, 3, 0.05, '%.2f'), 0, 10)),
                 needs_dx(slider('Character ambient light', 'graphics', 'characters.ambient', 0, 0, 2, 0.1, '%.1f')),
                 -- the switch over the indoor light and the lamps (graphics.cpp indoor_lighting: off, both are 0 and keep their values);
                 -- moving one of its sliders turns it on. Nothing else needs to be on: the lamps ran only with Glow Effects (2026-12-01)
-                effect_sub('Adjust Indoor & Dungeon Lighting', 'indoor_lighting', 0, 1),
+                effect_sub('Adjust Indoor & Dungeon Lighting', 'indoor_lighting', 1, 1),
+                callout('Resource heavy', 'Indoor and lamp lighting costs extra FPS. Turn it off if the game runs slowly.', 'warning'),
                 -- the world's light indoors (gfx/d3d8_night.h night_light and baked_light, d3d8_sun.c d3d8_inside): a Mog House, a
                 -- zone lit by a fixed light alone (caves, dungeons, rooms), or one whose sun hasn't moved 10 s after zoning in.
                 -- One slider, 0 as the game has it (2026-12-01: Indoor Brightness and Dark Interiors were two, and opposites)
@@ -5677,7 +5679,9 @@ local TABS = {
                 toggle('Disintegrate', 'graphics', 'portfix.disint', true),
                 toggle('Summon lighting', 'graphics', 'portfix.aura', true),
                 toggle('Effect depth', 'graphics', 'portfix.depth', true),
-                toggle('Night lighting', 'graphics', 'portfix.night', true),
+                toggle('Night lighting', 'graphics', 'portfix.night', false),
+                callout('Very dark nights', 'Night lighting makes nights very dark. If you turn it on, adjust your Lighting settings '
+                        .. '(Graphics > Lighting) to brighten them.', 'warning'),
                 toggle('Menu mouse in a window', 'graphics', 'portfix.mouse', false),
                 -- Mass Birds (src/gfx/birds.c, src/core/birds_assets.cpp): flocks of the game's own bird (Eastern Adoulin's gull, read
                 -- from the player's files) crossing the sky round you from time to time ([graphics] birds, off by default)
@@ -8346,7 +8350,8 @@ function layers.item(spec, row)
         item.set = function (on)
             if not on then
                 vana.config.set('vana', keep, tostring(level()))
-                vana.config.set(row.section, row.key, nil)
+                -- (taken out where off is its default; Character light's isn't)
+                vana.config.set(row.section, row.key, math.abs(row.default - off) > 1e-6 and tostring(off) or nil)
                 return
             end
             local kept = tonumber(vana.config.get('vana', keep) or '')

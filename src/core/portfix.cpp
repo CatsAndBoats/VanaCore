@@ -32,7 +32,7 @@ struct Fix {
 constexpr Fix kFixes[] = {
     {"water", L"portfix.water", true}, {"halo", L"portfix.halo", true},     {"shine", L"portfix.shine", true},
     {"buttons", L"portfix.buttons", true}, {"disint", L"portfix.disint", true}, {"mouse", L"portfix.mouse", false},
-    {"aura", L"portfix.aura", true},   {"depth", L"portfix.depth", true},   {"night", L"portfix.night", true},
+    {"aura", L"portfix.aura", true},   {"depth", L"portfix.depth", true},   {"night", L"portfix.night", false},
 };
 constexpr int kCount = static_cast<int>(sizeof kFixes / sizeof kFixes[0]);
 constexpr int kWater = 0, kHalo = 1, kShine = 2;
