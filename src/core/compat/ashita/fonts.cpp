@@ -53,7 +53,7 @@ struct PrimitiveState {
     D3DCOLOR border_color = 0xFF000000;
     FontBorderFlags border_flags = FontBorderFlags::All;
     RECT border_sizes{};
-    bool can_focus = false;
+    bool can_focus = true; // (Ashita's own: one made is focusable and unlocked, so Shift + drag moves it, until it's told not)
     bool locked = false;
     bool locked_z = false;
     PrimitiveDrawFlags draw_flags = PrimitiveDrawFlags::None;
@@ -81,7 +81,7 @@ struct FontState {
     FontCreateFlags create_flags = FontCreateFlags::None;
     FontDrawFlags draw_flags = FontDrawFlags::None;
     bool visible = true;
-    bool can_focus = false;
+    bool can_focus = true; // (as a primitive's)
     bool locked = false;
     bool locked_z = false;
     bool dirty = true;
@@ -815,19 +815,28 @@ void release_objects(std::string_view owner)
 
 namespace {
 
-// The font being dragged: where the mouse and the font were when it started.
+// The font or primitive being dragged (one or neither): where the mouse and it were when it started.
 struct Drag {
     FontState* font = nullptr;
+    PrimitiveState* primitive = nullptr;
     int mouse_x = 0;
     int mouse_y = 0;
-    float font_x = 0.0f;
-    float font_y = 0.0f;
+    float x = 0.0f;
+    float y = 0.0f;
 } g_drag;
 
 bool exists(const FontState* font)
 {
     for (const auto& f : g_fonts)
         if (f.get() == font)
+            return true;
+    return false;
+}
+
+bool exists(const PrimitiveState* primitive)
+{
+    for (const auto& p : g_primitives)
+        if (p.get() == primitive)
             return true;
     return false;
 }
@@ -902,41 +911,87 @@ void update_groups()
 
 } // namespace
 
+namespace {
+
+// Shift + left press at (x, y): the topmost primitive there that's shown, can be focused and isn't locked, else the topmost
+// such font, is dragged from here on. Primitives first, then fonts, each from the one made last, as Ashita.dll's mouse hook
+// asks its two managers (4.30's PrimitiveManager 0x1019B380, then its FontManager 0x1014FF40; 4.16 has the same pair).
+// Only fonts were looked at, so an addon's primitives (the primitives library makes them focusable and unlocked) never
+// moved (issue 86). Ashita takes any press on one that can be focused, locked or not, and moves it while Shift and the
+// left button are held; here a press without Shift, or on a locked one, stays the game's and whatever is under it.
+bool drag_from(int x, int y)
+{
+    const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+    if (g_primitives_visible) {
+        for (auto it = g_primitives.rbegin(); it != g_primitives.rend(); ++it) {
+            PrimitiveState& p = **it;
+            const bool by_hand = (static_cast<uint32_t>(p.draw_flags) & static_cast<uint32_t>(PrimitiveDrawFlags::ManualRender)) != 0;
+            if (!p.visible || !p.can_focus || p.locked || by_hand)
+                continue;
+            const Group g = group_of(p.owner);
+            const Spot at = moved(g, p.x, p.y);
+            if (fx < at.x || fy < at.y || fx >= at.x + p.width * p.scale_x * g.scale || fy >= at.y + p.height * p.scale_y * g.scale)
+                continue;
+            g_drag = {nullptr, &p, x, y, p.x, p.y};
+            return true;
+        }
+    }
+    if (!g_fonts_visible)
+        return false;
+    for (auto it = g_fonts.rbegin(); it != g_fonts.rend(); ++it) {
+        FontState& f = **it;
+        if (!f.visible || !f.can_focus || f.locked || f.text.empty() || has(f.draw_flags, FontDrawFlags::ManualRender))
+            continue;
+        const Group g = group_of(f.owner);
+        const POINT base = place(f);
+        const SIZE box = extent(f);
+        const Spot at = moved(g, static_cast<float>(base.x), static_cast<float>(base.y));
+        if (fx < at.x || fy < at.y || fx >= at.x + box.cx * g.scale || fy >= at.y + box.cy * g.scale)
+            continue;
+        g_drag = {&f, nullptr, x, y, f.x, f.y};
+        return true;
+    }
+    return false;
+}
+
+// The mouse at (x, y) with one being dragged: it goes where the mouse took it.
+void drag_to(int x, int y)
+{
+    if (g_drag.primitive != nullptr) {
+        PrimitiveState& p = *g_drag.primitive;
+        const float scale = group_of(p.owner).scale; // (what's drawn at a scale moves by that much of what it's moved)
+        p.x = g_drag.x + static_cast<float>(x - g_drag.mouse_x) / scale;
+        p.y = g_drag.y + static_cast<float>(y - g_drag.mouse_y) / scale;
+        return;
+    }
+    // Its x counts from the right edge when anchored right; y from the bottom likewise.
+    FontState& f = *g_drag.font;
+    const auto anchor = static_cast<uint32_t>(f.anchor);
+    const float scale = group_of(f.owner).scale;
+    const float dx = static_cast<float>(x - g_drag.mouse_x) / scale;
+    const float dy = static_cast<float>(y - g_drag.mouse_y) / scale;
+    f.x = g_drag.x + ((anchor & static_cast<uint32_t>(FrameAnchor::Right)) != 0 ? -dx : dx);
+    f.y = g_drag.y + ((anchor & static_cast<uint32_t>(FrameAnchor::Bottom)) != 0 ? -dy : dy);
+}
+
+} // namespace
+
 bool drag_objects(int type, int x, int y)
 {
     const std::lock_guard lock(g_lock);
     if (g_drag.font != nullptr && !exists(g_drag.font))
         g_drag.font = nullptr; // deleted meanwhile
-    if (type == 0 && g_drag.font != nullptr) {
-        // Its x counts from the right edge when anchored right; y from the bottom likewise.
-        FontState& f = *g_drag.font;
-        const auto anchor = static_cast<uint32_t>(f.anchor);
-        const float scale = group_of(f.owner).scale; // (what's drawn at a scale moves by that much of what the font moves)
-        const float dx = static_cast<float>(x - g_drag.mouse_x) / scale;
-        const float dy = static_cast<float>(y - g_drag.mouse_y) / scale;
-        f.x = g_drag.font_x + ((anchor & static_cast<uint32_t>(FrameAnchor::Right)) != 0 ? -dx : dx);
-        f.y = g_drag.font_y + ((anchor & static_cast<uint32_t>(FrameAnchor::Bottom)) != 0 ? -dy : dy);
+    if (g_drag.primitive != nullptr && !exists(g_drag.primitive))
+        g_drag.primitive = nullptr;
+    const bool dragging = g_drag.font != nullptr || g_drag.primitive != nullptr;
+    if (type == 0 && dragging) {
+        drag_to(x, y);
         return true;
     }
-    if (type == 1 && (GetKeyState(VK_SHIFT) & 0x8000) != 0 && g_fonts_visible) {
-        // The topmost (drawn last) under the mouse.
-        for (auto it = g_fonts.rbegin(); it != g_fonts.rend(); ++it) {
-            FontState& f = **it;
-            if (!f.visible || !f.can_focus || f.locked || f.text.empty() || has(f.draw_flags, FontDrawFlags::ManualRender))
-                continue;
-            const Group g = group_of(f.owner);
-            const POINT base = place(f);
-            const SIZE box = extent(f);
-            const Spot at = moved(g, static_cast<float>(base.x), static_cast<float>(base.y));
-            if (x >= at.x && y >= at.y && x < at.x + box.cx * g.scale && y < at.y + box.cy * g.scale) {
-                g_drag = {&f, x, y, f.x, f.y};
-                return true;
-            }
-        }
-        return false;
-    }
-    if (type == 2 && g_drag.font != nullptr) {
-        g_drag.font = nullptr;
+    if (type == 1 && (GetKeyState(VK_SHIFT) & 0x8000) != 0)
+        return drag_from(x, y);
+    if (type == 2 && dragging) {
+        g_drag = Drag{};
         return true;
     }
     return false;

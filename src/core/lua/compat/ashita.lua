@@ -2476,6 +2476,30 @@ function SDK430.extend(methods, iface, object)
     end
 end
 
+-- IKeyboard's Bind, Unbind and IsBound take either version's arguments, whatever the interface: 4.30's have
+-- requireInputClosed and requireInputOpened after win (10, 9 and 9 arguments, for 4.16's 8, 7 and 7). Addons written for
+-- either version run here on one interface, and a call in the other version's form failed: 4.30's Bind on interface 4.16
+-- raised "cannot convert 'bool' to 'const char *'" (its requireInputClosed where 4.16 has the command), leaving the
+-- binds silent as well (statustimers' key navigation sets SetSilentBinds(true) round its binds: issue 86); 4.16's Bind on
+-- interface 4.30 made no bind and said nothing (the command taken for requireInputClosed, no command after it).
+local function keyboard_forms(methods)
+    local pointer = vana.ashita.object('keyboard', 4.30)
+    if pointer == nil then
+        return
+    end
+    local object430 = { __ptr = ffi.cast('void*', pointer) }
+    local v430 = method_list(SDK430.IKeyboard)
+    for name, most in pairs({ Bind = 8, Unbind = 7, IsBound = 7 }) do
+        local v416 = rawget(methods, name)
+        rawset(methods, name, function (self, ...)
+            if select('#', ...) > most then
+                return v430[name](object430, ...)
+            end
+            return v416(self, ...)
+        end)
+    end
+end
+
 -- A hand-written list's methods with the SDK's interface `iface` behind them: what the list has, else the SDK's
 local function with_sdk(methods, iface)
     if SDK[iface] then
@@ -2507,7 +2531,7 @@ wrap = function (kind, pointer)
             if kinds[kind] == nil and kind:sub(1, 6) == 'iface:' then
                 kinds[kind] = method_list(SDK[kind:sub(7)] or {})
                 if kind == 'iface:IKeyboard' then
-                    SDK430.extend(kinds[kind], 'IKeyboard', 'keyboard')
+                    keyboard_forms(kinds[kind])
                 end
             end
             object = setmetatable({ __ptr = ffi.cast('void*', pointer) }, kinds[kind])

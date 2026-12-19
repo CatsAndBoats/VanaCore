@@ -139,7 +139,7 @@ void release_objects(std::string_view owner);
 // Draws the fonts and primitives: once per frame, between text::begin and text::end.
 void draw_objects(void* device);
 // A mouse event (Windower's types: 0 move, 1 left down, 2 left up; back buffer pixels): Shift + left
-// drag moves a font that can be focused and isn't locked. True while one is being dragged.
+// drag moves a primitive or font that can be focused and isn't locked. True while one is being dragged.
 bool drag_objects(int type, int x, int y);
 
 // Case-insensitive ASCII comparison.
