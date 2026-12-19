@@ -86,6 +86,7 @@
 #include "freezewatch.hpp"
 #include "backdrop.hpp"
 #include "gui.hpp"
+#include "cutscene.hpp"
 #include "hideui.hpp"
 #include "imports.hpp"
 #include "input.hpp"
@@ -298,6 +299,8 @@ DrawIndexedPrimitiveUP g_draw_indexed_primitive_up = nullptr;
 
 HRESULT __stdcall draw_primitive(void* device, DWORD type, UINT start_vertex, UINT count)
 {
+    if (cutscene::drops(device, on_back_buffer))
+        return S_OK;
     if (!g_in_present && ((plugins::wants_draws() && plugins::on_draw_primitive(type, start_vertex, count)) ||
                           (addons::wants_draws() && addons::on_draw_primitive(type, start_vertex, count))))
         return S_OK;
@@ -306,6 +309,8 @@ HRESULT __stdcall draw_primitive(void* device, DWORD type, UINT start_vertex, UI
 
 HRESULT __stdcall draw_indexed_primitive(void* device, DWORD type, UINT min_index, UINT num_vertices, UINT start_index, UINT count)
 {
+    if (cutscene::drops(device, on_back_buffer))
+        return S_OK;
     if (!g_in_present &&
         ((plugins::wants_draws() && plugins::on_draw_indexed_primitive(type, min_index, num_vertices, start_index, count)) ||
          (addons::wants_draws() && addons::on_draw_indexed_primitive(type, min_index, num_vertices, start_index, count))))
@@ -315,6 +320,8 @@ HRESULT __stdcall draw_indexed_primitive(void* device, DWORD type, UINT min_inde
 
 HRESULT __stdcall draw_primitive_up(void* device, DWORD type, UINT count, const void* vertices, UINT stride)
 {
+    if (cutscene::drops(device, on_back_buffer))
+        return S_OK;
     if (!g_in_present && ((plugins::wants_draws() && plugins::on_draw_primitive_up(type, count, vertices, stride)) ||
                           (addons::wants_draws() && addons::on_draw_primitive_up(type, count, vertices, stride))))
         return S_OK;
@@ -324,6 +331,8 @@ HRESULT __stdcall draw_primitive_up(void* device, DWORD type, UINT count, const 
 HRESULT __stdcall draw_indexed_primitive_up(void* device, DWORD type, UINT min_index, UINT num_vertices, UINT count,
                                             const void* indices, DWORD index_format, const void* vertices, UINT stride)
 {
+    if (cutscene::drops(device, on_back_buffer))
+        return S_OK;
     if (!g_in_present &&
         ((plugins::wants_draws() && plugins::on_draw_indexed_primitive_up(type, min_index, num_vertices, count, indices,
                                                                           index_format, vertices, stride)) ||
@@ -1115,6 +1124,7 @@ void game_features()
     menulog::on_frame();    // while Record Stats Report runs: the game's windows, menu keys and pad buttons logged
     partymenu::on_frame();  // [client] partyfinder.findmember: Party > Find Member opens Party Finder
     hideui::on_frame();
+    cutscene::on_frame(g_ini.c_str()); // [addons] hide.cutscenes: before the addons' and plugins' frames below
     discord::on_frame(); // [discord]: every 2 s while Discord is there, the character and zone for its thread
 }
 
@@ -1355,6 +1365,7 @@ void check_settings()
     uiscale::reload(g_ini.c_str());
     screenshot::reload(g_ini.c_str());
     hideui::reload(g_ini.c_str());
+    cutscene::reload(g_ini.c_str());
     itemcount::reload(g_ini.c_str());
     itemlist::reload(g_ini.c_str());
     spelllist::reload(g_ini.c_str());

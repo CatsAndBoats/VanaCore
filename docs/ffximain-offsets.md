@@ -364,6 +364,7 @@ under each.
 | [Equipment window stats (`src/core/equipstats.cpp`)](#equipment-window-stats-srccoreequipstatscpp) | 7 |
 | [Check window stats (`src/core/equipstats_check.h`, included by `equipstats.cpp`)](#check-window-stats-srccoreequipstats_checkh-included-by-equipstatscpp) | 1 |
 | [Gear parts that fail to load, logged (`src/core/gearload.cpp`)](#gear-parts-that-fail-to-load-logged-srccoregearloadcpp) | 2 |
+| [Hide addons during cutscenes (`src/core/cutscene.cpp`)](#hide-addons-during-cutscenes-srccorecutscenecpp) | 2 |
 | [Resource memory grows when it's full (`src/core/resmem.cpp`)](#resource-memory-grows-when-its-full-srccoreresmemcpp) | 4 |
 | [HUD window placing and Menu Content (`src/core/hudwin.cpp`)](#hud-window-placing-and-menu-content-srccorehudwincpp) | 4 |
 | [HUD window draw, destroy and background removal (`src/core/hudwin.cpp`)](#hud-window-draw-destroy-and-background-removal-srccorehudwincpp) | 2 |
@@ -1757,6 +1758,18 @@ Values read back from code after `kPartLoaded`: from the actor getter at `+9` (`
 - Actor: setup stamp `+0x9EC`.
 - Request (0x20 bytes): `+0` stamp, `+4` weak link (`+8` target index, `+0xC` server id), `+0x10` sub-actor, `+0x18` model (`slot << 12 | id`), `+0x1C` DAT file id.
 - Resource handle: first dword is the resource; heap block: `+4` in use, `+8` next block, `+0x10` list link, `0x20` header.
+
+#### Hide addons during cutscenes (`src/core/cutscene.cpp`)
+
+**Setting:** `[addons] hide.cutscenes` (off by default).
+**What it does:** Reads two of the game's flags each frame: a cutscene is an event running while the player hasn't the camera. The event flag alone is up for any NPC talk, and the camera alone is taken by the Mog House's furniture view too. Nothing is hooked or written.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kEvent` | the function that says whether an event is running | `A0 ?? ?? ?? ?? 84 C0 74 03 B0 01 C3 66 83 3D ?? ?? ?? ?? 00` | `site + 1` the event flag (a byte, 1 from an event's start to its clean-up) |
+| `kCamera` | in the event camera opcode's handler (FUN_100b6240, opcode 0x46) | `A0 ?? ?? ?? ?? 33 C9 3C 01 0F 94 C1 51 6A 02 8B CE E8` | `site + 1` the camera flag (a byte, 1 while the player has the camera: `46 01` clears it, `46 00` sets it) |
+
+**CatsEyeXI address:** `FFXiMain.dll+0x86E80` (kEvent), `+0xB6341` (kCamera); the flags at `+0x485CD8` and `+0x34F230`.
 
 #### Resource memory grows when it's full (`src/core/resmem.cpp`)
 

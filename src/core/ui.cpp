@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "gui.hpp"
+#include "cutscene.hpp"
 #include "hideui.hpp"
 #include "layout.hpp"
 
@@ -79,7 +80,7 @@ void round_rect(Box& box)
 // Whether the box is drawn now, at its x and y, in this layer
 bool on_screen(const Box& box, bool hidden, int layer)
 {
-    return box.visible && !hidden && !box.placed && box.layer == layer;
+    return box.visible && !hidden && !box.placed && box.layer == layer && !cutscene::hides(box.owner);
 }
 
 } // namespace

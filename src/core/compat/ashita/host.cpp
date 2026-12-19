@@ -18,6 +18,7 @@
 #include "../../chat.hpp"
 #include "../../console.hpp"
 #include "../../crash.hpp"
+#include "../../cutscene.hpp"
 #include "../../d3d8.hpp"
 #include "../../addons.hpp"
 #include "../../log.hpp"
@@ -617,6 +618,7 @@ void on_present(const RECT* source, const RECT* dest, HWND window, const RGNDATA
     const xiuiplus::HoldMask holds; // XIUI+ asks whether a game menu is open here: the hold windows aren't one
     for (Plugin* plugin : snapshot())
         if (uses(*plugin, PluginFlags::UseDirect3D)) {
+            const cutscene::Muted hidden("plugin/" + plugin->display); // while a cutscene hides it
             plugin_move::drawing_as(plugin->display); // (what it draws moved as Addons > Layout has it)
             call_plugin(*plugin, "Direct3DPresent", [&] { plugin->object->Direct3DPresent(source, dest, window, dirty); });
         }
@@ -649,6 +651,7 @@ void on_scene(void* device, bool begin)
     for (Plugin* plugin : listening) {
         if (plugin->unloading)
             continue;
+        const cutscene::Muted hidden("plugin/" + plugin->display);
         plugin_move::drawing_as(plugin->display);
         if (begin)
             call_plugin(*plugin, "Direct3DBeginScene", [&] { plugin->object->Direct3DBeginScene(on_back_buffer); });

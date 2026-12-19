@@ -20,6 +20,7 @@
 #include "game.hpp"
 #include "groundmarks.hpp"
 #include "lights.hpp"
+#include "cutscene.hpp"
 #include "hideui.hpp"
 #include "log.hpp"
 #include "lua_api.hpp"
@@ -160,11 +161,12 @@ int clear_sight(const Camera& cam, float x, float y, float z)
     return camera::sight(cam.eye, to);
 }
 
-// A box the addon hasn't destroyed, ready to draw: its picture made and on the device. nullptr otherwise.
+// A box the addon hasn't destroyed, ready to draw: its picture made and on the device. nullptr otherwise, and while a
+// cutscene has the addon hidden.
 ui::Box* prepared(const Place& place, void* device)
 {
     ui::Box* const box = ui::find(place.box);
-    if (box == nullptr || !box->visible)
+    if (box == nullptr || !box->visible || cutscene::hides(box->owner))
         return nullptr;
     ui::refresh_placed(*box);
     if (box->sprite.width() <= 0 || box->sprite.height() <= 0 || !box->sprite.upload(device) ||

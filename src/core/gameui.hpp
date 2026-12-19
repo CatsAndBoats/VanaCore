@@ -112,6 +112,8 @@ bool veiling();
 // up to date, so it's cheap): a hide takes effect at the window's next draw, never a frame late, as the chat line is made
 // again at its place and drawn in the frame it opens in.
 bool hidden(const char* element);
+// ... by an addon that's itself on the screen: not one a cutscene has hidden (cutscene.hpp). The same with none playing.
+bool hidden_in_cutscene(const char* element);
 
 // lua_api.cpp's vana.gameui.hidden, for the HUD Manager's Hide switches: the loaded addons that have `element` hidden, by
 // name as their folders spell them, "a, b" ("" while none does). Not the player's own [client] <element>.hide.

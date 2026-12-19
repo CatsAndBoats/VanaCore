@@ -19,6 +19,7 @@
 #include "../../commands.hpp"
 #include "../../console.hpp"
 #include "../../crash.hpp"
+#include "../../cutscene.hpp"
 #include "../../d3d8.hpp"
 #include "../../imports.hpp"
 #include "../../log.hpp"
@@ -915,6 +916,7 @@ void draw(void* device)
         d3d8::Saved overlay;
         const bool saved = d3d8::save_state(device, overlay);
         for (Plugin* plugin : plugins) {
+            const cutscene::Muted hidden("plugin/" + plugin->display); // while a cutscene hides it
             plugin_move::drawing_as(plugin->display); // (what it draws moved as Addons > Layout has it)
             if (plugin->legacy != nullptr)
                 call_plugin(*plugin, "its frame", [&] { plugin->legacy->Frame(); });
@@ -928,6 +930,7 @@ void draw(void* device)
     draw_objects(device);
     for (Plugin* plugin : snapshot())
         if (plugin->object != nullptr) {
+            const cutscene::Muted hidden("plugin/" + plugin->display);
             plugin_move::drawing_as(plugin->display);
             call_plugin(*plugin, "PostRender", [&] { plugin->object->PostRender(); });
         }

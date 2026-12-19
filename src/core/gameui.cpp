@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "addons.hpp"
+#include "cutscene.hpp"
 #include "gamewin.hpp"
 #include "log.hpp"
 #include "menubuttons.hpp"
@@ -508,6 +509,16 @@ bool hidden(const char* element)
     for (const std::string& hidden : g_hidden_elements)
         if (hidden == element)
             return true;
+    return false;
+}
+
+bool hidden_in_cutscene(const char* element)
+{
+    for (const Addon& addon : g_addons)
+        if (addon.loaded && !cutscene::hides(addon.key))
+            for (const Ask& ask : addon.asks)
+                if (ask.action == kHide && ask.element == element)
+                    return true;
     return false;
 }
 

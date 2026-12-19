@@ -16,6 +16,7 @@
 
 #include "../../chat.hpp"
 #include "../../console.hpp"
+#include "../../cutscene.hpp"
 #include "../../dats.hpp"
 #include "../../image.hpp"
 #include "../../log.hpp"
@@ -755,13 +756,19 @@ void draw_objects(void* device)
         drawn_on = device;
     }
     // Texts and primitives together, in the order they were made.
+    const auto shown = [](const std::string& owner) { return !cutscene::hiding() || !cutscene::hides("plugin/" + owner); };
     size_t t = 0, p = 0;
     while (t < g_texts.size() || p < g_primitives.size()) {
         const bool text_next = p >= g_primitives.size() || (t < g_texts.size() && g_texts[t]->order < g_primitives[p]->order);
-        if (text_next)
-            g_texts[t++]->draw(device);
-        else
-            g_primitives[p++]->draw(device);
+        if (text_next) {
+            if (shown(g_texts[t]->owner))
+                g_texts[t]->draw(device);
+            ++t;
+        } else {
+            if (shown(g_primitives[p]->owner))
+                g_primitives[p]->draw(device);
+            ++p;
+        }
     }
 }
 

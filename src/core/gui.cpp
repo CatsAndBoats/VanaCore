@@ -19,6 +19,7 @@
 
 #include "addonbox.hpp"
 #include "backdrop.hpp"
+#include "cutscene.hpp"
 #include "d3d8.hpp"
 #include "hideui.hpp"
 #include "imgui_legacy.hpp"
@@ -91,6 +92,7 @@ std::vector<RECT> g_covered; // the game's windows drawn over ImGui's (set_cover
 std::vector<RECT> g_taken_rects; // take_mouse's this frame (game thread), published with the windows'
 std::atomic<bool> g_wants_keyboard{false};
 std::atomic<int> g_gamepad_frames{0}; // frames left of vana.gamepad.nav(true)
+std::atomic<bool> g_nav_hidden{false}; // the window it moves in is hidden by a cutscene: the controller is the game's
 
 // (x, y), in the game's pixels, over a game window drawn over ImGui's, with no popup open. Takes the lock.
 bool covered(float x, float y)
@@ -370,6 +372,13 @@ std::string owner_of_window(const ImGuiWindow* window)
     return layout::owner_of(top->Name);
 }
 
+// The popup open on top is one a cutscene has hidden (hide_addon_windows): a modal one would keep the mouse and keyboard
+bool popup_hidden()
+{
+    const ImVector<ImGuiPopupData>& popups = g_context->OpenPopupStack;
+    return cutscene::hiding() && popups.Size > 0 && popups.back().Window != nullptr && popups.back().Window->Hidden;
+}
+
 // Where ImGui's windows take the mouse, for the mouse hook and DirectInput (window.cpp, input.cpp):
 // each shown window's rectangle (with its resizing edges), unless it lets the mouse through.
 void publish()
@@ -394,7 +403,7 @@ void publish()
             rects.push_back(r);
             owners.emplace_back();
         }
-        capture_all = g.OpenPopupStack.Size > 0 && g.IO.WantCaptureMouse;
+        capture_all = g.OpenPopupStack.Size > 0 && g.IO.WantCaptureMouse && !popup_hidden();
         if (capture_all && g.OpenPopupStack.back().Window != nullptr)
             capture_owner = owner_of_window(g.OpenPopupStack.back().Window);
     }
@@ -404,7 +413,7 @@ void publish()
     g_capture_all = capture_all;
     g_capture_owner.swap(capture_owner);
     ReleaseSRWLockExclusive(&g_rects_lock);
-    g_wants_keyboard = shown() && (g_context->IO.WantCaptureKeyboard || g_context->IO.WantTextInput);
+    g_wants_keyboard = shown() && !popup_hidden() && (g_context->IO.WantCaptureKeyboard || g_context->IO.WantTextInput);
     g_taken_rects.clear();
 }
 
@@ -706,6 +715,27 @@ void raise_own_windows()
         ImGui::BringWindowToDisplayFront(window);
 }
 
+// While a cutscene hides addons ([addons] hide.cutscenes): every window but VanaCore's own and those of the addons left up
+// isn't drawn this frame and takes no mouse, and a text box in one lets go of the keyboard, so the cutscene's keys are the
+// game's. Each one's next Begin shows it again.
+void hide_addon_windows()
+{
+    g_nav_hidden = false;
+    if (!cutscene::hiding())
+        return;
+    const ImGuiContext& g = *GImGui;
+    for (ImGuiWindow* window : g.Windows) {
+        if (!window->Active || window->Hidden)
+            continue;
+        const ImGuiWindow* root = order_root(window->RootWindow != nullptr ? window->RootWindow : window);
+        if (!own_window(root) && cutscene::hides(layout::owner_of(root->Name)))
+            window->Hidden = true;
+    }
+    if (g.ActiveIdWindow != nullptr && g.ActiveIdWindow->Hidden)
+        ImGui::ClearActiveID();
+    g_nav_hidden = g.NavWindow != nullptr && g.NavWindow->Hidden;
+}
+
 // An open modal popup (the addon package prompt, a preset's dialog) last of all, with what's begun inside it, over every
 // other window: ImGui gives nothing else the mouse while it's up. raise_own_windows put VanaCore's windows and the picked
 // addon's over it, and where one of them covered it no click landed on either (reported 2026-12-13: VanaCam over the
@@ -840,6 +870,7 @@ void end_frame()
     addonbox::end_frame(); // the HUD Manager's Addon View: a box over each, in its window's draw list
     raise_own_windows();
     raise_modal();
+    hide_addon_windows();
     ImGui::Render(); // (anything left open is closed first: recovery_log)
     g_in_frame = false;
     publish();
@@ -1176,7 +1207,7 @@ void want_gamepad(bool on)
 
 bool wants_gamepad()
 {
-    return g_gamepad_frames > 0 && shown();
+    return g_gamepad_frames > 0 && !g_nav_hidden && shown();
 }
 
 } // namespace vanacore::gui

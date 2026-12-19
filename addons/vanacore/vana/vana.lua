@@ -2991,8 +2991,8 @@ local function draw_extension(row, id, x, w, lx, right, cy, alpha)
             M.help_open(row)
         end
     end
-    if row.what == 'addon' and not row.fixed and M.apresets ~= nil then
-        M.apresets.addon_menu(row, id, x, cy - S(ROW_H) / 2, w, S(ROW_H)) -- a right-click: Create Preset, Add to Preset
+    if M.apresets ~= nil then
+        M.apresets.row_menu(row, id, x, cy - S(ROW_H) / 2, w, S(ROW_H)) -- a right-click: the presets, Keep visible during cutscene
     end
 end
 

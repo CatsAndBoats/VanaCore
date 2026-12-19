@@ -22,6 +22,7 @@
 #include "../gfx/vanacore_gfx.h"
 #include "aliases.hpp"
 #include "crash.hpp"
+#include "cutscene.hpp"
 #include "game.hpp"
 #include "gui.hpp"
 #include "alliancelist.hpp"
@@ -1222,10 +1223,13 @@ int chat_log_of(const char* window)
 }
 
 // Whether log `which` (chat_log_of) is kept closed: by fancychat, XIUI+, [client] chat.hide / chat2.hide, or an addon's
-// vana.gameui.hide
+// vana.gameui.hide. One of the last two that a cutscene has hidden ([addons] hide.cutscenes) has its chat hidden too: the
+// cutscene's words are read in the game's own meanwhile (fancychat pins the window itself, hidden or not)
 bool chat_log_pinned(int which)
 {
-    return which >= 0 && (g_chat_pinned || g_chat_plugin || g_chat_hide[which] || gameui::hidden("chat_log"));
+    return which >= 0 && (g_chat_pinned || g_chat_hide[which] ||
+                          (g_chat_plugin && !cutscene::hides("plugin/XIUIplus")) ||
+                          (cutscene::hiding() ? gameui::hidden_in_cutscene("chat_log") : gameui::hidden("chat_log")));
 }
 
 void __fastcall chat_calc_hook(char* window, void* edx, char open)

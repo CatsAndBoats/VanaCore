@@ -8,7 +8,7 @@ the Addons and Plugins tabs' rows.
 
 The panel: the ? on a row (or a click on its name) opens a panel beside the window with what its files say about it:
   About     a table of its details (version, author, link, kind, its folder), then its
-            description (from its code) and its README (from its folder)
+            description (from its code) and its README (from its folder). Keep visible during cutscene is under the table
 Nothing is asked of the addon itself: it reads the same loaded or not.
 --]]
 
@@ -35,6 +35,39 @@ local FIXED = { addon = { vana = true, customcolors = true }, plugin = { cexidat
 -- whether CatsEyeXI requires the addon or plugin (its page's Unload doesn't show)
 function M.extension_fixed(what, name)
     return FIXED[what] ~= nil and FIXED[what][name:lower()] == true
+end
+
+-- Keep visible during cutscene: whether an addon or plugin stays up while Hide Addons during Cutscenes hides the others.
+-- [addons] cutscene.addon.<name> and cutscene.plugin.<name>, read by src/core/cutscene.cpp, which has the same defaults
+-- (those a cutscene's words are read in) and never hides vana and loadscreen. CatsEyeXI's two plugins draw nothing.
+local keep = { on = { fancychat = true, balloon = true },
+               none = { addon = { vana = true, loadscreen = true }, plugin = { cexidats = true, cexislots = true } } }
+keep.TIP = 'Stays up while Hide Addons during Cutscenes (Addons > List) hides the others.'
+M.cutscene_keep = keep
+
+function keep.offered(row)
+    return not keep.none[row.what][row.name:lower()]
+end
+
+local function keep_key(row)
+    return 'cutscene.' .. row.what .. '.' .. row.name:lower()
+end
+
+local function keep_default(row)
+    return row.what == 'addon' and keep.on[row.name:lower()] == true
+end
+
+function keep.get(row)
+    local value = tonumber(vana.config.get('addons', keep_key(row)) or '')
+    if value == nil then
+        return keep_default(row)
+    end
+    return value ~= 0
+end
+
+function keep.set(row, on)
+    local value = on and '1' or '0'
+    vana.config.set('addons', keep_key(row), on ~= keep_default(row) and value or nil)
 end
 
 -- What's loaded now: 'source\0name' (the name lower case) -> its entry (vana.addons.loaded()'s: version, desc, state, ...),
@@ -191,6 +224,7 @@ do
             table.insert(rows, 1, { kind = 'extension_filter', what = 'addon' })
             -- an addon package (.vcaddon): picked, shown, then installed (install.lua). Files dropped in addons\install
             -- are offered the same way.
+            table.insert(rows, 2, M.rows.toggle('Hide Addons during Cutscenes', 'addons', 'hide.cutscenes', false))
             if vana.addons.package_pick ~= nil then
                 table.insert(rows, 2, { kind = 'action', label = 'Install an addon package', text = 'Install from file',
                                         icon = 'download', release = true, run = function () M.install.pick() end })
@@ -829,6 +863,22 @@ local function details_grid(details)
     return grid
 end
 
+-- Its Keep visible during cutscene, a line with its switch, under the details
+local function draw_keep(row, w)
+    local x, y = imgui.GetCursorScreenPos()
+    local cy = y + S(12)
+    M.text_mid(imgui.GetWindowDrawList(), x, cy, 'Keep visible during cutscene', P.text, fonts.text, BODY)
+    local on, flipped = M.switch('##cutscene.keep', x + w - S(12 + M.SW_W), cy, keep.get(row), true)
+    if imgui.IsItemHovered() then
+        M.tooltip(keep.TIP)
+    end
+    if flipped then
+        keep.set(row, on)
+    end
+    imgui.SetCursorScreenPos({ x, y })
+    imgui.Dummy({ 1, S(32) })
+end
+
 -- The text in its scrolling child: the details' table (when given), then the lines wrapped, headings in the accent,
 -- labels small and dim, tables as tables
 local function draw_text(lines, open, w)
@@ -836,6 +886,9 @@ local function draw_text(lines, open, w)
         open.grid = open.grid or details_grid(open.details)
         draw_grid(open.grid, w - S(12))
         imgui.Dummy({ 1, S(10) })
+        if keep.offered(open.row) then
+            draw_keep(open.row, w)
+        end
         if open.row.what == 'plugin' and open.row.source == 'ashita' and open.row.name:lower() == 'xiuiplus' then
             local x, y = imgui.GetCursorScreenPos()
             local dl = imgui.GetWindowDrawList()

@@ -12,7 +12,7 @@ vana\addonpresets.lua: the Addons page's Presets (/vana > Addons > Presets), nam
              a switch, /addon load) is never unloaded by a preset, and one that another preset still wants stays.
   the file   config\vanacore\addon_presets.txt in the install, shared by every character: VAP1, then a record each
              (copy.lua's: tab between fields, escaped): p, name, on (1/0), condition, its names, the addons.
-  the list   a right-click on an addon in the Addons list (ap.addon_menu): Create Preset makes one with that addon in it and
+  the list   a right-click on an addon in the Addons list (ap.row_menu): Create Preset makes one with that addon in it and
              opens the window here with its name to type; Add to Preset has every preset, those with the addon in them ticked.
   commands   /addons preset <number or name> [on|off] switches one (without on or off: the other way); /addons preset
              alone opens the window at the Presets (vana.lua's command event hands them here: ap.command).
@@ -983,8 +983,13 @@ local function draw_add(row, id, lx, right, cy, alpha)
     end
 end
 
--- The menu a right-click anywhere on an addon's row in the Addons list opens (vana.lua's draw_extension); (x, y, w, h): the row
-function ap.addon_menu(row, id, x, y, w, h)
+-- The menu a right-click anywhere on a row of the Addons or Plugins list opens (vana.lua's draw_extension): the presets, for
+-- an addon that can be unloaded, and Keep visible during cutscene (addons.lua); (x, y, w, h): the row
+function ap.row_menu(row, id, x, y, w, h)
+    local presetable, keep = row.what == 'addon' and not row.fixed, M.cutscene_keep
+    if not presetable and not keep.offered(row) then
+        return
+    end
     local menu = id .. '.menu'
     if imgui.IsMouseReleased(1) and M.over(x, y, w, h) then
         imgui.OpenPopup(menu)
@@ -996,13 +1001,13 @@ function ap.addon_menu(row, id, x, y, w, h)
     M.push_popup_style()
     if imgui.BeginPopup(menu) then
         M.push(fonts.text, BODY - 0.5)
-        if imgui.MenuItem('Create Preset') then
+        if presetable and imgui.MenuItem('Create Preset') then
             ac.focus = ap.create_with(row.name).uid .. '.name'
             to_end = true
             M.show_presets()
         end
-        local list = presets()
-        if imgui.BeginMenu('Add to Preset', #list > 0) then
+        local list = presetable and presets() or {}
+        if presetable and imgui.BeginMenu('Add to Preset', #list > 0) then
             for _, p in ipairs(list) do
                 local has = ap.has(p, row.name)
                 if imgui.MenuItem(M.fit(p.name, S(220), fonts.text, BODY - 0.5) .. '##' .. p.uid, nil, has, not has) then
@@ -1010,6 +1015,18 @@ function ap.addon_menu(row, id, x, y, w, h)
                 end
             end
             imgui.EndMenu()
+        end
+        if keep.offered(row) then
+            if presetable then
+                imgui.Separator()
+            end
+            local on = keep.get(row)
+            if imgui.MenuItem('Keep visible during cutscene', nil, on) then
+                keep.set(row, not on)
+            end
+            if imgui.IsItemHovered() then
+                M.tooltip(keep.TIP)
+            end
         end
         M.pop()
         imgui.EndPopup()

@@ -50,6 +50,7 @@
 #include "commands.hpp"
 #include "console.hpp"
 #include "craftlog.hpp"
+#include "cutscene.hpp"
 #include "ini.hpp"
 #include "log.hpp"
 #include "lua_api.hpp"
@@ -3294,6 +3295,7 @@ void on_frame()
         if (addon.unload_requested)
             continue;
         const stats::AddonScope timing(addon.context.name); // /vana stats: each addon's frame, when it's open
+        const cutscene::Muted hidden(addon.context.source + "/" + addon.context.name); // while a cutscene hides it
         gui::addon_frame_begin(); // an error between its Begin and End stays its own
         push_hook(addon, "frame");
         std::string error;
@@ -3345,6 +3347,7 @@ void on_scene(bool begin, bool back_buffer)
         if (addon.unload_requested || addon.crashed || !addon.scenes)
             continue;
         const stats::AddonScope timing(addon.context.name);
+        const cutscene::Muted hidden(addon.context.source + "/" + addon.context.name);
         push_hook(addon, "raise");
         lua_pushstring(addon.L, event);
         lua_pushboolean(addon.L, back_buffer);

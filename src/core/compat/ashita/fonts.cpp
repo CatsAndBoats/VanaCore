@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "../../cutscene.hpp"
 #include "../../d3d8.hpp"
 #include "../../gametext.hpp"
 #include "../../layout.hpp"
@@ -1017,13 +1018,15 @@ void draw_objects(void* device)
         drawn_on = device;
     }
     update_groups();
+    const auto hidden = [](const std::string& owner) { return cutscene::hiding() && cutscene::hides(layout_owner(owner)); };
     if (g_primitives_visible)
         for (auto& p : g_primitives)
-            if (p->visible && (static_cast<uint32_t>(p->draw_flags) & static_cast<uint32_t>(PrimitiveDrawFlags::ManualRender)) == 0)
+            if (p->visible && (static_cast<uint32_t>(p->draw_flags) & static_cast<uint32_t>(PrimitiveDrawFlags::ManualRender)) == 0 &&
+                !hidden(p->owner))
                 draw_primitive_moved(device, *p);
     if (g_fonts_visible)
         for (auto& f : g_fonts)
-            if (f->visible && !has(f->draw_flags, FontDrawFlags::ManualRender))
+            if (f->visible && !has(f->draw_flags, FontDrawFlags::ManualRender) && !hidden(f->owner))
                 draw_font(device, *f);
 }
 
