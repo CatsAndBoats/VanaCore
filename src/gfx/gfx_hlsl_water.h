@@ -381,6 +381,28 @@ static void emit_water_ground_fade(Sb* b, const char* dt, const char* ds)
         dt, ds);
 }
 
+/* emit_water_depth's colour as the tail's fog is to have it: the probe, and the open water's own colour through the fog */
+static void emit_water_open_fog(Sb* b, int fog)
+{
+    sb_printf(b,
+        /* the probe ([graphics] water.probe 1 to 3, matrix 5's byte 0): the scene's colour as read, that out of the fog, or
+         * how much of it shows through, in place of the water (the tail's fog still falls on it) */
+        "  float probe = u.texm[5][0][0];\n"
+        "  if (probe > 0.5) col.rgb = probe < 1.5 ? sc_raw : probe < 2.5 ? sc : tr;\n"
+        /* open water keeps at least 40% of its own colour through the fog (fe), where the fog took VanaCore's sea and its horizon
+         * sheet to the overcast sky's pale grey and the game's sea stays its colour to the horizon. The colour is set so the tail's
+         * fog (fogcolor + (col - fogcolor) * ffx) gives that; over the fog's last 2% (ffx under 0.02) it goes to the fog's colour,
+         * as the land does. Nothing is read from behind the water (that was VanaCore's sky, or nothing, under Lower Jeuno's sea) */
+        /* ... but only with the fog's end at the horizon as it's seen (fnear: how far under it, the camera's height over the sea by
+         * the fog's end). In Fog, whose end is some 100 yalms off, those 2% were a hard line across the sea well under the
+         * horizon, a flat pale sheet past it that read as snow lying on the water (Lower Jeuno, 2026-12-19): fogged as the land is */
+        "  if (probe < 0.5) {\n"
+        "    float fnear = %s;\n"
+        "    float3 fwant = lerp(wfog, col.rgb, max(ffx, 0.4 * wopen * (1.0 - fnear)));\n"
+        "    col.rgb = wfog + (fwant - wfog) / max(ffx, 0.02); }\n",
+        fog == 3 ? "smoothstep(0.015, 0.06, -hs / max(u.params.w, 1.0))" : "0.0");
+}
+
 /* the pass (water 2): what's under the surface from the scene's copies, by the depth under each pixel; the shore. The ground's
  * water (water 3): the bed's depth from the vertex (the first texture coordinate's x), the rest the same */
 static void emit_water_depth(Sb* b, const GfxVsKey* vk, int ground, int fog, int ocean, int mirror)
@@ -517,19 +539,7 @@ static void emit_water_depth(Sb* b, const GfxVsKey* vk, int ground, int fog, int
     emit_water_foam(b, dt, ds);
     if (ocean)
         emit_water_whitecaps(b);
-    sb_printf(b,
-        /* the probe ([graphics] water.probe 1 to 3, matrix 5's byte 0): the scene's colour as read, that out of the fog, or
-         * how much of it shows through, in place of the water (the tail's fog still falls on it) */
-        "  float probe = u.texm[5][0][0];\n"
-        "  if (probe > 0.5) col.rgb = probe < 1.5 ? sc_raw : probe < 2.5 ? sc : tr;\n"
-        /* open water keeps at least 40% of its own colour through the fog (fe), where the fog took VanaCore's sea and its horizon
-         * sheet to the overcast sky's pale grey and the game's sea stays its colour to the horizon. The colour is set so the tail's
-         * fog (fogcolor + (col - fogcolor) * ffx) gives that; over the fog's last 2% (ffx under 0.02) it goes to the fog's colour,
-         * as the land does. Nothing is read from behind the water (that was VanaCore's sky, or nothing, under Lower Jeuno's sea) */
-        "  if (probe < 0.5) {\n"
-        "    float3 fwant = lerp(wfog, col.rgb, max(ffx, 0.4 * wopen));\n"
-        "    col.rgb = wfog + (fwant - wfog) / max(ffx, 0.02); }\n",
-        "");
+    emit_water_open_fog(b, fog);
     if (ground)
         emit_water_ground_fade(b, dt, ds);
 }
