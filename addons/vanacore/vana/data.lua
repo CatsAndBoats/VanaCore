@@ -857,7 +857,7 @@ local function status_text(row)
     return row.label .. ': ' .. (ok and tostring(value) or '?')
 end
 -- DLSS 5 (neural rendering), in the DLSS panel: [graphics] dlss5 its switch. Where it can't run (vana.graphics.info().dlss5:
--- an NVIDIA RTX 40 or 50, NVIDIA's DLL, NGX's say) the whole section is locked, its switch shown off, and dlss5_why()'s
+-- an NVIDIA RTX 50, NVIDIA's DLL, NGX's say) the whole section is locked, its switch shown off, and dlss5_why()'s
 -- callout under the heading says why (VanaCore doesn't ship nvngx_dlssnr.dll: a player adds it); its own rows, each
 -- dlss5_why(row), stay in place, locked. While DLSS is off it's locked and shown off too, whatever its key says (it runs on
 -- DLSS: a key left on takes effect once DLSS is on), and switching DLSS off (or FSR on) sets it off.
@@ -2346,7 +2346,7 @@ TIPS.rows = {
         .. 'Natural: a subtle, true-to-life look.\n'
         .. 'Cinematic: a stronger, film-like look.\n'
         .. 'Default: NVIDIA\'s standard look.',
-    ['graphics.dlss5'] = 'NVIDIA\'s AI look for the picture, on top of DLSS. Needs an RTX 40 or 50 and NVIDIA\'s DLSS 5 file '
+    ['graphics.dlss5'] = 'NVIDIA\'s AI look for the picture, on top of DLSS. Needs an RTX 50 card and NVIDIA\'s DLSS 5 file '
         .. 'in the dlss folder.\n/vana dlss5 turns it off and on (/vana dlss5 on, /vana dlss5 off).',
     ['graphics.effects.dlss5_preset'] = 'Which DLSS 5 model runs.\n'
         .. 'Default: the normal one.\n'
@@ -2385,6 +2385,8 @@ TIPS.rows = {
     ['graphics.effects.dlss_motion_plants'] = 'Also tells DLSS, FSR and frame generation how the zone\'s trees and grass sway. '
         .. 'Off, they move with the scene, which frame generation handles better. On, frame generation tears them.',
     -- DLSS 5's Advanced Settings
+    ['graphics.effects.dlss5_any_card'] = 'Unlocks DLSS 5 on RTX 20, 30 and 40 cards, to try it. NVIDIA\'s current DLSS 5 file only runs '
+        .. 'on an RTX 50: on other cards it refuses, and DLSS carries on without it. Off: RTX 50 only.',
     ['graphics.effects.dlss5_rebuild'] = 'DLSS 5 may only take up Look, Intensity, Tone, Structure, Skin structure and Find its own mask '
         .. 'when it starts. On: it restarts a second after you stop changing them, so the change shows. DLSS is off for the few '
         .. 'seconds that takes.',
@@ -3552,7 +3554,7 @@ TIPS.panels = {
     ['Gamepads'] = '/gamepad opens this page; /gamepad test opens the Gamepad Test window.',
     ['DLSS / FSR'] = 'DLSS (NVIDIA, an RTX card) or FSR (AMD, any DirectX 12 card): draws smaller, then scales up for more FPS. One or the other.',
     ['DLSS'] = 'NVIDIA\'s upscaler: draws smaller, then scales up for more FPS. Needs an RTX card and DirectX 12.',
-    ['DLSS 5'] = 'NVIDIA\'s AI look for the picture, on top of DLSS. Needs an RTX 40 or 50 and NVIDIA\'s DLSS 5 file in the dlss folder.',
+    ['DLSS 5'] = 'NVIDIA\'s AI look for the picture, on top of DLSS. Needs an RTX 50 card and NVIDIA\'s DLSS 5 file in the dlss folder.',
     ['Advanced Settings'] = 'More DLSS 5 controls to try: extra passes, and blending its picture with the game\'s.',
     ['FSR'] = 'AMD\'s upscaler: draws smaller, then scales up for more FPS. Any DirectX 12 card. FSR 4 on Radeon RX 7000 and 9000.',
     ['Camera'] = 'How the game camera zooms and turns.',
@@ -4866,6 +4868,9 @@ local TABS = {
                 -- the zone's plants' own motion too (off: the depth's; frame generation tore them when given their own)
                 needs_dx12(toggle('Motion for plants', FX, 'dlss_motion_plants', false)),
                 inner_sub('Advanced DLSS 5', nil, 'in'),
+                -- DLSS 5 tried on a card it's locked on (an RTX 20, 30 or 40): never locked itself (no dlss5_why); the section
+                -- unlocks with it (M.dlss5_seen), and locks again with NVIDIA's reason if its file refuses the card
+                needs_dx12(toggle('Allow on any RTX card', FX, 'dlss5_any_card', false)),
                 -- DLSS 5's own model number: not named by NVIDIA yet. 0 is its default; the others are for trying, with the
                 -- Resolution line's timing (/vana stats) saying what each costs
                 needs_dx12(dlss5_why(choice('Model (to try)', FX, 'dlss5_preset', '0', { { '0', 'Default' }, { '1', 'Model 1' }, { '2', 'Model 2' },

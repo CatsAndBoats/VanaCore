@@ -525,6 +525,7 @@ typedef struct FxSettings
     float dlss5_scale;
     /* the models the DLSS helper runs: DLSS's render preset (0 its own choice; 11 K, 13 M, 6 F...) and DLSS 5's */
     float dlss_preset, dlss5_preset;
+    float dlss5_any_card; /* 1: DLSS 5 tried on any card DLSS runs on, not the RTX 50 alone (dlss_card) */
     /* DLSS 5 and the game's effects (spells, flames, glows: what it draws into the scene after its world). 1: kept out of
      * DLSS 5 - it's handed the scene as it was before them, and they're added back onto its picture before DLSS
      * (dlss_run, the helper's fxadd). 1: its lights - their additive draws (el_emit) lifted above white in the colour
@@ -8440,6 +8441,7 @@ static const struct
     { "dlss5_scale", offsetof(FxSettings, dlss5_scale), 1.0f },
     { "dlss_preset", offsetof(FxSettings, dlss_preset), 0.0f },
     { "dlss5_preset", offsetof(FxSettings, dlss5_preset), 0.0f },
+    { "dlss5_any_card", offsetof(FxSettings, dlss5_any_card), 0.0f },
     { "dlss5_fx_out", offsetof(FxSettings, dlss5_fx_out), 0.0f },
     { "dlss5_fx_light", offsetof(FxSettings, dlss5_fx_light), 1.0f },
     { "dlss5_fx_gain", offsetof(FxSettings, dlss5_fx_gain), 5.0f },
@@ -11691,20 +11693,20 @@ static void el_on_draw(const GfxDraw* d)
 #define DEVICE_RTX20_GTX 0x1F09u /* ... the three TU106 cards without them: 0x1F09 to 0x1F0B */
 #define DEVICE_RTX20_GTX_END 0x1F0Cu
 #define DEVICE_RTX30 0x2200u /* ... Ampere (RTX 30) starts at 0x2200 */
-#define DEVICE_RTX40 0x2680u /* ... Ada (RTX 40) starts at 0x2680; Ampere ends below it */
 static UINT g_vendor; /* the device's graphics card's PCI vendor (make_device): DLSS is NVIDIA's only */
 static UINT g_device_id; /* ... and its device */
 
-/* DLSS on an NVIDIA RTX 20 or later, DLSS 5 (nr) on an RTX 40 or later. Cards without tensor cores (a GTX 1080) crashed
- * with it on, and with [graphics] dlss kept on, again at each start: they never start the helper. Frame generation (an
- * RTX 40 or later) isn't checked here: NGX tells the helper, and DLSS runs without it on an RTX 20 or 30. */
+/* DLSS on an NVIDIA RTX 20 or later, DLSS 5 (nr) on an RTX 50 (dlss_ipc.h VANA_DLSS5_CARD), or with dlss5_any_card
+ * wherever DLSS does (NGX then says whether NVIDIA's DLL takes the card). Cards without tensor cores
+ * (a GTX 1080) crashed with it on, and with [graphics] dlss kept on, again at each start: they never start the helper.
+ * Frame generation (an RTX 40 or later) isn't checked here: NGX tells the helper, and DLSS runs without it on others. */
 static int dlss_card(int nr)
 {
     const UINT id = g_device_id;
     if (g_vendor != VENDOR_NVIDIA)
         return 0;
-    if (nr)
-        return id >= DEVICE_RTX40;
+    if (nr && g_fxs.dlss5_any_card == 0.0f)
+        return VANA_DLSS5_CARD(id);
     return id >= DEVICE_RTX30
            || (id >= DEVICE_RTX20 && id < DEVICE_RTX20_END && (id < DEVICE_RTX20_GTX || id >= DEVICE_RTX20_GTX_END));
 }
@@ -12726,7 +12728,7 @@ static void upscale_run(void)
     if (in_w >= out_w && dlss_factor(g_dlss.quality) < 0.99f)
         return; /* drawn at its full size by a mode that draws it smaller: the frame DLSS came on in, before the scene
                  * is made smaller (DLSS made for it would be made again the next frame) */
-    /* DLSS 5 first ([graphics] dlss5), on an RTX 40 or later where the helper has it: gone again when the helper says it
+    /* DLSS 5 first ([graphics] dlss5), on a card it's for (dlss_card) where the helper has it: gone again when the helper says it
      * failed */
     const int nr = g_dlss.upscaler == VANA_UPSCALER_DLSS && g_fxs.dlss5 != 0.0f && dlss_card(1) && sh->nr_available &&
                    color->srv >= 0 && g_fx.pso[FX_DLSSC];
@@ -13955,7 +13957,7 @@ int gfx_dlss_state(char* message, int size)
             snprintf(message, size, "Game %ux%u -> DLSS 5 -> DLSS %ux%u", g_dlss.in_w, g_dlss.in_h, g_dlss.out_w, g_dlss.out_h);
         else if (st == 2 && g_fxs.dlss5 != 0.0f) /* asked for, and not there: why */
             snprintf(message, size, "Game %ux%u -> DLSS %ux%u (DLSS 5: %s)", g_dlss.in_w, g_dlss.in_h, g_dlss.out_w, g_dlss.out_h,
-                !dlss_card(1)                ? "needs an NVIDIA RTX 40 series card or later"
+                !dlss_card(1)                ? "needs an NVIDIA RTX 50 series card"
                 : g_dlss.sh->nr_message[0] ? g_dlss.sh->nr_message
                                              : "not available");
         else if (st == 2)
@@ -13997,7 +13999,7 @@ int vanacore_gfx_dlss5_supported(char* why, int size)
     if (gfx_selected_d3d11() || !g_dev)
         snprintf(text, sizeof text, "needs DirectX 12");
     else if (!dlss_card(1))
-        snprintf(text, sizeof text, "needs an NVIDIA RTX 40 series card or later");
+        snprintf(text, sizeof text, "needs an NVIDIA RTX 50 series card");
     else
     {
         /* NVIDIA's DLL beside the helper (VanaCore doesn't ship it); then, once the helper is up, NGX's own answer */

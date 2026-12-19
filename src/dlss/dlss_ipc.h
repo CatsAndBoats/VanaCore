@@ -44,6 +44,13 @@
 #define VANA_DLSS_VERSION 16
 #define VANA_DLSS_MAP L"Local\\VanaCoreDlss."
 
+/* The NVIDIA cards DLSS 5 runs on, by PCI device id: Blackwell, the RTX 50 (from 0x2B85), both sides' check. The RTX 40 (Ada)
+ * ends below 0x2900. nvngx_dlssnr.dll 310.8.0 is built for the RTX 50 alone and NGX refuses it on an RTX 40 ("snippet is
+ * using newer GPU arch 1B0 > 190", 0xBAD0000B: a 4080 and a 4090). Lower this to 0x2680, Ada's first, once NVIDIA has a DLL
+ * for the RTX 40 */
+#define VANA_DLSS5_DEVICE_MIN 0x2B80u
+#define VANA_DLSS5_CARD(id) ((id) >= VANA_DLSS5_DEVICE_MIN)
+
 enum {
     VANA_UPSCALER_DLSS = 0, /* NVIDIA DLSS, through NGX */
     VANA_UPSCALER_FSR = 1,  /* AMD FSR, through AMD's FSR API */

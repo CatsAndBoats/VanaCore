@@ -310,7 +310,7 @@ Inspired by [Windower Fenestra](https://github.com/Windower/Fenestra).
 
 DLSS 5 isn't bundled or provided by VanaCore, as NVIDIA hasn't released it yet. To use it, find NVIDIA's
 `nvngx_dlssnr.dll` yourself and put it in VanaCore's `dlss\` folder, beside `VanaCore.Dlss.exe`. The next time the
-game starts, DLSS 5's switch in the /vana window's DLSS panel unlocks (it needs an NVIDIA RTX 40 or 50 card). Once
+game starts, DLSS 5's switch in the /vana window's DLSS panel unlocks (it needs an NVIDIA RTX 50 card). Once
 NVIDIA officially releases DLSS 5, VanaCore will provide it.
 
 ## Licence

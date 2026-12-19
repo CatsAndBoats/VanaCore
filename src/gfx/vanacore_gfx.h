@@ -1001,8 +1001,8 @@ void vanacore_gfx_set_framegen_kind(int kind);
  * or later (Turing's RTX cards, PCI device ids 0x1E00 to 0x1F7F but for the GTX 1660 SUPER and GTX 1650 among them, and
  * from 0x2200). Else 0, and why into why; DLSS asked for there stays off. */
 int vanacore_gfx_dlss_supported(char* why, int size);
-/* Whether DLSS 5 ([graphics] dlss5) can run here, known before it's turned on: 1 on Direct3D 12 with an NVIDIA RTX 40 or
- * later (Ada, Blackwell: PCI device ids from 0x2680) and NVIDIA's nvngx_dlssnr.dll beside the DLSS helper - and once the
+/* Whether DLSS 5 ([graphics] dlss5) can run here, known before it's turned on: 1 on Direct3D 12 with an NVIDIA RTX 50
+ * (Blackwell: PCI device ids from 0x2B80; dlss_ipc.h VANA_DLSS5_CARD; with the dlss5_any_card setting any card DLSS runs on) and NVIDIA's nvngx_dlssnr.dll beside the DLSS helper - and once the
  * helper has started, NVIDIA's NGX giving it. Else 0, and why into why. */
 int vanacore_gfx_dlss5_supported(char* why, int size);
 /* The upscaler vanacore_gfx_set_dlss's quality turns on: VANA_GFX_UPSCALER_DLSS (NVIDIA DLSS, [graphics] dlss) or
