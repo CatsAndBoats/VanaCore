@@ -3523,9 +3523,12 @@ static ID3D12PipelineState* pipeline_for(const PipeKey* k, const uint32_t* vs_to
  * the snow lies on nothing. A stream the game draws as layers over a bed painted as water had the snow lying on the bed under
  * them, white from bank to bank (Jugner Forest, 2026-12-08): the bed is drawn with its normals, as a bank is */
 #define WATER_STENCIL 0x40
+/* ... and the zone's pieces drawn by the game's Bump Mapping, the mask's blue: no smooth normal reached the snow there, and their
+ * paving and stairs stayed bare in straight-edged patches (issue 98). It lies on them by the depth's slope (snow_bump) */
+#define BUMP_STENCIL 0x20
 static int g_game_stencil; /* the game drew with the stencil on (a draw that isn't a character's): left as it is, no bit of ours */
 static int cmask_usable(const GfxTex* ds);
-static int wmask_usable(const GfxTex* ds);
+static uint8_t stencil_mark(const GfxDraw* d, const GfxTex* ds, uint8_t* ref);
 #endif
 
 #ifdef VANACORE
@@ -3537,6 +3540,7 @@ static int wmask_usable(const GfxTex* ds);
 static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
 {
     PipeKey k;
+    int bump = 0; /* (it marks the stencil as the game's Bump Mapping's) */
     gfx_bytes_clear(&k, sizeof k);
     gfx_bytes_copy(&k.lib.vs, &d->vs, sizeof k.lib.vs), gfx_bytes_copy(&k.lib.fs, &d->fs, sizeof k.lib.fs), k.pipe = d->pipe;
     k.color = (uint32_t)g_rt->dxfmt;
@@ -3547,18 +3551,16 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
         if (!ds->has_stencil)
             k.depth.stencil = 0;
 #ifdef VANACORE
+        uint8_t ref;
         if (k.depth.stencil && !g_game_stencil)
         {
             g_game_stencil = 1;
             fprintf(stderr, "[recomp] gfx: the game draws with the stencil: the characters' share of the occlusion (ao_chars) stays on "
                             "their depth drawn again\n");
         }
-        if (!k.depth.stencil && d->is_char && cmask_usable(ds))
+        if (!k.depth.stencil && (k.depth.swrite = stencil_mark(d, ds, &ref)) != 0) /* KEEP, KEEP, REPLACE, ALWAYS: our bits only */
             k.depth.stencil = 1, k.depth.sfail = k.depth.szfail = 1, k.depth.spass = 3, k.depth.sfunc = 8, k.depth.sread = 0xFF,
-            k.depth.swrite = CHAR_STENCIL | WATER_STENCIL; /* KEEP, KEEP, REPLACE, ALWAYS: our bits only (theirs set, any water's behind them cleared) */
-        else if (!k.depth.stencil && d->game_water && wmask_usable(ds))
-            k.depth.stencil = 1, k.depth.sfail = k.depth.szfail = 1, k.depth.spass = 3, k.depth.sfunc = 8, k.depth.sread = 0xFF,
-            k.depth.swrite = WATER_STENCIL;
+            bump = ref == BUMP_STENCIL;
 #endif
         if (!k.depth.stencil)
             k.depth.sfail = k.depth.szfail = k.depth.spass = k.depth.sfunc = k.depth.sread = k.depth.swrite = 0;
@@ -3629,6 +3631,11 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
 #endif
     if (!p && g_nout) /* the detail pass, still building: without its parallax meanwhile, or not drawn (its colour isn't a normal) */
         return k.lib.fs.pom ? (k.lib.fs.pom = 0, pipeline_for(&k, d->vs_tokens, d->ps_tokens)) : NULL;
+    if (!p && bump && !g_mout) /* the snow has just begun: drawn unmarked while that's still building, not left out */
+    {
+        k.depth.stencil = k.depth.sfail = k.depth.szfail = k.depth.spass = k.depth.sfunc = k.depth.sread = k.depth.swrite = 0;
+        p = pipeline_for(&k, d->vs_tokens, d->ps_tokens);
+    }
     if (!p && k.lib.vs.pixel)
     {
         /* lit per pixel, still building: lit per vertex meanwhile (a new mix of the game's lights
@@ -8167,7 +8174,8 @@ static struct
     ID3DBlob *easu, *rcas; /* FSR 1's (fx_easu, fx_rcas): likewise - without them FSR 1 is off, nothing else */
     ID3D12PipelineState* skycol_pso;
     ID3D12PipelineState* glow_keep; /* VanaCore's glow into the frame's layer of them (gfx_glow: glow_kept), blended */
-    ID3D12PipelineState* cmask_water; /* fx_cmask where the game's water marked the stencil (WATER_STENCIL), into the mask's green */
+    ID3D12PipelineState* cmask_zone[2]; /* fx_cmask where the game's water marked the stencil (WATER_STENCIL), into the mask's
+                                                    * green, and where its Bump Mapping did (BUMP_STENCIL), into its blue */
     ID3D12PipelineState* pso[FX_NPS]; /* FX_AO .. FX_RAYS: onto their own formats */
     struct
     {
@@ -8194,8 +8202,8 @@ static struct
     FxTex src, ao0, ao1, b1a, b1b, b2a, b2b, ra, rb, sm;
     FxTex rl;      /* the reflections' layer, at the occlusion's size (fx_ssr) */
     FxTex rlb[2];  /* ... blurred (rt_blur_pass: refl_rt_blur), across then down */
-    FxTex cmask;   /* the characters' mask (cmask_pass), R8G8, the scene's size: red where a character's draw marked the stencil, green
-                    * where the game's water's did (while the settling snow lies) */
+    FxTex cmask;   /* the characters' mask (cmask_pass), RGBA8, the scene's size: red where a character's draw marked the stencil, green
+                    * where the game's water's did, blue where its Bump Mapping's did (while the settling snow lies) */
     uint64_t cmask_serial; /* the frame it was made for */
     FxTex amask[2]; /* ... taken small and blurred for an aura's glow (zl_run), across then down */
     FxTex gi, gic; /* the bounce light's layer, at its own smaller size (fx_gi), and the scene at that size to read its colours from */
@@ -8649,8 +8657,8 @@ static ID3D12PipelineState* fx_make_pso_ex(ID3DBlob* ps, DXGI_FORMAT fmt, int bl
 static ID3D12PipelineState* fx_make_pso(ID3DBlob* ps, DXGI_FORMAT fmt) { return fx_make_pso_ex(ps, fmt, 0); }
 
 #ifdef VANACORE
-/* the characters' mask's pipeline (fx_cmask): into the R8G8 target's `channel`, drawn where the scene's stencil has `bit`
- * (CHAR_STENCIL, red: the characters' draws wrote it; WATER_STENCIL, green: the game's water's), the depth-stencil bound
+/* the characters' mask's pipeline (fx_cmask): into the RGBA8 target's `channel`, drawn where the scene's stencil has `bit`
+ * (CHAR_STENCIL, red: the characters' draws wrote it; WATER_STENCIL, green; BUMP_STENCIL, blue), the depth-stencil bound
  * read-only; no depth test. NULL if it can't be made: the characters' depth drawn again does it then (cmask_usable), and the
  * snow lies under the game's water as before (wmask_usable) */
 static ID3D12PipelineState* fx_make_pso_cmask(ID3DBlob* ps, UINT8 bit, UINT8 channel)
@@ -8682,13 +8690,14 @@ static ID3D12PipelineState* fx_make_pso_cmask(ID3DBlob* ps, UINT8 bit, UINT8 cha
     pd.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
     pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pd.NumRenderTargets = 1;
-    pd.RTVFormats[0] = DXGI_FORMAT_R8G8_UNORM;
+    pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
     pd.SampleDesc.Count = 1;
     ID3D12PipelineState* p = NULL;
     if (FAILED(ID3D12Device_CreateGraphicsPipelineState(g_dev, &pd, &IID_ID3D12PipelineState, (void**)&p)))
     {
         InterlockedIncrement(&g_failures);
-        fprintf(stderr, bit == CHAR_STENCIL ? "[recomp] gfx: the characters' mask pipeline failed; their share of the occlusion uses their depth drawn again\n"
+        fprintf(stderr, bit == BUMP_STENCIL ? "[recomp] gfx: the Bump Mapping's mask pipeline failed; the settling snow may leave its pieces bare\n"
+                      : bit == CHAR_STENCIL ? "[recomp] gfx: the characters' mask pipeline failed; their share of the occlusion uses their depth drawn again\n"
                                             : "[recomp] gfx: the game's water's mask pipeline failed; the settling snow lies under its water\n");
         return NULL;
     }
@@ -8868,7 +8877,9 @@ static void fx_build(void)
     if (ok) /* not needed by the others: left NULL, the characters' share of the occlusion has its older way */
         g_fx.pso[FX_CMASK] = fx_make_pso_cmask(g_fx.ps[FX_CMASK], CHAR_STENCIL, D3D12_COLOR_WRITE_ENABLE_RED);
     if (ok) /* the game's water, the mask's green, for the settling snow: left NULL, the snow lies on its bed as before */
-        g_fx.cmask_water = fx_make_pso_cmask(g_fx.ps[FX_CMASK], WATER_STENCIL, D3D12_COLOR_WRITE_ENABLE_GREEN);
+        g_fx.cmask_zone[0] = fx_make_pso_cmask(g_fx.ps[FX_CMASK], WATER_STENCIL, D3D12_COLOR_WRITE_ENABLE_GREEN);
+    if (ok) /* ... and its Bump Mapping's pieces, the mask's blue */
+        g_fx.cmask_zone[1] = fx_make_pso_cmask(g_fx.ps[FX_CMASK], BUMP_STENCIL, D3D12_COLOR_WRITE_ENABLE_BLUE);
 #endif
     InterlockedIncrement(&g_fx.step);
     if (ok && (!g_fx.easu || !g_fx.rcas))
@@ -12056,7 +12067,8 @@ static void fx_rebuild_take(void)
     LET_GO_BLOB(g_fx.rcas);
     LET_GO_PSO(g_fx.skycol_pso);
     LET_GO_PSO(g_fx.glow_keep);
-    LET_GO_PSO(g_fx.cmask_water);
+    LET_GO_PSO(g_fx.cmask_zone[0]);
+    LET_GO_PSO(g_fx.cmask_zone[1]);
     for (uint32_t i = 0; i < FX_FORMATS; ++i)
     {
         LET_GO_PSO(g_fx.by_fmt[i].comp);
@@ -16402,7 +16414,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         if (fx_tex(&g_fx.src, color->dxfmt, color->w, color->h) && fx_tex(&g_fx.ao0, RGBA, aw, ah) && fx_tex(&g_fx.ao1, RGBA, aw, ah) &&
             fx_tex(&g_fx.b1a, RGBA, bw, bh) && fx_tex(&g_fx.b1b, RGBA, bw, bh) && fx_tex(&g_fx.b2a, RGBA, (bw + 1) / 2, (bh + 1) / 2) &&
             fx_tex(&g_fx.b2b, RGBA, (bw + 1) / 2, (bh + 1) / 2) && fx_tex(&g_fx.ra, RGBA, bw, bh) && fx_tex(&g_fx.rb, RGBA, bw, bh) &&
-            (!use_cm || fx_tex(&g_fx.cmask, DXGI_FORMAT_R8G8_UNORM, color->w, color->h)))
+            (!use_cm || fx_tex(&g_fx.cmask, DXGI_FORMAT_R8G8B8A8_UNORM, color->w, color->h)))
         {
             ID3D12GraphicsCommandList* l = list();
             g_fx.tr_ran = 1;
@@ -16662,8 +16674,9 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
                         tex_state(g_fx.rain_mask, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                     int ssr_n = rw >= 2 ? 10 : 7;
 #ifdef VANACORE
-                    /* the characters' mask as input 10 while the rain's reflection is on them (fx_ssr's chr) or traced (cmask_in_ssr) */
-                    if (use_cm && cmask_in_ssr(u.rays[3]))
+                    /* the characters' mask as input 10 while the rain's reflection is on them (fx_ssr's chr) or traced (cmask_in_ssr), and
+                     * its Bump Mapping's for the snow, which reflects nothing (snow_bump) */
+                    if (use_cm && (cmask_in_ssr(u.rays[3]) || u.snow[0] > 0.0f))
                     {
                         fx_state(&g_fx.cmask, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                         ssr_in[10] = g_fx.cmask.srv, ssr_n = 11;

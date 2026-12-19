@@ -1,5 +1,6 @@
 /* gfx_d3d12.c's characters' mask: the stencil bit their draws write (CHAR_STENCIL), turned into a mask for the effects (its red;
- * its green the game's water's, WATER_STENCIL, for the settling snow) (cmask_usable, wmask_usable, cmask_pass). An include unit of gfx_d3d12.c, moved out for its length as gfx_d3d12_sky.h was: it uses that
+ * its green the game's water's, WATER_STENCIL, and its blue its Bump Mapping's, BUMP_STENCIL, for the settling snow) (cmask_usable,
+ * wmask_usable, stencil_mark, cmask_pass). An include unit of gfx_d3d12.c, moved out for its length as gfx_d3d12_sky.h was: it uses that
  * file's statics and is no file of its own. */
 #pragma once
 
@@ -43,11 +44,27 @@ static int cmask_usable(const GfxTex* ds)
  * settling snow lies, which lies on none of it. Else its draws keep their pipelines as they were */
 static int wmask_usable(const GfxTex* ds)
 {
-    return g_fx_snow > 0.0f && g_fx.cmask_water && cmask_usable(ds);
+    return g_fx_snow > 0.0f && g_fx.cmask_zone[0] && cmask_usable(ds);
 }
 
-/* The characters' mask: into `to` (R8G8, the scene's size) red where the scene's stencil has the characters' bit, which their
- * draws wrote (pipeline, d3d8.c is_character), and green where it has the game's water's (wmask_usable). The depth-stencil is bound read-only and kept readable as a texture for the passes
+/* What a draw marks the stencil with (*ref) and the bits it writes there, 0 for a draw that marks nothing: a character its own bit, the
+ * water its own - and a tuft of VanaCore's grass none - and a solid piece of the zone drawn by the game's Bump Mapping (its vertex and
+ * pixel shaders, a normal among its vertices) its own, while the snow lies. Each clears the others' behind it, so the last drawn there
+ * has the pixel, but for the characters' bit, which stays as it was */
+static uint8_t stencil_mark(const GfxDraw* d, const GfxTex* ds, uint8_t* ref)
+{
+    *ref = 0;
+    if (d->is_char && cmask_usable(ds))
+        return *ref = CHAR_STENCIL, CHAR_STENCIL | WATER_STENCIL | BUMP_STENCIL;
+    if (d->game_water && wmask_usable(ds))
+        return *ref = d->game_water == 2 ? 0 : WATER_STENCIL, WATER_STENCIL | BUMP_STENCIL;
+    if (d->vs.prog && d->fs.prog && d->caster && d->vs.el[GFX_R_NORMAL].used && g_fx.cmask_zone[1] && wmask_usable(ds))
+        return *ref = BUMP_STENCIL, WATER_STENCIL | BUMP_STENCIL;
+    return 0;
+}
+
+/* The characters' mask: into `to` (RGBA8, the scene's size) red where the scene's stencil has the characters' bit, which their
+ * draws wrote (pipeline, d3d8.c is_character), green where it has the game's water's (wmask_usable), and blue where its Bump Mapping's. The depth-stencil is bound read-only and kept readable as a texture for the passes
  * after. Cleared first, so a frame with no character leaves none. */
 static void cmask_pass(GfxTex* depth, FxTex* to)
 {
@@ -65,14 +82,16 @@ static void cmask_pass(GfxTex* depth, FxTex* to)
     D3D12_CPU_DESCRIPTOR_HANDLE dsv = heap_cpu(&g_dsv, dsv_slot);
     ID3D12Device_CreateDepthStencilView(g_dev, depth->res, &v, dsv);
     fx_state(to, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    const float none[4] = { 0, 0, 0, 0 };
+    const float none[4] = { 0, 0, 0, 1 };
     ID3D12GraphicsCommandList_ClearRenderTargetView(list(), heap_cpu(&g_rtv, to->rtv), none, 0, NULL);
     tex_state(depth, D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     float vp[4] = { 0, 0, (float)to->w, (float)to->h };
     g_fx_dsv = &dsv, g_fx_sref = CHAR_STENCIL;
     fx_draw(heap_cpu(&g_rtv, to->rtv), to->w, to->h, g_fx.pso[FX_CMASK], vp, NULL, NULL, 0, 0, 0);
     if (wmask_usable(depth)) /* the game's water, into green (the characters' are red) */
-        g_fx_sref = WATER_STENCIL, fx_draw(heap_cpu(&g_rtv, to->rtv), to->w, to->h, g_fx.cmask_water, vp, NULL, NULL, 0, 0, 0);
+        g_fx_sref = WATER_STENCIL, fx_draw(heap_cpu(&g_rtv, to->rtv), to->w, to->h, g_fx.cmask_zone[0], vp, NULL, NULL, 0, 0, 0);
+    if (g_fx.cmask_zone[1] && wmask_usable(depth)) /* ... and its Bump Mapping's pieces, into blue */
+        g_fx_sref = BUMP_STENCIL, fx_draw(heap_cpu(&g_rtv, to->rtv), to->w, to->h, g_fx.cmask_zone[1], vp, NULL, NULL, 0, 0, 0);
     g_fx_dsv = NULL;
     fx_state(to, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
@@ -82,10 +101,9 @@ static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, con
 {
     uint32_t sref = d->stencil_ref;
     int suse = ds && ds->has_stencil && d->depth.stencil;
-    if (!d->depth.stencil && d->is_char && cmask_usable(ds)) /* its pipeline writes the characters' bit (pipeline) */
-        suse = 1, sref = CHAR_STENCIL;
-    else if (!d->depth.stencil && d->game_water && wmask_usable(ds)) /* ... the game's water's */
-        suse = 1, sref = d->game_water == 2 ? 0 : WATER_STENCIL;
+    uint8_t ref;
+    if (!d->depth.stencil && stencil_mark(d, ds, &ref)) /* its pipeline writes one of our bits (pipeline) */
+        suse = 1, sref = ref;
     if (suse && sref != g_drawn.stencil_ref)
         ID3D12GraphicsCommandList_OMSetStencilRef(l, sref), g_drawn.stencil_ref = sref;
 }

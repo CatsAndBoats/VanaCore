@@ -235,6 +235,9 @@ static float g_snow_relief;
     /* (how far the coat before the relief has built there: the relief's stretches are what it spreads by on paving, not both \
      * patterns at once) */ \
     "float snow_paved(float amt) { return lerp(amt, max(amt, min(amt * 4.0, 1.0)), saturate(u.snowm.w * 4.0)); }\n" \
+    /* (a piece of the zone drawn by the game's Bump Mapping, the mask's blue, gfx_d3d12_cmask.h stencil_mark. Where its normal isn't in \
+     * the detail target the snow goes by the depth's slope: its paving and stairs stayed bare beside snowed ground, issue 98) */ \
+    "bool snow_bump(float2 fpx) { return u.aoc.w > 0.0 && texel(10, int2(fpx)).b > 0.5; }\n" \
     /* (snow_lies2: the cover before the relief, what the relief leaves of it apart in rel, and fg how level the triangle is - \
      * the lip is looked for by those, snow_coat) */ \
     "float snow_lies2(uint dk, float2 fpx, float3 P, out float3 N, out float lump, out float rel, out float fg) {\n" \
@@ -245,7 +248,7 @@ static float g_snow_relief;
     "    float4 Ns = smooth_at(fpx, P);\n" \
     "    if (Ns.w > 0.0) { float4 nd = detail_at(fpx); cut = dot(nd.xyz, nd.xyz) > 12.25; }\n" \
     "    else { Ns = normal_det(1.0, fpx, P); paved = Ns.w > 0.0; }\n" \
-    "    if (Ns.w <= 0.0) return -1.0;\n" \
+    "    if (Ns.w <= 0.0) { if (!snow_bump(fpx)) return -1.0; Ns = float4(G, 1.0); }\n" \
     "    N = (cut ? dot(Ns.xyz, up) < 0.0 : dot(Ns.xyz, P) > 0.0) ? -Ns.xyz : Ns.xyz;\n" \
     "  }\n" \
     "  float fs = dot(N, up);\n" \
@@ -324,7 +327,7 @@ static float g_snow_relief;
     "    [branch] if (!front && rise < hang) {\n" \
     "      float2 hm = u.aoc.w > 0.0 ? texel(10, int2(hx)).rg : float2(0.0, 0.0);\n" /* (a character's top; the game's water's) */ \
     "      float d2 = dot(D, D); bool near_ = d2 < 0.03 && hm.r <= 0.5, known = true;\n" \
-    "      if (near_ && u.sunuv.w > 0.0) known = normal_det(1.0, hx, Th).w > 0.0 || smooth_at(hx, Th).w > 0.0;\n" \
+    "      if (near_ && u.sunuv.w > 0.0) known = normal_det(1.0, hx, Th).w > 0.0 || smooth_at(hx, Th).w > 0.0 || snow_bump(hx);\n" \
     /* (how steep what is behind the edge rises, from three pixels or a hand's breadth up: the pixel right behind it is less \
      * than a pixel's own error away, and a bevel came out level in one column and steep in the next) */ \
     "      float st = max(0.06, 3.0 * foot), so = snow_off(E + U * st, G, S, x), sl = 0.0;\n" \
