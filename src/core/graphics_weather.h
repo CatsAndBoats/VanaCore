@@ -8,8 +8,8 @@ static bool g_weather_borrow = true;   // weather.sky: a weather the zone has no
 static void read_weather(When when)
 {
     // [graphics] weather=0|1 (on by default): particles in the air in the server's weathers other than rain, in a zone whose model
-    // DAT has that weather: embers in hot spells and heat waves, grit and dust clouds in dust and sand storms, leaves in wind and
-    // gales, snow and blizzards, motes of light in auroras and stellar glare, ash in gloom and darkness; none under roofs (the
+    // DAT has that weather: embers in hot spells and heat waves, leaves in wind and gales (dust in dust and sand storms: switched
+    // off for now, d3d8_weather.h WX_DUST), snow and blizzards, motes of light in auroras and stellar glare, ash in gloom and darkness; none under roofs (the
     // rain's shelter, rain.shelter). weather.<kind> (0 none to 3, 1 as made) how much of each.
     VanaWeather wx{};
     wx.on = flag(L"weather", true) ? 1 : 0;

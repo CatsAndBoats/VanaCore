@@ -127,7 +127,7 @@ static uint32_t g_water_shape_tiles; /* of them, tiles found by their shape: the
 static uint32_t g_water_kept_n; /* of them, kept for the water pass (d3d8_water.h water_keep), drawn at the scene's end (water_pass) */
 static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
 static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
-static int weather_pass(const GfxScene* s); /* d3d8_weather.h: snow, dust, leaves, embers... moved on */
+static int weather_pass(GfxTex* color, GfxTex* depth, const GfxScene* s); /* d3d8_weather.h: snow, dust, leaves, embers... moved on */
 static void weather_draw(GfxTex* color, GfxTex* depth, const GfxScene* s, int late); /* ... and drawn */
 static void snowfall_pass(const GfxScene* s); /* d3d8_snowfall.h: the snow that settles */
 static void sand_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);      /* d3d8_sand.h: Living Sand (sand.c) */
@@ -4421,7 +4421,7 @@ static void scene_finish(const char* why)
          * the back end to draw them over DLSS's or FSR's output, out of what frame generation moves (GfxDraw.fg_late): with the
          * scene, a flake was moved with the ground behind it, and the snow smeared and doubled in the frames it made */
         gfx_work(GFX_WORK_WEATHER);
-        const int wx = weather_pass(&g_scene.s), wx_late = wx && gfx_dlss_framegen_state(NULL, 0) == 2;
+        const int wx = weather_pass(g_scene.rt, g_grass_depth, &g_scene.s), wx_late = wx && gfx_dlss_framegen_state(NULL, 0) == 2;
         if (wx && !wx_late)
             weather_draw(g_scene.rt, g_grass_depth, &g_scene.s, 0);
         gfx_work(GFX_WORK_SAND);

@@ -2,11 +2,12 @@
  * other than rain (d3d8_rain.h has rain, squall and the thunder weathers' rain). One kind for each element's pair, the double
  * weather heavier and windier than the single:
  *   fire  (4 hot spell, 5 heat wave)      embers rising and flickering, glowing
- *   earth (8 dust storm, 9 sand storm)    grit streaking past on the wind, fine dust, big faint clouds of it drifting
- *   wind  (10 wind, 11 gales)             leaves tumbling past, faint lines of the wind
+ *   earth (8 dust storm, 9 sand storm)    wisps and banks of dust blowing past, specks of fine dust in them (d3d8_wisps.h)
+ *   wind  (10 wind, 11 gales)             leaves tumbling past, wisps of pale mist on the wind (d3d8_wisps.h)
  *   ice   (12 snow, 13 blizzards)         flakes falling and swaying near, a finer fall further out; driven sideways in a blizzard
  *   light (16 auroras, 17 stellar glare)  motes of light drifting up and twinkling
  *   dark  (18 gloom, 19 darkness)         ash rising, dark wisps drifting
+ * The dust and the mist are switched off for now (WX_DUST): a dust storm has no particles, wind its leaves alone.
  * Each layer is a field of particles in a box round the camera that wraps as it moves (never spawned, never landing): what leaves
  * one side comes in at the other, faded out at the box's edge so the wrap isn't seen. The rain's shelter map (cover_at) keeps them
  * out from under roofs, bridges and caves, the scene's depth hides them behind the world, the fog takes the far ones. A weather
@@ -27,11 +28,12 @@ void d3d8_set_weather_fx(const WeatherSettings* settings)
     g_wx_set.wind = g_wx_set.wind < 0.0f ? 0.0f : g_wx_set.wind > 3.0f ? 3.0f : g_wx_set.wind;
 }
 
-enum { WX_DOT, WX_STREAK, WX_LEAF };
+#define WX_DUST 0 /* the dust and the mist (WX_WISP, WX_MOTE): off until they look right (2026-12-19). 1 brings them back */
+enum { WX_DOT, WX_MOTE, WX_WISP, WX_LEAF }; /* a round dot; soft sprites (d3d8_wisps.h): a speck, a wisp, a leaf */
 /* one layer of a kind: `count` particles at amount 1 in a box `reach` yalms each way round the camera across, `height` up and
  * down; falling at `fall` yalms a second (the world's y is down: less than 0 rises), each its own within `fall_jit` of it; carried
  * by the kind's wind times `wind`, swaying `sway` yalms a second; `size` yalms across (within `size_jit` of it); drawn stretched
- * along the motion by `stretch` (0 round), `alpha` at most, twinkling by `twinkle` (0 none to 1 out) `rate` times a second;
+ * along the motion by `stretch` (a wisp: times its width), `alpha` at most, twinkling by `twinkle` (0 none to 1 out) `rate` times a second;
  * blended over (0) or added (1, glowing); lit by the scene (1) or its own light (0); one of three colours */
 typedef struct WxLayer
 {
@@ -57,13 +59,13 @@ static const WxKind g_wx_kinds[WX_KINDS] = {
         { 500, WX_DOT, 1, 30.0f, 12.0f, -0.6f, 0.4f, 0.5f, 0.3f, 0.02f, 0.4f, 0.0f, 0.7f, 0.9f, 3.0f, 0, { 0xFF9030u, 0xFFD070u, 0xFF6020u } },
         { 0 } } },
     { "earth", 6.0f, 1.7f, 1.8f,
-      { { 2200, WX_STREAK, 0, 16.0f, 7.0f, 0.4f, 0.3f, 1.0f, 0.6f, 0.006f, 0.4f, 0.05f, 0.55f, 0.0f, 0.0f, 1, { 0xC9A672u, 0xB08A58u, 0xD8BC8Cu } },
-        { 1400, WX_DOT, 0, 26.0f, 10.0f, 0.15f, 0.2f, 0.8f, 0.5f, 0.022f, 0.5f, 0.0f, 0.5f, 0.0f, 0.0f, 1, { 0xC4A06Au, 0xA88456u, 0xD2B482u } },
-        { 110, WX_DOT, 0, 30.0f, 5.0f, 0.0f, 0.1f, 0.6f, 0.3f, 1.8f, 0.6f, 0.0f, 0.07f, 0.0f, 0.0f, 1, { 0xC09C68u, 0xB49060u, 0xCCAE7Eu } } } },
+      { { 45, WX_WISP, 0, 40.0f, 6.0f, 0.0f, 0.1f, 0.8f, 0.2f, 3.2f, 0.4f, 2.2f, 0.5f, 0.5f, 0.06f, 1, { 0xC0A478u, 0xB49A6Eu, 0xCCB48Au } },
+        { 90, WX_WISP, 0, 24.0f, 5.0f, 0.05f, 0.1f, 1.0f, 0.25f, 1.6f, 0.5f, 3.8f, 0.5f, 0.5f, 0.1f, 1, { 0xCEB488u, 0xC2A87Cu, 0xDCC69Cu } },
+        { 1400, WX_MOTE, 0, 22.0f, 7.0f, 0.1f, 0.2f, 0.9f, 0.5f, 0.011f, 0.5f, 0.0f, 0.55f, 0.0f, 0.0f, 1, { 0xC4A878u, 0xB09468u, 0xD2BA90u } } } },
     { "wind", 4.5f, 1.9f, 2.0f,
       { { 140, WX_LEAF, 0, 20.0f, 8.0f, 0.5f, 0.4f, 1.0f, 1.3f, 0.07f, 0.4f, 0.0f, 0.95f, 0.0f, 0.8f, 1, { 0x6E8A2Eu, 0xA07A32u, 0x8C5A24u } },
-        { 220, WX_STREAK, 0, 20.0f, 6.0f, 0.0f, 0.05f, 1.7f, 0.2f, 0.004f, 0.3f, 0.3f, 0.14f, 0.6f, 0.4f, 1, { 0xE8ECF0u, 0xDDE4EAu, 0xF2F4F6u } },
-        { 0 } } },
+        { 90, WX_WISP, 0, 28.0f, 6.0f, 0.0f, 0.05f, 1.2f, 0.2f, 1.4f, 0.6f, 3.6f, 0.5f, 0.5f, 0.08f, 1, { 0xE4E6E6u, 0xDADDDDu, 0xEEEFEEu } },
+        { 500, WX_MOTE, 0, 20.0f, 7.0f, 0.05f, 0.2f, 1.1f, 0.5f, 0.009f, 0.5f, 0.0f, 0.45f, 0.0f, 0.0f, 1, { 0xE0DCD0u, 0xD2CCBCu, 0xECEAE2u } } } },
     { "ice", 1.2f, 6.0f, 2.2f,
       { { 2400, WX_DOT, 0, 14.0f, 9.0f, 1.1f, 0.45f, 0.6f, 0.55f, 0.03f, 0.5f, 0.0f, 0.95f, 0.0f, 0.0f, 1, { 0xFFFFFFu, 0xF2F6FFu, 0xE8EEF8u } },
         { 3200, WX_DOT, 0, 45.0f, 18.0f, 1.0f, 0.4f, 0.6f, 0.4f, 0.05f, 0.4f, 0.0f, 0.6f, 0.0f, 0.0f, 1, { 0xFFFFFFu, 0xEEF2FAu, 0xE4EAF4u } },
@@ -215,7 +217,7 @@ static void wx_tick(float dt)
     g_wx_was_kind = kind, g_wx_was_zone = g_rain_zone, g_wx_was_snow = snow;
     for (int k = 0; k < WX_KINDS; ++k)
     {
-        const int is = kind == k || (k == 3 && snow), dbl = kind == k && (weather & 1);
+        const int is = (kind == k && (WX_DUST || k != 1)) || (k == 3 && snow), dbl = kind == k && (weather & 1);
         const float want = is ? g_wx_set.amount[k] * (dbl ? g_wx_kinds[k].more : 1.0f) : 0.0f;
         const float rate = want > g_wx_amt[k] ? 1.0f / 8.0f : 1.0f / 6.0f;
         const float step = dt * rate * fmaxf(1.0f, fabsf(want - g_wx_amt[k]));
@@ -232,8 +234,14 @@ static uint32_t wx_colour(const float c[3], float a)
            (uint32_t)(saturate_f(c[2]) * 255.0f);
 }
 
+/* the view's reach across and up at a yalm's depth, and which way its depth runs (weather_pass, from the scene's projection):
+ * a flake outside the view is moved and not laid */
+static float g_wx_view[3] = { 1.0f, 1.0f, 1.0f };
+
+#include "d3d8_wisps.h" /* the soft sprites: wx_soft_begin, wx_speck, wx_wisp, wx_flat, wx_soft_draw */
+
 /* one draw of v[0..n): blended over (SRCALPHA, INVSRCALPHA) in the fog, or added (SRCALPHA, ONE) out of it; the scene's depth
- * tested, not written */
+ * tested, not written. v NULL: the soft sprites' (wx_soft_draw) */
 static void wx_draw(const GfxScene* s, const float* v, uint32_t n, int add, int late)
 {
     static const float I[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
@@ -262,7 +270,10 @@ static void wx_draw(const GfxScene* s, const float* v, uint32_t n, int add, int 
     d.cull = 1, d.fill = 3;
     d.rain_fx = 1; /* (as the rain's drops, refl_no_rain: flakes and dust are no part of the reflections' effects) */
     d.fg_late = (uint8_t)late;
-    gfx_draw(&d);
+    if (!v)
+        wx_soft_draw(s, &d);
+    else
+        gfx_draw(&d);
 }
 
 /* a round soft dot facing the camera (a fan of six, the middle `cc`, the rim clear), never under a pixel or so far off */
@@ -276,16 +287,19 @@ static uint32_t wx_dot(float* v, const float p[3], float r, const float* inv, co
     return 18;
 }
 
-/* a leaf: a narrow diamond turning over and over about its own axes as it tumbles; both ends a little clear */
-static uint32_t wx_leaf(float* v, const WxPart* q, float r, float t, const float* inv, uint32_t cc, uint32_t cr)
+/* a leaf turning over and over in the world as it tumbles, about its length and about the upright: a soft sprite, or a narrow
+ * diamond, both ends a little clear */
+static uint32_t wx_leaf(float* v, const WxPart* q, float r, float t, uint32_t cc, uint32_t cr)
 {
     const float spin = t * (2.0f + 3.0f * q->s2) + q->seed * 6.2831853f, flip = t * (1.3f + 2.0f * q->seed) + q->s2 * 6.2831853f;
-    const float ca = cosf(spin), sa = sinf(spin), cf = cosf(flip);
-    float along[3], across[3];
-    for (int i = 0; i < 3; ++i)
+    const float cs = cosf(spin), ss = sinf(spin), cf = cosf(flip), sf = sinf(flip);
+    const float dip = 0.6f * sinf(spin * 0.37f + q->s2 * 6.2831853f), level = sqrtf(1.0f - dip * dip);
+    const float along[3] = { cs * level * r, dip * r, ss * level * r }, w = 0.45f * r;
+    const float across[3] = { (-ss * cf + cs * dip * sf) * w, -level * sf * w, (cs * cf + ss * dip * sf) * w };
+    if (g_wx_soft.ready)
     {
-        along[i] = (inv[i] * ca + inv[4 + i] * sa) * r;
-        across[i] = (inv[4 + i] * ca - inv[i] * sa) * r * (0.12f + 0.38f * fabsf(cf));
+        wx_flat(q->p, along, across, 2, q->seed, cc);
+        return 0;
     }
     fan_emit(v, q->p, along, across, 4, cc, cr);
     return 12;
@@ -314,10 +328,6 @@ static float wx_sin(float x)
     return y * (0.775f + 0.225f * fabsf(y));
 }
 
-/* the view's reach across and up at a yalm's depth, and which way its depth runs (weather_pass, from the scene's projection):
- * a flake outside the view is moved and not laid */
-static float g_wx_view[3] = { 1.0f, 1.0f, 1.0f };
-
 /* one layer moved and laid into v: its count by how much of the kind is in the air. Returns the vertices */
 static uint32_t wx_layer(float* v, uint32_t room, int k, int li, float dt, float t, const float* inv, const float light[3])
 {
@@ -332,7 +342,9 @@ static uint32_t wx_layer(float* v, uint32_t room, int k, int li, float dt, float
     float amt = g_wx_amt[k];
     if (k == 4) /* light: the auroras' colours (layer 0) the single's, stellar glare's gold (layer 1) the double's */
         amt *= li == 0 ? 1.0f - 0.75f * g_wx_double[k] : 0.35f + 0.65f * g_wx_double[k];
-    uint32_t want = (uint32_t)((float)l->count * amt);
+    /* a light wind (weather.wind.strength under 1) lifts less dust and mist: a storm's worth of it crawling by looked wrong */
+    const float lift = l->shape == WX_WISP || l->shape == WX_MOTE ? 0.15f + 0.85f * saturate_f(g_wx_set.wind) : 1.0f;
+    uint32_t want = (uint32_t)((float)l->count * amt * lift);
     if (want > pool->cap)
         want = pool->cap;
     /* the wind: the kind's own heading as it came (wx_tick), or weather.wind.direction for all with weather.wind.fixed;
@@ -343,7 +355,7 @@ static uint32_t wx_layer(float* v, uint32_t room, int k, int li, float dt, float
         ang += 0.5f * sinf(t * 0.017f) + 0.25f * sinf(t * 0.053f + 1.3f);
     const float gust = 1.0f + 0.35f * sinf(t * 0.31f) * sinf(t * 0.13f + 0.7f);
     const float ws = kd->wind * (1.0f + (kd->gust - 1.0f) * g_wx_double[k]) * gust * l->wind * g_wx_set.wind;
-    const float wind[2] = { cosf(ang) * ws, sinf(ang) * ws };
+    const float head[2] = { cosf(ang), sinf(ang) }, wind[2] = { head[0] * ws, head[1] * ws };
     const float fade = saturate_f(amt); /* a kind coming or going: fainter as well as fewer */
     uint32_t n = 0;
     for (uint32_t i = 0; i < want && n + 18 <= room; ++i)
@@ -368,7 +380,7 @@ static uint32_t wx_layer(float* v, uint32_t room, int k, int li, float dt, float
             continue;
         /* (out of the view, by a margin its size and its streak fit in: over half the box round the camera is, and each was
          * asked its roof and laid, 18 vertices a flake) */
-        const float zv = (dx * inv[8] + dy * inv[9] + dz * inv[10]) * g_wx_view[2], margin = 1.5f + 4.0f * l->size;
+        const float zv = (dx * inv[8] + dy * inv[9] + dz * inv[10]) * g_wx_view[2], margin = 1.5f + l->size * (4.0f + 2.0f * l->stretch);
         if (zv < -margin || fabsf(dx * inv[0] + dy * inv[1] + dz * inv[2]) > (zv + margin) * g_wx_view[0] + margin ||
             fabsf(dx * inv[4] + dy * inv[5] + dz * inv[6]) > (zv + margin) * g_wx_view[1] + margin)
             continue;
@@ -382,24 +394,26 @@ static uint32_t wx_layer(float* v, uint32_t room, int k, int li, float dt, float
         const float r = l->size * (1.0f + l->size_jit * (q->seed * 2.0f - 1.0f));
         const uint32_t cc = wx_colour(c, a), cr = wx_colour(c, 0.0f);
         float* o = &v[n * 4];
-        if (l->shape == WX_STREAK)
-        {
-            const float sp = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
-            n += 6 * (uint32_t)quad_emit(o, q->p, vel, r, fmaxf(r * 4.0f, sp * l->stretch), eye, cc, cr);
-        }
-        else if (l->shape == WX_LEAF)
-            n += wx_leaf(o, q, r, t, inv, cc, wx_colour(c, a * 0.6f));
+        if (l->shape == WX_LEAF)
+            n += wx_leaf(o, q, r, t, cc, wx_colour(c, a * 0.6f));
+        else if (l->shape == WX_WISP && g_wx_soft.ready)
+            wx_wisp(q, r, l->stretch, head, eye, c, a);
+        else if (l->shape == WX_MOTE && g_wx_soft.ready)
+            wx_speck(q, r, vel, eye, dist, c, a);
+        else if (l->shape == WX_WISP) /* (a plain round dot that size: faint) */
+            n += wx_dot(o, q->p, r, inv, eye, wx_colour(c, a * 0.15f), cr);
         else
             n += wx_dot(o, q->p, r, inv, eye, cc, cr);
     }
     return n;
 }
 
-/* After the rain's pass (d3d8.c scene end), each scene: the kinds in the air moved on and the shelter map laid round the camera
- * while any is (before snowfall_pass, which takes the map); 1 when there are particles to draw (weather_draw) */
+/* After the rain's pass (d3d8.c scene end), each scene: the kinds in the air moved on, the shelter map laid round the camera
+ * while any is (before snowfall_pass, which takes the map) and the scene's depth copied for the soft sprites; 1 when there are
+ * particles to draw (weather_draw) */
 #define WX_FLOATS (1u << 21) /* 2M floats: 131 thousand dots' vertices */
 static float g_wx_dt; /* the scene's step, for weather_draw to move the particles by */
-static int weather_pass(const GfxScene* s)
+static int weather_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
 {
     const uint64_t now = gfx_now_ns();
     double dt = g_wx_last_ns ? (double)(now - g_wx_last_ns) * 1e-9 : 0.0;
@@ -417,6 +431,10 @@ static int weather_pass(const GfxScene* s)
         return 0;
     if (!(g_rain_fall > 0.001f || g_rain_wet > 0.0f) || !g_rain_set.rain) /* the rain's pass lays the shelter map while it rains */
         cover_update(inv[12], inv[13], inv[14]);
+    /* the depth the soft sprites fade against: copied here, before the scene's effects, for a late draw too */
+    g_wx_soft.ready = color && wx_soft_any() && scene_copies(color);
+    if (g_wx_soft.ready)
+        gfx_set_targets(color, 0, 0, depth);
     return 1;
 }
 
@@ -434,6 +452,7 @@ static void weather_draw(GfxTex* color, GfxTex* depth, const GfxScene* s, int la
     const float t = (float)g_wx_clock, dt = g_wx_dt;
     g_wx_view[0] = s->proj[0] != 0.0f ? 1.0f / fabsf(s->proj[0]) : 1e9f, g_wx_view[1] = s->proj[5] != 0.0f ? 1.0f / fabsf(s->proj[5]) : 1e9f;
     g_wx_view[2] = s->proj[11] < 0.0f ? -1.0f : 1.0f;
+    wx_soft_begin(s);
     uint32_t n = 0, n_add = 0;
     for (int pass = 0; pass < 2; ++pass)
     {
@@ -450,11 +469,13 @@ static void weather_draw(GfxTex* color, GfxTex* depth, const GfxScene* s, int la
             for (int li = 0; li < WX_LAYERS; ++li)
             {
                 const WxLayer* l = &g_wx_kinds[k].layer[li];
-                if (l->count && (int)l->add == pass)
+                const int dust = l->shape == WX_WISP || l->shape == WX_MOTE;
+                if (l->count && (int)l->add == pass && (WX_DUST || !dust))
                     n += wx_layer(&v[n * 4], WX_FLOATS / 4 - n, k, li, dt, t, inv, light);
             }
         }
     }
+    wx_draw(s, NULL, 0, 0, late);
     if (n_add)
         wx_draw(s, v, n_add, 0, late);
     if (n > n_add)

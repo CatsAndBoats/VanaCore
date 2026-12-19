@@ -180,7 +180,7 @@ typedef struct GfxFsKey
                    * world's up) and 7 (the view's inverse) */
     uint8_t rain; /* VanaCore's rain pass (d3d8_rain.h rain_pass): a screen-space draw after the world over copies of the scene's
                    * colour and depth (stages 6 and 7, as the water pass's) and the shelter map (stage 5): the streaks, the splashes,
-                   * the wet ground (gfx_hlsl_rain.h emit_rain_fs) */
+                   * the wet ground (gfx_hlsl_rain.h emit_rain_fs); 4 the weathers' soft sprites (gfx_hlsl_wisp.h) */
     uint8_t pom;  /* VanaCore's parallax (gfx_hlsl.c emit_pom), with a normal map (nmap 1 to 3; 4 and 5 for pom_refl): stage 6 holds stage 0's height map
                    * (the height in its alpha, 1 the top) and stage 0's coordinates are walked into it along the view, so stones
                    * stand up and hide what is behind them. d3d8.c sets 1 where there is a map; the back end makes it 0 with

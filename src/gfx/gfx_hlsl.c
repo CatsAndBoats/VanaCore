@@ -1034,6 +1034,7 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
 
 #include "gfx_hlsl_water.h" /* emit_water_functions, emit_water_fs: VanaCore's water (GfxFsKey.water) */
 #include "gfx_hlsl_rain.h"  /* emit_rain_functions, emit_wet: the characters wet in the rain (GfxFsKey.wet) */
+#include "gfx_hlsl_wisp.h"  /* emit_wisp_fs: the weathers' dust, mist and leaves (GfxFsKey.rain 4) */
 #include "gfx_hlsl_sand.h"  /* emit_sand_functions, emit_sand_fs: Living Sand's passes (GfxFsKey.sand) */
 
 static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
@@ -1048,6 +1049,12 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
     if ((k->rain == 1 || k->rain == 3) && !depth_only(vk)) /* VanaCore's rain pass over the scene, or its wet ground's mask (gfx_hlsl_rain.h) */
     {
         emit_rain_fs(b, k->rain == 3);
+        emit_fs_tail(b, k, vk, "col", 0);
+        return;
+    }
+    if (k->rain == 4 && !depth_only(vk))
+    {
+        emit_wisp_fs(b);
         emit_fs_tail(b, k, vk, "col", 0);
         return;
     }
@@ -1179,6 +1186,8 @@ char* gfx_hlsl_generate(const GfxVsKey* vk, const GfxFsKey* fk, const uint32_t* 
     emit_vout(&b, vk, water, pool, lens);
     if (rain)
         emit_rain_functions(&b), emit_rain_pass_functions(&b);
+    if (rain && fk->rain == 4)
+        emit_wisp_functions(&b);
     if (vk->prog)
     {
         if (!gfx_hlsl_vs1(&b, vk, vs_tokens))

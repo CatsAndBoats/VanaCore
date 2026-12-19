@@ -142,8 +142,10 @@
     <ClInclude Include="sand_grain.h" />
     <ClInclude Include="sand_twister.h" />
     <ClInclude Include="d3d8_sand.h" />
+    <ClInclude Include="d3d8_wisps.h" />
     <ClInclude Include="d3d8_chars.h" />
     <ClInclude Include="gfx_hlsl_sand.h" />
+    <ClInclude Include="gfx_hlsl_wisp.h" />
     <ClInclude Include="birds.h" />
     <ClInclude Include="sky.h" />
     <ClInclude Include="gfx.h" />

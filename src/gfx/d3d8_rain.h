@@ -703,6 +703,19 @@ static void rain_lens_grid(GfxDraw* d, const GfxScene* s, float asp)
     d->data[0] = v, d->size[0] = n * sizeof v[0], d->count = n / 3;
 }
 
+/* the scene's copies for a pass after the water's (g_water_late): the water pass's, or taken now; 0 none */
+static int scene_copies(GfxTex* color)
+{
+    GfxTex *cc = NULL, *dc = NULL;
+    uint32_t w = 0, h = 0;
+    if (g_water_late.c && g_water_late.frame == g_scene.frame)
+        return 1;
+    if (!gfx_scene_snapshot(color, &cc, &dc, &w, &h))
+        return 0;
+    g_water_late.c = cc, g_water_late.d = dc, g_water_late.w = w, g_water_late.h = h, g_water_late.frame = g_scene.frame;
+    return cc != NULL;
+}
+
 static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
 {
     /* the characters' wet look: the reflections on them, by the occlusion (gfx_d3d12.c fx_ssr), as wet as they are */
@@ -724,14 +737,10 @@ static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
     if (!water_affine_inv(inv, s->view))
         return;
     cover_update(inv[12], inv[13], inv[14]);
-    GfxTex *cc = NULL, *dc = NULL;
-    uint32_t w = 0, h = 0;
-    if (g_water_late.c && g_water_late.frame == g_scene.frame)
-        cc = g_water_late.c, dc = g_water_late.d, w = g_water_late.w, h = g_water_late.h;
-    else if (gfx_scene_snapshot(color, &cc, &dc, &w, &h))
-        g_water_late.c = cc, g_water_late.d = dc, g_water_late.w = w, g_water_late.h = h, g_water_late.frame = g_scene.frame;
-    if (!cc)
+    if (!scene_copies(color))
         return;
+    GfxTex *cc = g_water_late.c, *dc = g_water_late.d;
+    const uint32_t w = g_water_late.w, h = g_water_late.h;
     gfx_set_targets(color, 0, 0, depth);
     static GfxDraw d;
     memset(&d, 0, sizeof d);
