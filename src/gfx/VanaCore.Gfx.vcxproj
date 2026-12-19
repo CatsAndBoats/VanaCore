@@ -166,6 +166,7 @@
     <ClInclude Include="gfx_d3d12_gi_clock.h" />
     <ClInclude Include="gfx_d3d12_floors.h" />
     <ClInclude Include="gfx_d3d12_glow.h" />
+    <ClInclude Include="gfx_d3d12_late.h" />
     <ClInclude Include="gfx_d3d12_rt.h" />
     <ClInclude Include="gfx_d3d12_wrays.h" />
     <ClInclude Include="gfx_d3d12_rtfx.h" />

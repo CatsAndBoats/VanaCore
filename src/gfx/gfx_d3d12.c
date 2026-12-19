@@ -12309,6 +12309,8 @@ static void plain_run(void)
     g_dlss.scene = color, g_dlss.out_serial = g_serial;
 }
 
+#include "gfx_d3d12_late.h" /* late_draw, late_grade: the scene drawn into once the upscaler has taken it */
+
 /* --- The colour grade, laid last ------------------------------------------------------------------------------------
  * It is the last thing done to the picture, so every effect is under it: VanaCore's own (reflections, bounce light, depth of
  * field, anti-aliasing, the zone lines, the glow and the light from the effects) and the game's, drawn into the scene after
@@ -12392,6 +12394,7 @@ static void grade_scene(GfxTex* color, const GfxScene* s, int fmt)
     const int part_was = gpu_part_cur();
     grade_in_place(color, fmt, vp, GP_DLSS_OUT);
     gpu_part(part_was);
+    g_late_graded = g_serial;
 }
 
 /* Depth of field's focus distance for the scene s: dof_focus when it's set (a fixed one, from the camera). Else, with
@@ -12976,6 +12979,8 @@ static void upscale_run(void)
 static void dlss_run(void)
 {
     GfxTex* color = g_dlss.pend_color;
+    if (late_grade(color)) /* (gfx_d3d12_late.h) */
+        return;
     g_dlss.graded = 0;
     upscale_run();
     if (!g_dlss.graded && !(g_dlss.out_serial == g_serial && g_dlss.scene == color))
@@ -13030,7 +13035,8 @@ static void dlss_frame(GfxTex* color, GfxTex* depth, const GfxScene* s, int fmt)
 /* The interface drawn into the scene before the game is done with it (names, floating text - the game may draw more
  * of the world after them: a glare, a spell, which DLSS must have): held, with copies of their vertices and indices,
  * and drawn over DLSS's output once it has run (dlss_replay); drawn into the scene as the game drew them if it
- * didn't. A draw from a buffer the game may write again before then isn't held (DLSS runs at it instead). */
+ * didn't. One from a buffer the game keeps too: its vertices are copied like the rest (DLSS ran at it instead, before the
+ * scene was all drawn, and what the game drew into it after ended its output for the frame: gfx_d3d12_late.h). */
 typedef struct
 {
     GfxDraw d;
@@ -13064,10 +13070,10 @@ static size_t held_copy(const void* p, size_t n)
 
 static int dlss_hold(const GfxDraw* d)
 {
-    if (d->ibuf || d->caster)
+    if (d->caster || (d->ibuf && !d->indices))
         return 0;
     for (int s = 0; s < GFX_NSTREAMS; ++s)
-        if (d->buf[s])
+        if (d->buf[s] && !d->cpu[s])
             return 0;
     if (g_nheld == g_cap_held)
     {
@@ -13082,9 +13088,12 @@ static int dlss_hold(const GfxDraw* d)
     h->d = *d;
     for (int s = 0; s < GFX_NSTREAMS; ++s)
     {
-        h->data[s] = held_copy(d->data[s], d->size[s]);
-        h->d.cpu[s] = NULL, h->d.cpu_size[s] = 0;
+        /* (one of the buffers the game keeps: its vertices as the CPU has them) */
+        h->d.size[s] = d->buf[s] ? d->cpu_size[s] : d->size[s];
+        h->data[s] = held_copy(d->buf[s] ? d->cpu[s] : d->data[s], h->d.size[s]);
+        h->d.cpu[s] = NULL, h->d.cpu_size[s] = 0, h->d.buf[s] = NULL, h->d.buf_off[s] = 0;
     }
+    h->d.ibuf = NULL, h->d.ibuf_off = 0;
     const uint32_t n = d->prim == GFX_TRIANGLEFAN ? d->count + 2 : vertex_count(d->prim, d->count);
     h->indices = held_copy(d->indices, (size_t)n * d->index_size);
     for (int s = 0; s < GFX_NSTREAMS; ++s)
@@ -13178,7 +13187,7 @@ static void dlss_replay(void)
 /* Before each draw: the noted scene through DLSS once it's all drawn - at the first draw reading it (the composite
  * onto the back buffer); the interface drawn into it before then held, and drawn over DLSS's output (at its size)
  * after. 1 when dlss_draw_over draws this draw, 2 when it's held, 0 to draw it as usual. A 3D draw into the scene's target
- * after DLSS ran ends its output's use (the scene read as it is from then). */
+ * after DLSS ran goes onto its output too, or ends its use (late_draw). */
 static int dlss_on_draw(const GfxDraw* d)
 {
     shot_on_draw(d);
@@ -13204,6 +13213,7 @@ static int dlss_on_draw(const GfxDraw* d)
             const int scope_was = gpu_scope_cur(), part_was = gpu_part_cur();
             mo_flush(0); /* the effects' redraws into the motion target, before it's read (in the game's draws, not DLSS's) */
             gpu_scope(GS_DLSS);
+            late_ran_at(d);
             dlss_run();
             gpu_scope(scope_was);
             /* the light from the effects left for DLSS 5's output, which it didn't make this frame: into the scene, as
@@ -13232,7 +13242,7 @@ static int dlss_on_draw(const GfxDraw* d)
     }
     if (d->overlay || d->fg_late)
         return 1;
-    g_dlss.out_serial = 0;
+    late_draw(d);
     return 0;
 }
 
