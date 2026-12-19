@@ -843,8 +843,8 @@ void apply_live(When when)
     g_distance.large_off = flag(L"drawdistance.large_off", true);
     // occl=0|1|2: the zone's pieces far off and hidden behind what's drawn left undrawn (1), or only counted in the log (2);
     // occl.near (world units), occl.frames (tests in a row), occl.margin (thousandths of the scene's width): occlusion.cpp.
-    // On by default; Direct3D 12, a zone drawn from its quadtree past the game's own draw distance
-    g_distance.occl.mode = static_cast<int>(number(L"occl", 1.0f, 0.0f, 2.0f));
+    // On by default; Direct3D 12, a zone drawn from its quadtree past the game's own draw distance. Never on a boat: the boxes stay put, the world doesn't
+    g_distance.occl.mode = g_ship_zone ? 0 : static_cast<int>(number(L"occl", 1.0f, 0.0f, 2.0f));
     g_distance.occl.nearest = number(L"occl.near", 80.0f, 0.0f, 5000.0f);
     g_distance.occl.frames = static_cast<int>(number(L"occl.frames", 2.0f, 1.0f, 60.0f));
     g_distance.occl.margin = number(L"occl.margin", 10.0f, 0.0f, 200.0f);
@@ -2326,7 +2326,8 @@ void track_focus()
     game::Entity self;
     const bool known = index != 0 && game::entity(index, self) && self.id == id;
     const float feet[3] = {known ? self.x : 0.0f, known ? self.z : 0.0f, known ? self.y : 0.0f};
-    zone_casters::update(static_cast<int>(model), g_effects || g_rain_shelter || g_weather_shelter, static_cast<int>(zone), known ? feet : nullptr); // the zone's own meshes for the sun's shadows (sun_zone_mesh), and the rain's roofs
+    // (none on a boat: they lie where the DAT has them, and the zone moves; shadows, reflections and the rain's roofs were of hills not there)
+    zone_casters::update(g_ship_zone ? 0 : static_cast<int>(model), g_effects || g_rain_shelter || g_weather_shelter, static_cast<int>(zone), known ? feet : nullptr); // the zone's own meshes for the sun's shadows (sun_zone_mesh), and the rain's roofs
     vanacore_gfx_set_focus(known ? self.x : 0.0f, known ? self.z : 0.0f, known ? self.y : 0.0f, known ? 1 : 0);
     // ... and for the sun's shadows from what the camera doesn't see (casters.cpp)
     casters::update(known ? self.x : 0.0f, known ? self.z : 0.0f, known ? self.y : 0.0f, known);
