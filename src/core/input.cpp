@@ -992,6 +992,7 @@ std::atomic<bool> g_logged_win_bind{false};
 
 decltype(&SetWindowsHookExA) g_set_windows_hook = nullptr;
 decltype(&UnhookWindowsHookEx) g_unhook_windows_hook = nullptr;
+#include "input_rawhook.h" // raw_keyboard_tick: a low-level hook comes off the chain where Windows wouldn't call it
 
 // A bound key pressed with a Windows key held (@f1): Windows takes Win+F1 (its help), Win+G (the Game Bar) and the rest
 // for itself before the game's window sees them, so binds on them are answered here, in the first low-level hook's
@@ -1168,12 +1169,14 @@ DWORD WINAPI hook_thread(void* param)
     PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE); // its message queue, before anyone posts to it
     const HHOOK handle = g_set_windows_hook(WH_KEYBOARD_LL, kKeyboardProcsFor(start->slot), g_self, 0);
     start->handle = handle;
+    const int slot = start->slot;
     SetEvent(start->ready); // `start` is the caller's: not touched after this
     if (handle == nullptr)
         return 0;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
     }
-    g_unhook_windows_hook(handle);
+    if (!g_keyboard_out[slot].exchange(false)) // (off the chain already: input_rawhook.h)
+        g_unhook_windows_hook(handle);
     return 0;
 }
 constexpr HOOKPROC kKeyboardProcs[kKeyboardSlots] = {&keyboard_proc<0>, &keyboard_proc<1>, &keyboard_proc<2>,
@@ -1254,11 +1257,12 @@ BOOL WINAPI unhook_windows_hook(HHOOK handle)
             return posted;
         }
     }
-    const BOOL result = g_unhook_windows_hook(handle);
+    BOOL result = g_unhook_windows_hook(handle);
     std::lock_guard lock(g_keyboard_mutex);
     for (KeyboardHook& slot : g_keyboard_hooks)
         if (slot.handle == handle && handle != nullptr) {
             int answering = static_cast<int>(&slot - g_keyboard_hooks);
+            result = g_keyboard_out[answering].exchange(false) ? TRUE : result; // (off the chain already)
             g_win_slot.compare_exchange_strong(answering, -1);
             slot = KeyboardHook{};
         }
@@ -1312,6 +1316,7 @@ std::atomic<bool> g_logged_peek{false};
 BOOL WINAPI peek_message(LPMSG message, HWND window, UINT first, UINT last, UINT remove)
 {
     const BOOL result = g_peek_message(message, window, first, last, remove);
+    raw_keyboard_tick();
     if (result == 0 || message == nullptr || (remove & PM_REMOVE) == 0 || message->hwnd == nullptr ||
         message->hwnd != window::handle())
         return result;

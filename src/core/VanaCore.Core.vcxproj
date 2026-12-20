@@ -615,6 +615,7 @@ exit /b 0</Command>
     <ClInclude Include="imports.hpp" />
     <ClInclude Include="input.hpp" />
     <ClInclude Include="input_nowinkey.h" />
+    <ClInclude Include="input_rawhook.h" />
     <ClInclude Include="input_winstate.h" />
     <ClInclude Include="input_background.hpp" />
     <ClInclude Include="input_xinput.hpp" />
