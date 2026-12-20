@@ -930,7 +930,12 @@ function windower.ffxi.get_party()
     for slot, key in ipairs(party_keys) do
         local member = party.members[slot]
         if member.active and member.id ~= 0 then
+            local lots = {} -- [pool slot 0-9] = the member's lot, or 'pass'; nothing for a slot they've done neither on
+            for index, lot in pairs(member.lots or {}) do
+                lots[index] = lot
+            end
             result[key] = {
+                lots = lots,
                 name = member.name,
                 id = member.id,
                 zone = member.zone,
@@ -1191,9 +1196,9 @@ end
 -- The treasure pool as Windower keeps it, from the server's packets: an item found (0x0D2: the pool slot at +0x14, the
 -- item at +0x10, who dropped it at +0x08, when at +0x18) and a lot on one (0x0D3: the slot at +0x14, and at +0x15 0 for
 -- a lot, with the highest lot at +0x0E, its lotter's id at +0x04, index at +0x0C and name at +0x16, or not 0 when the
--- item has gone). Emptied at each zone-in and at logout. Kept from the first ask on: what was in the pool before that
--- isn't known. [slot 0-9] = { item_id, timestamp, dropper_id }, with lot, lot_id, lot_index and lot_name once someone
--- has lotted.
+-- item has gone). Emptied at each zone-in and at logout. Listened for from the first ask on; a slot no packet has come for
+-- since then is the game's own (vana.game.treasure), so what dropped before it is there too. [slot 0-9] = { item_id,
+-- timestamp, dropper_id }, with lot, lot_id, lot_index and lot_name once someone has lotted.
 local treasure_pool
 do
     local slots, listening = {}, false
@@ -1206,7 +1211,9 @@ do
     end
     local function packet(id, data)
         if id == 0x00A or (id == 0x00B and data:byte(5) == 1) then
-            slots = {}
+            for index = 0, 9 do
+                slots[index] = {}
+            end
             return
         end
         local index = data:byte(0x15)
@@ -1220,10 +1227,10 @@ do
             slot.present = slot.item_id ~= 0
         elseif id == 0x0D3 and #data >= 0x26 then
             if data:byte(0x16) ~= 0 then
-                slots[index] = nil
+                slots[index] = {}
                 return
             end
-            local slot = slots[index] or {}
+            local slot = slots[index] or game.treasure()[index] or {}
             slots[index] = slot
             slot.present = true
             slot.lot, slot.lot_id, slot.lot_index = u16(data, 0x0E), u32(data, 0x04), u16(data, 0x0C)
@@ -1241,9 +1248,12 @@ do
                 return false
             end, 'windower treasure pool')
         end
-        local result = {}
+        local result = game.treasure()
         for index = 0, 9 do
             local slot = slots[index]
+            if slot ~= nil then
+                result[index] = nil
+            end
             if slot ~= nil and slot.present then
                 local entry = { item_id = slot.item_id or 0, timestamp = slot.timestamp or 0,
                                 dropper_id = slot.dropper_id or 0 }

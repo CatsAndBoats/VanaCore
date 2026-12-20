@@ -100,6 +100,7 @@ struct PartyMember {
     std::uint8_t sub_job = 0;
     std::uint8_t sub_job_level = 0;
     std::uint32_t flags = 0;
+    std::int16_t lots[10] = {}; // on each treasure pool slot: 0 none yet, -1 passed
 };
 
 struct Alliance {

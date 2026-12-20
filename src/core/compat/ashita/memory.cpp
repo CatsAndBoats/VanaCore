@@ -1246,6 +1246,25 @@ bool equipped(uint32_t slot, uint32_t& container, uint32_t& index)
     return true;
 }
 
+bool pool_item(uint32_t slot, PoolItem& out)
+{
+    const FFXI::inventory_t* v = inventory();
+    if (v == nullptr || slot >= 10)
+        return false;
+    const FFXI::treasureitem_t& item = v->TreasurePool[slot];
+    out.id = static_cast<uint16_t>(item.ItemId);
+    if (out.id == 0)
+        return false;
+    out.dropper_id = item.TimeToLive; // the SDK's name for it, but the game puts 0x0D2's dropper there (FFXiMain+0xECEF0)
+    out.timestamp = item.DropTime;
+    out.lot = item.WinningLot;
+    out.lot_id = item.WinningEntityServerId;
+    out.lot_index = item.WinningEntityTargetIndex;
+    std::memcpy(out.lot_name, item.WinningEntityName, 16);
+    out.lot_name[16] = '\0';
+    return true;
+}
+
 void build_memory(Links& a, Links& b)
 {
     namespace v416 = sdk::v416;

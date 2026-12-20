@@ -88,6 +88,7 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | `vana.game.container(id) → table` | `capacity` (slot 0 included: 81 for an 80-slot bag), `[0..n] = { id, index, count, flags, price, extra }`; slot 0 is reserved (the gil, in the inventory) |
 | `vana.game.item(id) → table \| nil` | The item as this game's own files have it, on any server: `vana.gamedata.items`' fields that are the client's (`name`, `description`, `type`, `flags`, `level`, ...) |
 | `vana.game.equipment() → table` | `[0..15] = { container, index }` |
+| `vana.game.treasure() → table` | The treasure pool: `[0..9] = { item_id, dropper_id, timestamp, lot, lot_id, lot_index, lot_name }`, only the slots with an item; the `lot` fields once someone has lotted |
 
 ## `vana.chat` and text ([Chat and commands](05-chat-and-commands.md))
 

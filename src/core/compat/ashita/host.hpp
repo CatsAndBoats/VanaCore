@@ -60,6 +60,14 @@ struct ItemSlot {
 uint32_t container_capacity(uint32_t container); // the slots it has (inventory's 0 is gil)
 bool container_item(uint32_t container, uint32_t index, ItemSlot& out);
 bool equipped(uint32_t slot, uint32_t& container, uint32_t& index); // by the game's slot ids
+// An item in the treasure pool, as the game keeps it from the server's 0x0D2 and 0x0D3.
+struct PoolItem {
+    uint32_t dropper_id, timestamp; // who dropped it, and when (the server's clock)
+    uint32_t lot_id, lot_index;     // the highest lot so far: whose (id 0 for none), and the lot
+    uint16_t id, lot;
+    char lot_name[17];
+};
+bool pool_item(uint32_t slot, PoolItem& out); // slot 0 to 9; false for an empty one
 // "/paste" and Ctrl+V: `text` (Shift-JIS) into the chat line at its caret. False when the line isn't open.
 bool input_insert(const std::string& text);
 // IPacketManager::QueueOutgoingPacket for addons (vana.packets.queue): a packet in the game's own outgoing queue, which

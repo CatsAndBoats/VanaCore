@@ -82,7 +82,7 @@ constexpr size_t kTail = 0x2A0, kTailSize = 8, kFellow = 0, kTrustOwner = 4; // 
 constexpr size_t kMemberSize = 0x7C;
 namespace member_field {
 constexpr size_t kAlliance = 0x00, kName = 0x06, kNameLength = 18, kServerId = 0x18, kTargetIndex = 0x1C, kHp = 0x24,
-                 kMp = 0x28, kTp = 0x2C, kHpp = 0x30, kMpp = 0x31, kZone = 0x32, kFlags = 0x38, kMainJob = 0x6D,
+                 kMp = 0x28, kTp = 0x2C, kHpp = 0x30, kMpp = 0x31, kZone = 0x32, kFlags = 0x38, kLots = 0x3C, kMainJob = 0x6D,
                  kMainJobLevel = 0x6E, kSubJob = 0x6F, kSubJobLevel = 0x70, kActive = 0x7A;
 }
 namespace alliance_field {
@@ -430,6 +430,7 @@ bool party(PartyMember (&members)[18], Alliance& alliance)
         out.mpp = member[kMpp];
         out.zone = get<std::uint16_t>(member, kZone);
         out.flags = get<std::uint32_t>(member, kFlags);
+        std::memcpy(out.lots, member + kLots, sizeof(out.lots));
         out.main_job = member[kMainJob];
         out.main_job_level = member[kMainJobLevel];
         out.sub_job = member[kSubJob];

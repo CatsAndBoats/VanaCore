@@ -139,6 +139,18 @@ void set_function(lua_State* L, const char* name, lua_CFunction function)
     lua_setfield(L, -2, name);
 }
 
+void set_number(lua_State* L, const char* name, lua_Number value)
+{
+    lua_pushnumber(L, value);
+    lua_setfield(L, -2, name);
+}
+
+void set_bool(lua_State* L, const char* name, bool value)
+{
+    lua_pushboolean(L, value);
+    lua_setfield(L, -2, name);
+}
+
 void set_string(lua_State* L, const char* name, const std::string& value)
 {
     lua_pushlstring(L, value.data(), value.size());
@@ -2054,17 +2066,7 @@ void open_ui(lua_State* L)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // vana.game: FFXI's own data (game.hpp). Each call reads it fresh; nil when it isn't there.
 
-void set_number(lua_State* L, const char* name, lua_Number value)
-{
-    lua_pushnumber(L, value);
-    lua_setfield(L, -2, name);
-}
-
-void set_bool(lua_State* L, const char* name, bool value)
-{
-    lua_pushboolean(L, value);
-    lua_setfield(L, -2, name);
-}
+#include "lua_api_treasure.h" // game.treasure(), and the party members' lots
 
 // game.entity_count(): how many entity slots there are.
 int game_entity_count(lua_State* L)
@@ -2103,6 +2105,7 @@ int game_party(lua_State* L)
                 set_number(L, "sub_job", member.sub_job);
                 set_number(L, "sub_job_level", member.sub_job_level);
                 set_number(L, "flags", member.flags);
+                set_lots(L, member.lots);
                 lua_entity::set_max(L, member.id); // hp_max, mp_max and their bounds (entityhp.hpp)
                 lua_rawseti(L, -2, slot + 1);
             }
@@ -2870,6 +2873,7 @@ void open_game(lua_State* L)
     set_function(L, "container", &game_container);
     set_function(L, "item", &lua_ashita::item);
     set_function(L, "equipment", &game_equipment);
+    set_function(L, "treasure", &game_treasure);
     set_function(L, "skills", &game_skills);
     set_function(L, "crafts", &game_crafts);
     set_function(L, "job_points", &game_job_points);

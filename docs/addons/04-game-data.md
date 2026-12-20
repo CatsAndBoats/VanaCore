@@ -238,6 +238,7 @@ Each member:
 | `zone` | The zone the member is in |
 | `main_job`, `main_job_level`, `sub_job`, `sub_job_level` | |
 | `flags` | The game's flags word |
+| `lots` | `[0..9]`: the member's lot on each [treasure pool](#treasure-pool) slot, or `'pass'`; nothing for a slot they've done neither on, and no `lots` at all while they've done neither on any |
 
 ```lua
 local party = vana.game.party()
@@ -568,6 +569,21 @@ if eq and eq[0].index ~= 0 then
     print('Main hand item id', item.id)
 end
 ```
+
+## Treasure pool
+
+```lua
+local pool = vana.game.treasure()   -- { [slot 0-9] = item }, only the slots with an item
+```
+
+| Field | What |
+|-------|------|
+| `item_id` | The item |
+| `dropper_id` | The server id of what dropped it |
+| `timestamp` | When, on the server's clock (Unix seconds) |
+| `lot`, `lot_id`, `lot_index`, `lot_name` | The highest lot so far and whose it is. Not there until someone has lotted |
+
+Each party member's own lots are in `vana.game.party()`'s [`lots`](#the-party-and-alliance).
 
 ## Packets as a source
 

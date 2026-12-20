@@ -426,9 +426,10 @@ What that found, and what VanaCore does now:
 | `get_info().mog_house` | from the zone-in packet | always false | from the zone-in packet |
 | `get_party_info().alliance_count` | the three counts added | missing | set |
 | party member `flags`, `is_leader`, `is_quartermaster` | the member's flags, bits 2 and 4 | missing | set |
+| party member `lots` | a table, always there: by pool slot 0-9 the member's lot (a number) or `'pass'` (the game's -1), nothing for neither (its 0) | missing | set |
 | `chat message`, `gain focus`, `lose focus` events | raised | not raised | raised |
 | `get_mob_by_target` `bt`, `ht`, `ft`, `focust`, `lastst`, `scan` | the first claimed by the party within 50 yalms; the first calling for help; the fellow; the target data's +0x84 and +0xB8; what widescan tracks | nil | as Windower |
-| `get_items().treasure` | the pool by slot 0-9: `item_id`, `timestamp`, `dropper_id`, and `lot`, `lot_id`, `lot_index`, `lot_name` once lotted | missing | from the server's 0x0D2 and 0x0D3, kept from the first ask on |
+| `get_items().treasure` | the pool by slot 0-9: `item_id`, `timestamp`, `dropper_id`, and `lot`, `lot_id`, `lot_index`, `lot_name` once lotted | missing | from the server's 0x0D2 and 0x0D3 from the first ask on, and the game's own pool for what dropped before it |
 | `get_abilities()` | `weapon_skills` 256 bits, `job_abilities` all 1024 (pet commands in it), `job_traits`, `mounts` (0x0AE) | 512 weapon skills, pet commands only in `pet_commands`, no `mounts` | as Windower, `pet_commands` kept |
 | `get_mjob_data()` / `get_sjob_data()` | the automaton: `name`, `head`, `frame`, `attachments`, `available_*`, HP, MP, skills and stats; Monstrosity `species` | blue magic `spells` only | set |
 | mob `monstrosity_name`, `monstrosity_short_name` | the entity's +0x214 and +0x235; neither is there when the first is empty (everyone not in Monstrosity) | missing | as Windower |
