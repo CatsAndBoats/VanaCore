@@ -80,6 +80,7 @@
 #include "texmips.hpp"
 #include "texplain.hpp"
 #include "gearload.hpp"
+#include "geobubbles.hpp"
 #include "resmem.hpp"
 #include "bighead.hpp"
 #include "createload.hpp"
@@ -1097,6 +1098,7 @@ void game_features()
     walkline::on_frame(); // running keeps its line on sloping ground: the game's step over it patched
     windowfx::on_frame(g_ini.c_str()); // [client] window.effects.speed: the game's window effects' length kept at the setting's
     noblink::on_frame(); // [client] blink.disable: the game's model rebuild step hooked
+    geobubbles::on_frame(); // [graphics] hide.geobubbles: the Indi- and Geo- bubbles' drawing hooked
     skinsse::on_frame(g_ini.c_str()); // [client] cpu.sse: the game's SSE entry set on an AMD CPU (its SSE skinning)
     portfix::on_frame(g_ini.c_str()); // [graphics] portfix: voetre's portfix (plugins\mods), before boot.txt's plugins
     skinbuf::on_frame(g_ini.c_str()); // [client] cpu.skin: on d3d8 and d3d9, characters skinned in ordinary memory

@@ -43,6 +43,7 @@
 #include "gamesnow.hpp"
 #include "framerate.hpp"
 #include "game.hpp"
+#include "geobubbles.hpp"
 #include "gmicons.hpp"
 #include "birds_assets.hpp"
 #include "grass_assets.hpp"
@@ -956,6 +957,7 @@ void apply_live(When when)
         said = hide;
         others::set(hide);
     }
+    geobubbles::set(flag(L"hide.geobubbles", false)); // Geomancers' bubbles left out
     if (!g_active)
     {
         if (g_d3d9_active)

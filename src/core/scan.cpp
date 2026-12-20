@@ -203,4 +203,15 @@ std::uintptr_t find(std::uintptr_t begin, std::size_t size, const char* pattern,
     return 0;
 }
 
+bool write_code(std::uintptr_t at, const void* bytes, std::size_t size)
+{
+    DWORD protect = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &protect))
+        return false;
+    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
+    VirtualProtect(reinterpret_cast<void*>(at), size, protect, &protect);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
+    return true;
+}
+
 } // namespace vanacore::scan

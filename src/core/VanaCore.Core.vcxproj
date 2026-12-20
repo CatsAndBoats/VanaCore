@@ -315,6 +315,7 @@ exit /b 0</Command>
     <ClCompile Include="texmips.cpp" />
     <ClCompile Include="texplain.cpp" />
     <ClCompile Include="decorations.cpp" />
+    <ClCompile Include="geobubbles.cpp" />
     <ClCompile Include="trusts.cpp" />
     <ClCompile Include="ui.cpp" />
     <ClCompile Include="usercaches.cpp" />
@@ -687,6 +688,7 @@ exit /b 0</Command>
     <ClInclude Include="textcache.hpp" />
     <ClInclude Include="textshade.hpp" />
     <ClInclude Include="decorations.hpp" />
+    <ClInclude Include="geobubbles.hpp" />
     <ClInclude Include="trusts.hpp" />
     <ClInclude Include="ui.hpp" />
     <ClInclude Include="usercaches.hpp" />

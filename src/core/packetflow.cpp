@@ -59,17 +59,6 @@ bool __cdecl send_check(std::uint32_t first, std::int32_t wait, std::uint32_t th
     return send;
 }
 
-bool write_code(std::uintptr_t at, const void* bytes, std::size_t size)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-    return true;
-}
-
 std::uintptr_t call_target(std::uintptr_t call)
 {
     std::int32_t offset = 0;
@@ -107,9 +96,9 @@ void apply()
         std::memcpy(bytes + 1, &offset, sizeof offset);
         g_awaiting = true; // as the game starts: its own wait until the server answers
         g_leaving = false;
-        g_patched = write_code(g_call, bytes, sizeof bytes);
+        g_patched = scan::write_code(g_call, bytes, sizeof bytes);
     } else {
-        g_patched = !write_code(g_call, g_game, sizeof g_game);
+        g_patched = !scan::write_code(g_call, g_game, sizeof g_game);
     }
     if (g_patched != want)
         log::write(L"Packet flow: couldn't change the game's code; it stays %ls", g_patched ? L"on" : L"off");

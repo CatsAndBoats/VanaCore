@@ -25,4 +25,7 @@ std::uint32_t operand(std::uintptr_t site, std::ptrdiff_t at);
 // `size` bytes, and returns its address, or 0. Unreadable pages are skipped.
 std::uintptr_t find(std::uintptr_t begin, std::size_t size, const char* pattern, unsigned count = 0);
 
+// `size` bytes of the game's code at `at` written over with `bytes`. False if the page couldn't be made writable.
+bool write_code(std::uintptr_t at, const void* bytes, std::size_t size);
+
 } // namespace vanacore::scan

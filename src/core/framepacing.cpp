@@ -148,23 +148,12 @@ double g_chat_carry[2] = {};
 unsigned g_chat_frame = ~0u;
 bool g_ui_inside = false, g_chat_inside = false;
 
-bool write_code(std::uintptr_t at, const void* bytes, std::size_t size)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-    return true;
-}
-
 bool put(Patch& patch, const void* bytes)
 {
     if (patch.on || patch.at == 0)
         return patch.on;
     std::memcpy(patch.game, reinterpret_cast<const void*>(patch.at), patch.size);
-    patch.on = write_code(patch.at, bytes, patch.size);
+    patch.on = scan::write_code(patch.at, bytes, patch.size);
     return patch.on;
 }
 
@@ -172,7 +161,7 @@ bool take_out(Patch& patch)
 {
     if (!patch.on)
         return true;
-    patch.on = !write_code(patch.at, patch.game, patch.size);
+    patch.on = !scan::write_code(patch.at, patch.game, patch.size);
     return !patch.on;
 }
 
