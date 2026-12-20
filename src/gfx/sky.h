@@ -55,14 +55,18 @@ typedef struct SkyCamera
 
 /* A 3D draw into the frame's world (d3d8.c draw_packet), before it's drawn: number its place among the world's draws this frame (1
  * the first), round_camera 1 when its view and world matrices move nothing (the camera at their origin). The game's dome is the
- * world's first draws, triangle strips of colour round the camera from the horizon up (phase 0's captures): each one's vertices are
- * taken into the sky's rings and the draw is skipped (1). The first draw after them that isn't one gets 2: draw the sky (sky_flush)
- * just before it, into its target. 0: nothing to do. cam: what it's drawn with (the dome's first strip's are kept) */
+ * world's first draws but for a few at some camera angles, triangle strips of colour round the camera from the horizon up (phase
+ * 0's captures): each one's vertices are taken into the sky's rings and the draw is skipped (1). The first draw after them that
+ * isn't one gets 2, and so does each one after it till the sky is drawn: draw it (sky_flush) just before, into its target. 0:
+ * nothing to do. cam: what it's drawn with (the dome's first strip's are kept) */
 int sky_scene_draw(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t number, int round_camera, const SkyCamera* cam);
 /* The sky drawn into the target bound now (the world's), from the dome's rings taken this frame. `view`: the view matrix of the
  * draw it goes before (the world's first), whose turn the sky takes in place of the dome's: with [camera] view.fresh the game's
  * view is built again between the two, and the dome's is the frame before's (sky.c view_now). NULL: the dome's */
 void sky_flush(const float* view);
+/* The world's scene ends (d3d8.c scene_finish), before anything is laid over it: the sky drawn into it if it's still due, the dome
+ * having been the last of the world's draws. view: the world's, as sky_flush's */
+void sky_scene_end(GfxTex* rt, GfxTex* depth, const float* view);
 /* An addon's or a plugin's 3D draw into the world's target as a scene begins or ends (d3d8.c d3d8_addon_scene): not one of the
  * world's, so not counted among them, but there before the dome's. The next sky drawn goes behind it */
 void sky_addon_draw(void);

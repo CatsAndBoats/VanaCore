@@ -4377,6 +4377,7 @@ static void scene_finish(const char* why)
     {
         g_scene.st_why[!strcmp(why, "sampled") || why[0] == 'e' ? 0 : why[0] == 'i' ? 1 : why[0] == 'p' ? 2 : 3]++;
         g_scene.st_cam[g_scene.cam ? g_scene.cam_rank : 0]++;
+        sky_scene_end(g_scene.rt, g_grass_depth, g_scene.cam ? g_scene.s.view : NULL); /* (the next draw binds its own targets: apply_targets) */
     }
     if (g_scene.draws && !g_scene.done && g_scene.cam && (!g_scene.world || g_scene.rt == g_scene.world) &&
         !g_scene.world_done)
@@ -4699,8 +4700,8 @@ static void scene_char(const GfxDraw* d, uint32_t was)
 
 /* d3d8_addon_scene: plugins and addons are drawing at a scene's begin or end (vanacore_gfx_addon_scene). Their 3D into the world's
  * target is none of the world's scene: LibraPlates draws its plates as the scene begins, before the game's dome, and counted as the
- * world's first draws they kept VanaCore's sky from taking it (sky_scene_draw: the dome is the first), the game's sky and clouds
- * drawn instead whenever a plate was shown (2026-11-30); the second of them, blended and writing no depth, would have ended the
+ * world's first draws they kept VanaCore's sky from taking it (it took the dome only as the world's first draws then), the game's
+ * sky and clouds drawn instead whenever a plate was shown (2026-11-30); the second of them, blended and writing no depth, would have ended the
  * scene as an effect before there was a world */
 static int g_addon_scene;
 
@@ -6091,22 +6092,7 @@ static int drop_draw(void)
     return 1;
 }
 
-#ifdef VANACORE
-/* VanaCore's sky in place of the game's dome (sky.c): a 3D draw scene_note counted into the world's scene (its count was `was`,
- * its target rt_was, before), with its place among them, and whether it's drawn round the camera (view and world matrices with
- * no translation). 1: one of the dome's strips, skipped; 2: the sky to be drawn before it (sky_flush); 0 nothing */
-static int sky_hook(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t was, const GfxTex* rt_was)
-{
-    const float *V = g_dev.cur.xf[2], *W = g_dev.cur.xf[24];
-    if (sky_hides(d, nverts, V, W)) /* the game's clouds, over the sky's pictures */
-        return 1;
-    if (g_scene.done || !(g_scene.draws == was + 1 || (g_scene.draws == 1 && g_scene.rt != rt_was)))
-        return 0;
-    const int round = V[12] == 0.0f && V[13] == 0.0f && V[14] == 0.0f && W[12] == 0.0f && W[13] == 0.0f && W[14] == 0.0f;
-    const SkyCamera cam = { W, V, g_dev.cur.xf[3] };
-    return sky_scene_draw(d, prim, nverts, g_scene.draws, round, &cam);
-}
-#endif
+#include "d3d8_skyhook.h" /* sky_hook, water_keep_sky: VanaCore's sky in place of the game's dome (sky.c) */
 
 /* centered (a render target copied at another size, build_draw) is for quads on whole pixels, as the glow's copies and
  * the interface's are. One on half pixels is laid out for D3D8's pixel centres already: the 3D scene's copy onto the
@@ -6202,7 +6188,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
 #endif
     if (rain_game_skip(d, g_dev.cur.tex[0])) /* the game's own rain left out under VanaCore's (rain.game) */
         return;
-    if (water_keep(d, prim, count, water_kept)) /* VanaCore's water to keep: lit as the world is by now; drawn at the scene's end (water_pass) */
+    if (water_keep_sky(d, prim, count, water_kept, nverts, scene_was, scene_rt_was)) /* VanaCore's water to keep: lit as the world is by now; drawn at the scene's end (water_pass) */
         return;
 #ifdef VANACORE
     scene_char(d, scene_was);

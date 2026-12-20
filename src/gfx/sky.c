@@ -7,10 +7,11 @@
  * the weather change only those colours. Every zone checked draws it, Palborough Mines under its roof too.
  *
  * Here: each of those strips is recognised by how it's drawn, never by its texture (is_dome); its vertices go into rings by
- * height (the sine of their elevation; the game's y points down) and each ring's colours by bearing; and the draw is skipped. At
- * the first draw after them (the world's own), the sky is drawn from the rings into the world's target before it (gfx_sky): one
- * pass over the viewport, nothing below the lowest ring or over the highest, as the dome drew nothing there. The world covers it
- * as it covered the dome. A frame the back end can't draw it (Direct3D 11, its shader still building) keeps the game's dome.
+ * height (the sine of their elevation; the game's y points down) and each ring's colours by bearing; and the draw is skipped.
+ * Anything of the world's drawn before them stays, the sky behind it. At the first draw after them (the world's own), the
+ * sky is drawn from the rings into the world's target before it (gfx_sky): one pass over the viewport, nothing below the
+ * lowest ring or over the highest, as the dome drew nothing there. The world covers it as it covered the dome. A frame the
+ * back end can't draw it (Direct3D 11, its shader still building) keeps the game's dome.
  *
  * VanaCore's clouds ([graphics] sky.clouds): volumes marched before that pass and laid over the dome's colours in it
  * (gfx_d3d12_sky.h), carried by the wind: as much of the sky covered, as dark and of the kind the weather makes them (small
@@ -82,7 +83,10 @@ static struct
 {
     SkySettings set;
     uint32_t taken; /* the dome's strips taken (and skipped) this frame */
-    int over;       /* this frame's dome is over: a draw that wasn't one came, or the sky couldn't be drawn */
+    int off;        /* this frame's sky is the game's: True Sky is off, or the back end can't draw it */
+    int begun;      /* this frame's rings are begun: a strip after the sky was drawn adds to them */
+    int early;      /* ... the world had a draw before its dome: the sky goes behind it */
+    uint32_t last;  /* the world's draw seen last, by its place: one no later is a new frame's */
     SkyRing ring[GFX_SKY_RINGS];
     uint32_t nring;
     GfxSky sky;
@@ -259,7 +263,7 @@ void sky_configure(const SkySettings* in)
 {
     g.set = *in;
     if (!g.set.enabled)
-        g.taken = 0, g.over = 1, g.said = 0;
+        g.taken = 0, g.off = 1, g.said = 0;
 }
 
 /* a stream's vertex i (of the draw's, from its first) as the CPU has it: elem's bytes, size of them, or NULL */
@@ -407,6 +411,13 @@ static int first_strip(const GfxDraw* d, const SkyCamera* cam)
     return 1;
 }
 
+/* whether a strip is drawn with the camera the rings were begun with (first_strip) */
+static int same_dome(const SkyCamera* cam)
+{
+    return !memcmp(g.dome_w, cam->world, sizeof g.dome_w) && !memcmp(g.dome_v, cam->view, sizeof g.dome_v) &&
+           !memcmp(g.dome_p, cam->proj, sizeof g.dome_p);
+}
+
 /* a view matrix's turn alone is a camera's: no projection in it, its three axes a unit long */
 static int is_turn(const float* v)
 {
@@ -533,24 +544,44 @@ static void say(int what)
 
 int sky_scene_draw(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t number, int round_camera, const SkyCamera* cam)
 {
-    if (number == 1)
-        g.taken = 0, g.over = !g.set.enabled && !(g.look_k > 0.0f), g.clouds_drawn = 0, g.scene++;
-    if (g.over || number != g.taken + 1)
+    /* (not number 1: the frame's first draw may be one left out before it gets here, the game's rain under VanaCore's) */
+    if (number <= g.last)
+        g.taken = 0, g.early = 0, g.begun = 0, g.off = !g.set.enabled && !(g.look_k > 0.0f), g.clouds_drawn = 0, g.scene++;
+    g.last = number;
+    if (g.off)
         return 0;
     if (!is_dome(d, prim, nverts, round_camera))
     {
-        g.over = 1;
+        /* after the dome, the sky is due. Before it, the dome is still to come, and the sky goes behind this draw: it was given up
+         * for the frame once, the game's plain dome in its place and VanaCore's clouds gone as the camera turned (issue #100,
+         * 2026-12-20, Northern San d'Oria with the Starlight trees up) */
+        if (!g.taken)
+            g.early = 1;
         return g.taken ? 2 : 0;
     }
-    if (!g.taken && (!gfx_sky(NULL) || !first_strip(d, cam)))
+    /* a strip of the dome, wherever among the world's draws it comes. One that comes once the sky is drawn goes into the same
+     * rings, and the sky is drawn again with it, behind what's there: left to the game it was a flat band over the sky */
+    if (!g.taken && !(g.begun && same_dome(cam)))
     {
-        g.over = 1;
-        say(2);
-        return 0;
+        if (!gfx_sky(NULL) || !first_strip(d, cam))
+        {
+            g.off = 1;
+            say(2);
+            return 0;
+        }
+        g.begun = 1;
     }
     take_strip(d, nverts);
     g.taken++;
     return 1;
+}
+
+void sky_scene_end(GfxTex* rt, GfxTex* depth, const float* view)
+{
+    if (!g.taken)
+        return;
+    gfx_set_targets(rt, 0, 0, depth);
+    sky_flush(view);
 }
 
 void sky_addon_draw(void) { g.before = 1; }
@@ -561,7 +592,7 @@ void sky_flush(const float* view)
         return;
     int drawn = 0;
     view_now(view);
-    g.sky.behind = g.before, g.before = 0;
+    g.sky.behind = g.before || g.early, g.before = 0;
     if (g.nring >= 2)
     {
         gfx_work(GFX_WORK_SKY); /* (for /vana stats; gfx_sky gives its GPU time the same part) */
