@@ -17,6 +17,7 @@
 #include "chat.hpp"
 #include "clipboard.hpp"
 #include "game.hpp"
+#include "gamecursor.hpp"
 #include "graphics.hpp"
 #include "gui.hpp"
 #include "hideui.hpp"
@@ -849,8 +850,10 @@ void on_game_module(HMODULE module)
     wchar_t path[MAX_PATH] = {};
     GetModuleFileNameW(module, path, MAX_PATH);
     const wchar_t* name = wcsrchr(path, L'\\');
-    if (_wcsicmp(name != nullptr ? name + 1 : path, L"FFXiMain.dll") == 0)
+    if (_wcsicmp(name != nullptr ? name + 1 : path, L"FFXiMain.dll") == 0) {
         imports::hook(module, "USER32.dll", "GetSystemMetrics", &system_metrics, g_get_system_metrics);
+        gamecursor::hook(module); // its hand cursors' click points (gamecursor.hpp)
+    }
 }
 
 } // namespace
