@@ -4549,7 +4549,9 @@ static int camera_near(void)
  * space) within 3 yalms of where one stands, and 4 above or below. Protect's shell wrapped
  * the caster in light and the glow effects lighting lit them up till they washed out; [graphics.effects] elight_actor
  * lights from these at a strength of its own. Not when a fixture stands nearer it, within 3 yalms and 6 above or below: a
- * home point's crystal glow is the zone's, with the player standing beside it.
+ * home point's crystal glow is the zone's, with the player standing beside it. Nor when it is nearer one of the places the
+ * zone's DAT, or its sub-area's, has an effect of its own at: a wall lamp is no entity, and its glow dropped to a spell's
+ * strength in one frame as the player came within 3 yalms of it, and back as they left (issue 100).
  * `where`, when the draw is one of them: where the effect is in the world, for the spell lights (gfx_shared.h
  * gfx_spell_light_add). */
 static int character_effect(const GfxDraw* d, uint32_t nverts, float where[3])
@@ -4576,7 +4578,7 @@ static int character_effect(const GfxDraw* d, uint32_t nverts, float where[3])
                 character = d2;
         }
     }
-    if (character < fixture)
+    if (character < fixture && character < gfx_zone_effect_near(p))
     {
         if (where)
             memcpy(where, p, 3 * sizeof(float));

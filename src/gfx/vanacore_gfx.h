@@ -93,8 +93,8 @@ unsigned vanacore_gfx_occl_gen(void);
 /* The entities near the player, each frame: count of them (up to 256), 4 floats each - where it stands in the world as
  * the game draws it (x, height, y), then a character's (a player, NPC or monster) hitbox size, or -1 for a fixture (a home
  * point, a waypoint, a streetlamp; -2 a type 2 NPC, which may have a body: the lamps' shadows check). The glow effects lighting takes an effect drawn on a character (a spell, an ability)
- * at [graphics.effects] elight_actor's share (GfxDraw.el_lantern 3); one on a fixture, nearer it than any character, as
- * any other. */
+ * at [graphics.effects] elight_actor's share (GfxDraw.el_lantern 3); one on a fixture, or at one of the zone's own effects' places
+ * (a lamp), nearer it than any character, as any other. */
 void vanacore_gfx_set_characters(const float* xyzr, unsigned count);
 /* ... and which of them are player characters, one byte each (1: a player, 2: a player fighting; 0 an NPC, a monster, a pet, a
  * trust, a fixture), after each vanacore_gfx_set_characters: snow settles on players alone and not in a fight
@@ -328,6 +328,9 @@ void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* mesh);
  * building's closed shell (core/zone_casters.cpp). Its meshes' solid parts in the world, 3 floats a vertex, a triangle each three,
  * as VanaZoneMesh's pos: roofs for the rain's and the snow's shelter (gfx: d3d8_rain.h). zone 0 or no triangles: none */
 void vanacore_gfx_set_sub_area_mesh(int zone, const float* pos, unsigned npos);
+/* ... and where each of its own effects is (3 floats each: its lamps' flames and glows; none: 0), as vanacore_gfx_set_zone_lights'
+ * places are the zone's: an effect at one of them is the room's, whoever stands by it (gfx: d3d8.c character_effect). Copied. */
+void vanacore_gfx_set_sub_area_places(const float* places, unsigned nplaces);
 /* ... and whether the player is in its rooms (1), each frame - not only by its door, where the game shows it already: the lamp
  * lights, off outdoors by day, stay on in a house or a shop of an outdoor zone (gfx: gfx_d3d12_lamp_clock.h) */
 void vanacore_gfx_set_in_sub_area(int in);

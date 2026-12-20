@@ -185,6 +185,12 @@ void gfx_spell_lights_forget(void);
  * the effects' HLSL has the number) */
 #define GFX_POINT_LIGHTS (GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS)
 void gfx_zone_lights_set(const float* lights, unsigned count, const float* places, unsigned nplaces);
+/* ... and where the effects of the sub-area the game shows are (a house's or a shop's rooms, from a DAT of their own:
+ * core/zone_casters.cpp), for gfx_zone_effect_near alone */
+void gfx_sub_places_set(const float* places, unsigned nplaces);
+/* How near p is one of the zone's or its sub-area's own effects' places, squared, across the ground: within 1.5 across and 2 up or
+ * down, else 1e30. Which thread: the one the game's draws are prepared on (the places are set with it idle) */
+float gfx_zone_effect_near(const float p[3]);
 /* Placed lights (vanacore_gfx_set_placed_lights: core/lights.cpp, data\lights.json and addons' vana.world.lights): point lights as the
  * zone's own are, GFX_PLACED_FLOATS floats each - where (the world as the game draws it; [1] NaN: a copy's light's height), how far it
  * reaches (NaN: a copy's light's), its colour ([4] NaN: a copy's light's), its intensity, its shadows' strength, its disc's radius and

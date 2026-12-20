@@ -256,6 +256,34 @@ void gfx_zone_lights_set(const float* lights, unsigned count, const float* place
     placed_resolve();
 }
 
+/* Where the shown sub-area's own effects are (gfx_shared.h gfx_sub_places_set) */
+static float g_sub_places[ZONE_PLACES_MOST][3];
+static unsigned g_sub_nplaces;
+
+void gfx_sub_places_set(const float* places, unsigned nplaces)
+{
+    g_sub_nplaces = places ? (nplaces < ZONE_PLACES_MOST ? nplaces : ZONE_PLACES_MOST) : 0;
+    if (g_sub_nplaces)
+        memcpy(g_sub_places, places, g_sub_nplaces * sizeof g_sub_places[0]);
+}
+
+static float place_near(const float* places, unsigned count, const float p[3], float best)
+{
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const float* at = places + i * 3;
+        const float dx = p[0] - at[0], dz = p[2] - at[2], d2 = dx * dx + dz * dz;
+        if (d2 <= 1.5f * 1.5f && d2 < best && fabsf(p[1] - at[1]) <= 2.0f)
+            best = d2;
+    }
+    return best;
+}
+
+float gfx_zone_effect_near(const float p[3])
+{
+    return place_near(g_sub_places[0], g_sub_nplaces, p, place_near(g_zone_places[0], g_zone_nplaces, p, 1e30f));
+}
+
 void gfx_placed_lights_set(const float* lights, unsigned count)
 {
     gfx_thread_sync();

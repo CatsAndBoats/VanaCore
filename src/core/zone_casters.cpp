@@ -20,6 +20,7 @@
 #include "log.hpp"
 #include "scan.hpp"
 #include "zonefloor.hpp"
+#include "zonelights.hpp"
 #include "zonemesh.hpp"
 
 namespace vanacore::zone_casters {
@@ -49,6 +50,7 @@ bool g_shaded = false;      // ... and the read had the textures and colours the
 struct SubJob {
     int zone = 0, sub = 0;
     std::vector<float> pos;
+    std::vector<float> places; // where its own effects are (zonelights::Zone::places): its lamps' flames and glows
     bool ok = false;
     std::string why;
     std::atomic<bool> done{false};
@@ -61,6 +63,7 @@ int g_subs_zone = 0;
 std::vector<float> g_rooms;        // the shown sub-area's triangles (SubJob::pos), once read
 float g_rooms_at[3] = {0, 0, 0};   // where the player was when in_rooms last looked
 bool g_rooms_looked = false, g_in_rooms = false;
+bool g_sub_places = false;         // a sub-area's effects' places are with the renderer
 
 // The sub-area the game shows: its zone renderer (DAT_105FD284, casters.cpp) has it at +0x17C, copied from the one asked for
 // (+0x48) once that one's DAT is in (FUN_10177280's steps; 0 out of every sub-area):
@@ -213,9 +216,12 @@ void read_sub(std::shared_ptr<SubJob> job)
         const auto file = static_cast<std::uint32_t>(job->sub) + (job->sub < 0x258 ? 0x64u : 0x144F7u);
         std::vector<std::uint8_t> dat;
         zonemesh::Mesh mesh;
-        if (dats::read(file, dat))
+        if (dats::read(file, dat)) {
+            zonelights::Zone own;
+            zonelights::parse(dat, own);
+            job->places = std::move(own.places);
             job->ok = zonemesh::read(dat, zonefloor::game_key_table(), game_key_table2(), mesh, job->why, false);
-        else
+        } else
             job->why = "its DAT couldn't be read";
         job->pos = std::move(mesh.pos);
     } catch (const std::exception& e) {
@@ -288,6 +294,8 @@ void update_sub(int model, bool wanted, int known_as)
     int sub = wanted && model != 0 && model < kRoom && model == g_subs_zone ? shown_sub_area() : 0;
     if (sub != 0 && std::find(g_subs.begin(), g_subs.end(), sub) == g_subs.end())
         sub = 0; // (not one of this zone's: the last zone's, till the game asks for another)
+    if (g_sub_places && (sub == 0 || sub != g_sub_wanted))
+        g_sub_places = false, vanacore_gfx_set_sub_area_places(nullptr, 0);
     if (sub != g_sub_wanted) {
         g_sub_wanted = sub;
         g_sub_job.reset(); // another sub-area's read finishes on its own, unheard
@@ -304,6 +312,8 @@ void update_sub(int model, bool wanted, int known_as)
     if (!g_sub_job || !g_sub_job->done)
         return;
     const std::shared_ptr<SubJob> job = std::move(g_sub_job);
+    if (!job->places.empty())
+        g_sub_places = true, vanacore_gfx_set_sub_area_places(job->places.data(), static_cast<unsigned>(job->places.size() / 3));
     if (!job->ok) {
         log::write(L"Graphics: zone %d's sub-area %d (a house's or a shop's rooms) wasn't read for the rain's and the snow's roofs: %hs",
                    model, job->sub, job->why.c_str());
