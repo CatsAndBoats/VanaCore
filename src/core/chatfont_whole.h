@@ -25,14 +25,16 @@ bool area_shadow(int area, Shadow& shadow)
 }
 
 bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_t>& pixels, int& width, int& height, int& x, int& y,
-                    const text::Sprite* edge)
+                    const ShadowOf& with)
 {
+    const text::Sprite* edge = with.edge;
     Shadow sh;
     if (!area_shadow(area, sh) || text.empty())
         return false;
     // the letters as the area's are made (style_of), fatter by the shadow's thickness, blurred and moved
     text::Style fat = style_of(g_built[area], g_built_sy[area]);
     fat.stroke = static_cast<int>(std::ceil(sh.thick)), fat.exact_stroke = sh.thick;
+    fat.spacing = with.spacing;
     text::Sprite letters;
     letters.set(text, fat);
     const Cut c = shadow_cut(letters, edge, 0.0f, sh.blur, sh.x, sh.y, sh.opacity, edge != nullptr ? g_built[area].outline_opacity : 0.0f);

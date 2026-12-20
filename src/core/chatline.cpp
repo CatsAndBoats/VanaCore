@@ -173,7 +173,7 @@ void paint(const std::wstring& shown, const text::Style& letters, const text::St
         g.outline.set(shown, stroked);
     std::vector<std::uint32_t> shade;
     int sw = 0, sh = 0, sx = 0, sy = 0;
-    const bool shaded = chatfont::shadow_picture(VANA_FONT_INPUT, shown, shade, sw, sh, sx, sy, outlined ? &g.outline : nullptr);
+    const bool shaded = chatfont::shadow_picture(VANA_FONT_INPUT, shown, shade, sw, sh, sx, sy, {outlined ? &g.outline : nullptr});
     const int fw = g.fill.width(), fh = g.fill.height();
     const int ow = shaded ? sw : outlined ? g.outline.width() : 0, oh = shaded ? sh : outlined ? g.outline.height() : 0;
     const int width = ((std::max)(fw, ow) + 4 + 127) / 128 * 128, height = (std::max)(fh + oh, 3);

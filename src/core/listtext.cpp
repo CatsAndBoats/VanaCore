@@ -63,6 +63,8 @@ constexpr std::size_t kRunLetters = 160;
 // A run longer than the game's letters (not the chat's: its rows are laid by the font's widths) is made smaller to fit them, to
 // at most this much smaller (past that it runs on: a font far wider than the game's)
 constexpr float kFitLeast = 0.8f;
+// A chat run longer than the game laid it has its letters this many pixels closer at most (draw_run)
+constexpr float kSqueezeMost = -1.5f;
 
 struct Placed {
     const void* window;
@@ -428,12 +430,15 @@ struct Clip {
 };
 
 // A text's soft shadow (its area's, <area>.font.shadow; none while it has none), placed `at` (textshade.hpp: its crop unused),
-// the parts of it the text's window keeps that no window drawn later covers
+// the parts of it the text's window keeps that no window drawn later covers; `spacing` the text's letters' (draw_run's), at the
+// area's own size
 template <std::size_t N>
 void draw_shade(void* device, text::MadeCache<N>& cache, const Look& look, const std::wstring& shown, const textshade::Place& at,
-                const Clip& clip)
+                const Clip& clip, float spacing = 0.0f)
 {
-    text::Made* made = textshade::get(cache, at.area, shown, look.style);
+    text::Style font = look.style;
+    font.spacing = spacing;
+    text::Made* made = textshade::get(cache, at.area, shown, font);
     if (made == nullptr || !made->sprite.upload(device))
         return;
     const int x = textshade::left(*made, at), y = textshade::top(*made, at);
@@ -517,6 +522,13 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
         fit_style(style, std::max(kFitLeast, room / static_cast<float>(sprite->advance())));
         sprite = &g_menu_sprites.get(shown, style);
     }
+    // (a chat run longer than the game laid it: its letters closer, to its length. The game lays a row by the font's widths
+    // rounded to whole units, each letter's up to half a unit short, and a run drawn whole has the font's own: "synthesized an "
+    // came out 4 units longer than laid, over the space before the item's name in its own colour, reported 2026-12-20)
+    if (chat && room > 0.0f && shown.size() > 1 && sprite->exact_advance() > room + 0.5f) {
+        style.spacing = std::max(kSqueezeMost, (room - sprite->exact_advance()) / static_cast<float>(shown.size() - 1));
+        sprite = &g_chat_sprites.get(shown, style);
+    }
     if (!sprite->upload(device))
         return;
     const float advance = static_cast<float>(sprite->advance());
@@ -534,7 +546,7 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
         return;
     if (shade) {
         const textshade::Place at = {r.area, x + sprite->pen_left(), y + sprite->baseline(), shade_scale(look, style), opacity};
-        draw_shade(device, g_run_shades, look, shown, at, {r.index, k.own || !inside, frame, &limit});
+        draw_shade(device, g_run_shades, look, shown, at, {r.index, k.own || !inside, frame, &limit}, style.spacing / at.scale);
         return;
     }
     const Pieces pieces = visible(within({x, y, x + sprite->width(), y + sprite->height()}, limit), r.index, k.own || !inside, frame);

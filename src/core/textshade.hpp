@@ -18,7 +18,8 @@
 namespace vanacore::textshade {
 
 // `shown`'s soft shadow in `area` (null while the area has none, or it's empty): `style` the text's font as its area has it,
-// which tells a cache's pictures apart (its colour isn't: the cursor's gold has the same shadow as white)
+// which tells a cache's pictures apart (its colour isn't: the cursor's gold has the same shadow as white); its spacing the
+// shadow's letters' too
 template <std::size_t N>
 text::Made* get(text::MadeCache<N>& cache, int area, const std::wstring& shown, const text::Style& style)
 {
@@ -30,7 +31,7 @@ text::Made* get(text::MadeCache<N>& cache, int area, const std::wstring& shown, 
     const typename text::MadeCache<N>::Extra extra = {soft.blur, soft.thick, static_cast<float>(soft.x), static_cast<float>(soft.y),
                                                       soft.opacity, static_cast<float>(area)};
     text::Made& made = cache.get(shown, font, extra, [&](std::vector<std::uint32_t>& pixels, int& w, int& h, int& x, int& y) {
-        return chatfont::shadow_picture(area, shown, pixels, w, h, x, y);
+        return chatfont::shadow_picture(area, shown, pixels, w, h, x, y, {nullptr, style.spacing});
     });
     return made.any ? &made : nullptr;
 }

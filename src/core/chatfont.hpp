@@ -127,11 +127,15 @@ struct Shadow {
 bool area_shadow(int area, Shadow& shadow);
 // `text` in `area`'s font, drawn whole (labeltext.cpp, textshade.hpp), with the area's soft shadow: the shadow's picture, made
 // as each letter's is for the letters laid one by one (straight-alpha ARGB, black, `width` x `height`), and where its top-left
-// is from the text's pen start and baseline (x, y: screen pixels). `edge`: the text with its outline's stroke (its pen and
+// is from the text's pen start and baseline (x, y: screen pixels). `with.edge`: the text with its outline's stroke (its pen and
 // baseline the text's), drawn into the picture over the shadow at the area's outline opacity, as the letters laid one by one
-// have it in their outlines' picture (chatline.cpp's line, whose outline is that picture); null none. False while the area has
-// no soft shadow.
+// have it in their outlines' picture (chatline.cpp's line, whose outline is that picture); null none. `with.spacing`: pixels
+// more between its letters (text::Style's), as the text's own are spaced. False while the area has no soft shadow.
+struct ShadowOf {
+    const text::Sprite* edge = nullptr;
+    float spacing = 0.0f;
+};
 bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_t>& pixels, int& width, int& height, int& x, int& y,
-                    const text::Sprite* edge = nullptr);
+                    const ShadowOf& with = {});
 
 } // namespace vanacore::chatfont
