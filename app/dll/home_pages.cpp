@@ -884,7 +884,7 @@ bool Home::press_page(int hit)
     }
     if (hit == kDiscord) { // (a server's link: http or https only)
         const Server& s = current();
-        std::wstring url = s.retail() ? L"https://discord.gg/vAj5RBHgV" : s.link;
+        std::wstring url = s.retail() ? L"https://discord.gg/tgzMpDb3vA" : s.link;
         if (url.find(L"://") == std::wstring::npos)
             url = L"https://" + url;
         if (_wcsnicmp(url.c_str(), L"https://", 8) == 0 || _wcsnicmp(url.c_str(), L"http://", 7) == 0)
