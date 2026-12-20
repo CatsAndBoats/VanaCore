@@ -1298,7 +1298,7 @@ void* gfx_card_find(void* factory)
 
 /* --- the scene effects' shader build, watched (gfx_shared.h) ------------------------------------------------------ */
 static uint64_t g_fxb_start_ns;
-static int g_fxb_wine = -1, g_fxb_warned;
+static int g_fxb_wine = -1, g_fxb_warned, g_fxb_disk;
 
 int gfx_hlsl_compiler_is_wine(void)
 {
@@ -1322,14 +1322,15 @@ int gfx_hlsl_compiler_is_wine(void)
     return 0;
 }
 
-void gfx_fx_build_begin(const char* backend)
+int gfx_fx_build_begin(const char* backend)
 {
     g_fxb_start_ns = gfx_now_ns();
     g_fxb_warned = 0;
-    if (gfx_hlsl_compiler_is_wine())
-        fprintf(stderr, "[recomp] gfx: the HLSL compiler is Wine's own d3dcompiler_47 (vkd3d-shader's): the scene effects' shaders (%s) take "
-                        "minutes to build on it, and until they're built the effects draw nothing (no shadows, occlusion, grade or zone lines). "
-                        "Microsoft's takes seconds: winetricks d3dcompiler_47 puts it in the prefix\n", backend);
+    g_fxb_disk = gfx_hlsl_compiler_is_wine();
+    if (g_fxb_disk)
+        fprintf(stderr, "[recomp] gfx: the HLSL compiler is Wine's own d3dcompiler_47 (vkd3d-shader's): the scene effects' shaders (%s) "
+                        "are taken from the disk only, none compiled with it\n", backend);
+    return g_fxb_disk;
 }
 
 void gfx_fx_build_tick(void)
@@ -1341,14 +1342,19 @@ void gfx_fx_build_tick(void)
         return;
     g_fxb_warned = 1;
     fprintf(stderr, "[recomp] gfx: the scene effects' shaders are still building after %.0f s: no shadows, occlusion, grade or zone lines "
-                    "until they're built%s\n", (double)(now - g_fxb_start_ns) * 1e-9,
-            gfx_hlsl_compiler_is_wine() ? " (Wine's d3dcompiler_47 is slow at them: winetricks d3dcompiler_47 puts Microsoft's in the prefix)" : "");
+                    "until they're built\n", (double)(now - g_fxb_start_ns) * 1e-9);
 }
 
 void gfx_fx_build_end(int ok)
 {
     const double took = g_fxb_start_ns ? (double)(gfx_now_ns() - g_fxb_start_ns) * 1e-9 : 0.0;
-    fprintf(stderr, ok ? "[recomp] gfx: scene effects ready (built in %.1f s)\n" : "[recomp] gfx: scene effects failed to build after %.1f s; off\n", took);
+    if (g_fxb_disk && !ok)
+        fprintf(stderr, "[recomp] gfx: scene effects off (no shadows, occlusion, grade or zone lines): Wine's own d3dcompiler_47 never "
+                        "finished their shaders, and the game slowed to a stop while it ground at them. Microsoft's builds them in seconds: "
+                        "winetricks d3dcompiler_47 (protontricks under Proton) puts it in the prefix\n");
+    else
+        fprintf(stderr, ok ? "[recomp] gfx: scene effects ready (built in %.1f s)\n" : "[recomp] gfx: scene effects failed to build after %.1f s; off\n",
+            took);
     g_fxb_start_ns = 0; /* the next build's tick waits for its own begin, not this one's start ("after 41 s" at a let go) */
 }
 

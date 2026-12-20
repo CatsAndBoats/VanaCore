@@ -2999,11 +2999,11 @@ static void fx_shader(GfxFxShader* s, const char* src, const char* entry, ID3DBl
 
 static volatile LONG g_fx_fresh; /* 1: the next fx_build compiles every shader, none from the disk (Recompile shaders) */
 
-/* ... compiled on gfx_fx_compile_all's threads: ctx not NULL for a fresh build */
+/* ... compiled on gfx_fx_compile_all's threads: ctx is compile_ex's mode (SHADER_FRESH, SHADER_DISK, NULL 0) */
 /* cppcheck-suppress constParameterCallback ; GfxFxCompile's ctx is a void* */
 static void* fx_compile_one(const char* src, const char* entry, const char* target, void* ctx)
 {
-    return compile_ex(src, entry, target, ctx != NULL);
+    return compile_ex(src, entry, target, (int)(uintptr_t)ctx);
 }
 
 /* the functions: on the thread pool the first time a scene asks (the game never waits for the
@@ -3011,7 +3011,7 @@ static void* fx_compile_one(const char* src, const char* entry, const char* targ
 static void fx_build(void)
 {
     const int fresh = InterlockedExchange(&g_fx_fresh, 0) != 0;
-    gfx_fx_build_begin("d3d11");
+    const int mode = gfx_fx_build_begin("d3d11") ? SHADER_DISK : fresh ? SHADER_FRESH : 0;
     char* src = fx_source();
     if (!src)
         fprintf(stderr, "[recomp] gfx: the scene effects' HLSL isn't in the form Direct3D 11's registers were fitted to\n");
@@ -3030,7 +3030,7 @@ static void fx_build(void)
     }
     InterlockedExchange(&g_fx.step, 0);
     InterlockedExchange(&g_fx.steps, FX_NPS + UP_SHADERS);
-    gfx_fx_compile_all(list, n, fx_compile_one, fresh ? (void*)&g_fx_fresh : NULL, &g_fx.step, &g_fx.at);
+    gfx_fx_compile_all(list, n, fx_compile_one, (void*)(uintptr_t)mode, &g_fx.step, &g_fx.at);
     int ok = vs && SUCCEEDED(ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(vs), ID3D10Blob_GetBufferSize(vs), NULL, &g_fx.vs));
     for (int i = 0; ok && i < FX_NPS; ++i)
         if (i != FX_MIP)

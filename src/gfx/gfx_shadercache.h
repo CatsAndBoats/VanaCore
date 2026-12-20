@@ -1,5 +1,5 @@
 /* The compiled shaders kept on disk: where (shader_cache_init), read back (shader_cache_read) and written
- * (shader_cache_write), for compile(), and the build that skips reading them (Recompile shaders: compile_ex's fresh,
+ * (shader_cache_write), for compile(), the build that skips reading them (Recompile shaders: compile_ex's SHADER_FRESH,
  * g_compile_fresh_tid). An include unit of gfx_d3d12.c and gfx_d3d11.c, each with statics of its own: it uses that file's
  * fnv and g_failures and the SHADER_FLAGS defined before it (D3DCompile's), and is no file of its own. */
 #pragma once
@@ -67,9 +67,14 @@ static void shader_cache_write(const char* path, ID3DBlob* code)
         DeleteFileA(tmp);
 }
 
-/* `fresh`: compiled by D3DCompile, not read back from the cache (Recompile shaders) */
-static ID3DBlob* compile_ex(const char* src, const char* entry, const char* target, int fresh)
+/* compile_ex's mode, also an effects build's ctx for fx_compile_one (gfx_fx_compile_all): 0 the disk's if it has one, else
+ * D3DCompile; SHADER_FRESH compiled by D3DCompile, not read back from the cache (Recompile shaders); SHADER_DISK the disk's
+ * or none, never compiled (gfx_fx_build_begin: the scene effects' under Wine's own compiler) */
+enum { SHADER_FRESH = 1, SHADER_DISK = 2 };
+
+static ID3DBlob* compile_ex(const char* src, const char* entry, const char* target, int mode)
 {
+    const int fresh = mode == SHADER_FRESH;
     char cached[1024] = "";
     if (g_shader_dir[0])
     {
@@ -82,6 +87,8 @@ static ID3DBlob* compile_ex(const char* src, const char* entry, const char* targ
         if (b)
             return b;
     }
+    if (mode == SHADER_DISK)
+        return NULL;
     ID3DBlob *code = NULL, *err = NULL;
     HRESULT hr = D3DCompile(src, strlen(src), NULL, NULL, NULL, entry, target, SHADER_FLAGS, 0, &code, &err);
     if (FAILED(hr))
@@ -100,5 +107,5 @@ static ID3DBlob* compile_ex(const char* src, const char* entry, const char* targ
 
 static ID3DBlob* compile(const char* src, const char* entry, const char* target)
 {
-    return compile_ex(src, entry, target, g_compile_fresh_tid == GetCurrentThreadId());
+    return compile_ex(src, entry, target, g_compile_fresh_tid == GetCurrentThreadId() ? SHADER_FRESH : 0);
 }

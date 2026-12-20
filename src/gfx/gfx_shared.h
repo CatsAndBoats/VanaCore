@@ -281,9 +281,13 @@ void gfx_grass_lines(float strength, float width, float depth, float fade, float
  * they're built the effects draw nothing (no shadows, occlusion, grade, zone lines, sparkles, addons' ground rings) with
  * nothing said: that went unseen on a Mac (CrossOver) through a hundred versions. begin notes the start and says so when the
  * compiler is Wine's; tick (from fx_ready while it builds) says once when it has gone past 20 s; end logs ready or failed
- * with the time taken. gfx_hlsl_compiler_is_wine: "Wine builtin DLL", winebuild's mark in d3dcompiler_47.dll's DOS stub. */
+ * with the time taken. gfx_hlsl_compiler_is_wine: "Wine builtin DLL", winebuild's mark in d3dcompiler_47.dll's DOS stub.
+ * begin returns 1 when the build takes its shaders from the disk only (gfx_shadercache.h SHADER_DISK), compiling none: Wine's
+ * own compiler never finished them in any log we have, and ground at them in the background until the game slowed to 1-4 FPS
+ * and stopped, about 20 minutes into every session (an old laptop under GE-Proton, 2026-12-20; the build began again at each
+ * start, and from nothing at each new version). With Microsoft's d3dcompiler_47 in the prefix it builds as it does on Windows. */
 int gfx_hlsl_compiler_is_wine(void);
-void gfx_fx_build_begin(const char* backend);
+int gfx_fx_build_begin(const char* backend);
 void gfx_fx_build_tick(void);
 void gfx_fx_build_end(int ok);
 

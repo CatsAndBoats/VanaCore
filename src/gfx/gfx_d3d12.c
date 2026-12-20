@@ -8806,12 +8806,12 @@ static void fx_shader(GfxFxShader* s, const char* src, const char* entry, ID3DBl
     s->words = fx_words(entry), s->out = (void**)out;
 }
 
-/* ... compiled on gfx_fx_compile_all's threads: ctx not NULL for a fresh build (Recompile shaders), which compile tells by its
- * thread */
+/* ... compiled on gfx_fx_compile_all's threads: ctx is compile_ex's mode (SHADER_FRESH for Recompile shaders, which compile
+ * tells by its thread; SHADER_DISK; NULL 0) */
 /* cppcheck-suppress constParameterCallback ; GfxFxCompile's ctx is a void* */
 static void* fx_compile_one(const char* src, const char* entry, const char* target, void* ctx)
 {
-    return compile_ex(src, entry, target, ctx != NULL);
+    return compile_ex(src, entry, target, (int)(uintptr_t)ctx);
 }
 
 /* the shaders and pipelines: on the thread pool the first time a scene asks (the game never waits
@@ -8821,7 +8821,7 @@ static void fx_build(void)
     const int fresh = InterlockedExchange(&g_fx_fresh, 0) != 0;
     if (fresh)
         g_compile_fresh_tid = GetCurrentThreadId();
-    gfx_fx_build_begin("d3d12");
+    const int mode = gfx_fx_build_begin("d3d12") ? SHADER_DISK : fresh ? SHADER_FRESH : 0;
     /* every shader first, side by side (each D3DCompile most of a second: one after another, near a minute when the cache
      * missed): the vertex shader, each pixel shader, FSR 1's two, VanaCore's sky's, the occlusion test's, the depth's, the
      * names' for frame generation and the sky's colour. Then one step each: the pipelines made from them, the sky's, the
@@ -8843,7 +8843,7 @@ static void fx_build(void)
     InterlockedExchange(&g_fx.step, 0);
     InterlockedExchange(&g_fx.steps, n + 4);
 #define FX_AT(words) InterlockedExchangePointer(&g_fx.at, (PVOID)(words))
-    gfx_fx_compile_all(list, n, fx_compile_one, fresh ? (void*)&g_fx_fresh : NULL, &g_fx.step, &g_fx.at);
+    gfx_fx_compile_all(list, n, fx_compile_one, (void*)(uintptr_t)mode, &g_fx.step, &g_fx.at);
     int ok = g_fx.vs != NULL;
     for (int i = 0; ok && i < FX_NPS; ++i)
         ok = g_fx.ps[i] != NULL;
