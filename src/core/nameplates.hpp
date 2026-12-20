@@ -62,6 +62,12 @@ struct Names {
     float bazaar_x = 4.0f;
     float bazaar_y = -7.0f;
     float bazaar_size = 1.0f;
+    // Every other icon before a name (a new adventurer's ?, a mentor's, the game's own GM icon, a server's own such as
+    // CatsEyeXI's wings and Crystal Warrior) moved from where the game draws it (the same units), and this many times its
+    // size: the game's place and size unless set
+    float other_x = 0.0f;
+    float other_y = 0.0f;
+    float other_size = 1.0f;
     // The pearl's, the bag's and the stars' width over their height on the screen, whatever the window's shape; under 0
     // (auto) the shape their art is drawn for, measured from the DAT (the game's own fills its cells, 1:1; ffxi-hd's is
     // narrowed for a stretch to 16:9); 0 leaves them as the game draws them, stretching with the window. Applies while

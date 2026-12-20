@@ -1813,6 +1813,8 @@ local function row_height(row, sec, room)
         return S(4) + S(textfile.BOX) + S(textfile.BAR)
     elseif row.kind == 'slider' and row.marks ~= nil then
         return S(ROW_H) + S(12)
+    elseif row.kind == 'layout' and row.under then
+        return S(ROW_H) + S(10) -- (the values under the tracks: draw_row)
     elseif row.kind == 'status' and sec ~= nil and sec.title == 'Gamepads' and pad_guid(live_value(row).text) then
         return S(PAD_ROW)
     elseif row.kind == 'note' and not shown_note(row) then
@@ -3701,6 +3703,10 @@ local function draw_row(page, sec, row, x, y, w, ctx)
         local title_w = S(row.title_w or LAYOUT_TITLE_W)
         local name = M.fit(row.label, title_w - S(8), fonts.text, BODY)
         local on = true
+        if row.under then -- (its values under the tracks: the name and tracks lifted, the values in the room below)
+            cy = cy - S(3)
+            right = right - M.row_reset(row, id, right - S(M.RESET_W), cy, enabled, alpha) - S(6)
+        end
         if row.toggle ~= nil then
             local ok, value = pcall(row.toggle.get)
             on = ok and value or false
@@ -3755,6 +3761,28 @@ local function draw_row(page, sec, row, x, y, w, ctx)
                 M.text_mid(dl, bx, cy, bar.label, P.dim, fonts.text, SMALL, alpha)
                 local label_w = M.measure(bar.label, fonts.text, SMALL) + S(5)
                 draw_slider(bar, id .. '.' .. tostring(bar.key), bx + label_w, cy, bar_on, alpha, dx - S(6) - bx - label_w, S(34))
+            end
+            return h
+        end
+        if row.under then
+            -- (data.lua plate_line: a nameplate part's X, Y and Size) a third each from the name's right, the values under
+            -- the tracks, no reset each (the row's, at its end), as the HUD Manager's X, Y and Scale
+            local gap, slots = S(16), math.max(row.slots or 0, #row.sliders)
+            local third = (right - lx - title_w - gap * (slots - 1)) / slots
+            for i, sub in ipairs(row.sliders) do
+                local at = lx + title_w + (third + gap) * (i - 1)
+                local sub_on = enabled
+                if sub.lock_if ~= nil then
+                    local ok, locked = pcall(sub.lock_if)
+                    sub_on = sub_on and not (ok and locked)
+                end
+                local label_w = M.measure(sub.label, fonts.text, SMALL) + S(row.label_gap or 5)
+                M.text_mid(dl, at, cy, sub.label, P.dim, fonts.text, SMALL, alpha)
+                if M.TIPS.rows[(sub.section or '') .. '.' .. (sub.key or '')] ~= nil and M.over(at, y, label_w, h) then
+                    M.tooltip(M.TIPS.rows[sub.section .. '.' .. sub.key])
+                end
+                draw_slider(sub, id .. '.' .. (tostring(sub.key or sub.label):gsub('%z', '|')), at + label_w, cy, sub_on, alpha,
+                            third - label_w, 0, true)
             end
             return h
         end

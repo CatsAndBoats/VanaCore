@@ -62,6 +62,10 @@ static void read_names(When when)
     g_names.bazaar_x = number(L"nameplates.bazaar.x", ours(4.0f, 0.0f), -100.0f, 100.0f);
     g_names.bazaar_y = number(L"nameplates.bazaar.y", ours(-7.0f, 0.0f), -100.0f, 100.0f);
     g_names.bazaar_size = number(L"nameplates.bazaar.size", 1.0f, 0.25f, 4.0f);
+    // every other icon (a new adventurer's ?, a mentor's, a server's own): from where the game draws it, the game's size unset
+    g_names.other_x = number(L"nameplates.other.x", 0.0f, -100.0f, 100.0f);
+    g_names.other_y = number(L"nameplates.other.y", 0.0f, -100.0f, 100.0f);
+    g_names.other_size = number(L"nameplates.other.size", 1.0f, 0.25f, 3.0f);
     // nameplates.pearl.shape=auto | 16:9 | 4:3 | 1:1 | game | <w:h>: the pearl's, the bag's and the stars' width over their height on the screen, the same in any window (auto, -1: the shape their art is drawn for, measured from the DAT; game: as the game draws them, stretching with the window)
     const std::wstring pearl_shape = read(L"graphics", L"nameplates.pearl.shape", L"auto");
     g_names.pearl_shape = -1.0f;

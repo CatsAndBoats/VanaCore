@@ -400,6 +400,18 @@ local function pair(label, tip, sliders)
     return row
 end
 
+-- A nameplate part's X, Y and Size on one line (the plate's and the name's X and Y, the third left empty so the columns line
+-- up), a third each with the values under the tracks, as the HUD Manager's X, Y and Scale; one reset at the row's end
+-- (vana.lua: row.under)
+local function plate_line(label, tip, sliders)
+    local row = pair(label, tip, sliders)
+    row.under, row.slots = true, 3
+    for _, sub in ipairs(sliders) do
+        sub.no_reset = true
+    end
+    return row
+end
+
 -- An area's Text Shadow on one line, drawn in a box under its font line (vana.lua with_shadows: row.shadow): its switch at the
 -- end, Opacity a bar, Blur and Thickness drop-downs; chatfont.cpp read_outline's <prefix>.shadow, .shadow.opacity, .blur and
 -- .thickness. Each shows what VanaCore draws unset: its own key, else the area it follows (`follows`, and that one's follows)
@@ -3410,17 +3422,20 @@ TIPS.rows = {
     ['graphics.nameplates.bazaar'] = 'Shows the bag icon by players with a bazaar.',
     ['graphics.nameplates.linkshell'] = 'Shows the linkshell pearl by names.',
     ['graphics.nameplates.gm'] = "CatsEyeXI's staff icons in place of the game's GM icon, over names and in the Target window.",
-    ['graphics.nameplates.pearl.x'] = 'Moves the linkshell pearl right (closer to the name) or left.',
-    ['graphics.nameplates.pearl.y'] = 'Moves the linkshell pearl down or up.',
+    ['graphics.nameplates.pearl.x'] = 'Moves the linkshell pearl, bazaar bag and GM icon right (closer to the name) or left.',
+    ['graphics.nameplates.pearl.y'] = 'Moves the linkshell pearl, bazaar bag and GM icon down or up.',
     ['graphics.nameplates.pearl.shape'] = 'How wide the icons by names (linkshell pearl, bazaar bag, the game\'s GM icon) and the\n'
         .. 'mastery stars are against their height, in any window. Auto picks it from your icons: 1:1\n'
         .. 'for the game\'s own, 16:9 for an HD icon pack. The staff GM icons are always square.',
-    ['graphics.nameplates.pearl.size'] = 'How big the linkshell pearl is.',
-    ['graphics.nameplates.bazaar.x'] = 'Moves the bazaar bag right or left, from where the pearl settings put it.',
-    ['graphics.nameplates.bazaar.y'] = 'Moves the bazaar bag down or up, from where the pearl settings put it.',
-    ['graphics.nameplates.bazaar.size'] = 'How big the bazaar bag is, times the pearl size.',
+    ['graphics.nameplates.pearl.size'] = 'How big the linkshell pearl, bazaar bag and GM icon are.',
+    ['graphics.nameplates.bazaar.x'] = 'Moves the bazaar bag right or left, from where Icons puts it.',
+    ['graphics.nameplates.bazaar.y'] = 'Moves the bazaar bag down or up, from where Icons puts it.',
+    ['graphics.nameplates.bazaar.size'] = 'How big the bazaar bag is, times the Icons size.',
     ['graphics.nameplates.gm.x'] = 'Moves the staff GM icon right (closer to the name) or left.',
     ['graphics.nameplates.gm.size'] = 'How big the staff GM icon is.',
+    ['graphics.nameplates.other.x'] = 'Moves the other icons (new adventurer ?, mentor, wings, Crystal Warrior) right or left.',
+    ['graphics.nameplates.other.y'] = 'Moves the other icons (new adventurer ?, mentor, wings, Crystal Warrior) down or up.',
+    ['graphics.nameplates.other.size'] = 'How big the other icons (new adventurer ?, mentor, wings, Crystal Warrior) are.',
     ['graphics.nameplates.characteronly'] = 'Applies the positioning below to other players and you only, not NPCs or monsters.',
     ['graphics.nameplates.center'] = 'Centres the name\'s letters over the head; the linkshell pearl hangs left of them.',
     ['graphics.nameplates.plate.x'] = 'Moves the whole nameplate (pearl, name and stars) right or left.',
@@ -7687,25 +7702,35 @@ local TABS = {
                 toggle('Staff GM icons', 'graphics', 'nameplates.gm', true),
                 choice('Star style', 'graphics', 'nameplates.stars.style', 'game', { { 'game', "Game's" }, { 'one', 'One star' }, { 'small', 'Small stars' } }),
                 subheader('Positioning'),
-                toggle('Character Only', 'graphics', 'nameplates.characteronly', true),
+                toggle('Apply to Characters only', 'graphics', 'nameplates.characteronly', true),
                 toggle('Centre name', 'graphics', 'nameplates.center', true),
-                pair('Plate', nil, { free(slider('X', 'graphics', 'nameplates.plate.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.plate.y', 0, -100, 100, 1, '%+.0f'), -100, 100) }),
-                pair('Name', nil, { free(slider('X', 'graphics', 'nameplates.name.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.name.y', 0, -100, 100, 1, '%+.0f'), -100, 100) }),
-                pair('Pearl', nil, { free(slider('X', 'graphics', 'nameplates.pearl.x', M.plate_default(38, 0), -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.pearl.y', M.plate_default(-1, 0), -100, 100, 1, '%+.0f'), -100, 100) }),
-                free(slider('Pearl size', 'graphics', 'nameplates.pearl.size', M.plate_default(0.45, 1), 0.1, 2, 0.05, '%.2fx'), 0.1, 2),
-                pair('Bazaar bag', nil, { free(slider('X', 'graphics', 'nameplates.bazaar.x', M.plate_default(4, 0), -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.bazaar.y', M.plate_default(-7, 0), -100, 100, 1, '%+.0f'), -100, 100) }),
-                free(slider('Bazaar bag size', 'graphics', 'nameplates.bazaar.size', 1, 0.25, 4, 0.05, '%.2fx'), 0.25, 4),
-                pair('GM icon', nil, { free(slider('X', 'graphics', 'nameplates.gm.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.gm.y', -2, -100, 100, 1, '%+.0f'), -100, 100) }),
-                free(slider('GM icon size', 'graphics', 'nameplates.gm.size', 1.25, 0.5, 3, 0.05, '%.2fx'), 0.5, 3),
-                pair('Stars', nil, { free(slider('X', 'graphics', 'nameplates.stars.x', M.plate_default(1, 0), -100, 100, 1, '%+.0f'), -100, 100),
-                                 free(slider('Y', 'graphics', 'nameplates.stars.y', M.plate_default(20, 0), -100, 100, 1, '%+.0f'), -100, 100) }),
+                plate_line('Plate', nil, { free(slider('X', 'graphics', 'nameplates.plate.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
+                                           free(slider('Y', 'graphics', 'nameplates.plate.y', 0, -100, 100, 1, '%+.0f'), -100, 100) }),
+                plate_line('Name', nil, { free(slider('X', 'graphics', 'nameplates.name.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
+                                          free(slider('Y', 'graphics', 'nameplates.name.y', 0, -100, 100, 1, '%+.0f'), -100, 100) }),
+                -- (nameplates.pearl.*: the pearl, and the bag and a staff GM picture from it; nameplates.cpp g_pearl_icon)
+                plate_line('Icons', 'The linkshell pearl, bazaar bag and GM icon together.',
+                           { free(slider('X', 'graphics', 'nameplates.pearl.x', M.plate_default(38, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                             free(slider('Y', 'graphics', 'nameplates.pearl.y', M.plate_default(-1, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                             free(slider('Size', 'graphics', 'nameplates.pearl.size', M.plate_default(0.45, 1), 0.1, 2, 0.05, '%.2fx'), 0.1, 2) }),
+                plate_line('Bazaar bag', 'From where Icons puts it.',
+                           { free(slider('X', 'graphics', 'nameplates.bazaar.x', M.plate_default(4, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                             free(slider('Y', 'graphics', 'nameplates.bazaar.y', M.plate_default(-7, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                             free(slider('Size', 'graphics', 'nameplates.bazaar.size', 1, 0.25, 4, 0.05, '%.2fx'), 0.25, 4) }),
+                plate_line('GM icon', 'Staff GM icons, from where Icons puts them.',
+                           { free(slider('X', 'graphics', 'nameplates.gm.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
+                             free(slider('Y', 'graphics', 'nameplates.gm.y', -2, -100, 100, 1, '%+.0f'), -100, 100),
+                             free(slider('Size', 'graphics', 'nameplates.gm.size', 1.25, 0.5, 3, 0.05, '%.2fx'), 0.5, 3) }),
+                -- (every other icon: the new adventurer's ?, a mentor's, the game's own GM icon, a server's own; the game's
+                -- place and size unless set)
+                plate_line('Other icons', "The new adventurer ?, mentor and the server's own icons, such as wings and Crystal Warrior.",
+                           { free(slider('X', 'graphics', 'nameplates.other.x', 0, -100, 100, 1, '%+.0f'), -100, 100),
+                             free(slider('Y', 'graphics', 'nameplates.other.y', 0, -100, 100, 1, '%+.0f'), -100, 100),
+                             free(slider('Size', 'graphics', 'nameplates.other.size', 1, 0.25, 2, 0.05, '%.2fx'), 0.25, 3) }),
+                plate_line('Stars', nil, { free(slider('X', 'graphics', 'nameplates.stars.x', M.plate_default(1, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                                           free(slider('Y', 'graphics', 'nameplates.stars.y', M.plate_default(20, 0), -100, 100, 1, '%+.0f'), -100, 100),
+                                           free(slider('Size', 'graphics', 'nameplates.stars.size', M.plate_default(0.65, 1), 0.25, 2, 0.05, '%.2fx'), 0.25, 3) }),
                 free(slider('Star spacing', 'graphics', 'nameplates.stars.spacing', M.plate_default(40, 100), 0, 150, 5, '%d%%'), 0, 200),
-                free(slider('Star size', 'graphics', 'nameplates.stars.size', M.plate_default(0.65, 1), 0.25, 2, 0.05, '%.2fx'), 0.25, 3),
                 -- (every icon of the game's by a name and the stars under it, not the pearl's alone: nameplates.cpp icon_across,
                 -- nameplates_stars.h stars_across, still pearl.shape's key)
                 choice('Nameplate icon ratio', 'graphics', 'nameplates.pearl.shape', 'auto', { { 'auto', 'Auto' }, { '16:9', '16:9' }, { '4:3', '4:3' }, { '1:1', '1:1' }, { 'game', "Game's" } }),

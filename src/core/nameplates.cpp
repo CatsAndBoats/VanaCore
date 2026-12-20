@@ -288,7 +288,7 @@ Part g_part = Part::name;         // the quad the game draws next is of this
 unsigned g_icon_glyph = 0;        // ... and it's this icon's (kPearl, kBazaar, ...), not the space after it (0)
 // The name's icon is the pearl, the bazaar bag or a staff GM picture (gmicons::picture): it and the space after it are
 // sized and placed by nameplates.pearl.* (.bazaar.* for the bag). Any other icon (a new adventurer's ?, a mentor's, the
-// game's GM icon, ...) stays the game's size, where the game puts it.
+// game's GM icon, a server's own, ...) by nameplates.other.*, from the game's size and place.
 bool g_pearl_icon = false;
 bool g_text_seen = false;         // the name's first letter past its icons has come
 bool g_in_line = false;           // the line under a name is being drawn
@@ -795,9 +795,9 @@ void draw_text(void* renderer, const LetterVertex* letter)
 }
 
 // How far, in the game's pixels, the quad of `part` is moved from where the game draws it: nameplates.plate for all of
-// them, then its part's (the icon's by nameplates.pearl only when it's the pearl, the bag or a GM picture); the name's
-// letters and its icon left of centre by half the icon's and the space's width with nameplates.center (the game centres
-// those with the letters).
+// them, then its part's (the icon's by nameplates.pearl when it's the pearl, the bag or a GM picture, else by
+// nameplates.other); the name's letters and its icon left of centre by half the icon's and the space's width with
+// nameplates.center (the game centres those with the letters).
 void plate_shift(Part part, float& dx, float& dy)
 {
     const float s = g_plate_size;
@@ -809,13 +809,13 @@ void plate_shift(Part part, float& dx, float& dy)
         return;
     }
     if (part == Part::icon) {
-        if (g_pearl_icon) {
-            const bool bag = g_icon_glyph == kBazaar; // nameplates.bazaar.x/.y: the bag from where the pearl's put it
-            // .x closes the gap to the name as 16:9 has it (g_fix 0.75); a wider window's shape fix narrows the gap but
-            // not the icon, so the move narrows by the square (38 is 21 at 2.39:1), or the name's letters cover the icon
-            dx += (g_names.pearl_x + (bag ? g_names.bazaar_x : 0.0f)) * s * std::min(1.0f, g_fix * g_fix * 16.0f / 9.0f);
-            dy += (g_names.pearl_y + (bag ? g_names.bazaar_y : 0.0f)) * s;
-        }
+        const bool bag = g_icon_glyph == kBazaar; // nameplates.bazaar.x/.y: the bag from where the pearl's put it
+        const float x = g_pearl_icon ? g_names.pearl_x + (bag ? g_names.bazaar_x : 0.0f) : g_names.other_x;
+        const float y = g_pearl_icon ? g_names.pearl_y + (bag ? g_names.bazaar_y : 0.0f) : g_names.other_y;
+        // .x closes the gap to the name as 16:9 has it (g_fix 0.75); a wider window's shape fix narrows the gap but
+        // not the icon, so the move narrows by the square (38 is 21 at 2.39:1), or the name's letters cover the icon
+        dx += x * s * std::min(1.0f, g_fix * g_fix * 16.0f / 9.0f);
+        dy += y * s;
     } else {
         dx += g_names.name_x * s;
         dy += g_names.name_y * s;
@@ -883,10 +883,11 @@ const void* plate_moved(LetterVertex (&moved)[4], unsigned prim, unsigned count,
         return vertices;
     float dx = 0.0f, dy = 0.0f;
     plate_shift(g_part, dx, dy);
-    // nameplates.pearl.size (times .bazaar.size for the bag), the pearl's, the bag's and a GM picture's alone, and .shape,
-    // every icon's: the icon's corners scaled about its middle
-    const float size = g_names.pearl_size * (g_icon_glyph == kBazaar ? g_names.bazaar_size : 1.0f);
-    const bool grow = g_part == Part::icon && g_pearl_icon && size != 1.0f;
+    // nameplates.pearl.size (times .bazaar.size for the bag), the pearl's, the bag's and a GM picture's, .other.size every
+    // other icon's, and .shape, every icon's: the icon's corners scaled about its middle
+    const float size = g_pearl_icon ? g_names.pearl_size * (g_icon_glyph == kBazaar ? g_names.bazaar_size : 1.0f)
+                                    : g_names.other_size;
+    const bool grow = g_part == Part::icon && size != 1.0f;
     const bool shape = g_icon_glyph != 0 && g_names.pearl_shape > 0.0f;
     if (dx == 0.0f && dy == 0.0f && !grow && !shape)
         return vertices;
@@ -1581,6 +1582,7 @@ bool moves(const Names& names)
 {
     return widgets::any() || names.centre || names.gm || names.pearl_x != 0.0f || names.pearl_y != 0.0f ||
            names.pearl_size != 1.0f || names.bazaar_x != 0.0f || names.bazaar_y != 0.0f || names.bazaar_size != 1.0f ||
+           names.other_x != 0.0f || names.other_y != 0.0f || names.other_size != 1.0f ||
            names.plate_x != 0.0f || names.plate_y != 0.0f || names.name_x != 0.0f || names.name_y != 0.0f || names.stars_x != 0.0f ||
            names.stars_y != 0.0f || names.stars_spacing != 1.0f || names.stars_size != 1.0f ||
            names.star_style != StarStyle::game;
@@ -1744,9 +1746,10 @@ const Names& yielded(const Names& names)
     game.centre = false;
     game.pearl_x = game.pearl_y = 0.0f;
     game.bazaar_x = game.bazaar_y = 0.0f;
+    game.other_x = game.other_y = 0.0f;
     game.plate_x = game.plate_y = game.name_x = game.name_y = 0.0f;
     game.stars_x = game.stars_y = 0.0f;
-    game.pearl_size = game.bazaar_size = game.stars_spacing = game.stars_size = 1.0f;
+    game.pearl_size = game.bazaar_size = game.other_size = game.stars_spacing = game.stars_size = 1.0f;
     game.star_style = StarStyle::game;
     game.pearl_shape = 0.0f;
     return game;
