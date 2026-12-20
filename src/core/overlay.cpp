@@ -88,6 +88,7 @@
 #include "backdrop.hpp"
 #include "gui.hpp"
 #include "cutscene.hpp"
+#include "layout.hpp"
 #include "hideui.hpp"
 #include "imports.hpp"
 #include "input.hpp"
@@ -1368,6 +1369,7 @@ void check_settings()
     screenshot::reload(g_ini.c_str());
     hideui::reload(g_ini.c_str());
     cutscene::reload(g_ini.c_str());
+    layout::reload(g_ini.c_str());
     itemcount::reload(g_ini.c_str());
     itemlist::reload(g_ini.c_str());
     spelllist::reload(g_ini.c_str());

@@ -25,6 +25,15 @@ namespace vanacore::layout {
 // Once, from VanaCoreInstall: config\layout.json read.
 void install(const wchar_t* install_dir);
 
+// [addons] windows.scale, 0.25 to 4 (the HUD Manager's Addon Scale): every addon's and plugin's windows and on-screen
+// objects drawn that much bigger or smaller, on top of each one's own scale (Window::scale stays its own). Not the vana
+// addon's, which have their Window scale. Made bigger, a window grows no bigger than the screen, and one at the right or
+// bottom edge grows in from it: only as it's drawn, so at 1 everything is where it was. What covers the screen stays as it is.
+// reload: from the settings file, at the start and when it changes; set_addon_scale: for now (its slider as it's dragged).
+void reload(const wchar_t* ini);
+float addon_scale();
+void set_addon_scale(float scale);
+
 // Around ImGui::NewFrame (gui.cpp): the mouse at (x, y), over a scaled window as the last frame drew it, put into that
 // window's own pixels for ImGui; then the window ImGui takes as under the mouse made the one drawn there.
 void before_new_frame(float& x, float& y);
@@ -57,8 +66,8 @@ void visual_rect(const ImGuiWindow* window, float& x0, float& y0, float& x1, flo
 
 // What `owner` ("ashita/fancychat") draws outside ImGui at (x, y), in its windows' own pixels (its D3DX sprites:
 // gdifonts' text and rectangles, laid over its window): when that's inside one of its windows drawn scaled (the smallest,
-// if more), it's drawn scaled with it, from `origin` by `scale`, as all the window's ImGui drawing is. False: as it is.
-bool drawing_scale(const std::string& owner, float x, float y, float& origin_x, float& origin_y, float& scale);
+// if more), it's drawn scaled with it, at offset + place * scale, as all the window's ImGui drawing is. False: as it is.
+bool drawing_scale(const std::string& owner, float x, float y, float& offset_x, float& offset_y, float& scale);
 
 // ---- On-screen objects ----------------------------------------------------------------------------------
 // What an addon or plugin draws without an ImGui window (Ashita's fonts and primitives: equipmon's ammo text, a bar's
@@ -70,6 +79,7 @@ struct ObjectGroup {
     std::string owner;  // "ashita/equipmon", "plugin/minimap"
     float x = 0, y = 0; // the top-left corner of everything the owner has on the screen, where its objects put it
     float w = 0, h = 0; // and its size
+    bool rest = false;  // what a plugin with parts of its own drew in none of them (XIUI+'s cursor): no addon scale
 };
 struct ObjectMove {
     float dx = 0, dy = 0; // added to where the objects are drawn (after the scale)
@@ -85,7 +95,8 @@ struct Window {
     std::string owner;  // as before_begin had it ("" if it hasn't been seen since the game started)
     float x = 0, y = 0; // its top-left corner, in the game's pixels, ImGui's (where it was last, if it isn't shown)
     float w = 0, h = 0; // as it's drawn (its scale with it)
-    float scale = 1;     // set here
+    float scale = 1;     // set here (the addon scale isn't in it, but is in w and h)
+    float shift_x = 0, shift_y = 0; // text and shapes: how far x, y is in from the screen's edge for the addon scale
     bool shown = false;  // drawn in the last frame
     bool pinned = false; // its addon places it every frame
     bool saved = false;  // layout.json has it

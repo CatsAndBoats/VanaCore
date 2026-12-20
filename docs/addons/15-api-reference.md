@@ -145,6 +145,7 @@ numbers out). `vana.imgui.types.<Struct>.new()` makes ImGui structures.
 | `vana.layout.flags(name, locked, no_pointer)` | Lock one (the mouse can't drag or resize it) and/or let the mouse through it (`nil` leaves a part) |
 | `vana.layout.reset(name)` | Forget what's set for it |
 | `vana.layout.highlight(name)` | Outline it this frame and the next |
+| `vana.layout.scale_all([scale]) → scale` | VanaCore's own (the HUD Manager's Addon Scale): every addon's scale for now, on top of each window's own |
 | `vana.layout.outline(what[, snap[, label[, anchor]]]) → drawn, x, y` | VanaCore's own (the HUD Manager): a game window's box |
 | `vana.layout.grid(pixels[, color, alpha, background, background_alpha, centre_alpha])` | VanaCore's own: a grid this frame |
 | `vana.layout.up(what) → up` | VanaCore's own (the HUD Manager's Open only): that box's window is open now; `nil` if it can't tell |

@@ -3394,6 +3394,16 @@ int layout_reset(lua_State* L)
     return 0;
 }
 
+// vana.layout.scale_all([scale]) -> scale: every addon's windows, text and shapes drawn at `scale` for now, on top of their
+// own ([addons] windows.scale keeps it: the HUD Manager's Addon Scale, as it's dragged)
+int layout_scale_all(lua_State* L)
+{
+    if (lua_isnumber(L, 1))
+        layout::set_addon_scale(static_cast<float>(lua_tonumber(L, 1)));
+    lua_pushnumber(L, layout::addon_scale());
+    return 1;
+}
+
 // vana.layout.highlight(name): window `name` outlined this frame and the next
 int layout_highlight(lua_State* L)
 {
@@ -3805,6 +3815,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "reset", &layout_reset);
     set_function(L, "flags", &layout_flags);
     set_function(L, "highlight", &layout_highlight);
+    set_function(L, "scale_all", &layout_scale_all);
     set_function(L, "outline", &layout_outline);
     set_function(L, "up", &layout_up);
     set_function(L, "grid", &layout_grid);

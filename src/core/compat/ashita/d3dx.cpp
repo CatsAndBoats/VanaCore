@@ -583,13 +583,13 @@ void window_scale(float (&x)[4], float (&y)[4])
     const std::string_view who = calling(); // "addon fancychat" while its Lua runs (its present event)
     if (!who.starts_with(kAddon))
         return;
-    float origin_x = 0, origin_y = 0, scale = 1;
+    float offset_x = 0, offset_y = 0, scale = 1;
     const float mid_x = (x[0] + x[1] + x[2] + x[3]) * 0.25f, mid_y = (y[0] + y[1] + y[2] + y[3]) * 0.25f;
-    if (!layout::drawing_scale("ashita/" + std::string(who.substr(kAddon.size())), mid_x, mid_y, origin_x, origin_y, scale))
+    if (!layout::drawing_scale("ashita/" + std::string(who.substr(kAddon.size())), mid_x, mid_y, offset_x, offset_y, scale))
         return;
     for (int i = 0; i < 4; ++i) {
-        x[i] = origin_x + (x[i] - origin_x) * scale;
-        y[i] = origin_y + (y[i] - origin_y) * scale;
+        x[i] = offset_x + x[i] * scale;
+        y[i] = offset_y + y[i] * scale;
     }
 }
 

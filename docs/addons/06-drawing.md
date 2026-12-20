@@ -227,7 +227,8 @@ scales a window's text.
 
 Every top-level `Begin`/`End` goes through VanaCore's layout system (`/vana layout`: the Addons page's Layout; or the HUD
 Manager's Addon View, `/hud addons`, a yellow box over each window to Shift + drag). The player can move any addon's
-window, and scale it, without the addon knowing: positions and scales are kept in `config\layout.json` by window name. Your
+window, and scale it, without the addon knowing: positions and scales are kept in `config\layout.json` by window name. Addon
+Scale (`/hud addons`, `[addons] windows.scale`) scales every addon at once, on top of that. Your
 fonts and primitives move together, as one "Text and shapes" box. Two rules follow:
 
 - **Give each window a stable name.** `Begin('Timers')` keeps its place; `Begin('Timers ' .. count)` is a new window

@@ -3491,6 +3491,7 @@ TIPS.rows = {
     -- Other
     ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you /addon load, /addon unload or /plugin unload, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
     ['addons.hide.cutscenes'] = 'Hides addon and plugin windows while a cutscene has the camera, and brings them back as it ends. Talking to an NPC hides nothing.\nRight-click an addon or plugin, or click its name, for Keep visible during cutscene. It starts on for FancyChat and Balloon, which show what is being said.',
+    ['addons.windows.scale'] = 'How big every addon and plugin is drawn. Each one\'s own Scale works on top of it.',
     ['addons.close.escape'] = 'Escape closes the VanaMaps, VanaRadio, VanaSort, VanaStore and Auction House windows, and tucks Party Finder into its beacon.\nOff: only their X, key or command does. Escape still goes back from a settings page.',
     ['addons.delay.login'] ='Waits until a character is in the world before loading addons. Plugins always load at start.',
     ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character picked here (1 is the first in the list) and Yes. Once per game start. Hold Shift at the title screen to stop it.',

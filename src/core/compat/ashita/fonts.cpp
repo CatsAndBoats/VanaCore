@@ -879,16 +879,20 @@ void update_groups()
     }
     for (const auto& [owner, box] : plugin_move::boxes())
         add(owner, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+    const auto parted = plugin_move::part_boxes();
+    const auto has_parts = [&](const std::string& owner) {
+        return std::any_of(parted.begin(), parted.end(), [&](const auto& each) { return each.first == owner; });
+    };
     std::vector<layout::ObjectGroup> groups;
     std::vector<const std::string*> owners;
     for (const auto& [owner, box] : boxes) {
         const std::string key = layout_owner(owner);
-        groups.push_back({"Text and shapes##objects/" + key, key, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0});
+        groups.push_back({"Text and shapes##objects/" + key, key, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, has_parts(owner)});
         owners.push_back(&owner);
     }
     const size_t whole = groups.size();
     std::vector<std::string> part_keys; // (each part's move keyed by its owner and its id: plugin_move::set_moves)
-    for (const auto& [owner, parts] : plugin_move::part_boxes())
+    for (const auto& [owner, parts] : parted)
         for (const plugin_move::PartBox& p : parts) {
             const std::string key = layout_owner(owner);
             const plugin_move::Box& b = p.box;

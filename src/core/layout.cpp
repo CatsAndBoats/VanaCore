@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cwchar>
 #include <map>
 #include <string>
 #include <string_view>
@@ -53,6 +54,7 @@ struct Seen {
     ImVec2 pos{}, size{};   // as the last frame it was drawn in ended
     ImGuiWindow* window = nullptr; // ImGui's, once begun
     ImVec2 anchor{}, anchor_pos{}, anchor_size{}; // an own addon's: its place as a share of its screen, and for which (own_screen)
+    ImVec2 shift{};                // how far the addon scale moves it in from the screen's edge as it's drawn (edge_shift)
     int drawn_frame = -10;         // the frame `drawn` is for
     std::vector<Segment> drawn;    // what it drew on the foreground and background lists, between its Begin and End
 };
@@ -66,11 +68,13 @@ struct Open {
     float scale; // what it's drawn at (widen_viewport while what's inside it is begun)
 };
 
-// A window drawn at a scale this frame: its top-left corner (where the scale is from) and its scale.
+// A window drawn at a scale this frame: its top-left corner (where the scale is from), its scale, and where that corner
+// is drawn (its own place, but for the addon scale's shift at the screen's edge).
 struct Scaled {
     ImGuiWindow* window = nullptr;
     ImVec2 origin;
     float scale = 1.0f;
+    ImVec2 at;
 };
 
 std::wstring g_file;
@@ -92,6 +96,7 @@ ULONGLONG g_changed = 0;
 std::string g_highlight;
 int g_highlight_frame = -10;
 float g_own_scale = 1.0f; // the scale of the windows VanaCore's C++ draws, back to its interface's size (set_own_scale)
+float g_addon_scale = 1.0f; // [addons] windows.scale: every addon's and plugin's windows and objects, times their own scale
 
 // VanaCore's own ImGui windows: its addons' ("vanacore/keybinds"), and those its C++ draws (/vana stats and graph)
 bool own_owner(const std::string& owner)
@@ -165,6 +170,79 @@ void no_pointer_children()
 
 // ---- Scale --------------------------------------------------------------------------------------
 
+// The addon scale's part of what's `size` big (its own scale in it) on a `screen` big screen. Made bigger, it's never more
+// than fits: a tall window's last buttons would be off the screen. What covers the screen (an overlay that draws over the
+// world, marks on its edges) is left as it is: scaled, nothing on it would be where it belongs.
+float addon_scale_for(ImVec2 size, ImVec2 screen)
+{
+    if (g_addon_scale == 1 || size.x <= 0 || size.y <= 0 || screen.x <= 0 || screen.y <= 0)
+        return g_addon_scale;
+    if (g_addon_scale > 1)
+        return std::clamp(std::min(screen.x / size.x, screen.y / size.y), 1.0f, g_addon_scale);
+    return size.x >= screen.x * 0.95f && size.y >= screen.y * 0.95f ? 1.0f : g_addon_scale;
+}
+
+// The /vana window and the HUD Manager (and the rest the vana addon draws) have a scale of their own (Window scale)
+bool takes_addon_scale(const std::string& owner)
+{
+    return owner != "vanacore/vana";
+}
+
+ImVec2 screen_of(const std::string& owner)
+{
+    if (!own_owner(owner))
+        return GImGui->IO.DisplaySize;
+    const ownspace::View screen = ownspace::screen();
+    return ImVec2(screen.x, screen.y);
+}
+
+// What a window is drawn at: its own scale times the addon scale
+float scale_of(const Seen& s, const Entry* e, const ImGuiWindow* window)
+{
+    const float own = e != nullptr ? e->scale : 1.0f;
+    if (g_addon_scale == 1 || !takes_addon_scale(s.owner))
+        return own;
+    const ImVec2 size = window != nullptr ? ImVec2(window->Size.x * own, window->Size.y * own) : ImVec2(0, 0);
+    return own * addon_scale_for(size, screen_of(s.owner));
+}
+
+// One way across or down: how far something at `at`, `was` long before the addon scale and `now` with it, is moved so that
+// growing doesn't take it off the screen's far edge (no further off than it was)
+float edge_shift(float at, float was, float now, float screen)
+{
+    if (now <= was || screen <= 0)
+        return 0;
+    return std::min(0.0f, screen - now + std::max(0.0f, at + was - screen) - at);
+}
+ImVec2 edge_shift(ImVec2 at, ImVec2 size, float own, float scale, ImVec2 screen)
+{
+    return ImVec2(edge_shift(at.x, size.x * own, size.x * scale, screen.x), edge_shift(at.y, size.y * own, size.y * scale, screen.y));
+}
+
+// A mouse button is down, as ImGui last took the buttons
+bool mouse_held()
+{
+    bool held = false;
+    for (const bool down : GImGui->IO.MouseDown)
+        held = held || down;
+    return held;
+}
+
+// A window's shift this frame. While the mouse holds it, the one it had at the press: worked out again, a window resized
+// at the edge would move from under the mouse, which would resize it again. One being dragged is put where it's drawn
+// instead (from the next frame: its place goes with the mouse's), so it follows the mouse and stays where it's let go.
+ImVec2 shift_of(Seen& s, const Entry* e, float scale)
+{
+    if (g_held != s.window || !mouse_held())
+        return s.shift = edge_shift(s.pos, s.size, e != nullptr ? e->scale : 1.0f, scale, screen_of(s.owner));
+    const ImGuiWindow* moving = GImGui->MovingWindow;
+    const bool dragged = moving != nullptr && moving->RootWindow == s.window && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+    if (!dragged || s.pinned) // (only clicked, or its addon places it: the mouse doesn't move it)
+        return s.shift;
+    g_move_shift = ImVec2(g_move_shift.x + s.shift.x, g_move_shift.y + s.shift.y);
+    return std::exchange(s.shift, ImVec2(0, 0));
+}
+
 const Scaled* scaled_of(const ImGuiWindow* window)
 {
     for (const Scaled& s : g_scaled)
@@ -216,11 +294,11 @@ ImVec2 to_own(ImVec2 p)
 // A point in a scaled window's own pixels to where it's drawn, and back.
 ImVec2 drawn_at(const Scaled& s, ImVec2 p)
 {
-    return ImVec2(s.origin.x + (p.x - s.origin.x) * s.scale, s.origin.y + (p.y - s.origin.y) * s.scale);
+    return ImVec2(s.at.x + (p.x - s.origin.x) * s.scale, s.at.y + (p.y - s.origin.y) * s.scale);
 }
 ImVec2 own_at(const Scaled& s, ImVec2 p)
 {
-    return ImVec2(s.origin.x + (p.x - s.origin.x) / s.scale, s.origin.y + (p.y - s.origin.y) / s.scale);
+    return ImVec2(s.origin.x + (p.x - s.at.x) / s.scale, s.origin.y + (p.y - s.at.y) / s.scale);
 }
 
 ImVec2 drawn_at(const Place& in, ImVec2 p)
@@ -428,15 +506,6 @@ ImVec2 addon_places(const std::string& name, Seen& s, Entry* e, ImVec2 top_left,
 }
 
 // ---- The mouse ----------------------------------------------------------------------------------
-
-// A mouse button is down, as ImGui last took the buttons
-bool mouse_held()
-{
-    bool held = false;
-    for (const bool down : GImGui->IO.MouseDown)
-        held = held || down;
-    return held;
-}
 
 // The window under the mouse as the last frame drew them, front first: ImGui's own search (FindHoveredWindow), each window
 // looked at in its own pixels (`in`: what's between those and the screen's).
@@ -771,7 +840,7 @@ int before_begin(const char* name, const std::string& owner)
     }
     if (e != nullptr && e->placed && (appearing || move) && !(addon_placed && s.pinned))
         ImGui::SetNextWindowPos(ImVec2(e->x, e->y), ImGuiCond_Always);
-    widen_clip(name, e != nullptr ? e->scale : 1.0f);
+    widen_clip(name, scale_of(s, e, window));
     return flags_of(e);
 }
 
@@ -808,8 +877,7 @@ void after_begin()
     // begun inside another window: what that one drew is up to here
     if (!g_open.empty())
         close_segment(g_open.back());
-    const Entry* e = entry_of(found->first);
-    const float scale = e != nullptr ? e->scale : 1.0f;
+    const float scale = scale_of(s, entry_of(found->first), window);
     g_open.push_back({window, &s, ImGui::GetForegroundDrawList()->VtxBuffer.Size, ImGui::GetBackgroundDrawList()->VtxBuffer.Size, scale});
     // what's begun inside it (its drop-down lists, popups and tooltips) clipped as it is
     widen_viewport(scale);
@@ -866,7 +934,7 @@ void end_frame()
         s.size = s.window->Size;
         const bool own = own_owner(s.owner);
         Entry* e = entry_of(name);
-        const float scale = e != nullptr ? e->scale : 1.0f;
+        const float scale = scale_of(s, e, s.window);
         if (own && !g_own_small)
             note_anchor(s, scale);
         if (e != nullptr && !s.move && !(own && g_own_small)) { // (a move set after its Begin this frame happens at the next)
@@ -882,17 +950,19 @@ void end_frame()
                 touch();
             }
         }
-        if (scale != 1)
-            g_scaled.push_back({s.window, s.pos, scale});
+        const ImVec2 shift = shift_of(s, e, scale);
+        const ImVec2 drawn(s.pos.x + shift.x, s.pos.y + shift.y);
+        if (scale != 1 || shift.x != 0 || shift.y != 0 || g_held == s.window) // (held: the mouse keeps its shift, mouse_in)
+            g_scaled.push_back({s.window, s.pos, scale, drawn});
         Window w;
         w.name = name;
         w.owner = s.owner;
-        const ImVec2 at = own ? from_own(s.pos) : s.pos, size = own ? from_own(s.size) : s.size;
+        const ImVec2 at = own ? from_own(drawn) : drawn, size = own ? from_own(s.size) : s.size;
         w.x = at.x;
         w.y = at.y;
         w.w = size.x * scale;
         w.h = size.y * scale;
-        w.scale = scale;
+        w.scale = e != nullptr ? e->scale : 1.0f;
         w.shown = true;
         w.pinned = s.pinned;
         w.saved = e != nullptr;
@@ -906,7 +976,7 @@ void end_frame()
         for (ImGuiWindow* window : g.Windows)
             if (window->Active && (window->Flags & kNotTopLevel) == 0 && own_window(window) &&
                 g_seen.find(window->Name) == g_seen.end())
-                g_scaled.push_back({window, window->Pos, g_own_scale});
+                g_scaled.push_back({window, window->Pos, g_own_scale, window->Pos});
     // drawn at their scale: each window that's part of a scaled one (itself, its child windows, its popups and a tooltip
     // at the mouse over it), from that one's top-left corner, and what each scaled one drew on the screen-wide lists
     if (!g_scaled.empty()) {
@@ -918,8 +988,10 @@ void end_frame()
             if (s.frame == frame && s.drawn_frame == frame)
                 if (const Scaled* scaled = scaled_of(s.window)) {
                     Scaled by = *scaled;
-                    if (own_owner(s.owner)) // (what an own addon drew there is on the game's pixels already: ownspace::Scope)
+                    if (own_owner(s.owner)) { // (what an own addon drew there is on the game's pixels already: ownspace::Scope)
                         by.origin = from_own(by.origin);
+                        by.at = from_own(by.at);
+                    }
                     for (const Segment& segment : s.drawn)
                         scale_vertices(segment.list, segment.from, segment.to, by);
                 }
@@ -954,7 +1026,7 @@ void visual_rect(const ImGuiWindow* window, float& x0, float& y0, float& x1, flo
     y1 = b.y;
 }
 
-bool drawing_scale(const std::string& owner, float x, float y, float& origin_x, float& origin_y, float& scale)
+bool drawing_scale(const std::string& owner, float x, float y, float& offset_x, float& offset_y, float& scale)
 {
     if (g_scaled.empty() || owner.empty())
         return false;
@@ -972,8 +1044,8 @@ bool drawing_scale(const std::string& owner, float x, float y, float& origin_x, 
     }
     if (best == nullptr)
         return false;
-    origin_x = best->origin.x;
-    origin_y = best->origin.y;
+    offset_x = best->at.x - best->origin.x * best->scale;
+    offset_y = best->at.y - best->origin.y * best->scale;
     scale = best->scale;
     return true;
 }
@@ -997,15 +1069,23 @@ std::vector<ObjectMove> objects(const std::vector<ObjectGroup>& groups, int sour
                 touch();
             }
         }
-        moves.push_back(move);
         Window w;
+        w.scale = move.scale;
+        if (GImGui != nullptr && !g.rest && takes_addon_scale(g.owner)) {
+            const ImVec2 screen = GImGui->IO.DisplaySize; // (objects are in the game's pixels, whoever's)
+            const float scale = move.scale * addon_scale_for(ImVec2(g.w * move.scale, g.h * move.scale), screen);
+            const ImVec2 shift = edge_shift(ImVec2(g.x + move.dx, g.y + move.dy), ImVec2(g.w, g.h), move.scale, scale, screen);
+            move = {move.dx + shift.x, move.dy + shift.y, scale};
+            w.shift_x = shift.x;
+            w.shift_y = shift.y;
+        }
+        moves.push_back(move);
         w.name = g.name;
         w.owner = g.owner;
         w.x = g.x + move.dx;
         w.y = g.y + move.dy;
         w.w = g.w * move.scale;
         w.h = g.h * move.scale;
-        w.scale = move.scale;
         w.shown = true;
         w.saved = e != nullptr;
         shown.push_back(std::move(w));
@@ -1053,8 +1133,8 @@ void set(const std::string& name, const float* x, const float* y, const float* s
         e.objects = true;
         if (created && drawn != g_objects_shown.end()) {
             e.owner = drawn->owner;
-            e.x = drawn->x;
-            e.y = drawn->y;
+            e.x = drawn->x - drawn->shift_x;
+            e.y = drawn->y - drawn->shift_y;
         }
         // (e.x, e.y) is where its objects are drawn: e.x - e.dx where they'd be without the offset
         if (x != nullptr) {
@@ -1089,8 +1169,10 @@ void set(const std::string& name, const float* x, const float* y, const float* s
         e.y = y != nullptr ? at.y : e.y;
         e.placed = true;
         e.dx = e.dy = 0;
-        if (s != nullptr)
+        if (s != nullptr) {
             s->move = true;
+            s->shift = ImVec2(0, 0); // (dragged by its box: drawn where the box is)
+        }
     }
     if (scale != nullptr && std::isfinite(*scale))
         e.scale = std::clamp(*scale, 0.25f, 4.0f);
@@ -1156,6 +1238,23 @@ void highlight(const std::string& name)
 void set_own_scale(float scale)
 {
     g_own_scale = std::isfinite(scale) && scale > 0 ? scale : 1.0f;
+}
+
+float addon_scale()
+{
+    return g_addon_scale;
+}
+
+void set_addon_scale(float scale)
+{
+    g_addon_scale = std::isfinite(scale) && scale > 0 ? std::clamp(scale, 0.25f, 4.0f) : 1.0f;
+}
+
+void reload(const wchar_t* ini)
+{
+    wchar_t text[32] = L"";
+    GetPrivateProfileStringW(L"addons", L"windows.scale", L"1", text, 32, ini);
+    set_addon_scale(std::wcstof(text, nullptr));
 }
 
 std::string owner_of(const std::string& name)

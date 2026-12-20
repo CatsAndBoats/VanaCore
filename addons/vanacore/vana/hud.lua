@@ -12,7 +12,8 @@ vana.lua with the shared table M; drawn each frame it's open, the /vana window h
 
 Addon View (/hud addons, [vana] hud.addons): yellow boxes over the addons' and plugins' windows and their text and shapes
 in place of the game windows' blue ones (vana.lua's hud.addon_boxes); the drop-down is the addons, and the settings the
-picked one's windows, each's X, Y and Scale as Addons > Layout has them (hud.addon_section).
+picked one's windows, each's X, Y and Scale as Addons > Layout has them (hud.addon_section). Over the drop-down, Addon
+Scale: every addon's at once ([addons] windows.scale), each one's own Scale on top.
 
 What the mouse does to the boxes is the Settings window's Controls, at its top (the HUD page's Settings, data.lua).
 The Settings window is the HUD page's Settings section, drawn here (side_window): the page
@@ -35,6 +36,7 @@ local WIN_W = 384
 local PAD = 14
 local TITLE_H = 38
 local PICK_H = 50     -- the element's drop-down
+local ALL_H = 40      -- the Addon View's Addon Scale, over the drop-down
 local PICK = { size = BODY + 1, h = 32, list_w = 340, list_h = 640, search = true } -- ... and how it looks (draw.lua's M.dropdown `look`)
 local ROW_H = 27
 local SUB_H = 32      -- a sub-panel's heading, with room above it
@@ -63,6 +65,13 @@ local SWITCHES = {
     { kind = 'toggle', label = 'Snap to grid', icon = 'magnet', section = 'vana', key = 'hud.snap', default = true },
     { kind = 'toggle', label = 'Element names', icon = 'tag', section = 'vana', key = 'hud.names', default = true },
 }
+
+-- the Addon View's one setting for every addon, over the drop-down: [addons] windows.scale (layout.hpp), drawn as it's
+-- dragged. As a section of its own, for its row's id.
+local ALL_ADDONS = { title = 'All Addons' }
+local ADDON_SCALE = { kind = 'slider', label = 'Addon Scale', section = 'addons', key = 'windows.scale', default = 1, min = 0.5, max = 2,
+                      step = 0.05, fmt = '%.2fx', free = true, low = 0.25, high = 4,
+                      preview = function (value) vana.layout.scale_all(value) end }
 
 local function clock()
     return vana.time.clock()
@@ -877,7 +886,9 @@ function M.draw_hud(now)
         end
     end
     local pw = S(WIN_W)
-    local fixed = S(TITLE_H) + S(PICK_H)
+    local all_h = addon_view and vana.layout.scale_all ~= nil and S(ALL_H) or 0 -- (none with an older VanaCore.Core.dll)
+    local head_h = S(TITLE_H) + all_h
+    local fixed = head_h + S(PICK_H)
     local body_h = sec ~= nil and rows_height(view_of(sec)) + S(14) or S(48)
     body_h = math.max(S(48), math.min(body_h, S(BODY_MAX), screen_h - fixed - S(40)))
     local ph = fixed + body_h
@@ -954,8 +965,14 @@ function M.draw_hud(now)
         end
         M.hline(dl, x, x + pw, y + S(TITLE_H), P.border)
 
+        -- the Addon View: how big every addon is, over the one picked
+        if all_h > 0 then
+            draw_row(ALL_ADDONS, ADDON_SCALE, lx, y + S(TITLE_H) + (all_h - S(ROW_H)) / 2, w, true)
+            M.hline(dl, x, x + pw, y + head_h, P.line)
+        end
+
         -- the element: the game windows by name, in categories (the Addon View: the addons, by kind); its reset after it
-        local py = y + S(TITLE_H) + S(PICK_H) / 2
+        local py = y + head_h + S(PICK_H) / 2
         local options = addon_view and addon_options(addons) or grouped_options(elements, listed)
         local current = addon_view and hm.addon or hm.pick
         local reset_w = S(28)
@@ -993,10 +1010,10 @@ function M.draw_hud(now)
                 st.picker = nil
             end
         end
-        M.hline(dl, x, x + pw, y + S(TITLE_H) + S(PICK_H), P.line)
+        M.hline(dl, x, x + pw, y + fixed, P.line)
 
         -- its settings, scrolling (each element its own scroll)
-        local by = y + S(TITLE_H) + S(PICK_H) + 1
+        local by = y + fixed + 1
         imgui.SetCursorScreenPos({ x, by })
         local body_id = addon_view and 'addon.' .. (hm.addon or '') or (hm.pick or '')
         if imgui.BeginChild('##hudm.body.' .. body_id, { pw, body_h - 1 }, 0, M.NO_NAV) then
