@@ -14,7 +14,8 @@
 // Plugins see VanaCore's folder as Windower's. Windower keeps its plugins' files beside them in
 // <Windower>\plugins (settings\, resources\, a folder per plugin); VanaCore's Windower plugins
 // live in plugins\windower, so a Windower plugin's file access under <VanaCore>\plugins\ is sent
-// to plugins\windower\ (settings\FFXIDB.xml is plugins\windower\settings\FFXIDB.xml).
+// to plugins\windower\ (settings\FFXIDB.xml is plugins\windower\settings\FFXIDB.xml). What it reads from
+// <Windower>\res comes from the resources VanaCore's Windower addons read (redirect_read, host.cpp).
 namespace vanacore::windower {
 
 // `install_dir` is VanaCore's folder with a trailing backslash (ANSI). From VanaCoreInstall: it

@@ -238,12 +238,54 @@ void note(const std::wstring& from, const std::wstring& to)
     log::write(L"Windower plugins: %ls is %ls", from.c_str(), to.c_str());
 }
 
+// `path` with \ for either slash and runs of them as one (but a \\server's)
+std::wstring tidy(std::wstring_view path)
+{
+    std::wstring out;
+    out.reserve(path.size());
+    for (const wchar_t c : path) {
+        const wchar_t d = c == L'/' ? L'\\' : c;
+        if (d == L'\\' && out.size() > 2 && out.back() == L'\\')
+            continue;
+        out += d;
+    }
+    return out;
+}
+
+// `path`, tidied, is under `folder` (with its trailing backslash), any case
+bool under(const std::wstring& path, const std::wstring& folder)
+{
+    return path.size() > folder.size() && lower(std::wstring_view(path).substr(0, folder.size())) == lower(folder);
+}
+
+// Where a file a plugin reads really is. Windower's resources, <Windower>\res\<x> (Timers takes its labels from spells.lua,
+// job_abilities.lua and buffs.lua there), are where VanaCore's Windower addons read them: addons\windower\res, else the
+// copy that comes with VanaCore. One in VanaCore's own res\ is left as it is.
+std::wstring redirect_read(const std::wstring& path)
+{
+    const std::wstring normal = tidy(path);
+    const std::wstring folder = g_root + L"res\\";
+    if (g_root.empty() || !under(normal, folder))
+        return redirect(path);
+    const std::wstring rest = normal.substr(folder.size());
+    const auto there = [](const std::wstring& file) { return ::GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES; };
+    if (there(normal))
+        return path;
+    for (const wchar_t* from : {L"addons\\windower\\res\\", L"addons\\vanacore\\libs\\windower\\res\\"})
+        if (there(g_root + from + rest))
+            return g_root + from + rest;
+    return path;
+}
+
+// What's done with a path: only a read gets Windower's resources from VanaCore's copy, so a plugin can't change that.
+enum class Use { read, change };
+
 // A path as the plugin gave it, and where it really is.
 struct WidePath {
-    explicit WidePath(const wchar_t* path) : given(path)
+    explicit WidePath(const wchar_t* path, Use use = Use::change) : given(path)
     {
         if (path != nullptr) {
-            redirected = redirect(path);
+            redirected = use == Use::read ? redirect_read(path) : redirect(path);
             changed = redirected != path;
             if (changed)
                 note(path, redirected);
@@ -256,11 +298,11 @@ struct WidePath {
 };
 
 struct NarrowPath {
-    explicit NarrowPath(const char* path) : given(path)
+    explicit NarrowPath(const char* path, Use use = Use::change) : given(path)
     {
         if (path != nullptr) {
             const std::wstring from = wide(path);
-            const std::wstring out = redirect(from);
+            const std::wstring out = use == Use::read ? redirect_read(from) : redirect(from);
             if (out != from) {
                 redirected = narrow(out);
                 changed = true;
@@ -273,6 +315,17 @@ struct NarrowPath {
     std::string redirected;
     bool changed = false;
 };
+
+// CreateFile's access and disposition, and fopen's mode: whether they only read
+Use use_of(DWORD access, DWORD disposition)
+{
+    constexpr DWORD kChanges = GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE;
+    return (access & kChanges) == 0 && disposition == OPEN_EXISTING ? Use::read : Use::change;
+}
+Use use_of(const char* mode)
+{
+    return mode != nullptr && mode[0] == 'r' && std::strchr(mode, '+') == nullptr ? Use::read : Use::change;
+}
 
 #define ORIGINAL(name) decltype(&::name) g_##name = &::name
 
@@ -305,50 +358,50 @@ ORIGINAL(SetFileAttributesW);
 HANDLE WINAPI create_file_a(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags,
                             HANDLE templ)
 {
-    return g_CreateFileA(NarrowPath(path).get(), access, share, security, disposition, flags, templ);
+    return g_CreateFileA(NarrowPath(path, use_of(access, disposition)).get(), access, share, security, disposition, flags, templ);
 }
 HANDLE WINAPI create_file_w(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags,
                             HANDLE templ)
 {
-    return g_CreateFileW(WidePath(path).get(), access, share, security, disposition, flags, templ);
+    return g_CreateFileW(WidePath(path, use_of(access, disposition)).get(), access, share, security, disposition, flags, templ);
 }
 HANDLE WINAPI create_file_2(LPCWSTR path, DWORD access, DWORD share, DWORD disposition, LPCREATEFILE2_EXTENDED_PARAMETERS extended)
 {
-    return g_CreateFile2(WidePath(path).get(), access, share, disposition, extended);
+    return g_CreateFile2(WidePath(path, use_of(access, disposition)).get(), access, share, disposition, extended);
 }
 DWORD WINAPI get_file_attributes_a(LPCSTR path)
 {
-    return g_GetFileAttributesA(NarrowPath(path).get());
+    return g_GetFileAttributesA(NarrowPath(path, Use::read).get());
 }
 DWORD WINAPI get_file_attributes_w(LPCWSTR path)
 {
-    return g_GetFileAttributesW(WidePath(path).get());
+    return g_GetFileAttributesW(WidePath(path, Use::read).get());
 }
 BOOL WINAPI get_file_attributes_ex_a(LPCSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID info)
 {
-    return g_GetFileAttributesExA(NarrowPath(path).get(), level, info);
+    return g_GetFileAttributesExA(NarrowPath(path, Use::read).get(), level, info);
 }
 BOOL WINAPI get_file_attributes_ex_w(LPCWSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID info)
 {
-    return g_GetFileAttributesExW(WidePath(path).get(), level, info);
+    return g_GetFileAttributesExW(WidePath(path, Use::read).get(), level, info);
 }
 HANDLE WINAPI find_first_file_a(LPCSTR path, LPWIN32_FIND_DATAA data)
 {
-    return g_FindFirstFileA(NarrowPath(path).get(), data);
+    return g_FindFirstFileA(NarrowPath(path, Use::read).get(), data);
 }
 HANDLE WINAPI find_first_file_w(LPCWSTR path, LPWIN32_FIND_DATAW data)
 {
-    return g_FindFirstFileW(WidePath(path).get(), data);
+    return g_FindFirstFileW(WidePath(path, Use::read).get(), data);
 }
 HANDLE WINAPI find_first_file_ex_a(LPCSTR path, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search, LPVOID filter,
                                    DWORD flags)
 {
-    return g_FindFirstFileExA(NarrowPath(path).get(), level, data, search, filter, flags);
+    return g_FindFirstFileExA(NarrowPath(path, Use::read).get(), level, data, search, filter, flags);
 }
 HANDLE WINAPI find_first_file_ex_w(LPCWSTR path, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search, LPVOID filter,
                                    DWORD flags)
 {
-    return g_FindFirstFileExW(WidePath(path).get(), level, data, search, filter, flags);
+    return g_FindFirstFileExW(WidePath(path, Use::read).get(), level, data, search, filter, flags);
 }
 BOOL WINAPI create_directory_a(LPCSTR path, LPSECURITY_ATTRIBUTES security)
 {
@@ -508,16 +561,16 @@ void* g_fstream_make = nullptr;
 
 FILE* __cdecl fopen_redirected(const char* path, const char* mode)
 {
-    return reinterpret_cast<Fopen>(g_fopen)(NarrowPath(path).get(), mode);
+    return reinterpret_cast<Fopen>(g_fopen)(NarrowPath(path, use_of(mode)).get(), mode);
 }
 errno_t __cdecl fopen_s_redirected(FILE** file, const char* path, const char* mode)
 {
-    return reinterpret_cast<FopenS>(g_fopen_s)(file, NarrowPath(path).get(), mode);
+    return reinterpret_cast<FopenS>(g_fopen_s)(file, NarrowPath(path, use_of(mode)).get(), mode);
 }
 // __thiscall members, as __fastcall: `this` in ecx, edx unused, the rest on the stack.
 void __fastcall ifstream_open(void* stream, void*, const char* path, int mode, int protection)
 {
-    reinterpret_cast<StreamOpen>(g_ifstream_open)(stream, NarrowPath(path).get(), mode, protection);
+    reinterpret_cast<StreamOpen>(g_ifstream_open)(stream, NarrowPath(path, Use::read).get(), mode, protection);
 }
 void __fastcall ofstream_open(void* stream, void*, const char* path, int mode, int protection)
 {
@@ -529,7 +582,7 @@ void __fastcall fstream_open(void* stream, void*, const char* path, int mode, in
 }
 void* __fastcall ifstream_make(void* stream, void*, const char* path, int mode, int protection, int most_derived)
 {
-    return reinterpret_cast<StreamMake>(g_ifstream_make)(stream, NarrowPath(path).get(), mode, protection, most_derived);
+    return reinterpret_cast<StreamMake>(g_ifstream_make)(stream, NarrowPath(path, Use::read).get(), mode, protection, most_derived);
 }
 void* __fastcall ofstream_make(void* stream, void*, const char* path, int mode, int protection, int most_derived)
 {
@@ -635,16 +688,9 @@ std::wstring redirect(std::wstring_view path)
     if (g_root.empty())
         return std::wstring(path);
     // <root>plugins\<rest>, either slash (runs of them as one), any case.
-    std::wstring normal;
-    normal.reserve(path.size());
-    for (const wchar_t c : path) {
-        const wchar_t d = c == L'/' ? L'\\' : c;
-        if (d == L'\\' && !normal.empty() && normal.back() == L'\\' && normal.size() > 2)
-            continue;
-        normal += d;
-    }
+    const std::wstring normal = tidy(path);
     const std::wstring prefix = g_root + L"plugins\\";
-    if (normal.size() <= prefix.size() || lower(std::wstring_view(normal).substr(0, prefix.size())) != lower(prefix))
+    if (!under(normal, prefix))
         return std::wstring(path);
     const std::wstring_view rest = std::wstring_view(normal).substr(prefix.size());
     const std::wstring first = lower(rest.substr(0, rest.find(L'\\')));

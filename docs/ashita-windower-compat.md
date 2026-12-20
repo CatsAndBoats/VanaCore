@@ -1101,6 +1101,11 @@ and before its code runs. Any path under `<VanaCore>\plugins\` becomes
 - `DeleteFile`, `MoveFileEx` and `CopyFile`;
 - `SetFileAttributes`.
 
+Plugins also read Windower's resources, `WindowerPath + "res\"` (Timers: `spells.lua`, `job_abilities.lua`,
+`buffs.lua`; SSOrganizer: `zones.lua`, `servers.lua`). A file read there that VanaCore's own `res\` doesn't have
+comes from `addons\windower\res\`, else from `addons\vanacore\libs\windower\res\` (the copy VanaCore ships for
+Windower addons). Only reads are sent there. Without it Timers labels its bars "Unknown".
+
 Windower 3 plugins use the **Visual C++ 2008 runtime**, whose `fopen`, `fopen_s` and
 `ifstream`/`ofstream`/`fstream::open` (and constructors) open files through the CRT's own imports.
 VanaCore hooks the plugin's imports of those CRT functions instead. The `__thiscall` members are
