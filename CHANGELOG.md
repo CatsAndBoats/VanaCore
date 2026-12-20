@@ -1,6 +1,12 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.70
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.71
+
+### Changed
+- The manual says what to do when the game finds no controller with Steam Input on: Steam hides the real one behind its own, so pick Steam's in /vana > Client > Gamepads, or turn Steam Input off for the game. It also says that Steam counts PlayOnline's screens as playtime with retail.admin=0, where it said only the game's time is counted (docs\reference.md)
+- A Mog House's patio is lit as the outdoors it is, and turning Adjust Indoor & Dungeon Lighting off gives a Mog House the game's own light. The zone-in packet flags the patio as the Mog House too, so it got the rooms' darker light, no sun's shadows and no night; it counts as outdoors now where its DAT says the sky lights it, or once its sun is seen moving with the clock. With the switch off a Mog House went to the darkest there is, as the step that makes it darker than other indoor places was still taken; nothing is taken then. The rooms look the same with the switch on (src\core\graphics.cpp, src\gfx\d3d8_sun.c, src\gfx\gfx_dispatch.c, src\gfx\gfx.h, docs\reference.md)
+
+## 0.9.70
 
 ### New
 - The river in Carpenters' Landing is drawn with VanaCore's water. It's a few nearly clear sheets over a bed painted as water, with nothing in the game's files to tell it as a river, so the custom water left it as it was and the settling snow lay on the bed under it. A zone in water_zones.json can now give its river's level, and the water is laid at it over the whole bed, in place of the game's sheets and with no snow on the bed (src\gfx\d3d8_water_river.h, src\gfx\d3d8_water.h, src\gfx\d3d8_water_bake.h, src\gfx\d3d8_water_level.h, src\gfx\d3d8.h, src\gfx\native\native.c, src\gfx\vanacore_gfx.h, src\core\water.cpp, src\core\water.hpp, addons\vanacore\vana\data\water_zones.json, docs\reference.md)
