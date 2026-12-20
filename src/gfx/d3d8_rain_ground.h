@@ -51,7 +51,7 @@ static float rain_ground_roof(float x, float z)
 
 /* square t's roofs: the shelter's cast at each cell's middle, kept where the ground lies under it (a roof that is itself the
  * top floor is ground the rain lands on) */
-static void rg_roofs(RgTile* t, float ref)
+static void rg_roofs(RgTile* t)
 {
     const float cell = GRASS_FLOOR_TILE / GRASS_FLOOR_CELLS;
     for (int c = 0; c < GRASS_FLOOR_CELLS * GRASS_FLOOR_CELLS; ++c)
@@ -62,7 +62,7 @@ static void rg_roofs(RgTile* t, float ref)
         const float x = (float)t->tx * GRASS_FLOOR_TILE + ((float)(c % GRASS_FLOOR_CELLS) + 0.5f) * cell;
         const float z = (float)t->tz * GRASS_FLOOR_TILE + ((float)(c / GRASS_FLOOR_CELLS) + 0.5f) * cell;
         const float top = t->top[c];
-        const float roof = cover_roof(x, z, top < 1e29f ? top : ref);
+        const float roof = cover_roof(x, z);
         if (roof < COVER_SKY && (!(top < 1e29f) || top > roof + COVER_EPS))
             t->roof[c] = roof;
     }
@@ -95,7 +95,7 @@ static void rain_ground_update(const float cam[3], float reach)
                 t->tx = ctx + dx, t->tz = ctz + dz;
                 t->ok = grass_floor_tops(t->tx, t->tz, t->top);
                 if (t->ok)
-                    rg_roofs(t, cam[1]);
+                    rg_roofs(t);
                 ++laid;
             }
 }
