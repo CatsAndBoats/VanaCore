@@ -170,8 +170,9 @@ your button after the game's items, as the Config menu's, with its colour and he
 letters, digits and spaces, as many as fit on the button: 11 to 14, by the letters ("Hello World" fits).
 `vana.gameui.label_fits(text)` says whether one does, for a box where the player names it. The player's
 own buttons there (`[client] mainmenu.add` and `action.add`, /vana: Game Options > Menus > Custom Buttons; docs/reference.md) come
-first; each menu takes 8 buttons in all, and the rest aren't shown. Choosing one closes the menu and runs `fn()` on the
-next frame. The main menu's go on page 1, which grows for them, or after page 2's items when it's one list
+first, and in the main menu each can be placed under a button of the game's, on either page; each menu takes 8 buttons in
+all, and the rest aren't shown. Choosing one closes the menu and runs `fn()` on the
+next frame. An addon's in the main menu go at the bottom of page 1, which grows for them, or after page 2's items when it's one list
 (`[client] singlemenu`, or an addon's `vana.sort.menu`). In the Action Menu they go after the commands the game shows
 there at the time (which change with what you target), and it grows upward for them, up to 13 rows in all: what doesn't
 fit isn't shown on that target. Each menu is rebuilt with them while it's shut, so a button added while it's open shows

@@ -6,13 +6,15 @@
 // way): menuwind's layout is rebuilt with socialme's items after its own and registered in place of the game's, its frame
 // a sprite of VanaCore's own with a well for each of the 24, and menuwind's handler gets a copy of its table of functions
 // whose input runs a page-2 item through socialme's own input (as the game does, sounds and checks included) and drops the
-// page flip. socialme's layout and handler are left as they are (but for Addons), for when the setting goes off.
+// page flip. socialme's layout and handler are left as they are (but for Addons and the buttons that go there), for when the setting goes off.
 // An addon's order of the buttons (sortorder.hpp's menu) makes it one list too, whatever the setting: in that order, as
 // tall as what it doesn't hide.
-// Buttons of the player's own and addons' ([client] mainmenu.add, gameui's 'main_menu'; menubuttons.hpp) go after the
-// game's items: in the one list after page 2's, else on page 1, which grows for them.
-// Addons, VanaStore's button (/store), goes under Config while VanaStore is loaded and [client] mainmenu.addons is on: on page 2 (socialme's layout rebuilt
-// with it, and its handler's input run through a copy of its table), or in the one list.
+// Buttons of the player's own and addons' ([client] mainmenu.add, gameui's 'main_menu'; menubuttons.hpp) go under the
+// game's button each names, on its page, which grows for them; those that name none go after the game's items: in the one
+// list after page 2's, else on page 1.
+// Addons, VanaStore's button (/store), goes under Config while VanaStore is loaded and [client] mainmenu.addons is on: on
+// page 2, or in the one list. Page 2 with any of these is socialme's layout rebuilt with them, and its handler's input run
+// through a copy of its table.
 namespace vanacore::singlemenu {
 
 // `ini` (the session's vanacore.ini): [client] singlemenu, 0 (the default) for the game's two pages, 1 for one list.

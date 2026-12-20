@@ -55,7 +55,16 @@ bool good_label(const std::string& label)
     return label_fits(label);
 }
 
-// "Label=/command|Label=/command": what isn't a label and a command starting with a slash is passed over
+// The number of the main menu's button of this name (sortorder.hpp's kMenuNames, case aside), 0 for none
+int menu_number(std::string name)
+{
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto* const found = std::find(std::begin(sortorder::kMenuNames), std::end(sortorder::kMenuNames), name);
+    return found != std::end(sortorder::kMenuNames) ? static_cast<int>(found - std::begin(sortorder::kMenuNames)) + 1 : 0;
+}
+
+// "Label=/command|Label@log_out=/command": what isn't a label and a command starting with a slash is passed over; after an
+// @, the game's button it goes under
 void read_own(const std::string& text, std::vector<Button>& out)
 {
     std::size_t at = 0;
@@ -67,7 +76,10 @@ void read_own(const std::string& text, std::vector<Button>& out)
         const std::size_t equals = entry.find('=');
         if (equals != std::string::npos) {
             Button button;
-            button.label = trimmed(entry.substr(0, equals));
+            const std::string name = entry.substr(0, equals);
+            const std::size_t place = name.find('@');
+            button.label = trimmed(name.substr(0, place));
+            button.under = place != std::string::npos ? menu_number(trimmed(name.substr(place + 1))) : 0;
             button.command = trimmed(entry.substr(equals + 1));
             if (good_label(button.label) && button.command.size() > 1 && button.command[0] == '/')
                 out.push_back(std::move(button));
@@ -81,7 +93,8 @@ bool same(const std::vector<Button>& a, const std::vector<Button>& b)
     if (a.size() != b.size())
         return false;
     for (std::size_t i = 0; i < a.size(); ++i)
-        if (a[i].label != b[i].label || a[i].command != b[i].command || a[i].key != b[i].key || a[i].tint != b[i].tint)
+        if (a[i].label != b[i].label || a[i].command != b[i].command || a[i].key != b[i].key || a[i].tint != b[i].tint ||
+            a[i].under != b[i].under)
             return false;
     return true;
 }
@@ -94,7 +107,7 @@ void refresh()
         for (const gameui::MenuItem& item : gameui::menu_items(kElements[m])) {
             if (static_cast<int>(now.size()) >= kMost)
                 break;
-            now.push_back({item.label, "", item.key, item.display, item.tint});
+            now.push_back({item.label, "", item.key, item.display, item.tint, 0});
         }
         if (!same(now, g_buttons[m])) {
             g_buttons[m] = std::move(now);
@@ -929,22 +942,23 @@ void put_block(std::uint8_t* to, int id, int x, int y, int sprite, const char* s
     std::memcpy(to + kSprites + kSpriteSize, "-1\0-1", 6);
 }
 
-void help_lines(char* window, Menu menu, const std::vector<Button>& made, int first)
+void help_lines(char* window, Menu menu, const std::vector<Button>& made, int first, std::size_t from)
 {
     const configmenu::Menus* menus = configmenu::menus();
     if (window == nullptr || menus == nullptr)
         return;
     const int m = index_of(menu);
-    for (std::size_t i = 0; i < made.size() && static_cast<int>(i) < kMost; ++i) {
+    for (std::size_t i = 0; i < made.size() && from + i < static_cast<std::size_t>(kMost); ++i) {
+        char(&line)[kHelpMost] = g_help[m][from + i];
         const int item = first + static_cast<int>(i);
         char* part = menus->window_part(window, item);
         if (part == nullptr)
             continue;
-        help_text(made[i], g_help[m][i]);
-        if (at<std::uint8_t>(part, kPartHasHelp) == 1 && at<const char*>(part, kPartHelp) == g_help[m][i])
+        help_text(made[i], line);
+        if (at<std::uint8_t>(part, kPartHasHelp) == 1 && at<const char*>(part, kPartHelp) == line)
             continue;
         at<std::uint8_t>(part, kPartHasHelp) = 1;
-        at<const char*>(part, kPartHelp) = g_help[m][i];
+        at<const char*>(part, kPartHelp) = line;
         if (at<short>(window, kWindowCursor) == item)
             menus->window_help(window);
     }

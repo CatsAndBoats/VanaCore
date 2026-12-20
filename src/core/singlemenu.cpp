@@ -54,6 +54,10 @@ namespace {
 // layout rebuilt with it as item 16, after the title tab (its own code takes 13 to 15 by id), placed under Config with
 // the items below a row lower, the window a row taller in a frame of VanaCore's own, and socialme's handler given a copy
 // of its table whose input runs it. In the one list: item 28, after page 2's, placed under Config.
+//
+// The player's and addons' buttons (menubuttons.hpp) are items after those, each placed under the game's button it names
+// (Button::under): on that button's page with the two pages kept, page 2's on it as Addons is. One that names none goes
+// last, on page 1 or in the one list. An addon's order (vana.sort.menu) places them itself.
 
 // The window that has the help line's text (FUN_101182a0): the menu manager at +7
 constexpr char kHelp[] = "53 55 56 8B E9 57 B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 3B C5 0F 85 ?? ?? ?? ?? 66 8B 45 4C 8B CD 50 E8";
@@ -152,7 +156,7 @@ constexpr char kAddonsHelp[] = "Open VanaStore: find, add and update addons.";
 // VanaCore's sheet: sprite 0 the frame with a well for each item, as the game's frames are made: the window's background
 // ("menu    newtex", light at the top, dim at the bottom), then each well's two halves ("menu    buttonto"); sprite 1
 // blank (one clear texel), the arrows' look; sprite 2 Addons' label; then a label for each of the player's and addons'
-// buttons (menubuttons.hpp), which go after the items. Page 2's sheet is made the same way, with no buttons.
+// buttons (menubuttons.hpp). Page 2's sheet is made the same way, with the buttons that go there.
 constexpr char kSheet[17] = "menu    vcmainmn";
 constexpr char kPage2Sheet[17] = "menu    vcsocial";
 constexpr int kFrameSprite = 0, kBlankSprite = 1, kAddonsSprite = 2, kFirstLabel = 3;
@@ -199,7 +203,9 @@ bool g_added = false;
 char* g_added_at = nullptr;
 bool g_sheet_in = false;
 
-// Page 2 with Addons: socialme's layout and sheet, the game's as it was, and its handler's table (the game's, and ours)
+// Page 2 with Addons and the buttons placed there: socialme's layout and sheet, the game's as it was, its handler's table
+// (the game's, and ours), and what it was made with: whether Addons, the buttons, their first item's id and their version,
+// and whether the main menu was the one list (which has the buttons itself)
 struct Page2 {
     bool added = false;
     char* added_at = nullptr;
@@ -208,11 +214,16 @@ struct Page2 {
     std::size_t original_size = 0;
     void* table = nullptr;
     void* ours[kSlots] = {};
+    bool addons = false;
+    std::vector<menubuttons::Button> made;
+    int first_button = 0;
+    unsigned buttons_version = 0;
+    bool one = false;
 };
 Page2 g_page2;
 alignas(16) std::uint8_t g_page2_layout[kPayloadMax];
 alignas(16) std::uint8_t g_page2_original[kPayloadMax];
-alignas(16) std::uint8_t g_page2_sheet[0x2000];
+alignas(16) std::uint8_t g_page2_sheet[kSheetMost];
 bool g_addons_on = true; // [client] mainmenu.addons
 bool g_store = false;    // that on and VanaStore loaded (as of the last look): Addons wanted
 bool g_addons = false; // and in the one list as it was made (item kAddonsOne)
@@ -224,17 +235,41 @@ unsigned g_version = 0;
 bool g_ordered = false;
 bool g_one = false;
 unsigned g_buttons_version = 0;
+bool g_page2_failed = false; // and whether page 2 had failed (its buttons are here then)
 std::vector<menubuttons::Button> g_made;
 int g_first_button = 0;
 std::vector<int> g_shown;
-bool g_placed[menubuttons::kMost] = {}; // g_made's that the addon's order put among the game's (the rest go last)
 bool g_hidden[kPageBlocks + kPageItems + 1] = {};
 bool g_quiet = false; // taken out to go straight back in, in another order: not worth a line in the log
 
 // The one list is wanted: the setting, or an addon that orders the main menu (its order is of both pages)
 bool one_wanted() { return g_on || sortorder::menu() != nullptr; }
-// VanaCore's layout is wanted: the one list, or buttons of the player's or addons' (on the game's page 1, its pages kept)
-bool wanted() { return one_wanted() || !menubuttons::buttons(menubuttons::Menu::main).empty(); }
+// A button goes on page 2: the two pages are kept, and it's placed under one of page 2's
+bool on_page2(const menubuttons::Button& button)
+{
+    return button.under > kPageItems && !one_wanted() && !g_page2.failed;
+}
+
+// Page 2's buttons of the player's and addons' (`page2`), or page 1's (the one list's: all); and whether there are any
+std::vector<menubuttons::Button> buttons_of(bool page2)
+{
+    std::vector<menubuttons::Button> out;
+    for (const menubuttons::Button& button : menubuttons::buttons(menubuttons::Menu::main))
+        if (on_page2(button) == page2)
+            out.push_back(button);
+    return out;
+}
+
+bool any_buttons(bool page2)
+{
+    const std::vector<menubuttons::Button>& all = menubuttons::buttons(menubuttons::Menu::main);
+    return std::any_of(all.begin(), all.end(), [page2](const menubuttons::Button& button) { return on_page2(button) == page2; });
+}
+
+// VanaCore's layout is wanted: the one list, or buttons of the player's or addons' on the game's page 1, its pages kept
+bool wanted() { return one_wanted() || any_buttons(false); }
+// ... and its page 2: Addons, or buttons there
+bool page2_wanted() { return !g_page2.failed && (g_store || any_buttons(true)); }
 
 template <typename T> T& at(void* base, std::ptrdiff_t offset)
 {
@@ -483,10 +518,41 @@ int made_named(const char* extra)
     return -1;
 }
 
-// An item of the game's shown in the one list, and Addons (g_addons) under Config
-void show(int id)
+bool in_list(const std::vector<int>& shown, int id)
+{
+    return std::find(shown.begin(), shown.end(), id) != shown.end();
+}
+
+// The buttons of `made` (items `first` on) that go under the game's button `number` (sortorder.hpp's), in their order
+void put_under(std::vector<int>& shown, const std::vector<menubuttons::Button>& made, int first, int number)
+{
+    for (std::size_t i = 0; i < made.size(); ++i)
+        if (made[i].under == number)
+            shown.push_back(first + static_cast<int>(i));
+}
+
+// The items of `shown` top to bottom from `top` down, a row each, linked up and down round the list (Right and Left to
+// itself, as the game's)
+void lay_rows(std::uint8_t* const* items, const std::vector<int>& shown, int top)
+{
+    const std::size_t count = shown.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        const int id = shown[i];
+        const auto before = static_cast<std::uint8_t>(shown[(i + count - 1) % count]);
+        const auto after = static_cast<std::uint8_t>(shown[(i + 1) % count]);
+        put16(items[id] + kBlockY, top + static_cast<int>(i) * kItemHeight);
+        const std::uint8_t links[6] = {before, after, before, after, static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(id)};
+        std::memcpy(items[id] + kItemLinks, links, sizeof links);
+    }
+}
+
+// An item of the game's shown in the one list or page 1, the buttons placed under it (`buttons`: no addon's order, which
+// places them itself), and Addons (g_addons) under Config
+void show(int id, bool buttons)
 {
     g_shown.push_back(id);
+    if (buttons)
+        put_under(g_shown, g_made, g_first_button, id <= kPageItems ? id : id - kOffset + kPageItems);
     if (g_addons && id == kConfig + kOffset)
         g_shown.push_back(kAddonsOne);
 }
@@ -502,19 +568,16 @@ void choose_order(const std::vector<std::pair<int, int>>& order)
     g_ordered = menu != nullptr;
     g_shown.clear();
     std::fill(std::begin(g_hidden), std::end(g_hidden), false);
-    std::fill(std::begin(g_placed), std::end(g_placed), false);
     if (menu == nullptr) {
         for (const auto& [y, id] : order)
-            show(id);
+            show(id, true);
         return;
     }
     for (const std::uint8_t number : menu->order) {
         if (number > sortorder::kMenuItems) {
             const int made = made_named(menu->extras[number - sortorder::kMenuItems - 1].data());
-            if (made >= 0 && made < menubuttons::kMost && !g_placed[made]) {
-                g_placed[made] = true;
+            if (made >= 0 && !in_list(g_shown, g_first_button + made))
                 g_shown.push_back(g_first_button + made);
-            }
             continue;
         }
         if (number == 0)
@@ -522,9 +585,9 @@ void choose_order(const std::vector<std::pair<int, int>>& order)
         const int id = number <= kPageItems ? number : number - kPageItems + kOffset;
         g_hidden[id] = menu->hidden[number] && g_set_cursor != nullptr;
         if (!g_hidden[id])
-            show(id);
+            show(id, false);
     }
-    if (g_addons && std::find(g_shown.begin(), g_shown.end(), kAddonsOne) == g_shown.end())
+    if (g_addons && !in_list(g_shown, kAddonsOne))
         g_shown.push_back(kAddonsOne);
 }
 
@@ -535,8 +598,8 @@ void choose_order(const std::vector<std::pair<int, int>>& order)
 // frame as the pages' Left and Right) have no page to flip to, so each is put away, as an item an addon hides is. The
 // other items are placed and linked top to bottom round the list. Not one list (g_one false: only the buttons are wanted),
 // menuwind's page as it is, its arrows kept, with no socialme items. In the one list Addons (g_addons) is the block after
-// page 2's items. Either way the buttons (g_made) go last, after the items, each a block of its own
-// (menubuttons::put_block) with its label. Its size, or 0.
+// page 2's items. Either way the buttons (g_made) are the blocks after the items (menubuttons::put_block), each with its
+// label, shown where choose_order puts them and the rest last. Its size, or 0.
 std::size_t make_list(const std::uint8_t* menu, const Page& mp, const std::uint8_t* social, const Page& sp)
 {
     const int pages = g_one ? 2 : 1;
@@ -592,25 +655,17 @@ std::size_t make_list(const std::uint8_t* menu, const Page& mp, const std::uint8
         items[id] = g_layout + offset;
         menubuttons::put_block(items[id], id, s16(items[1] + kBlockX), 0, kFirstLabel + static_cast<int>(i), kSheet);
         offset += menubuttons::kBlockSize;
-        if (!g_placed[i])
+        if (!in_list(g_shown, id))
             g_shown.push_back(id);
     }
-    const std::size_t count = g_shown.size();
-    put16(window + kBlockHeight, height_for(static_cast<int>(count)));
+    put16(window + kBlockHeight, height_for(static_cast<int>(g_shown.size())));
     for (int id = 1; id <= kPageItems; ++id) {
         if (g_hidden[id])
             put_away(items[id], mp.size[id]);
         if (g_hidden[id + kOffset])
             put_away(items[id + kOffset], sp.size[id]);
     }
-    for (std::size_t i = 0; i < count; ++i) {
-        const int id = g_shown[i];
-        const auto before = static_cast<std::uint8_t>(g_shown[(i + count - 1) % count]);
-        const auto after = static_cast<std::uint8_t>(g_shown[(i + 1) % count]);
-        put16(items[id] + kBlockY, top + static_cast<int>(i) * kItemHeight);
-        const std::uint8_t links[6] = {before, after, before, after, static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(id)};
-        std::memcpy(items[id] + kItemLinks, links, sizeof links);
-    }
+    lay_rows(items, g_shown, top);
     return offset;
 }
 
@@ -647,7 +702,7 @@ void add_list(const Look& found)
     }
     const std::uint8_t* menu = payload_of(game);
     const std::uint8_t* page2 = payload_of(social);
-    if (page2 == g_page2_layout) // page 2 with Addons: the game's, as it was
+    if (page2 == g_page2_layout) // page 2 rebuilt: the game's, as it was
         page2 = g_page2_original;
     if (menu == nullptr || page2 == nullptr)
         return;
@@ -671,7 +726,8 @@ void add_list(const Look& found)
         menu = g_original;
     }
     g_one = one_wanted();
-    g_made = menubuttons::buttons(menubuttons::Menu::main);
+    g_page2_failed = g_page2.failed;
+    g_made = buttons_of(false);
     g_buttons_version = menubuttons::version(menubuttons::Menu::main);
     if (make_list(menu, mp, page2, sp) == 0) {
         fail(L"its size");
@@ -696,7 +752,7 @@ void add_list(const Look& found)
     g_waiting_said = false;
     const int buttons = static_cast<int>(g_made.size());
     if (!g_one)
-        log::write(L"Single main menu: the main menu's page 1 with %d buttons of the player's and addons' after its items", buttons);
+        log::write(L"Single main menu: the main menu's page 1 with %d buttons of the player's and addons'", buttons);
     else if (g_ordered)
         log::write(L"Single main menu: the main menu's two pages are one list in an addon's order (vana.sort.menu), %d of its %d buttons "
                    L"shown, and %d of the player's and addons'",
@@ -723,7 +779,7 @@ void take_out(const Look& found)
     g_added = false;
     g_added_at = nullptr;
     if (!g_quiet)
-        log::write(L"Single main menu: the main menu is the game's again ([client] singlemenu=0, and no buttons)");
+        log::write(L"Single main menu: the main menu is the game's again ([client] singlemenu=0, and no buttons on page 1)");
 }
 
 void set_table(bool ours)
@@ -838,57 +894,61 @@ void __fastcall single_input(char* handler, void*, int event, int item)
     g_menu_input(handler, event, item);
 }
 
-// ---- page 2 with Addons ----
+// ---- page 2 with Addons and buttons ----
 
 void page2_fail(const wchar_t* what)
 {
-    log::write(L"Single main menu: the main menu's page 2 isn't the one VanaCore knows (%ls): it's left without Addons", what);
+    log::write(L"Single main menu: the main menu's page 2 isn't the one VanaCore knows (%ls): it's left without Addons or buttons", what);
     g_page2.failed = true;
 }
 
-// The item's links `link` and `paired` (before and up) that led to `to` lead to `id`
-void relink(std::uint8_t* item, Link link, Link paired, int to, int id)
+// socialme's layout with Addons (g_page2.addons: item kAddonsPage2, after the title tab) under Config and its buttons
+// (g_page2.made, the items after that) each under the one it names, the window as tall as them all in our frame. How many
+// rows it has, or 0 when it doesn't fit.
+int make_page2(const std::uint8_t* social, const Page& sp)
 {
-    if (item[kItemLinks + link] == to)
-        item[kItemLinks + link] = static_cast<std::uint8_t>(id);
-    if (item[kItemLinks + paired] == to)
-        item[kItemLinks + paired] = static_cast<std::uint8_t>(id);
-}
-
-// socialme's layout with Addons (item kAddonsPage2, after the title tab) under Config: the items below it a row lower,
-// Addons linked between Config and the item that was under it, the window a row taller in our frame. Its size, or 0.
-std::size_t make_page2(const std::uint8_t* social, const Page& sp)
-{
-    if (sp.total + menubuttons::kBlockSize > kPayloadMax)
+    const std::size_t added = g_page2.made.size() + (g_page2.addons ? 1 : 0);
+    if (sp.total + added * menubuttons::kBlockSize > kPayloadMax)
         return 0;
     std::memset(g_page2_layout, 0, sizeof g_page2_layout);
     std::memcpy(g_page2_layout, social, sp.total);
-    g_page2_layout[kCountAt] = static_cast<std::uint8_t>(kAddonsPage2);
+    g_page2_layout[kCountAt] = static_cast<std::uint8_t>(kPageBlocks + added);
+    std::uint8_t* items[kAddonsPage2 + menubuttons::kMost + 1] = {};
+    std::vector<std::pair<int, int>> order; // y, id
+    for (int id = 1; id <= kPageItems; ++id) {
+        items[id] = g_page2_layout + sp.at[id];
+        order.push_back({s16(items[id] + kBlockY), id});
+    }
+    std::sort(order.begin(), order.end());
+    std::uint8_t* next = g_page2_layout + sp.total;
+    const auto put = [&](int id, int sprite) {
+        menubuttons::put_block(next, id, s16(items[1] + kBlockX), 0, sprite, kPage2Sheet);
+        items[id] = next;
+        next += menubuttons::kBlockSize;
+    };
+    if (g_page2.addons)
+        put(kAddonsPage2, kAddonsSprite);
+    g_page2.first_button = kPageBlocks + (g_page2.addons ? 2 : 1);
+    for (int i = 0; i < static_cast<int>(g_page2.made.size()); ++i)
+        put(g_page2.first_button + i, kFirstLabel + i);
+    std::vector<int> shown;
+    for (const auto& [y, id] : order) {
+        shown.push_back(id);
+        put_under(shown, g_page2.made, g_page2.first_button, id + kPageItems);
+        if (g_page2.addons && id == kConfig)
+            shown.push_back(kAddonsPage2);
+    }
+    lay_rows(items, shown, order.front().first);
+    const int rows = static_cast<int>(shown.size());
     std::uint8_t* window = g_page2_layout + sp.at[0];
-    put16(window + kBlockHeight, height_for(kPageItems + 1));
+    put16(window + kBlockHeight, height_for(rows));
     put16(window + kSprites + kSpriteNumber, kFrameSprite);
     std::memcpy(window + kSprites + kSpriteSheet, kPage2Sheet, 16);
-    std::uint8_t* config = g_page2_layout + sp.at[kConfig];
-    const int y = s16(config + kBlockY) + kItemHeight;
-    for (int id = 1; id <= kPageItems; ++id) {
-        std::uint8_t* item = g_page2_layout + sp.at[id];
-        if (s16(item + kBlockY) >= y)
-            put16(item + kBlockY, s16(item + kBlockY) + kItemHeight);
-    }
-    std::uint8_t* addons = g_page2_layout + sp.total;
-    menubuttons::put_block(addons, kAddonsPage2, s16(config + kBlockX), y, kAddonsSprite, kPage2Sheet);
-    const std::uint8_t after = config[kItemLinks + kAfter], down = config[kItemLinks + kDown];
-    const std::uint8_t links[6] = {kConfig, after, kConfig, down, kAddonsPage2, kAddonsPage2};
-    std::memcpy(addons + kItemLinks, links, sizeof links);
-    for (int id = 1; id <= kPageItems; ++id)
-        if (id != kConfig)
-            relink(g_page2_layout + sp.at[id], kBefore, kUp, kConfig, kAddonsPage2);
-    config[kItemLinks + kAfter] = config[kItemLinks + kDown] = kAddonsPage2;
-    return sp.total + menubuttons::kBlockSize;
+    return rows;
 }
 
-// Page 2 with Addons put in: socialme's layout read, our sheet in, the game's layout taken off and ours put on. Not while
-// page 2 is open, or before it's loaded.
+// Page 2 with Addons and its buttons put in: socialme's layout read, our sheet in, the game's layout taken off and ours
+// put on. Not while page 2 is open, or before it's loaded.
 void page2_in(const Look& found)
 {
     char* game = found.first;
@@ -905,7 +965,12 @@ void page2_in(const Look& found)
         std::memcpy(g_page2_original, from, sp.total);
         g_page2.original_size = sp.total;
     }
-    if (make_page2(g_page2_original, sp) == 0 || !make_sheet(g_page2_sheet, sizeof g_page2_sheet, kPage2Sheet, kPageItems + 1, {})) {
+    g_page2.addons = g_store;
+    g_page2.one = one_wanted();
+    g_page2.made = buttons_of(true);
+    g_page2.buttons_version = menubuttons::version(menubuttons::Menu::main);
+    const int rows = make_page2(g_page2_original, sp);
+    if (rows == 0 || !make_sheet(g_page2_sheet, sizeof g_page2_sheet, kPage2Sheet, rows, g_page2.made)) {
         page2_fail(L"its size");
         return;
     }
@@ -921,11 +986,13 @@ void page2_in(const Look& found)
         return;
     }
     g_page2.added = true;
-    log::write(L"Single main menu: Addons (VanaStore) put under Config on the main menu's page 2");
+    log::write(L"Single main menu: the main menu's page 2 with %ls%d buttons of the player's and addons'",
+               g_page2.addons ? L"Addons (VanaStore) under Config and " : L"", static_cast<int>(g_page2.made.size()));
 }
 
-// The game's page 2 back (VanaStore unloaded). Not while it's open.
-void page2_out(const Look& found)
+// The game's page 2 back (VanaStore unloaded and no buttons there, or, `quiet`, to go straight back in as it's wanted now).
+// Not while it's open.
+void page2_out(const Look& found, bool quiet)
 {
     if (in_use(found.ours) || found.first != found.ours)
         return;
@@ -935,17 +1002,27 @@ void page2_out(const Look& found)
     remove_sheet(kPage2Sheet, g_page2.sheet_in);
     g_page2.added = false;
     g_page2.added_at = nullptr;
-    log::write(L"Single main menu: Addons taken off the main menu's page 2 (VanaStore isn't loaded, or mainmenu.addons=0)");
+    if (!quiet)
+        log::write(L"Single main menu: the main menu's page 2 is the game's again (VanaStore isn't loaded, or mainmenu.addons=0, and "
+                   L"no buttons there)");
 }
 
-// socialme's input, on our table: select on Addons opens VanaStore and closes the menu; the rest as the game does it
+// socialme's input, on our table: select on Addons opens VanaStore, on one of the buttons runs it, and either closes the
+// menu; the rest as the game does it
 void __fastcall page2_input(char* handler, void*, int event, int item)
 {
-    if (static_cast<short>(event) == kSelect && static_cast<short>(item) == kAddonsPage2 &&
-        ours_open(at<char*>(handler, kHandlerWindow), g_page2_layout)) {
-        open_addons();
-        g_social_input(handler, kCancel, item);
-        return;
+    if (static_cast<short>(event) == kSelect && ours_open(at<char*>(handler, kHandlerWindow), g_page2_layout)) {
+        const short chosen = static_cast<short>(item);
+        const int button = chosen - g_page2.first_button;
+        const bool ours = button >= 0 && button < static_cast<int>(g_page2.made.size());
+        if (ours)
+            menubuttons::chosen(menubuttons::Menu::main, g_page2.made[static_cast<std::size_t>(button)]);
+        else if (g_page2.addons && chosen == kAddonsPage2)
+            open_addons();
+        if (ours || (g_page2.addons && chosen == kAddonsPage2)) {
+            g_social_input(handler, kCancel, item);
+            return;
+        }
     }
     g_social_input(handler, event, item);
 }
@@ -1107,21 +1184,30 @@ void help_frame()
         addons_help(window, kAddonsOne);
     char* social = g_found && g_page2.added ? *g_social_handler : nullptr;
     window = social != nullptr ? at<char*>(social, kHandlerWindow) : nullptr;
-    if (ours_open(window, g_page2_layout))
+    if (!ours_open(window, g_page2_layout))
+        return;
+    if (g_page2.addons)
         addons_help(window, kAddonsPage2);
+    menubuttons::help_lines(window, menubuttons::Menu::main, g_page2.made, g_page2.first_button, g_added ? g_made.size() : 0);
 }
 
-// Page 2 with Addons while VanaStore is loaded, the game's without
+// Page 2 with Addons while VanaStore is loaded and with the buttons placed there, the game's with neither
 void page2_frame()
 {
     if (g_page2.failed)
         return;
     const Look list = look(kSocialName, g_page2_layout);
     let_go(list, g_page2.added, g_page2.added_at, kPage2Sheet, g_page2.sheet_in);
-    if (g_store && list.ours == nullptr && !g_page2.sheet_in)
+    const bool on = page2_wanted();
+    const bool changed = g_page2.addons != g_store || g_page2.one != one_wanted() ||
+                         g_page2.buttons_version != menubuttons::version(menubuttons::Menu::main);
+    if (on && list.ours == nullptr && !g_page2.sheet_in)
         page2_in(list);
-    else if (!g_store && list.ours != nullptr)
-        page2_out(list);
+    else if (list.ours != nullptr && (!on || changed)) {
+        page2_out(list, on);
+        if (on && !g_page2.added)
+            g_next = 0; // the new one next frame
+    }
 }
 
 // The one list, or page 1 with the buttons, while wanted (`on`)
@@ -1131,7 +1217,7 @@ void menu_frame(bool on)
     if (let_go(list, g_added, g_added_at, kSheet, g_sheet_in))
         log::write(L"Single main menu: the game's menus were let go; the one list goes back in when they're loaded");
     // an addon's order taken, changed or let go; the one list switched on or off; the buttons changed; VanaStore loaded or not
-    const bool changed = on && (g_version != sortorder::menu_version() || g_one != one_wanted() ||
+    const bool changed = on && (g_version != sortorder::menu_version() || g_one != one_wanted() || g_page2_failed != g_page2.failed ||
                                 g_buttons_version != menubuttons::version(menubuttons::Menu::main) ||
                                 g_addons != (one_wanted() && g_store));
     if (on && list.ours == nullptr && !g_sheet_in)
@@ -1173,7 +1259,7 @@ void on_frame()
         g_store = g_addons_on && store_loaded();
     }
     const bool on = !g_failed && wanted(); // (g_failed: page 1's isn't as known, page 2 goes on without it)
-    if (!on && !g_added && !g_sheet_in && !g_store && !g_page2.added && !g_page2.sheet_in)
+    if (!on && !g_added && !g_sheet_in && !page2_wanted() && !g_page2.added && !g_page2.sheet_in)
         return;
     // every frame, one pointer each: a handler the game made again (logging in) has our slots at once
     if (g_found) {

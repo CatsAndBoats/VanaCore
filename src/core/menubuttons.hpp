@@ -9,12 +9,14 @@
 
 // Buttons of the player's own and of addons in the game's main menu and Action Menu. The player's come from
 // [client] mainmenu.add and action.add ("Label=/command|Label=/command": the label letters, digits and spaces, label_fits, the
-// command a line that starts with a slash, run as if typed), the addons' from vana.gameui.add('main_menu' or 'action_menu',
+// command a line that starts with a slash, run as if typed; a main menu label can name the game's button it goes under,
+// "Label@log_out=/command", by sortorder.hpp's kMenuNames), the addons' from vana.gameui.add('main_menu' or 'action_menu',
 // label, fn): the player's first, then the addons' in the order they were added, kMost in all. Choosing one runs its
 // command (or the addon's function) at the next frame and closes the menu, as choosing one of the game's that opens a
 // window of its own does.
-//   The main menu's are singlemenu.cpp's: its rebuilt layout gets them after its items (the game's two pages kept as they
-// are when the one list isn't on: page 1 a button taller for each). The Action Menu's are here: the game makes that
+//   The main menu's are singlemenu.cpp's: its rebuilt layouts get them under the game's button each names, or after the
+// items (the game's two pages kept when the one list isn't on: each page a button taller for each of its own, those that
+// name no button on page 1). The Action Menu's are here: the game makes that
 // menu's rows from a list of the commands that apply now, so ours go on the end of that list (four places in the game's
 // code ask here: the list made, a row's label, the help line, the frame for the count; menubuttons.cpp's kBuildEnd notes),
 // 13 rows at most in all, and "menu    playermo"'s layout is rebuilt with rows 11 to 13 after its ten items and put on
@@ -33,6 +35,7 @@ struct Button {
     std::string key;     // an addon's (gameui::key), for the 'gameui_button' event; the player's: empty
     std::string display; // the addon's name, for the help line
     gameui::Tint tint = gameui::kBlue;
+    int under = 0; // the main menu's: the game's button it goes under (sortorder.hpp's number, 1 on), 0 for after them all
 };
 
 // A label a button can have: letters, digits and spaces, not only spaces, and every letter set within the button (88 wide)
@@ -77,8 +80,9 @@ void put_block(std::uint8_t* to, int id, int x, int y, int sprite, const char* s
 
 // The help line of each button in `made` (those the window's layout was made with) in the window (a window of the menu
 // manager's: the main menu's, singlemenu.cpp), its items `first` on: set on their parts as the game's are, and shown again when the cursor is on one
-// already. Each frame the window is up.
-void help_lines(char* window, Menu menu, const std::vector<Button>& made, int first);
+// already. Each frame the window is up. `from`: how many of the menu's lines another window of it has (the main menu's page 1,
+// for page 2's), as the game keeps a pointer to each.
+void help_lines(char* window, Menu menu, const std::vector<Button>& made, int first, std::size_t from = 0);
 
 // Each frame, from Present, on the game's thread: twice a second the buttons made again from the settings and the addons,
 // and the Action Menu's layout put in with them (or the game's put back with none) while the menu is shut.

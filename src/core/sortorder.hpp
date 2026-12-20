@@ -27,8 +27,13 @@ struct Order {
 // player and addons add (menubuttons.hpp) where the order names them: kMenuItems + 1 on, extras[n - kMenuItems - 1], each
 // "addon:<name>" (that addon's button) or "button:<label>" (the player's), lowercase. One it names that isn't there is
 // passed over; one there that it doesn't name goes last.
+// kMenuNames: each one's name, by that number (gameui.cpp's names).
 constexpr int kMenuItems = 24;
 constexpr int kMenuExtras = 8;
+constexpr const char* kMenuNames[kMenuItems] = {
+    "status",     "equipment",     "magic",       "items",     "abilities",     "party",        "trade",     "search",
+    "linkshell",  "synthesis",     "region_info", "map",       "missions",      "quests",       "key_items", "view_house",
+    "set_bazaar", "macro_palette", "config",      "help_desk", "communication", "current_time", "shut_down", "log_out"};
 constexpr std::size_t kExtraName = 48;
 template <int Items> struct Buttons {
     static constexpr int kItems = Items;

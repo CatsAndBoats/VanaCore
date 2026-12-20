@@ -30,12 +30,7 @@ struct Ranked {
 };
 constexpr Ranked kRanked[] = {{"items", "item"}, {"magic", "spell"}, {"abilities", "ability"}}; // as sortorder::List
 
-// The main menu's buttons by number (sortorder::Menu: page 1's item ids, then page 2's), under gameui.cpp's names
-constexpr const char* kButtons[sortorder::kMenuItems] = {
-    "status",    "equipment", "magic",     "items",      "abilities",  "party",         "trade",  "search",
-    "linkshell", "synthesis", "region_info", "map",      "missions",   "quests",        "key_items", "view_house",
-    "set_bazaar", "macro_palette", "config", "help_desk", "communication", "current_time", "shut_down", "log_out"};
-// ... and as the game has them top to bottom, page 1 then page 2
+// The main menu's buttons' numbers (sortorder::kMenuNames) as the game has them top to bottom, page 1 then page 2
 constexpr int kGameOrder[sortorder::kMenuItems] = {1,  2,  3,  4,  10, 5,  6,  7,  8,  9,  11, 12,
                                                    13, 14, 15, 16, 17, 18, 19, 20, 22, 21, 23, 24};
 
@@ -114,7 +109,7 @@ struct Kind {
     int items;
 };
 constexpr int kActionGame[sortorder::kActionItems] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22};
-constexpr Kind kMenu = {"menu", "main menu", kButtons, kGameOrder, sortorder::kMenuItems};
+constexpr Kind kMenu = {"menu", "main menu", sortorder::kMenuNames, kGameOrder, sortorder::kMenuItems};
 constexpr Kind kAction = {"action", "Action Menu", sortorder::kActionNames, kActionGame, sortorder::kActionItems};
 
 // The button named at the top of the stack, 1 on

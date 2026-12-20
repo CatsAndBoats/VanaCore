@@ -1813,8 +1813,20 @@ local function button_tabs()
 end
 -- The player's own buttons in the game's main menu or Action Menu ([client] mainmenu.add, action.add:
 -- "Name=/command|Name=/command"; src/core/menubuttons.cpp): a name and a command for each, Remove, and Add a
--- button (8 at most, with those addons add). A name is 1 to 10 letters, digits and spaces, as the button fits.
+-- button (8 at most, with those addons add). A name is 1 to 10 letters, digits and spaces, as the button fits. A main menu
+-- button also has Place under: the game's button it goes under, kept after its name ("Name@log_out=/command").
 local BUTTONS_MOST = 8
+local UNDER = {
+    { '', 'Bottom' },
+    { header = 'Page 1' },
+    { 'status', 'Status' }, { 'equipment', 'Equipment' }, { 'magic', 'Magic' }, { 'items', 'Items' }, { 'synthesis', 'Synthesis' },
+    { 'abilities', 'Abilities' }, { 'party', 'Party' }, { 'trade', 'Trade' }, { 'search', 'Search' }, { 'linkshell', 'Linkshell' },
+    { 'region_info', 'Region Info' }, { 'map', 'Map' },
+    { header = 'Page 2' },
+    { 'missions', 'Missions' }, { 'quests', 'Quests' }, { 'key_items', 'Key Items' }, { 'view_house', 'View House' },
+    { 'set_bazaar', 'Set Bazaar' }, { 'macro_palette', 'Macros' }, { 'config', 'Config' }, { 'help_desk', 'Help Desk' },
+    { 'current_time', 'Current Time' }, { 'communication', 'Communication' }, { 'shut_down', 'Shut Down' }, { 'log_out', 'Log Out' },
+}
 -- A main menu or Action Menu button's label that fits on it (vana.gameui.label_fits; a VanaCore without it: 10 letters)
 local function label_fits(text)
     local gameui = vana.gameui
@@ -1829,7 +1841,8 @@ local function own_buttons(key, title)
         for entry in ((vana.config.get('client', key) or '') .. '|'):gmatch('([^|]*)|') do
             local name, command = entry:match('^%s*(.-)%s*=%s*(.-)%s*$')
             if name ~= nil then
-                out[#out + 1] = { name = name, command = command }
+                local label, under = name:match('^(.-)%s*@%s*(.*)$')
+                out[#out + 1] = { name = label or name, under = (under or ''):lower(), command = command }
             end
         end
         return out
@@ -1837,7 +1850,7 @@ local function own_buttons(key, title)
     local function save(buttons)
         local parts = {}
         for _, button in ipairs(buttons) do
-            parts[#parts + 1] = button.name .. '=' .. button.command
+            parts[#parts + 1] = button.name .. (button.under ~= '' and '@' .. button.under or '') .. '=' .. button.command
         end
         vana.config.set('client', key, #parts > 0 and table.concat(parts, '|') or nil)
     end
@@ -1851,7 +1864,7 @@ local function own_buttons(key, title)
             while value ~= '' and not label_fits(value) do
                 value = value:sub(1, -2)
             end
-        else
+        elseif what == 'command' then
             value = value:gsub('|', ''):gsub('^%s+', ''):gsub('%s+$', '')
             value = (value ~= '' and value:sub(1, 1) ~= '/') and '/' .. value or value
         end
@@ -1881,13 +1894,21 @@ local function own_buttons(key, title)
                 save(now)
             end },
         }
+        if key == 'mainmenu.add' then -- (no section: no reset, as the boxes)
+            local under = dropdown('Place under', nil, key .. '.' .. i .. '.under', nil, UNDER)
+            under.get = function () return (list()[i] or {}).under or '' end
+            under.set = function (value) change(i, 'under', value or '') end
+            under.tip = "The game's button this one goes under, on either page. Bottom: after the game's own.\n"
+                        .. "While VanaSort sorts the main menu, its order decides."
+            rows[#rows + 1] = under
+        end
     end
     if #buttons < BUTTONS_MOST then
         rows[#rows + 1] = { kind = 'action', label = 'Add a button', key = key .. '.new', text = 'Add', rebuild = true,
                             tip = 'A button of your own in this menu, after its own: a name and a command.',
                             run = function ()
                                 local now = list()
-                                now[#now + 1] = { name = 'Button', command = '' }
+                                now[#now + 1] = { name = 'Button', under = '', command = '' }
                                 save(now)
                             end }
     end
