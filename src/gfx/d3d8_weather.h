@@ -17,7 +17,7 @@
  * It is no file of its own. */
 #pragma once
 
-static WeatherSettings g_wx_set = { 1, { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }, -1, 40.0f, 1.0f, 1, 0, 1, 1.0f, 1.0f, 90.0f, 120.0f, 1.0f, 180.0f, 1.0f, 30.0f, 1.0f, 1u << 2 | 1u << 12 | 1u << 13, 0, .snow_opacity = 2.0f, .relief_soft = 1.0f, .relief_detail = 0.6f };
+static WeatherSettings g_wx_set = { 1, { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }, -1, 40.0f, 1.0f, 1, 0, 1, 1.0f, 1.0f, 90.0f, 120.0f, 1.0f, 180.0f, 1.0f, 30.0f, .relief = 1.0f, .relief_scale = 2.3f, .bright_night = 1.0f, .bright_day = 1.25f, .settle_in = 1u << 2 | 1u << 12 | 1u << 13, .snow_opacity = 2.0f, .relief_soft = 1.0f, .relief_detail = 0.6f };
 
 void d3d8_set_weather_fx(const WeatherSettings* settings)
 {

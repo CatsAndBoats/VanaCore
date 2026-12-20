@@ -289,6 +289,22 @@ static void sf_tick(void)
 
 #include "d3d8_snowprints.h" /* the prints characters leave in the world's snow (snowprints_pass) */
 
+/* The settled snow's brightness by the game's clock (GfxScene.vana_minute, the Time of Day held too): the night's
+ * (weather.snow.brightness.min) to the day's (.max), the night's never over the day's, rising 05:30 to 06:40 and falling
+ * 18:00 to 19:00. The day's while the clock isn't known (0) */
+static float sf_ramp(float lo, float hi, float m)
+{
+    const float t = saturate_f((m - lo) / (hi - lo));
+    return t * t * (3.0f - 2.0f * t);
+}
+static float sf_bright(float minute)
+{
+    const float day = fminf(fmaxf(g_wx_set.bright_day, 0.5f), 1.5f);
+    const float night = fminf(fmaxf(g_wx_set.bright_night, 0.5f), day);
+    const float lit = minute > 0.0f ? sf_ramp(330.0f, 400.0f, minute) - sf_ramp(1080.0f, 1140.0f, minute) : 1.0f;
+    return night + (day - night) * lit;
+}
+
 /* After weather_pass (d3d8.c scene end), each scene: the snow moved on and handed to the back end, with the shelter map kept
  * round the camera while the snow lies and neither the rain's pass nor the weathers' lays it (a thaw after the last flake) */
 static void snowfall_pass(const GfxScene* s)
@@ -315,7 +331,7 @@ static void snowfall_pass(const GfxScene* s)
     float kd, ka, nd, na;
     d3d8_brighten(&kd, &ka), night_dim(&nd, &na);
     const float at[GFX_SNOW_AT] = { g_cover.ox, g_cover.oy, g_cover.oz, COVER_N * COVER_CELL, ka * na, kd * nd, saturate_f(g_wx_set.relief),
-                           fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), fminf(fmaxf(g_wx_set.bright, 0.5f), 1.5f), g_wx_set.canopy_start, g_wx_set.canopy_end, g_wx_set.relief_start, g_wx_set.relief_end, solid,
+                           fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), sf_bright(s->vana_minute), g_wx_set.canopy_start, g_wx_set.canopy_end, g_wx_set.relief_start, g_wx_set.relief_end, solid,
                            fminf(fmaxf(g_wx_set.relief_soft, 0.0f), 3.0f), fminf(fmaxf(g_wx_set.relief_detail, 0.0f), 3.0f) };
     float ents[GFX_SNOW_ENTS][4];
     sf_chars_near(inv[12], inv[14], saturate_f(g_wx_set.chars), ents);

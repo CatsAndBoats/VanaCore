@@ -583,6 +583,8 @@ void move_old_keys(const wchar_t* ini)
         {L"ffxi", L"size", nullptr, nullptr},
         {L"graphics.effects", L"fog_sun", L"graphics.effects", L"fog_sunlight", Convert::Times5},
         {L"graphics.effects", L"fog_g", L"graphics.effects", L"fog_glow", Convert::GlowWord},
+        // the settled snow's one brightness is the day's now; the night's is its own (2026-12-20)
+        {L"graphics", L"weather.snow.brightness", L"graphics", L"weather.snow.brightness.max"},
     };
     constexpr wchar_t kMissing[] = L"\x1F<none>\x1F";
     for (const Move& move : kMoves) {

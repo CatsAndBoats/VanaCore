@@ -516,7 +516,7 @@ typedef struct VanaWeather
     float paths, paths_fill;          /* the paths they wear in it: how far toward bare, 0 none to 1 (weather.snow.paths), and the seconds untrodden until it lies whole again (weather.snow.paths.fill) */
     float relief;                     /* on Stone Relief's paving: how much of the joints between the stones the snow leaves, 0 an even blanket to 1 (weather.snow.relief) */
     float relief_scale;               /* ... how big its stretches are, the pattern's noise this much larger (weather.snow.relief.scale, 0.25 to 4) */
-    float bright;                     /* the settled snow's colour, times (weather.snow.brightness, 0.5 to 1.5) */
+    float bright_night, bright_day;   /* the settled snow's colour, times, at night and by day (weather.snow.brightness.min and .max, 0.5 to 1.5) */
     unsigned settle_in;              /* the weathers the snow lies in, bit n 0x057's weather n (weather.snow.in.*: snow and blizzards, and clouds, as made; clear, sunshine, fog, wind, light, dark) */
     int settle_zones;                 /* 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
     float canopy_start, canopy_end;    /* tree clearing fade distances in yalms */

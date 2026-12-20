@@ -54,8 +54,11 @@ static void read_weather(When when)
     // joints. weather.snow.relief.detail (0 to 3, 0.6 as made): how much fine noise breaks up the stretches' line, 0 big smooth shapes
     wx.relief_soft = number(L"weather.snow.relief.soft", 1.0f, 0.0f, 3.0f);
     wx.relief_detail = number(L"weather.snow.relief.detail", 0.6f, 0.0f, 3.0f);
-    // weather.snow.brightness (0.5 to 1.5, 1.25 as made): the settled snow's colour, times
-    wx.bright = number(L"weather.snow.brightness", 1.25f, 0.5f, 1.5f);
+    // weather.snow.brightness.min and .max (0.5 to 1.5, 1 and 1.25 as made): the settled snow's colour, times, at night and
+    // by day, blended over 05:30 to 06:40 and 18:00 to 19:00 by the game's clock (d3d8_snowfall.h sf_bright). The single
+    // weather.snow.brightness of before is .max's now (registry.cpp move_old_keys)
+    wx.bright_night = number(L"weather.snow.brightness.min", 1.0f, 0.5f, 1.5f);
+    wx.bright_day = number(L"weather.snow.brightness.max", 1.25f, 0.5f, 1.5f);
     // weather.snow.opacity (0 unseen to 2, 2 as made): how solid the settled snow is. Under 1 what it lies on shows through, the
     // world's and the players'; over 1 less and less of the ground does where it lies thick, none at 2 (thin stretches stay thin)
     wx.snow_opacity = number(L"weather.snow.opacity", 2.0f, 0.0f, 2.0f);

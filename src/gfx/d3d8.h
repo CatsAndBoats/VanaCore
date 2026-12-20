@@ -178,7 +178,7 @@ typedef struct WeatherSettings
     float paths, paths_fill;   /* ... the paths they wear in it: how far toward bare, 0 none to 1, and the seconds untrodden until it lies whole again */
     float relief;              /* ... on Stone Relief's paving: how much of the joints the snow leaves, 0 an even blanket to 1 */
     float relief_scale;        /* ... how big its stretches are: the pattern's noise this much larger (0.25 to 4) */
-    float bright;              /* ... its colour, times (0.5 to 1.5) */
+    float bright_night, bright_day; /* ... its colour, times (0.5 to 1.5), at night and by day: blended 05:30 to 06:40 and 18:00 to 19:00 */
     uint32_t settle_in;       /* ... the weathers it lies in, bit n 0x057's weather n (weather.snow.in.*): snow, blizzards and clouds as made */
     int settle_zones;          /* ... 1: only in a zone whose own files have snow or blizzards (weather.snow.zones) */
     float canopy_start, canopy_end;
