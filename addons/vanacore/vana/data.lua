@@ -4201,10 +4201,9 @@ local TABS = {
                     { 'Performance graph', function () vana.chat.run('/vana graph') end, 'show_chart', 'Performance graph: FPS and more, 1 minute (/vana graph)' } },
         rows = function ()
             local rows = {}
-            -- Characters: every character that has logged in on this PC (characters.lua's list), the Main at the top and
+            -- Characters: the characters in the game on this PC (characters.lua's list), the Main at the top and
             -- Alt 1, Alt 2, ... under it, each with its group; the groups; and the three copies (copy.lua) from Copy From
-            -- (the Main unless another is picked) to Copy To (everyone else, a group or one character). A character not in
-            -- the game takes a copy at its next login.
+            -- (the Main unless another is picked) to Copy To (everyone else, a group or one character).
             local function characters_rows()
                 local chars = M.chars
                 local copies = {
@@ -4251,7 +4250,7 @@ local TABS = {
                 local ordered = chars.ordered(data)
                 rows[#rows + 1] = subheader('Main and Alts')
                 if #ordered == 0 then
-                    rows[#rows + 1] = note('None yet: a character is listed once it logs in.')
+                    rows[#rows + 1] = note('No character is in the game.')
                 end
                 local alts = #ordered - ((ordered[1] ~= nil and ordered[1].role == 'Main') and 1 or 0)
                 for _, item in ipairs(ordered) do
@@ -4272,7 +4271,7 @@ local TABS = {
                 local to = dropdown('Copy To', 'vana', 'chars.to', nil, chars.to_options())
                 to.get = function () return chars.to end
                 to.set = function (value) chars.set_to(value) end
-                to.tip = "Everyone else, a group or one character\nOne not in the game takes the copy at its next login\nPicking a group picks its Copies From in Copy From"
+                to.tip = "Everyone else, a group or one character\nPicking a group picks its Copies From in Copy From"
                 rows[#rows + 1] = to
                 rows[#rows + 1] = { kind = 'charcopy', key = 'char.copies', label = 'Copy', copies = copies,
                     -- a copy of `kind` from Copy From to Copy To: true once it's sent (or the source is asked for it)
@@ -4283,14 +4282,14 @@ local TABS = {
                             print("VanaCore: couldn't copy the " .. what .. ": the copies (copy.lua) didn't load.")
                             return false
                         end
-                        local now, waiting = M.copy.send(kind, source, chars.to)
-                        if now == nil then
-                            print("VanaCore: couldn't copy " .. (source ~= '' and source .. "'s " or 'the ') .. what .. ': ' .. tostring(waiting) .. '.')
+                        local sent, why = M.copy.send(kind, source, chars.to)
+                        if sent == nil then
+                            print("VanaCore: couldn't copy " .. (source ~= '' and source .. "'s " or 'the ') .. what .. ': ' .. tostring(why) .. '.')
                             return false
-                        elseif now == 0 and waiting == 0 then
+                        elseif sent == 0 then
                             print('VanaCore: asked ' .. source .. ' for its ' .. what .. ' (to ' .. chars.to_text() .. ').')
                         else
-                            print('VanaCore: ' .. source .. "'s " .. what .. ' ' .. M.copy.sent_text(now, waiting) .. '.')
+                            print('VanaCore: ' .. source .. "'s " .. what .. ' ' .. M.copy.sent_text(sent) .. '.')
                         end
                         return true
                     end }

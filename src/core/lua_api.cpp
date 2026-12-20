@@ -1023,58 +1023,7 @@ int config_set(lua_State* L)
     return 1;
 }
 
-// clients.list(): the games running on this PC, { { pid =, name = the character ('' before it's in the world), self = this
-// game, main = the Main }, ... }.
-int clients_list(lua_State* L)
-{
-    const std::vector<clients::Client> list = clients::list();
-    lua_createtable(L, static_cast<int>(list.size()), 0);
-    int index = 0;
-    for (const clients::Client& client : list) {
-        lua_createtable(L, 0, 4);
-        lua_pushinteger(L, static_cast<lua_Integer>(client.pid));
-        lua_setfield(L, -2, "pid");
-        set_string(L, "name", narrow(client.name));
-        lua_pushboolean(L, client.self);
-        lua_setfield(L, -2, "self");
-        lua_pushboolean(L, client.main);
-        lua_setfield(L, -2, "main");
-        lua_rawseti(L, -2, ++index);
-    }
-    return 1;
-}
-
-// clients.set_main(name): that character is the Main ([characters] main in vanacore.ini); nil or '' for none. True if it
-// was written.
-int clients_set_main(lua_State* L)
-{
-    const std::wstring name = widen(luaL_optstring(L, 1, ""));
-    lua_pushboolean(L, clients::set_main(name));
-    return 1;
-}
-
-// clients.copy(): the Main's settings to every other game running (they take them up within a second). The number of games
-// they went to, or nil and why.
-int clients_copy(lua_State* L)
-{
-    std::wstring why;
-    const int sent = clients::copy_main_to_alts(why);
-    if (sent < 0) {
-        lua_pushnil(L);
-        const std::string text = narrow(why);
-        lua_pushlstring(L, text.data(), text.size());
-        return 2;
-    }
-    lua_pushinteger(L, sent);
-    return 1;
-}
-
-// clients.front(pid): that game's window in front (from this game while it's in front). True if it is now.
-int clients_front(lua_State* L)
-{
-    lua_pushboolean(L, window::front_process(static_cast<unsigned long>(luaL_checkinteger(L, 1))));
-    return 1;
-}
+#include "lua_api_clients.h" // clients.*: the games on this PC, the Main and the character list
 
 // graphics.info(): { renderer = 'd3d8', 'd3d9', 'd3d11' or 'd3d12' (what vanacore.ini asks for), running = the one the game draws
 // with (d3d8 when the one asked for didn't come up), active = true when the game draws with VanaCore's own Direct3D 8 (on
@@ -3897,6 +3846,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "set_main", &clients_set_main);
     set_function(L, "copy", &clients_copy);
     set_function(L, "front", &clients_front);
+    set_function(L, "locked", &clients_locked);
     lua_setfield(L, -2, "clients");
 
     lua_newtable(L);

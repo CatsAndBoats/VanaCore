@@ -347,6 +347,7 @@ frame, on the game's thread.
 | `vana.clients.set_main(name) → bool` | |
 | `vana.clients.copy() → count \| nil, why` | |
 | `vana.clients.front(pid) → bool` | |
+| `vana.clients.locked(fn) → bool` | VanaCore's own: the /vana window's character list |
 | `vana.ipc.send(text) → bool` | To the same-named addon in other instances |
 | `vana.graphics.info() → table` | `renderer`, `running`, `active`, `effects`, `gpu`, the driver, upscalers, sizes |
 | `vana.graphics.hardware() → table` | `gpu`, `gpu_busy`, `gpu_temp`, `gpu_watts`, `gpu_limit_watts`, `vram_used_mb`, `vram_total_mb`, `vram_game_mb`, `vram_budget_mb`, `throttled`, the CPU (`cpu_busy`, `cpu_game`), the memory (`ram_used_mb`, `ram_total_mb`, `ram_game_mb`), power; the card's load from NVML (NVIDIA), this game's memory from DXGI (any card); held 5 s a call |

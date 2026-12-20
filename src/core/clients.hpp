@@ -34,6 +34,22 @@ bool set_main(const std::wstring& name);
 // The Main's settings to every other game running. Returns how many games they went to, or -1 with `why`.
 int copy_main_to_alts(std::wstring& why);
 
+// The character list (config\vanacore\characters.txt, addons\vanacore\vana\characters.lua) held for as long as this lives:
+// every game on this PC reads it, changes it and writes it whole, so two at once would lose one's change. Waits two
+// seconds at most. A game that ended holding it lets go of it. held() is also true when there's no lock to be had.
+class ListLock {
+public:
+    ListLock();
+    ~ListLock();
+    ListLock(const ListLock&) = delete;
+    ListLock& operator=(const ListLock&) = delete;
+    bool held() const { return held_; }
+
+private:
+    void* mutex_ = nullptr;
+    bool held_ = false;
+};
+
 // End of the game: its client file is deleted.
 void shutdown();
 

@@ -1,14 +1,17 @@
 --[[
-vana\characters.lua: Client > Characters' list, every character that has logged in on this PC, not only the games running:
+vana\characters.lua: Client > Characters' list, the characters in the game on this PC now:
 
-  the list   config\vanacore\characters.txt in the install (every game on this PC reads and writes the same one): the Main,
-             then Alt 1, Alt 2, ... in the order the arrows put them; each its server id, its account's settings file
-             (vanacore.<hash>.ini: two characters of one account share their Graphics and Game Options), its job and
-             level and when it was last seen, and its group. A character is added the first time it logs in.
+  the list   the Main, then Alt 1, Alt 2, ... in the order the arrows put them. config\vanacore\characters.txt in the install
+             (every game on this PC reads and writes the same one) remembers each character that has logged in, so it has
+             its place and group again when it's back: its server id, its account's settings file (vanacore.<hash>.ini: two
+             characters of one account share their Graphics and Game Options), its job and level, when it was last seen and
+             its group. One that isn't in the game isn't shown. A character is added when it logs in, and put back if it's
+             in the game and not in the file (look). The file is read and written with it held (vana.clients.locked):
+             games zoning together change it in the same moment.
   groups     named sets of characters (Healers, Damage Dealers, Mules): a character is in one or none. Each group has the
              character it copies from (none: the Main), which Copy To picks as Copy From when the group is picked.
-  waiting    a copy (copy.lua) to a character that isn't in the game is kept in config\vanacore\pending\<name>_<id>.<kind>.txt
-             and taken up a few seconds after that character next logs in (graphics, then options, then addons).
+  waiting    a copy kept for a character's next login (config\vanacore\pending\<name>_<id>.<kind>.txt), which VanaCore made
+             for one that wasn't in the game up to 0.9.71: still taken up a few seconds after that character logs in.
 
 The Main is kept here and in vanacore.ini ([characters] main, vana.clients.set_main), which the C++ side reads.
 
@@ -32,7 +35,8 @@ local JOBS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'B
                'BLU', 'COR', 'PUP', 'DNC', 'SCH', 'GEO', 'RUN' }
 local TAKE_AFTER = 5  -- seconds in the world before a waiting copy is taken up
 local LOOK_EVERY = 1  -- seconds between looks at this game's character and the waiting copies
-local LIVE_EVERY = 0.5 -- seconds the games running (and the waiting copies' count) are kept for the drawing
+local LIVE_EVERY = 0.5 -- seconds the games running are kept for the drawing
+local ZONING = 30 -- seconds a running game with no character (it's zoning) keeps the one it had
 local GROUP_W, LEADER_W = 140, 150 -- the drop-downs' widths: a character's group, a group's Copy From
 
 local function clock()
@@ -58,13 +62,21 @@ end
 
 local cache = nil -- the list as last read or written
 
--- the list: { main = name or nil, list = { { name, id, file, job, seen, group } }, groups = { { name, leader } } }
-function chars.read()
+-- fn() with the file held, so no other game reads or writes it meanwhile: false if it couldn't be
+local function locked(fn)
+    if vana.clients.locked == nil then -- (a VanaCore from before it)
+        fn()
+        return true
+    end
+    return vana.clients.locked(fn)
+end
+
+-- the file as it is: nil when it's there but can't be opened, so it's never taken for an empty list (and written as one)
+local function parse()
     local data = { list = {}, groups = {} }
     local file = io.open(FILE, 'rb')
     if file == nil then
-        cache = data
-        return data
+        return not vana.fs.exists(FILE) and data or nil
     end
     local text = file:read('*a')
     file:close()
@@ -86,8 +98,16 @@ function chars.read()
             data.groups[#data.groups + 1] = { name = f[2], leader = f[3] or '' }
         end
     end
-    cache = data
     return data
+end
+
+-- the list: { main = name or nil, list = { { name, id, file, job, seen, group } }, groups = { { name, leader } } }, in the
+-- game or not. As it was last read when the file can't be read now.
+function chars.read()
+    local data = nil
+    locked(function () data = parse() end)
+    cache = data or cache or { list = {}, groups = {} }
+    return cache
 end
 
 -- the list as last read (read now if it never was)
@@ -104,22 +124,31 @@ local function write(data)
         lines[#lines + 1] = record('g', g.name, g.leader or '')
     end
     vana.fs.create_dir(FOLDER)
-    local ok = vana.fs.write(FILE, table.concat(lines, '\n') .. '\n')
-    cache = data
-    return ok
+    return vana.fs.write(FILE, table.concat(lines, '\n') .. '\n')
 end
 
--- the list changed by `fn(data)`: read again first (another game may have written it), written, and the other games told
+-- the list changed by `fn(data)`: read again first (another game may have written it), written, and the other games told.
+-- True if it was written; if not, the list stays as it was.
 function chars.update(fn)
-    local data = chars.read()
-    local ok, why = pcall(fn, data)
+    local written = false
+    local ok, why = pcall(locked, function ()
+        local data = parse()
+        if data == nil then
+            return
+        end
+        fn(data)
+        if write(data) then
+            cache, written = data, true
+        end
+    end)
     if not ok then
         print('VanaCore: the character list: ' .. tostring(why))
-        return
     end
-    write(data)
-    vana.ipc.send(record('chars.changed'))
-    M.rebuild()
+    if written then
+        vana.ipc.send(record('chars.changed'))
+        M.rebuild()
+    end
+    return written
 end
 
 local function find(data, name)
@@ -141,30 +170,53 @@ local function group_of(data, name)
     return nil
 end
 
--- the Main first, then the Alts in their order: { { entry, role = 'Main' or 'Alt n', alt = n or nil } }
+-- the characters in the game, the Main first, then the Alts in their order, then any the file hasn't yet (the games running
+-- say who's shown, the file only their order and groups): { { entry, role = 'Main' or 'Alt n', alt = n or nil } }
 function chars.ordered(data)
     data = data or chars.data()
     local out = {}
-    local main = data.main ~= nil and find(data, data.main) or nil
+    local main = data.main ~= nil and chars.online(data.main) ~= nil and find(data, data.main) or nil
     if main ~= nil then
         out[1] = { entry = main, role = 'Main' }
     end
     for _, e in ipairs(data.list) do
-        if e ~= main then
-            out[#out + 1] = { entry = e, role = 'Alt ' .. (#out + (main ~= nil and 0 or 1)), alt = #out + (main ~= nil and 0 or 1) }
+        if e ~= main and chars.online(e.name) ~= nil then
+            out[#out + 1] = { entry = e }
+        end
+    end
+    for _, game in ipairs(chars.running()) do
+        if find(data, game.name) == nil then
+            out[#out + 1] = { entry = { name = game.name } }
+        end
+    end
+    for i, item in ipairs(out) do
+        if item.role == nil then
+            item.alt = i - (main ~= nil and 1 or 0)
+            item.role = 'Alt ' .. item.alt
         end
     end
     return out
 end
 
--- the characters a copy from `from` goes to: 'alts' (everyone but `from`), 'g:<group>', 'c:<name>'
+-- the characters in the game in `group`
+local function members(data, group)
+    local names = {}
+    for _, e in ipairs(data.list) do
+        if e.group == group and chars.online(e.name) ~= nil then
+            names[#names + 1] = e.name
+        end
+    end
+    return names
+end
+
+-- the characters in the game a copy from `from` goes to: 'alts' (everyone but `from`), 'g:<group>', 'c:<name>'
 function chars.targets(spec, from)
     local data = chars.read()
     local out = {}
     local group = spec:sub(1, 2) == 'g:' and spec:sub(3) or nil
     local only = spec:sub(1, 2) == 'c:' and lower(spec:sub(3)) or nil
     for _, e in ipairs(data.list) do
-        if lower(e.name) ~= lower(from) and (spec == 'alts' or (group ~= nil and e.group == group) or (only ~= nil and lower(e.name) == only)) then
+        if lower(e.name) ~= lower(from) and chars.online(e.name) ~= nil and (spec == 'alts' or (group ~= nil and e.group == group) or (only ~= nil and lower(e.name) == only)) then
             out[#out + 1] = e
         end
     end
@@ -172,20 +224,15 @@ function chars.targets(spec, from)
 end
 
 -- a character's waiting copies' file for `kind`
-function chars.pending_path(name, id, kind)
+local function pending_path(name, id, kind)
     return PENDING .. '\\' .. name .. '_' .. id .. '.' .. kind .. '.txt'
 end
 
-function chars.pending_folder()
-    vana.fs.create_dir(PENDING)
-    return PENDING
-end
-
 -------------------------------------------------------------------------------
--- What's live: the games running, each character's waiting copies (kept LIVE_EVERY for the drawing)
+-- What's live: the games running (kept LIVE_EVERY for the drawing), and the page made again when one comes or goes
 -------------------------------------------------------------------------------
 
-local live = { at = -1, online = {}, waiting = {} }
+local live = { at = -1, online = {}, names = {}, key = nil }
 
 local function refresh_live()
     local now = clock()
@@ -193,33 +240,51 @@ local function refresh_live()
         return live
     end
     live.at = now
-    live.online, live.waiting = {}, {}
+    local online, names, keys = {}, {}, {}
     for _, game in ipairs(vana.clients.list()) do
+        local had = live.names[game.pid]
         if game.name ~= '' then
-            live.online[lower(game.name)] = game
+            names[game.pid] = { name = game.name, at = now }
+        elseif had ~= nil and now - had.at < ZONING then
+            names[game.pid] = had
+        end
+        if names[game.pid] ~= nil then
+            local key = lower(names[game.pid].name)
+            online[key] = { pid = game.pid, self = game.self, name = names[game.pid].name }
+            keys[#keys + 1] = key
         end
     end
-    for _, e in ipairs(chars.data().list) do
-        local kinds = {}
-        for _, kind in ipairs(KINDS) do
-            if vana.fs.exists(chars.pending_path(e.name, e.id, kind)) then
-                kinds[#kinds + 1] = kind
-            end
-        end
-        live.waiting[lower(e.name)] = kinds
+    live.online, live.names = online, names
+    table.sort(keys)
+    local key = table.concat(keys, ' ')
+    if key ~= live.key then
+        live.key = key
+        M.rebuild()
     end
     return live
 end
 
+-- `name`'s game ({ pid, self, name }), nil when it isn't in the game
 function chars.online(name)
     return refresh_live().online[lower(name)]
+end
+
+-- the games running with a character in the game, by process id
+function chars.running()
+    local games = {}
+    for _, game in pairs(refresh_live().online) do
+        games[#games + 1] = game
+    end
+    table.sort(games, function (a, b) return a.pid < b.pid end)
+    return games
 end
 
 -------------------------------------------------------------------------------
 -- This game's character: added to the list, kept up to date, and its waiting copies taken up
 -------------------------------------------------------------------------------
 
-local seen = { key = nil, at = 0, job = nil, look = -1 }
+local seen = { key = nil, at = 0, job = nil, look = -1, retry = -1 }
+local RETRY_AFTER = 5 -- seconds before a character that couldn't be written to the list is tried again
 
 local function account_file()
     local ok, info = pcall(vana.config.info)
@@ -236,7 +301,7 @@ local function job_now()
 end
 
 local function register(name, id, job)
-    chars.update(function (data)
+    return chars.update(function (data)
         local e = find(data, name)
         if e == nil then
             e = { name = name, group = '' }
@@ -264,7 +329,7 @@ end
 
 local function next_waiting(name, id)
     for _, kind in ipairs(KINDS) do
-        local path = chars.pending_path(name, id, kind)
+        local path = pending_path(name, id, kind)
         if vana.fs.exists(path) then
             return path, kind
         end
@@ -287,11 +352,16 @@ local function look()
     local key = name .. '_' .. id
     local job = job_now()
     if key ~= seen.key then
-        seen.key, seen.at, seen.job = key, now, job
-        register(name, id, job)
-    elseif job ~= '' and job ~= seen.job then
-        seen.job = job
-        register(name, id, job)
+        seen.key, seen.at, seen.job, seen.login, seen.retry = key, now, nil, true, -1
+    end
+    -- this login, a new job or level, or not in the list though it's in the game (another game wrote over it)
+    local lost = find(chars.data(), name) == nil
+    if now >= seen.retry and (seen.login or (job ~= '' and job ~= seen.job) or lost) then
+        if register(name, id, job) then
+            seen.job, seen.login = job, false
+        else
+            seen.retry = now + RETRY_AFTER
+        end
     end
     if now - seen.at >= TAKE_AFTER and M.copy ~= nil and not M.copy.busy() then
         local path, kind = next_waiting(name, id)
@@ -328,12 +398,12 @@ function chars.set_main(name)
     vana.clients.set_main(name)
 end
 
--- an Alt one place up (-1) or down (1) among the Alts
+-- an Alt one place up (-1) or down (1) among the Alts in the game
 function chars.move(name, step)
     chars.update(function (data)
         local alts = {}
         for i, e in ipairs(data.list) do
-            if lower(e.name) ~= lower(data.main) then
+            if lower(e.name) ~= lower(data.main) and chars.online(e.name) ~= nil then
                 alts[#alts + 1] = i
             end
         end
@@ -344,28 +414,6 @@ function chars.move(name, step)
                     data.list[i], data.list[j] = data.list[j], data.list[i]
                 end
                 return
-            end
-        end
-    end)
-end
-
--- a character taken out of the list (and its waiting copies); it comes back when it next logs in
-function chars.forget(name)
-    local data = chars.data()
-    local e = find(data, name)
-    if e ~= nil then
-        for _, kind in ipairs(KINDS) do
-            vana.fs.remove(chars.pending_path(e.name, e.id, kind))
-        end
-    end
-    chars.update(function (d)
-        local _, i = find(d, name)
-        if i ~= nil then
-            table.remove(d.list, i)
-        end
-        for _, g in ipairs(d.groups) do
-            if lower(g.leader) == lower(name) then
-                g.leader = ''
             end
         end
     end)
@@ -447,23 +495,28 @@ function chars.set_to(spec)
     end
 end
 
--- Copy To's options: All Alts, each group, each character
+-- `options` with the one picked in it: a character that left the game stays picked, so the pick never changes by itself
+local function with_pick(options, value, label)
+    for _, o in ipairs(options) do
+        if o[1] == value then
+            return options
+        end
+    end
+    options[#options + 1] = { value, label .. ' (not in the game)' }
+    return options
+end
+
+-- Copy To's options: everyone else, each group, each character in the game
 function chars.to_options()
     local data = chars.data()
     local options = { { 'alts', 'Everyone else' } }
     for _, g in ipairs(data.groups) do
-        local n = 0
-        for _, e in ipairs(data.list) do
-            if e.group == g.name then
-                n = n + 1
-            end
-        end
-        options[#options + 1] = { 'g:' .. g.name, g.name .. ' (' .. n .. ')' }
+        options[#options + 1] = { 'g:' .. g.name, g.name .. ' (' .. #members(data, g.name) .. ')' }
     end
     for _, item in ipairs(chars.ordered(data)) do
         options[#options + 1] = { 'c:' .. item.entry.name, item.entry.name }
     end
-    return options
+    return with_pick(options, chars.to, chars.to:sub(3))
 end
 
 function chars.from_options()
@@ -471,10 +524,10 @@ function chars.from_options()
     for _, item in ipairs(chars.ordered()) do
         options[#options + 1] = { item.entry.name, item.entry.name .. (item.role == 'Main' and ' (Main)' or '') }
     end
-    if #options == 0 then
-        options[1] = { '', 'Nobody yet' }
+    if chars.from() == '' then
+        options[#options + 1] = { '', 'Nobody yet' }
     end
-    return options
+    return with_pick(options, chars.from(), chars.from())
 end
 
 -- who Copy To is now, for a message: 'everyone else', 'Healers', 'Name'
@@ -514,33 +567,16 @@ local function trash(id, cx, cy, name, tip, enabled)
     return false
 end
 
-local function waiting_tip(kinds)
-    local names = {}
-    for _, kind in ipairs(kinds) do
-        names[#names + 1] = M.copy.NAMES[kind]
-    end
-    return 'Copied, waiting for its next login: ' .. table.concat(names, ', ')
-end
-
--- a character: its role, a dot while it's in the game, its name (yellow for this game's), job; at the right its group,
--- Make Main, its place among the Alts and Forget
+-- a character: its role, its name (yellow for this game's), job; at the right its group, Make Main and its place among the
+-- Alts
 local function draw_character(row, id, lx, right, cy, alpha)
     local dl = imgui.GetWindowDrawList()
     local data = chars.data()
-    local e = find(data, row.name)
-    if e == nil then
-        return
-    end
-    local state = refresh_live()
-    local game = state.online[lower(e.name)]
+    local e = find(data, row.name) or { name = row.name } -- (not in the file yet: look puts it there)
+    local game = chars.online(e.name)
     local main = row.role == 'Main'
-    -- the right, right to left: Forget, down, up, Make Main, group
+    -- the right, right to left: down, up, Make Main, group
     local x = right - S(10)
-    if trash(id, x, cy, 'forget:' .. e.name, main and 'Make another character the Main first' or 'Forget: take it off the list until it next logs in', not main) then
-        chars.forget(e.name)
-        return
-    end
-    x = x - S(26)
     if not main then
         if M.icon_button(id .. '.down', x, cy, 'down', 9, P.text, P.dim, row.alt < row.alts) then
             chars.move(e.name, 1)
@@ -569,30 +605,18 @@ local function draw_character(row, id, lx, right, cy, alpha)
     if #data.groups == 0 and M.over(gx, cy - S(12), S(GROUP_W), S(24)) then
         M.tooltip('Add a group under Groups first')
     end
-    -- the left: role, dot, name, job, then the marks (waiting copies, a shared settings file)
+    -- the left: role, name, job, then the mark of a shared settings file
     local role_w = S(52)
     M.text_mid(dl, lx, cy, row.role, main and P.amber or P.dim, fonts.text, SMALL, alpha)
-    M.circle(dl, lx + role_w, cy, S(3.5), game ~= nil and P.teal or P.faint, alpha)
-    if M.over(lx + role_w - S(6), cy - S(6), S(12), S(12)) then
-        M.tooltip(game ~= nil and 'In the game' or 'Not in the game: copies wait for its next login')
-    end
-    local nx = lx + role_w + S(12)
+    local nx = lx + role_w
     local room = gx - S(12) - nx
     local name = M.fit(e.name, room, fonts.text, BODY)
     local mine = game ~= nil and game.self
-    M.text_mid(dl, nx, cy, name, mine and P.mine or game ~= nil and P.text or P.text2, fonts.text, BODY, alpha)
+    M.text_mid(dl, nx, cy, name, mine and P.mine or P.text, fonts.text, BODY, alpha)
     local ax = nx + M.measure(name, fonts.text, BODY) + S(8)
     if (e.job or '') ~= '' and ax + M.measure(e.job, fonts.text, SMALL) < gx - S(12) then
         M.text_mid(dl, ax, cy, e.job, P.dim, fonts.text, SMALL, alpha)
         ax = ax + M.measure(e.job, fonts.text, SMALL) + S(10)
-    end
-    local kinds = state.waiting[lower(e.name)] or {}
-    if #kinds > 0 and ax + S(12) < gx - S(8) then
-        M.icon_centred(dl, ax + S(5), cy, 'download', P.amber, 9, alpha)
-        if M.over(ax - S(2), cy - S(9), S(16), S(18)) then
-            M.tooltip(waiting_tip(kinds))
-        end
-        ax = ax + S(20)
     end
     if (e.file or '') ~= '' and ax + S(12) < gx - S(8) then
         local with = {}
@@ -627,6 +651,7 @@ local function draw_group(row, id, lx, right, cy, alpha)
     for _, item in ipairs(chars.ordered(data)) do
         options[#options + 1] = { item.entry.name, item.entry.name }
     end
+    with_pick(options, g.leader or '', g.leader or '')
     local lx2 = x - S(26) - S(LEADER_W)
     local picked, moved = M.dropdown(id .. '.leader', lx2, cy, S(LEADER_W), options, g.leader or '', true, alpha, true, true)
     if moved then
@@ -638,13 +663,8 @@ local function draw_group(row, id, lx, right, cy, alpha)
     if M.over(label_x, cy - S(10), lx2 + S(LEADER_W) - label_x, S(20)) then
         M.tooltip('Picking this group in Copy To picks this character in Copy From')
     end
-    local n, names = 0, {}
-    for _, e in ipairs(data.list) do
-        if e.group == g.name then
-            n = n + 1
-            names[#names + 1] = e.name
-        end
-    end
+    local names = members(data, g.name)
+    local n = #names
     M.icon_centred(dl, lx + S(6), cy, 'tag', P.teal, 9, alpha)
     local name = M.fit(g.name, label_x - S(60) - lx, fonts.text, BODY)
     M.text_mid(dl, lx + S(20), cy, name, P.text, fonts.text, BODY, alpha)
@@ -737,6 +757,7 @@ local function draw_copies(row, id, lx, right, cy, alpha)
 end
 
 function chars.draw(row, id, lx, right, y, h, cy, alpha)
+    refresh_live() -- (a game that came or went makes the page again)
     if row.kind == 'character' then
         draw_character(row, id, lx, right, cy, alpha)
     elseif row.kind == 'chargroup' then

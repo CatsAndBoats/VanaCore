@@ -169,6 +169,25 @@ int copy_main_to_alts(std::wstring& why)
     return sent == 0 ? -1 : sent;
 }
 
+ListLock::ListLock() : mutex_(CreateMutexW(nullptr, FALSE, L"Local\\VanaCore.Characters"))
+{
+    if (mutex_ == nullptr) { // made by a game run as administrator, when this one isn't: gone without
+        held_ = true;
+        return;
+    }
+    const DWORD waited = WaitForSingleObject(mutex_, 2000);
+    held_ = waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED;
+}
+
+ListLock::~ListLock()
+{
+    if (mutex_ == nullptr)
+        return;
+    if (held_)
+        ReleaseMutex(mutex_);
+    CloseHandle(mutex_);
+}
+
 void tick()
 {
     if (settings::folder().empty())

@@ -53,6 +53,7 @@ end
 vana.clients.set_main(name)   -- that character is the Main ([characters] main in vanacore.ini); nil or '' for none
 vana.clients.copy()           -- the Main's settings to every other game running; how many, or nil and why
 vana.clients.front(pid)       -- brings that game's window in front (from this game while it's in front); true if it is now
+vana.clients.locked(fn)       -- VanaCore's own (the /vana window's character list): fn() while no other game has that list
 ```
 
 ### Talking between them

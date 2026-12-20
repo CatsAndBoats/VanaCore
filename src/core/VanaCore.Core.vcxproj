@@ -516,6 +516,7 @@ exit /b 0</Command>
     <ClInclude Include="text_replay.h" />
     <ClInclude Include="lua_api_debug.h" />
     <ClInclude Include="lua_api_gradient.h" />
+    <ClInclude Include="lua_api_clients.h" />
     <ClInclude Include="lua_api_treasure.h" />
     <ClInclude Include="lua_api_mods.h" />
     <ClInclude Include="macrobar.hpp" />
