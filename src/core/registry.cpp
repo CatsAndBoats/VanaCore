@@ -63,7 +63,7 @@ struct Named {
     const char* name = nullptr;   // the game's value name
     Form form = Form::Number;
     const wchar_t* preset = nullptr; // the default, as [ffxi] would write it; "screen" is the main
-                                     // display's resolution, "resolution.game" that setting's
+                                     // resolution of the display the window opens on, "resolution.game" that setting's
     const char* height = nullptr;    // Size: the height's value name
     long low = 0, high = 0;          // Number: what it's known to take
 };
@@ -236,44 +236,7 @@ bool parse_size(const std::wstring& text, long& width, long& height)
     return end != at && *end == L'\0' && width >= 1 && height >= 1 && width <= 16384 && height <= 16384;
 }
 
-// The resolution Windows has the monitor at that `window` is on (the main one for nullptr), in real
-// pixels whatever the display's scaling.
-bool monitor_resolution(HWND window, long& width, long& height)
-{
-    const HMONITOR monitor = window != nullptr ? MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)
-                                               : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFOEXW info{};
-    info.cbSize = sizeof info;
-    DEVMODEW mode{};
-    mode.dmSize = sizeof mode;
-    if (GetMonitorInfoW(monitor, &info) && EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmPelsWidth > 0 &&
-        mode.dmPelsHeight > 0) {
-        width = static_cast<long>(mode.dmPelsWidth), height = static_cast<long>(mode.dmPelsHeight);
-        return true;
-    }
-    const HDC screen = GetDC(nullptr);
-    width = GetDeviceCaps(screen, DESKTOPHORZRES), height = GetDeviceCaps(screen, DESKTOPVERTRES);
-    ReleaseDC(nullptr, screen);
-    return width > 0 && height > 0;
-}
-
-// The monitor's work area (the screen less the taskbar and anything docked like it), the same monitor as
-// monitor_resolution's, in its real pixels whatever this thread's DPI awareness
-bool work_area(HWND window, long& width, long& height)
-{
-    const HMONITOR monitor = window != nullptr ? MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)
-                                               : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info{sizeof info};
-    long screen_width = 0, screen_height = 0;
-    if (!GetMonitorInfoW(monitor, &info) || !monitor_resolution(window, screen_width, screen_height))
-        return false;
-    const long across = info.rcMonitor.right - info.rcMonitor.left, down = info.rcMonitor.bottom - info.rcMonitor.top;
-    if (across <= 0 || down <= 0)
-        return false;
-    width = std::max(1L, static_cast<long>(MulDiv(info.rcWork.right - info.rcWork.left, screen_width, across)));
-    height = std::max(1L, static_cast<long>(MulDiv(info.rcWork.bottom - info.rcWork.top, screen_height, down)));
-    return true;
-}
+#include "registry_monitor.h" // start_monitor, monitor_resolution, work_area: the display the window opens on
 
 // `text` as [ffxi] `named` takes it: its values (a Size's two) into `out`, each from `from`. False,
 // logged, if it isn't what the setting takes.
@@ -296,7 +259,8 @@ bool named_values(const Named& named, const std::wstring& text, const std::wstri
         if (!parse_resolution(text, nullptr, width, height))
             return invalid(L"<width>x<height> (1920x1080), auto, auto-<percent> (auto-75) or auto-taskbar");
         if (const std::wstring trimmed(trim(text)); _wcsnicmp(trimmed.c_str(), L"auto", 4) == 0)
-            log::write(L"Game settings: %ls=%ls is %ldx%ld (the main display's resolution%ls)", from.c_str(), text.c_str(), width, height,
+            log::write(L"Game settings: %ls=%ls is %ldx%ld (the resolution of the display the window opens on%ls)", from.c_str(),
+                       text.c_str(), width, height,
                        _wcsicmp(trimmed.c_str(), L"auto") == 0            ? L""
                        : _wcsicmp(trimmed.c_str(), L"auto-taskbar") == 0 ? L" less the taskbar"
                                                                           : L", scaled");
@@ -417,7 +381,7 @@ std::wstring number_text(const Value* value)
 }
 
 // [ffxi] resolution.ui=window[-share], once the rest is read: the menus that share of the game's resolution (0001 x 0002 as
-// the game gets them, else the main display's), each side, the width worked out from the height so the shape is the
+// the game gets them, else the display the window opens on), each side, the width worked out from the height so the shape is the
 // game's. It's the window's client area in the windowed modes, its title bar and borders left out. uiscale.cpp fits it
 // to [ui] aspect's shape once the game runs, when that squeezes the interface.
 void fit_window()
@@ -456,10 +420,10 @@ size_t add_defaults(const std::set<std::string>& own)
             continue;
         std::wstring text = setting.preset;
         if (text == L"screen") {
-            const HDC screen = GetDC(nullptr);
-            text = std::to_wstring(GetDeviceCaps(screen, DESKTOPHORZRES)) + L"x" +
-                   std::to_wstring(GetDeviceCaps(screen, DESKTOPVERTRES));
-            ReleaseDC(nullptr, screen);
+            long width = 0, height = 0; // the display the window opens on (start_monitor)
+            if (!monitor_resolution(nullptr, width, height))
+                continue;
+            text = std::to_wstring(width) + L"x" + std::to_wstring(height);
         } else if (text == L"resolution.game") {
             const std::wstring width = number_text(find(Key::Settings, "0001"));
             const std::wstring height = number_text(find(Key::Settings, "0002"));
@@ -490,6 +454,16 @@ void read_settings(const wchar_t* ini)
 {
     const bool registry_first = GetPrivateProfileIntW(L"ffxi", L"registry.override", 0, ini) != 0;
     g_registry_first = registry_first;
+    // auto (and resolution.game's default) is the display the window opens on, not the main one: a window kept on a
+    // second monitor of another shape drew everything at the main one's resolution, stretched to it
+    g_start_monitor = start_monitor(ini);
+    if (g_start_monitor != MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY)) {
+        long width = 0, height = 0;
+        if (monitor_resolution(nullptr, width, height))
+            log::write(L"Game settings: the window opens on a %ldx%ld display, not the main one ([window] position): auto "
+                       L"resolutions are its",
+                       width, height);
+    }
 
     std::vector<Value> named, numbered;
     std::set<std::string> own; // [ffxi] -1: the game's own, no default
