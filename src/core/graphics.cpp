@@ -2286,7 +2286,7 @@ void track_focus()
     const unsigned model = !packets::in_mog_house() ? zone : zone != 0 && room != 0 ? zone_casters::kRoom + room : 0;
     bool sky_lit = false;
     const bool fixed = track_fixed_light(model, sky_lit);
-    vanacore_gfx_set_moghouse(packets::in_mog_house() && !sky_lit ? 1 : 0); // lit as a Mog House's room, not its patio: the sun's shadows scaled by moghouse there
+    vanacore_gfx_set_moghouse(!packets::in_mog_house() ? 0 : sky_lit ? 2 : 1); // its rooms (1) have the sun's shadows scaled by moghouse, its patio (2) doesn't; no snow lies in either
     lights::place(model, g_dir); // the placed lights for here (data\lights.json)
     track_rain_weathers(zone); // rain in thunder weather only where the zone has rain (graphics_rain.h)
     // dry grass outdoors only: not in a Mog House (the party list names the city there) or a zone with no sky (its DAT's fixed light)

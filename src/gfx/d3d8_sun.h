@@ -22,6 +22,10 @@ float d3d8_inside(void);
 /* 1 in a zone its DAT says is lit by a fixed light alone (d3d8_set_fixed_light): a cave, a dungeon, a room, with no sky and so no
  * horizon (d3d8_water_level.h sea_level) */
 int d3d8_fixed_light(void);
+/* 1 in a Mog House's room, not on its patio, which is outdoors (VanaCore's snow: d3d8_weather.h wx_no_snow) */
+int d3d8_in_room(void);
+/* 1 anywhere in a Mog House, its patio too (no snow settles there: d3d8_snowfall.h sf_tick) */
+int d3d8_in_moghouse(void);
 /* indoor_light as it is here, either way (1 lower in a Mog House): brighter, 0 to 5, and darker, 0 to 1, each x d3d8_inside */
 float d3d8_indoor_bright(void);
 float d3d8_indoor_dark(void);

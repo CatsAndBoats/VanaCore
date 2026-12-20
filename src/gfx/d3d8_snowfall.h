@@ -237,6 +237,12 @@ static void sf_tick(void)
             g_sf_char[i].amt = g_sf_chars;
         return;
     }
+    /* a Mog House, any of its rooms and its patio, its zone id its city's: no snow settles there, and the city's lies at once on going out */
+    if (d3d8_in_moghouse())
+    {
+        g_sf_world = g_sf_chars = g_sf_since = 0.0f, g_sf_nchar = 0, g_sf_said = -1;
+        return;
+    }
     if (!g_wx_set.settle)
     {
         if (g_sf_world > 0.0f)

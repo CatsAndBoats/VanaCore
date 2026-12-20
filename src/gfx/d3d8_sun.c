@@ -53,9 +53,12 @@ static struct
     uint64_t since;        /* gfx_now_ns at the zone change's first world scene (inside_ease) */
 } g_sky;
 static volatile int g_moghouse; /* d3d8_set_moghouse: in the player's Mog House (the zone-in packet says) */
+static volatile int g_moghouse_any; /* ... or on its patio, which is lit as the outdoors and isn't g_moghouse */
 
-void d3d8_set_moghouse(int in)
+void d3d8_set_moghouse(int where)
 {
+    const int in = where == 1;
+    g_moghouse_any = where != 0;
     if (in != g_moghouse)
         rt_log("[recomp] d3d8: %s a Mog House: the sun's shadows %s\n", in ? "in" : "out of",
             in ? "scaled by moghouse" : "as the zone's light has them");
@@ -96,6 +99,16 @@ void d3d8_set_vana_minute(float minute)
 static int in_room(void)
 {
     return g_moghouse && (g_fixed_light || !g_sky.moved);
+}
+
+int d3d8_in_room(void)
+{
+    return in_room();
+}
+
+int d3d8_in_moghouse(void)
+{
+    return g_moghouse_any;
 }
 
 /* this world scene's GfxScene.indoors; w: the sun's world direction when this scene's lit draws voted for it, else NULL */

@@ -172,7 +172,7 @@ void vanacore_gfx_set_character_floor(float least);
 
 /* 1 while the player is in their own Mog House (the zone-in packet 0x00A's byte 0x80: 1 there, 2 elsewhere), each frame: the
  * room's ceiling stands between the sun and everything in it, so the sun's shadows there are scaled by [graphics.effects]
- * moghouse, as in a zone lit by a fixed light. */
+ * moghouse, as in a zone lit by a fixed light. 2 on its patio, lit as the outdoors it is. No snow settles in either. */
 void vanacore_gfx_set_moghouse(int in);
 /* 1 while the player's zone is lit by a fixed light alone, as its model DAT says (every environment, its 0x2F sections, with
  * bit 0 set: no sky, as in Palborough Mines), each frame: the sun's shadows there are scaled by [graphics.effects] moghouse,

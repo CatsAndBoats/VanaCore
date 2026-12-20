@@ -132,10 +132,11 @@ static int wx_kind_of(int weather)
 }
 
 /* a zone with no snow, falling or lying, whatever the weather or a preview: Qu'Bia Arena (206), inside the battlefield, and the
- * Phanauet Channel (1): a boat ride, the whole zone sliding past the barge */
+ * Phanauet Channel (1): a boat ride, the whole zone sliding past the barge. Nor in a Mog House's room, whose zone and weather are
+ * its city's: the city's snow fell and lay in it (issue #100, 2026-12-20) */
 static int wx_no_snow(void)
 {
-    return g_rain_zone == 206 || g_rain_zone == 1;
+    return g_rain_zone == 206 || g_rain_zone == 1 || d3d8_in_room();
 }
 
 /* the zone has that weather in its model DAT (or it isn't known): none in a zone the server gives a weather it has no look for */
