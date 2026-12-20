@@ -12,6 +12,7 @@
 #include "../gfx/vanacore_gfx.h"
 #include "imports.hpp"
 #include "log.hpp"
+#include "modelcasters.hpp"
 #include "scan.hpp"
 #include "tall_trees.hpp"
 
@@ -520,6 +521,7 @@ void update(float x, float y, float z, bool known)
     }
     if (!g_searched && (vanacore_gfx_seek_reach(nullptr, nullptr) > 0.0f || tall_trees::wanted())) // (the giant trees use it too)
         install();
+    modelcasters::update();
 }
 
 } // namespace vanacore::casters

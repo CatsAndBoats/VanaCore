@@ -1,0 +1,171 @@
+#include "modelcasters.hpp"
+
+#include <windows.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+#include "../gfx/vanacore_gfx.h"
+#include "crowd.hpp"
+#include "imports.hpp"
+#include "log.hpp"
+#include "scan.hpp"
+
+namespace vanacore::modelcasters {
+namespace {
+
+// The game leaves a model out in two places. Both work on the box round it, its 8 corners in the world at kCorners:
+//
+// 1. Its update each frame (FUN_100C6120): with all 8 corners behind the camera it marks the model not shown (kHidden, kWhy's
+//    first bit) and so never puts it in the list it draws from. The count compared, then whether the model is never to be hidden:
+//      cmp [esp+14h],8; jne; mov eax,[esp+40h]; lea ecx,[esp+144h]; test eax,eax; jne +15h;
+//      mov al,[esi+0B2h]; mov byte [esi+0B0h],1; or al,1; mov [esi+0B2h],al; call
+constexpr char kBehind[] = "83 7C 24 14 08 0F 85 ?? ?? ?? ?? 8B 44 24 40 8D 8C 24 44 01 00 00 85 C0 75 15 "
+                           "8A 86 B2 00 00 00 C6 86 B0 00 00 00 01 0C 01 88 86 B2 00 00 00 E8";
+constexpr std::uintptr_t kMarks = 0x1A, kMarked = 0x2F; // the marks, and what's after them
+
+// 2. Its draw (FUN_100CBB30, a fastcall): every fourth frame the box on the screen goes to the 16x16 visibility check (thiscall on
+//    the model's kCheck, 9 arguments), which answers 0 for a box wholly off it; the answer is kept at kSeen, and with 0 the model is
+//    marked as above and nothing of it is drawn until a check says otherwise. (dxvk.cpp points the same call at a stub of its own:
+//    whatever the call goes to when this comes in is called on to.)
+//      sub esp,12Ch; push ebx; push ebp; push esi; mov esi,ecx; push edi; xor edi,edi; mov eax,[esi+70h]
+constexpr char kDraw[] = "81 EC 2C 01 00 00 53 55 56 8B F1 57 33 FF 8B 46 70";
+constexpr std::size_t kDrawPrologue = 6; // sub esp,12Ch
+//      lea ecx,[esi+8F0h]; call; cmp eax,ebp; mov [esi+9F4h],eax
+constexpr char kCheckCall[] = "8D 8E F0 08 00 00 E8 ?? ?? ?? ?? 3B C5 89 86 F4 09 00 00";
+constexpr std::uintptr_t kCheckRel = 7;
+// Where the update writes the box: lea edi,[esi+918h]; fstp/mov of its first corner follows
+constexpr char kBox[] = "8D BE 18 09 00 00";
+
+constexpr std::uintptr_t kHidden = 0xB0, kWhy = 0xB2, kCheck = 0x8F0, kCorners = 0x918, kSeen = 0x9F4;
+// The check's answer for a model drawn for its shadow alone (the game only asks whether it's 0)
+constexpr int kForShadow = 0x53484457;
+
+using Draw = void(__fastcall*)(std::uintptr_t model, void* edx);
+struct CheckArgs { // the check's 9, passed on as they came: by value they lie on the stack as 9 of their own would
+    std::uint32_t a[9];
+};
+using Check = int(__fastcall*)(std::uintptr_t check, void* edx, CheckArgs args);
+
+// Only touched on the game's thread.
+bool g_searched = false;
+Draw g_draw = nullptr;
+Check g_check = nullptr;
+std::uintptr_t g_marked = 0;
+std::int32_t* g_drawn = nullptr; // the game's count of the models drawn this frame (crowd.hpp)
+
+// The models behind the camera let through this frame, for their draw to mark as the update would have
+constexpr int kMostBehind = 256;
+std::uintptr_t g_behind[kMostBehind];
+int g_nbehind = 0;
+
+bool reaches(std::uintptr_t model)
+{
+    return vanacore_gfx_shadow_reaches(reinterpret_cast<const float(*)[4]>(model + kCorners)) != 0;
+}
+
+bool is_behind(std::uintptr_t model)
+{
+    for (int i = 0; i < g_nbehind; ++i)
+        if (g_behind[i] == model)
+            return true;
+    return false;
+}
+
+// The update has a model wholly behind the camera: 1 when it's to be drawn all the same
+int __cdecl behind(std::uintptr_t model)
+{
+    if (g_nbehind >= kMostBehind || !reaches(model))
+        return 0;
+    g_behind[g_nbehind++] = model;
+    return 1;
+}
+
+// In place of the update's marks (kMarks)
+__declspec(naked) void behind_entry()
+{
+    __asm {
+        pushad
+        push esi
+        call behind
+        add esp, 4
+        test eax, eax
+        popad
+        jnz shown
+        mov byte ptr [esi + 0B0h], 1
+        or byte ptr [esi + 0B2h], 1
+    shown:
+        jmp dword ptr [g_marked]
+    }
+}
+
+int __fastcall check(std::uintptr_t at, void* edx, CheckArgs args)
+{
+    const int seen = g_check(at, edx, args);
+    const std::uintptr_t model = at - kCheck;
+    return seen != 0 || !(is_behind(model) || reaches(model)) ? seen : kForShadow;
+}
+
+// Drawn for its shadow alone, a model is left marked as the game marks one it doesn't draw: no name over it, and not to be
+// targeted, as without this. Nor is it one of the models the game draws a frame at most, or those behind the camera would
+// leave some in view undrawn
+void __fastcall draw(std::uintptr_t model, void* edx)
+{
+    const std::int32_t drawn = g_drawn != nullptr ? *g_drawn : 0;
+    g_draw(model, edx);
+    if (*reinterpret_cast<const int*>(model + kSeen) != kForShadow && !is_behind(model))
+        return;
+    if (g_drawn != nullptr)
+        *g_drawn = drawn;
+    *reinterpret_cast<std::uint8_t*>(model + kHidden) = 1;
+    *reinterpret_cast<std::uint8_t*>(model + kWhy) |= 1;
+}
+
+bool point_call(std::uintptr_t rel, const void* to)
+{
+    const auto by = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(to) - (rel + 4));
+    DWORD protect = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(rel), 4, PAGE_EXECUTE_READWRITE, &protect))
+        return false;
+    std::memcpy(reinterpret_cast<void*>(rel), &by, 4);
+    VirtualProtect(reinterpret_cast<void*>(rel), 4, protect, &protect);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(rel), 4);
+    return true;
+}
+
+void install()
+{
+    const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
+    if (game == nullptr)
+        return;
+    g_searched = true;
+    const std::uintptr_t marks = scan::find(game, kBehind), function = scan::find(game, kDraw), call = scan::find(game, kCheckCall);
+    if (marks == 0 || function == 0 || call == 0 || scan::find(game, kBox) == 0) {
+        log::write(L"Graphics: the game's draw of its models wasn't found: one off screen casts no shadow into view");
+        return;
+    }
+    g_drawn = crowd::models_drawn();
+    // the draw first: what the other two let through, it marks
+    if (!imports::detour(reinterpret_cast<Draw>(function), kDrawPrologue, &draw, g_draw))
+        return;
+    std::int32_t by = 0;
+    std::memcpy(&by, reinterpret_cast<const void*>(call + kCheckRel), 4);
+    g_check = reinterpret_cast<Check>(call + kCheckRel + 4 + by);
+    g_marked = marks + kMarked;
+    const bool in = point_call(call + kCheckRel, reinterpret_cast<const void*>(&check)) &&
+                    imports::jump(reinterpret_cast<void*>(marks + kMarks), reinterpret_cast<void*>(&behind_entry));
+    log::write(in ? L"Graphics: a model off screen is drawn while its shadow reaches the view"
+                  : L"Graphics: a model off screen couldn't be drawn for its shadow (its code couldn't be changed)");
+}
+
+} // namespace
+
+void update()
+{
+    g_nbehind = 0;
+    if (!g_searched && vanacore_gfx_shadow_reaches(nullptr) != 0)
+        install();
+}
+
+} // namespace vanacore::modelcasters

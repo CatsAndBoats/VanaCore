@@ -713,6 +713,7 @@ float vanacore_gfx_seek_reach(float* stretch, int* movers)
         *movers = reach > 0.0f && zonemesh_resident(); /* the zone's own meshes cast the rest (zonemesh.c) */
     return reach;
 }
+int vanacore_gfx_shadow_reaches(const float (*box)[4]) { return g_start_ok && gfx_shadow_reaches(box); } /* (the last scene's: no wait for the front end) */
 void vanacore_gfx_seek(uint32_t piece, int moves) { IN_TURN(d3d8_set_seek, piece, (uint32_t)moves); }
 void vanacore_gfx_tall(int on, float y_bot, float y_top, float r_bot, float r_top, int sides, float phase)
 {

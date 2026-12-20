@@ -76,6 +76,7 @@ typedef struct GfxSunLightIn
     int measured, eased; /* the cloud's share is measured this frame, and eased toward (else taken) */
     float sun_tilt;      /* [graphics.effects] sun_tilt: degrees toward the south (gfx_shared.c sun_tilt) */
     float sun_moon;      /* [graphics.effects] sun_moon: 0 no shadows from the moon outdoors at night (gfx_shared.c moon_shadows) */
+    int chars;           /* the characters cast the sun's shadows (gfx_shadow_reaches) */
 } GfxSunLightIn;
 typedef struct GfxSunLight
 {

@@ -16178,7 +16178,8 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
              * measured while the sun is the game's own and not held) and a room, or (sun_free) where the panel puts it (gfx_shared.c
              * gfx_sun_light, the same for Direct3D 11) */
             const GfxSunLightIn in = { s, g_fx.sunw, g_fx.up, g_fxs.sun_free, g_fxs.sun_free_az, g_fxs.sun_free_el, g_fxs.sun_dusk,
-                g_fxs.sun_direct, g_fxs.moghouse, own && !held, g_fx.eased, g_fxs.sun_tilt, g_fxs.sun_moon };
+                g_fxs.sun_direct, g_fxs.moghouse, own && !held, g_fx.eased, g_fxs.sun_tilt, g_fxs.sun_moon,
+                g_fxs.sun > 0.0f && g_fxs.sun_casters != 2.0f };
             GfxSunLight sl = { { 0 } };
             sl.day = day, sl.direct = g_fx.direct;
             gfx_sun_light(&in, &sl);

@@ -987,6 +987,59 @@ static float cloud_share(float minute)
     return t * t * (3.0f - 2.0f * t);
 }
 
+/* The last scene's light and camera, for gfx_shadow_reaches: written once a scene by whichever thread runs the back end, read on
+ * the game's. Two, the one not being read written */
+static struct ShadowSeen
+{
+    uint64_t at;
+    float sw[3];  /* toward the light */
+    float up, sine; /* the world's up along its y (1 or -1), and the light's height over the horizon */
+    float m[16];  /* the world to the screen's clip space */
+} g_shadow_seen[2];
+static volatile LONG g_shadow_seen_at;
+
+static void shadow_seen_note(const GfxSunLightIn* in, const GfxSunLight* o, float up)
+{
+    const LONG to = !g_shadow_seen_at;
+    struct ShadowSeen* n = &g_shadow_seen[to];
+    const float *v = in->s->view, *p = in->s->proj;
+    n->at = in->chars && o->day > 0.0f && o->sw[1] * up > 0.05f ? gfx_now_ns() : 0;
+    memcpy(n->sw, o->sw, sizeof n->sw), n->up = up, n->sine = o->sw[1] * up;
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            n->m[r * 4 + c] = v[r * 4] * p[c] + v[r * 4 + 1] * p[4 + c] + v[r * 4 + 2] * p[8 + c] + v[r * 4 + 3] * p[12 + c];
+    InterlockedExchange(&g_shadow_seen_at, to);
+}
+
+#define SHADOW_SEEN_NS 500000000ull /* a scene older than this says nothing (zoning, the effects off) */
+#define SHADOW_DROP 3.0f    /* yalms under a model's feet its shadow is followed to: a step, a slope down from it */
+#define SHADOW_LONG 80.0f   /* yalms a shadow is followed at most */
+#define SHADOW_MARGIN 1.15f /* how far past the view's sides still counts: the camera turns on from the last scene's */
+
+int gfx_shadow_reaches(const float (*box)[4])
+{
+    const struct ShadowSeen n = g_shadow_seen[g_shadow_seen_at & 1];
+    if (!n.at || gfx_now_ns() - n.at > SHADOW_SEEN_NS)
+        return 0;
+    if (!box)
+        return 1;
+    float lo = box[0][1] * n.up, hi = lo;
+    for (int i = 1; i < 8; ++i)
+        lo = fminf(lo, box[i][1] * n.up), hi = fmaxf(hi, box[i][1] * n.up);
+    const float far_off = fminf((hi - lo + SHADOW_DROP) / n.sine, SHADOW_LONG);
+    /* the box and the box moved along the light: what's between them is in no view all 16 corners are past one side of */
+    unsigned past = 0x1F;
+    for (int i = 0; i < 16 && past; ++i)
+    {
+        const float k = i < 8 ? 0.0f : far_off, *b = box[i & 7];
+        const float x = b[0] - n.sw[0] * k, y = b[1] - n.sw[1] * k, z = b[2] - n.sw[2] * k;
+        const float cx = x * n.m[0] + y * n.m[4] + z * n.m[8] + n.m[12], cy = x * n.m[1] + y * n.m[5] + z * n.m[9] + n.m[13];
+        const float w = x * n.m[3] + y * n.m[7] + z * n.m[11] + n.m[15], side = w * SHADOW_MARGIN;
+        past &= (cx < -side ? 1u : 0u) | (cx > side ? 2u : 0u) | (cy < -side ? 4u : 0u) | (cy > side ? 8u : 0u) | (w <= 0.0f ? 16u : 0u);
+    }
+    return !past;
+}
+
 void gfx_sun_light(const GfxSunLightIn* in, GfxSunLight* o)
 {
     const GfxScene* s = in->s;
@@ -1030,6 +1083,7 @@ void gfx_sun_light(const GfxSunLightIn* in, GfxSunLight* o)
     o->day *= 1.0f - inside;
     if (o->free_sun)
         o->day = 1.0f; /* a sun placed by hand shades at full strength, whatever the hour, the cloud or the room */
+    shadow_seen_note(in, o, wy);
 }
 
 /* --- the shader tokens kept ------------------------------------------------------------------------------------------ */

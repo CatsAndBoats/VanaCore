@@ -699,6 +699,9 @@ void gfx_scene_rt_geometry(const void* data, uint32_t bytes, uint32_t node_bytes
  * farther by. 0 while the back end wouldn't keep them: no sun shadows, the zone not casting, no cache to hold them between the
  * frames the pass reaches them (Direct3D 11 has none of it) */
 float gfx_seek_reach(float* stretch);
+/* 1 when the sun's shadow of a model standing in a box (its 8 corners in the world, x y z and one unused each) can fall into the
+ * view the last scene was drawn with, the characters casting (either back end; core/modelcasters.cpp). NULL: whether they cast at all */
+int gfx_shadow_reaches(const float (*box)[4]);
 /* The shadows' record (gfx_sun_record.h): every frame's shadow state as a line of the CSV file at `path`, up to max_mb (0: 40), from
  * now until a call with a null path closes it. 1 when it started (Direct3D 12 alone; Direct3D 11 has none) */
 int gfx_sun_record(const char* path, uint32_t max_mb);

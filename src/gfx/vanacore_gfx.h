@@ -62,6 +62,9 @@ void vanacore_gfx_set_focus(float x, float y, float z, int known);
  * given) 1 while the zone's own meshes cast in the pass's place ([graphics.effects] sun_zone_mesh): the pass draws only what they
  * leave out then, the zone's doors and lifts */
 float vanacore_gfx_seek_reach(float* stretch, int* movers);
+/* 1 when the sun's shadow of a model standing in a box (its 8 corners in the world, 4 floats each, the last unused) can fall into
+ * the view; NULL: 1 while characters cast the sun's shadows at all (modelcasters.cpp: the models the game leaves out, off screen) */
+int vanacore_gfx_shadow_reaches(const float (*box)[4]);
 /* The shadows' record (/vana stats, core/stats_shadows.hpp): every frame's shadow state into the CSV file at `path` (UTF-8, as fopen
  * takes it), at most max_mb MB (0: 40), until a call with a null path closes it. 1 when it started: Direct3D 12 alone */
 int vanacore_gfx_sun_record(const char* path, unsigned max_mb);
