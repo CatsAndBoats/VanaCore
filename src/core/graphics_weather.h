@@ -97,6 +97,12 @@ static void read_weather(When when)
         wx.settle_in = 0xFFFFFu, wx.settle_zones = 0;
         wx.amount[3] = wx.amount[3] > 0.0f ? wx.amount[3] : 1.0f;
     }
+    // weather.snow.now (this session only: ini::session_only; /vana's Demo Showcase): 1 the settled snow whole at once while it
+    // lies and gone at once when it stops; -1 it starts again from bare ground as it's set and builds as it falls, a zone just
+    // come into too. Either settles it in snow and blizzards whatever weather.snow.settle and its tick (d3d8_snowfall.h sf_now)
+    wx.snow_now = static_cast<int>(number(L"weather.snow.now", 0.0f, -1.0f, 1.0f));
+    if (wx.snow_now != 0)
+        wx.settle = 1, wx.settle_in |= 1u << 12 | 1u << 13;
     // Randomise on zone in (weather.random, off; vana\weatherpreview.lua rolls at each zone-in, weather.random.chance percent
     // of the time): the roll's weather shown as a preview's is (a Weather preview picked wins), its particles times
     // weather.roll.amount, its wind times weather.roll.wind along weather.roll.dir. The weather.roll.* keys are this session's only

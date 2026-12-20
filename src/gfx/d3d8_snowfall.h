@@ -214,6 +214,26 @@ static void sf_note_ends(float was, uint64_t now)
         SF_NOTE("gone after %.0f s (zone %d)\n", took, g_sf_zone);
 }
 
+/* weather.snow.now (this session only; /vana's Demo Showcase), after the coat has moved on this tick: 1 whole at once while it
+ * lies and gone at once when it stops, a still player's too; -1 bare ground the moment it's set (the characters' too), and
+ * built from there as it falls, a zone just come into too (sf_tick leaves SF_HERE's snow out). Returns the characters' rate */
+static int g_sf_now_was;
+static float sf_now(int snowing, float rate)
+{
+    const int mode = g_wx_set.snow_now;
+    if (mode < 0 && g_sf_now_was >= 0)
+    {
+        g_sf_world = g_sf_chars = 0.0f;
+        for (int i = 0; i < g_sf_nchar; ++i)
+            g_sf_char[i].amt = 0.0f;
+    }
+    g_sf_now_was = mode;
+    if (mode <= 0)
+        return rate;
+    g_sf_world = g_sf_chars = snowing ? 1.0f : 0.0f;
+    return snowing ? 1000.0f : rate;
+}
+
 static void sf_tick(void)
 {
     const uint64_t now = gfx_now_ns();
@@ -257,13 +277,14 @@ static void sf_tick(void)
     /* by how much falls: the flakes' own amount (a blizzard's 2.2 times snow's, weather.snow times that), within reason */
     const float heavy = fminf(fmaxf(g_wx_amt[3], 0.5f), 2.5f);
     g_sf_since += (float)dt;
-    if (snowing && g_sf_since < SF_HERE) /* it snowed here before the player came */
+    if (snowing && g_sf_since < SF_HERE && g_wx_set.snow_now >= 0) /* it snowed here before the player came */
         g_sf_world = 1.0f;
     g_sf_world += (float)dt * (snowing ? heavy / build : -1.0f / melt);
     g_sf_chars += (float)dt * (snowing ? 3.0f * heavy / build : -4.0f / melt);
     g_sf_world = saturate_f(g_sf_world), g_sf_chars = saturate_f(g_sf_chars);
+    const float rate = sf_now(snowing, snowing ? 3.0f * heavy / build : -4.0f / melt);
     sf_note_ends(was, now);
-    sf_chars_tick((float)dt, snowing ? 3.0f * heavy / build : -4.0f / melt);
+    sf_chars_tick((float)dt, rate);
 }
 
 #include "d3d8_snowprints.h" /* the prints characters leave in the world's snow (snowprints_pass) */

@@ -155,7 +155,8 @@ function T.ready()
     return true
 end
 
--- holds the game's clock at `minute` of today (0 to 1439) till T.off. Returns true, or false and why.
+-- holds the game's clock at `minute` of today (0 to 1439, a part of a minute too: /vana's timelapse moves the sun smoothly) till
+-- T.off. Returns true, or false and why.
 function T.set(minute)
     minute = tonumber(minute)
     if minute == nil or minute < 0 or minute >= 1440 then
@@ -168,7 +169,7 @@ function T.set(minute)
     check()
     local f = fn
     local now = f.clock[0]
-    local ticks = now - now % TICKS_DAY + math.floor(minute) * TICKS_MINUTE
+    local ticks = now - now % TICKS_DAY + math.floor(minute * TICKS_MINUTE)
     if st.held == nil then
         vana.events.on('packet_in', on_packet, KEY)
     end

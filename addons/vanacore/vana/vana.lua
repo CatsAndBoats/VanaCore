@@ -116,6 +116,7 @@ load_module('share') -- a preset as a string, and addons' windows fitted to anot
 load_module('addons') -- the Addons and Plugins pages' list (in data.lua's place) and each one's help
 load_module('addonpresets') -- the Addons page's Presets: named sets of addons, loaded by hand or by zone, battlefield or job
 load_module('weatherpreview') -- Weather preview's weather held through the game too: its sky, fog and light
+load_module('demo') -- Developer > Demo Showcase: timelapse, snow, rain, a weather tour, a camera orbit, each put back after
 load_module('install') -- the addon package prompt (a .vcaddon opened, or dropped in addons\install)
 load_module('debug') -- the Debug window (/vana debug): debug views, DLSS crash tests, frame recording
 load_module('gamepadtest') -- the Gamepad Test window (/gamepad test): buttons, sticks and stats of each controller
@@ -2917,7 +2918,7 @@ local function draw_action(row, id, right, cy, enabled, alpha)
             pcall(M[also.action])
         end
     end
-    local clicked = M.button(id, right - w, cy, label, row.icon, asking and 'danger' or 'ghost', enabled, alpha)
+    local clicked = M.button(id, right - w, cy, label, row.icon, asking and 'danger' or row.look or 'ghost', enabled, alpha)
     if clicked then
         if row.confirm ~= nil and not asking then
             st.armed = { row.action or row.text, clock() + 5 }
@@ -3883,8 +3884,16 @@ local function draw_row(page, sec, row, x, y, w, ctx)
         end
         return h
     elseif row.kind == 'action' then
+        if row.live ~= nil then
+            -- row.live: its button's text, icon and look as what it runs is now (Demo Showcase's Play, Stop while it plays);
+            -- its label as a setting's
+            local ok, text, icon, look = pcall(row.live)
+            if ok then
+                row.text, row.icon, row.look = text, icon, look
+            end
+        end
         local label = row.label ~= row.text and row.label or ''
-        M.text_mid(dl, lx, cy, label, row.value ~= nil and enabled and P.text or P.dim, fonts.text, BODY, alpha) -- (a value: a setting's name)
+        M.text_mid(dl, lx, cy, label, (row.value ~= nil or row.live ~= nil) and enabled and P.text or P.dim, fonts.text, BODY, alpha) -- (a value: a setting's name)
         local _, over_pill = draw_dx_pill(dl, sec, row, lx + (label ~= '' and M.measure(label, fonts.text, BODY) + S(8) or 0), cy)
         draw_action(row, id, right, cy, enabled, alpha)
         if row.more ~= nil then

@@ -3652,6 +3652,7 @@ TIPS.panels = {
     ['Commands'] = "VanaCore's own commands. Switch one off and your own addon or plugin with that name gets it instead.",
     ['Boot.txt'] = 'scripts\\boot.txt: the commands VanaCore runs when the game starts.',
     ['AI MCP'] = 'Lets an AI app on this PC look inside the game.',
+    ['Demo Showcase'] = 'Shows off what VanaCore can do while you play, on your screen only. Stopping one puts everything back.',
     ['Startup'] = 'What happens when the game starts.',
 }
 
@@ -4781,6 +4782,11 @@ local TABS = {
                 note('To connect Claude Code (or the Claude desktop app\'s Code tab), run this once in a terminal: '
                      .. 'claude mcp add --scope user --transport http vanacore http://127.0.0.1:' .. mcp_port .. '/mcp'),
             }) do
+                rows[#rows + 1] = row
+            end
+            -- Demo Showcase, after AI MCP (vana\demo.lua): a timelapse, snow, rain, a weather tour, a camera orbit to show
+            -- VanaCore off while playing, each put back as it was when stopped
+            for _, row in ipairs(M.demo ~= nil and M.demo.rows() or {}) do
                 rows[#rows + 1] = row
             end
             for _, row in ipairs({
