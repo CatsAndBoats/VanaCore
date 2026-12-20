@@ -119,7 +119,7 @@ constexpr const char* kEffectKeys[] = {"ao", "tex_sharp",      "radius",      "g
                                        "clarity", "elight", "elight_radius", "elight_warp", "elight_lantern", "elight_dim", "elight_actor",
                                        "elight_spell", "elight_spell_radius", "elight_spell_block", "elight_lamp", "elight_lamp_radius", "elight_lamp_count", "elight_lamp_shadow", "elight_lamp_soft", "elight_lamp_sharp", "elight_lamp_weather", "elight_fire",
                                        "ao_quality", "ao_chars", "ao_soft_chars", "sun_rings", "sun_ring_spacing", "sun_detail", "sun_far_hold", "sun_near_hold", "sun_roll", "sun_plants", "sun_plants_still", "sun_fade", "normalmap", "normalmap_strength", "normalmap_view", "normalmap_refl", "normalmap_fx", "pom", "pom_depth", "pom_shadow", "pom_refl",
-                                       "moon_size", "moon_brightness", "sun_disc", "sun_disc_size", "sun_disc_fade", "sun_glow", "sun_haze", "sun_haze_size", "sun_haze_line", "sun_haze_speed", "sun_shimmer", "night", "night_moon", "night_bright", "night_bright_ambient", "day_bright", "indoor_light", "ambient_force", "day_night_warmth", "player_light", "player_light_radius", "player_light_warm", "player_light_day", "textbatch", "batch", "charbatch", "hudbatch", "drawthread", "gfxthread", "fethread", "frames_ahead"};
+                                       "moon_size", "moon_brightness", "sun_disc", "sun_disc_size", "sun_disc_fade", "sun_glow", "sun_haze", "sun_haze_size", "sun_haze_line", "sun_haze_speed", "sun_shimmer", "night", "night_moon", "night_bright", "night_bright_ambient", "day_bright", "indoor_lighting", "indoor_light", "ambient_force", "day_night_warmth", "player_light", "player_light_radius", "player_light_warm", "player_light_day", "textbatch", "batch", "charbatch", "hudbatch", "drawthread", "gfxthread", "fethread", "frames_ahead"};
 
 std::wstring g_ini;
 std::wstring g_dir;          // VanaCore.exe's folder: relative paths start here
@@ -2214,10 +2214,12 @@ void track_grass_centre()
 // over each frame (vanacore_gfx_set_fixed_light). d3d8_sun.c otherwise judges by watching whether the zone's light moves with
 // the clock, and Palborough Mines, whose every environment is a fixed light's, had the sun's shadows (a player, 2026-11-04).
 // The model DAT as zonelines.cpp finds it: file id 100 + the zone below 0x100, 0x147B3 + (zone - 0x100) from there.
-bool track_fixed_light(unsigned zone)
+// sky_lit: its DAT says the sky lights it, so a Mog House's patio isn't taken for a room of it (d3d8_sun.c in_room)
+bool track_fixed_light(unsigned zone, bool& sky_lit)
 {
     static unsigned looked = ~0u;
     static int fixed = 0;
+    static bool sky = false;
     if (zone != looked) {
         looked = zone;
         std::vector<std::uint8_t> dat;
@@ -2229,8 +2231,10 @@ bool track_fixed_light(unsigned zone)
                                   : L"Graphics: zone %u isn't lit by a fixed light alone (its DAT, file %u): the sun's shadows as its light has them",
                        zone, file);
         fixed = light == 1 ? 1 : 0;
+        sky = light == 0;
     }
     vanacore_gfx_set_fixed_light(fixed);
+    sky_lit = sky;
     return fixed != 0;
 }
 
@@ -2280,7 +2284,9 @@ void track_focus()
     // a Mog House's own model DAT, not the city's whose zone id it has; none if the packet didn't say which room
     const unsigned room = packets::mog_house_room();
     const unsigned model = !packets::in_mog_house() ? zone : zone != 0 && room != 0 ? zone_casters::kRoom + room : 0;
-    const bool fixed = track_fixed_light(model);
+    bool sky_lit = false;
+    const bool fixed = track_fixed_light(model, sky_lit);
+    vanacore_gfx_set_moghouse(packets::in_mog_house() && !sky_lit ? 1 : 0); // lit as a Mog House's room, not its patio: the sun's shadows scaled by moghouse there
     lights::place(model, g_dir); // the placed lights for here (data\lights.json)
     track_rain_weathers(zone); // rain in thunder weather only where the zone has rain (graphics_rain.h)
     // dry grass outdoors only: not in a Mog House (the party list names the city there) or a zone with no sky (its DAT's fixed light)
@@ -2335,7 +2341,6 @@ void on_frame()
         track_daylight();
         zonelines::apply(g_zonelines);
         sparkles::apply(g_sparkles);
-        vanacore_gfx_set_moghouse(packets::in_mog_house() ? 1 : 0); // the sun's shadows scaled by moghouse there
         vanacore_gfx_set_warping(packets::warping() ? 1 : 0);        // the glow effects lighting toned down (elight_warp)
         water::on_frame(); // the game's water models, known as it loads them (water.detect, debug=11)
     }

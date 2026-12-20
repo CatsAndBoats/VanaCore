@@ -506,6 +506,7 @@ float g_gfx_sun_haze = 0.6f, g_gfx_sun_haze_size = 5.0f, g_gfx_sun_haze_line = 0
 float g_gfx_night = 0.5f, g_gfx_night_bright = 0.0f;
 float g_gfx_indoor_light = 0.0f, g_gfx_ambient_force = 0.0f, g_gfx_night_bright_ambient = 0.0f;
 float g_gfx_day_bright = 0.0f;
+int g_gfx_indoor_lighting = 1;
 
 /* (the moon's two settings and night are the draw preparation's, d3d8.c moon_adjust and night_light, and textbatch is this
  * file's: kept here, where every back end passes; NaN is the default, a key taken out of the settings) */
@@ -632,6 +633,8 @@ void gfx_fx_set(const char* key, float v)
         g_gfx_day_bright = v == v ? fminf(fmaxf(v, 0.0f), 3.0f) : 0.0f;
     else if (!strcmp(key, "indoor_light")) /* one setting, -1 to 1: under 0 darker, over it brighter (d3d8_sun.c indoor_level) */
         g_gfx_indoor_light = v == v ? fminf(fmaxf(v, -1.0f), 1.0f) : -0.5f;
+    else if (!strcmp(key, "indoor_lighting")) /* ... and its switch */
+        g_gfx_indoor_lighting = v == v ? v != 0.0f : 1;
     else if (!strcmp(key, "ambient_force"))
         g_gfx_ambient_force = v == v ? fminf(fmaxf(v, 0.0f), 1.0f) : 0.0f;
     else if (draws_set(key, v) || gfx_thread_set(key, v))

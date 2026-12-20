@@ -91,6 +91,13 @@ void d3d8_set_vana_minute(float minute)
     g_vana_minute = minute;
 }
 
+/* In a Mog House's room: not on its patio, which the zone-in packet flags as the Mog House too but which is outdoors - its sun
+ * moves with the clock (where its DAT says the sky lights it, graphics.cpp hasn't set g_moghouse to begin with) */
+static int in_room(void)
+{
+    return g_moghouse && (g_fixed_light || !g_sky.moved);
+}
+
 /* this world scene's GfxScene.indoors; w: the sun's world direction when this scene's lit draws voted for it, else NULL */
 static float sun_indoors(const float* w)
 {
@@ -127,7 +134,7 @@ static float sun_indoors(const float* w)
     else if (++g_sky.scenes == 600)
         rt_log("[recomp] d3d8: the sun hasn't moved with the clock in 600 scenes: a zone's fixed light, its shadows scaled by "
                "moghouse\n");
-    return g_moghouse || g_fixed_light ? 1.0f : g_sky.indoors;
+    return in_room() || g_fixed_light ? 1.0f : g_sky.indoors;
 }
 
 /* [graphics.effects] night: how far into the night the clock is (d3d8_night, GfxScene.night) - 0 from 07:00 to 17:00, 1 from 20:00
@@ -204,7 +211,7 @@ static void inside_ease(void)
     const float dt = was && now > was ? (float)fmin((double)(now - was) * 1e-9, 0.1) : 1.0f / 60.0f;
     was = now;
     const int fixed = !g_sky.moved && g_sky.since && now > g_sky.since && now - g_sky.since > 10000000000ull;
-    const float want = g_moghouse || g_fixed_light || fixed ? 1.0f : 0.0f;
+    const float want = in_room() || g_fixed_light || fixed ? 1.0f : 0.0f;
     g_inside += fminf(fmaxf(want - g_inside, -2.0f * dt), 2.0f * dt);
     g_roofed += fminf(fmaxf((g_in_sub ? 1.0f : 0.0f) - g_roofed, -2.0f * dt), 2.0f * dt);
 }
@@ -215,10 +222,11 @@ float d3d8_inside(void)
 }
 
 /* indoor_light as it is here: the setting, and 1 lower in a Mog House, -1 at the least - a Mog House stood far brighter than a
- * cave or a city's rooms at the same setting (Josh, 2026-12-09), lit whole by the game's point light and its lamp light */
+ * cave or a city's rooms at the same setting (Josh, 2026-12-09), lit whole by the game's point light and its lamp light. 0, the
+ * game's own, with Adjust Indoor & Dungeon Lighting off: a Mog House went to its darkest then (issue 96) */
 static float indoor_level(void)
 {
-    return gfx_maxf(g_gfx_indoor_light - (g_moghouse ? 1.0f : 0.0f), -1.0f);
+    return g_gfx_indoor_lighting ? gfx_maxf(g_gfx_indoor_light - (in_room() ? 1.0f : 0.0f), -1.0f) : 0.0f;
 }
 
 float d3d8_indoor_bright(void)

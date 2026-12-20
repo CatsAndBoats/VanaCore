@@ -850,6 +850,7 @@ extern float g_gfx_night, g_gfx_night_bright;
  * 1 (0 off): the least ambient light every lit draw of the world has, day and night, indoors and out (Windower's
  * game_forceambientlight, Ashita's /ambient) */
 extern float g_gfx_indoor_light, g_gfx_ambient_force;
+extern int g_gfx_indoor_lighting; /* [graphics.effects] indoor_lighting: indoor_light's switch; 0, indoors is as the game has it, a Mog House too */
 /* [graphics.effects] night_bright_ambient, 0 to 3 (0 off): Bright night's General lighting, the night's ambient raised (night_bright
  * itself raises the moon's light: d3d8_sun.c d3d8_brighten); with night_bright's switch (graphics.cpp) */
 extern float g_gfx_night_bright_ambient;
