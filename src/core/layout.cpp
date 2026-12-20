@@ -49,6 +49,7 @@ struct Seen {
     bool gave_valid = false;
     bool echo = false;      // last frame its addon asked for where it went the frame before (see addon_places)
     bool move = false;      // set() moved it: put at its entry's x, y at its next Begin
+    int focus_frame = -10;  // the last frame its addon asked for the focus (SetNextWindowFocus)
     ImVec2 pos{}, size{};   // as the last frame it was drawn in ended
     ImGuiWindow* window = nullptr; // ImGui's, once begun
     ImVec2 anchor{}, anchor_pos{}, anchor_size{}; // an own addon's: its place as a share of its screen, and for which (own_screen)
@@ -694,6 +695,35 @@ void own_screen(float w, float h, float game_w, float game_h)
     }
 }
 
+namespace {
+
+// A window whose addon asks for the focus at every Begin, to stay in front (Balloon's, with its Always on top), is only
+// brought to the front while another window is in use: a button pressed, a text box typed in, a drop-down or menu open
+// (which stays over it). Taking the focus, ImGui lets go of what's pressed in another window and closes its drop-downs: no
+// button of any window worked while a balloon was up (an addon's in a cutscene, reported 2026-12-20). One that asks for it
+// once, as it opens, has it.
+void yield_focus(Seen& s, int frame)
+{
+    const ImGuiContext& g = *GImGui;
+    if ((g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasFocus) == 0)
+        return;
+    const bool again = s.focus_frame >= frame - 1 && s.window != nullptr;
+    s.focus_frame = frame;
+    if (!again)
+        return;
+    const bool popup = std::any_of(g.OpenPopupStack.begin(), g.OpenPopupStack.end(), [&](const ImGuiPopupData& open) {
+        return open.Window == nullptr || open.Window->RootWindowPopupTree != s.window;
+    });
+    const bool pressed = g.ActiveId != 0 && g.ActiveIdWindow != nullptr && g.ActiveIdWindow->RootWindow != s.window;
+    if (!popup && !pressed)
+        return;
+    GImGui->NextWindowData.HasFlags &= ~ImGuiNextWindowDataFlags_HasFocus;
+    if (!popup && (s.window->Flags & ImGuiWindowFlags_NoBringToFrontOnFocus) == 0)
+        ImGui::BringWindowToDisplayFront(s.window);
+}
+
+} // namespace
+
 int before_begin(const char* name, const std::string& owner)
 {
     if (name == nullptr || GImGui == nullptr)
@@ -705,6 +735,7 @@ int before_begin(const char* name, const std::string& owner)
     Seen& s = g_seen[name];
     if (!owner.empty())
         s.owner = owner;
+    yield_focus(s, frame);
     addon_padding(own_owner(s.owner) || own_window_name(name));
     if (s.frame == frame)
         return flags_of(entry_of(name)); // begun again this frame: what it draws is added to the window as it is
