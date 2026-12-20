@@ -1,6 +1,11 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.74
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.75
+
+### Fixed
+- Addons should no longer be squashed or tiny when the game window opens on a second monitor of another size: the game's resolution, when it's auto or not set, now comes from the monitor the window opens on (where [window] position or the last place puts it) instead of the main one. A window kept on a 1920x1080 monitor beside a 3840x1200 main one drew the game at 3840x1200 stretched into the window, so Ashita addons, which draw in the game's pixels, came out narrow and small, and setting 1080p only lasted until the next start. Windows' own exclusive full screen still takes the main monitor (src\core\registry.cpp, src\core\registry_monitor.h, src\core\VanaCore.Core.vcxproj, docs\reference.md)
+
+## 0.9.74
 
 ### Fixed
 - Windower addons that log in for you at the title screen (AutoEnterKey and the like) should work again: Windower's setkey, keyboard_blockinput and mouse_blockinput commands now do what they do in Windower, typed as /setkey (or //setkey) or from an addon's send_command. setkey <key> [down|up] holds a key down in the game's keyboard until it's let go, by Windower's own key names; keyboard_blockinput keeps the player's keyboard from the game, only setkey's keys reaching it, and mouse_blockinput the mouse (Alt+F4 still closes the game). VanaCore had none of them, so an addon's Enter presses at the title screen did nothing. Taken from Windower's Hook.dll: its key name table, the held keys ORed into each keyboard state read (copied over it while blocked), buffered key presses dropped while blocked, and its on/off word (none switches, 1 or true is on). A Windower addon that unloads lets go of the keys it held and the blocks it set. An addon boot.txt loads after the login (Load addons after character login) is told at its load that it's at the title screen, as on Windower; the keys it presses from those load handlers are left out, so it doesn't press Enter in the world. An addon unloading itself never changed boot.txt (only a typed /addon unload does) (src\core\compat\windower\keyboard.cpp, src\core\compat\windower\keyboard.hpp, src\core\console.cpp, src\core\plugins.cpp, src\core\plugins.hpp, src\core\cmdhelp.cpp, src\core\lua\compat\windower.lua, src\core\VanaCore.Core.vcxproj, docs\reference.md, docs\windower-api.md)
