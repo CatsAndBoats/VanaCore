@@ -13,6 +13,7 @@ In game (//vana works the same):
   /vana toggles           the Graphics page's Toggles: each effect switched on and off, one at a time (/vana layers too)
   /vana toggle shadows    switches one of them from the chat, a bind or a macro (on or off after it sets it; alone, the names)
   /vana gamepad           the Client page's Gamepads (/gamepad too)
+  /vana discord           the Client page's Discord: the status on your Discord profile and what it shows
   /vana pivot             the Pivot page: the DAT overlays (/pivot too)
   /vana hud               the HUD Manager, as /hud
   /vana presets           the Presets page: save, load and export presets (/vana import: its Import)
@@ -1803,6 +1804,8 @@ local function row_height(row, sec, room)
         return S(ROW_H) + lines * S(LAYER_H) + math.max(0, lines - 1) * S(LAYER_GAP) + S(8)
     elseif row.kind == 'banner' then
         return S(M.BANNER_H) + S(12)
+    elseif row.kind == 'discord_card' then
+        return S(M.DISCORD_H) + S(12)
     elseif row.kind == 'charcopy' then
         return S(ROW_H) + S(8)
     elseif row.kind == 'textfile' then
@@ -2545,7 +2548,7 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
     elseif row.kind == 'colour' then
         left = draw_colour(row, id, right, cy, enabled, alpha)
     elseif row.kind == 'text' then
-        -- a line typed in (Discord's Application ID; data.lua), a drop-down's width (text_box)
+        -- a line typed in (Client > Discord's Application ID; data.lua), a drop-down's width (text_box)
         local width = S(M.SLIDER_W - M.RESET_W)
         left = right - width
         text_box(row, id, left, width, cy, enabled, alpha)
@@ -3052,6 +3055,63 @@ local function draw_banner(row, lx, right, y)
     M.text_centred(dl, bx, ty, bw, S(22), row.tagline or '', P.white, fonts.semi, BODY)
 end
 
+-- The card at the top of Client > Discord: the status as the Discord profile shows it now (vana.discord.preview, looked at
+-- twice a second): the app's picture, the title, the two lines and the time, and at its top right whether it's up. Faded
+-- while it's off
+M.DISCORD_H = 136 -- (unscaled: 12 + the top line 18 + 8 + the picture 84 + 14)
+M.DISCORD_STATES = { off = 'Off', searching = 'Looking for Discord', shown = 'Showing now', other = 'Another character is shown' }
+function M.draw_discord_card(lx, right, y)
+    local dl = imgui.GetWindowDrawList()
+    local now = clock()
+    if st.discord == nil or now - st.discord.at >= 0.5 then
+        local ok, got = pcall(vana.discord.preview)
+        st.discord = { at = now, card = ok and got or {} }
+    end
+    local card = st.discord.card
+    local w, r, fade = right - lx, S(10), card.state == 'off' and 0.4 or 1
+    M.fill(dl, lx, y, w, S(M.DISCORD_H), P.well, r)
+    M.outline(dl, lx, y, w, S(M.DISCORD_H), P.well_edge, r)
+    M.text_mid(dl, lx + S(16), y + S(21), 'Playing', P.text2, fonts.text, SMALL, fade)
+    M.text_right_mid(dl, right - S(16), y + S(21), M.DISCORD_STATES[card.state] or '', card.state == 'shown' and P.green or P.dim,
+                     fonts.text, SMALL)
+    local ix, iy, side = lx + S(16), y + S(38), S(84)
+    local picture = nil
+    if card.app == 'vanacore' then
+        picture = M.logo.texture
+    elseif card.app == 'catseyexi' then
+        picture = M.logo.gem
+    end
+    if picture ~= nil then
+        dl:AddImage(picture, { ix, iy }, { ix + side, iy + side }, { 0, 0 }, { 1, 1 }, M.u32(P.white, fade))
+    else -- (a Custom app's own picture isn't known here)
+        M.fill(dl, ix, iy, side, side, P.hover, S(8), nil, fade)
+        M.icon_centred(dl, ix + side / 2, iy + side / 2, 'gamepad', P.dim, 28, fade)
+    end
+    -- the title, the lines there are and the time, centred beside the picture
+    local tx = ix + side + S(16)
+    local room = right - S(16) - tx
+    local lines = { { card.title or 'Your application', P.white, fonts.semi, BODY + 2, 24 } }
+    for _, key in ipairs({ 'line1', 'line2' }) do
+        if card[key] ~= nil then
+            lines[#lines + 1] = { card[key], P.text, fonts.text, BODY, 20 }
+        end
+    end
+    local tall = 20 -- (the time's)
+    for _, line in ipairs(lines) do
+        tall = tall + line[5]
+    end
+    local ty = iy + (side - S(tall)) / 2
+    for _, line in ipairs(lines) do
+        M.text_mid(dl, tx, ty + S(line[5]) / 2, M.fit(line[1], room, line[3], line[4]), line[2], line[3], line[4], fade)
+        ty = ty + S(line[5])
+    end
+    local played = math.max(0, os.time() - (card.start or os.time()))
+    local hours, minutes, seconds = math.floor(played / 3600), math.floor(played / 60) % 60, played % 60
+    M.icon_centred(dl, tx + S(7), ty + S(10), 'gamepad', P.green, 12, fade)
+    M.text_mid(dl, tx + S(20), ty + S(10), hours > 0 and string.format('%d:%02d:%02d', hours, minutes, seconds)
+                                           or string.format('%d:%02d', minutes, seconds), P.green, fonts.semi, SMALL, fade)
+end
+
 -- Graphics > Toggles (data.lua: layers): a line with how many are on and All off and Put back, then a chip a layer, two to a
 -- line, on a dark well with a green border and tick while it's on and grey with a cross while it's off (eased between); a
 -- click switches it. One
@@ -3380,6 +3440,9 @@ local function draw_row(page, sec, row, x, y, w, ctx)
 
     if row.kind == 'banner' then
         draw_banner(row, lx, right, y + S(4))
+        return h
+    elseif row.kind == 'discord_card' then
+        M.draw_discord_card(lx, right, y + S(4))
         return h
     elseif row.kind == 'layers' then
         draw_layers(row, id, lx, right, y)
@@ -7156,6 +7219,8 @@ vana.events.on('command', function (e)
                 st.sub[page.id] = 'Toggles' -- the Graphics page at its Toggles
             elseif what == 'gamepad' or what == 'gamepads' then
                 st.sub[page.id] = 'Gamepads' -- the Client page at its Gamepads
+            elseif what == 'discord' then
+                st.sub[page.id] = 'Discord' -- the Client page at its Discord
             elseif what == 'commands' then
                 st.sub[page.id] = 'Commands' -- the Client page at its Commands
             elseif what == 'boot' then

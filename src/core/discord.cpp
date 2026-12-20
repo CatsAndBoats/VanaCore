@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <lua.hpp>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -33,6 +34,7 @@ namespace {
 constexpr char kAppId[] = "1560327334966337547";
 constexpr char kArt[] = "logo";
 constexpr char kArtText[] = "CatsEyeXI"; // what resting the mouse on the art says
+constexpr char kCatsEyeXIName[] = "CatsEyeXI - FFXI"; // the application's name at Discord, for /vana's preview
 constexpr char kVanaCoreAppId[] = "1579627472524152966";
 constexpr char kVanaCoreArt[] = "logo_square";
 // VanaCore's activity's own name, shown in place of the application's, and what its art says. A Discord that doesn't
@@ -49,6 +51,7 @@ constexpr std::uint32_t kMaxFrame = 64 * 1024; // a frame from Discord longer th
 constexpr ULONGLONG kReadyMs = 15000;    // a pipe that hasn't said READY by then isn't Discord's (or Discord is stuck)
 constexpr int kInvalidClient = 4000;     // the code of Discord's close for an application it doesn't know
 constexpr size_t kMaxText = 128;         // Discord's longest details and state
+constexpr size_t kMinText = 2;           // and its shortest
 // 0x00B's LogoutState for a zone change, and into a Mog House (1 is a logout: GP_GAME_LOGOUT_STATE)
 constexpr std::uint8_t kZoneChange = 2, kMyRoom = 3;
 // Of the games on this PC, Discord shows one: the best rank there is, and of a rank the game that claimed it first
@@ -64,6 +67,7 @@ struct Game {
     std::string name;      // Shift-JIS, as the game has it
     std::uint8_t main_job = 0, main_level = 0, sub_job = 0, sub_level = 0;
     std::uint16_t zone = 0;
+    unsigned party = 0, alliance = 0; // members, the player among them; alliance 0 outside one
     std::int64_t start = 0; // Unix seconds: the character's login, else the game's start
     bool operator==(const Game&) const = default;
 };
@@ -71,10 +75,22 @@ struct Game {
 // [discord] app: Default is the one for the game (VanaCore's for PlayOnline as installed, else CatsEyeXI's)
 enum class App { Default, VanaCore, CatsEyeXI, Custom };
 
+// What a slot shows. Title's None is the game's name.
+enum class Piece { None, Name, Jobs, JobsNoLevels, Zone, Party, Server, Text };
+
+// A line of the activity: two pieces side by side
+struct Slots {
+    Piece first = Piece::None, second = Piece::None;
+    bool operator==(const Slots&) const = default;
+};
+
 // [discord]
 struct Settings {
     bool enabled = true;
-    bool name = true;         // name: the character's name shown
+    Piece title = Piece::None;                 // title
+    Slots line1{ Piece::Name, Piece::Jobs };   // line1, line1.second
+    Slots line2{ Piece::Zone, Piece::None };   // line2, line2.second
+    std::string text;                          // text: the player's own, UTF-8
     App app = App::Default;   // app
     std::string id;           // app.id: app=custom's application, its digits
     bool operator==(const Settings&) const = default;
@@ -86,6 +102,7 @@ struct Application {
     const char* art = kArt;
     const char* art_text = nullptr; // nullptr: none
     const char* name = nullptr;     // the activity's own name; nullptr: the application's
+    const char* title = nullptr;    // the name the profile shows, for /vana's preview; nullptr: not known (app=custom)
 };
 
 std::mutex g_lock; // g_game, g_settings
@@ -122,7 +139,7 @@ unsigned g_nonce = 0;
 std::vector<char> g_in;  // what Discord sent that isn't a whole frame yet
 HANDLE g_claim = nullptr; // this game's claim to its rank: a named event, there while this game holds it open
 int g_claimed = -1;       // the rank g_claim is for
-bool g_shown = true;      // this game's activity is the one shown (false: another game's is), for the log
+std::atomic<bool> g_shown{true}; // this game's activity is the one shown (false: another game's is), for the log
 
 // ---- the game's side (its thread) ----------------------------------------------------------------------------------
 
@@ -159,8 +176,18 @@ Game read_game()
     }
     game::PartyMember members[18];
     game::Alliance alliance;
-    if (game::party(members, alliance))
+    if (game::party(members, alliance)) {
         out.zone = packets::player_zone(members[0].zone);
+        for (const game::PartyMember& member : members)
+            if (member.active)
+                ++(member.slot < 6 ? out.party : out.alliance);
+        if (out.alliance != 0)
+            out.alliance += out.party;
+    }
+    if (out.party == 0 && g_seen.in_world) { // between zones
+        out.party = g_seen.party;
+        out.alliance = g_seen.alliance;
+    }
     if (out.zone == 0 && g_seen.in_world)
         out.zone = g_seen.zone;
     return out;
@@ -198,12 +225,72 @@ std::string clamp(std::string text)
     return text;
 }
 
-// "WAR75", "" before the job is known
-std::string job(std::uint8_t id, std::uint8_t level)
+// "WAR75" ("WAR" without `levels`), "" before the job is known
+std::string job(std::uint8_t id, std::uint8_t level, bool levels)
 {
     const char* abbr = id != 0 && level != 0 ? ashita::resource_string("jobs.names_abbr", id, 0) : nullptr;
     const std::string text = utf8(abbr);
-    return text.empty() ? text : text + std::to_string(level);
+    return text.empty() || !levels ? text : text + std::to_string(level);
+}
+
+// "WAR75/NIN37", "WAR/NIN" without `levels`
+std::string jobs(const Game& game, bool levels)
+{
+    const std::string main = job(game.main_job, game.main_level, levels);
+    const std::string sub = job(game.sub_job, game.sub_level, levels);
+    return main.empty() || sub.empty() ? main : main + "/" + sub;
+}
+
+// "Solo", "Party 3/6", "Alliance 12/18"
+std::string party(const Game& game)
+{
+    if (game.alliance != 0)
+        return "Alliance " + std::to_string(game.alliance) + "/18";
+    return game.party > 1 ? "Party " + std::to_string(game.party) + "/6" : std::string("Solo");
+}
+
+// What `piece` says of the character now, "" for nothing (or not known yet)
+std::string piece_text(Piece piece, const Game& game, const Settings& settings)
+{
+    switch (piece) {
+    case Piece::Name: return utf8(game.name.c_str());
+    case Piece::Jobs: return jobs(game, true);
+    case Piece::JobsNoLevels: return jobs(game, false);
+    case Piece::Zone: return game.zone != 0 ? utf8(ashita::resource_string("zones.names", game.zone, 0)) : std::string();
+    case Piece::Party: return party(game);
+    case Piece::Server: return client::retail() ? std::string("Retail") : client::server_name();
+    case Piece::Text: return settings.text;
+    case Piece::None: break;
+    }
+    return {};
+}
+
+// A line's two pieces as one: "Name (WAR75/NIN37)", jobs after something in brackets, anything else after a dash. "" for
+// one shorter than Discord takes
+std::string line_text(const Slots& slots, const Game& game, const Settings& settings)
+{
+    std::string out = piece_text(slots.first, game, settings);
+    const std::string second = piece_text(slots.second, game, settings);
+    const bool is_jobs = slots.second == Piece::Jobs || slots.second == Piece::JobsNoLevels;
+    if (out.empty())
+        out = second;
+    else if (!second.empty())
+        out += is_jobs ? " (" + second + ")" : " - " + second;
+    return out.size() >= kMinText ? clamp(std::move(out)) : std::string();
+}
+
+// The activity's three lines for `game`, what the profile shows: title "" for the game's own name, a line "" for none. At
+// the character select only "Character select"
+struct Lines {
+    std::string title, line1, line2;
+};
+
+Lines lines(const Game& game, const Settings& settings)
+{
+    if (!game.in_world)
+        return { {}, {}, "Character select" };
+    return { line_text({ settings.title, Piece::None }, game, settings), line_text(settings.line1, game, settings),
+             line_text(settings.line2, game, settings) };
 }
 
 // An application ID as Discord has them: kMinId to kMaxId digits
@@ -221,35 +308,26 @@ Application application(const Settings& settings)
     if (app == App::Default)
         app = client::retail() ? App::VanaCore : App::CatsEyeXI;
     if (app == App::VanaCore)
-        return { kVanaCoreAppId, kVanaCoreArt, kVanaCoreName, kVanaCoreName };
+        return { kVanaCoreAppId, kVanaCoreArt, kVanaCoreName, kVanaCoreName, kVanaCoreName };
     if (app == App::Custom)
-        return { settings.id, kArt, nullptr, nullptr };
-    return { kAppId, kArt, kArtText, nullptr };
+        return { settings.id, kArt, nullptr, nullptr, nullptr };
+    return { kAppId, kArt, kArtText, nullptr, kCatsEyeXIName };
 }
 
-// The activity for `game`: details the character and its jobs ("Name (WAR75/NIN37)", "WAR75/NIN37" with name=0), state
-// its zone; at the character select, "Character select". Timed from the login, else the game's start. Named and shown
-// as `app` has it.
-json::Value activity(const Game& game, bool show_name, const Application& app)
+// The activity for `game`: its name the title, details line 1, state line 2 (lines). Timed from the login, else the
+// game's start. Named and shown as `app` has it.
+json::Value activity(const Game& game, const Settings& settings, const Application& app)
 {
     json::Value out = json::Value::make_object();
-    if (app.name != nullptr)
+    const Lines shown = lines(game, settings);
+    if (!shown.title.empty())
+        out["name"] = shown.title;
+    else if (app.name != nullptr)
         out["name"] = app.name;
-    if (game.in_world) {
-        std::string jobs = job(game.main_job, game.main_level);
-        if (const std::string sub = job(game.sub_job, game.sub_level); !jobs.empty() && !sub.empty())
-            jobs += "/" + sub;
-        const std::string name = show_name ? utf8(game.name.c_str()) : std::string();
-        if (!name.empty())
-            out["details"] = clamp(jobs.empty() ? name : name + " (" + jobs + ")");
-        else
-            out["details"] = jobs.empty() ? std::string("In Vana'diel") : jobs;
-        const char* zone = game.zone != 0 ? ashita::resource_string("zones.names", game.zone, 0) : nullptr;
-        if (const std::string text = utf8(zone); text.size() >= 2) // Discord's shortest
-            out["state"] = clamp(text);
-    } else {
-        out["state"] = "Character select";
-    }
+    if (!shown.line1.empty())
+        out["details"] = shown.line1;
+    if (!shown.line2.empty())
+        out["state"] = shown.line2;
     if (game.start != 0)
         out["timestamps"]["start"] = game.start;
     json::Value& assets = out["assets"];
@@ -515,7 +593,7 @@ DWORD step()
         log::write(mine ? L"Discord: this game's character is the one shown again"
                         : L"Discord: another game's character is the one shown (the Main, else the first): none from this game");
     }
-    const json::Value now_activity = mine ? activity(game, settings.name, app) : json::Value(); // null clears it
+    const json::Value now_activity = mine ? activity(game, settings, app) : json::Value(); // null clears it
     std::string text = mine ? json::dump(now_activity) : std::string();
     if (text == g_sent)
         return kListenMs;
@@ -556,6 +634,85 @@ void read_app(const wchar_t* ini, Settings& settings)
             settings.id += static_cast<char>(*c);
 }
 
+// [discord] `key`'s piece; `fallback` without one (or a word it doesn't know)
+Piece read_piece(const wchar_t* ini, const wchar_t* key, Piece fallback)
+{
+    constexpr struct {
+        const wchar_t* word;
+        Piece piece;
+    } kPieces[] = {
+        { L"none", Piece::None }, { L"name", Piece::Name },   { L"jobs", Piece::Jobs },     { L"jobs.short", Piece::JobsNoLevels },
+        { L"zone", Piece::Zone }, { L"party", Piece::Party }, { L"server", Piece::Server }, { L"text", Piece::Text },
+    };
+    wchar_t text[32] = {};
+    GetPrivateProfileStringW(L"discord", key, L"", text, 32, ini);
+    for (const auto& each : kPieces)
+        if (_wcsicmp(text, each.word) == 0)
+            return each.piece;
+    return fallback;
+}
+
+// [discord] title, line1, line1.second, line2, line2.second and text into `settings`. name=0 (the switch before the slots)
+// still leaves the name out of line1 when line1 isn't set
+void read_slots(const wchar_t* ini, Settings& settings)
+{
+    if (GetPrivateProfileIntW(L"discord", L"name", 1, ini) == 0)
+        settings.line1.first = Piece::None;
+    settings.title = read_piece(ini, L"title", settings.title);
+    settings.line1 = { read_piece(ini, L"line1", settings.line1.first), read_piece(ini, L"line1.second", settings.line1.second) };
+    settings.line2 = { read_piece(ini, L"line2", settings.line2.first), read_piece(ini, L"line2.second", settings.line2.second) };
+    wchar_t text[kMaxText + 1] = {};
+    GetPrivateProfileStringW(L"discord", L"text", L"", text, static_cast<DWORD>(std::size(text)), ini);
+    char narrow[kMaxText * 3 + 1] = {};
+    WideCharToMultiByte(CP_UTF8, 0, text, -1, narrow, static_cast<int>(std::size(narrow)), nullptr, nullptr);
+    settings.text = narrow;
+}
+
+// Who is logged in, kept between zones; the title screen or the character select (a logout) forgets them, so the next
+// login is timed afresh. The game's thread.
+void follow_login()
+{
+    const std::string name = game::local_player_name();
+    const bool zoning = packets::zoning(!name.empty());
+    if (!name.empty()) {
+        if (name != g_who) {
+            g_who = name;
+            g_login = static_cast<std::int64_t>(std::time(nullptr));
+        }
+    } else if (!(zoning && zone_change())) {
+        g_who.clear();
+    }
+}
+
+// vana.discord.preview() (discord.hpp)
+int lua_preview(lua_State* L)
+{
+    Settings settings;
+    {
+        const std::lock_guard lock(g_lock);
+        settings = g_settings;
+    }
+    follow_login(); // (on_frame doesn't with enabled=0)
+    const Game game = read_game();
+    const Lines shown = lines(game, settings);
+    const Application app = application(settings);
+    const auto set = [L](const char* key, const std::string& value) {
+        if (value.empty())
+            return;
+        lua_pushlstring(L, value.data(), value.size());
+        lua_setfield(L, -2, key);
+    };
+    lua_createtable(L, 0, 6);
+    set("title", !shown.title.empty() ? shown.title : app.title != nullptr ? std::string(app.title) : std::string());
+    set("line1", shown.line1);
+    set("line2", shown.line2);
+    set("app", app.id == kVanaCoreAppId ? "vanacore" : app.id == kAppId ? "catseyexi" : "custom");
+    set("state", !settings.enabled ? "off" : !g_connected ? "searching" : g_shown ? "shown" : "other");
+    lua_pushnumber(L, static_cast<lua_Number>(game.start));
+    lua_setfield(L, -2, "start");
+    return 1;
+}
+
 } // namespace
 
 void reload(const wchar_t* ini)
@@ -565,9 +722,11 @@ void reload(const wchar_t* ini)
     Settings settings;
     const bool file = ini != nullptr && ini[0] != L'\0';
     // on unless the player turns it off ([discord] enabled=0); with no vanacore.ini too
-    settings.enabled = !file || GetPrivateProfileIntW(L"discord", L"enabled", 1, ini) != 0;
-    settings.name = !file || GetPrivateProfileIntW(L"discord", L"name", 1, ini) != 0;
+    const auto on = [&](const wchar_t* key) { return !file || GetPrivateProfileIntW(L"discord", key, 1, ini) != 0; };
+    settings.enabled = on(L"enabled");
     read_app(file ? ini : nullptr, settings);
+    if (file)
+        read_slots(ini, settings);
     {
         const std::lock_guard lock(g_lock);
         if (g_read && settings == g_settings)
@@ -609,18 +768,7 @@ void on_frame()
     g_next_read = now + (connected ? kReadMs : kIdleReadMs);
     g_was_connected = connected;
 
-    // Who is logged in, kept between zones; the title screen or the character select (a logout) forgets them, so the
-    // next login is timed afresh
-    const std::string name = game::local_player_name();
-    const bool zoning = packets::zoning(!name.empty());
-    if (!name.empty()) {
-        if (name != g_who) {
-            g_who = name;
-            g_login = static_cast<std::int64_t>(std::time(nullptr));
-        }
-    } else if (!(zoning && zone_change())) {
-        g_who.clear();
-    }
+    follow_login();
     if (!connected)
         return;
     const Game state = read_game();
@@ -632,6 +780,14 @@ void on_frame()
         g_game = state;
     }
     SetEvent(g_wake);
+}
+
+void add_lua(lua_State* L)
+{
+    lua_createtable(L, 0, 1);
+    lua_pushcfunction(L, &lua_preview);
+    lua_setfield(L, -2, "preview");
+    lua_setfield(L, -2, "discord");
 }
 
 } // namespace vanacore::discord

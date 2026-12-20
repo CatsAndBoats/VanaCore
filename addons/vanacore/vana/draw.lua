@@ -249,12 +249,13 @@ M.BODY, M.SMALL = 16, 13.5 -- the text sizes
 local BODY, SMALL = M.BODY, M.SMALL
 
 -------------------------------------------------------------------------------
--- The logo (addons\vanacore\vana\logo.png) and Client > VanaCore's banner (banner.png: the README's, 1024 x 256) as
+-- The logo (addons\vanacore\vana\logo.png), Client > VanaCore's banner (banner.png: the README's, 1024 x 256) and
+-- Client > Discord's picture for the CatsEyeXI app (discord_catseyexi.png) as
 -- textures for ImGui, made through VanaCore's own D3DX (what Ashita addons call) on the game's device. nil when they
 -- can't be: the tile shows a V and the banner the name instead.
 -------------------------------------------------------------------------------
 
-M.logo = { tried = false, texture = nil, holder = nil, banner = nil, banner_holder = nil }
+M.logo = { tried = false, texture = nil, holder = nil, banner = nil, banner_holder = nil, gem = nil, gem_holder = nil }
 
 function M.load_logo()
     local logo = M.logo
@@ -278,12 +279,13 @@ function M.load_logo()
     end
     logo.holder, logo.texture = load('logo.png')
     logo.banner_holder, logo.banner = load('banner.png')
+    logo.gem_holder, logo.gem = load('discord_catseyexi.png')
 end
 
 function M.release_logo()
     local logo = M.logo
     local ok, ffi = pcall(require, 'ffi')
-    for _, texture in ipairs({ logo.texture or false, logo.banner or false }) do
+    for _, texture in ipairs({ logo.texture or false, logo.banner or false, logo.gem or false }) do
         if texture and ok then
             -- IUnknown::Release, the vtable's third slot
             pcall(function ()
@@ -293,6 +295,7 @@ function M.release_logo()
         end
     end
     logo.texture, logo.holder, logo.banner, logo.banner_holder = nil, nil, nil, nil
+    logo.gem, logo.gem_holder = nil, nil
 end
 
 -------------------------------------------------------------------------------

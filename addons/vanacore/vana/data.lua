@@ -2306,8 +2306,10 @@ TIPS.rows = {
         .. 'A full path to a .ttf, .otf or .ttc file works too, set in vanacore.ini ([client] imgui.font).',
     ['addons.silent'] = 'No "Loaded:" line in the chat log as an addon loads or unloads. Errors still show.',
     ['addons.plugins.silent'] = 'No "Loaded:" line in the chat log as a plugin loads or unloads. Errors still show.',
-    ['discord.enabled'] = 'Shows your character, jobs and zone on your Discord profile. Needs the Discord app running.',
-    ['discord.name'] = 'Puts your character\'s name in the Discord status. Off: the jobs and the zone only.',
+    ['discord.enabled'] = 'Shows what you\'re playing on your Discord profile. Needs the Discord app running.',
+    ['discord.title'] = 'The big line at the top.',
+    ['discord.line1'] = 'Up to two things side by side.',
+    ['discord.line2'] = 'Up to two things side by side.',
     ['discord.app'] = 'The game your Discord profile shows you playing, with its logo. Custom: your own Discord application.',
     ['discord.app.id'] = 'Your Discord application\'s ID (General Information in the Discord Developer Portal). Its art named "logo" is shown.',
     -- Client: Developer
@@ -4204,7 +4206,7 @@ local TABS = {
     },
     {
         name = 'Client',
-        aliases = { 'developer', 'mcp', 'gamepad', 'gamepads', 'commands', 'boot' }, -- (window, input, game, display: Graphics' and Game Options' since 2026-12-06)
+        aliases = { 'developer', 'mcp', 'gamepad', 'gamepads', 'discord', 'commands', 'boot' }, -- (window, input, game, display: Graphics' and Game Options' since 2026-12-06)
         buttons = { { 'Frame stats', function () vana.chat.run('/vana stats') end, 'account_tree', 'Frame stats: where a frame goes (/vana stats)' },
                     { 'Performance graph', function () vana.chat.run('/vana graph') end, 'show_chart', 'Performance graph: FPS and more, 1 minute (/vana graph)' } },
         rows = function ()
@@ -4555,24 +4557,6 @@ local TABS = {
                 toggle('Hide key bind lines', 'input', 'keyboard.silentbinds', false),
                 toggle('Hide addon load lines', 'addons', 'silent', false),
                 toggle('Hide plugin load lines', 'addons', 'plugins.silent', false),
-                subheader('Discord'),
-                (function (row) row.rebuild = true return row end)( -- Show character name locks and unlocks by it
-                    toggle('Discord status', 'discord', 'enabled', true)),
-                (function (row) row.lock_if = function () return (tonumber(vana.config.get('discord', 'enabled') or '') or 1) == 0 end return row end)(
-                    toggle('Show character name', 'discord', 'name', true)),
-                -- the application the profile shows as the game; its default VanaCore's for PlayOnline as installed, else
-                -- CatsEyeXI's (src/core/discord.cpp's application()). Custom: the ID typed in the row under it
-                (function (row)
-                    row.dropdown = true
-                    row.lock_if = function () return (tonumber(vana.config.get('discord', 'enabled') or '') or 1) == 0 end
-                    return row
-                end)(choice('Discord app', 'discord', 'app',
-                            vana.game ~= nil and vana.game.server ~= nil and (vana.game.server() or {}).retail and 'vanacore' or 'catseyexi',
-                            { { 'vanacore', 'VanaCore' }, { 'catseyexi', 'CatsEyeXI' }, { 'custom', 'Custom' } })),
-                { kind = 'text', label = 'Application ID', section = 'discord', key = 'app.id', default = '', digits = true,
-                  placeholder = 'Application ID', sub = true,
-                  show_if = function () return (vana.config.get('discord', 'app') or ''):lower() == 'custom' end,
-                  lock_if = function () return (tonumber(vana.config.get('discord', 'enabled') or '') or 1) == 0 end },
                 subheader('Compatibility'),
                 choice('Keyboard hook thread (Linux / Proton)', 'input', 'keyboard.hookthread', 'auto', { { 'auto', 'Auto' }, { '1', 'Own thread' }, { '0', "Game's thread" } }, true),
                 choice('DEP at start (Mac / CrossOver)', 'client', 'dep', 'auto', { { 'auto', 'Auto' }, { '1', 'On' }, { '0', 'Off' } }, true),
@@ -4593,7 +4577,71 @@ local TABS = {
             }) do
                 table.insert(rows, i, row)
             end
-            -- Commands, after Gamepads (/vana commands): each of VanaCore's commands, and a switch for those it can do without
+            -- Discord, after Gamepads (/vana discord): the status on the player's Discord profile and what it shows
+            -- ([discord], src/core/discord.cpp)
+            local function discord_rows()
+                local function off(key) return (tonumber(vana.config.get('discord', key) or '') or 1) == 0 end
+                local status_row = toggle('Discord status', 'discord', 'enabled', true)
+                status_row.rebuild = true -- the rows under it lock and unlock by it
+                -- the application the profile shows as the game; its default VanaCore's for PlayOnline as installed, else
+                -- CatsEyeXI's (src/core/discord.cpp's application()). Custom: the ID typed in the row under it
+                local app = choice('Discord app', 'discord', 'app',
+                                   vana.game ~= nil and vana.game.server ~= nil and (vana.game.server() or {}).retail and 'vanacore' or 'catseyexi',
+                                   { { 'vanacore', 'VanaCore' }, { 'catseyexi', 'CatsEyeXI' }, { 'custom', 'Custom' } })
+                app.dropdown = true
+                app.lock_if = function () return off('enabled') end
+                -- what each of the status's lines shows, two side by side on Line 1 and Line 2 (row.also); the words
+                -- discord.cpp's read_piece takes
+                local function pieces(first)
+                    return { { 'none', first }, { 'name', 'Character name' }, { 'jobs', 'Jobs' }, { 'jobs.short', 'Jobs, no levels' },
+                             { 'zone', 'Zone' }, { 'party', 'Party size' }, { 'server', 'Server' }, { 'text', 'Own text' } }
+                end
+                local function slot(label, key, default, first)
+                    local row = dropdown(label, 'discord', key, default, pieces(first or 'Nothing'))
+                    row.lock_if = function () return off('enabled') end
+                    return row
+                end
+                local function line(label, key, default, second)
+                    local row = slot(label, key, default)
+                    row.also = slot(label .. ' second', key .. '.second', second)
+                    row.parts = { slot(label, key, default), row.also }
+                    return row
+                end
+                local slots = { slot('Title', 'title', 'none', 'Game name'),
+                                -- (name=0, the switch before the slots: no name on line 1 until one is picked)
+                                line('Line 1', 'line1', off('name') and 'none' or 'name', 'jobs'), line('Line 2', 'line2', 'zone', 'none') }
+                local function own_text()
+                    for _, row in ipairs(slots) do
+                        if M.read(row) == 'text' or (row.also ~= nil and M.read(row.also) == 'text') then
+                            return true
+                        end
+                    end
+                    return false
+                end
+                local rows = { header('Discord') }
+                if vana.discord ~= nil and vana.discord.preview ~= nil then
+                    rows[#rows + 1] = { kind = 'discord_card' } -- the status as the profile shows it now (vana.lua)
+                end
+                for _, row in ipairs({
+                    status_row,
+                    app,
+                    { kind = 'text', label = 'Application ID', section = 'discord', key = 'app.id', default = '', digits = true,
+                      placeholder = 'Application ID', sub = true,
+                      show_if = function () return (vana.config.get('discord', 'app') or ''):lower() == 'custom' end,
+                      lock_if = function () return off('enabled') end },
+                    subheader('Layout'),
+                    slots[1], slots[2], slots[3],
+                    { kind = 'text', label = 'Own text', section = 'discord', key = 'text', default = '', placeholder = 'Own text',
+                      show_if = own_text, lock_if = function () return off('enabled') end },
+                }) do
+                    rows[#rows + 1] = row
+                end
+                return rows
+            end
+            for _, row in ipairs(discord_rows()) do
+                rows[#rows + 1] = row
+            end
+            -- Commands, after Discord (/vana commands): each of VanaCore's commands, and a switch for those it can do without
             for _, row in ipairs(commands_rows()) do
                 rows[#rows + 1] = row
             end

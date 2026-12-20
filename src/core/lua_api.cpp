@@ -48,6 +48,7 @@
 #include "console.hpp"
 #include "crowd.hpp"
 #include "dats.hpp"
+#include "discord.hpp"
 #include "equipstats.hpp"
 #include "font_folder.hpp"
 #include "game.hpp"
@@ -3857,6 +3858,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "info", &config_info);
     lua_confighold::add(L); // hold, release
     lua_setfield(L, -2, "config");
+    discord::add_lua(L); // vana.discord
 
     lua_newtable(L);
     set_function(L, "list", &clients_list);
