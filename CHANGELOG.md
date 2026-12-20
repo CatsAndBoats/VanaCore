@@ -1,6 +1,11 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.73
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.74
+
+### Fixed
+- Windower addons that log in for you at the title screen (AutoEnterKey and the like) should work again: Windower's setkey, keyboard_blockinput and mouse_blockinput commands now do what they do in Windower, typed as /setkey (or //setkey) or from an addon's send_command. setkey <key> [down|up] holds a key down in the game's keyboard until it's let go, by Windower's own key names; keyboard_blockinput keeps the player's keyboard from the game, only setkey's keys reaching it, and mouse_blockinput the mouse (Alt+F4 still closes the game). VanaCore had none of them, so an addon's Enter presses at the title screen did nothing. Taken from Windower's Hook.dll: its key name table, the held keys ORed into each keyboard state read (copied over it while blocked), buffered key presses dropped while blocked, and its on/off word (none switches, 1 or true is on). A Windower addon that unloads lets go of the keys it held and the blocks it set. An addon boot.txt loads after the login (Load addons after character login) is told at its load that it's at the title screen, as on Windower; the keys it presses from those load handlers are left out, so it doesn't press Enter in the world. An addon unloading itself never changed boot.txt (only a typed /addon unload does) (src\core\compat\windower\keyboard.cpp, src\core\compat\windower\keyboard.hpp, src\core\console.cpp, src\core\plugins.cpp, src\core\plugins.hpp, src\core\cmdhelp.cpp, src\core\lua\compat\windower.lua, src\core\VanaCore.Core.vcxproj, docs\reference.md, docs\windower-api.md)
+
+## 0.9.73
 
 ### Fixed
 - Windower's Timers plugin should no longer label its bars "Unknown": spells, abilities and buffs get their names again. Windower plugins read Windower's resources from <Windower>\res (Timers: spells.lua, job_abilities.lua, buffs.lua; SSOrganizer: zones.lua, servers.lua), which VanaCore's folder doesn't have, and only plugins\ was redirected. A read there that VanaCore's own res\ lacks now comes from addons\windower\res, else from the copy VanaCore carries for Windower addons (addons\vanacore\libs\windower\res); only reads are sent there (src\core\compat\windower\host.cpp, src\core\compat\windower\host.hpp, docs\ashita-windower-compat.md, docs\reference.md)
