@@ -15,6 +15,7 @@
 #include "chat.hpp"
 #include "compat/ashita/host.hpp"
 #include "compat/windower/host.hpp"
+#include "compat/windower/keyboard.hpp"
 #include "console.hpp"
 #include "framepacing.hpp"
 #include "framerate.hpp"
@@ -508,7 +509,7 @@ bool take_key(UINT message, WPARAM wparam, LPARAM lparam, bool queued)
     if (!queued && last.message == message && last.wparam == wparam && last.lparam == lparam)
         return false;
     const bool press = message == WM_KEYDOWN || (message == WM_SYSKEYDOWN && wparam != VK_F4);
-    const bool taken = on_key(wparam, lparam) || addons::on_key(wparam, lparam, false) || (press && ashita::keyboard_blocked());
+    const bool taken = on_key(wparam, lparam) || addons::on_key(wparam, lparam, false) || (press && (ashita::keyboard_blocked() || windower::keyboard::keyboard_blocked()));
     if (queued && !taken)
         g_let_through = LetThrough{message, wparam, lparam};
     return taken;
@@ -516,7 +517,7 @@ bool take_key(UINT message, WPARAM wparam, LPARAM lparam, bool queued)
 
 bool mouse_blocked()
 {
-    return ashita::mouse_blocked();
+    return ashita::mouse_blocked() || windower::keyboard::mouse_blocked();
 }
 
 bool wants_gamepad()
@@ -556,11 +557,13 @@ void raise_event(const std::string& name, const std::string& data)
 
 void on_keyboard_state(void* device, DWORD size, void* data)
 {
+    windower::keyboard::on_state(data, size); // Windower's setkey and keyboard_blockinput, then Ashita's plugins around them
     ashita::on_keyboard_state(device, size, data);
 }
 
 void on_keyboard_data(void* device, DWORD object_size, void* data, DWORD* count, DWORD capacity, DWORD flags)
 {
+    windower::keyboard::on_data(object_size, data, count);
     ashita::on_keyboard_data(device, object_size, data, count, capacity, flags);
 }
 

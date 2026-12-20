@@ -187,6 +187,9 @@ exit /b 0</Command>
       <!-- Not host.obj: compat\ashita\host.cpp makes that. -->
       <ObjectFileName>$(IntDir)windower_%(Filename).obj</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="compat\windower\keyboard.cpp">
+      <ObjectFileName>$(IntDir)windower_%(Filename).obj</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="compat\windower\legacy.cpp">
       <ObjectFileName>$(IntDir)windower_%(Filename).obj</ObjectFileName>
     </ClCompile>
@@ -570,6 +573,7 @@ exit /b 0</Command>
     <ClInclude Include="compat\ashita\xiuiplus.hpp" />
     <ClInclude Include="compat\windower\abi.hpp" />
     <ClInclude Include="compat\windower\host.hpp" />
+    <ClInclude Include="compat\windower\keyboard.hpp" />
     <ClInclude Include="compat\windower\objects.hpp" />
     <ClInclude Include="craftlog.hpp" />
     <ClInclude Include="crash.hpp" />

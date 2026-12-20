@@ -342,6 +342,7 @@ local job_point_names = {
 -- logged in and at login (register_event('load', 'login', ...)) does it once, at the login
 local login_missed = vana.loaded_after_login == true
 local login_hidden = login_missed
+local input_held -- Windower's input commands as this addon sends them (send_command's note_input, below)
 
 -- Logged in: the player is there and has a job (the game reads job 0 for a moment at login and while zoning: a job last
 -- read stands for it, and without one the player isn't there yet, as Windower has it). The job is the player structure's
@@ -2284,7 +2285,14 @@ local function raise(name, ...)
     end
     local handled = false
     for _, handler in ipairs({ unpack(list) }) do
-        local finished, result = vana.tasks.spawn(handler.fn, ...)
+        local fn = handler.fn
+        if name == 'load' and login_hidden then
+            fn = function (...) -- (send_command: a task that was told it's at the title screen)
+                input_held.title[coroutine.running()] = true
+                return handler.fn(...)
+            end
+        end
+        local finished, result = vana.tasks.spawn(fn, ...)
         if finished and result == true then
             handled = true
         end
@@ -2903,6 +2911,56 @@ function windower.add_to_chat(mode, text)
     vana.chat.write(tostring(text), tonumber(mode) or 1)
 end
 
+-- Windower's input commands (setkey, keyboard_blockinput, mouse_blockinput: keyboard.cpp), as this addon sends them.
+-- - What it holds (setkey <key> down, keyboard_blockinput 1, mouse_blockinput 1) is let go when it unloads: an addon that
+--   blocks the keyboard and mouse until it's logged in, unloaded before that (from /vana, or crashed), would leave them
+--   blocked with nothing to give them back.
+-- - Loaded by boot.txt after the login it waited for, its load handlers are told it's at the title screen (login_hidden,
+--   above), as on Windower where it would have loaded there: the keys they press are for a title screen the player has
+--   already left (AutoEnterKey presses Enter twice to log in), so those are left out rather than pressed in the world.
+input_held = { keys = {}, keyboard = false, mouse = false, title = setmetatable({}, { __mode = 'k' }), said = false }
+local function note_input(part)
+    local word, rest = part:lower():match('^(%S+)%s*(.-)$')
+    if word ~= 'setkey' and word ~= 'keyboard_blockinput' and word ~= 'mouse_blockinput' then
+        return true
+    end
+    if input_held.title[coroutine.running() or false] then
+        if not input_held.said then
+            input_held.said = true
+            vana.log('keys pressed for the title screen, which was over before this loaded (it waited for the login): '
+                .. 'left out')
+        end
+        return false
+    end
+    if word == 'setkey' then
+        local key, state = rest:match('^(%S+)%s*(%S*)')
+        if key ~= nil then
+            input_held.keys[key] = (state == '' or state == 'down' or state == '1') or nil
+        end
+    else
+        local which = word == 'keyboard_blockinput' and 'keyboard' or 'mouse'
+        local value = rest:match('^%S*')
+        if value == '' then
+            input_held[which] = not input_held[which]
+        else
+            input_held[which] = value == '1' or value == 'true'
+        end
+    end
+    return true
+end
+vana.events.on('unload', function ()
+    for key in pairs(input_held.keys) do
+        vana.chat.run('//setkey ' .. key .. ' up')
+    end
+    if input_held.keyboard then
+        vana.chat.run('//keyboard_blockinput 0')
+    end
+    if input_held.mouse then
+        vana.chat.run('//mouse_blockinput 0')
+    end
+    input_held.keys, input_held.keyboard, input_held.mouse = {}, false, false
+end)
+
 -- A Windower console command: "input /echo hi", "wait 2", "lua load x", or another addon's
 -- command. Several can be separated by semicolons. The text after "input" goes to the game as it was given, its trailing
 -- spaces too: Shortcuts sends '/mo "Ixion" ' (a mount has no target) and lets through only that exact line when it comes
@@ -2935,14 +2993,14 @@ function windower.send_command(command)
                     line = '/addon unload ' .. name
                 elseif action == 'reload' or action == 'r' then
                     line = '/addon reload ' .. name
-                else
+                elseif note_input(part) then
                     line = '//' .. part
                 end
             end
             local from_addon = input ~= nil
-            if delay > 0 then
+            if line ~= nil and delay > 0 then -- (nil: left out, note_input)
                 vana.tasks.once(delay, function () vana.chat.run(line, 1, from_addon) end)
-            else
+            elseif line ~= nil then
                 vana.chat.run(line, 1, from_addon)
             end
         end

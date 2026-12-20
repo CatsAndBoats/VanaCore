@@ -20,6 +20,7 @@
 #include "addons.hpp"
 #include "binds.hpp"
 #include "chat.hpp"
+#include "compat/windower/keyboard.hpp"
 #include "gametext.hpp"
 #include "gui.hpp"
 #include "ini.hpp"
@@ -951,6 +952,9 @@ bool command(const std::vector<std::string>& parts, bool typed)
 {
     if (parts.empty())
         return false;
+    // Windower's setkey, keyboard_blockinput and mouse_blockinput (an addon's send_command, or typed)
+    if (windower::keyboard::command(parts, typed))
+        return true;
     const std::string word = lower(parts[0]);
     if (word == "//lua")
         return lua_command(parts, typed);

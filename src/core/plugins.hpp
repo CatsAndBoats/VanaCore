@@ -91,9 +91,10 @@ bool on_key(WPARAM key, LPARAM flags);
 // queue (input.cpp's PeekMessageA), before the loop acts on it (a letter opens the chat line, TranslateMessage makes its
 // character), where Ashita's keyboard hook asks them; else as the window procedure gets it, where a message the queue let
 // through isn't asked about again. True: taken (the game doesn't get it), a press also while an Ashita plugin blocks the
-// keyboard (IKeyboard::SetBlockInput, but Alt+F4).
+// keyboard (IKeyboard::SetBlockInput, or Windower's keyboard_blockinput; but Alt+F4).
 bool take_key(UINT message, WPARAM wparam, LPARAM lparam, bool queued);
-// An Ashita plugin blocks the mouse (IMouse::SetBlockInput): its messages are kept from the game after the callbacks.
+// An Ashita plugin blocks the mouse (IMouse::SetBlockInput), or Windower's mouse_blockinput does: its messages are kept
+// from the game after the callbacks.
 bool mouse_blocked();
 // The game's DirectInput keyboard reads, filled (input.cpp): plugins may change them. `capacity` is
 // how many events `data` has room for.

@@ -80,7 +80,7 @@ VanaCore's column: **yes** it does the real thing, **stub** it is there and does
 | `open_url(url)` | yes | |
 | `play_sound(path)` | yes | |
 | `register_event(...)` | yes | the events VanaCore raises are listed in `reference.md` |
-| `send_command(command)` | yes | |
+| `send_command(command)` | yes | Hook.dll's `setkey`, `keyboard_blockinput` and `mouse_blockinput` too (`src/core/compat/windower/keyboard.cpp`) |
 | `send_ipc_message(msg)` | yes | between VanaCore instances, not to itself |
 | `set_mob_name(id, name)` | yes | writes the entity's name in place |
 | `take_focus()` | yes | `vana.clients.front` on this game's own process |
