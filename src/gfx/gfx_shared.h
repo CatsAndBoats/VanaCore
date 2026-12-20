@@ -162,9 +162,10 @@ void gfx_spell_lights_forget(void);
 
 /* VanaCore's lamp lights ([graphics.effects] elight_lamp; the same passes as the spell lights), two kinds:
  * - the zone's own point lights, as its DAT has them (gfx_zone_lights_set: core/zonelights.cpp), where they are and in the colour they
- *   are, lit whether or not the game draws their flames. pick: the GFX_ZONE_LIGHTS that matter most from `cam` (the world's),
- *   each where it is and w how bright (its power, faded out toward the first one left out, so none pops), its colour and how
- *   far it reaches (`reach` for the 10 units most of the game's have); the count.
+ *   are, lit whether or not the game draws their flames. pick: the `most` nearest `cam` (the world's) within GFX_LAMP_FAR, each
+ *   where it is and w how bright (its power, faded out toward the first one left out, else toward GFX_LAMP_FAR, so none pops),
+ *   its colour and how far it reaches (`reach` for the 10 units most of the game's have); the count. (Always 24 till
+ *   2026-12-20: Lower Jeuno's farther street lamps stayed dark whatever Lamp Count said.)
  * - a flame the zone has no light for (a lantern, a brazier): an additive draw no wider than a lamp (d3d8_lamps.h lamp_note) at
  *   one of the zone's own effects' places and not by one of its lights. A character's effect is at none of them, wherever it is
  *   drawn: told by what stood near it, a Lich's Ice Spikes lit the room as a lamp (2026-12-01). Gathered as the spell
@@ -181,8 +182,8 @@ void gfx_spell_lights_forget(void);
 #define LAMP_LIGHT_MERGE 2.5f
 #define LAMP_LIGHT_LIFT 0.35f /* a flame's light this far over its draws' middle, in world units */
 /* every light the back end lights by, one point light each whatever made it (gfx_d3d12.c PointLight): the spells', the flames',
- * then the zone's own (and the player's) in that order, the first 20 with their colour read from the effects' picture (44 in all:
- * the effects' HLSL has the number) */
+ * then the zone's own (and the player's) in that order, the first 52 with their colour read from the effects' picture (76 in all:
+ * the effects' HLSL has the number). The zone's own past their 24 take the flames' places no flame holds, in their own colours */
 #define GFX_POINT_LIGHTS (GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + GFX_ZONE_LIGHTS)
 void gfx_zone_lights_set(const float* lights, unsigned count, const float* places, unsigned nplaces);
 /* ... and where the effects of the sub-area the game shows are (a house's or a shop's rooms, from a DAT of their own:
@@ -223,9 +224,13 @@ int gfx_water_rays_ready(void);
 const float* gfx_placed_flame(const float at[3], float out[4]);
 /* A placed "lamps" entry's ([11] 3) scales for every one of the place's own lights and flames: brightness, reach (1 1: none) */
 void gfx_placed_lamps(float out[3]); /* intensity, reach, shadow strength (0 unless opted in) */
-/* ... pick's `ids` (may be NULL): each picked light's index among the zone's, the same light from frame to frame */
-unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], unsigned ids[GFX_ZONE_LIGHTS], const float cam[3],
-    float reach);
+/* ... pick's `ids` (may be NULL): each picked light's index among the zone's, the same light from frame to frame. `most`: how many
+ * it picks, up to GFX_ZONE_PICK: the zone's own GFX_ZONE_LIGHTS places and the Lamp Count places no flame holds (gfx_lamp_slot_taken) */
+#define GFX_ZONE_PICK (GFX_ZONE_LIGHTS + GFX_LAMP_LIGHTS)
+/* the farthest from the camera a lamp is lit, world units: the zone's own (faded out over the last fifth) and a flame found */
+#define GFX_LAMP_FAR 150.0f
+unsigned gfx_zone_lights_pick(float at[GFX_ZONE_PICK][4], float color[GFX_ZONE_PICK][4], unsigned ids[GFX_ZONE_PICK], const float cam[3],
+    float reach, unsigned most);
 /* ... lit (1): the back end lights by them and this zone has some, so they stand in for the game's own point lights, which are the same */
 int gfx_zone_lights_lit(void);
 void gfx_lamp_lights_want(int on);
@@ -233,6 +238,8 @@ void gfx_lamp_lights_want(int on);
  * lantern's a fifth of a hearth's, LAMP_SIZE_FULL) */
 void gfx_lamp_light_add(const float p[3], float far2, float radius);
 unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], const float ahead[3], unsigned most);
+/* ... whether a flame holds lamp light place i now (lit, coming in or going out); one none holds is free for one of the zone's own */
+int gfx_lamp_slot_taken(unsigned i);
 /* The flames found in this zone (drawn a second in all), each where its light stands (x, height, y as the world is drawn), into
  * `out` (4 floats each: and its size, the radius of its widest draw; up to `most`): the count. And flames found before (core/zonelights.cpp's cache), each kept if it is at
  * one of the zone's effects' places, lit from now as if drawn (in a flame's warm colour till it is) */

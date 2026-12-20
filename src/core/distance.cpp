@@ -133,6 +133,24 @@ constexpr char kEffectReach[] = "D9 FA D9 5C 24 28 D9 43 04 D8 1D ?? ?? ?? ?? DF
 constexpr std::uintptr_t kEffectReachTest = 0x48; // fld [esp+28h]; fcomp [ebx+4] (7 bytes): ours jumps to the stub
 constexpr std::size_t kEffectReachSize = 7;
 
+// How far what an effect makes is seen (drawdistance.lamps). Each copy a generator makes runs steps of its own each frame,
+// and one (0x2E, and 0x48 with a near band as well) fades it by its distance from the camera, from its file: Lower Jeuno's
+// lamps' flames from 30 (35 by the Auction House) to 40, past that drawn at nothing. A copy is drawn once before its first step,
+// so with the generator playing past 40 a far lamp's flame showed for one frame each time one was made, about every half
+// second, and the lamp looked unlit till you walked up (2026-12-20). The effects that fade so are what drawdistance.lamps (Lamp
+// Lights) sets, kEffectReach's test included, and drawdistance.effects the rest: ours divides the distance so the far end of the
+// fade comes at drawdistance.lamps (0x48's near band, an effect seen only from afar, stays as it was):
+//   mov edx,[ebx]; mov ecx,ebx; call [edx+44h]; fst [esp+18h]; fcomp [zero]; ...; mov al,[ebp]; fld [esp+18h]; cmp al,48h;
+//   jne <the rest's>; (0x48:) fcomp [ebp+4]; ...; fld [esp+18h]; fcomp [ebp+8]; fld [esp+18h]; ...; jp <far>; ...; fcomp [ebp+0Ch]
+constexpr char kEffectFade[] = "8B 13 8B CB FF 52 44 D9 54 24 18 D8 1D ?? ?? ?? ?? DF E0 F6 C4 44 7A ?? C7 83 38 01 00 00 00 00 00 00 "
+                               "E9 ?? ?? ?? ?? 8A 45 00 D9 44 24 18 3C 48 0F 85 ?? ?? ?? ?? D8 5D 04 DF E0 F6 C4 05 7A ?? C7 83 38 01 "
+                               "00 00 00 00 00 00 8A 45 14 E9 ?? ?? ?? ?? D9 44 24 18 D8 5D 08 D9 44 24 18 DF E0 F6 C4 05 7A ?? D8 65 "
+                               "08 D9 45 04 D8 65 08 DE F9 D8 2D ?? ?? ?? ?? D8 8B 38 01 00 00 D9 9B 38 01 00 00 E9 ?? ?? ?? ?? D8 5D "
+                               "0C DF E0";
+constexpr std::uintptr_t kEffectFadeOthers = 0x32; // the jne's rel32 to the rest's: fcomp [zero] there (6 bytes), the distance in st0
+constexpr std::uintptr_t kEffectFadeFar = 0x86;    // 0x48's far band: fcomp [ebp+0Ch]; fnstsw ax (5 bytes), the distance in st0
+constexpr std::size_t kEffectFadeOthersSize = 6, kEffectFadeFarSize = 5;
+
 // The zones held at the game's own scenery distance (drawdistance.large_off). With no view lists the game draws a zone
 // whole from its quadtree, every piece in view out to the draw distance, and at 5x Al'Taieu's is nearly all of it (7,385
 // pieces, most made to be seen 400 to 800 out): about 2,000 pieces within reach went to 5,300, 8,300 draws a frame against
@@ -212,7 +230,8 @@ bool g_whole_held = false;     // the zone at the game's own distance for it
 bool g_reach_searched = false;
 volatile float g_object_reach = 0.0f;         // ours in its place, read by the stub; 0 the game's
 bool g_effects_searched = false;
-volatile float g_effect_reach = 1.0f;         // drawdistance.effects, read by the stub (1 the game's)
+volatile float g_effect_reach = 1.0f;         // drawdistance.effects, read by the stubs (1 the game's)
+volatile float g_lamp_reach = 0.0f;           // drawdistance.lamps in yalms, read by the stubs (0 the game's)
 // The game's thiscall, called as a fastcall (this in ecx; edx unused; the callee pops kind)
 using CharDistanceFunction = float(__fastcall*)(std::uintptr_t config, void* edx, int kind);
 using TargetableFunction = std::uint32_t(__cdecl*)(std::uintptr_t actor, std::uintptr_t player, std::uint32_t types,
@@ -1007,15 +1026,149 @@ void object_reach(const Settings& settings)
                static_cast<unsigned>(site - reinterpret_cast<std::uintptr_t>(game)));
 }
 
-// How far the zone's effects play this frame (kEffectReach). Its stub goes in the first time it's wanted and stays: at 1 it
-// divides by 1.
+// The steps a generator's script runs, from `step`: whether one is a fade by distance (0x2E, 0x48), its own or its copies' (the
+// script its copies run comes after its own, past a 0 between)
+bool fades_walk(const std::uint32_t* step)
+{
+    int ends = 0;
+    for (int n = 0; n < 96; ++n) {
+        const std::uint32_t head = *step;
+        if (head == 0) {
+            if (++ends > 2)
+                return false;
+            ++step;
+            continue;
+        }
+        const std::uint32_t type = head & 0xFF, length = (head >> 8) & 0x1F;
+        if ((type == 0x2E || type == 0x48) && length >= 4) {
+            const float end = reinterpret_cast<const float*>(step)[type == 0x48 ? 4 : 2];
+            return end > 0.0f && end < 10000.0f;
+        }
+        if (length == 0)
+            return false;
+        step += length;
+    }
+    return false;
+}
+
+// Whether what a generator makes fades by its distance (a lamp's flame): what drawdistance.lamps sets
+bool effect_fades(const std::uint8_t* generator)
+{
+    __try {
+        return fades_walk(reinterpret_cast<const std::uint32_t*>(generator + 0xF0));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// How many times farther than its own `end` an effect that fades goes: out to drawdistance.lamps, never nearer than its own
+float lamp_scale(float end)
+{
+    const float lamps = g_lamp_reach;
+    return end > 0.0f && lamps > end ? lamps / end : 1.0f;
+}
+
+// kEffectReach's stub: a generator's distance for its test, against the distance at step[1]
+float __cdecl effect_reach_distance(const std::uint8_t* generator, const float* step, float d)
+{
+    return d / (effect_fades(generator) ? lamp_scale(step[1]) : g_effect_reach);
+}
+
+// kEffectFade's stubs: a copy's distance for its fade step (its far end at op[2], 0x48's at op[4])
+float __cdecl effect_fade_distance(const std::uint8_t* op, float d)
+{
+    return d / lamp_scale(reinterpret_cast<const float*>(op)[op[0] == 0x48 ? 4 : 2]);
+}
+
+// The rel32 at code[at] (code going to stub) that reaches target
+void put_rel(std::uint8_t* code, std::size_t at, const std::uint8_t* stub, const void* target)
+{
+    const auto rel = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(target) -
+                                               (reinterpret_cast<std::uintptr_t>(stub) + at + 4));
+    std::memcpy(code + at, &rel, 4);
+}
+
+// Code at `at` (`size` bytes) jumps to stub, which holds `length` bytes of code
+bool jump_to_stub(std::uintptr_t at, std::size_t size, std::uint8_t* stub, const std::uint8_t* code, std::size_t length)
+{
+    std::memcpy(stub, code, length);
+    FlushInstructionCache(GetCurrentProcess(), stub, length);
+    std::uint8_t ours[8] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+    const auto to_stub = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(stub) - (at + 5));
+    std::memcpy(ours + 1, &to_stub, 4);
+    return write_code(at, ours, size);
+}
+
+// One of kEffectFade's sites: `size` bytes there (the distance in st0) run in a stub after effect_fade_distance and fst [esp+18h]
+// (the steps after it read the distance from there), then back
+bool effect_fade_site(std::uintptr_t at, std::size_t size, std::uint8_t* stub)
+{
+    // pushad; sub esp,4; fstp [esp]; push ebp; call effect_fade_distance; add esp,8; popad; fst [esp+18h]
+    std::uint8_t code[32] = {0x60, 0x83, 0xEC, 0x04, 0xD9, 0x1C, 0x24, 0x55, 0xE8, 0, 0, 0, 0,
+                             0x83, 0xC4, 0x08, 0x61, 0xD9, 0x54, 0x24, 0x18};
+    constexpr std::size_t ahead = 21;
+    put_rel(code, 9, stub, reinterpret_cast<const void*>(&effect_fade_distance));
+    std::memcpy(code + ahead, reinterpret_cast<const void*>(at), size);
+    code[ahead + size] = 0xE9;
+    put_rel(code, ahead + size + 1, stub, reinterpret_cast<const void*>(at + size));
+    return jump_to_stub(at, size, stub, code, ahead + size + 5);
+}
+
+// How far what the zone's effects make is seen (kEffectFade), with kEffectReach's stub
+void effect_fade(HMODULE game)
+{
+    const std::uintptr_t site = scan::find(game, kEffectFade);
+    std::uintptr_t others = 0;
+    if (site != 0) {
+        std::int32_t rel = 0;
+        std::memcpy(&rel, reinterpret_cast<const void*>(site + kEffectFadeOthers), 4);
+        others = site + kEffectFadeOthers + 4 + rel;
+        const auto* at = reinterpret_cast<const std::uint8_t*>(others); // fcomp [zero]; fnstsw ax
+        if (at[0] != 0xD8 || at[1] != 0x1D || at[6] != 0xDF || at[7] != 0xE0)
+            others = 0;
+    }
+    auto* stub = others != 0 ? static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE,
+                                                                         PAGE_EXECUTE_READWRITE))
+                             : nullptr;
+    if (stub == nullptr) {
+        log::write(L"Graphics: couldn't find how far the game fades its effects out; lamps keep the game's distance ([graphics] "
+                   L"drawdistance.lamps)");
+        return;
+    }
+    if (!effect_fade_site(site + kEffectFadeFar, kEffectFadeFarSize, stub) ||
+        !effect_fade_site(others, kEffectFadeOthersSize, stub + 32)) {
+        log::write(L"Graphics: couldn't change how far the game fades its effects out ([graphics] drawdistance.lamps)");
+        return;
+    }
+    log::write(L"Graphics: how far the game fades its effects out is set at FFXiMain.dll+0x%X ([graphics] drawdistance.lamps)",
+               static_cast<unsigned>(site - reinterpret_cast<std::uintptr_t>(game)));
+}
+
+// kEffectReach's stub: fld [esp+28h]; pushad; sub esp,4; fstp [esp]; push ebx; push esi (the generator); call
+// effect_reach_distance; add esp,0Ch; popad; fcomp [ebx+4]; jmp back (to the game's fnstsw)
+bool effect_reach_stub(std::uintptr_t at, std::uint8_t* stub)
+{
+    std::uint8_t code[] = {0xD9, 0x44, 0x24, 0x28, 0x60, 0x83, 0xEC, 0x04, 0xD9, 0x1C, 0x24, 0x53, 0x56, 0xE8, 0, 0, 0, 0,
+                           0x83, 0xC4, 0x0C, 0x61, 0xD8, 0x5B, 0x04, 0xE9, 0, 0, 0, 0};
+    put_rel(code, 14, stub, reinterpret_cast<const void*>(&effect_reach_distance));
+    put_rel(code, 26, stub, reinterpret_cast<const void*>(at + kEffectReachSize));
+    return jump_to_stub(at, kEffectReachSize, stub, code, sizeof code);
+}
+
+// How far the zone's effects play this frame (kEffectReach), and how far what they make is seen (kEffectFade): lamps' flames
+// (the effects that fade by their distance) by drawdistance.lamps, the rest by drawdistance.effects. Their stubs go in the first
+// time they're wanted and stay: at the game's they divide by 1.
 void effect_reach(const Settings& settings)
 {
     const float wanted = settings.effects >= 1.0f ? settings.effects : 1.0f;
+    const float lamps = settings.lamps > 0.0f ? settings.lamps : 0.0f;
     if (wanted != g_effect_reach && (g_effects_searched || wanted != 1.0f))
         log::write(L"Graphics: the zone's effects play out to %gx their own distance ([graphics] drawdistance.effects)", wanted);
+    if (lamps != g_lamp_reach)
+        log::write(L"Graphics: lamps' flames show out to %g yalms, 0 the game's ([graphics] drawdistance.lamps)", lamps);
     g_effect_reach = wanted;
-    if (g_effects_searched || wanted == 1.0f)
+    g_lamp_reach = lamps;
+    if (g_effects_searched || (wanted == 1.0f && lamps == 0.0f))
         return;
     g_effects_searched = true;
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
@@ -1028,24 +1181,13 @@ void effect_reach(const Settings& settings)
                    L"drawdistance.effects)");
         return;
     }
-    const std::uintptr_t at = site + kEffectReachTest;
-    // fld [esp+28h]; fdiv [g_effect_reach]; fcomp [ebx+4]; jmp back (to the game's fnstsw)
-    std::uint8_t code[] = {0xD9, 0x44, 0x24, 0x28, 0xD8, 0x35, 0, 0, 0, 0, 0xD8, 0x5B, 0x04, 0xE9, 0, 0, 0, 0};
-    const auto reach = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_effect_reach));
-    const auto back = static_cast<std::int32_t>(at + kEffectReachSize - (reinterpret_cast<std::uintptr_t>(stub) + sizeof code));
-    std::memcpy(code + 6, &reach, 4);
-    std::memcpy(code + 14, &back, 4);
-    std::memcpy(stub, code, sizeof code);
-    FlushInstructionCache(GetCurrentProcess(), stub, 32);
-    std::uint8_t ours[kEffectReachSize] = {0xE9, 0, 0, 0, 0, 0x90, 0x90};
-    const auto to_stub = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(stub) - (at + 5));
-    std::memcpy(ours + 1, &to_stub, 4);
-    if (!write_code(at, ours, kEffectReachSize)) {
+    if (!effect_reach_stub(site + kEffectReachTest, stub)) {
         log::write(L"Graphics: couldn't change how far the game plays its effects ([graphics] drawdistance.effects)");
         return;
     }
     log::write(L"Graphics: how far the game plays its effects is set at FFXiMain.dll+0x%X ([graphics] drawdistance.effects)",
                static_cast<unsigned>(site - reinterpret_cast<std::uintptr_t>(game)));
+    effect_fade(game);
 }
 
 } // namespace

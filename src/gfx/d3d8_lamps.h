@@ -59,8 +59,9 @@ static int effect_world(const GfxDraw* d, uint32_t nverts, float p[3], float* ra
 /* A lamp is at most this far across its middle, in world units: a torch's flame and its halo are 1 to 3; a zone's light shaft,
  * a haze sheet or a portal's column are many times that, and are no point a light can stand at */
 #define LAMP_MAX_RADIUS 3.5f
-/* ... and no farther from the camera than this: past it a lamp's reach is a few pixels */
-#define LAMP_MAX_FAR 90.0f
+/* ... and no farther from the camera than this, as the zone's own lights (gfx_shared.h GFX_LAMP_FAR). 90 till 2026-12-20: with
+ * Effects raised, a lamp you hadn't been near never lit */
+#define LAMP_MAX_FAR GFX_LAMP_FAR
 
 /* One of the zone's own light sources: an additive draw into the world's scene once its opaque world is drawn (the game's
  * effects: flames, halos, glows), with a depth test (in the world, not the interface), that is on no character (el_lantern 3: a

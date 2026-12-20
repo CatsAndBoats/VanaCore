@@ -73,12 +73,17 @@ static void pl_set(uint32_t k, const float at[3], float reach, const float color
 }
 
 /* the player's light indoors ([graphics.effects] player_light): over their head, warm as it is set, its reach 1.6 of the pool's radius,
- * in the last slot (the farthest of the zone's gives way). Indoors night never comes, and the composite's light (gfx_player_light) lit
+ * in the last slot (pl_gather leaves it free of the zone's while pl_own_on). Indoors night never comes, and the composite's light (gfx_player_light) lit
  * nothing. 1 if it took a slot that was off */
+static int pl_own_on(void)
+{
+    return fminf(fmaxf(g_fxs.player_light, 0.0f), 2.0f) * g_el.inside > 0.0f && g_el.focus[3] != 0.0f;
+}
+
 static unsigned pl_own(void)
 {
     const float k = fminf(fmaxf(g_fxs.player_light, 0.0f), 2.0f) * g_el.inside;
-    if (!(k > 0.0f) || g_el.focus[3] == 0.0f)
+    if (!pl_own_on())
         return 0;
     const uint32_t i = GFX_POINT_LIGHTS - 1;
     const unsigned took = g_pl[i].reach > 0.0f ? 0 : 1;
@@ -124,14 +129,15 @@ static unsigned pl_gather(int sl_on, float sl_strength, float ll, const float ca
     }
     if (ll > 0.0f)
     {
-        float at[GFX_LAMP_LIGHTS][4], zat[GFX_ZONE_LIGHTS][4], zcol[GFX_ZONE_LIGHTS][4];
-        unsigned ids[GFX_ZONE_LIGHTS];
+        float at[GFX_LAMP_LIGHTS][4], zat[GFX_ZONE_PICK][4], zcol[GFX_ZONE_PICK][4];
+        unsigned ids[GFX_ZONE_PICK];
         const float reach = fminf(fmaxf(g_fxs.elight_lamp_radius, 1.0f), 100.0f), fire = fminf(fmaxf(g_fxs.elight_fire, 0.0f), 10.0f);
         float lamps[3]; /* (lights.json's "lamps" for the place: its flames as its own lights, gfx_zone_lights_pick) */
         gfx_placed_lamps(lamps);
         const float lamp_shadow = pl_lamp_shadow(lamps[2], 0.0f);
         /* (a place just taken comes out once at 0: off, so fx_els lets go of the colour its slot's last flame had) */
-        gfx_lamp_lights(at, cam, ahead, (unsigned)fminf(fmaxf(g_fxs.elight_lamp_count, 1.0f), (float)GFX_LAMP_LIGHTS));
+        const unsigned count = (unsigned)fminf(fmaxf(g_fxs.elight_lamp_count, 1.0f), (float)GFX_LAMP_LIGHTS);
+        gfx_lamp_lights(at, cam, ahead, count);
         for (uint32_t i = 0; i < GFX_LAMP_LIGHTS; ++i)
             if (at[i][3] > 0.0f)
             {
@@ -142,13 +148,23 @@ static unsigned pl_gather(int sl_on, float sl_strength, float ll, const float ca
                 pl_set(GFX_SPELL_LIGHTS + i, at[i], fminf(reach * lamps[1], 100.0f), c, lamp_shadow, 0, 0x20000u + i), ++n;
                 pl_placed(&g_pl[GFX_SPELL_LIGHTS + i], flame);
             }
-        const unsigned nz = gfx_zone_lights_pick(zat, zcol, ids, cam, reach);
+        /* the zone's own: the nearest in their GFX_ZONE_LIGHTS places, then the rest in the Lamp Count places no flame holds, in
+         * their own colours (not their places' flame's: picture 0). Only the 24 nearest till 2026-12-20, whatever
+         * Lamp Count said: Lower Jeuno's farther lamps lit only as you came close (Josh) */
+        uint32_t slot[GFX_ZONE_PICK], free_n = 0;
+        for (uint32_t i = 0; i < GFX_ZONE_LIGHTS - (pl_own_on() ? 1u : 0u); ++i) /* (the last the player's own, pl_own) */
+            slot[free_n++] = GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i;
+        for (uint32_t i = 0; i < count; ++i)
+            if (!gfx_lamp_slot_taken(i))
+                slot[free_n++] = GFX_SPELL_LIGHTS + i;
+        const unsigned nz = gfx_zone_lights_pick(zat, zcol, ids, cam, reach, free_n);
         for (uint32_t i = 0; i < nz; ++i)
             if (zat[i][3] > 0.0f)
             {
                 const float w = zat[i][3] * ll, c[3] = { zcol[i][0] * w, zcol[i][1] * w, zcol[i][2] * w };
-                pl_set(GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i, zat[i], zcol[i][3], c, ids[i] < GFX_PLACED_ID ? lamp_shadow : 0.0f, 0, 0x30000u + ids[i]), ++n;
-                pl_placed(&g_pl[GFX_SPELL_LIGHTS + GFX_LAMP_LIGHTS + i], gfx_placed_light(ids[i]));
+                pl_set(slot[i], zat[i], zcol[i][3], c, ids[i] < GFX_PLACED_ID ? lamp_shadow : 0.0f, 0, 0x30000u + ids[i]), ++n;
+                g_pl[slot[i]].picture = 0;
+                pl_placed(&g_pl[slot[i]], gfx_placed_light(ids[i]));
             }
     }
     return n + pl_own();

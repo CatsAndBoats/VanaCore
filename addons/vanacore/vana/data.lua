@@ -2443,9 +2443,11 @@ TIPS.rows = {
     ['graphics.drawdistance.objects'] = 'How far away trees, rocks and other objects are drawn, as many times their own distance. '
         .. 'Never farther than Scenery.\n'
         .. 'Game: the game\'s own, about 3x at 10x Scenery. Higher costs frames.',
-    ['graphics.drawdistance.effects'] = 'How far away the zone\'s effects play (lamps\' flames and their light, fountains, smoke), '
-        .. 'as many times their own distance.\n'
-        .. 'Game: the game\'s own, most of them 40 yalms. Higher costs a few frames in busy towns.',
+    ['graphics.drawdistance.effects'] = 'How far away the zone\'s effects play (fountains, smoke, crystals\' glow), '
+        .. 'as many times their own distance. Lamps have their own, Lamp Lights.\n'
+        .. 'Game: the game\'s own. Higher costs a few frames in busy towns.',
+    ['graphics.drawdistance.lamps'] = 'How far away lamps\' flames are lit, and with them their light.\n'
+        .. 'Game: the game\'s own, 30 to 40 yalms. Higher costs a few frames in busy towns.',
     ['graphics.drawdistance.mobs'] = 'How far away players, NPCs and monsters are drawn. 1x is the game\'s.',
     ['graphics.crowd'] = 'The most characters shown at once. The game shows the nearest and leaves the rest of a crowd out. 50 is the game\'s.',
     ['graphics.crowd.fps'] = 'Shows fewer characters, the farthest first, while the game runs under this frame rate.',
@@ -5069,6 +5071,12 @@ local TABS = {
                     row.format = function (v) return v <= 1 and 'Game' or string.format('%.0fx', v) end
                     return row
                 end)(free(slider('Effects', 'graphics', 'drawdistance.effects', 0, 0, 10, 1, '%.0fx'), 0, 100)),
+                -- lamps' flames (the effects that fade by their distance), in yalms ([graphics] drawdistance.lamps; 0 the game's,
+                -- 30 to 40: distance.cpp kEffectFade)
+                (function (row)
+                    row.format = function (v) return v < 50 and 'Game' or string.format('%.0f yalms', v) end
+                    return row
+                end)(slider('Lamp Lights', 'graphics', 'drawdistance.lamps', 0, 0, 150, 10, '%.0f')),
                 free(slider('Characters', 'graphics', 'drawdistance.mobs', 5, 1, 10, 1, '%.0fx'), 0.1, 100),
                 free(slider('Boat rides', 'graphics', 'drawdistance.ship', 1, 1, 10, 1, '%.0fx'), 0.1, 100),
                 scenery_detail,

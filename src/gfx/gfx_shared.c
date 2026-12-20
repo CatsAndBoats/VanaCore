@@ -380,14 +380,15 @@ static int pick_hours(unsigned i)
     return of >= 0 && g_zone_lights[of][8] > 0.0f;
 }
 
-unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE_LIGHTS][4], unsigned ids[GFX_ZONE_LIGHTS], const float cam[3],
-    float reach)
+unsigned gfx_zone_lights_pick(float at[GFX_ZONE_PICK][4], float color[GFX_ZONE_PICK][4], unsigned ids[GFX_ZONE_PICK], const float cam[3],
+    float reach, unsigned most)
 {
     /* the nearest the camera, and one more for the fade */
-    unsigned which[GFX_ZONE_LIGHTS + 1], n = 0;
-    float key[GFX_ZONE_LIGHTS + 1];
-    memset(at, 0, GFX_ZONE_LIGHTS * 4 * sizeof(float));
-    memset(color, 0, GFX_ZONE_LIGHTS * 4 * sizeof(float));
+    most = most > GFX_ZONE_PICK ? GFX_ZONE_PICK : most;
+    unsigned which[GFX_ZONE_PICK + 1], n = 0;
+    float key[GFX_ZONE_PICK + 1];
+    memset(at, 0, GFX_ZONE_PICK * 4 * sizeof(float));
+    memset(color, 0, GFX_ZONE_PICK * 4 * sizeof(float));
     for (unsigned i = 0; i < g_zone_nlights + g_placed_n; ++i)
     {
         float a[4], c[4];
@@ -395,17 +396,15 @@ unsigned gfx_zone_lights_pick(float at[GFX_ZONE_LIGHTS][4], float color[GFX_ZONE
             continue;
         const float dx = a[0] - cam[0], dy = a[1] - cam[1], dz = a[2] - cam[2];
         const float d = sqrtf(dx * dx + dy * dy + dz * dz);
-        if (d > 150.0f)
+        if (d > GFX_LAMP_FAR || (n == most + 1 && d >= key[most]))
             continue;
-        if (n == GFX_ZONE_LIGHTS + 1 && d >= key[GFX_ZONE_LIGHTS])
-            continue;
-        unsigned k = n < GFX_ZONE_LIGHTS + 1 ? n++ : GFX_ZONE_LIGHTS;
+        unsigned k = n < most + 1 ? n++ : most;
         while (k > 0 && key[k - 1] > d)
             key[k] = key[k - 1], which[k] = which[k - 1], --k;
         key[k] = d, which[k] = i;
     }
-    const float edge = n > GFX_ZONE_LIGHTS ? key[GFX_ZONE_LIGHTS] : 150.0f;
-    const unsigned lit = n < GFX_ZONE_LIGHTS ? n : GFX_ZONE_LIGHTS;
+    const float edge = n > most ? key[most] : GFX_LAMP_FAR;
+    const unsigned lit = n < most ? n : most;
     for (unsigned k = 0; k < lit; ++k)
     {
         pick_light(which[k], reach, at[k], color[k]);
@@ -715,6 +714,11 @@ unsigned gfx_lamp_lights(float out[GFX_LAMP_LIGHTS][4], const float cam[3], cons
         ++n;
     }
     return n;
+}
+
+int gfx_lamp_slot_taken(unsigned i)
+{
+    return i < GFX_LAMP_LIGHTS && g_lamp[i].flame >= 0;
 }
 
 void gfx_lamp_chars_set(const float* xyzr, unsigned count)
