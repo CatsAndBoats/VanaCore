@@ -79,7 +79,10 @@ inline unsigned row_byte(wchar_t c)
 
 } // namespace detail
 
-// The game's text as UTF-16
+// The game's text as UTF-16. Its 7F codes are two bytes: one with a byte past ASCII after it (7F FC and 7F FB around a player's
+// name, "\x7F\xFCVekien\x7F\xFB looks at Prozak") is a mark of the game's, no letter, and is left out. Read as code page 932, its
+// second byte took the letter after it as a pair: an emote in Balloon's window came out "·ekien·looks at" (reported 2026-12-20).
+// One with an ASCII byte after it (7F 31, a prompt) stays as it was: addons take those out of the converted text.
 inline std::wstring to_wide(std::string_view game)
 {
     std::wstring out;
@@ -96,6 +99,12 @@ inline std::wstring to_wide(std::string_view game)
     };
     for (std::size_t i = 0; i < game.size();) {
         const auto lead = static_cast<std::uint8_t>(game[i]);
+        if (lead == 0x7F && i + 1 < game.size() && static_cast<std::uint8_t>(game[i + 1]) >= 0x80) {
+            flush(i);
+            run = i + 2;
+            i += 2;
+            continue;
+        }
         if (lead < 0x80 || i + 1 >= game.size() || !IsDBCSLeadByteEx(detail::kCodePage, lead)) {
             ++i;
             continue;
