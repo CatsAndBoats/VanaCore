@@ -431,21 +431,46 @@ void find_backdrops(Twins& t)
                    backdrops);
 }
 
+// The zone the player is in (the zone-in packet's until the party list has it)
+std::uint16_t player_zone()
+{
+    game::PartyMember members[18];
+    game::Alliance alliance;
+    return packets::player_zone(game::party(members, alliance) ? members[0].zone : 0);
+}
+
+// kFillMin or more across
+bool big_piece(std::uintptr_t chunk)
+{
+    const Box box = chunk_box(chunk);
+    float size_sq = 0.0f;
+    for (int k = 0; k < 3; ++k)
+        size_sq += (box.hi[k] - box.lo[k]) * (box.hi[k] - box.lo[k]);
+    return size_sq >= kFillMin * kFillMin;
+}
+
 // Far scenery indoors. Mount Zhayolm's mountains (kazan02a) reach into the tunnels under them: 4 of its 57 lists, the
 // tunnels', hold no far piece at all, and past the lists a slope of one stood across the tunnel of the home point as a
 // blank wall (2026-11-30). From a list without one far piece no far piece is drawn that it leaves out; the rest of what
 // it leaves out still is. Only in a zone where such lists are under half: where they're most (Wajaom Woodlands: 41 of
 // 48), the few far pieces are a landmark's.
 constexpr std::uint8_t kFarPiece = 2; // kChunkFar (1 on some nearer pieces, which count in a list but are never held back)
+// King Ranperre's Tomb marks its tunnels' little lamps (lamp01) far pieces too, so three of its four tunnel lists passed for
+// outdoors and the hills over them (yama_*) hung through the tunnels' ceilings. There only a big one (kFillMin) counts, and
+// from a tunnel nothing is drawn past its list: the trees and ground over them reach in too, and the lists have all of the
+// tunnel that can be seen (rays through the zone's own file, 2026-12-20)
+constexpr std::uint16_t kFarLampsZone = 190;
 
 void find_far_pieces(Twins& t)
 {
     const auto far_byte = [](std::uintptr_t chunk) { return *reinterpret_cast<const std::uint8_t*>(chunk + kChunkFar); };
+    const bool lamps = player_zone() == kFarLampsZone;
+    const auto near_piece = [&](std::uintptr_t chunk) { return far_byte(chunk) == 0 || (lamps && !big_piece(chunk)); };
     std::vector<std::uintptr_t> without;
     for (const std::uintptr_t start : t.starts) {
         const int n = *reinterpret_cast<const int*>(start);
         const auto* chunk = reinterpret_cast<const std::uintptr_t*>(start + 4);
-        if (n > 0 && std::all_of(chunk, chunk + n, [&](std::uintptr_t c) { return far_byte(c) == 0; }))
+        if (n > 0 && std::all_of(chunk, chunk + n, near_piece))
             without.push_back(start);
     }
     if (without.empty() || without.size() * 2 >= t.starts.size())
@@ -455,16 +480,8 @@ void find_far_pieces(Twins& t)
                static_cast<int>(without.size()), static_cast<int>(t.starts.size()));
     t.far_piece.resize(t.count);
     for (int i = 0; i < t.count; ++i)
-        t.far_piece[i] = far_byte(t.chunks + static_cast<std::uintptr_t>(i) * kChunkSize) == kFarPiece;
+        t.far_piece[i] = lamps || far_byte(t.chunks + static_cast<std::uintptr_t>(i) * kChunkSize) == kFarPiece;
     t.indoors = std::move(without);
-}
-
-// The zone the player is in (the zone-in packet's until the party list has it)
-std::uint16_t player_zone()
-{
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    return packets::player_zone(game::party(members, alliance) ? members[0].zone : 0);
 }
 
 // A zone held at the game's own scenery distance (drawdistance.large_off): the first slot's, with no view lists, and one of
