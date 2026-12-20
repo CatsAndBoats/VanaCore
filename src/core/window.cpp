@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cwchar>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "addons.hpp"
@@ -71,10 +72,11 @@ LONG g_game_style = 0;      // the window's style and extended style as the game
 LONG g_game_ex_style = 0;
 RECT g_before_fullscreen{}; // where the window was before it covered its monitor
 
-void remember(); // [window] position=last: where the window is now, kept (below)
+void remember(); // [window] position=last: where the window is now, kept (window_places.h)
+bool take_place(UINT message, WPARAM wparam, LPARAM lparam); // a place picked on a /vana window's map (window_places.h)
 SIZE g_size_before{}; // the client size as a move or size of the window began (WM_ENTERSIZEMOVE)
 bool g_moving = false; // in Windows' move or size loop (an edge or the title bar held)
-void remember_size(); // [window] resizable: the size the window's edges were dragged to, kept (below)
+void remember_size(); // [window] resizable: the size the window's edges were dragged to, kept (window_places.h)
 
 // A client position (window pixels) in `width` x `height` pixels.
 POINT scaled(HWND window, POINT at, unsigned width, unsigned height)
@@ -570,6 +572,8 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         mouse(window, what, state, at);
         return 0;
     }
+    if (take_place(message, wparam, lparam))
+        return 0;
     if (message == binds::kRunPending) { // binds the keyboard hook took with a Windows key held: run on this thread
         binds::run_pending();
         return 0;
@@ -1108,7 +1112,6 @@ bool g_exclusive = false; // the device is Windows' own exclusive full screen: t
 SIZE g_made{};            // the client size the window was last made at in a windowed mode (0: the game's resolution)
 std::wstring g_position;  // the position setting the window was last put by (lower case)
 std::string g_character;  // the character last logged in ("" before one has)
-bool g_remember = false;  // position=last
 HMONITOR g_monitor = nullptr;          // the monitor the window was on at the last poll (follow_monitor)
 long g_monitor_w = 0, g_monitor_h = 0; // its resolution then
 RECT g_monitor_work{};                 // its work area then (the screen less the taskbar)
@@ -1298,38 +1301,7 @@ void say(const std::string& text)
     chat::write(chat::kDefaultMode, chat::header() + text, "VanaCore");
 }
 
-void remember()
-{
-    const HWND window = g_window;
-    RECT frame{};
-    if (!g_remember || window == nullptr || g_ini.empty() || IsIconic(window) || IsZoomed(window) || !GetWindowRect(window, &frame))
-        return;
-    const std::wstring at = std::to_wstring(frame.left) + L"," + std::to_wstring(frame.top);
-    if (setting(L"last") != at)
-        ini::set(g_ini, L"window", L"last", at.c_str());
-}
-
-// [window] lastsize: the client size the window's edges were dragged to ([window] resizable), so the next start (and a
-// change of mode or topmost) makes the window that size again; the /vana window's Resolution shows it. The game's own
-// resolution ([ffxi] resolution.game) stays: one the size of a small window, stretched when the window is made larger
-// (maximized, full screen), blurs everything. A move alone keeps nothing.
-void remember_size()
-{
-    const HWND window = g_window;
-    RECT client{};
-    if (!g_applied || !g_layout.resizable || g_exclusive || window == nullptr || g_ini.empty() || IsIconic(window) ||
-        IsZoomed(window) || covers_monitor(window) || !GetClientRect(window, &client) || client.right < 320 ||
-        client.bottom < 240 || client.right > 16384 || client.bottom > 16384 ||
-        (client.right == g_size_before.cx && client.bottom == g_size_before.cy))
-        return;
-    const std::wstring size = std::to_wstring(client.right) + L"x" + std::to_wstring(client.bottom);
-    if (!ini::set(g_ini, L"window", L"lastsize", size.c_str()))
-        return;
-    // the window is that size already: apply() has nothing to make again
-    g_layout.kept_width = client.right, g_layout.kept_height = client.bottom;
-    g_made = {client.right, client.bottom};
-    log::write(L"Window: dragged to %ldx%ld, which the next start keeps ([window] lastsize)", client.right, client.bottom);
-}
+#include "window_places.h" // remember, remember_size, restore_place, take_place, window_of: each character's place, the /vana window's map
 
 // /vana window info: where the window is, and on which monitor
 void say_place()
@@ -1401,43 +1373,12 @@ bool number(const std::vector<std::string>& parts, size_t i, long& out)
 
 bool front_process(unsigned long pid)
 {
-    // its window of the class this game's has (FFXI's), else its biggest visible top-level one
-    wchar_t own_class[64] = {};
-    if (g_window != nullptr)
-        GetClassNameW(g_window, own_class, 64);
-    struct Find {
-        DWORD pid;
-        const wchar_t* own_class;
-        HWND found = nullptr;
-        bool same_class = false;
-        long long area = -1;
-    } find{pid, own_class};
-    EnumWindows(
-        [](HWND window, LPARAM param) -> BOOL {
-            Find& find = *reinterpret_cast<Find*>(param);
-            DWORD owner = 0;
-            GetWindowThreadProcessId(window, &owner);
-            if (owner != find.pid || !IsWindowVisible(window) || GetWindow(window, GW_OWNER) != nullptr)
-                return TRUE;
-            wchar_t name[64] = {};
-            GetClassNameW(window, name, 64);
-            const bool same_class = find.own_class[0] != L'\0' && std::wcscmp(name, find.own_class) == 0;
-            RECT rect{};
-            GetWindowRect(window, &rect);
-            const long long area = static_cast<long long>(rect.right - rect.left) * (rect.bottom - rect.top);
-            if ((same_class && !find.same_class) || (same_class == find.same_class && area > find.area)) {
-                find.found = window;
-                find.same_class = same_class;
-                find.area = area;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&find));
-    if (find.found == nullptr)
+    const HWND found = window_of(pid);
+    if (found == nullptr)
         return false;
     AllowSetForegroundWindow(pid);
-    bring_front(find.found);
-    return GetForegroundWindow() == find.found;
+    bring_front(found);
+    return GetForegroundWindow() == found;
 }
 
 int parse_mode(const wchar_t* text)
@@ -1525,7 +1466,6 @@ void apply(const wchar_t* ini, bool exclusive)
     close_menu(g_close_shutdown);
     // where it is: put there when the game starts (before the mode, so full screen covers the monitor
     // it's then on) and when the setting changes; position=last only begins keeping it
-    g_remember = setting(L"position") == L"last";
     if (const std::wstring position = wanted(); !g_applied) {
         g_position = position;
         if (!exclusive)
@@ -1553,6 +1493,8 @@ void apply(const wchar_t* ini, bool exclusive)
         ini::set(g_ini, L"window", L"lastsize", nullptr);
         layout.kept_width = layout.kept_height = 0;
     }
+    if (!first && g_layout.kept_width != 0 && layout.kept_width == 0)
+        forget_size();
     g_applied = true;
     g_layout = layout;
 
@@ -1712,17 +1654,27 @@ void poll()
     if (g_window == nullptr || !g_applied)
         return;
     follow_monitor();
-    // a character logging in (one that isn't the last: zoning, or logging out and in again, leaves the window be)
     const std::string name = character();
-    if (name.empty() || name == g_character)
+    g_in_world = !name.empty();
+    if (name.empty())
         return;
-    g_character = name;
-    const std::wstring position = wanted();
-    if (position == g_position)
-        return;
-    g_position = position;
-    if (position != L"last" && !g_exclusive)
-        put(position, covers_monitor(g_window), position_key());
+    // a character logging in (one that isn't the last: zoning, or logging out and in again, leaves the window be)
+    if (name != g_character) {
+        g_character = name;
+        const std::wstring position = wanted();
+        const bool changed = position != g_position;
+        g_position = position;
+        if (position == L"last")
+            g_place_due = !g_placed;
+        else if (changed && !g_exclusive)
+            put(position, covers_monitor(g_window), position_key());
+    }
+    if (std::exchange(g_placed, false))
+        keep_place();
+    if (g_place_due && !IsIconic(g_window)) {
+        g_place_due = false;
+        restore_place();
+    }
 }
 
 std::vector<Monitor> monitors()
@@ -1811,6 +1763,35 @@ bool place(Place& out)
     }
     out.character = g_character;
     return true;
+}
+
+bool game_place(unsigned long pid, GamePlace& out)
+{
+    const HWND window = window_of(pid);
+    if (window == nullptr)
+        return false;
+    out.minimized = IsIconic(window) != FALSE;
+    out.covering = !out.minimized && full_screen(window);
+    out.sizable = !out.covering && (GetWindowLongW(window, GWL_STYLE) & WS_THICKFRAME) != 0;
+    out.shown = shown_rect(window);
+    out.maximized = IsZoomed(window) != FALSE && !out.covering;
+    if (out.maximized) {
+        // the invisible borders it has once it's back (shown_rect), a pixel less than the edges it has past the screen now
+        RECT frame{};
+        GetWindowRect(window, &frame);
+        const LONG side = (std::max)(0L, out.shown.left - frame.left - 1);
+        out.restored = normal_rect(window);
+        out.restored.left += side, out.restored.right -= side, out.restored.bottom -= side;
+    }
+    return true;
+}
+
+bool place_game(unsigned long pid, const RECT& to)
+{
+    const HWND window = window_of(pid);
+    const LONG width = to.right - to.left, height = to.bottom - to.top;
+    return window != nullptr && place_message() != 0 &&
+           PostMessageW(window, place_message(), static_cast<WPARAM>(MAKELONG(to.left, to.top)), MAKELPARAM(width, height)) != FALSE;
 }
 
 bool made_size(unsigned& width, unsigned& height)
@@ -1969,7 +1950,6 @@ bool command(const std::vector<std::string>& parts)
             say("couldn't write vanacore.ini");
             return true;
         }
-        g_remember = setting(L"position") == L"last";
         g_position = wanted(); // where it is now: nothing to move
         if (what == "save")
             say("Window: starts at " + std::to_string(frame.left) + ", " + std::to_string(frame.top) +

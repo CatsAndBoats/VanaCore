@@ -70,7 +70,9 @@ int parse_mode(const wchar_t* text);
 //   position=x,y     its top-left there, in the screen's pixels (left of or above the main monitor is
 //                    negative); full screen covers the monitor that point is on
 //   position=center  the middle of its monitor
-//   position=last    where it was left, kept in [window] last as it's moved and when the game closes
+//   position=last    where it was left, kept in [window] last as it's moved and when the game closes, and for each
+//                    character in last.<character> (with lastsize.<character>, the size its edges were dragged to):
+//                    the window goes there when that character logs in
 //   unset            where the game puts it
 // position.<character>, with any of those, is where that character's window goes when it logs in
 // (several characters on one PC, each window in its own place). Read when the game starts and at
@@ -126,6 +128,24 @@ struct Place {
     std::string character; // the logged in character position.<character> is for ("" before login)
 };
 bool place(Place& out);
+
+// A running game's window (this one's or another's, by process id) as the /vana window's map shows it, for
+// vana.clients.place. False when it has none.
+struct GamePlace {
+    RECT shown{};           // on the screen, less the invisible edges Windows gives a window that can be sized; minimized,
+                            // where it would come back to
+    bool minimized = false;
+    bool covering = false;  // full screen: it moves from monitor to monitor
+    bool sizable = false;   // its edges can be dragged
+    bool maximized = false; // `restored`: where it comes back to when it's moved
+    RECT restored{};
+};
+bool game_place(unsigned long pid, GamePlace& out);
+
+// That game's window put at `to` (as GamePlace::shown; no width or height: moved only; full screen: the monitor there
+// covered), and kept for its character (position=last). It's asked to: it moves itself, at its next message. False when it
+// can't be asked.
+bool place_game(unsigned long pid, const RECT& to);
 
 // The client size the window was made at in a windowed mode ([ffxi] resolution.game, /vana window size; the game's
 // resolution while it's as the game made it), whatever Windows has since left of it: a window with a title bar is kept

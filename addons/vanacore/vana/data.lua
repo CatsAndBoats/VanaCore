@@ -2220,7 +2220,7 @@ TIPS.rows = {
         .. '5:4 to 48:9: always that shape, centred.\n'
         .. 'Works with UI resolution on Fit the game window (or a size of that shape).',
     ['window.resizable'] = 'Lets you drag the window edges to resize it, and maximize it.',
-    ['window.position'] = 'Where the game window sits on your screen.\nDefault: where the game puts it.\nRemembered: where you last left it.\nCentered: the middle of the screen.',
+    ['window.position'] = 'Where the game window sits on your screen.\nDefault: where the game puts it.\nRemembered: where you last left it, for each character.\nCentered: the middle of the screen.',
     ['window.monitor'] = 'Moves the game window to another monitor.\nScreen-sized resolutions change to fit it.',
     ['ffxi.gamepad.guid'] = 'Which controller the game uses.\n'
         .. 'Disable: no controller works, and the game stops looking for them.\n'
@@ -4015,7 +4015,14 @@ function M.display_rows()
                    dropdown('CPU priority', 'client', 'priority', '0', { { '0', 'Normal' }, { '1', 'Above normal' } }),
                    toggle('V-Sync', 'graphics', 'vsync', false),
                    needs_dx(choice('Cutscene V-Sync', 'graphics', 'vsync.cutscene', '', { { '', 'Same' }, { '0', 'Off' } })),
-                   subheader(full and 'Monitor' or 'Window') }
+                   subheader(full and 'Monitor' or 'Window'),
+                   -- opens the monitors and every running game's window on them, dragged to where they go (windows.lua); not
+                   -- while Windows' own full screen (DirectX 8 and 9) holds the window
+                   { kind = 'action', label = 'Arrange windows', text = 'Open', icon = 'display', action = 'windows_toggle',
+                     tip = 'Places every running game\'s window: drag them on a map of your monitors, nudge them or type the exact place.\nEach is remembered for its character.',
+                     show_if = function ()
+                       return vana.clients.place ~= nil and (vana.graphics.info().active == true or not (mode == 'fullscreen' or mode == '0'))
+                   end } }
     -- where the window is ([window] position): it moves there at once, and the game starts it there. A window:
     -- Default (VanaCore leaves it where the game puts it), Remembered (last: where it was left) or Centered.
     -- Full screen covers a monitor: which one, by its top-left (the list is made again each time it opens).

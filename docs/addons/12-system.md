@@ -30,7 +30,7 @@ local w = vana.window.info()   -- nil before the game has a window
 | `monitor` | Which monitor it's on, 1 the leftmost |
 | `topmost`, `minimized`, `maximized`, `covering` | Its state (`covering`: full screen) |
 | `character` | The character the window's saved position is for (`''` before login) |
-| `monitors` | `[1..n]` left to right, each `{ x, y, width, height, main }` |
+| `monitors` | `[1..n]` left to right, each `{ x, y, width, height, main, work }` (`work`: its `{ x, y, width, height }` less the taskbar) |
 
 ```lua
 vana.window.monitor(n)                    -- moves the game to monitor n (full screen: covers it); false if it can't
@@ -53,6 +53,8 @@ end
 vana.clients.set_main(name)   -- that character is the Main ([characters] main in vanacore.ini); nil or '' for none
 vana.clients.copy()           -- the Main's settings to every other game running; how many, or nil and why
 vana.clients.front(pid)       -- brings that game's window in front (from this game while it's in front); true if it is now
+vana.clients.place(pid)       -- that game's window on the screen: { x, y, width, height, minimized, covering (full screen), sizable, restored (maximized: the { x, y, width, height } it comes back to) }, nil when it has none
+vana.clients.place(pid, x, y[, width, height]) -- puts it there, and it's kept for its character (full screen: covers the monitor there); true if it was asked to
 vana.clients.locked(fn)       -- VanaCore's own (the /vana window's character list): fn() while no other game has that list
 ```
 

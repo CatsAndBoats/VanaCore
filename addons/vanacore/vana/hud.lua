@@ -837,7 +837,7 @@ function M.draw_hud(now)
     screen_w, screen_h = (screen_w and screen_w > 0) and screen_w or 1920, (screen_h and screen_h > 0) and screen_h or 1080
     -- with the /vana window shut its frame doesn't run: the scale and the animations' clock kept here (by the Debug
     -- window when it's open: it's drawn first)
-    if not st.open and not M.debug.open then
+    if not st.open and not M.debug.open and not M.windows.open then
         st.dt = math.max(0, math.min(0.1, now - st.last))
         st.last = now
         M.compute_scale(now, screen_h, M.user_scale() * 100)

@@ -160,7 +160,7 @@ bool kept(const ini::Value& value)
     if (named(section, L"client"))
         return named(key, L"pol") || named(key, L"ffxi") || named(key, L"bootloader");
     if (named(section, L"window"))
-        return named(key, L"last") || named(key, L"lastsize") || _wcsnicmp(key.c_str(), L"position", 8) == 0;
+        return _wcsnicmp(key.c_str(), L"last", 4) == 0 || _wcsnicmp(key.c_str(), L"position", 8) == 0; // (lastsize, last.<character> too)
     if (named(section, L"vana"))
         return named(key, L"x") || named(key, L"y");
     return false;

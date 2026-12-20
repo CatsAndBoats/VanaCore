@@ -3592,7 +3592,8 @@ Context& context(lua_State* L)
 // vana.window.info(): the game window's place, nil before it has one: x, y, width, height (the window on the screen),
 // client_width, client_height (the picture), monitor (1 the leftmost), topmost, minimized, maximized, covering (full screen),
 // character (the one [window] position.<character> is for, "" before login) and monitors, left to right, each { x, y, width,
-// height, main } mcp.info(): the MCP server's state (the /vana window's AI MCP panel): { running, failed, port, client, idle,
+// height, main, work (the same four, less the taskbar) }.
+// mcp.info(): the MCP server's state (the /vana window's AI MCP panel): { running, failed, port, client, idle,
 // sessions }, client the session that used it last as the player sees it ('#3 claude-code "alliance list RE"', '' before any),
 // idle the seconds since its last request (-1 before any), sessions every one since the game started, oldest first: { number,
 // client, name, idle, calls }.
@@ -3643,13 +3644,18 @@ int window_info(lua_State* L)
     const std::vector<window::Monitor> monitors = window::monitors();
     lua_createtable(L, static_cast<int>(monitors.size()), 0);
     for (size_t i = 0; i < monitors.size(); ++i) {
-        const RECT& area = monitors[i].area;
-        lua_createtable(L, 0, 5);
-        set_number(L, "x", area.left);
-        set_number(L, "y", area.top);
-        set_number(L, "width", area.right - area.left);
-        set_number(L, "height", area.bottom - area.top);
+        const auto rect = [L](const RECT& area) {
+            set_number(L, "x", area.left);
+            set_number(L, "y", area.top);
+            set_number(L, "width", area.right - area.left);
+            set_number(L, "height", area.bottom - area.top);
+        };
+        lua_createtable(L, 0, 6);
+        rect(monitors[i].area);
         set_bool(L, "main", monitors[i].main);
+        lua_createtable(L, 0, 4);
+        rect(monitors[i].work);
+        lua_setfield(L, -2, "work");
         lua_rawseti(L, -2, static_cast<int>(i + 1));
     }
     lua_setfield(L, -2, "monitors");
@@ -3846,6 +3852,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "set_main", &clients_set_main);
     set_function(L, "copy", &clients_copy);
     set_function(L, "front", &clients_front);
+    set_function(L, "place", &clients_place);
     set_function(L, "locked", &clients_locked);
     lua_setfield(L, -2, "clients");
 

@@ -53,6 +53,42 @@ int clients_front(lua_State* L)
     return 1;
 }
 
+// clients.place(pid): that game's window on the screen, { x, y, width, height, minimized, covering = full screen, sizable =
+// its edges can be dragged }, nil when it has none. clients.place(pid, x, y[, width, height]): the window put there and kept
+// for its character ([window] position=last); full screen, the monitor there covered. True if it was asked to move.
+int clients_place(lua_State* L)
+{
+    const auto pid = static_cast<unsigned long>(luaL_checkinteger(L, 1));
+    if (lua_gettop(L) > 1) {
+        const LONG x = static_cast<LONG>(luaL_checknumber(L, 2)), y = static_cast<LONG>(luaL_checknumber(L, 3));
+        const LONG width = static_cast<LONG>(luaL_optnumber(L, 4, 0)), height = static_cast<LONG>(luaL_optnumber(L, 5, 0));
+        lua_pushboolean(L, window::place_game(pid, RECT{x, y, x + width, y + height}));
+        return 1;
+    }
+    window::GamePlace place;
+    if (!window::game_place(pid, place)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const auto rect = [L](const RECT& at) {
+        set_number(L, "x", at.left);
+        set_number(L, "y", at.top);
+        set_number(L, "width", at.right - at.left);
+        set_number(L, "height", at.bottom - at.top);
+    };
+    lua_createtable(L, 0, 8);
+    rect(place.shown);
+    if (place.maximized) {
+        lua_createtable(L, 0, 4);
+        rect(place.restored);
+        lua_setfield(L, -2, "restored");
+    }
+    set_bool(L, "minimized", place.minimized);
+    set_bool(L, "covering", place.covering);
+    set_bool(L, "sizable", place.sizable);
+    return 1;
+}
+
 // clients.locked(fn): fn() with the character list (characters.lua's file) held, so no other game reads or writes it
 // meanwhile. True once fn has run, false if another game held it for two seconds (fn isn't run); fn's error is raised.
 int clients_locked(lua_State* L)

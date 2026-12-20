@@ -968,7 +968,7 @@ function M.draw_vana2(now)
     local screen_w, screen_h = vana.ui.screen()
     screen_w, screen_h = (screen_w and screen_w > 0) and screen_w or 1920, (screen_h and screen_h > 0) and screen_h or 1080
     -- with the /vana window and the Debug window shut their frames don't run: the scale and the animations' clock kept here
-    if not st.open and not M.debug.open and not (M.gptest ~= nil and M.gptest.open) then
+    if not st.open and not M.debug.open and not (M.gptest ~= nil and M.gptest.open) and not M.windows.open then
         st.dt = math.max(0, math.min(0.1, now - st.last))
         st.last = now
         M.compute_scale(now, screen_h, M.user_scale() * 100)

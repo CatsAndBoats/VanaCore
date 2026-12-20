@@ -121,6 +121,7 @@ load_module('gamepadtest') -- the Gamepad Test window (/gamepad test): buttons, 
 load_module('hud') -- the HUD Manager window (/hud): the game windows' boxes and the one picked's settings
 load_module('copy') -- Client > Characters' copies of one character's settings, addons and windows to others
 load_module('characters') -- Client > Characters' list: every character logged in on this PC, groups, waiting copies
+load_module('windows') -- the Arrange windows window: the monitors and the games' windows on them
 load_module('partypreview') -- Party / Alliance's Preview: made-up members in the party and alliance lists
 load_module('relief') -- Stone Relief's textures: the Mods page's Textures line, and VanaStore's Downloads when they're missing
 load_module('zonename') -- the zone's name in the middle of the screen when you zone in (Mods > Zones > Zone Name)
@@ -6495,6 +6496,13 @@ local function present()
         if not ok and now - gptest_failed_at > 2 then
             gptest_failed_at = now
             print('VanaCore: gamepad recording: ' .. tostring(err))
+        end
+    end
+    if M.windows.open then -- the Arrange windows window (windows.lua), with this one open or not
+        local ok, err = pcall(M.draw_windows, now)
+        if not ok and now - (M.windows.failed_at or -10) > 2 then
+            M.windows.failed_at = now
+            print('VanaCore: arrange windows: ' .. tostring(err))
         end
     end
     if M.gptest.open then -- the Gamepad Test window (gamepadtest.lua), with this one open or not

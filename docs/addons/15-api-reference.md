@@ -347,6 +347,7 @@ frame, on the game's thread.
 | `vana.clients.set_main(name) → bool` | |
 | `vana.clients.copy() → count \| nil, why` | |
 | `vana.clients.front(pid) → bool` | |
+| `vana.clients.place(pid[, x, y[, width, height]]) → table \| nil, or bool` | That game's window: `x`, `y`, `width`, `height`, `minimized`, `covering`, `sizable`, `restored` (maximized: where it comes back to); with `x` and `y`, puts it there and keeps it for its character |
 | `vana.clients.locked(fn) → bool` | VanaCore's own: the /vana window's character list |
 | `vana.ipc.send(text) → bool` | To the same-named addon in other instances |
 | `vana.graphics.info() → table` | `renderer`, `running`, `active`, `effects`, `gpu`, the driver, upscalers, sizes |
