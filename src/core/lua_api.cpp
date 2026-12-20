@@ -46,6 +46,7 @@
 #include "compat/ashita/host.hpp"
 #include "compat/windower/objects.hpp"
 #include "console.hpp"
+#include "crowd.hpp"
 #include "dats.hpp"
 #include "equipstats.hpp"
 #include "font_folder.hpp"
@@ -1397,6 +1398,13 @@ int camera_hold(lua_State* L)
 int camera_speed(lua_State* L)
 {
     lua_pushnumber(L, camera::fly_speed(lua_isnoneornil(L, 1) ? 0.0f : static_cast<float>(luaL_checknumber(L, 1))));
+    return 1;
+}
+
+// camera.models([most]): the most characters and NPCs drawn at once while the free camera is on, set if given (0 all); returns it
+int camera_models(lua_State* L)
+{
+    lua_pushinteger(L, crowd::fly_models(lua_isnoneornil(L, 1) ? -1 : static_cast<int>(std::clamp(luaL_checknumber(L, 1), 0.0, 10000.0))));
     return 1;
 }
 
@@ -3918,6 +3926,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "set_pose", &camera_set_pose);
     set_function(L, "hold", &camera_hold);
     set_function(L, "speed", &camera_speed);
+    set_function(L, "models", &camera_models);
     lua_setfield(L, -2, "camera");
 
     lua_newtable(L);

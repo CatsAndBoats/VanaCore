@@ -361,6 +361,7 @@ frame, on the game's thread.
 | `vana.camera.set_pose(x, y, z, yaw, tilt[, roll]) → bool` | Puts it there (level without a `roll`); its speed and glide are dropped. `false` unless `have` |
 | `vana.camera.hold([on])` | While held, the keys, mouse and wheel move nothing, so a pose set every frame stays. Off with the free camera |
 | `vana.camera.speed([units]) → units` | The free camera's speed a second, set if given |
+| `vana.camera.models([most]) → most` | The most characters and NPCs drawn at once while the free camera is on, nearest first, set if given: `0` (as it starts) all in view, where the game stops at 50. Back to `0` when the free camera goes off |
 | `vana.mcp.info() → { running, failed, port, client, idle, sessions }` | |
 | `vana.plugins.loaded() → list`, `vana.plugins.raise(name, data)` | `{ name, source, memory }` |
 | `vana.addons.loaded() → list` | `{ name, source, version, author, desc, link, file, state, memory }` |
