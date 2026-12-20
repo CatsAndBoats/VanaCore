@@ -2865,7 +2865,8 @@ TIPS.rows = {
     ['camera.stick.stop'] = 'How long the camera takes to slow to a stop after you let go of a controller camera stick. 0 stops it at once.',
     ['camera.battle.distance'] = 'How far back the camera sits when locked on.',
     ['camera.battle.range'] = 'How far round the target can get before the locked-on camera turns.',
-    ['input.mouse.noleftwalk'] = 'Holding the left mouse button and dragging no longer walks your character.\n'
+    ['input.mouse.noleftwalk'] = 'Holding the left mouse button and dragging does not walk your character.\n'
+        .. 'Off: a left drag walks, as in the game, but never while Shift is held (Shift + drag moves addon windows).\n'
         .. "The game's Config > Misc. 2 option (also changed by the keyboard size) moves the walk to the middle button; that still works.",
     ['camera.mouse.noleftdrag'] = 'Dragging with the left mouse button no longer turns the camera; the right button still does.',
     ['camera.mouse.hidecursor'] = 'Hides the mouse cursor while you hold the right button to turn the camera.',
@@ -4095,7 +4096,7 @@ function M.settings_rows()
         toggle('Trigger /shutdown on window close button', 'window', 'close.shutdown', true),
         toggle('Follow audio output changes', 'client', 'sound.follow', true, true),
         toggle('Mouse scaled to the game', 'window', 'mouse.scale', true),
-        toggle('Disable left click character movement', 'input', 'mouse.noleftwalk', false),
+        toggle('Disable left click character movement', 'input', 'mouse.noleftwalk', true),
         toggle('Enable Scaled Display (DPI) Support', 'window', 'dpiaware', true, true),
         toggle('Load addons after character login', 'addons', 'delay.login', true, true),
         toggle('Close Vana Addons with ESCAPE', 'addons', 'close.escape', false), -- (read by cexi-addons' addons: their gfx.lua, look.lua, pad.lua)
