@@ -5154,9 +5154,9 @@ local TABS = {
                 -- fx_lamp and fx_elc light the world from them): a torch, a lantern, a brazier or a crystal as a light where it
                 -- stands, with shadows from what stands in its way. With Indoor Light below 0 they are what lights a dungeon
                 -- (free: past the slider's end by the number's box)
-                M.indoor(needs_dx12(free(slider('Lamp Lights', FX, 'elight_lamp', 2, 0, 10, 0.1, '%.1f'), 0, 30))),
+                M.indoor(needs_dx12(free(slider('Lamp Lights', FX, 'elight_lamp', 1.5, 0, 10, 0.1, '%.1f'), 0, 30))),
                 M.indoor(needs_dx12(free(slider('Fire Light', FX, 'elight_fire', 3.6, 0, 10, 0.1, '%.1f'), 0, 10))),
-                M.indoor(needs_dx12(free(slider('Lamp Light Reach', FX, 'elight_lamp_radius', 20, 3, 40, 0.5, '%.1f'), 1, 100))),
+                M.indoor(needs_dx12(free(slider('Lamp Light Reach', FX, 'elight_lamp_radius', 15, 3, 40, 0.5, '%.1f'), 1, 100))),
                 -- how many of the zone's flames are lit at once, the nearest the camera (gfx_shared.c gfx_lamp_lights)
                 M.indoor(needs_dx12(choice('Lamp Count', FX, 'elight_lamp_count', '16',
                     { { '8', 'Low' }, { '16', 'Medium' }, { '30', 'High' }, { '48', 'Max' } }))),
