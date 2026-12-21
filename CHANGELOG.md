@@ -1,6 +1,11 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.77
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.78
+
+### Fixed
+- Windower addons such as XivUI should no longer show small black boxes where a text has nothing in it, such as beside the active hotbars with XivUI's hotbar numbers turned off: a Windower text object with no text (empty, or colour codes only) is no longer drawn, its background included, as in Windower. A VanaCore text box with no text is one space wide, so its background was drawn; XivUI makes each hotbar's number text empty while the numbers are off and still shows it on every bar in use (src\core\lua\compat\windower.lua, docs\windower-api.md)
+
+## 0.9.77
 
 ### Fixed
 - Scrolling or clicking on an addon's own window, such as Windower's Chronicle, should no longer also zoom the camera or open the game's menus: the mouse's handling now runs as the game's message loop takes each message from the queue, and a message an addon, plugin, bind, /freecam or a modal window keeps is made WM_NULL there. FFXiMain's loop hands every press, release and wheel turn to the game's mouse before it dispatches the message, so what the window procedure kept had already reached the game. Windower asks its addons at the same point, in a WH_MOUSE hook (src\core\input.cpp, src\core\window.cpp, src\core\window.hpp, src\core\window_mouse.h, src\core\VanaCore.Core.vcxproj)
