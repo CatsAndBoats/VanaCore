@@ -1,6 +1,11 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.78
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.79
+
+### Fixed
+- Windower addons should no longer print "Unknown command" in the chat log for a // command meant for an addon or plugin that isn't loaded, such as XivUI's //ffxidb at every login and zone change: a // command nothing takes is now dropped without a word, as in Windower, and the log names each one once. XivUI moves the FFXIDB plugin's window aside with "ffxidb pos" whenever it shows or hides its UI, whether FFXIDB is loaded or not, and Windower's console says nothing for a command nothing takes. A / command nothing takes still goes to the game (src\core\addons.cpp, src\core\lua\compat\windower.lua, docs\addons\02-events.md, docs\addons\05-chat-and-commands.md, docs\ashita-windower-compat.md, docs\html\index.html)
+
+## 0.9.78
 
 ### Fixed
 - Windower addons such as XivUI should no longer show small black boxes where a text has nothing in it, such as beside the active hotbars with XivUI's hotbar numbers turned off: a Windower text object with no text (empty, or colour codes only) is no longer drawn, its background included, as in Windower. A VanaCore text box with no text is one space wide, so its background was drawn; XivUI makes each hotbar's number text empty while the numbers are off and still shows it on every bar in use (src\core\lua\compat\windower.lua, docs\windower-api.md)
