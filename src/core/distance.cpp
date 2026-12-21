@@ -1026,6 +1026,14 @@ void object_reach(const Settings& settings)
                static_cast<unsigned>(site - reinterpret_cast<std::uintptr_t>(game)));
 }
 
+// A float at `p` in the game's effect scripts, read by its bytes (the script's words are whole numbers and floats alike)
+float float_at(const void* p)
+{
+    float f = 0.0f;
+    std::memcpy(&f, p, sizeof f);
+    return f;
+}
+
 // The steps a generator's script runs, from `step`: whether one is a fade by distance (0x2E, 0x48), its own or its copies' (the
 // script its copies run comes after its own, past a 0 between)
 bool fades_walk(const std::uint32_t* step)
@@ -1041,7 +1049,7 @@ bool fades_walk(const std::uint32_t* step)
         }
         const std::uint32_t type = head & 0xFF, length = (head >> 8) & 0x1F;
         if ((type == 0x2E || type == 0x48) && length >= 4) {
-            const float end = reinterpret_cast<const float*>(step)[type == 0x48 ? 4 : 2];
+            const float end = float_at(step + (type == 0x48 ? 4 : 2));
             return end > 0.0f && end < 10000.0f;
         }
         if (length == 0)
@@ -1077,7 +1085,7 @@ float __cdecl effect_reach_distance(const std::uint8_t* generator, const float* 
 // kEffectFade's stubs: a copy's distance for its fade step (its far end at op[2], 0x48's at op[4])
 float __cdecl effect_fade_distance(const std::uint8_t* op, float d)
 {
-    return d / lamp_scale(reinterpret_cast<const float*>(op)[op[0] == 0x48 ? 4 : 2]);
+    return d / lamp_scale(float_at(op + (op[0] == 0x48 ? 4 : 2) * 4));
 }
 
 // The rel32 at code[at] (code going to stub) that reaches target
