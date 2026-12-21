@@ -1,6 +1,11 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.76
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.77
+
+### Fixed
+- Scrolling or clicking on an addon's own window, such as Windower's Chronicle, should no longer also zoom the camera or open the game's menus: the mouse's handling now runs as the game's message loop takes each message from the queue, and a message an addon, plugin, bind, /freecam or a modal window keeps is made WM_NULL there. FFXiMain's loop hands every press, release and wheel turn to the game's mouse before it dispatches the message, so what the window procedure kept had already reached the game. Windower asks its addons at the same point, in a WH_MOUSE hook (src\core\input.cpp, src\core\window.cpp, src\core\window.hpp, src\core\window_mouse.h, src\core\VanaCore.Core.vcxproj)
+
+## 0.9.76
 
 ### New
 - Nameplates: the new adventurer ?, mentor, the game's GM icon and a server's own icons by a name (CatsEyeXI's wings and Crystal Warrior) can be moved and sized, with an Other icons row (nameplates.other.x, .y and .size; the game's place and size unless set). They had no settings since the pearl's were kept to the pearl, the bazaar bag and a staff GM picture. In /vana > Graphics > Nameplates > Positioning each part is one line of X, Y and Size with the values under the tracks, as the HUD Manager's X, Y and Scale, one reset at the line's end; the Pearl row is now Icons (it sets the pearl, bag and GM icon together) and Character Only reads Apply to Characters only (src\core\nameplates.cpp, src\core\nameplates.hpp, src\core\graphics_names.h, addons\vanacore\vana\data.lua, addons\vanacore\vana\vana.lua, docs\reference.md, vanacore.example.ini)
