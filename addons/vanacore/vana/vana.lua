@@ -468,6 +468,15 @@ local PRESET_SUBS = { { title = 'Presets', draw = 'draw_list' }, { title = 'Impo
 local HUD_OPEN_SUB = { title = 'HUD Manager', rows = {}, head = { nav_icon = 'open', nav_color = P.hud },
                        tip = "Every game window's box, to move it, and its settings (/hud)", run = function () M.hud.open_manager() end }
 
+-- Game Options' and Graphics' sub-tabs in the list: those with an icon (Settings, True Font; Toggles, Display) as they come,
+-- then each of these sets in its order, then the rest by name, a line between them (nav_line: sub_rows draws it over the
+-- sub-tab)
+local SUB_SETS = {
+    options = { { 'Windows', 'Chat', 'Menus', 'Buttons', 'Party / Alliance', 'Inventory' } },
+    graphics = { { 'DLSS / FSR', 'Shadows', 'Lighting', 'Ambient Occlusion', 'Reflections', 'Bounce Lighting' },
+                 { 'Draw distance', 'Depth of Field', 'Height Fog', 'God Rays' } },
+}
+
 local function subtabs_of(page)
     if page.id == 'presets' and st.search[1] == '' then
         return PRESET_SUBS, st.sub.presets == 'Import' and PRESET_SUBS[2] or PRESET_SUBS[1]
@@ -487,6 +496,37 @@ local function subtabs_of(page)
     end
     if #subs < 2 and page.id ~= 'hud' then
         return nil, nil
+    end
+    local sets = SUB_SETS[page.id]
+    if sets ~= nil then
+        -- each sub-tab's set (0 with an icon, then the sets, then the rest), its place in it (the rest: its name) and where
+        -- it came
+        local order = {}
+        for at, sec in ipairs(subs) do
+            local set, place = sec.head.nav_icon ~= nil and 0 or #sets + 1, 0
+            if set ~= 0 then
+                for n, titles in ipairs(sets) do
+                    for i, title in ipairs(titles) do
+                        if (sec.nav or sec.title):lower() == title:lower() then
+                            set, place = n, i
+                        end
+                    end
+                end
+            end
+            order[sec] = { set, place, set > #sets and (sec.nav or sec.title):lower() or '', at }
+        end
+        table.sort(subs, function (a, b)
+            local x, y = order[a], order[b]
+            for i = 1, 4 do
+                if x[i] ~= y[i] then
+                    return x[i] < y[i]
+                end
+            end
+            return false
+        end)
+        for at = 2, #subs do
+            subs[at].nav_line = order[subs[at]][1] ~= order[subs[at - 1]][1] or nil
+        end
     end
     local first = subs[1] -- (shown when none is picked: Graphics' first section, not Toggles)
     if page.id == 'graphics' and first.title == 'Toggles' and subs[2] ~= nil then
@@ -5081,6 +5121,12 @@ function M.hy.nav(x, top, w, bottom, searching)
             end
             ny0 = ny0 + S(2)
             for _, sec in ipairs(subs) do
+                if sec.nav_line then -- (Game Options' and Graphics': a line fading out to the right between their sets of sub-tabs)
+                    ny0 = ny0 + S(4)
+                    local lit, none = M.u32(P.border, 0.8), M.u32(P.border, 0)
+                    cdl:AddRectFilledMultiColor({ x + pad + S(19), ny0 }, { x + w - pad, ny0 + 1 }, lit, none, none, lit)
+                    ny0 = ny0 + S(5)
+                end
                 local on = active and sec == shown
                 local shov, sclick = M.hit('##sub.' .. page.id .. '.' .. sec.title, x, ny0, w, sh)
                 if sclick and sec.run ~= nil then -- (not a section: the HUD's Open Manager)
