@@ -189,6 +189,23 @@ outright, and its `MobList` pattern resolves to the same two globals as the one 
 
 ## Findings
 
+### `models` in a mob's table
+
+LuaCore (`0x10091235`) starts the list with the word at the entity's `+0xFC` as it is (a player's face, an NPC's
+model), then adds each word from `+0xFE` on **with `0xFFF` kept of it**, up to the first that is 0. The game keeps the
+slot in the top four bits (a head `0x1045`, a body `0x2028`, a main `0x6259`), so an addon gets `0x045`, `0x028` and
+`0x259`, and an NPC with a model of its own gets a list of one. VanaCore gave all nine words as they were until 21
+December 2026: DressUp adds the slot back (`models[2] + 0x1000`) to keep a character's look in the packets it
+changes, so every look packet came out different from the look on screen (a head as `0x2045`) and blinked the
+character it was meant to keep still (issue 103).
+
+One difference is meant: a **player** always has all nine. CatsEyeXI sends a hidden head as 0, not `0x1000`, which would
+end the list at the face, and DressUp leaves alone a player whose list isn't nine long.
+
+Neither a hidden head (`0`, which DressUp makes `0x1000`) nor a hand-to-hand weapon's off hand (sent as `0x81F4`, made
+`0x71F4`) looks any different for it: the game's model setup (`FFXiMain.dll` `0x100D2DEF`) puts the slot it's loading in
+those four bits itself. Such a character blinks once, as the look changes to DressUp's, and stays still from then on.
+
 ### `get_mob_list`
 
 `windower.ffxi.get_mob_list([name])` returns `{ [target index] = name }` over the **zone's mob-name list** — the

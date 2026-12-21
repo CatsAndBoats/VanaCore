@@ -407,6 +407,23 @@ local function party_this_frame()
     return mob_party, mob_members
 end
 
+-- A mob's `models` as LuaCore.dll fills them (docs\windower-api.md): the first (a player's face, an NPC's model) as it is,
+-- then each slot's number without the slot the game keeps in its top four bits (a head is 0x1045, given as 0x045), up to
+-- the first slot that is 0, so most NPCs have one. A player always has all nine: CatsEyeXI sends a hidden head as 0, which
+-- would leave its wearer with one, and DressUp prevents no blink for a player without nine.
+local function mob_models(models, player)
+    for i = 2, #models do
+        if models[i] == 0 and not player then
+            for j = #models, i, -1 do
+                models[j] = nil
+            end
+            break
+        end
+        models[i] = bit.band(models[i], 0xFFF)
+    end
+    return models
+end
+
 -- Windower's mob table for an entity, field by field as LuaCore.dll fills it (docs\windower-api.md, the parity audit):
 -- facing and heading are the entity's own yaw (+0x18), not the Heading the game keeps beside it; spawn_type is the low
 -- byte of the spawn flags (13 the player, 16 a monster); is_npc is the top byte of the id; target_index is always a
@@ -456,7 +473,7 @@ local function mob(entity)
         in_party = in_party,
         in_alliance = in_alliance,
         charmed = entity.render ~= nil and bit.band(entity.render[4] or 0, 0x2000) ~= 0,
-        models = entity.models,
+        models = mob_models(entity.models, entity.id < 0x1000000),
         monstrosity_name = monstrosity,
         monstrosity_short_name = monstrosity_short,
     }
