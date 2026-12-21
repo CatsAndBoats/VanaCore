@@ -79,7 +79,14 @@ public:
 // Between gui::begin_frame and gui::end_frame: the window, while it's open.
 void draw();
 
-// "/console [on|off|clear|<addon or plugin>]" and Windower's "//lua load|unload|reload|list <addon>" (its l, u, r: as
+// Windower's "/console <command>" and "/con <command>" with [client] console.windower on: the command runs as Windower's
+// console runs it, as //<command> does (Hook.dll takes //, /con and /console for the one thing), so old macros' "/console
+// exec blu/ws.txt" and "/console send @others follow Egen" work. True if `line` is one, `out` the lines to run instead:
+// several when it's split at ;. False for /console alone and with a word of the window's own (on, off, clear, all, help),
+// and for //console, which stay the window's. chat.cpp asks for each line before anything else has it.
+bool windower_line(std::string_view line, std::vector<std::string>& out);
+
+// "/console [on|off|clear|<addon or plugin>]", "/vana console" (the same as /console alone, and never switched off) and Windower's "//lua load|unload|reload|list <addon>" (its l, u, r: as
 // /addon's; lua invoke and lua command are the Windower addons' own). True: handled. `typed`: into the chat line.
 bool command(const std::vector<std::string>& parts, bool typed);
 

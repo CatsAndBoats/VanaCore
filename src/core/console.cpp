@@ -68,6 +68,7 @@ thread_local int t_mute = 0;
 
 // The game's thread (its commands and Present) from here on
 bool g_open = false;
+bool g_windower = false; // [client] console.windower: "/console <command>" runs the command, as in Windower
 std::wstring g_ini;
 
 // ---- text ----------------------------------------------------------------------------------------------------------
@@ -799,6 +800,13 @@ bool lua_command(const std::vector<std::string>& parts, bool typed)
     return true;
 }
 
+// "/console <word>" that stays the window's own with console.windower on
+bool own_word(const std::string& word)
+{
+    static constexpr const char* kOwn[] = {"on", "show", "1", "off", "hide", "0", "clear", "all", "help", "?"};
+    return std::find_if(std::begin(kOwn), std::end(kOwn), [&](const char* each) { return word == each; }) != std::end(kOwn);
+}
+
 // "/console <name>": that addon's or plugin's lines only, if it has any or has loaded
 bool pick(const std::string& name)
 {
@@ -837,11 +845,13 @@ void install(const wchar_t* settings_ini)
 {
     g_ini = settings_ini != nullptr ? settings_ini : L"";
     g_open = !g_ini.empty() && GetPrivateProfileIntW(L"client", L"console", 0, g_ini.c_str()) != 0;
+    g_windower = !g_ini.empty() && GetPrivateProfileIntW(L"client", L"console.windower", 0, g_ini.c_str()) != 0;
 }
 
 void reload(const wchar_t* ini)
 {
     g_open = GetPrivateProfileIntW(L"client", L"console", 0, ini) != 0;
+    g_windower = GetPrivateProfileIntW(L"client", L"console.windower", 0, ini) != 0;
 }
 
 void source(std::string_view name, std::string_view display, Origin origin)
@@ -948,6 +958,26 @@ void draw()
         set_open(false, false);
 }
 
+bool windower_line(std::string_view line, std::vector<std::string>& out)
+{
+    out.clear();
+    if (!g_windower)
+        return false;
+    const std::string text = trim(line);
+    const std::size_t space = text.find_first_of(" \t");
+    const std::string word = lower(std::string_view(text).substr(0, space));
+    if (space == std::string::npos || (word != "/console" && word != "/con"))
+        return false;
+    std::string rest = trim(std::string_view(text).substr(space));
+    if (word == "/console" && own_word(lower(rest)))
+        return false;
+    const auto letter = static_cast<unsigned char>(rest[0] | 0x20);
+    if (rest[0] != '/' && rest[0] != '!' && (letter < 'a' || letter > 'z'))
+        rest.insert(0, "//"); // (script_lines leaves such a line as it is, and the game would say it)
+    out = binds::script_lines(rest);
+    return true;
+}
+
 bool command(const std::vector<std::string>& parts, bool typed)
 {
     if (parts.empty())
@@ -958,9 +988,17 @@ bool command(const std::vector<std::string>& parts, bool typed)
     const std::string word = lower(parts[0]);
     if (word == "//lua")
         return lua_command(parts, typed);
+    const std::string option = parts.size() > 1 ? lower(parts[1]) : "";
+    // /vana console: the window opened or closed with /console switched off too (the /vana window's Console button)
+    if ((word == "/vana" || word == "//vana") && parts.size() == 2 && option == "console") {
+        set_open(!g_open, typed);
+        return true;
+    }
     if (word != "/console" && word != "//console")
         return false;
-    const std::string option = parts.size() > 1 ? lower(parts[1]) : "";
+    // console.windower, and a script's line, which comes here first: chat.cpp runs what follows /console
+    if (g_windower && word == "/console" && !option.empty() && (parts.size() > 2 || !own_word(option)))
+        return false;
     if (option.empty())
         set_open(!g_open, typed);
     else if (option == "on" || option == "show" || option == "1")

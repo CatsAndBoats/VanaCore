@@ -30,8 +30,8 @@ In game (//vana works the same):
   /vana help <addon>      opens it at that addon's (or plugin's) read me and details
   /vana debug             opens or closes the Debug window (debug.lua): DLSS crash tests, frame recording
   /vana statsdump         the Equipment window's stats into the log, each step: items, modifiers, augments, sets, sums
-  /vana help              the commands; stats, graph, debug <seconds>, abtest, telemetry, logs, trace, window and lua
-                          are VanaCore's own (addons.cpp)
+  /vana help              the commands; stats, graph, debug <seconds>, console, abtest, telemetry, logs, trace, window
+                          and lua are VanaCore's own (addons.cpp, console.cpp)
 
 [vana] scale sizes the window; the screen's height sets the rest. Folded sections are kept in
 config\addons\vana\settings.lua. Presets (named sets of settings: GFX, Game Options, HUD Layout) go to
@@ -5232,13 +5232,13 @@ function M.hy.nav(x, top, w, bottom, searching)
                 vana.chat.run('/keybinds')
             end
             ny = ny + ih
-            -- the tools: Stats, Graphs, Debug and Console (/vana stats, /vana graph, /vana debug, /console)
+            -- the tools: Stats, Graphs, Debug and Console (/vana stats, /vana graph, /vana debug, /vana console)
             line()
             local tools = {
                 { 'Stats', 'stats', '/vana stats', 'Where a frame goes (/vana stats)' },
                 { 'Graphs', 'chart', '/vana graph', 'FPS and more, 1 minute (/vana graph)' },
                 { 'Debug', 'bug', '/vana debug', 'DLSS crash tests, frame recording (/vana debug)' },
-                { 'Console', 'terminal', '/console', "Addons' and plugins' output and errors, and a command line (/console)" },
+                { 'Console', 'terminal', '/vana console', "Addons' and plugins' output and errors, and a command line (/console)" },
             }
             for i, tool in ipairs(tools) do
                 local hov, clicked = M.hit('##hy.tool.' .. i, x, ny, w, ih)
@@ -6990,6 +6990,7 @@ local function print_commands(command, unknown)
         { ' fps [<1-60>|capped|uncapped]', 'the most FPS the game draws' },
         { ' fps cutscene [<1-60>|uncapped|off]', 'the FPS in cutscenes' },
         { ' debug', 'the Debug window: DLSS crash tests, frame recording' },        { ' debug <seconds>|stop', 'record frames and find hitches (logs folder)' },
+        { ' console', 'the console, as /console (works with that switched off)' },
         { ' abtest <setting>=<a>,<b>', 'compare two values\' FPS' },
         { ' telemetry [on|off]', 'clocks, temperatures and power to a CSV' },
         { ' logs [on|off]', 'VanaCore\'s log file' },
