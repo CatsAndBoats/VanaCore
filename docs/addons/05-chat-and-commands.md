@@ -73,8 +73,8 @@ script ran), `blocked` (an earlier addon took it). Returning `true`, or setting 
 the game. A line nothing takes goes to the game, which says it isn't a command (for `/x`) or sends it as chat.
 
 Lines starting with `//` are addons' own by convention: the game never sees them. One that no addon claims raises the
-`unhandled` event (`e.command` without the slashes) in every addon, and if none returns `true`, the chat log says
-`Unknown command`.
+`unhandled` event (`e.command` without the slashes) in every addon, and if none returns `true`, it's dropped without a
+word, as in Windower (the log names it once).
 
 Quoted arguments (`/greeter say "hello there"`) are yours to parse: `e.command` is the raw line.
 

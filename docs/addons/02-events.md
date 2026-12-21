@@ -45,7 +45,7 @@ call), a handler that returns `true` takes it: the game never sees it. Where the
 | Event | `e` | Return `true` |
 |-------|-----|---------------|
 | `command` | `command` (the line), `mode`, `injected`, `blocked` | The game doesn't run the line |
-| `unhandled` | `command` (a `//` line nothing took, without the `//`) | Taken: no "Unknown command" |
+| `unhandled` | `command` (a `//` line nothing took, without the `//`) | Taken by this addon |
 | `text_in` | `mode`, `mode_modified`, `indent`, `indent_modified`, `message`, `message_modified`, `injected`, `blocked` | The line isn't shown |
 | `text_out` | `mode`, `mode_modified`, `message`, `message_modified`, `injected`, `blocked` | The line doesn't go to the game |
 
@@ -53,8 +53,8 @@ call), a handler that returns `true` takes it: the game never sees it. Where the
   it was typed in (1 for the chat box); `e.injected` is true for a line VanaCore or an addon ran (`vana.chat.run`, a
   script, a bind). VanaCore's own commands (`/addon`, `/vana`, `/bind`) are taken before addons see them. Plugins with a
   negative priority see lines before addons; the rest after.
-- **`unhandled`**: a `//something` line no addon or plugin took. Return `true` to claim it, else the chat log says
-  `Unknown command`.
+- **`unhandled`**: a `//something` line no addon or plugin took. Return `true` to claim it, else it's dropped without a
+  word, as in Windower.
 - **`text_in`**: a line coming into the chat log, after plugins. Change `e.message_modified` (and `e.mode_modified`,
   `e.indent_modified`) to change what's shown. The text is Shift-JIS with the game's own control codes in it. `e.mode`
   is the game's three mode bytes (`mode | flags << 8 | ... << 16`); the chat mode itself is `bit.band(e.mode, 0xFF)`.

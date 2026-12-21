@@ -2343,6 +2343,18 @@ bool raise_unhandled(std::string_view command)
     return taken;
 }
 
+// A // command nothing took (its addon or plugin isn't loaded) is dropped without a word, as Windower drops a console
+// command nothing took: addons send theirs to plugins and addons that may not be loaded (XivUI moves FFXIDB's window with
+// "ffxidb pos" at every zone-in). The log has each such name once.
+void unknown_command(std::string_view text)
+{
+    const std::vector<std::string> parts = words(text);
+    const std::string name = parts.empty() ? std::string("//") : parts[0];
+    static std::unordered_set<std::string> logged;
+    if (logged.size() < 64 && logged.insert(name).second)
+        log::write(L"Commands: %hs: nothing loaded takes it, so it's dropped (as in Windower)", name.c_str());
+}
+
 // Every command line the game is about to run: VanaCore's commands, then each addon's 'command'
 // event (e.command, e.mode, e.injected; a handler sets e.blocked = true, or returns true, to keep
 // it from the game).
@@ -2430,9 +2442,7 @@ bool on_command(const std::string& line, int mode, bool injected)
     if (text.starts_with("//") && raise_unhandled(text.substr(2)))
         return true;
     if (text.starts_with("//")) {
-        const std::vector<std::string> parts = words(text);
-        say_error("Unknown command " + (parts.empty() ? std::string("//") : parts[0]) +
-                  " (/addon, /plugin, /exec, /bind, //screenshot)");
+        unknown_command(text);
         return true;
     }
     return false;

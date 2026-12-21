@@ -580,7 +580,7 @@ client certificate or server mode gets nil and the reason.
     `compat/windower/state.cpp`, which also keeps the weather from 0x00A/0x057), through
     `vana.game.world()` (server_time, weather, chat_open), or the PC's when it's off by over a day.
   - `unhandled command` (command, args...): `addons.cpp` raises `unhandled` (e.command) for a `//`
-    line no addon or Windower plugin took; a handler returning true keeps "Unknown command" away.
+    line no addon or Windower plugin took; a handler returning true takes it (one nothing takes is dropped without a word).
     `windower.lua` takes it whenever an addon listens.
   - `ipc message` (message): `send_ipc_message` goes through `vana.ipc.send` (`ipc.cpp`) to the
     addon of the same name in every other VanaCore instance in the Windows session: a ring of 128

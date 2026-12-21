@@ -2889,8 +2889,8 @@ vana.events.on('command', function (e)
     end
 end)
 
--- A // command no addon or plugin took: 'unhandled command' (command, args...), and with a handler for it it's taken (no
--- "Unknown command": shortcuts makes //cure3 <t> work this way).
+-- A // command no addon or plugin took: 'unhandled command' (command, args...), and with a handler for it it's taken
+-- (shortcuts makes //cure3 <t> work this way).
 vana.events.on('unhandled', function (e)
     if not listened('unhandled command') then
         return false
