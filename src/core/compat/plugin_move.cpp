@@ -23,11 +23,7 @@ std::string g_drawing;                   // the plugin drawing now (drawing_as),
 int g_slot = -1;                         // its slot
 std::mutex g_moves_lock;                 // (unmoved: the mouse's thread)
 std::map<std::string, Move> g_moves;
-// Each part's box as drawn (moved) and its move, by owner: for unmoved
-struct Moved {
-    Box box;
-    Move move;
-};
+// Each part's, font's and primitive's box as drawn (moved) and its move, by owner: for unmoved
 std::map<std::string, std::vector<Moved>> g_moved;
 std::vector<std::pair<std::string, std::vector<PartBox>>> g_part_boxes; // the last part_boxes()
 std::map<HMODULE, std::string> g_modules; // plugin_module (g_moves_lock)
@@ -152,7 +148,7 @@ std::vector<std::pair<std::string, std::vector<PartBox>>> part_boxes()
     return g_part_boxes;
 }
 
-void set_moves(std::map<std::string, Move> moves)
+void set_moves(std::map<std::string, Move> moves, std::map<std::string, std::vector<Moved>> objects)
 {
     std::map<std::string, std::vector<Moved>> moved;
     for (const auto& [owner, parts] : g_part_boxes)
@@ -166,6 +162,8 @@ void set_moves(std::map<std::string, Move> moves)
                                         at(p.box.y1, m.oy, m.dy)},
                                     m});
         }
+    for (auto& [owner, each] : objects) // (after its parts, which are asked first)
+        moved[owner].insert(moved[owner].end(), each.begin(), each.end());
     const std::lock_guard lock(g_moves_lock);
     g_moves = std::move(moves);
     g_moved = std::move(moved);

@@ -79,8 +79,9 @@ bool boxes_block_mouse(int x, int y);
 
 // (x, y) in the interface's pixels (the mouse) put into the pixels of `group`'s boxes as their addon placed them, before
 // Addons > Layout moved and scaled them (as the last frame drew them): a Windower addon's mouse events, so its own hover tests
-// and dragging (the texts library's) find its boxes where they're drawn. Any thread.
-void to_own(const std::string& group, int& x, int& y);
+// and dragging (the texts library's) find its boxes where they're drawn. `type` is the event's (1 the left button pressed, 2 let go:
+// between them the mouse stays on what was pressed). Any thread.
+void to_own(const std::string& group, int type, int& x, int& y);
 
 // The size VanaCore's interface is laid out in, as of the last frame (0 before the first): the frame's
 // drawn size (the window's, with renderer=d3d12 and [graphics] resolution=window), else the game's

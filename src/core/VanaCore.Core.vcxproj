@@ -236,6 +236,7 @@ exit /b 0</Command>
     <ClCompile Include="grass_floors.cpp" />
     <ClCompile Include="gui.cpp" />
     <ClCompile Include="layout.cpp" />
+    <ClCompile Include="objectscale.cpp" />
     <ClCompile Include="ownspace.cpp" />
     <ClCompile Include="image.cpp" />
     <ClCompile Include="imports.cpp" />
@@ -617,6 +618,7 @@ exit /b 0</Command>
     <ClInclude Include="occlusion.hpp" />
     <ClInclude Include="gui.hpp" />
     <ClInclude Include="layout.hpp" />
+    <ClInclude Include="objectscale.hpp" />
     <ClInclude Include="ownspace.hpp" />
     <None Include="compat\ashita\gui_v416.inc" />
     <ClInclude Include="image.hpp" />

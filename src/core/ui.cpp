@@ -31,14 +31,20 @@ unsigned g_game_width = 0, g_game_height = 0;
 std::mutex g_block_lock;
 std::vector<RECT> g_block;
 
-// A group's boxes (Box::group) as Addons > Layout has them drawn: from (ox, oy), the top-left corner of all of them as their
-// addon placed them, `scale` times as big, then moved by (dx, dy). In the interface's pixels. As the last frame drew them,
-// for to_own (any thread).
-struct Move {
-    float ox = 0, oy = 0, dx = 0, dy = 0, scale = 1;
+// Each group's boxes (Box::group) as Addons > Layout has them drawn (objectscale.hpp), by group, in the interface's pixels. As
+// the last frame drew them, for to_own (any thread).
+std::mutex g_placed_lock;
+std::map<std::string, objectscale::Placed> g_placed;
+
+// A left press over a group's boxes, while it's held: the box it's on, and the mouse then, on the screen and in the
+// addon's own pixels
+struct Press {
+    std::uintptr_t id = 0;
+    objectscale::Place place;
+    int x = 0, y = 0, own_x = 0, own_y = 0;
+    bool carried = false; // its addon moves what it's on with the mouse
 };
-std::mutex g_moves_lock;
-std::map<std::string, Move> g_moves;
+std::map<std::string, Press> g_presses; // by group (g_placed_lock)
 
 // A rect's colour as 0xAARRGGBB (its style.background: red, green, blue 0-255, opacity 0-1).
 std::uint32_t rect_argb(const Box& box)
@@ -206,55 +212,63 @@ bool draws_nothing(const Box& box)
     return box.text.empty();
 }
 
-// Each group's boxes on the screen told to Addons > Layout as one window (in ImGui's pixels, the game's back buffer's), and
-// how it has them moved and scaled kept (g_moves) for this frame's drawing and the mouse
+// Each group's boxes on the screen told to Addons > Layout (in ImGui's pixels, the game's back buffer's), and how it has them
+// moved and scaled kept (g_placed) for this frame's drawing and the mouse
 void update_groups(bool hidden)
 {
-    std::map<std::string, RECT> boxes;
+    // the interface's pixels to ImGui's
+    const float gx = g_width > 0 && g_game_width > 0 ? static_cast<float>(g_game_width) / static_cast<float>(g_width) : 1.0f;
+    const float gy = g_height > 0 && g_game_height > 0 ? static_cast<float>(g_game_height) / static_cast<float>(g_height) : 1.0f;
+    std::map<std::string, std::vector<objectscale::Item>> boxes;
     for (Box& box : g_boxes) {
         RECT r{};
         if (hidden || box.group.empty() || !box.visible || box.placed || draws_nothing(box) || !placed_rect(box, r))
             continue;
-        const auto [it, fresh] = boxes.try_emplace(box.group, r);
-        if (!fresh) {
-            RECT& all = it->second;
-            all = RECT{std::min(all.left, r.left), std::min(all.top, r.top), std::max(all.right, r.right),
-                       std::max(all.bottom, r.bottom)};
-        }
+        boxes[box.group].push_back({static_cast<std::uintptr_t>(box.id),
+                                    {static_cast<float>(r.left) * gx, static_cast<float>(r.top) * gy,
+                                     static_cast<float>(r.right) * gx, static_cast<float>(r.bottom) * gy},
+                                    static_cast<float>(box.x) * gx, static_cast<float>(box.y) * gy});
     }
-    // the interface's pixels to ImGui's
-    const float gx = g_width > 0 && g_game_width > 0 ? static_cast<float>(g_game_width) / static_cast<float>(g_width) : 1.0f;
-    const float gy = g_height > 0 && g_game_height > 0 ? static_cast<float>(g_game_height) / static_cast<float>(g_height) : 1.0f;
     std::vector<layout::ObjectGroup> groups;
-    for (const auto& [group, r] : boxes)
-        groups.push_back({"Text and shapes##objects/" + group, group, static_cast<float>(r.left) * gx,
-                          static_cast<float>(r.top) * gy, static_cast<float>(r.right - r.left) * gx,
-                          static_cast<float>(r.bottom - r.top) * gy});
-    const std::vector<layout::ObjectMove> moves = layout::objects(groups, 1);
-    std::map<std::string, Move> now;
+    for (auto& [group, items] : boxes)
+        groups.push_back({"Text and shapes##objects/" + group, group, std::move(items)});
+    std::vector<objectscale::Placed> placed = layout::objects(std::move(groups), 1);
+    std::map<std::string, objectscale::Placed> now;
     size_t i = 0;
-    for (const auto& [group, r] : boxes) {
-        if (i < moves.size())
-            now[group] = {static_cast<float>(r.left), static_cast<float>(r.top), moves[i].dx / gx, moves[i].dy / gy, moves[i].scale};
-        ++i;
+    for (const auto& each : boxes) {
+        objectscale::Placed& p = placed[i++];
+        for (objectscale::Item& item : p.items)
+            item.box = {item.box.x0 / gx, item.box.y0 / gy, item.box.x1 / gx, item.box.y1 / gy};
+        for (objectscale::Place& at : p.places)
+            at = {at.ox / gx, at.oy / gy, at.dx / gx, at.dy / gy, at.scale};
+        now[each.first] = std::move(p);
     }
-    const std::lock_guard lock(g_moves_lock);
-    g_moves.swap(now);
+    const std::lock_guard lock(g_placed_lock);
+    g_placed.swap(now);
 }
 
-// Where a box's point (x, y) is drawn, its group moved `m` (nullptr: where it is)
-POINT moved(const Move* m, int x, int y)
+// How a box is drawn: as it is, or as its group has it (one that draws nothing but takes the mouse, as the nearest that does)
+objectscale::Place place_of(const Box& box)
 {
-    if (m == nullptr)
-        return POINT{x, y};
-    return POINT{static_cast<LONG>(std::lround(m->ox + (static_cast<float>(x) - m->ox) * m->scale + m->dx)),
-                 static_cast<LONG>(std::lround(m->oy + (static_cast<float>(y) - m->oy) * m->scale + m->dy))};
+    const auto group = box.group.empty() ? g_placed.end() : g_placed.find(box.group);
+    if (group == g_placed.end())
+        return {};
+    const objectscale::Place* own = group->second.of(static_cast<std::uintptr_t>(box.id));
+    if (own != nullptr)
+        return *own;
+    return box.block_mouse ? group->second.nearest(static_cast<float>(box.x), static_cast<float>(box.y)) : objectscale::Place{};
 }
 
-// One box drawn, its group moved `m` (nullptr: as it is); a block_mouse box's rectangle added to `block`
-void draw_box(void* device, Box& box, const Move* m, std::vector<RECT>& block)
+// Where a box's point (x, y) is drawn
+POINT moved(const objectscale::Place& at, int x, int y)
 {
-    const float scale = m != nullptr ? m->scale : 1.0f;
+    return POINT{static_cast<LONG>(std::lround(at.x(static_cast<float>(x)))), static_cast<LONG>(std::lround(at.y(static_cast<float>(y))))};
+}
+
+// One box drawn, moved and scaled as `m` has it; a block_mouse box's rectangle added to `block`
+void draw_box(void* device, Box& box, const objectscale::Place& m, std::vector<RECT>& block)
+{
+    const float scale = m.scale;
     RECT r{};
     if (box.block_mouse) {
         placed_rect(box, r);
@@ -301,22 +315,45 @@ void draw(void* device)
     for (Box& box : g_boxes) {
         if (!on_screen(box, hidden, layer))
             continue;
-        const auto found = box.group.empty() ? g_moves.end() : g_moves.find(box.group);
-        draw_box(device, box, found != g_moves.end() ? &found->second : nullptr, block);
+        draw_box(device, box, place_of(box), block);
     }
     const std::lock_guard lock(g_block_lock);
     g_block.swap(block);
 }
 
-void to_own(const std::string& group, int& x, int& y)
+void to_own(const std::string& group, int type, int& x, int& y)
 {
-    const std::lock_guard lock(g_moves_lock);
-    const auto found = g_moves.find(group);
-    if (found == g_moves.end() || !(found->second.scale > 0.0f))
+    const std::lock_guard lock(g_placed_lock);
+    if (type == 1 || (type != 2 && (GetKeyState(VK_LBUTTON) & 0x8000) == 0))
+        g_presses.erase(group);
+    const auto found = g_placed.find(group);
+    if (found == g_placed.end())
         return;
-    const Move& m = found->second;
-    x = static_cast<int>(std::lround(m.ox + (static_cast<float>(x) - m.dx - m.ox) / m.scale));
-    y = static_cast<int>(std::lround(m.oy + (static_cast<float>(y) - m.dy - m.oy) / m.scale));
+    const objectscale::Placed& placed = found->second;
+    const auto held = g_presses.find(group);
+    if (held != g_presses.end()) {
+        // The mouse on what was pressed, wherever it has gone. A box its addon drags along goes as far as the mouse does; one
+        // scaled that holds still (a slider's bar) has the mouse move in its own pixels
+        Press& press = held->second;
+        const objectscale::Place* now = placed.of(press.id);
+        press.carried = press.carried || (now != nullptr && (now->ox != press.place.ox || now->oy != press.place.oy));
+        const float scale = press.carried ? 1.0f : press.place.scale;
+        x = press.own_x + static_cast<int>(std::lround(static_cast<float>(x - press.x) / scale));
+        y = press.own_y + static_cast<int>(std::lround(static_cast<float>(y - press.y) / scale));
+        if (type == 2)
+            g_presses.erase(held);
+        return;
+    }
+    const objectscale::Item* on = placed.drawn_at(static_cast<float>(x), static_cast<float>(y));
+    if (on == nullptr)
+        return;
+    const objectscale::Place& at = *placed.of(on->id);
+    const int own_x = static_cast<int>(std::lround(at.own_x(static_cast<float>(x))));
+    const int own_y = static_cast<int>(std::lround(at.own_y(static_cast<float>(y))));
+    if (type == 1)
+        g_presses[group] = {on->id, at, x, y, own_x, own_y};
+    x = own_x;
+    y = own_y;
 }
 
 bool boxes_block_mouse(int x, int y)

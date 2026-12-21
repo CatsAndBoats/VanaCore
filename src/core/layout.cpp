@@ -83,6 +83,7 @@ std::map<std::string, Seen> g_seen;
 std::vector<Window> g_shown; // the windows the last frame drew
 std::vector<Window> g_objects_shown; // the owners' fonts and primitives the last frame drew (objects()), every source's
 std::map<int, std::vector<Window>> g_objects_by_source; // ... by objects()'s source
+std::map<int, std::map<std::string, objectscale::State>> g_object_states; // ... and what each is scaled from, by name
 std::vector<Open> g_open;
 std::vector<Scaled> g_scaled;           // as the last frame ended
 ImGuiWindow* g_mouse_window = nullptr;  // the scaled window the mouse is in this frame (ImGui sees it in that window's pixels)
@@ -217,6 +218,13 @@ float edge_shift(float at, float was, float now, float screen)
 ImVec2 edge_shift(ImVec2 at, ImVec2 size, float own, float scale, ImVec2 screen)
 {
     return ImVec2(edge_shift(at.x, size.x * own, size.x * scale, screen.x), edge_shift(at.y, size.y * own, size.y * scale, screen.y));
+}
+
+// A group's objects scaled anew from where they are, as it's moved or scaled here
+void forget_objects(const std::string& name)
+{
+    for (auto& each : g_object_states)
+        each.second.erase(name);
 }
 
 // A mouse button is down, as ImGui last took the buttons
@@ -1050,42 +1058,55 @@ bool drawing_scale(const std::string& owner, float x, float y, float& offset_x, 
     return true;
 }
 
-std::vector<ObjectMove> objects(const std::vector<ObjectGroup>& groups, int source)
+std::vector<objectscale::Placed> objects(std::vector<ObjectGroup> groups, int source)
 {
     std::vector<Window>& shown = g_objects_by_source[source];
     shown.clear();
-    std::vector<ObjectMove> moves;
-    moves.reserve(groups.size());
-    for (const ObjectGroup& g : groups) {
+    std::map<std::string, objectscale::State> states; // (a group that isn't drawn this frame: its state goes)
+    states.swap(g_object_states[source]);
+    std::vector<objectscale::Placed> placed;
+    placed.reserve(groups.size());
+    for (ObjectGroup& g : groups) {
+        if (g.items.empty()) {
+            placed.emplace_back();
+            continue;
+        }
+        // the top-left corner of everything the owner has on the screen, where its objects put it
+        float x = g.items.front().box.x0, y = g.items.front().box.y0;
+        for (const objectscale::Item& item : g.items)
+            x = std::min(x, item.box.x0), y = std::min(y, item.box.y0);
         Entry* e = entry_of(g.name);
-        ObjectMove move;
+        objectscale::Setting setting;
         if (e != nullptr) {
             e->objects = true;
-            move = {e->dx, e->dy, e->scale};
-            e->x = g.x + e->dx; // where it is drawn, for when it isn't
-            e->y = g.y + e->dy;
+            setting.dx = e->dx, setting.dy = e->dy, setting.own = e->scale;
+            e->x = x + e->dx; // where it is drawn, for when it isn't
+            e->y = y + e->dy;
             if (e->owner != g.owner) {
                 e->owner = g.owner;
                 touch();
             }
         }
+        const bool addon = GImGui != nullptr && !g.rest && takes_addon_scale(g.owner);
+        const ImVec2 screen = GImGui != nullptr ? GImGui->IO.DisplaySize : ImVec2(0, 0); // (objects are in the game's pixels, whoever's)
+        setting.screen_w = screen.x, setting.screen_h = screen.y;
+        setting.addon = [&](float w, float h) { return addon ? addon_scale_for(ImVec2(w, h), screen) : 1.0f; };
+        objectscale::State& state = g_object_states[source][g.name];
+        const auto was = states.find(g.name);
+        if (was != states.end())
+            state = std::move(was->second);
+        placed.push_back(objectscale::place(state, std::move(g.items), setting));
+        const objectscale::Rect all = placed.back().drawn_box();
         Window w;
-        w.scale = move.scale;
-        if (GImGui != nullptr && !g.rest && takes_addon_scale(g.owner)) {
-            const ImVec2 screen = GImGui->IO.DisplaySize; // (objects are in the game's pixels, whoever's)
-            const float scale = move.scale * addon_scale_for(ImVec2(g.w * move.scale, g.h * move.scale), screen);
-            const ImVec2 shift = edge_shift(ImVec2(g.x + move.dx, g.y + move.dy), ImVec2(g.w, g.h), move.scale, scale, screen);
-            move = {move.dx + shift.x, move.dy + shift.y, scale};
-            w.shift_x = shift.x;
-            w.shift_y = shift.y;
-        }
-        moves.push_back(move);
+        w.scale = setting.own;
+        w.shift_x = all.x0 - (x + setting.dx);
+        w.shift_y = all.y0 - (y + setting.dy);
         w.name = g.name;
         w.owner = g.owner;
-        w.x = g.x + move.dx;
-        w.y = g.y + move.dy;
-        w.w = g.w * move.scale;
-        w.h = g.h * move.scale;
+        w.x = all.x0;
+        w.y = all.y0;
+        w.w = all.x1 - all.x0;
+        w.h = all.y1 - all.y0;
         w.shown = true;
         w.saved = e != nullptr;
         shown.push_back(std::move(w));
@@ -1093,7 +1114,7 @@ std::vector<ObjectMove> objects(const std::vector<ObjectGroup>& groups, int sour
     g_objects_shown.clear();
     for (const auto& each : g_objects_by_source)
         g_objects_shown.insert(g_objects_shown.end(), each.second.begin(), each.second.end());
-    return moves;
+    return placed;
 }
 
 std::vector<Window> windows()
@@ -1147,6 +1168,7 @@ void set(const std::string& name, const float* x, const float* y, const float* s
         }
         if (scale != nullptr && std::isfinite(*scale))
             e.scale = std::clamp(*scale, 0.25f, 4.0f);
+        forget_objects(name);
         touch();
         return;
     }
@@ -1212,6 +1234,7 @@ void reset(const std::string& name)
     const auto found = g_entries.find(name);
     if (found == g_entries.end())
         return;
+    forget_objects(name);
     const Entry& was = found->second;
     if (was.locked || was.no_pointer) {
         // its lock and no pointer events stay (not its place: the Scale slider's reset is this too). Not placed, no offset:

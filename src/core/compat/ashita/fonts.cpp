@@ -116,28 +116,25 @@ std::vector<std::unique_ptr<PrimitiveState>> g_primitives; // likewise
 bool g_fonts_visible = true;
 bool g_primitives_visible = true;
 
-// What Addons > Layout set for the objects an owner has on the screen, as the last frame had it: everything of the owner's
-// drawn scaled from (ox, oy), the top-left corner of all of it, then moved by (dx, dy). Nothing set is the identity.
-struct Group {
-    float ox = 0.0f, oy = 0.0f;
-    float dx = 0.0f, dy = 0.0f;
-    float scale = 1.0f;
-};
-std::map<std::string, Group> g_groups; // by owner
+// Each owner's objects as Addons > Layout has them drawn (objectscale.hpp), as the last frame had them.
+std::map<std::string, objectscale::Placed> g_placed; // by owner
 
-Group group_of(const std::string& owner)
+template <class State>
+std::uintptr_t id_of(const State& object)
 {
-    const auto found = g_groups.find(owner);
-    return found != g_groups.end() ? found->second : Group{};
+    return reinterpret_cast<std::uintptr_t>(&object);
 }
 
-// Where a point the owner's objects put themselves is drawn.
-struct Spot {
-    float x, y;
-};
-Spot moved(const Group& g, float x, float y)
+// How an owner's font or primitive, itself at (x, y), is drawn (one the last frame hadn't: as the owner's nearest to it).
+// Nothing set is the identity.
+template <class State>
+objectscale::Place place_of(const State& object, float x, float y)
 {
-    return {g.ox + (x - g.ox) * g.scale + g.dx, g.oy + (y - g.oy) * g.scale + g.dy};
+    const auto found = g_placed.find(object.owner);
+    if (found == g_placed.end())
+        return {};
+    const objectscale::Place* own = found->second.of(id_of(object));
+    return own != nullptr ? *own : found->second.nearest(x, y);
 }
 
 // "addon equipmon" (as calling() has an Ashita addon) as the Layout tab knows it: "ashita/equipmon"; a plugin: "plugin/Minimap"
@@ -414,20 +411,20 @@ void draw_font(void* device, FontState& f)
     if (!shows(f) || (!f.text.empty() && !f.sprite.upload(device)))
         return;
     const POINT at = place(f);
-    const Group g = group_of(f.owner);
-    const Spot to = moved(g, static_cast<float>(at.x), static_cast<float>(at.y));
+    const auto own_x = static_cast<float>(at.x), own_y = static_cast<float>(at.y);
+    const objectscale::Place to = place_of(f, own_x, own_y);
+    const float x = to.x(own_x), y = to.y(own_y);
     if (own_background(f))
-        draw_primitive(device, f.background, to.x, to.y, g.scale);
+        draw_primitive(device, f.background, x, y, to.scale);
     if (!f.text.empty())
-        f.sprite.draw(device, static_cast<int>(std::lround(to.x)), static_cast<int>(std::lround(to.y)), 1.0f, g.scale);
+        f.sprite.draw(device, static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)), 1.0f, to.scale);
 }
 
 // A primitive where its owner's group has it
 void draw_primitive_moved(void* device, const PrimitiveState& p)
 {
-    const Group g = group_of(p.owner);
-    const Spot to = moved(g, p.x, p.y);
-    draw_primitive(device, p, to.x, to.y, g.scale);
+    const objectscale::Place to = place_of(p, p.x, p.y);
+    draw_primitive(device, p, to.x(p.x), to.y(p.y), to.scale);
 }
 
 PrimitiveState* find_primitive(const char* alias)
@@ -824,6 +821,8 @@ struct Drag {
     int mouse_y = 0;
     float x = 0.0f;
     float y = 0.0f;
+    objectscale::Place place; // how it was drawn then
+    bool carried = false;     // what it's scaled from goes with it
 } g_drag;
 
 bool exists(const FontState* font)
@@ -842,76 +841,81 @@ bool exists(const PrimitiveState* primitive)
     return false;
 }
 
-// Each owner's objects are one window to Addons > Layout: where all of them are (their top-left corner and size, unmoved),
-// told to it, and what it has set for them kept for drawing. A plugin's own drawing on the device (its minimap) is part of
-// them (plugin_move: where it drew last frame), and moved with them; one drawn in parts (XIUI+'s elements) has a window for
-// each part that drew besides ("Party##objects/plugin/XIUIplus/party"). Every frame, so the tab always has them.
-void update_groups()
+// Every object on the screen, by its owner, where it put it. A plugin's own drawing on the device (its minimap) is one of
+// them (plugin_move: where it drew last frame, its id kDrawing).
+constexpr std::uintptr_t kDrawing = 1;
+std::map<std::string, std::vector<objectscale::Item>> objects_shown()
 {
-    struct Box {
-        float x0, y0, x1, y1;
-    };
-    std::map<std::string, Box> boxes;
-    const auto add = [&](const std::string& owner, float x, float y, float width, float height) {
-        if (owner.empty() || width <= 0.0f || height <= 0.0f)
-            return;
-        const auto [it, fresh] = boxes.try_emplace(owner, Box{x, y, x + width, y + height});
-        if (!fresh) {
-            it->second.x0 = std::min(it->second.x0, x);
-            it->second.y0 = std::min(it->second.y0, y);
-            it->second.x1 = std::max(it->second.x1, x + width);
-            it->second.y1 = std::max(it->second.y1, y + height);
-        }
+    std::map<std::string, std::vector<objectscale::Item>> out;
+    const auto add = [&](const std::string& owner, std::uintptr_t id, float x, float y, float width, float height) {
+        if (!owner.empty() && width > 0.0f && height > 0.0f)
+            out[owner].push_back({id, {x, y, x + width, y + height}, x, y});
     };
     if (g_primitives_visible)
         for (const auto& p : g_primitives)
             if (p->visible)
-                add(p->owner, p->x, p->y, p->width * p->scale_x, p->height * p->scale_y);
+                add(p->owner, id_of(*p), p->x, p->y, p->width * p->scale_x, p->height * p->scale_y);
     if (g_fonts_visible) {
         for (const auto& f : g_fonts) {
             if (!f->visible || !shows(*f))
                 continue;
             const POINT at = place(*f);
             const SIZE box = extent(*f);
-            add(f->owner, static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(box.cx),
+            add(f->owner, id_of(*f), static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(box.cx),
                 static_cast<float>(box.cy));
         }
     }
     for (const auto& [owner, box] : plugin_move::boxes())
-        add(owner, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+        add(owner, kDrawing, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+    return out;
+}
+
+plugin_move::Move move_as(const objectscale::Place& p)
+{
+    return {p.ox, p.oy, p.dx, p.dy, p.scale};
+}
+
+// Each owner's objects are one window to Addons > Layout: told to it, and how it has them drawn kept (g_placed). A plugin
+// whose drawing is in parts (XIUI+'s elements) has a window for each part that drew besides
+// ("Party##objects/plugin/XIUIplus/party"). Every frame, so the tab always has them.
+void update_groups()
+{
     const auto parted = plugin_move::part_boxes();
     const auto has_parts = [&](const std::string& owner) {
         return std::any_of(parted.begin(), parted.end(), [&](const auto& each) { return each.first == owner; });
     };
     std::vector<layout::ObjectGroup> groups;
-    std::vector<const std::string*> owners;
-    for (const auto& [owner, box] : boxes) {
+    std::vector<std::string> keys; // each whole group's owner; each part's owner and its id (plugin_move::set_moves)
+    for (auto& [owner, items] : objects_shown()) {
         const std::string key = layout_owner(owner);
-        groups.push_back({"Text and shapes##objects/" + key, key, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, has_parts(owner)});
-        owners.push_back(&owner);
+        groups.push_back({"Text and shapes##objects/" + key, key, items, has_parts(owner)});
+        keys.push_back(owner);
     }
     const size_t whole = groups.size();
-    std::vector<std::string> part_keys; // (each part's move keyed by its owner and its id: plugin_move::set_moves)
     for (const auto& [owner, parts] : parted)
         for (const plugin_move::PartBox& p : parts) {
             const std::string key = layout_owner(owner);
             const plugin_move::Box& b = p.box;
-            groups.push_back({p.name + "##objects/" + key + "/" + p.key, key, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0});
-            part_keys.push_back(owner + "/" + p.key);
+            groups.push_back({p.name + "##objects/" + key + "/" + p.key, key, {{kDrawing, {b.x0, b.y0, b.x1, b.y1}, b.x0, b.y0}}});
+            keys.push_back(owner + "/" + p.key);
         }
-    const std::vector<layout::ObjectMove> moves = layout::objects(groups);
-    g_groups.clear();
+    std::vector<objectscale::Placed> placed = layout::objects(std::move(groups));
+    g_placed.clear();
     std::map<std::string, plugin_move::Move> plugin_moves;
-    for (size_t i = 0; i < groups.size() && i < moves.size(); ++i) {
-        const plugin_move::Move move{groups[i].x, groups[i].y, moves[i].dx, moves[i].dy, moves[i].scale};
-        if (i >= whole) {
-            plugin_moves[part_keys[i - whole]] = move;
+    std::map<std::string, std::vector<plugin_move::Moved>> plugin_objects;
+    for (size_t i = 0; i < placed.size(); ++i) {
+        const objectscale::Place* drawing = placed[i].of(kDrawing);
+        plugin_moves[keys[i]] = move_as(drawing != nullptr ? *drawing : placed[i].places.front());
+        if (i >= whole)
             continue;
-        }
-        g_groups[*owners[i]] = {groups[i].x, groups[i].y, moves[i].dx, moves[i].dy, moves[i].scale};
-        plugin_moves[*owners[i]] = move;
+        if (keys[i].rfind("addon ", 0) != 0) // (a plugin's: its mouse finds each where it's drawn)
+            for (size_t o = 0; o < placed[i].items.size(); ++o) {
+                const objectscale::Rect r = placed[i].places[o].drawn(placed[i].items[o].box);
+                plugin_objects[keys[i]].push_back({plugin_move::Box{r.x0, r.y0, r.x1, r.y1}, move_as(placed[i].places[o])});
+            }
+        g_placed[keys[i]] = std::move(placed[i]);
     }
-    plugin_move::set_moves(std::move(plugin_moves));
+    plugin_move::set_moves(std::move(plugin_moves), std::move(plugin_objects));
 }
 
 } // namespace
@@ -933,11 +937,11 @@ bool drag_from(int x, int y)
             const bool by_hand = (static_cast<uint32_t>(p.draw_flags) & static_cast<uint32_t>(PrimitiveDrawFlags::ManualRender)) != 0;
             if (!p.visible || !p.can_focus || p.locked || by_hand)
                 continue;
-            const Group g = group_of(p.owner);
-            const Spot at = moved(g, p.x, p.y);
-            if (fx < at.x || fy < at.y || fx >= at.x + p.width * p.scale_x * g.scale || fy >= at.y + p.height * p.scale_y * g.scale)
+            const objectscale::Place g = place_of(p, p.x, p.y);
+            const float left = g.x(p.x), top = g.y(p.y);
+            if (fx < left || fy < top || fx >= left + p.width * p.scale_x * g.scale || fy >= top + p.height * p.scale_y * g.scale)
                 continue;
-            g_drag = {nullptr, &p, x, y, p.x, p.y};
+            g_drag = {nullptr, &p, x, y, p.x, p.y, g};
             return true;
         }
     }
@@ -947,16 +951,27 @@ bool drag_from(int x, int y)
         FontState& f = **it;
         if (!f.visible || !f.can_focus || f.locked || f.text.empty() || has(f.draw_flags, FontDrawFlags::ManualRender))
             continue;
-        const Group g = group_of(f.owner);
         const POINT base = place(f);
         const SIZE box = extent(f);
-        const Spot at = moved(g, static_cast<float>(base.x), static_cast<float>(base.y));
-        if (fx < at.x || fy < at.y || fx >= at.x + box.cx * g.scale || fy >= at.y + box.cy * g.scale)
+        const auto own_x = static_cast<float>(base.x), own_y = static_cast<float>(base.y);
+        const objectscale::Place g = place_of(f, own_x, own_y);
+        const float left = g.x(own_x), top = g.y(own_y);
+        if (fx < left || fy < top || fx >= left + box.cx * g.scale || fy >= top + box.cy * g.scale)
             continue;
-        g_drag = {&f, nullptr, x, y, f.x, f.y};
+        g_drag = {&f, nullptr, x, y, f.x, f.y, g};
         return true;
     }
     return false;
+}
+
+// What the dragged one, itself at (x, y), is moved by for each pixel of the mouse's: scaled with others beside it, that
+// much of it; on its own, what it's scaled from goes with it, so as far as the mouse goes.
+template <class State>
+float drag_scale(const State& object, float x, float y)
+{
+    const objectscale::Place now = place_of(object, x, y);
+    g_drag.carried = g_drag.carried || now.ox != g_drag.place.ox || now.oy != g_drag.place.oy;
+    return g_drag.carried ? 1.0f : now.scale;
 }
 
 // The mouse at (x, y) with one being dragged: it goes where the mouse took it.
@@ -964,7 +979,7 @@ void drag_to(int x, int y)
 {
     if (g_drag.primitive != nullptr) {
         PrimitiveState& p = *g_drag.primitive;
-        const float scale = group_of(p.owner).scale; // (what's drawn at a scale moves by that much of what it's moved)
+        const float scale = drag_scale(p, p.x, p.y);
         p.x = g_drag.x + static_cast<float>(x - g_drag.mouse_x) / scale;
         p.y = g_drag.y + static_cast<float>(y - g_drag.mouse_y) / scale;
         return;
@@ -972,7 +987,8 @@ void drag_to(int x, int y)
     // Its x counts from the right edge when anchored right; y from the bottom likewise.
     FontState& f = *g_drag.font;
     const auto anchor = static_cast<uint32_t>(f.anchor);
-    const float scale = group_of(f.owner).scale;
+    const POINT at = place(f);
+    const float scale = drag_scale(f, static_cast<float>(at.x), static_cast<float>(at.y));
     const float dx = static_cast<float>(x - g_drag.mouse_x) / scale;
     const float dy = static_cast<float>(y - g_drag.mouse_y) / scale;
     f.x = g_drag.x + ((anchor & static_cast<uint32_t>(FrameAnchor::Right)) != 0 ? -dx : dx);

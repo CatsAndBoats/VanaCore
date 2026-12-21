@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include "objectscale.hpp"
+
 struct ImGuiWindow;
 
 // Addons' and plugins' ImGui windows moved and scaled from outside them (the vana window's Addons > Layout, vana.layout). Every
@@ -72,23 +74,18 @@ bool drawing_scale(const std::string& owner, float x, float y, float& offset_x, 
 // ---- On-screen objects ----------------------------------------------------------------------------------
 // What an addon or plugin draws without an ImGui window (Ashita's fonts and primitives: equipmon's ammo text, a bar's
 // rectangles) is one "window" here for each addon: "Text and shapes##objects/ashita/equipmon", its place the top-left corner
-// of everything it has on the screen. Its X and Y move all of it by an offset; its scale draws all of it bigger or smaller from
-// that corner. Kept in config\layout.json like the others.
+// of everything it has on the screen. Its X and Y move all of it by an offset; its scale draws each thing it has on the
+// screen bigger or smaller where it is (objectscale.hpp). Kept in config\layout.json like the others.
 struct ObjectGroup {
-    std::string name;   // as above; the key in layout.json
-    std::string owner;  // "ashita/equipmon", "plugin/minimap"
-    float x = 0, y = 0; // the top-left corner of everything the owner has on the screen, where its objects put it
-    float w = 0, h = 0; // and its size
-    bool rest = false;  // what a plugin with parts of its own drew in none of them (XIUI+'s cursor): no addon scale
+    std::string name;  // as above; the key in layout.json
+    std::string owner; // "ashita/equipmon", "plugin/minimap"
+    std::vector<objectscale::Item> items; // what the owner has on the screen, where it put it
+    bool rest = false; // what a plugin with parts of its own drew in none of them (XIUI+'s cursor): no addon scale
 };
-struct ObjectMove {
-    float dx = 0, dy = 0; // added to where the objects are drawn (after the scale)
-    float scale = 1;      // from (x, y)
-};
-// Once a frame, with every owner's objects drawn in it: how each is to be moved and scaled (in the same order), and the
+// Once a frame, with every owner's objects drawn in it: where each is to be drawn (in the same order), and the
 // windows() list has them as shown. `source` says whose objects they are (0 Ashita's fonts and primitives with plugins'
 // drawing, 1 Windower addons' text and shapes: ui.cpp's): a call replaces only that source's.
-std::vector<ObjectMove> objects(const std::vector<ObjectGroup>& groups, int source = 0);
+std::vector<objectscale::Placed> objects(std::vector<ObjectGroup> groups, int source = 0);
 
 struct Window {
     std::string name;   // ImGui's, with any ## part
@@ -96,7 +93,7 @@ struct Window {
     float x = 0, y = 0; // its top-left corner, in the game's pixels, ImGui's (where it was last, if it isn't shown)
     float w = 0, h = 0; // as it's drawn (its scale with it)
     float scale = 1;     // set here (the addon scale isn't in it, but is in w and h)
-    float shift_x = 0, shift_y = 0; // text and shapes: how far x, y is in from the screen's edge for the addon scale
+    float shift_x = 0, shift_y = 0; // text and shapes: how far x, y is from its corner where its addon and its offset have it (at the screen's edge)
     bool shown = false;  // drawn in the last frame
     bool pinned = false; // its addon places it every frame
     bool saved = false;  // layout.json has it

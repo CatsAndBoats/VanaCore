@@ -39,16 +39,22 @@ struct PartBox {
 };
 std::vector<std::pair<std::string, std::vector<PartBox>>> part_boxes();
 
-// What Addons > Layout gave each owner's objects this frame (fonts.cpp, from layout::objects): drawn scaled from (ox, oy),
-// the top-left corner of all of it, then moved by (dx, dy). An owner not in it is drawn where it puts itself. A part's is
+// What Addons > Layout gave each owner's drawing this frame (fonts.cpp, from layout::objects): drawn scaled from (ox, oy),
+// then moved by (dx, dy). An owner not in it is drawn where it puts itself. A part's is
 // keyed by its owner, "/" and its id ("XIUIplus/party"), after part_boxes() in the same frame.
 struct Move {
     float ox = 0, oy = 0, dx = 0, dy = 0, scale = 1;
 };
-void set_moves(std::map<std::string, Move> moves);
+// ... and `objects`, each plugin's fonts and primitives (and its drawing) as they're drawn, each with its own move: what's
+// at each other's side is scaled together, what is elsewhere on the screen by itself (objectscale.hpp).
+struct Moved {
+    Box box;
+    Move move;
+};
+void set_moves(std::map<std::string, Move> moves, std::map<std::string, std::vector<Moved>> objects);
 
 // A point (the game's pixels) on what `owner` drew, back where it put it: its mouse callbacks see their own place (over a
-// part, by that part's move)
+// part, a font or a primitive, by that one's move)
 void unmoved(const std::string& owner, int& x, int& y);
 
 // A plugin's DLL, after window::plugin_pixels: its ScreenToClient on the game window gives the point unmoved too, so what
