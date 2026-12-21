@@ -90,7 +90,8 @@ VanaCore's column: **yes** it does the real thing, **stub** it is there and does
 
 Also `windower.ffxi_path`, `pol_path`, `windower_path`, `addon_path`, and `_addon`. `windower.text.*`,
 `windower.prim.*`, `windower.packets.*`, `windower.regex.*`, `windower.console.*`, `windower.chat.*` and
-`coroutine.sleep`/`schedule`/`close` are all present; `console.visible` is a stub (there is no console window). The
+`coroutine.sleep`/`schedule`/`close` are all present; `console.visible` is a stub (there is no console window). A text
+object with no text (empty, or colour codes only) draws nothing, its background included, as in Windower. The
 `chat.*` input calls read and set the chat line (`chat::input_line`, `chat::set_input_line`: the text the game edits,
 its parsed copy and what it shows, at Ashita's `[chat.inputtext]` offsets).
 

@@ -3531,6 +3531,13 @@ local function draw_shapes(found)
     end
 end
 
+-- No text to draw: empty, or colour codes only. Windower draws such a text object not at all, its background included;
+-- a VanaCore box with no text is a space wide, so its background was a small black box (XivUI's hotbar numbers, left
+-- empty and shown on every bar in use while the numbers are turned off).
+local function blank(text)
+    return text == '' or text:gsub('\\cs%([^)]*%)', ''):gsub('\\cr', '') == ''
+end
+
 -- The text object drawn as it now is: as a VanaCore text box, or as shapes (above).
 local function show(found)
     local want = found.want
@@ -3551,7 +3558,7 @@ local function show(found)
     put(found, 'padding', math.max(0, math.floor(want.padding * frame.sy + 0.5)))
     put(found, 'color', want.color)
     put(found, 'background', want.background)
-    put(found, 'visible', want.visible)
+    put(found, 'visible', want.visible and not blank(want.text))
 end
 
 local function change(found, key, value)
