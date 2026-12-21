@@ -35,6 +35,9 @@ struct Place {
     Rect drawn(const Rect& own) const { return {x(own.x0), y(own.y0), x(own.x1), y(own.y1)}; }
 };
 
+// Drawn as `first` has it, and that drawn as `then` has it
+Place both(const Place& first, const Place& then);
+
 // A group's objects as a frame has them, places[i] items[i]'s
 struct Placed {
     std::vector<Item> items;

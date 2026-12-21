@@ -238,7 +238,7 @@ fonts and primitives move together, as one "Text and shapes" box. Two rules foll
   follows what it's anchored to.
 
 ```lua
-vana.layout.windows()               -- every addon's and plugin's ImGui window: { name, owner, x, y, w, h, scale, shown, pinned, saved, locked, no_pointer }
+vana.layout.windows()               -- every addon's and plugin's ImGui window: { name, owner, x, y, w, h, scale, shown, pinned, saved, locked, no_pointer, whole }
 vana.layout.set(name, x, y, scale)  -- move or scale one (nil leaves that part)
 vana.layout.flags(name, locked, no_pointer) -- lock one (the mouse can't drag or resize it) and/or let the mouse through it (nil leaves that part)
 vana.layout.reset(name)             -- forget what's set for it

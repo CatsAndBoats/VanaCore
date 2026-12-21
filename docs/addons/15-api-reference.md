@@ -140,7 +140,7 @@ numbers out). `vana.imgui.types.<Struct>.new()` makes ImGui structures.
 
 | | |
 |---|---|
-| `vana.layout.windows() → list` | Addons' and plugins' ImGui windows: `{ name, owner, x, y, w, h, scale, shown, pinned, saved, locked, no_pointer }` |
+| `vana.layout.windows() → list` | Addons' and plugins' ImGui windows: `{ name, owner, x, y, w, h, scale, shown, pinned, saved, locked, no_pointer, whole }` |
 | `vana.layout.set(name, x, y, scale)` | Move or scale one (`nil` leaves a part) |
 | `vana.layout.flags(name, locked, no_pointer)` | Lock one (the mouse can't drag or resize it) and/or let the mouse through it (`nil` leaves a part) |
 | `vana.layout.reset(name)` | Forget what's set for it |

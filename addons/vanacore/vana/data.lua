@@ -1313,7 +1313,7 @@ end
 function layout.signature_of(list)
     local parts = {}
     for _, w in ipairs(list) do
-        parts[#parts + 1] = w.owner .. '\0' .. w.name .. '\0' .. tostring(w.shown) .. tostring(w.pinned)
+        parts[#parts + 1] = w.owner .. '\0' .. w.name .. '\0' .. tostring(w.shown) .. tostring(w.pinned) .. tostring(w.whole)
     end
     table.sort(parts)
     return table.concat(parts, '\1')
@@ -1332,6 +1332,54 @@ function layout.title(name)
         return id ~= '' and id or name, nil
     end
     return title, id
+end
+
+-- All of an addon's text and shapes that is in parts (Bars, each of its bars with a window here): first, over its parts
+function layout.before(a, b)
+    if a.whole ~= b.whole then
+        return a.whole == true
+    end
+    if a.shown ~= b.shown then
+        return a.shown
+    end
+    return a.name:lower() < b.name:lower()
+end
+
+-- Windows put where `list` has them ({ name, x, y, scale }, a nil left as it is). The parts of an addon's text and shapes
+-- are moved by an offset from where all of it has them, so all of it goes first and they follow once it's drawn there.
+function layout.place(list)
+    local after = {}
+    for _, p in ipairs(list) do
+        if layout.is_whole(p.name, list) then
+            vana.layout.set(p.name, p.x, p.y, p.scale)
+        else
+            after[#after + 1] = p
+        end
+    end
+    local function rest()
+        for _, p in ipairs(after) do
+            vana.layout.set(p.name, p.x, p.y, p.scale)
+        end
+    end
+    if #after < #list then
+        vana.tasks.once(0.2, rest)
+    else
+        rest()
+    end
+end
+
+-- "Text and shapes##objects/windower/bars" with one of its parts in `list` ("HP##objects/windower/bars/hp")
+function layout.is_whole(name, list)
+    local id = name:match('^Text and shapes(##objects/windower/.+)$')
+    if id == nil then
+        return false
+    end
+    for _, p in ipairs(list) do
+        if p.name:find(id .. '/', 1, true) ~= nil then
+            return true
+        end
+    end
+    return false
 end
 
 -- "partyfinder (Ashita)" for "ashita/partyfinder", spelt as its folder is when it's loaded
@@ -1409,12 +1457,7 @@ end
 
 -- An addon's (or plugin's) windows, those drawn now first: a row each, its X, Y and Scale along it
 function layout.window_rows(rows, group, sw, sh)
-    table.sort(group.windows, function (a, b)
-        if a.shown ~= b.shown then
-            return a.shown
-        end
-        return a.name:lower() < b.name:lower()
-    end)
+    table.sort(group.windows, layout.before)
     local titles = {}
     for _, w in ipairs(group.windows) do
         local title = layout.title(w.name)
@@ -1425,6 +1468,7 @@ function layout.window_rows(rows, group, sw, sh)
         if titles[title] > 1 and id ~= nil then
             title = title .. ' (' .. id .. ')' -- two of its windows go by one name
         end
+        title = w.whole and 'All' or title
         -- one row: the window's name, then its X, Y and Scale along it (vana.lua draws the kind); the panel's reset
         -- goes through row.reset (no section or key here, so it isn't a setting of the panel's)
         rows[#rows + 1] = { kind = 'layout', label = title, window = w.name,
@@ -1543,7 +1587,8 @@ function layout.reset_command(what)
     end
     local count = 0
     for _, w in ipairs(vana.layout.windows()) do
-        if w.owner ~= 'vanacore/vana' then -- this window's own (its colour and number boxes)
+        -- not this window's own (its colour and number boxes), nor all of an addon's that is in parts (they each go)
+        if w.owner ~= 'vanacore/vana' and not w.whole then
             vana.layout.set(w.name, 0, 0)
             count = count + 1
         end

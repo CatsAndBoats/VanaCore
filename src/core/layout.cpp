@@ -220,11 +220,18 @@ ImVec2 edge_shift(ImVec2 at, ImVec2 size, float own, float scale, ImVec2 screen)
     return ImVec2(edge_shift(at.x, size.x * own, size.x * scale, screen.x), edge_shift(at.y, size.y * own, size.y * scale, screen.y));
 }
 
-// A group's objects scaled anew from where they are, as it's moved or scaled here
+// "Text and shapes##objects/windower/bars", all of an addon's, has "HP##objects/windower/bars/hp" for a part
+bool part_of(const std::string& name, const std::string& whole)
+{
+    const size_t at = whole.find("##objects/windower/");
+    return at != std::string::npos && name.size() > whole.size() - at && name.find(whole.substr(at) + "/") != std::string::npos;
+}
+
+// A group's objects scaled anew from where they are, as it's moved or scaled here (and its parts', which are where it has them)
 void forget_objects(const std::string& name)
 {
     for (auto& each : g_object_states)
-        each.second.erase(name);
+        std::erase_if(each.second, [&](const auto& state) { return state.first == name || part_of(state.first, name); });
 }
 
 // A mouse button is down, as ImGui last took the buttons
@@ -1109,6 +1116,7 @@ std::vector<objectscale::Placed> objects(std::vector<ObjectGroup> groups, int so
         w.h = all.y1 - all.y0;
         w.shown = true;
         w.saved = e != nullptr;
+        w.whole = g.whole;
         shown.push_back(std::move(w));
     }
     g_objects_shown.clear();
@@ -1138,6 +1146,8 @@ std::vector<Window> windows()
         w.no_pointer = e.no_pointer;
         out.push_back(std::move(w));
     }
+    for (Window& w : out) // (one that isn't shown, by the parts it has a place for)
+        w.whole = w.whole || std::any_of(out.begin(), out.end(), [&](const Window& other) { return part_of(other.name, w.name); });
     return out;
 }
 

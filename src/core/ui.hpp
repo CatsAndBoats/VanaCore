@@ -14,6 +14,9 @@ struct Box {
     // A Windower addon's ("windower/<name>"): its text and shapes are one window to Addons > Layout and the HUD Manager's Addon
     // View ("Text and shapes##objects/windower/<name>", layout.hpp), drawn moved and scaled as set there. Empty: drawn as it is.
     std::string group;
+    // ... and the part of the addon's it is, for one that draws several things in different places (Bars' "HP"): a window of
+    // its own there ("HP##objects/windower/bars/hp"), on top of all the addon's. Empty: none, only the group's.
+    std::string part;
     std::wstring text;
     text::Style style;
     int x = 0; // top-left corner (top-right when `right`), in back buffer pixels

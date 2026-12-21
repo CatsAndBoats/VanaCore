@@ -1767,8 +1767,11 @@ local function place_windows(data)
     end
     local placed, factor = M.share.fit(data.windows, data.screen[1], data.screen[2], sw, sh)
     for _, p in ipairs(placed) do
-        vana.layout.set(p.name, p.x, p.y, p.scale)
+        if M.layout.is_whole(p.name, placed) then
+            p.x, p.y = nil, nil -- (its corner is that of what was showing there: its parts have their own places)
+        end
     end
+    M.layout.place(placed)
     return #placed, factor, kept
 end
 
@@ -6301,17 +6304,18 @@ function hud.undo(again)
         return false
     end
     M.flush() -- (a slider's write meanwhile would land after)
-    local back = {}
+    local back, windows = {}, {}
     for _, entry in ipairs(step) do
         if entry.layout ~= nil then -- an addon's window (the Addon View): put back where it was
             local at = hud.layout_at(entry.layout) or { x = entry.x, y = entry.y }
             back[#back + 1] = { layout = entry.layout, x = at.x, y = at.y }
-            vana.layout.set(entry.layout, entry.x, entry.y)
+            windows[#windows + 1] = { name = entry.layout, x = entry.x, y = entry.y }
         else
             back[#back + 1] = { entry[1], entry[2], hud.held(entry[1], entry[2]) }
             vana.config.set(entry[1], entry[2], entry[3])
         end
     end
+    M.layout.place(windows)
     to[#to + 1] = back
     M.rebuild()
     return true
@@ -6449,9 +6453,13 @@ function hud.addon_name(owner)
 end
 
 -- a window's own name in the Addon View: ImGui's without its id ("Party Finder"), "Text" for an addon's text and shapes,
--- "Drawing" for a plugin's (what it draws itself, its minimap, with its fonts and primitives), and a part of a plugin's
--- drawing by its own name (XIUI+'s elements: "Party", "Chat 2", fonts.cpp's "Party##objects/plugin/XIUIplus/party")
+-- "Drawing" for a plugin's (what it draws itself, its minimap, with its fonts and primitives), and a part of either by its
+-- own name (XIUI+'s elements: "Party", "Chat 2", fonts.cpp's "Party##objects/plugin/XIUIplus/party"; Bars' bars: "HP",
+-- "Target"), "All" for the whole of an addon that is in parts
 function hud.window_title(w)
+    if w.whole then
+        return 'All'
+    end
     if w.name:find('##objects/', 1, true) ~= nil then
         local part = w.name:match('^(.-)##objects/')
         if part ~= nil and part ~= '' and part ~= 'Text and shapes' then
@@ -6494,12 +6502,7 @@ function hud.addons()
         return a.owner < b.owner
     end)
     for _, addon in ipairs(list) do
-        table.sort(addon.windows, function (a, b)
-            if a.shown ~= b.shown then
-                return a.shown
-            end
-            return a.name:lower() < b.name:lower()
-        end)
+        table.sort(addon.windows, M.layout.before)
     end
     return list, by
 end
@@ -6519,13 +6522,13 @@ function hud.addon_boxes(snap)
     local names = hud.on('hud.names')
     local step = {}
     for _, addon in ipairs((hud.addons())) do
-        local shown = 0
+        local shown = 0 -- (all of an addon that is in parts has no box: its parts do, each with its name)
         for _, w in ipairs(addon.windows) do
             shown = shown + (w.shown and 1 or 0)
         end
         local picked = addon.owner == M.hudman.addon
         for _, w in ipairs(addon.windows) do
-            if w.shown then
+            if w.shown and not w.whole then
                 local label = names and (shown > 1 and addon.name .. ': ' .. hud.window_title(w) or addon.name) or nil
                 local ok, _, x, _, from_x, from_y = pcall(vana.layout.box, w.name, label, snap, picked)
                 if ok and x ~= nil then
@@ -6577,7 +6580,8 @@ function hud.addon_section(addon)
         end
         rows[#rows + 1] = { kind = 'layout', label = title .. (w.shown and '' or ' (not shown)'), window = w.name, sliders = sliders,
                             flags = M.layout.flags_of(w), -- (its Lock and No Pointer Events, at its name's end)
-                            tip = not w.shown and 'Not on the screen now: its place is kept for when it is' or w.pinned
+                            tip = w.whole and 'All of ' .. addon.name .. ' together: each part\'s own place and scale are on top'
+                                  or not w.shown and 'Not on the screen now: its place is kept for when it is' or w.pinned
                                   and 'Placed by its addon: moved, it keeps that far from where the addon puts it' or nil,
                             reset = function () vana.layout.reset(w.name) end }
     end

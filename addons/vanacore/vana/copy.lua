@@ -424,17 +424,29 @@ local function place_windows(data)
     for _, w in ipairs(vana.layout.windows()) do
         here[w.name] = w
     end
-    local moved = 0
+    -- all of an addon that is in parts (Bars), scaled here: its parts move with it, so each is put in its place again
+    local rescaled = {}
+    for _, p in ipairs(fitted) do
+        local w = here[p.name]
+        if w ~= nil and M.layout.is_whole(p.name, fitted) and math.abs((w.scale or 1) - p.scale) > 0.005 then
+            rescaled[p.name:match('##objects/.+$')] = true
+        end
+    end
+    local moved, places = 0, {}
     for _, p in ipairs(fitted) do
         local w = here[p.name]
         local objects = p.name:find('##objects/', 1, true) ~= nil
         if objects and (w == nil or not w.shown) then
             -- (nothing drawn here to move them from)
-        elseif w == nil or math.abs(w.x - p.x) > 1 or math.abs(w.y - p.y) > 1 or math.abs((w.scale or 1) - p.scale) > 0.005 then
-            vana.layout.set(p.name, p.x, p.y, p.scale)
+        elseif w == nil or math.abs(w.x - p.x) > 1 or math.abs(w.y - p.y) > 1 or math.abs((w.scale or 1) - p.scale) > 0.005
+               or rescaled[p.name:match('(##objects/.+)/[^/]+$') or ''] then
+            -- (all of an addon that is in parts: its corner is that of what was showing there, its parts have their own places)
+            local whole = M.layout.is_whole(p.name, fitted)
+            places[#places + 1] = { name = p.name, x = not whole and p.x or nil, y = not whole and p.y or nil, scale = p.scale }
             moved = moved + 1
         end
     end
+    M.layout.place(places)
     return moved
 end
 

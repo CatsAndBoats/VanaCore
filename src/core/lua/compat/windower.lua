@@ -10,6 +10,7 @@ error, and events that aren't raised yet are noted in the log.
 local native_lua51 = ... -- compat\lua51.lua, loaded when called (addons.cpp)
 local vana = vana
 local game = vana.game
+local getupvalue = debug.getupvalue
 local getinfo = debug.getinfo -- kept: an addon may replace `debug` (SimpleLog sets it to false)
 
 -- Windower's Lua is stock 5.1, built with its compat aliases that LuaJIT leaves out: string.gfind (Balloon's split)
@@ -3421,6 +3422,7 @@ end
 
 windower.text = partial('windower.text', nil, { saved_texts = true })
 local boxes = {}
+local name_parts -- below: a text or picture was made, its part to be found (Bars' HP bar)
 
 -- The box for text `name` (made hidden, as Windower makes them).
 local function box(name)
@@ -3530,7 +3532,7 @@ local function draw_shapes(found)
             used = used + 1
             local block = found.blocks[used]
             if block == nil then
-                block = { box = vana.ui.rect({ visible = false, layer = 1 }), applied = {} }
+                block = { box = vana.ui.rect({ visible = false, layer = 1, part = found.part }), applied = {} }
                 found.blocks[used] = block
             end
             local left = math.floor(ux(want.x + pad + (from - 1) * advance) + 0.5)
@@ -3622,6 +3624,7 @@ function windower.text.create(name)
     }
     created.box.background = created.background
     boxes[name] = created
+    name_parts()
 end
 
 function windower.text.delete(name)
@@ -3783,6 +3786,7 @@ local function show_prim(p)
         -- an addon whose windows take clicks (a mouse handler of its own): a press over its primitives is taken before the
         -- game sees it (VanaCore's mouse hook), so dragging its window doesn't drag in the game too
         block_mouse = own_mouse,
+        part = p.part,
     }
     if image then
         properties.file = p.texture
@@ -3799,6 +3803,107 @@ local function show_prim(p)
     end
     if any then
         p.box:set(changed)
+    end
+end
+
+-- An addon that draws several things of its own in different places, as the windows Addons > Layout and the HUD Manager's
+-- Addon View have for it: a part each (vana.ui's part, ui.hpp's Box::part), by the names the addon's own globals give its text
+-- and picture objects. `parts`: a pattern and the part's name, the first that fits; `tables`: the tables of objects, each named
+-- by its keys (true: ui_bg_left.target is the target's) or all one part's. What has no part goes with the addon as a whole.
+local PARTED = {
+    bars = {
+        parts = {
+            { '^focus_target', 'Focus Target' }, { '^sub_target', 'Sub Target' }, { '^target', 'Target' },
+            { '^self_action', 'Self Action' }, { '^player_stats_hp_', 'HP' }, { '^player_stats_mp_', 'MP' },
+            { '^player_stats_tp_', 'TP' }, { '^player_stats_pet_', 'Pet' }, { '^xp_', 'XP' },
+            { '^party_actions_', 'Party Actions' }, { '^aggro_list_', 'Aggro List' }, { '^chat_', 'Chat' },
+        },
+        tables = {
+            ui_bg_left = true, ui_bg_middle = true, ui_bg_right = true, debuff_icons = true, debuff_timers = true,
+            chat_ui = 'Chat', chat_context_menu = 'Chat',
+        },
+    },
+}
+
+do
+    local parted = PARTED[(vana.paths.addon:match('([^\\/]+)[\\/]*$') or ''):lower()]
+    local due = false
+
+    -- the texts or images library's own table of its objects' names ({ [object] = { name = } }), a local of its file
+    local function objects_of(library)
+        local new = type(library) == 'table' and rawget(library, 'new') or nil
+        if type(new) == 'function' then
+            for i = 1, 60 do
+                local name, value = getupvalue(new, i)
+                if name == nil or name == 'meta' then
+                    return type(value) == 'table' and value or nil
+                end
+            end
+        end
+        return nil
+    end
+
+    local function part_of(name)
+        for _, each in ipairs(parted.parts) do
+            if name:find(each[1]) ~= nil then
+                return each[2]
+            end
+        end
+        return nil
+    end
+
+    local function set_part(object, part)
+        local text, picture = boxes[object], prims[object]
+        if text ~= nil and text.part ~= part then
+            text.part = part
+            text.box.part, text.rect.part = part, part
+            for _, block in ipairs(text.blocks) do
+                block.box.part = part
+            end
+        elseif picture ~= nil and picture.part ~= part then
+            picture.part = part
+            show_prim(picture)
+        end
+    end
+
+    local function find_parts()
+        due = false
+        local texts, images = objects_of(rawget(_G, 'texts')), objects_of(rawget(_G, 'images'))
+        -- `value` and the tables in it: each object among them given its part
+        local function take(value, part, depth)
+            local object = type(value) == 'table' and (texts ~= nil and texts[value] or images ~= nil and images[value]) or nil
+            if object ~= nil then
+                set_part(object.name, part)
+            elseif type(value) == 'table' and depth > 0 then
+                for _, each in pairs(value) do
+                    take(each, part, depth - 1)
+                end
+            end
+        end
+        for name, value in pairs(_G) do
+            local part = type(name) == 'string' and type(value) == 'table' and part_of(name) or nil
+            if part ~= nil then
+                take(value, part, 0)
+            end
+        end
+        for name, named in pairs(parted.tables) do
+            local list = rawget(_G, name)
+            if named ~= true then
+                take(list, named, 2)
+            elseif type(list) == 'table' then
+                for key, value in pairs(list) do
+                    take(value, part_of(tostring(key)), 1)
+                end
+            end
+        end
+    end
+
+    -- once what is making them is done: an object is given its name after it's made
+    name_parts = function ()
+        if parted ~= nil and not due then
+            due = true
+            vana.tasks.once(0, find_parts)
+        end
     end
 end
 
@@ -3823,6 +3928,7 @@ function windower.prim.create(name)
     prims[name] = { x = 0, y = 0, width = 0, height = 0, color = argb(255, 255, 255, 255), visible = false, fit = true,
                     fitted = false, repeat_x = 1, repeat_y = 1 }
     show_prim(prims[name])
+    name_parts()
 end
 
 function windower.prim.delete(name)

@@ -1555,6 +1555,10 @@ const char* set_property(lua_State* L, ui::Box& box, const char* key, int index)
         return flag(box.block_mouse);
     if (std::strcmp(key, "layer") == 0)
         return number(box.layer, -100, 100);
+    if (std::strcmp(key, "part") == 0) { // (compat\windower.lua's: ui.hpp's Box::part)
+        box.part = lua_type(L, index) == LUA_TSTRING ? lua_tostring(L, index) : "";
+        return nullptr;
+    }
     if (std::strcmp(key, "outline") == 0) {
         bool outline = box.style.stroke > 0;
         const char* problem = flag(outline);
@@ -3329,7 +3333,8 @@ ownspace::View layout_view(lua_State* L)
 
 // vana.layout.windows(): addons' and plugins' ImGui windows (layout.hpp), those drawn in the last frame first, then the
 // ones config\layout.json has that aren't: each { name, owner ("ashita/partyfinder", "plugin/minimap"), x, y, w, h,
-// scale, shown, pinned (its addon places it every frame), saved, locked, no_pointer (vana.layout.flags) }
+// scale, shown, pinned (its addon places it every frame), saved, locked, no_pointer (vana.layout.flags), whole (all of an
+// addon's text and shapes that have windows of their own) }
 int layout_windows(lua_State* L)
 {
     const ownspace::View view = layout_view(L);
@@ -3337,7 +3342,7 @@ int layout_windows(lua_State* L)
     lua_createtable(L, static_cast<int>(windows.size()), 0);
     for (size_t i = 0; i < windows.size(); ++i) {
         const layout::Window& w = windows[i];
-        lua_createtable(L, 0, 12);
+        lua_createtable(L, 0, 13);
         set_string(L, "name", w.name);
         set_string(L, "owner", w.owner);
         set_number(L, "x", w.x / view.x);
@@ -3350,6 +3355,7 @@ int layout_windows(lua_State* L)
         set_bool(L, "saved", w.saved);
         set_bool(L, "locked", w.locked);
         set_bool(L, "no_pointer", w.no_pointer);
+        set_bool(L, "whole", w.whole);
         lua_rawseti(L, -2, static_cast<int>(i + 1));
     }
     return 1;

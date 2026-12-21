@@ -212,6 +212,48 @@ bool draws_nothing(const Box& box)
     return box.text.empty();
 }
 
+// "HP##objects/windower/bars/hp"
+std::string part_name(const std::string& group, const std::string& part)
+{
+    std::string key = part;
+    for (char& c : key)
+        c = c == ' ' ? '_' : c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    return part + "##objects/" + group + "/" + key;
+}
+
+// The parts of the groups that have them (Box::part) told to Addons > Layout, each where its group has it drawn, and what's set
+// for a part put on top of its boxes' places
+void place_parts(const std::vector<std::string>& names, std::vector<objectscale::Placed>& placed)
+{
+    std::map<std::string, layout::ObjectGroup> parts;
+    std::map<std::string, std::vector<objectscale::Place*>> places; // (each part's boxes', in the same order)
+    for (size_t g = 0; g < placed.size(); ++g)
+        for (size_t i = 0; i < placed[g].items.size(); ++i) {
+            const objectscale::Item& item = placed[g].items[i];
+            const Box* box = find(static_cast<int>(item.id));
+            if (box == nullptr || box->part.empty())
+                continue;
+            objectscale::Place& at = placed[g].places[i];
+            layout::ObjectGroup& part = parts[part_name(names[g], box->part)];
+            part.owner = names[g];
+            part.rest = true; // (the addon scale is in the group's)
+            part.items.push_back({item.id, at.drawn(item.box), at.x(item.at_x), at.y(item.at_y)});
+            places[part_name(names[g], box->part)].push_back(&at);
+        }
+    std::vector<layout::ObjectGroup> groups;
+    for (auto& [name, part] : parts) {
+        part.name = name;
+        groups.push_back(std::move(part));
+    }
+    const std::vector<objectscale::Placed> moved = layout::objects(std::move(groups), 2);
+    size_t p = 0;
+    for (const auto& each : places) {
+        for (size_t i = 0; i < each.second.size(); ++i)
+            *each.second[i] = objectscale::both(*each.second[i], moved[p].places[i]);
+        ++p;
+    }
+}
+
 // Each group's boxes on the screen told to Addons > Layout (in ImGui's pixels, the game's back buffer's), and how it has them
 // moved and scaled kept (g_placed) for this frame's drawing and the mouse
 void update_groups(bool hidden)
@@ -220,6 +262,7 @@ void update_groups(bool hidden)
     const float gx = g_width > 0 && g_game_width > 0 ? static_cast<float>(g_game_width) / static_cast<float>(g_width) : 1.0f;
     const float gy = g_height > 0 && g_game_height > 0 ? static_cast<float>(g_game_height) / static_cast<float>(g_height) : 1.0f;
     std::map<std::string, std::vector<objectscale::Item>> boxes;
+    std::set<std::string> parted; // the groups with parts
     for (Box& box : g_boxes) {
         RECT r{};
         if (hidden || box.group.empty() || !box.visible || box.placed || draws_nothing(box) || !placed_rect(box, r))
@@ -228,11 +271,17 @@ void update_groups(bool hidden)
                                     {static_cast<float>(r.left) * gx, static_cast<float>(r.top) * gy,
                                      static_cast<float>(r.right) * gx, static_cast<float>(r.bottom) * gy},
                                     static_cast<float>(box.x) * gx, static_cast<float>(box.y) * gy});
+        if (!box.part.empty())
+            parted.insert(box.group);
     }
     std::vector<layout::ObjectGroup> groups;
-    for (auto& [group, items] : boxes)
-        groups.push_back({"Text and shapes##objects/" + group, group, std::move(items)});
+    std::vector<std::string> names;
+    for (auto& [group, items] : boxes) {
+        groups.push_back({"Text and shapes##objects/" + group, group, std::move(items), false, parted.count(group) != 0});
+        names.push_back(group);
+    }
     std::vector<objectscale::Placed> placed = layout::objects(std::move(groups), 1);
+    place_parts(names, placed);
     std::map<std::string, objectscale::Placed> now;
     size_t i = 0;
     for (const auto& each : boxes) {

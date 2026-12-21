@@ -170,6 +170,12 @@ Place place_of(const State::Cluster& c, const Setting& s)
 
 } // namespace
 
+Place both(const Place& first, const Place& then)
+{
+    // (its corner stays the first's, which moves only when the addon moves what it's on)
+    return {first.ox, first.oy, then.x(first.x(first.ox)) - first.ox, then.y(first.y(first.oy)) - first.oy, first.scale * then.scale};
+}
+
 const Place* Placed::of(std::uintptr_t id) const
 {
     const auto found = index.find(id);

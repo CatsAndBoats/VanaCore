@@ -215,8 +215,18 @@ function share.fit(windows, from_w, from_h, to_w, to_h)
     if math.abs(factor - 1) < 0.005 then
         factor = 1
     end
+    -- a part of an addon's text and shapes ("HP##objects/windower/bars/hp") is drawn at its own scale times the whole's, so
+    -- with the whole here ("Text and shapes##objects/windower/bars"), that one takes the factor
+    local wholes = {}
     for _, w in ipairs(windows) do
-        local scale = w.scale or 1
+        local id = w.name:match('^Text and shapes(##objects/windower/.+)$')
+        if id ~= nil then
+            wholes[id] = true
+        end
+    end
+    for _, w in ipairs(windows) do
+        local own = w.scale or 1
+        local scale = own
         local x, y = w.x, w.y
         if usable and not same then
             local was = scale > 0 and scale or 1
@@ -228,6 +238,8 @@ function share.fit(windows, from_w, from_h, to_w, to_h)
             x = width <= to_w and clamp(x, 0, to_w - width) or 0
             y = height <= to_h and clamp(y, 0, to_h - height) or 0
         end
+        local id = w.name:match('(##objects/windower/.+)/[^/]+$')
+        scale = id ~= nil and wholes[id] and own or scale
         out[#out + 1] = { name = w.name, x = math.floor(x + 0.5), y = math.floor(y + 0.5), scale = math.floor(scale * 100 + 0.5) / 100 }
     end
     return out, factor

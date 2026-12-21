@@ -81,10 +81,14 @@ struct ObjectGroup {
     std::string owner; // "ashita/equipmon", "plugin/minimap"
     std::vector<objectscale::Item> items; // what the owner has on the screen, where it put it
     bool rest = false; // what a plugin with parts of its own drew in none of them (XIUI+'s cursor): no addon scale
+    // All of a Windower addon's that is in parts (Bars: "Text and shapes##objects/windower/bars"), each part a group of its
+    // own besides ("HP##objects/windower/bars/hp") with its objects as this one has them drawn: its place and scale are
+    // all the parts' together, and a part's are on top.
+    bool whole = false;
 };
 // Once a frame, with every owner's objects drawn in it: where each is to be drawn (in the same order), and the
 // windows() list has them as shown. `source` says whose objects they are (0 Ashita's fonts and primitives with plugins'
-// drawing, 1 Windower addons' text and shapes: ui.cpp's): a call replaces only that source's.
+// drawing, 1 Windower addons' text and shapes, 2 the parts of those that have them: ui.cpp's): a call replaces only that source's.
 std::vector<objectscale::Placed> objects(std::vector<ObjectGroup> groups, int source = 0);
 
 struct Window {
@@ -99,6 +103,7 @@ struct Window {
     bool saved = false;  // layout.json has it
     bool locked = false;     // set_flags: it can't be dragged or resized
     bool no_pointer = false; // set_flags: the mouse goes through it
+    bool whole = false;      // ObjectGroup::whole: it has no box of its own, its parts do
 };
 
 // Every window drawn in the last frame, then each layout.json has that isn't.
