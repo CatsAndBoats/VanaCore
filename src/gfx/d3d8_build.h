@@ -10,6 +10,17 @@
 
 #include "gfx_bytes.h"
 
+/* The projection's part in a position's z and w, for the vertex function to work both out from the view-space z it has
+ * (gfx_hlsl.c emit_view_depth), in the normal matrix's last column, which a normal (w 0) never reads: z's scale and its offset, then
+ * w's. Left as normal_matrix makes it, w's scale 0, where z and w don't come from the view's z alone (an interface's or a
+ * picture's own projection): those keep wvp's. */
+static void view_depth(float* wvit, const float* proj)
+{
+    if (proj[11] == 0.0f || proj[2] != 0.0f || proj[6] != 0.0f || proj[3] != 0.0f || proj[7] != 0.0f)
+        return;
+    wvit[12] = proj[10], wvit[13] = proj[14], wvit[14] = proj[11], wvit[15] = proj[15];
+}
+
 /* the draw's transforms (GfxU's wvp, wv, wvit and texm): WORLD is D3DTS_WORLDMATRIX(0), index 24 here; a character's draws all have
  * the same three matrices, its vertices being in the world already */
 static void draw_transforms(GfxDraw* d, const State* s)
@@ -23,6 +34,7 @@ static void draw_transforms(GfxDraw* d, const State* s)
         mat_mul(made + 16, from[0], from[1]);
         mat_mul(made, made + 16, from[2]);
         normal_matrix(made + 32, made + 16);
+        view_depth(made + 32, from[2]);
         known = 1;
     }
     gfx_bytes_copy(d->u.wvp, made, 64), gfx_bytes_copy(d->u.wv, made + 16, 64), gfx_bytes_copy(d->u.wvit, made + 32, 64);

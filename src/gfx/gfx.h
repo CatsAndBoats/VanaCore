@@ -233,7 +233,7 @@ typedef struct GfxLight
  * gfx_msl.c's MSL struct; keep them together. */
 typedef struct GfxU
 {
-    float wvp[16], wv[16], wvit[16];
+    float wvp[16], wv[16], wvit[16]; /* (wvit's last four: the projection's z and w, d3d8_build.h view_depth; w's scale 0: none) */
     float texm[8][16];
     float mat_d[4], mat_a[4], mat_s[4], mat_e[4];
     float params[4];  /* material power, alpha ref (0..255), fog start, fog end */

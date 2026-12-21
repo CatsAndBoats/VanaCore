@@ -306,6 +306,21 @@ static void emit_lighting(Sb* b, const GfxVsKey* k, int pixel, int which)
             "  float4 lit_s = saturate(float4(cs.rgb * spc, cs.a));\n");
 }
 
+/* The position's z and w worked out again from its view-space z (pe) and the projection's own numbers (d3d8_build.h view_depth;
+ * none there: left as wvp made them). A character's vertices are in the world already, hundreds of yalms from its middle, so wvp
+ * takes numbers in the hundreds from one another for each of z and w, and each rounds its own way. The depth is 1 - near / w, near
+ * a tenth of a yalm: what z and w differed by came out as up to 1 to 2 cm at 10 yalms in a zone's far parts, another amount at each
+ * vertex and each frame, and the cloth under a collar flickered through it a triangle at a time (issue 102). From the one number the
+ * two round alike, a fraction of a millimetre. Not from the sun or in the water's mirror, which put the camera's position through a
+ * matrix of their own (and the sun's draws have no normal matrix: gfx_d3d12.c sun_u_copy) */
+static void emit_view_depth(Sb* b, const GfxVsKey* k)
+{
+    if (k->shadow)
+        return;
+    const char* m = vs_wvit(k);
+    sb_printf(b, "  if (%s._m23 != 0.0) o.pos.zw = pe.z * float2(%s._m03, %s._m23) + float2(%s._m13, %s._m33);\n", m, m, m, m, m);
+}
+
 static void emit_ff_vs(Sb* b, const GfxVsKey* k, int water, int pool, int lens)
 {
     emit_vs_signature(b, k);
@@ -330,6 +345,7 @@ static void emit_ff_vs(Sb* b, const GfxVsKey* k, int water, int pool, int lens)
             "  float3 pe = mul(%s, P).xyz;\n"
             "  o.ez = pe.z;\n",
             vs_wvp(k), vs_wv(k));
+        emit_view_depth(b, k);
         /* VanaCore's motion pass (gfx_d3d12.c mo_draw): where the vertex was the frame before, through that frame's transform
          * (in the Sun buffer, which only the sun's maps read otherwise): from this frame's position (GFX_MO_SAME), or the
          * frame before's, float3 each in a stream of its own */

@@ -10,7 +10,7 @@ helped with.
 | [AeonFlux84](https://github.com/AeonFlux84) | [#17](https://github.com/CatsAndBoats/VanaCore/issues/17) scroll bars in the VanaCore App |
 | [Masikis](https://github.com/masikis) | in-depth testing on retail and with Windower |
 | [MQ1995](https://github.com/MQ1995) | [#35](https://github.com/CatsAndBoats/VanaCore/issues/35) character creation staying black and freezing on a Mac: the report, the retest and the log that showed where it waited |
-| [JMelt173](https://github.com/JMelt173) | [#83](https://github.com/CatsAndBoats/VanaCore/issues/83) resolutions typed in, for a UI size the lists don't have |
+| [JMelt173](https://github.com/JMelt173) | [#83](https://github.com/CatsAndBoats/VanaCore/issues/83) resolutions typed in, for a UI size the lists don't have, and [#102](https://github.com/CatsAndBoats/VanaCore/issues/102) clothing flickering through itself on characters, with videos that showed it a frame at a time |
 | [Mr-Sithel](https://github.com/Mr-Sithel) | [#84](https://github.com/CatsAndBoats/VanaCore/issues/84) cutscenes no faster at an unlocked frame rate, with where to try it |
 | [AssortedGoods](https://github.com/AssortedGoods) | [#95](https://github.com/CatsAndBoats/VanaCore/issues/95) Swing behind when moving curving the character off a straight line, with the loop behind it found in the source |
 | Ender | retail: PlayOnline's desktop-wide mouse hook (PolHook.dll) that made Explorer and other programs' mouse lag, found and written up |

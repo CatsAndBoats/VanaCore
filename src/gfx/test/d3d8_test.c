@@ -1323,6 +1323,7 @@ static void test_env_vote(void)
 }
 
 #include "d3d8_test_threads.h" /* test_second_thread */
+#include "d3d8_test_depth.h" /* test_far_layers */
 
 /* main.c: h is a monitor's handle in this process */
 int test_is_monitor(uint32_t h);
@@ -1377,6 +1378,8 @@ static int run_tests(uint32_t d3d, const char* name, int d3d12)
         test_background_depth();
     if (d3d12)
         test_character_light();
+    if (d3d12)
+        test_far_layers();
     if (d3d12)
         test_env_vote();
     if (d3d12)
