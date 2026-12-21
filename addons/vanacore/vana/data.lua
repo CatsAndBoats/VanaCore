@@ -6298,6 +6298,7 @@ local TABS = {
                 -- sparkles rising from portals ([graphics] sparkles.places; by default the one place, sparkles.cpp's)
                 header('???'),
                 toggle('Big Head', 'client', 'bighead', false),
+                toggle('Big Weapons', 'client', 'bigweapons', false),
                 header('Sparkles'),
                 warning("By default: the Nyzul Isle portal, the four classic Burning Circles, the Shimmering Circle, the Moon Spiral and Qe'Iov Gate.", 'grey'),
                 needs_dx(toggle('Show sparkles', 'graphics', 'sparkles', true)),

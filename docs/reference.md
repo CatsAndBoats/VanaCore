@@ -1137,3 +1137,7 @@ VanaCore is Copyright (C) 2026 Vekien, free software under the GNU General Publi
 # Big Head
 
 **/vana > Mods > ??? > Big Head** enlarges player characters' heads and headgear to 2.2× on your screen. Off by default (`[client] bighead=0`).
+
+# Big Weapons
+
+**/vana > Mods > ??? > Big Weapons** makes weapons 3× as big on your screen, still held by the grip: main hand, off hand, ranged and shields, drawn or sheathed, for players and NPCs in player gear, and the hand and ranged weapons of monsters. Off by default (`[client] bigweapons=0`).

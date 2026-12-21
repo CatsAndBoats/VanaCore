@@ -1,4 +1,6 @@
 #include "bighead.hpp"
+#include "bigweapons.hpp"
+#include "bonescale.hpp"
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
@@ -6,12 +8,12 @@
 
 namespace vanacore::bighead {
 namespace {
-using Byte = unsigned char;
-using Pose = char(__thiscall*)(Byte*, Byte*, unsigned, unsigned, unsigned, unsigned);
+using bonescale::Byte;
+using BuildPose = char(__thiscall*)(Byte*, Byte*, unsigned, unsigned, unsigned, unsigned);
 using Bone = int(__thiscall*)(Byte*, int);
-Pose original;
+BuildPose original;
 Bone bone;
-bool enabled, tried;
+bool enabled, weapons, tried; // [client] bighead, bigweapons; the game's code was looked for
 constexpr float kHeadScale = 2.2f;
 
 // The completed KzObject pose has one row-vector 4x4 matrix per bone. Use
@@ -22,28 +24,17 @@ void enlarge(Byte* object, Byte* actor)
     if (!entity || entity[0xee] != 0 || entity[0xef] < 1 || entity[0xef] > 8 ||
         *reinterpret_cast<Byte**>(entity + 0xa0) != actor || *reinterpret_cast<Byte**>(actor + 0x6b8) != object)
         return;
-    auto handle = *reinterpret_cast<Byte***>(object + 0xc);
-    Byte* sk = handle ? *handle : nullptr;
-    auto matrices = *reinterpret_cast<float (**)[16]>(object + 0x14); // skeleton controller (+8), its matrix buffer (+0xc)
-    if (!sk || !matrices)
-        return;
-    const int count = *reinterpret_cast<unsigned short*>(sk + 0x32);
+    const bonescale::Pose pose(object);
     const int neck = bone(object, 3);
-    if (neck <= 0 || neck >= count || count > 256)
+    if (neck <= 0 || neck >= pose.bones)
         return;
-    const float pivot[] = {matrices[neck][12], matrices[neck][13], matrices[neck][14]};
-    bool selected[256]{};
-    for (int i = neck; i < count; ++i) {
-        const int parent = sk[0x34 + i * 0x1e];
+    const float pivot[] = {pose.matrices[neck][12], pose.matrices[neck][13], pose.matrices[neck][14]};
+    bool selected[bonescale::kMostBones]{};
+    for (int i = neck; i < pose.bones; ++i) {
+        const int parent = pose.parent(i);
         selected[i] = i == neck || (parent < i && selected[parent]);
-        if (!selected[i])
-            continue;
-        for (int axis = 0; axis < 3; ++axis) {
-            for (int row = 0; row < 3; ++row)
-                matrices[i][row * 4 + axis] *= kHeadScale;
-            float& pos = matrices[i][12 + axis];
-            pos = pivot[axis] + (pos - pivot[axis]) * kHeadScale;
-        }
+        if (selected[i])
+            bonescale::scale(pose.matrices[i], pivot, kHeadScale);
     }
 }
 
@@ -52,6 +43,8 @@ char __fastcall pose(Byte* object, void*, Byte* actor, unsigned a, unsigned b, u
     const char built = original(object, actor, a, b, c, d);
     if (enabled && built && actor)
         enlarge(object, actor);
+    if (weapons && built)
+        bigweapons::enlarge(object);
     return built;
 }
 }
@@ -59,6 +52,7 @@ char __fastcall pose(Byte* object, void*, Byte* actor, unsigned a, unsigned b, u
 void reload(const wchar_t* ini)
 {
     enabled = GetPrivateProfileIntW(L"client", L"bighead", 0, ini) != 0;
+    weapons = GetPrivateProfileIntW(L"client", L"bigweapons", 0, ini) != 0;
 }
 
 void on_frame(const wchar_t* ini)
@@ -68,7 +62,7 @@ void on_frame(const wchar_t* ini)
         reload(ini);
         initialized = true;
     }
-    if (!enabled || tried)
+    if ((!enabled && !weapons) || tried)
         return;
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
     if (!game)
@@ -78,9 +72,9 @@ void on_frame(const wchar_t* ini)
     auto lookup = scan::find(game, "56 8B 74 24 08 56 83 C1 08 E8 ?? ?? ?? ?? 85 C0 75 04 5E C2 04 00");
     if (at && lookup) {
         bone = reinterpret_cast<Bone>(lookup);
-        original = reinterpret_cast<Pose>(imports::detour(reinterpret_cast<void*>(at), 5, reinterpret_cast<void*>(&pose)));
+        original = reinterpret_cast<BuildPose>(imports::detour(reinterpret_cast<void*>(at), 5, reinterpret_cast<void*>(&pose)));
     }
     if (!original)
-        log::write(L"Big Head: this client's skeleton pose wasn't found");
+        log::write(L"Big Head, Big Weapons: this client's skeleton pose wasn't found");
 }
 }
