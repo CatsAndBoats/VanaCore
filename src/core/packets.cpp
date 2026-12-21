@@ -52,6 +52,11 @@ using Encrypt = int(__cdecl*)(std::uint8_t* out, std::uint32_t capacity, void* k
                               void* table);
 constexpr char kEncryptPattern[] = "8B 44 24 10 83 EC 68 B9 07 00 00 00 53 55 8B 6C 24 74 56 57 8B F0 8B FD 83 C5 1C F3 A5";
 constexpr size_t kEncryptPrologue = 7;
+// What the game's encrypt adds after the packets in `out` (its checksum): it needs `capacity` to hold the buffer and this.
+// Without a key (logging in, zoning) it copies the buffer into `out` first and checks the size after (FFXiMain+0xDD2E0,
+// the cmp at +0xDD392), so a buffer past capacity - this overwrites what follows `out` (a pointer the next zone change
+// uses: FFXiMain+0xDC18B crashed there, 2026-12-21).
+constexpr size_t kEncryptTrailer = 0x10;
 
 constexpr size_t kHeader = 0x1C;       // the buffer's header
 constexpr size_t kMaxPacket = 0x7F * 4; // the largest size a packet's header can say
@@ -536,14 +541,17 @@ int __cdecl decrypt(std::uint8_t* out, std::uint32_t capacity, void* key, void* 
 
 int __cdecl encrypt(std::uint8_t* out, std::uint32_t capacity, void* key, const std::uint8_t* in, std::uint32_t size, void* table)
 {
-    if (in == nullptr || size < kHeader || size > kMaxOutgoing)
+    if (in == nullptr || size < kHeader || size > kMaxOutgoing || capacity < size + kEncryptTrailer)
         return g_encrypt(out, capacity, key, in, size, table);
     if (!g_logged_first[0]) {
         g_logged_first[0] = true;
-        log::write(L"Packets: first buffer sent (%u bytes)", size);
+        log::write(L"Packets: first buffer sent (%u bytes, room for %u)", size, capacity - static_cast<std::uint32_t>(kEncryptTrailer));
     }
     static std::uint8_t buffer[kMaxOutgoing];
-    const size_t length = process(false, in, size, buffer, sizeof(buffer));
+    // Only as much as the game's `out` takes: added packets past it wait for the next buffer (process). Many can be
+    // waiting at once: addons keep adding them at the character select, where nothing is sent.
+    const size_t room = std::min(static_cast<size_t>(capacity) - kEncryptTrailer, sizeof(buffer));
+    const size_t length = process(false, in, size, buffer, room);
     packetflow::on_sent(buffer, length);
     craftlog::on_sent(buffer, length);
     return g_encrypt(out, capacity, key, buffer, static_cast<std::uint32_t>(length), table);
