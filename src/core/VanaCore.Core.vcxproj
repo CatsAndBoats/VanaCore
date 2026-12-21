@@ -703,6 +703,7 @@ exit /b 0</Command>
     <ClInclude Include="window.hpp" />
     <ClInclude Include="window_places.h" />
     <ClInclude Include="window_buttons.hpp" />
+    <ClInclude Include="window_mouse.h" />
     <ClInclude Include="zoneweather.hpp" />
     <ClInclude Include="zonefloor.hpp" />
     <ClInclude Include="join_indoor_light.hpp" />

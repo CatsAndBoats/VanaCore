@@ -32,6 +32,14 @@ void install(HWND window);
 // The game window, once install() has it (nullptr before).
 HWND handle();
 
+// A mouse message for the game window as the game's message loop takes it from the queue (input.cpp's PeekMessageA), before
+// the loop acts on it: FFXiMain's loop hands each press, release and wheel turn to the game's mouse (FUN_100016C0) before it
+// dispatches the message, so what the window procedure kept from the game (an addon's or plugin's click or wheel turn, a
+// bind's button) had reached it already. The window procedure's mouse handling runs here instead (Windower asks its
+// addons and plugins here too, in a WH_MOUSE hook): a message it keeps becomes WM_NULL; one that goes on carries the button
+// state the game is to see, and its dispatch isn't handled a second time. The game's thread.
+void loop_mouse(MSG& message);
+
 // A plugin's DLL, just loaded (compat/ashita, compat/windower): its ScreenToClient, ClientToScreen and GetClientRect on
 // the game window answer in the game's pixels (its back buffer's), as Ashita and Windower plugins take the window's to be
 void plugin_pixels(HMODULE module);

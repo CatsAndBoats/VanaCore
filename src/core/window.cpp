@@ -497,9 +497,18 @@ bool close_as_shutdown(HWND window)
     return true;
 }
 
+#include "window_mouse.h" // mouse_message: the mouse's part of the window procedure, also as the game's loop takes it
+
 LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
-    mousediag::on_entry(message, lparam); // [logging] mouse
+    const bool mouse_range = message >= WM_MOUSEFIRST && message <= WM_MOUSELAST;
+    // a mouse message loop_mouse let through as the game's loop took it: to the game as it left it, not handled again
+    const bool asked = mouse_range && g_asked.on && g_asked.message == message && g_asked.wparam == wparam &&
+                       g_asked.lparam == lparam;
+    if (asked)
+        g_asked.on = false;
+    else
+        mousediag::on_entry(message, lparam); // [logging] mouse
     // A modal loop inside VanaCore's frame (an addon's file dialog or message box) would run the game's frame inside its
     // own Present every 333 ms, and addons' frames inside the open one: vanatest's Import opened a file dialog in each,
     // over and over, until the game crashed. The game's frame goes on when the loop ends.
@@ -516,36 +525,11 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         if (wparam != FALSE)
             g_unstick = true;
     }
-    constexpr WPARAM kHeld = MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2;
-    // let go off the game (over the title bar after a double click on it, or outside the window): the mouse over it again
-    // with no button held ends the wait, so the next press is the game's
-    if (g_after_modal && message == WM_MOUSEMOVE && (wparam & kHeld) == 0)
-        g_after_modal = false;
-    const bool button_release = message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP ||
-                                message == WM_XBUTTONUP;
-    const bool button_press = message >= WM_LBUTTONDOWN && message <= WM_MOUSELAST && message != WM_MOUSEWHEEL &&
-                              message != WM_MOUSEHWHEEL && !button_release;
-    // A modal window over the game just closed (input::modal_quiet, g_after_modal): no press reaches the game, nor
-    // VanaCore's windows. A release always does: the game holds a button until its release comes, whatever it was told
-    // of the press (release_stuck), and a release of a button it doesn't hold does nothing.
-    if (button_press && input::modal_quiet())
-        return 0;
-    if (g_after_modal && button_press) {
-        if ((wparam & kHeld) == 0)
-            g_after_modal = false;
-        return 0;
+    if (mouse_range && !asked) {
+        LRESULT result = 0;
+        if (!mouse_message(window, message, wparam, lparam, result))
+            return result;
     }
-    if (button_release && g_after_modal && (wparam & kHeld) == 0)
-        g_after_modal = false;
-    // vana.window.block_mouse (the Import and Export windows): no button, press or release, reaches the game. ImGui still
-    // has them (the window's own buttons); the game is told every button is up when it ends (release_stuck).
-    if ((button_press || button_release) && window::mouse_blocked()) {
-        g_unstick = true;
-        mouse(window, message, wparam, lparam);
-        return 0;
-    }
-    if (message == WM_MOUSEMOVE || button_release)
-        release_stuck();
     if (g_edges_inside) {
         // no frame: the client area is the whole window
         if (message == WM_NCCALCSIZE && wparam != 0)
@@ -578,45 +562,10 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         binds::run_pending();
         return 0;
     }
-    // /freecam's turn (a button held): the movement is the camera's before VanaCore's windows', the cursor stays hidden, and
-    // the release ends it and still goes on to them (ImGui had the press; without it, no window took the mouse again)
-    const bool fly_release =
-        (message == WM_RBUTTONUP || message == WM_LBUTTONUP) && camera::fly_dragging() && camera::fly_mouse(message, wparam);
-    if (message == WM_MOUSEMOVE && camera::fly_dragging() && camera::fly_mouse(message, wparam))
-        return 0;
     if (message == WM_SETCURSOR && camera::fly_dragging()) {
         SetCursor(nullptr);
         return TRUE;
     }
-    if ((message >= WM_MOUSEFIRST && message <= WM_MOUSELAST && mouse(window, message, wparam, lparam)) || fly_release)
-        return 0;
-    // /freecam: the wheel (the camera's speed), the buttons and the mouse's movement while one's held (the camera's turn) are
-    // the free camera's; the game doesn't zoom, turn its camera or cancel with them
-    if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST && camera::fly_mouse(message, wparam))
-        return 0;
-    // Mouse binds (/bind mbutton ...): a press nothing above took, and a release whose press the game didn't get (one it
-    // got is its own, or the button sticks held). The game doesn't see it, nor its DirectInput mouse the press.
-    if ((button_press || (button_release && (g_game_down & game_bit(message)) == 0)) && binds::on_mouse(message, wparam)) {
-        if (button_press)
-            input::mouse_taken(true, false);
-        mousediag::on_taken(message, "a key bind", GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
-        return message == WM_XBUTTONDOWN || message == WM_XBUTTONUP || message == WM_XBUTTONDBLCLK ? TRUE : 0;
-    }
-    // The game gets a release only for a press it got (see g_game_down): it toggles, and a lone release is a press.
-    if (message >= WM_LBUTTONDOWN && message <= WM_XBUTTONDBLCLK && message != WM_MOUSEWHEEL && message != WM_MOUSEHWHEEL) {
-        const unsigned bit = game_bit(message);
-        const bool up = message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP || message == WM_XBUTTONUP;
-        if (!up)
-            g_game_down |= bit;
-        else if ((g_game_down & bit) == 0)
-            return 0;
-        else
-            g_game_down &= ~bit;
-    }
-    if (g_let_go && (message == WM_LBUTTONUP || message == WM_LBUTTONDOWN || (message == WM_MOUSEMOVE && (wparam & MK_LBUTTON) == 0)))
-        g_let_go = false;
-    if (message == WM_MOUSEMOVE && (g_captured || g_let_go)) // dragging in VanaCore's window: the game sees no button held
-        wparam &= ~static_cast<WPARAM>(MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2);
     // Typing in an ImGui text box: the keys and characters are ImGui's (Print Screen stays VanaCore's)
     const bool key = message == WM_KEYDOWN || message == WM_SYSKEYDOWN || message == WM_KEYUP || message == WM_SYSKEYUP;
     if (((key && wparam != VK_SNAPSHOT) || message == WM_CHAR) && gui::on_key(message, wparam, lparam))
@@ -767,6 +716,23 @@ bool in_background()
 HWND handle()
 {
     return g_window;
+}
+
+void loop_mouse(MSG& message)
+{
+    const HWND window = g_window;
+    if (window == nullptr || message.hwnd != window || message.message < WM_MOUSEFIRST || message.message > WM_MOUSELAST)
+        return;
+    g_asked.on = false;
+    mousediag::on_entry(message.message, message.lParam); // [logging] mouse
+    WPARAM wparam = message.wParam;
+    LRESULT result = 0;
+    if (!mouse_message(window, message.message, wparam, message.lParam, result)) {
+        message.message = WM_NULL; // the loop hands it on, but neither it nor the window procedure acts on a WM_NULL
+        return;
+    }
+    message.wParam = wparam;
+    g_asked = {true, message.message, wparam, message.lParam};
 }
 
 void plugin_pixels(HMODULE module)

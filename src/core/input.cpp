@@ -1321,6 +1321,12 @@ BOOL WINAPI peek_message(LPMSG message, HWND window, UINT first, UINT last, UINT
         message->hwnd != window::handle())
         return result;
     const UINT what = message->message;
+    // The mouse too: the loop hands its presses, releases and wheel turns to the game's mouse before it dispatches them, so
+    // what's kept from the game (an addon's click on its window: Chronicle's) is kept here, as Windower's WH_MOUSE hook does
+    if (what >= WM_MOUSEFIRST && what <= WM_MOUSELAST) {
+        window::loop_mouse(*message);
+        return result;
+    }
     const bool key = what == WM_KEYDOWN || what == WM_SYSKEYDOWN || what == WM_KEYUP || what == WM_SYSKEYUP;
     // the same messages window.cpp gives ImGui first (Print Screen stays VanaCore's)
     if (((key && message->wParam != VK_SNAPSHOT) || what == WM_CHAR) && gui::on_key(what, message->wParam, message->lParam)) {
