@@ -1129,6 +1129,20 @@ void read_numbers(const wchar_t* ini, int which, int list)
     own.size = sized ? (size > 48.0f ? 48.0f : size) : names.size;
 }
 
+// Whether area `which` is one of Game Options > Buttons' fonts (buttons.font, mainmenu.font, action.font) with its switch
+// set there: the key it reads (key_for), or the buttons' that one follows while it's unset. Not one only following the
+// menus' switch (menu.font). [client] truefont.disable leaves such an area as it is: Buttons' font set on True Font and
+// Disable True Font on left the main menu the game's letters (reported 2026-12-21)
+bool buttons_set(const wchar_t* ini, int which)
+{
+    if (which != kButtons && which != kMainMenu && which != kActionMenu)
+        return false;
+    wchar_t text[16] = {};
+    if (GetPrivateProfileStringW(L"client", key_for(ini, which, L"").c_str(), L"", text, 16, ini) > 0)
+        return true;
+    return which != kButtons && GetPrivateProfileStringW(L"client", kArea[kButtons].prefix, L"", text, 16, ini) > 0;
+}
+
 // The area of the window of `layout`, by its name (16 letters at +0x46: "menu    " and its own 8). One kWindows doesn't
 // name is the main menu's if it's a list the main menu opens in its place, or one those open in theirs, however deep
 // (hudwin's main_menu_list: laid out where the main menu is, as mainmenu.background takes them): Config's Windows and
@@ -1228,10 +1242,13 @@ void reload(const wchar_t* ini)
     read_numbers(ini, kAllianceNumbers, kAlliance);
     // [client] truefont.disable=1: every area's True Font off at once (their size 0's letters left out with it), each area's
     // settings kept for when it's taken out. Turning Menus & Lists off kept on those following it, the buttons' and the
-    // Equipment window's among them, whose switches are on Interface (reported in game 2026-11-08)
-    if (xihdui::yielding || GetPrivateProfileIntW(L"client", L"truefont.disable", 0, ini) != 0)
-        for (Want& want : g_want)
-            want.on = false, want.none = false;
+    // Equipment window's among them, whose switches are on Interface (reported in game 2026-11-08). Buttons' fonts switched
+    // there stay (buttons_set); xihdui's yield takes every area
+    const bool disable = GetPrivateProfileIntW(L"client", L"truefont.disable", 0, ini) != 0;
+    if (xihdui::yielding || disable)
+        for (int which = 0; which < kAreas; ++which)
+            if (xihdui::yielding || !buttons_set(ini, which))
+                g_want[which].on = false, g_want[which].none = false;
     // [client] truefont.gdi=1: every True Font text drawn with GDI, none with DirectWrite (text.cpp)
     text::set_gdi_only(GetPrivateProfileIntW(L"client", L"truefont.gdi", 0, ini) != 0);
     vanacore_gfx_set_tip_parts(g_tip_parts);

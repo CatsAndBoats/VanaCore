@@ -1767,10 +1767,22 @@ local function button_tabs()
             group[#group + 1] = line
             group[#group + 1] = lock(shadow)
         end
+        -- (Disable True Font, on True Font's page, leaves a font switched on here as it is, but not one only following Menus'
+        -- switch, as chatfont.cpp buttons_set has it: that one shows off then, and switching it on sets it here)
+        local function kept(get, area)
+            return function ()
+                if (vana.config.get('client', 'truefont.disable') or '') ~= '1' then
+                    return get()
+                end
+                return get() and ((vana.config.get('client', area()) or '') ~= '' or (vana.config.get('client', 'buttons.font') or '') ~= '')
+            end
+        end
         -- its labels' letters and True Font: Global's buttons.font (the titles pinned to it); an own tab's area its own keys
         -- while on, buttons.font's shown while off
         if not own then
-            shadow_box(area_font(font, 11, true, 'titles.font'))
+            local line = area_font(font, 11, true, 'titles.font')
+            line.switch.get = kept(line.switch.get, function () return font end)
+            shadow_box(line)
         else
             local function area() return enabled() and font or 'buttons.font' end
             local line = area_font(font, 11, 'buttons.font')
@@ -1779,10 +1791,10 @@ local function button_tabs()
             end
             -- (its switch shows Global's while the tab's off, and the line's locked then; on, its own, Global's while unset, as
             -- chatfont.cpp read_want has it: not General's, which left the main menu the game's letters, reported 2026-11-10)
-            line.switch.get = function ()
+            line.switch.get = kept(function ()
                 local a = area()
                 return area_sharp(a, a == font and 'buttons.font' or true)
-            end
+            end, area)
             line.lock_if = function () return not enabled() end
             local outline = line.outline -- (the Default Font's while the area's isn't set)
             outline.get = function ()
@@ -3015,7 +3027,7 @@ TIPS.rows = {
     ['client.chat.history'] = 'How many lines you have sent that Up and Down bring back in the chat line. The game keeps 9.',
     ['client.chat.shadow'] = 'A dark shadow or outline behind the game font\'s chat text, so it reads over bright scenery. True Font has its own Outline.',
     ['client.chat.shadow.opacity'] = 'How dark the chat text shadow is.',
-    ['client.truefont.disable'] = 'Every True Font area of the interface off at once: the game\'s own letters in the menus, buttons, lists, windows and chat, wherever each area\'s switch is (Menus, Buttons and Equipment are on Game Options). The nameplates and damage numbers keep their own switches. Each area\'s settings are kept for when this is turned off.',
+    ['client.truefont.disable'] = 'Every True Font area of the interface off at once: the game\'s own letters in the menus, buttons, lists, windows and chat, wherever each area\'s switch is (Menus and Equipment are on Game Options). A font switched on in Game Options > Buttons, and the nameplates and damage numbers, keep their own switches. Each area\'s settings are kept for when this is turned off.',
     ['client.truefont.family'] = 'The font every True Font area uses unless it has its own. Custom Fonts adds any .ttf or .otf to the lists.',
     ['client.truefont.japanese'] = 'The font for kana, kanji and other full-width letters in every True Font area. Each area\'s font uses Windows\' Japanese font where it has none.',
     ['client.truefont.outline'] = 'A black outline round True Font\'s letters, this many pixels wide. 0 is none. Each area\'s own Outline (under its font) once that is moved.',
@@ -6986,7 +6998,8 @@ local TABS = {
                 -- Disable True Font ([client] truefont.disable=1): every interface area's off at once, wherever its own
                 -- switch is, each area's settings kept; the rest of the page locked meanwhile. Menus & Lists off kept on the
                 -- areas following it, Buttons and Equipment's among them, whose switches are on Game Options (reported in game
-                -- 2026-11-08). Not the nameplates or damage numbers: they keep their own switches (2026-11-09). A row at the
+                -- 2026-11-08). Not the nameplates or damage numbers: they keep their own switches (2026-11-09). Nor a font
+                -- switched on in Game Options > Buttons (chatfont.cpp buttons_set, 2026-12-21). A row at the
                 -- just before Default Font, in a box of its own, as the Advanced Settings are (row.boxed: vana.lua's draw_section)
                 (function (row) row.colour, row.bold, row.boxed = M.P.rose, true, true return row end)(
                     toggle('Disable True Font', 'client', 'truefont.disable', false)),
