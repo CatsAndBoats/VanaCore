@@ -11,6 +11,7 @@
 #include <cwchar>
 
 #include "../gfx/vanacore_gfx.h"
+#include "buttonfit.hpp"
 #include "chatfont.hpp"
 #include "d3d8.hpp"
 #include "imports.hpp"
@@ -66,6 +67,9 @@ constexpr int kTakeAway = 2;
 constexpr int kBlendOver = 1 << 2 | 1 << 6; // itemslot.cpp's (A 0, B 1, D 1): blended over what's under it
 constexpr std::uint32_t kGold = 0x805020, kGoldOff = 0x402810, kNeutral = 0x808080;
 constexpr int kOpaque = 0x80; // a corner's alpha, doubled as it's drawn
+// How far inside its button's right edge the room for its label ends (the shape's units; room_of): a flat box's border and a
+// little, the game's bar's slanted end
+constexpr int kRoomInFlat = 2, kRoomInBar = 4;
 
 // The window draw's buttons (FUN_101173D0's loop over its pieces), seen live 2026-11-05. The cursor's button is drawn a
 // unit up and left of its place (dec eax; dec edi), and while it flashes (window +5Eh above 0: picked) by FUN_10119B80
@@ -103,7 +107,7 @@ constexpr std::uint8_t kNop = 0x90, kJmp = 0xE9;
 struct ShapeArgs { // FUN_1011F880's, as pushed: x, y, scale x, scale y, colour, centred, blending, quads to skip
     std::uint32_t at[8];
 };
-constexpr int kArgColour = 4, kArgSkip = 7;
+constexpr int kArgColour = 4, kArgCentred = 5, kArgSkip = 7;
 using ShapeDraw = void(__fastcall*)(void* shape, void* edx, ShapeArgs args);
 struct PlainArgs { // FUN_1011F760's: x, y, colour, blending, quads to skip
     std::uint32_t at[5];
@@ -161,6 +165,7 @@ int g_written = 3; // what the bytes say now: nudge | flash << 1 (both on: the g
 struct Drawing {
     const void* shape;
     bool button, active, flat, drawn, selected;
+    bool whole; // every quad of it is drawn (none skipped): a button, not a window's frame with its wells
     bool wells; // a window's frame: its glossy slots under the buttons (drawn with its background left out), hidden flat
     int left, top, right, bottom;
 };
@@ -169,13 +174,15 @@ Drawing g_now = {};
 // A flat button's label letter, kept to be drawn once its window's boxes are (leave_window): a box padded past its button
 // (or a picked one's flash, growing) goes over the next button's place, and drawn after that one's letters it would hide
 // them (True Font gives a letter that's drawn over back to the game's font). The game's quad and its draw's arguments; a
-// mark of where each window being drawn (nested) started, and the style of the window it's drawn inside.
+// mark of where each window being drawn (nested) started, and the style of the window it's drawn inside. `room`: where its
+// button's room for it ends (room_of), told again as it's drawn.
 struct Label {
     const char* quad;
     int x, y;
     float sx, sy;
     std::uint32_t colour;
     int flags;
+    float room;
 };
 constexpr int kLabelsAtMost = 1024, kDepthAtMost = 8;
 Label g_labels[kLabelsAtMost] = {};
@@ -252,6 +259,7 @@ Drawing drawing_of(const void* shape, std::uint32_t colour, std::uint32_t skip)
     if (!(restyled(*g_style) || chatfont::labels_on()) || !bars_of(static_cast<const char*>(shape), now))
         return now;
     now.button = true;
+    now.whole = skip == 0;
     if (restyled(*g_style) && skip == 0) {
         const std::uint32_t rgb = colour & 0xFFFFFF;
         now.active = true;
@@ -265,10 +273,32 @@ Drawing drawing_of(const void* shape, std::uint32_t colour, std::uint32_t skip)
     return now;
 }
 
+// Where the room for the label of the button being drawn ends, its shape drawn at x at a scale across (the interface's
+// units): its right edge (its bars', a flat one's box's) less a little. 0 for no button drawn whole (a window's frame)
+float room_of(int x, float sx)
+{
+    if (!g_now.button || !g_now.whole || g_now.wells)
+        return 0.0f;
+    const int right = g_now.flat ? g_now.right + g_style->pad_x - kRoomInFlat : g_now.right - kRoomInBar;
+    return static_cast<float>(x) + static_cast<float>(right) * sx;
+}
+
+// A shape about to be drawn: the window's cursor and title where its buttons' boxes and its frame put them (buttonfit.cpp),
+// a flat button the cursor is on told (drawn at `sx` across)
+void placed(const void* shape, std::uint32_t& x, std::uint32_t& y, bool centred, float sx)
+{
+    if (g_now.active && g_now.flat && g_now.selected && !g_now.wells)
+        buttonfit::selected(sx);
+    int at_x = static_cast<int>(x), at_y = static_cast<int>(y);
+    buttonfit::place(shape, at_x, at_y, centred);
+    x = static_cast<std::uint32_t>(at_x), y = static_cast<std::uint32_t>(at_y);
+}
+
 void __fastcall shape_hook(void* shape, void* edx, ShapeArgs args)
 {
     const Drawing outer = g_now;
     g_now = drawing_of(shape, args.at[kArgColour], args.at[kArgSkip]);
+    placed(shape, args.at[0], args.at[1], args.at[kArgCentred] != 0, std::bit_cast<float>(args.at[2]));
     const macrotext::Key key(shape, static_cast<int>(args.at[0]), static_cast<int>(args.at[1]), std::bit_cast<float>(args.at[2]),
                              std::bit_cast<float>(args.at[3]), args.at[kArgColour]); // a macro bar key's label: VanaCore's text
     const labeltext::Shape whole(shape); // a Config or main menu window's labels: read, to be drawn whole (labeltext.cpp)
@@ -291,6 +321,7 @@ void __fastcall plain_hook(void* shape, void* edx, PlainArgs args)
     }
     const Drawing outer = g_now;
     g_now = drawing_of(shape, args.at[kPlainColour], args.at[kPlainSkip]);
+    placed(shape, args.at[0], args.at[1], false, 1.0f);
     const macrotext::Key key(shape, static_cast<int>(args.at[0]), static_cast<int>(args.at[1]), 1.0f, 1.0f, args.at[kPlainColour]);
     const labeltext::Shape whole(shape);
     const sliders::Shape gauges(shape);
@@ -542,7 +573,7 @@ bool later(const char* quad, int x, int y, float sx, float sy, std::uint32_t col
 {
     if (!g_now.flat || !g_now.drawn || g_depth == 0 || g_label_count == kLabelsAtMost)
         return false;
-    g_labels[g_label_count++] = {quad, x, y, sx, sy, colour, flags};
+    g_labels[g_label_count++] = {quad, x, y, sx, sy, colour, flags, buttonfit::room()};
     return true;
 }
 
@@ -742,6 +773,7 @@ void enter_window(const void* window)
         apply_patches(*g_style);      // the main menu's own nudge and flash for its draw
     }
     ++g_depth;
+    buttonfit::enter_window(window, {g_style->flat, g_style->pad_x, g_style->pad_y, g_style->text_x});
 }
 
 bool nudging()
@@ -754,6 +786,7 @@ void leave_window()
     if (g_depth == 0)
         return;
     --g_depth;
+    buttonfit::leave_window();
     if (g_depth >= kDepthAtMost)
         return; // (too deep to have a mark: its letters go with the window it's in)
     const int mark = g_marks[g_depth];
@@ -761,6 +794,7 @@ void leave_window()
         vanacore_gfx_button_drawing(1); // (a button's letters, drawn after its shape: True Font's buttons')
     for (int i = mark; i < g_label_count; ++i) {
         const Label& l = g_labels[i];
+        buttonfit::set_room(l.room);
         itemslot::draw_game(const_cast<char*>(l.quad), l.x, l.y, l.sx, l.sy, l.colour, l.flags);
     }
     if (mark < g_label_count)
@@ -770,8 +804,16 @@ void leave_window()
     apply_patches(*g_style);
 }
 
+bool has_bars(const void* shape)
+{
+    Drawing unused = {};
+    return shape != nullptr && bars_of(static_cast<const char*>(shape), unused);
+}
+
 bool on_quad(const char* quad, int& x, int& y, float sx, float sy, std::uint32_t& colour, int flags)
 {
+    if (g_now.button) // (True Font's: a label that would run past its button is drawn smaller, buttonfit.cpp)
+        buttonfit::set_room(room_of(x, sx));
     if (!g_now.active)
         return false;
     if (starts(quad, kBar, sizeof kBar - 1)) {

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../gfx/vanacore_gfx.h"
+#include "buttonfit.hpp"
 #include "chatfont.hpp"
 #include "gameui.hpp"
 #include "hudwin.hpp"
@@ -125,6 +126,7 @@ struct Text {
     std::uint32_t colour; // as drawn: A R G B, FFh full
     short under_x, under_y;
     std::uint8_t under; // its shadow copy's alpha as drawn, 0 none
+    float room;         // a button's label: where its button's room for it ends, the interface's units (buttonfit.cpp); 0 none
     char text[kTextSize];
 };
 constexpr int kTextsMost = 256;
@@ -387,6 +389,7 @@ void keep(const Frame& f, const Label& label, int x, int y, std::uint32_t colour
     t.colour = drawn_colour(label.tint, colour);
     t.under_x = label.under_x, t.under_y = label.under_y;
     t.under = static_cast<std::uint8_t>(std::min<std::uint32_t>(255, label.under * (colour >> 24) / 64));
+    t.room = f.button ? buttonfit::room() : 0.0f;
     std::memcpy(t.text, label.text, sizeof t.text);
 }
 
@@ -416,6 +419,29 @@ void fit(text::Style& style, float ratio)
     style.size = std::max(1, static_cast<int>(std::lround(static_cast<float>(style.size) * ratio)));
     style.exact_stroke *= ratio;
     style.stroke = static_cast<int>(std::ceil(style.exact_stroke));
+}
+
+// `style` made smaller, its outline with it, until `shown` in it is no wider than `room` pixels (0 or less: no room told),
+// to half its size at most: a button's label that would run past its button (buttonfit.cpp). By half pixels (a font GDI
+// draws takes the whole pixels under them). How many times its size it's left.
+float narrowed(const std::wstring& shown, text::Style& style, float room)
+{
+    const text::Style full = style;
+    const float own = full.exact_size > 0.0f ? full.exact_size : static_cast<float>(full.size);
+    float size = own;
+    float wide = room > 0.0f ? g_sprites.get(shown, style).exact_advance() : 0.0f;
+    for (int tries = 0; wide > room && size > own * 0.5f && tries < 8; ++tries) {
+        // (half a pixel down at least: the font's widths don't go quite by its size)
+        size = std::max(own * 0.5f, std::min(size - 0.5f, std::floor(size * room / wide * 2.0f) * 0.5f));
+        style.size = std::max(1, static_cast<int>(size));
+        style.exact_size = size;
+        if (full.exact_stroke > 0.0f) {
+            style.exact_stroke = full.exact_stroke * size / own;
+            style.stroke = static_cast<int>(std::ceil(style.exact_stroke));
+        }
+        wide = g_sprites.get(shown, style).exact_advance();
+    }
+    return size / own;
 }
 
 // Where a text is drawn: its window's place in the frame's windows (those drawn after it cut it), its area (VANA_FONT_*), the
@@ -484,12 +510,16 @@ void draw_text(void* device, unsigned width, unsigned height, float ratio, const
     if (!style_of(t, style, upper) || !uispace::to_pixels(tx, ty, width, height, px, py, scale))
         return;
     const text::Style own = style;
-    const Place at = {t.index, t.area, width, height, ratio * s};
-    fit(style, at.scale);
+    fit(style, ratio * s);
     std::wstring shown(t.text, t.text + std::strlen(t.text));
     if (upper)
         for (wchar_t& c : shown)
             c = static_cast<wchar_t>(std::towupper(c));
+    // (a button's label: smaller where it would run past its button's room, which ends this many pixels from its pen)
+    float end = 0.0f, end_y = 0.0f, unused = 0.0f;
+    const bool roomy = t.room > 0.0f &&
+                       uispace::to_pixels(t.scale[1] + (t.room - t.scale[1]) * s, ty, width, height, end, end_y, unused);
+    const Place at = {t.index, t.area, width, height, ratio * s * narrowed(shown, style, roomy ? std::max(end - px, 1.0f) : 0.0f)};
     const int x = static_cast<int>(std::lround(px)), y = static_cast<int>(std::lround(py));
     const float opacity = static_cast<float>(t.colour >> 24) / 255.0f;
     if (!draw_shade(device, shown, own, at, x, y, opacity) && t.under != 0 && style.stroke == 0) {

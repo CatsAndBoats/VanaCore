@@ -1062,6 +1062,7 @@ void vanacore_gfx_set_chat_font(int which, const VanaTextFont* font) { d3d8_fe_s
 void vanacore_gfx_set_label_glyphs(const VanaLabelGlyph* list, uint32_t count) { d3d8_fe_sync(); d3d8_set_label_glyphs(list, count); }
 void vanacore_gfx_chat_drawing(int on) { IN_TURN(d3d8_chat_drawing, (uint32_t)on); }
 void vanacore_gfx_button_drawing(int on) { IN_TURN(d3d8_button_drawing, (uint32_t)on); }
+void vanacore_gfx_button_room(float right) { IN_TURN(d3d8_button_room, fbits(right)); }
 void vanacore_gfx_clock_drawing(int on) { IN_TURN(d3d8_clock_drawing, (uint32_t)on); }
 void vanacore_gfx_game_letters(int on) { IN_TURN(d3d8_game_letters, (uint32_t)on); }
 uint32_t vanacore_gfx_wanted_glyphs(int which, uint16_t* codes, uint32_t most) { d3d8_fe_sync(); return d3d8_wanted_glyphs(which, codes, most); }

@@ -271,6 +271,7 @@ void d3d8_label_word(int what, int shadow, uint32_t code, const float* box);
 void d3d8_set_label_glyphs(const struct VanaLabelGlyph* list, uint32_t count);
 void d3d8_chat_drawing(int on);
 void d3d8_button_drawing(int on);
+void d3d8_button_room(float right);
 void d3d8_clock_drawing(int on);
 void d3d8_game_letters(int on);
 void d3d8_set_macrobar(uint32_t color, int prefix);

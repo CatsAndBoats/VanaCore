@@ -676,6 +676,10 @@ void vanacore_gfx_set_label_glyphs(const VanaLabelGlyph* list, uint32_t count);
 /* Around the game's drawing of a menu button's shape (1 before, 0 after; nested: buttons.cpp's shape hooks): the labels'
  * letters drawn meanwhile are a button's (VANA_FONT_BUTTONS), the others a title's (VANA_FONT_TITLES) */
 void vanacore_gfx_button_drawing(int on);
+/* Where the room for the label of the button drawn next ends (the interface's pixels, as the game draws it: its box's right edge
+ * less a little; 0 none told: buttonfit.cpp): True Font's letters of a label that would run past it are drawn a little narrower,
+ * then smaller, so the label ends there ("Mog Wardrobe 5" in a font wider than the game's ran out of its button) */
+void vanacore_gfx_button_room(float right);
 /* Around the game's drawing of the clock under the compass (1 before, 0 after; chat.cpp's hook of KaCompass::DrawTime): the
  * labels' and big letters drawn meanwhile are the clock's (VANA_FONT_CLOCK: its digits and its ":", "(" and ")" one font) */
 void vanacore_gfx_clock_drawing(int on);
@@ -688,8 +692,9 @@ void vanacore_gfx_game_letters(int on);
  * game's letters' or True Font's ([client] macrobar.prefix; 1 as the game has them) */
 void vanacore_gfx_set_macrobar(uint32_t color, int prefix);
 /* A main menu label the game squeezes across to fit its button ("Communication", Macros' "Edit Equip. Set"; VANA_FONT_MAINMENU)
- * in True Font: `on` 1 at the font's full size, past its button as a long label in a larger font runs; 0 its letters narrowed
- * as the game's are, to 85% of the font's width at most ([client] mainmenu.font.fixed; 1 unset) */
+ * in True Font: `on` 1 at the font's full size; 0 its letters narrowed as the game's are, to 85% of the font's width at most
+ * ([client] mainmenu.font.fixed; 1 unset). Either way one that would run past its button is then made to end inside it
+ * (vanacore_gfx_button_room) */
 void vanacore_gfx_label_fixed(int on);
 /* Area `which`'s letters left out altogether (`on` 1 or 2; 0 drawn again: the game's or True Font's): neither the game's nor
  * True Font's drawn. 2: every letter of the area (its True Font size 0; the lists' numbers' areas, their numbers). 1:

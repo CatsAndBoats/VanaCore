@@ -83,6 +83,8 @@ typedef struct CfGlyph
                          * texel to a pixel; "Communication" is squeezed across to fit its button) times the letter's capitals'
                          * height to the labels' (VanaLabelGlyph.cap: the name plates' big letters, in the Status window and the
                          * clock at about half their size, are 19 to the labels' 9) */
+    float room;         /* a button's label's letter: where its button's room for the label ends, the interface's pixels
+                         * (d3d8_button_room, cf_label_fit); 0 none */
 } CfGlyph;
 
 static struct
@@ -91,6 +93,7 @@ static struct
     int area;                /* the font sheet's text drawn now is in: a window's (d3d8_text_area), 0 the menus' */
     int lists;               /* ... its font sheet text Menu Lists' (VANA_TEXT_LISTS: cf_area), its labels still the area's */
     int button;              /* a menu button's shape is being drawn, nested (d3d8_button_drawing): its labels' letters the buttons' */
+    float room;              /* ... where its room for its label ends, the interface's pixels (d3d8_button_room); 0 not told */
     int clock;               /* the clock is being drawn, nested (d3d8_clock_drawing): its letters the clock's */
     int game;                /* letters no label's are being drawn, nested (d3d8_game_letters): no sprite taken for one (cf_label) */
     int rolling;             /* a scrolling line's letters are being drawn, nested (d3d8_text_rolling): each laid where the game's is (CfGlyph.rolled) */
@@ -226,6 +229,8 @@ void d3d8_set_label_glyphs(const VanaLabelGlyph* list, uint32_t count)
 void d3d8_chat_drawing(int on) { g_chat_drawing = on ? g_chat_drawing + 1 : g_chat_drawing > 0 ? g_chat_drawing - 1 : 0; }
 
 void d3d8_button_drawing(int on) { g_cf.button = on ? g_cf.button + 1 : g_cf.button > 0 ? g_cf.button - 1 : 0; }
+
+void d3d8_button_room(float right) { g_cf.room = right; }
 
 void d3d8_clock_drawing(int on) { g_cf.clock = on ? g_cf.clock + 1 : g_cf.clock > 0 ? g_cf.clock - 1 : 0; }
 
@@ -885,6 +890,7 @@ static int chatfont_keep(const GfxDraw* d)
     g->worn = cf_tip_worn(w.which), g->line = (uint8_t)(g_cl.on && !w.l && !w.pic);
     g->cut = (uint8_t)(l && l->sheet == 1), g->rolled = (uint8_t)(g_cf.rolling > 0);
     g->centred = g_cf.centring, g->right = (uint8_t)(g_cf.centring ? g_cf.right : 0), g->cx = g_cf.centre_x;
+    g->room = l && g_cf.button > 0 ? g_cf.room : 0.0f; /* (a button's label: made to end inside its button, cf_label_fit) */
     for (int c = 0; c < 2; ++c) /* (the printer's cell is 16 x 16 times its size: a label's and a picture's are as they are) */
         g->gs[c] = l || w.pic || !(hi[c] - lo[c] > 1.0f) ? 1.0f : cf_snap((hi[c] - lo[c]) / 16.0f);
     const float cap = l ? lo[1] + (float)((int)l->v + (int)l->base - w.top - (int)l->cap) * scale[1] : lo[1]; /* (its row's capitals' top) */

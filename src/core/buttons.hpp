@@ -9,7 +9,8 @@
 // for less: gaps between the buttons). buttons.text and buttons.selected.text colour the labels (empty: the game's white
 // and gold), whatever the style. buttons.selected.nudge=0 keeps the selected button where it's laid out (the game lifts
 // it a pixel up and left, and presses it down and right while it flashes); buttons.selected.flash=0 leaves out the flash
-// when one is picked. buttons.spacing (flat) moves the rows of buttons apart (buttonspace.cpp).
+// when one is picked. buttons.spacing (flat) moves the rows of buttons apart (buttonspace.cpp). A label too long for its
+// button in True Font is drawn smaller, and a flat window's cursor and frame go with its padded boxes (buttonfit.cpp).
 // buttons.* are /vana Interface > Buttons' Global tab. The same keys for the main menu's windows and the menus it opens in its
 // place (True Font's mainmenu.font windows: "menuwind", "socialme", Config, Search, ...) are mainmenu.buttons.* (its Main
 // Menu tab), and for the Action Menu and its Magic and Abilities lists ("playermo", "mp_pmode", "magselec", "abiselec",
@@ -47,9 +48,13 @@ void leave_window();
 // being drawn: chat.cpp's selection menu rows past the game's third, placed as it would place them.
 bool nudging();
 
+// Whether `shape` is a button's: it has a bar ("menu    button*") among its quads. False for one that can't be read.
+bool has_bars(const void* shape);
+
 // From itemslot.cpp's hook of the game's drawing of one menu picture, for each quad: true if it was drawn here (a
 // flat button's bar: the box drawn in its place, with the first), else false for the game to draw it, `colour` the one
 // to draw it with (a button's label recoloured), at `x`, `y` (a flat button's label moved by buttons.text.x and .y).
+// Each quad of a button tells True Font where the room for its label ends (buttonfit.cpp).
 bool on_quad(const char* quad, int& x, int& y, float sx, float sy, std::uint32_t& colour, int flags);
 
 } // namespace vanacore::buttons

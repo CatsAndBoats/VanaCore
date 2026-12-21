@@ -9,8 +9,8 @@
 /* A main menu label the game squeezed across to fit its button (the Macros menu's "Edit Equip.Set": its letters 0.60 to 0.78
  * as wide as their texels, as tall as theirs; "Edit Macro" over it 1.00, read live 2026-11-09; "super squashed"): its
  * letters as tall as the menu's other labels, and at the font's own width (mainmenu.font.fixed, g_cf.label_fixed: on unset) or
- * as narrow as the game's on average but no narrower than CF_NARROWEST; what doesn't fit runs on past the button, as an
- * unsqueezed label in a font larger than the game's does ("Current Time"). The whole word made smaller to end where the game's
+ * as narrow as the game's on average but no narrower than CF_NARROWEST; what doesn't fit its button after that is made to
+ * (cf_label_fit), as an unsqueezed label in a font larger than the game's is. The whole word made smaller to end where the game's
  * does instead, "Communication" stood about two thirds as tall as the labels around it (Okreya, 2026-11-09); at 85% wide, as
  * tall as "Current Time" (12 px capitals, 9 px x-height, measured live), it still read as small. The Action Menu's ("Switch
  * Target") at the font's own width always: labeltext.cpp draws them whole, these only as a picked one flashes. The label's `n` letters
@@ -88,6 +88,58 @@ static float cf_label_left(uint32_t first)
     return left;
 }
 
+/* How small a label made to fit its button is drawn at most, to its font's own size (cf_label_fit): smaller than that it's left
+ * to run past the button */
+#define CF_SMALLEST 0.5f
+
+/* How far right of its letters the game drew the shadow copies kept glyph s is one of (blend op REVSUBTRACT, not a letter cut
+ * out of its picture): from the letter of its code in its button a few pixels up and left of it; 0 for a letter, or none found */
+static float cf_shadow_right(uint32_t s)
+{
+    const CfGlyph* k = g_cf.kept;
+    if (g_cf.runs[k[s].run].pipe.op != 3 || k[s].cut)
+        return 0.0f;
+    for (uint32_t q = 0; q < g_cf.nkept; ++q)
+        if (g_cf.runs[k[q].run].pipe.op != 3 && k[q].font == k[s].font && k[q].code == k[s].code && k[q].room == k[s].room &&
+            k[q].px <= k[s].px && k[q].px >= k[s].px - 4.0f && fabsf(k[q].py - k[s].py) <= 4.0f)
+            return k[s].px - k[q].px;
+    return 0.0f;
+}
+
+/* A button's label made to end inside its button (CfGlyph.room, d3d8_button_room: buttonfit.cpp tells where each button's room
+ * for its label ends): a label laid by the font's own advances that would run past it (a font wider than the game's, "Mog
+ * Wardrobe 5" out of its box: reported 2026-12-21) has its letters drawn narrower, to CF_NARROWEST of their height at most,
+ * then smaller across and down alike, to CF_SMALLEST, and their pens brought in as much, from where the label starts. A row's
+ * labels each in their own button (the Delivery window's "OK" and "Exit") are fitted apart: a run of letters with one room.
+ * The game's shadow copies by their letters' room, moved as far as they stand from them. The label's `n` letters in `order`,
+ * left to right, laid (e) */
+static void cf_label_fit(const uint16_t* order, uint32_t n, float* e, const float map[4], const float rt[2])
+{
+    CfGlyph* k = g_cf.kept;
+    const float per = n ? map[1] * cf_scale(&g_cf.runs[k[order[0]].run], 0) / rt[0] : 0.0f; /* the screen's pixels per interface pixel */
+    for (uint32_t a = 0, b = 0; per > 0.0f && a < n; a = b)
+    {
+        const CfGlyph *first = &k[order[a]], *last = first;
+        for (b = a + 1; b < n && k[order[b]].room == first->room; ++b)
+            last = &k[order[b]];
+        const CfFont* f = &g_cf.font[last->font];
+        const float start = e[order[a]], room = first->room + cf_shadow_right(order[a]) - start;
+        const float need = e[order[b - 1]] + f->glyphs[f->slot[last->code]].adv * last->scale[0] / per - start;
+        if (!(first->room > 0.0f) || !(room > 0.0f) || !(need > room + 0.25f))
+            continue;
+        /* (how narrow its letters are already, the game's own squeeze: no narrower than CF_NARROWEST with this) */
+        const float narrow = first->scale[1] > 0.0f ? first->scale[0] / first->scale[1] : 1.0f;
+        const float across = narrow > CF_NARROWEST ? CF_NARROWEST / narrow : 1.0f;
+        const float fit = fmaxf(room / need, across * CF_SMALLEST), down = fminf(fit / across, 1.0f);
+        for (uint32_t m = a; m < b; ++m)
+        {
+            CfGlyph* g = &k[order[m]];
+            g->scale[0] *= fit, g->scale[1] *= down;
+            e[order[m]] = start + (e[order[m]] - start) * fit;
+        }
+    }
+}
+
 /* A menu label's letters from kept glyph i (its font's, the buttons' or the titles': one pass of them, on one row, each set on
  * the first's baseline, cf_label_with) laid out by cf_word left to right, and marked laid: the game draws some out of order
  * ("Magic" as M g i a c, "Key Items" its I last), and some a part after both passes (the Search menu's "Linkshell 2": its 2
@@ -115,5 +167,6 @@ static uint32_t cf_label_word(uint32_t i, float* e, const float map[4], const fl
     e[order[0]] = cf_label_left(order[0]); /* (with its column's other labels) */
     for (uint32_t m = 1; m < n; ++m)
         e[order[m]] = cf_word(&k[order[m - 1]], &k[order[m]], e[order[m - 1]], map, rt);
+    cf_label_fit(order, n, e, map, rt); /* (a button's label that would run past its button: narrower, then smaller) */
     return i + 1;
 }
