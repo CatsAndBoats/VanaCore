@@ -27,11 +27,8 @@ struct Look {
 void enter_window(const void* window, const Look& look);
 void leave_window();
 
-// A flat button the cursor is on is being drawn in the window, at this scale across: its cursor goes with its box
-void selected(float sx);
-
 // `shape` is about to be drawn at x, y (the interface's units; `centred` the draw's own flag): the window's cursor moved
-// left with the selected button's box or label, a title on the frame's top edge moved with the frame
+// left with the box or label of the flat button it stands on, a title on the frame's top edge moved with the frame
 void place(const void* shape, int& x, int& y, bool centred);
 
 // Where the room for the label drawn next ends (the interface's units, across; 0 none): told to the graphics layer when it

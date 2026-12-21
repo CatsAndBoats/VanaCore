@@ -283,12 +283,9 @@ float room_of(int x, float sx)
     return static_cast<float>(x) + static_cast<float>(right) * sx;
 }
 
-// A shape about to be drawn: the window's cursor and title where its buttons' boxes and its frame put them (buttonfit.cpp),
-// a flat button the cursor is on told (drawn at `sx` across)
-void placed(const void* shape, std::uint32_t& x, std::uint32_t& y, bool centred, float sx)
+// A shape about to be drawn: the window's cursor and title where its buttons' boxes and its frame put them (buttonfit.cpp)
+void placed(const void* shape, std::uint32_t& x, std::uint32_t& y, bool centred)
 {
-    if (g_now.active && g_now.flat && g_now.selected && !g_now.wells)
-        buttonfit::selected(sx);
     int at_x = static_cast<int>(x), at_y = static_cast<int>(y);
     buttonfit::place(shape, at_x, at_y, centred);
     x = static_cast<std::uint32_t>(at_x), y = static_cast<std::uint32_t>(at_y);
@@ -298,7 +295,7 @@ void __fastcall shape_hook(void* shape, void* edx, ShapeArgs args)
 {
     const Drawing outer = g_now;
     g_now = drawing_of(shape, args.at[kArgColour], args.at[kArgSkip]);
-    placed(shape, args.at[0], args.at[1], args.at[kArgCentred] != 0, std::bit_cast<float>(args.at[2]));
+    placed(shape, args.at[0], args.at[1], args.at[kArgCentred] != 0);
     const macrotext::Key key(shape, static_cast<int>(args.at[0]), static_cast<int>(args.at[1]), std::bit_cast<float>(args.at[2]),
                              std::bit_cast<float>(args.at[3]), args.at[kArgColour]); // a macro bar key's label: VanaCore's text
     const labeltext::Shape whole(shape); // a Config or main menu window's labels: read, to be drawn whole (labeltext.cpp)
@@ -321,7 +318,7 @@ void __fastcall plain_hook(void* shape, void* edx, PlainArgs args)
     }
     const Drawing outer = g_now;
     g_now = drawing_of(shape, args.at[kPlainColour], args.at[kPlainSkip]);
-    placed(shape, args.at[0], args.at[1], false, 1.0f);
+    placed(shape, args.at[0], args.at[1], false);
     const macrotext::Key key(shape, static_cast<int>(args.at[0]), static_cast<int>(args.at[1]), 1.0f, 1.0f, args.at[kPlainColour]);
     const labeltext::Shape whole(shape);
     const sliders::Shape gauges(shape);

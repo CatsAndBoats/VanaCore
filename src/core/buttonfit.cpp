@@ -19,12 +19,17 @@ namespace {
 // A game window (CTkMenuCtrlData, buttonspace.cpp's): its pieces a list at +14h (a node's next at +0, its piece at +10h), its
 // rect on the screen at +3Ah (left, top, right, bottom: shorts, the interface's units). A piece's kind is the short at +0:
 // 1 a part drawn from a shape at +4 (a button: a shape with bars) at its place (+2Ah, +2Ch) and size (+2Eh, +30h) at a scale
-// (+1Ch, +20h) while it's shown (+3Ch); 2 the cursor's, whose shape is its +10h, or its +0Ch while FUN_1015DAB0 says so. The
-// window draw (FUN_101173D0) draws the cursor's shape after its pieces through the scaled shape draw (buttons.cpp's hook),
-// centred. Read in the code and live 2026-12-21.
-constexpr std::ptrdiff_t kWinPieces = 0x14, kWinRect = 0x3A;
+// (+1Ch, +20h) while it's shown (+3Ch), its id the short at +3Ah; 2 the cursor's, whose shape is its +10h, or its +0Ch while
+// FUN_1015DAB0 says so. The window draw (FUN_101173D0) draws the cursor's shape after its pieces through the scaled shape
+// draw (buttons.cpp's hook), centred, at the place of the piece the cursor stands on: the window's +8 (the button it last
+// drew as the cursor's), its id the window's +4Ch. Read in the code and live 2026-12-21.
+//
+// The cursor's +0Ch is a frame of the hand's animation, six shapes (the list at its [+4]) the draw's own calc steps through,
+// one every few frames (FUN_10119B20, from FUN_10117120 at the draw's start): the shape is read from the piece as it's
+// drawn. Read once before the draw, the hand went back to the game's place each time the frame changed (seen 2026-12-21).
+constexpr std::ptrdiff_t kWinOn = 8, kWinCursor = 0x4C, kWinPieces = 0x14, kWinRect = 0x3A;
 constexpr std::ptrdiff_t kNodeNext = 0, kNodeItem = 0x10;
-constexpr std::ptrdiff_t kKind = 0, kShape = 4, kScale = 0x1C, kPlace = 0x2A, kSize = 0x2E, kShown = 0x3C;
+constexpr std::ptrdiff_t kKind = 0, kShape = 4, kScale = 0x1C, kPlace = 0x2A, kSize = 0x2E, kId = 0x3A, kShown = 0x3C;
 constexpr std::ptrdiff_t kCursorShape = 0x10, kCursorOther = 0xC;
 constexpr short kPartKind = 1, kCursorKind = 2;
 constexpr int kPiecesAtMost = 256, kDepthAtMost = 8, kTitlesAtMost = 4;
@@ -56,11 +61,11 @@ FrameDraw g_frame_game = nullptr;
 enum Side { kLeft, kTop, kRight, kBottom, kSides };
 
 // A window being drawn: its look, how far its frame is drawn past its own on each side (the interface's units), its
-// cursor's shapes and its title's, and its selected flat button's scale once that's drawn (0 not yet)
+// cursor's piece and its title's shapes, and the scale across of the flat button its cursor stands on (0: on none)
 struct Window {
     Look look;
     int grow[kSides];
-    const void* cursor[2];
+    const char* cursor;
     const void* titles[kTitlesAtMost];
     int title_count;
     float selected;
@@ -121,26 +126,63 @@ void part(const char* piece, const short (&rect)[4], Window& w)
         w.titles[w.title_count++] = shape;
 }
 
-// `window`'s pieces read into `w`: its cursor's shapes, and with a padded flat look its frame's growth and its title
+// The scale across of part `piece` if it's a button (a shape with bars), else 0. Shown or not: the Action Menu's buttons
+// aren't (+3Ch 0 on every one, seen 2026-12-21), its handler's draw drawing their shapes in the window draw's place, and its
+// hand stayed on the label
+float button_scale(const char* piece)
+{
+    const void* shape = at<const void*>(piece, kShape);
+    if (shape == nullptr || !buttons::has_bars(shape))
+        return 0.0f;
+    return scale_of(at<float>(piece, kScale));
+}
+
+// `window`'s pieces read into `w`: its cursor's piece and the button it stands on, and with a padded flat look its frame's
+// growth and its title
 void read(const void* window, Window& w)
 {
     __try {
         short rect[4];
         std::memcpy(rect, static_cast<const char*>(window) + kWinRect, sizeof rect);
         const bool grows = (w.look.pad_x > 0 || w.look.pad_y > 0) && rect[2] > rect[0] && rect[3] > rect[1];
+        // (the piece the cursor stands on; a window not drawn before has none yet: the piece of its cursor's id then)
+        const char* on = at<const char*>(window, kWinOn);
+        const short id = at<short>(window, kWinCursor);
+        bool stands = false;
+        float by_id = 0.0f;
         const char* node = at<const char*>(window, kWinPieces);
         for (int i = 0; node != nullptr && i < kPiecesAtMost; ++i, node = at<const char*>(node, kNodeNext)) {
             const char* piece = at<const char*>(node, kNodeItem);
             const short kind = piece != nullptr ? at<short>(piece, kKind) : short{-1};
-            if (kind == kCursorKind)
-                w.cursor[0] = at<const void*>(piece, kCursorShape), w.cursor[1] = at<const void*>(piece, kCursorOther);
-            else if (kind == kPartKind && grows)
-                part(piece, rect, w);
+            if (kind == kCursorKind) {
+                w.cursor = piece;
+            } else if (kind == kPartKind) {
+                if (piece == on)
+                    w.selected = button_scale(piece), stands = true;
+                else if (at<short>(piece, kId) == id)
+                    by_id = button_scale(piece);
+                if (grows)
+                    part(piece, rect, w);
+            }
         }
+        if (!stands)
+            w.selected = by_id;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         const Look look = w.look;
         w = {};
         w.look = look;
+    }
+}
+
+// Whether `shape` is the one `w`'s cursor is drawn with now (its piece's, as the draw reads it)
+bool cursor_shape(const Window& w, const void* shape)
+{
+    if (w.cursor == nullptr)
+        return false;
+    __try {
+        return shape == at<const void*>(w.cursor, kCursorShape) || shape == at<const void*>(w.cursor, kCursorOther);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -212,18 +254,12 @@ void leave_window()
         --g_depth;
 }
 
-void selected(float sx)
-{
-    if (Window* w = now(); w != nullptr && w->look.flat)
-        w->selected = scale_of(sx);
-}
-
 void place(const void* shape, int& x, int& y, bool centred)
 {
     const Window* w = now();
     if (w == nullptr || shape == nullptr || !w->look.flat)
         return;
-    if (shape == w->cursor[0] || shape == w->cursor[1]) {
+    if (cursor_shape(*w, shape)) {
         // (centred: the hand. One not centred is a list's highlight, stretched from its place to the window's edge)
         if (centred && w->selected > 0.0f)
             x += static_cast<int>(std::lround(static_cast<float>(std::min({0, -w->look.pad_x, w->look.text_x})) * w->selected));
