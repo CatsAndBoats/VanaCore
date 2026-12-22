@@ -86,9 +86,6 @@ private:
         kFormCancel,
         kFormDelete,
         kFormField, // + the field (Field)
-        kMenu = 80, // the account pick-list: + the account; kMenuMulti its first row (Retail, two profiles or more), kMenuManage its last
-        kMenuMulti = 98,
-        kMenuManage = 99,
         kRow = 100,
         kAccountRow = 1000, // the Accounts (Retail: Profiles) tab's rows: + row * kAccountParts + part (0 pick, 1 edit, 2 delete,
                             // 3 shortcut, 4 duplicate, 5 a profile's Multi Start switch, 6 its graphics)
@@ -109,6 +106,9 @@ private:
         kLogRow = 6000,     // the Logs tab's rows: + the log
         kRail = 8000,       // the rail's servers: + the server (0 Retail)
         kAddonRow = 9000,   // the Addons tab's switches: + the addon
+        kMenu = 90000,      // the account pick-list: + the account; kMenuMulti its first row (Retail, two profiles or more), kMenuManage its last
+        kMenuMulti = 99998,
+        kMenuManage = 99999,
         kDropItem = 100000, // the open drop-down's list: + the choice (above them all: the font list has hundreds)
     };
     static constexpr int kAccountParts = 7; // (kAccountRow's ids a row)
@@ -500,6 +500,7 @@ private:
     std::vector<Addon> addons_; // the Addons tab's list, read as it opens and as the server changes
     int addons_scroll_ = 0;
     bool menu_ = false; // the glass bar's account pick-list is open
+    int menu_scroll_ = 0; // its accounts scrolled this many rows
     int drop_ = -1, drop_scroll_ = 0; // the open drop-down (-1: none), its list scrolled this many rows
     D2D1_RECT_F drop_at_[kDrops] = {};
     HWND window_ = nullptr;

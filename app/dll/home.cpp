@@ -389,7 +389,7 @@ D2D1_RECT_F Home::draw_picker(float left, float w, float mid, std::wstring name,
 }
 
 // The account pick-list above the account button: on Retail with two profiles or more, Multi-Account first (a line under
-// it); the server's accounts (six at most, the one in use ticked), then Manage accounts
+// it); the server's accounts (six show, the rest scrolled to; the one in use ticked), then Manage accounts
 void Home::draw_menu()
 {
     const Server& s = current();
@@ -399,7 +399,8 @@ void Home::draw_menu()
         if (id == kAccount)
             button = r;
     const bool offer = s.retail() && s.accounts.size() >= 2, many = multi();
-    const int shown = std::min<int>(static_cast<int>(s.accounts.size()), 6);
+    const int count = static_cast<int>(s.accounts.size()), shown = std::min(count, 6);
+    menu_scroll_ = std::max(0, std::min(menu_scroll_, count - shown));
     const float w = std::max(button.right - button.left, 220.0f), h = row * (shown + 1 + (offer ? 1 : 0)) + 10;
     const D2D1_RECT_F m = D2D1::RectF(button.left, button.top - 8 - h, button.left + w, button.top - 8);
     for (int i = 6; i >= 1; --i) {
@@ -422,7 +423,8 @@ void Home::draw_menu()
         y += row;
         canvas_.line(m.left + 10, y + 0.5f, m.right - 10, y + 0.5f, ui::rgb(ui::pal::white, 0.08f));
     }
-    for (int i = 0; i < shown; ++i, y += row) {
+    const float list = y;
+    for (int i = menu_scroll_; i < menu_scroll_ + shown; ++i, y += row) {
         const bool over = hover_ == kMenu + i, picked = !many && i == s.account;
         if (over)
             canvas_.fill(m.left + 4, y, w - 8, row, 4, ui::rgb(ui::pal::white, 0.08f));
@@ -432,6 +434,8 @@ void Home::draw_menu()
                      ui::rgb(picked || over ? ui::pal::white : ui::pal::text2));
         hits_.add(kMenu + i, D2D1::RectF(m.left + 4, y, m.right - 4, y + row));
     }
+    if (count > shown) // (more than show: where in the list)
+        scroll_bar(&menu_scroll_, count - shown, static_cast<float>(shown) / count, m.right - 10, list + 4, shown * row - 8);
     canvas_.line(m.left + 10, y + 0.5f, m.right - 10, y + 0.5f, ui::rgb(ui::pal::white, 0.08f));
     const bool over = hover_ == kMenuManage;
     if (over)
@@ -624,7 +628,8 @@ void Home::press(int hit)
             account_otp_.clear();
             field_ = kFieldUser;
         } else {
-            menu_ = !menu_;
+            menu_ = !menu_; // (opened: scrolled to the one in use; Multi-Account's row is always there)
+            menu_scroll_ = multi() ? 0 : std::max(0, current().account - 3);
         }
     } else if (hit >= kRail && hit < kRail + static_cast<int>(servers_.size())) {
         if (view_ == kAddView) // (a form left: as Cancel)
@@ -683,14 +688,13 @@ void Home::scroll_bar(int* scroll, int max, float share, float x, float top, flo
     canvas_.fill(x, ty, kBarW, th, kBarW / 2, ui::rgb(ui::pal::white, held ? 0.6f : over ? 0.45f : 0.28f));
 }
 
-// The scroll bar under `p`, the topmost first; with the account list open none, with a drop-down open only its own
+// The scroll bar under `p`, the topmost first; with the account list or a drop-down open only its own
 int Home::bar_at(D2D1_POINT_2F p) const
 {
-    if (menu_)
-        return -1;
+    const int* only = menu_ ? &menu_scroll_ : drop_ >= 0 ? &drop_scroll_ : nullptr;
     for (int i = static_cast<int>(bars_.size()) - 1; i >= 0; --i) {
         const Bar& b = bars_[i];
-        if ((drop_ < 0 || b.scroll == &drop_scroll_) && p.x >= b.hit.left && p.x < b.hit.right && p.y >= b.hit.top && p.y < b.hit.bottom)
+        if ((only == nullptr || b.scroll == only) && p.x >= b.hit.left && p.x < b.hit.right && p.y >= b.hit.top && p.y < b.hit.bottom)
             return i;
     }
     return -1;
@@ -764,7 +768,7 @@ void Home::mouse(UINT message, LPARAM lparam)
     render();
 }
 
-// The wheel: over the rail its servers; else an open drop-down's list, or the page's list (or the Settings tab) scrolls
+// The wheel: over the rail its servers; else the open account list's or drop-down's, or the page's list (or the Settings tab) scrolls
 // (clamped when drawn)
 void Home::wheel(WPARAM wparam, LPARAM lparam)
 {
@@ -774,6 +778,8 @@ void Home::wheel(WPARAM wparam, LPARAM lparam)
     const int dir = GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? -1 : 1;
     if (at.x < kRailW)
         rail_scroll_ = std::max(0, rail_scroll_ + dir);
+    else if (menu_)
+        menu_scroll_ = std::max(0, menu_scroll_ + dir);
     else if (drop_ >= 0)
         drop_scroll_ = std::max(0, drop_scroll_ + dir * 2);
     else if (view_ == kAppView && app_tab_ == kAppSettings)

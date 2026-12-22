@@ -106,7 +106,8 @@ Credential Manager (`VanaCore/PlayOnline/slot <n>` and `VanaCore/PlayOnline/slot
 installed the form has a PlayOnline Region too (`[client] retail.region`), Europe's and Japan's slots kept apart from North
 America's (`VanaCore/PlayOnline/EU/slot <n>`, `JP/`); the form's Open
 Instructions opens the player's guide to the key, [docs/one-time-password.md](../docs/one-time-password.md). With two profiles or more, each has a Multi Start switch, which puts its file in `[app.autostart]` (`<n>=<file>`), and the
-profile list beside START has Multi-Account at its top (`[app] multi=1` while it's picked, `0` once a profile is; switching
+profile list beside START has Multi-Account at its top (`[app] multi=1` while it's picked, `0` once a profile is, there or by
+its row on the Profiles tab; the list shows six profiles and scrolls to the rest; switching
 a second profile's Multi Start on picks it, as does an App that finds two or more on and no `multi` yet): START then reads START (n) and
 starts every profile with Multi Start on as START would, each its own PlayOnline logging in to its PlayOnline slot: one after
 another, the next 2 seconds (Settings' Multi-Account delay: `[app] autostart.gap=<seconds>`, 1 to 120) after the one before

@@ -1918,7 +1918,8 @@ bool Home::press_servers(int hit)
         const int i = (hit - kAccountRow) / kAccountParts, part = (hit - kAccountRow) % kAccountParts;
         if (i >= static_cast<int>(s.accounts.size()))
             return true;
-        if (part == 0) {
+        if (part == 0) { // (as a pick beside START: START starts this one, not Multi-Account's)
+            pick_multi(false);
             use_account(i);
         } else if (part == 1 || part == 6) {
             account_form_ = i;
