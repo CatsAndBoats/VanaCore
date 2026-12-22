@@ -867,6 +867,10 @@ int gfx_dlss_cpu_sync_wanted(void)
     return GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != NULL;
 }
 
+static int g_dlss_custom;
+int gfx_dlss_custom(void) { return g_dlss_custom; }
+void gfx_dlss_custom_set(int on) { g_dlss_custom = on != 0; }
+
 /* --- the sun's glide ------------------------------------------------------------------------------------------------- */
 void gfx_sun_glide(GfxSunGlide* g, float at[3], const float* w, int now)
 {

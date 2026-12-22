@@ -1009,6 +1009,9 @@ void vanacore_gfx_scene_size(uint32_t* w, uint32_t* h);
  * 1 balanced, 2 quality, 3 ultra performance, 5 DLAA); helper VanaCore.Dlss.exe's path, log its log file. The
  * scene's size is set apart (vanacore_gfx_set_resolution's scene: the quality's share of the drawn size). */
 void vanacore_gfx_set_dlss(int quality, const wchar_t* helper, const wchar_t* log);
+/* 1: that helper is the player's own program ([graphics] dlss.exe), not VanaCore.Dlss.exe: the card and the DLLs it needs
+ * aren't checked before it's started, it says itself what it runs on. Set before vanacore_gfx_set_dlss. */
+void vanacore_gfx_set_dlss_custom(int on);
 /* 0 off, 1 starting, 2 on, 3 not available here, 4 failed; the helper's message into message */
 int vanacore_gfx_dlss_state(char* message, int size);
 /* DLSS frame generation ([graphics] dlss.framegen; with DLSS on): count frames made between two, 0 off, 1 (2x) to 3

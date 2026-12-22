@@ -4480,8 +4480,8 @@ static int up_dlls_here(void)
 {
     static const wchar_t* const names[] = { L"amd_fidelityfx_loader_dx12.dll", L"amd_fidelityfx_upscaler_dx12.dll" };
     const wchar_t* slash = wcsrchr(g_up.helper, L'\\');
-    if (!slash)
-        return 0;
+    if (!slash || gfx_dlss_custom())
+        return gfx_dlss_custom();
     const int dir = (int)(slash - g_up.helper) + 1;
     for (int i = 0; i < 2; ++i)
     {
@@ -4577,7 +4577,7 @@ static int up_start(void)
     memset(&si, 0, sizeof si), si.cb = sizeof si;
     if (!CreateProcessW(g_up.helper, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS, NULL, NULL, &si, &pi))
     {
-        up_say(4, "VanaCore.Dlss.exe didn't start (is it in the dlss folder?)");
+        up_say(4, gfx_dlss_custom() ? "the custom .exe didn't start" : "VanaCore.Dlss.exe didn't start (is it in the dlss folder?)");
         return 0;
     }
     CloseHandle(pi.hThread);

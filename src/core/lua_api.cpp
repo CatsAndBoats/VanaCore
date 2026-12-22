@@ -1898,6 +1898,32 @@ int ui_icon(lua_State* L)
     return 2;
 }
 
+// Windows' Open dialog for one file (the game's thread waits in it): its path, empty when it's cancelled
+std::wstring open_dialog(const wchar_t* title, const wchar_t* filter)
+{
+    wchar_t picked[MAX_PATH * 2] = {};
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof dialog;
+    dialog.hwndOwner = GetForegroundWindow();
+    dialog.lpstrFilter = filter;
+    dialog.lpstrFile = picked;
+    dialog.nMaxFile = static_cast<DWORD>(std::size(picked));
+    dialog.lpstrTitle = title;
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    return GetOpenFileNameW(&dialog) ? std::wstring(picked) : std::wstring();
+}
+
+// ui.open_file(title, pattern): Windows' Open dialog for a file of `pattern` (*.exe): its path; nil when it's cancelled
+int ui_open_file(lua_State* L)
+{
+    const std::wstring title = widen(luaL_checkstring(L, 1)), pattern = widen(luaL_checkstring(L, 2));
+    const std::string path = narrow(open_dialog(title.c_str(), (pattern + L'\0' + pattern + L'\0').c_str()));
+    if (path.empty())
+        return 0;
+    lua_pushlstring(L, path.data(), path.size());
+    return 1;
+}
+
 // ui.add_font([path]): a font file (.ttf, .otf, .ttc, .woff, .woff2) copied into VanaCore's fonts folder, where it loads at
 // every start, and loaded now: its family, to draw text with. With no path, Windows' Open dialog asks for one first (the
 // game's thread waits in it). nil and why when it can't be used; nil alone when the dialog is cancelled.
@@ -1905,18 +1931,10 @@ int ui_add_font(lua_State* L)
 {
     std::wstring path = lua_isnoneornil(L, 1) ? std::wstring() : widen(luaL_checkstring(L, 1));
     if (path.empty()) {
-        wchar_t picked[MAX_PATH * 2] = {};
-        OPENFILENAMEW dialog{};
-        dialog.lStructSize = sizeof dialog;
-        dialog.hwndOwner = GetForegroundWindow();
-        dialog.lpstrFilter = L"Fonts (*.ttf, *.otf, *.ttc, *.woff, *.woff2)\0*.ttf;*.otf;*.ttc;*.woff;*.woff2\0All files (*.*)\0*.*\0";
-        dialog.lpstrFile = picked;
-        dialog.nMaxFile = static_cast<DWORD>(std::size(picked));
-        dialog.lpstrTitle = L"Choose a font";
-        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-        if (!GetOpenFileNameW(&dialog))
+        path = open_dialog(L"Choose a font",
+                           L"Fonts (*.ttf, *.otf, *.ttc, *.woff, *.woff2)\0*.ttf;*.otf;*.ttc;*.woff;*.woff2\0All files (*.*)\0*.*\0");
+        if (path.empty())
             return 0;
-        path = picked;
     }
     std::wstring family, why;
     const bool added = fonts::add(path, family, why);
@@ -1934,18 +1952,10 @@ int ui_add_image(lua_State* L)
 {
     std::wstring path = lua_isnoneornil(L, 1) ? std::wstring() : widen(luaL_checkstring(L, 1));
     if (path.empty()) {
-        wchar_t picked[MAX_PATH * 2] = {};
-        OPENFILENAMEW dialog{};
-        dialog.lStructSize = sizeof dialog;
-        dialog.hwndOwner = GetForegroundWindow();
-        dialog.lpstrFilter = L"Pictures (*.png, *.jpg, *.jpeg, *.bmp, *.gif)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0All files (*.*)\0*.*\0";
-        dialog.lpstrFile = picked;
-        dialog.nMaxFile = static_cast<DWORD>(std::size(picked));
-        dialog.lpstrTitle = L"Choose a picture for the windows";
-        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-        if (!GetOpenFileNameW(&dialog))
+        path = open_dialog(L"Choose a picture for the windows",
+                           L"Pictures (*.png, *.jpg, *.jpeg, *.bmp, *.gif)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0All files (*.*)\0*.*\0");
+        if (path.empty())
             return 0;
-        path = picked;
     }
     std::wstring kept, why;
     const bool added = winimage::add(path, kept, why);
@@ -2008,6 +2018,7 @@ void open_ui(lua_State* L)
     set_function(L, "icon", &ui_icon);
     set_function(L, "add_font", &ui_add_font);
     set_function(L, "add_image", &ui_add_image);
+    set_function(L, "open_file", &ui_open_file);
     set_function(L, "fonts", &ui_fonts);
     set_function(L, "remove_font", &ui_remove_font);
     set_function(L, "image", &ui_image);

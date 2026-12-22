@@ -131,6 +131,11 @@ int gfx_fsr1_sizes(const GfxScene* s, uint32_t cw, uint32_t ch, float factor, fl
  * VANA_DLSS_FENCE=cpu asks for it on Windows too (to try it), =gpu keeps the shared fence under Wine. */
 int gfx_dlss_cpu_sync_wanted(void);
 
+/* 1 while the helper is the player's own program ([graphics] dlss.exe) in place of VanaCore.Dlss.exe: which cards it runs on
+ * and which DLLs it needs are its own to say (its state and message), so neither back end checks them before starting it */
+int gfx_dlss_custom(void);
+void gfx_dlss_custom_set(int on);
+
 /* VanaCore's player light ([graphics.effects] player_light, the composite's player_light): a light hung over the player, shining
  * down, a pool of light round them: through the Vana'diel night it lights the pool, by day what is round the pool goes darker.
  * From the scene `s` (its focus, view, night_clock for the light and the darkening, whatever Night is; night for the light's gain: more with Dark night on)

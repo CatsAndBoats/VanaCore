@@ -316,6 +316,8 @@ std::wstring resolve(const std::wstring& path)
     return g_dir + L"\\" + path;
 }
 
+#include "graphics_dlss.h" // dlss_exe: the program DLSS and FSR run in
+
 // w:h, wxh, w/h, or a ratio (1.778); 0 if it's none of those
 float parse_shape(const std::wstring& text)
 {
@@ -990,6 +992,7 @@ void apply_live(When when)
     // scene drawn at its quality's share of the drawn size, in place of [graphics] background; not after it turned out not
     // to be there. Both on: DLSS on a card it runs on, FSR elsewhere (DLSS isn't known to run before the device is made:
     // FSR till then)
+    dlss_exe(); // (before the first look at whether DLSS runs here: a custom one says for itself)
     float dlss_scale = 0.0f, fsr_scale = 0.0f;
     const int dlss_asked = g_d3d12 ? read_dlss(when == When::Reload, dlss_scale) : -1;
     const int fsr_asked = g_d3d12 || g_d3d11 ? read_fsr(when == When::Reload, fsr_scale) : -1;
@@ -1018,7 +1021,7 @@ void apply_live(When when)
     // the upscaler first (FSR's sharpening and version with it), then whether it's on; the helper's log file: none (an
     // empty path) with logging off
     vanacore_gfx_set_upscaler(g_upscaler, number(L"fsr.sharpness", 0.0f, 0.0f, 1.0f), read_fsr_version(when == When::Reload));
-    vanacore_gfx_set_dlss(g_dlss_gone ? -1 : g_dlss, (g_dir + L"\\dlss\\VanaCore.Dlss.exe").c_str(),
+    vanacore_gfx_set_dlss(g_dlss_gone ? -1 : g_dlss, dlss_exe().c_str(),
                           log::enabled() ? (g_dir + L"\\logs\\dlss.log").c_str() : L"");
     const bool upscaling = g_dlss >= 0 && !g_dlss_gone;
     const bool dlss_runs = upscaling && g_upscaler == VANA_GFX_UPSCALER_DLSS;

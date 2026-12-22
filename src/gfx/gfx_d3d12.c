@@ -11680,6 +11680,8 @@ static UINT g_device_id; /* ... and its device */
 static int dlss_card(int nr)
 {
     const UINT id = g_device_id;
+    if (gfx_dlss_custom()) /* the player's own helper says for itself */
+        return 1;
     if (g_vendor != VENDOR_NVIDIA)
         return 0;
     if (nr)
@@ -11945,7 +11947,7 @@ static int dlss_start(void)
     if (!CreateProcessW(g_dlss.helper, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS, NULL, NULL,
             &si, &pi))
     {
-        dlss_say(4, "VanaCore.Dlss.exe didn't start (is it in the dlss folder?)");
+        dlss_say(4, gfx_dlss_custom() ? "the custom .exe didn't start" : "VanaCore.Dlss.exe didn't start (is it in the dlss folder?)");
         return 0;
     }
     CloseHandle(pi.hThread);
@@ -12209,8 +12211,8 @@ static int fsr_dlls_here(void)
 {
     static const wchar_t* const names[] = { L"amd_fidelityfx_loader_dx12.dll", L"amd_fidelityfx_upscaler_dx12.dll" };
     const wchar_t* slash = wcsrchr(g_dlss.helper, L'\\');
-    if (!slash)
-        return 0;
+    if (!slash || gfx_dlss_custom())
+        return gfx_dlss_custom();
     const int dir = (int)(slash - g_dlss.helper) + 1;
     for (int i = 0; i < 2; ++i)
     {
@@ -14002,7 +14004,7 @@ int vanacore_gfx_dlss5_supported(char* why, int size)
         const size_t dir = slash ? (size_t)(slash - g_dlss.helper) + 1 : 0;
         swprintf(dll, MAX_PATH, L"%.*lsnvngx_dlssnr.dll", (int)dir, g_dlss.helper);
         const VanaDlssShared* sh = g_dlss.sh;
-        if (!dir || GetFileAttributesW(dll) == INVALID_FILE_ATTRIBUTES)
+        if (!gfx_dlss_custom() && (!dir || GetFileAttributesW(dll) == INVALID_FILE_ATTRIBUTES))
             snprintf(text, sizeof text, "needs NVIDIA's nvngx_dlssnr.dll in the dlss folder");
         else if (sh && sh->state == VANA_DLSS_READY && !sh->nr_available)
             snprintf(text, sizeof text, "%s", sh->nr_message[0] ? sh->nr_message : "NVIDIA's NGX doesn't give it here");
@@ -14223,7 +14225,8 @@ static const char* helper_exit_text(char* out, size_t size)
     else if (code >= 0xC0000000u)
         snprintf(out, size, "the helper crashed (0x%08lX)", (unsigned long)code);
     else
-        snprintf(out, size, "the helper ended (exit code %lu%s)", (unsigned long)code, code == 2 ? ", it couldn't use what the game shares with it: usually a dlss\\VanaCore.Dlss.exe from another update than VanaCore.Core.dll, see logs\\dlss.log" : "");
+        snprintf(out, size, "the helper ended (exit code %lu%s)", (unsigned long)code,
+            gfx_dlss_custom() ? ", the custom .exe: is it built for this VanaCore version?" : code == 2 ? ", it couldn't use what the game shares with it: usually a dlss\\VanaCore.Dlss.exe from another update than VanaCore.Core.dll, see logs\\dlss.log" : "");
     return out;
 }
 

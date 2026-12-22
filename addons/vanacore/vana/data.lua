@@ -275,6 +275,35 @@ local function image_browse(label, section, key, tip)
                  end
              end }
 end
+-- The program DLSS, DLSS 5, FSR and frame generation run in, the player's own in place of VanaCore's ([graphics] dlss.exe:
+-- docs\dlss-handler.md): Browse, its name and an x that goes back to VanaCore's. One setting, on the DLSS and the FSR panel
+-- (`panel`: each row its own id). Read as the game starts. Never in a preset (vana.lua PRESET_SKIP): picked by hand alone
+local function dlss_exe_browse(panel)
+    local function clear() vana.config.set('graphics', 'dlss.exe', nil) end
+    return { kind = 'action', label = 'Custom .exe', text = 'Browse', icon = 'folder', release = true, rebuild = true, restart = true,
+             source = 'dlss.exe.' .. panel,
+             tip = 'A program that runs DLSS, FSR and frame generation in place of VanaCore\'s own. DLSS and FSR both use it. Needs a restart.',
+             clear_tip = 'Back to VanaCore\'s own',
+             parts = { { section = 'graphics', key = 'dlss.exe' } }, reset = clear, clear = clear,
+             value = function () return (vana.config.get('graphics', 'dlss.exe') or ''):match('([^\\/]*)$') or '' end,
+             run = function ()
+                 if vana.ui == nil or vana.ui.open_file == nil then
+                     return
+                 end
+                 local window = vana.window
+                 local block = window ~= nil and window.block_mouse or nil
+                 if block ~= nil then
+                     block(true, 600000) -- the dialog holds the game's thread: no frame renews it
+                 end
+                 local path = vana.ui.open_file('Choose a DLSS .exe', '*.exe')
+                 if block ~= nil then
+                     block(true, 400)
+                 end
+                 if path ~= nil then
+                     vana.config.set('graphics', 'dlss.exe', path)
+                 end
+             end }
+end
 -- A True Font line: its font (a dropdown row), Bold, Italic and (a True Font area's) Uppercase (toggle rows), then its size
 -- and (an area's) outline (slider rows, drawn as small drop-downs: vana.lua M.number_drop) on one row (vana.lua's kind
 -- 'font'). Each part is its own setting (presets take them: parts); its one reset puts them all back.
@@ -5084,6 +5113,9 @@ local TABS = {
                 end)(slider('Light size for full strength', FX, 'dlss5_fx_norm', 0.02, 0, 0.2, 0.005)))),
                 -- Glow Effects (elight) laid onto DLSS's output, not into what DLSS 5 is handed
                 needs_dx12(dlss5_why(toggle('Glow effects after DLSS 5', FX, 'dlss5_elight_post', true))),
+                inner_sub('Custom DLSS / FSR .exe', nil, 'in'),
+                callout('Only use files you trust', 'Do not run DLSS .exe files that you do not trust!', 'warning'),
+                needs_dx(dlss_exe_browse('dlss')),
                 -- AMD FSR, DLSS's place on any card: FSR 4 on a Radeon RX 7000 or 9000, FSR 3.1 elsewhere. It upscales
                 -- under DirectX 11 or 12 (needs_dx); its frame generation is Direct3D 12's (needs_dx12)
                 needs_dx(FSR.header()),
@@ -5111,6 +5143,9 @@ local TABS = {
                 -- the characters' motion (and the moving things' mask) drawn together once the scene is drawn, on by default
                 needs_dx12(toggle('Batch character motion', FX, 'dlss_motion_batch', true)),
                 needs_dx12(slider('Frame gen effect motion', FX, 'fg_fx_motion', 0.03, 0, 0.3, 0.01, '%.2f')),
+                inner_sub('Custom DLSS / FSR .exe', nil, 'in'),
+                callout('Only use files you trust', 'Do not run DLSS .exe files that you do not trust!', 'warning'),
+                needs_dx(dlss_exe_browse('fsr')),
                 -- the panel's own switch in its heading, as the others': off, the game's own distances
                 (function (row)
                     row.section, row.key, row.default = 'graphics', 'drawdistance.enabled', true

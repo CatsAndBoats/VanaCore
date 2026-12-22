@@ -1119,6 +1119,7 @@ void vanacore_gfx_set_resolution(int window, float scene) { IN_TURN(d3d8_set_res
 void vanacore_gfx_set_background(uint32_t w, uint32_t h) { IN_TURN(d3d8_set_background, w, h); }
 void vanacore_gfx_scene_size(uint32_t* w, uint32_t* h) { d3d8_fe_sync(); d3d8_scene_size(w, h); }
 void vanacore_gfx_set_dlss(int quality, const wchar_t* helper, const wchar_t* log) { d3d8_fe_sync(); gfx_dlss_set(quality, helper, log); }
+void vanacore_gfx_set_dlss_custom(int on) { d3d8_fe_sync(); gfx_dlss_custom_set(on); }
 int vanacore_gfx_dlss_state(char* message, int size) { /* (the back end's answer: no wait for the front end) */ return gfx_dlss_state(message, size); }
 void vanacore_gfx_set_framegen(int count) { IN_TURN(gfx_dlss_framegen, (uint32_t)count); }
 int vanacore_gfx_framegen_state(char* message, int size) { /* (the back end's answer: no wait for the front end) */ return gfx_dlss_framegen_state(message, size); }

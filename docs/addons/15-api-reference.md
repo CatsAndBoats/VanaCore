@@ -119,6 +119,7 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | `vana.ui.screen() → width, height, game_width, game_height` | VanaCore's interface size, then the game's own frame's (its back buffer); 0s before the first frame |
 | `vana.ui.icon(name) → glyph, font` | A Material Symbols icon by name; `nil` if none |
 | `vana.ui.add_image([path]) → path` | Copies a .png, .jpg, .bmp or .gif into VanaCore's images folder (over a file of that name) once it's known to decode; its path from VanaCore's folder (`images\<name>`), as `[client] window.image` takes it. With no path, Windows' Open dialog asks for one. `nil, why` if it can't be used; `nil` if the dialog is cancelled |
+| `vana.ui.open_file(title, pattern) → path` | Windows' Open dialog for one file matching `pattern` (`*.exe`): its full path; `nil` if the dialog is cancelled. The game waits while it's open |
 | `vana.ui.add_font([path]) → family` | Copies a .ttf, .otf, .ttc, .woff or .woff2 into VanaCore's fonts folder (it loads at every start) and loads it now; with no path, Windows' Open dialog asks for one. `nil, why` if it can't be used; `nil` if the dialog is cancelled |
 | `vana.ui.fonts() → { family, ... }` | The fonts in VanaCore's fonts folder (icon fonts left out) |
 | `vana.ui.remove_font(family) → true` | Takes a font added to VanaCore's fonts folder out: unloaded now, its file moved to the Recycle Bin. `nil, why` for an icon font or one not added |

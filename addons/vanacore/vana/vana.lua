@@ -850,7 +850,7 @@ local presets = {
     base = {},     -- part id -> { name, values }: the settings Auto save last saw, for the preset loaded
 }
 -- not a preset's: what's this machine's or this install's
-local PRESET_SKIP = { ['graphics.renderer'] = true, ['ffxi.gamepad.guid'] = true, ['window.position'] = true, ['mcp.enabled'] = true,
+local PRESET_SKIP = { ['graphics.renderer'] = true, ['graphics.dlss.exe'] = true, ['ffxi.gamepad.guid'] = true, ['window.position'] = true, ['mcp.enabled'] = true,
                       ['mcp.port'] = true, ['client.ini.upstream'] = true, ['vana.scale'] = true,
                       ['vana.hud.autosave'] = true, ['vana.tile.x'] = true, ['vana.tile.y'] = true }
 
