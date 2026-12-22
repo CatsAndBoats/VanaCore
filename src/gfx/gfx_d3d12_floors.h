@@ -40,6 +40,7 @@ void gfx_scene_snow(float world, float chars, GfxTex* shelter, const float* at, 
         memcpy(g_snow_in.ents, ents, sizeof g_snow_in.ents);
     for (int k = 0; k < GFX_SNOW_ENTS && !ents; ++k) /* none followed: each far off, where no pixel is */
         g_snow_in.ents[k][0] = g_snow_in.ents[k][1] = 1e9f, g_snow_in.ents[k][2] = g_snow_in.ents[k][3] = 0.0f;
+    snow_tops_note(g_snow_in.ents);
     g_fx_snow = world + chars; /* (the characters' mask: cmask_usable, from the next frame's draws on) */
     grass_set_snow(g_dev && g_fxs.fx != 0.0f && at ? fminf(world, 1.0f) * fminf(at[13], 1.0f) : 0.0f); /* VanaCore's grass stands lower in it (grass_vs.h), less in a fainter one */
 }
@@ -81,6 +82,7 @@ static void snow_coat_u(FxU* u, const GfxScene* s)
     u->snowb[2] = g_snow_in.at[9], u->snowb[3] = g_snow_in.at[10];
     u->snowfade[0] = g_snow_in.at[11], u->snowfade[1] = g_snow_in.at[12], u->snowfade[2] = fminf(g_snow_in.at[13], 1.0f), u->snowfade[3] = fmaxf(g_snow_in.at[13] - 1.0f, 0.0f);
     u->snowmix[0] = g_snow_in.at[14], u->snowmix[1] = g_snow_in.at[15];
+    u->snowmix[2] = snow_tops(s, vinv, g_snow_in.ents); /* (what a body keeps the snow off of itself) */
     GfxTex* m = g_snow_in.shelter;
     if (m && m->srv >= 0 && g_snow_in.at[3] > 0.0f)
     {

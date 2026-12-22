@@ -4005,7 +4005,7 @@ static int caster_ball(const GfxDraw* d, Caster* c)
  * gfx_scene_done draws sun_map_view for it, which takes the casters that aren't fixed; a zone buffer the game rewrites, a
  * swaying tree's, counts as the zone's here, though the sun's maps take it as not fixed). With none kept, the shadows off
  * left that map undrawn, and characters took the world's width (outline_width) whatever theirs was set to. */
-static int lamp_maps_wanted(void);
+static int lamp_maps_wanted(void); static int snow_tops_wanted(void); /* (gfx_d3d12_snowtops.h) */
 static void gear_cut_note(Caster* rec); /* gfx_d3d12_gear.h */
 #include "gfx_d3d12_lamp_clock.h" /* lamps_on, lamps_strength, alb_wanted: the lamp lights, by the street lamps' hours outdoors (lamp_by_clock) */
 static int caster_wanted(const GfxDraw* d)
@@ -4013,7 +4013,7 @@ static int caster_wanted(const GfxDraw* d)
     if (g_fxs.sun > 0.0f || mirror_wanted() || alb_wanted())
         return 1;
 #ifdef VANACORE
-    if (d->is_char && (lamp_maps_wanted() || gear_wanted()))
+    if (d->is_char && (lamp_maps_wanted() || gear_wanted() || snow_tops_wanted()))
         return 1;
     /* (the occlusion's share on characters and Render visual 19 need the characters' depth only where the stencil can't tell them) */
     if ((g_fxs.outline > 0.0f && g_fxs.outline_width_chars > 0.0f) ||
@@ -8279,6 +8279,7 @@ static struct
     SunMap smapsb, smapnsb; /* ... the maps their next layers are drawn into a slice a frame, and swapped with (sun_roll) */
     SunMap smapm, smapms, smapmsb; /* the middle map (sun_mid), its still layer (g_still_mid) and its layer's back map (gfx_sun_mid.h) */
     SunMap lampm;         /* the characters from the lamps, for their shadows (gfx_d3d12_lamp_maps.h) */
+    SunMap snowt;         /* the characters with snow on them from straight above (gfx_d3d12_snowtops.h) */
     SunMap smapv;         /* this frame's characters' depth from the camera: which pixels are a character (sun_map_view) */
     /* toward the sun in the world, as the last lit draw gave it, and the frame it was seen */
     float sunw[3];
@@ -15909,6 +15910,7 @@ int gfx_wait_step(unsigned bit, char* words, int size)
 #include "gfx_d3d12_wrays.h" /* what VanaCore's water mirrors, ray traced (water_rays_bind) */
 #include "gfx_d3d12_rtfx.h"   /* the game's effects in the ray-traced reflections, mirrored (refl_rt_fx) */     /* the ray-traced reflections: an acceleration structure of the zone's collision (gfx_scene_rt_geometry) */
 #include "gfx_d3d12_gear.h" /* shiny gear: its layer drawn (gear_replay) and laid over the scene (gear_lay) */
+#include "gfx_d3d12_snowtops.h" /* snow_tops: the characters from above, for what their bodies keep the settling snow off */
 #include "gfx_d3d12_floors.h" /* the floors and the rain's mask for the reflections (gfx_scene_floors) */
 
 void gfx_scene_done(GfxTex* color, const GfxScene* s)
@@ -17491,7 +17493,7 @@ int gfx_shutdown(void)
         g_mob[k].n = 0;
     g_mob_n = 0, g_mob_id++; /* (the redraws kept: the old device's) */
     SunMap* maps[] = { &g_fx.smap, &g_fx.smapn, &g_fx.smaps, &g_fx.smapns, &g_fx.smapsb, &g_fx.smapnsb,
-        &g_fx.smapv, &g_fx.smapm, &g_fx.smapms, &g_fx.smapmsb, &g_fx.lampm };
+        &g_fx.smapv, &g_fx.smapm, &g_fx.smapms, &g_fx.smapmsb, &g_fx.lampm, &g_fx.snowt };
     for (size_t i = 0; i < sizeof maps / sizeof maps[0]; ++i)
         sun_map_drop(maps[i]);
     memset(&g_still, 0, sizeof g_still);

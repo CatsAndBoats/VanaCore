@@ -16,7 +16,8 @@
  *     players followed, what they shed as they moved or fought off them; no one else has any), each 0 to 1 as it builds. The world's settles first where it
  *     lies flattest, the line it has reached broken up by a gradient noise laid in the world and taken across a wide band, so
  *     it comes as a dusting that thickens and climbs the slopes (a value noise cut at a narrow threshold came as square
- *     patches: "super pixelated"); a character's is its facing alone (a pattern laid in the world would slide over them);
+ *     patches: "super pixelated"); a character's is its facing alone (a pattern laid in the world would slide over them),
+ *     and none where a body is well over it: inside an open mouth, under a mount's rider (snow_under);
  *   - the lip (snow_lip): under an edge whose top has snow, a little of it hangs over - the wall's own top edge is found
  *     (the wall followed up its face until what shows is behind it), and the wall just under it wears the top's snow too,
  *     as far down as a noise along the edge says: the same from every camera, the top seen or not. It thickens the snow
@@ -56,7 +57,7 @@ static float g_snow_relief;
     SNOWP_U_HLSL \
     "  float4 snowb;  // ... x weather.snow.brightness, y weather.snow.relief.scale\n" \
     "  float4 snowfade; // xy: snow relief fade start and end in yalms; z weather.snow.opacity to 1, w what it has over 1 (1: no ground seen through)\n" \
-    "  float4 snowmix;  // x weather.snow.relief.soft, y weather.snow.relief.detail\n"
+    "  float4 snowmix;  // x weather.snow.relief.soft, y weather.snow.relief.detail; z the heap slot + 1 of the characters from above (0 none)\n"
 
 /* the shelter map's texel (d3d8_rain.h g_cover: the roof's height in red and green), by its heap slot + 1 in u.snow.w. Among
  * the helpers Direct3D 11 swaps for its own (gfx_d3d11.c fx_source's BIND: open sky). Behind a real branch (SLOT_READS_HLSL) */
@@ -66,6 +67,11 @@ static float g_snow_relief;
     "  return float4(1.0, 1.0, 1.0, 1.0);\n" \
     "}\n" \
     "#define SNOW_MAP(c) snow_map(c)\n" \
+    "float snow_tops(int2 c) {\n" \
+    "  [branch] if (u.snowmix.z > 0.5) return tx2[(uint)u.snowmix.z - 1].Load(int3(c, 0)).r;\n" \
+    "  return 1.0;\n" \
+    "}\n" \
+    "#define SNOW_TOPS(c) snow_tops(c)\n" \
     SNOWP_SLOT_HLSL
 
 /* what fx_comp calls, declared ahead of it: the functions themselves are in FX_HLSL's last part (SNOW_FUNCS_HLSL), the part
@@ -165,12 +171,27 @@ static float g_snow_relief;
     "  return sw > 0.0 ? so / sw : 1.0;\n" \
     "}\n" \
     /* a character's own snow at W: that of the followed character it is nearest (u.snowe: within a yalm of its body), else \
-     * none; at the title screen the common one */ \
-    "float snow_on(float3 W) {\n" \
+     * none; at the title screen the common one. who: which of them it is */ \
+    "float snow_on(float3 W, out int who) {\n" \
+    "  who = 0;\n" \
     "  if (u.snowe[0].w < 0.0) return u.snow.y;\n" \
     "  float best = 1.0, a = 0.0;\n" \
-    "  [unroll] for (int k = 0; k < 16; ++k) { float m = length(W.xz - u.snowe[k].xy) - u.snowe[k].w; if (m < best) { best = m; a = u.snowe[k].z; } }\n" \
+    "  [unroll] for (int k = 0; k < 16; ++k) { float m = length(W.xz - u.snowe[k].xy) - u.snowe[k].w; if (m < best) { best = m; a = u.snowe[k].z; who = k; } }\n" \
     "  return a;\n" \
+    "}\n" \
+    /* how open to the sky the point W of the followed character `who` is, 0 with a body well over it to 1: the characters looked at \
+     * from straight above (gfx_d3d12_snowtops.h: a square of 256 for each, down from 64 yalms over the camera), nine points a \
+     * twentieth of a yalm apart, a tent each, so the snow thins out into an open mouth. What is less than a hand over the point is \
+     * the surface's own rise there and counts for nothing, whole from two fifths of a yalm */ \
+    "float snow_under(float3 W, int who) {\n" \
+    "  if (u.snowmix.z < 0.5 || u.snowe[who].w <= 0.0) return 1.0;\n" \
+    "  float2 d = (W.xz - u.snowe[who].xy) * 20.0, b = floor(d + 0.5); float over = 0.0, sw = 0.0, k = 12.8 / (2.0 * (u.snowe[who].w + 1.2));\n" \
+    "  [loop] for (int i = 0; i < 9; ++i) {\n" \
+    "    float2 c = b + float2(i % 3 - 1, i / 3 - 1), w = max(0.0, 1.0 - abs(d - c) / 1.5);\n" \
+    "    float top = SNOW_TOPS(int2(who & 3, who >> 2) * 256 + int2(clamp(c * k + 128.0, 0.0, 255.0)));\n" \
+    "    over += w.x * w.y * smoothstep(0.15, 0.4, W.y - u.snowy.w + 64.0 - top * 128.0); sw += w.x * w.y;\n" \
+    "  }\n" \
+    "  return 1.0 - over / sw;\n" \
     "}\n" \
     /* how much of the player's light (pl, a gain on the scene's) the snow takes, k how much of the pixel is snow: no more than \
      * brings it to 0.78, and six tenths at most - a gain made for dark ground turns a surface this pale flat white */ \
@@ -423,11 +444,13 @@ static float g_snow_relief;
     "    float4 Ns = smooth_at(fpx, P);\n" \
     "    if (Ns.w > 0.0 && dot(Ns.xyz, Ns.xyz) > 1e-6) N = normalize(dot(Ns.xyz, P) > 0.0 ? -Ns.xyz : Ns.xyz);\n" \
     "    float3 W = snow_world(P);\n" \
-    "    float amt = snow_on(W);\n" \
+    "    int who; float amt = snow_on(W, who);\n" \
     "    if (amt <= 0.001) return float4(c, 0.0);\n" \
     "    amt *= snow_open(W, foot, true);\n" \
     "    float th = lerp(1.25, 0.56, amt);\n" \
     "    cover = 0.85 * smoothstep(th - 0.12, th + 0.14, dot(N, up));\n" \
+    /* (none under its own body or another's: an open mouth's tongue faces the sky, under the whole of the head) */ \
+    "    [branch] if (cover > 0.0) cover *= snow_under(W, who);\n" \
     "  } else {\n" \
     "    cover = snow_lies2(2, fpx, P, N, lump, rel, fg);\n" \
     "    if (cover < 0.0) return float4(c, 0.0);\n" \

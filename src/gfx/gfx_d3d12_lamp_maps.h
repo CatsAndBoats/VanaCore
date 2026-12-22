@@ -159,8 +159,9 @@ static void lamp_tile_matrix(const LampTile* t, const float up[4], float m[16])
     m[14] = -q * (la + n), m[15] = -la;
 }
 
-/* one of a character's draws into the square bound */
-static void lamp_caster(ID3D12GraphicsCommandList* l, Caster* cs)
+/* one of a character's draws into the square bound, of a map `size` across; what: said of it if the card stops (the settling snow's
+ * look down on the characters draws with it too: gfx_d3d12_snowtops.h) */
+static void lamp_caster(ID3D12GraphicsCommandList* l, Caster* cs, const char* what, uint32_t size)
 {
     const int at = alpha_tested(&cs->lib.fs);
     if (!cs->sun_ps)
@@ -186,9 +187,9 @@ static void lamp_caster(ID3D12GraphicsCommandList* l, Caster* cs)
             buf_state(cs->buf[j], BUF_READ);
     for (int st = 0; st < GFX_NSTREAMS; ++st)
         ID3D12GraphicsCommandList_SetGraphicsRootShaderResourceView(l, ROOT_STREAM0 + st, cs->vb[st]);
-    DrawNote* dn = dred_draw(l, "a character's shadow in a lamp's light", cs->n);
+    DrawNote* dn = dred_draw(l, what, cs->n);
     if (dn)
-        dn->start = cs->ibv.BufferLocation ? 0 : cs->vstart, dn->flags = cs->ibv.BufferLocation ? DN_INDEXED : 0, dn->rw = dn->rh = LAMP_MAP;
+        dn->start = cs->ibv.BufferLocation ? 0 : cs->vstart, dn->flags = cs->ibv.BufferLocation ? DN_INDEXED : 0, dn->rw = dn->rh = size;
     if (cs->ibv.BufferLocation)
     {
         ID3D12GraphicsCommandList_IASetIndexBuffer(l, &cs->ibv);
@@ -277,7 +278,7 @@ static void lamp_maps(FxU* u)
         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_SUN, 16, M, 0);
         for (uint32_t c = 0; c < ncast; ++c)
             if (set[c].chr == 2 && !set[c].dead && lamp_caster_off(&set[c], &t[i]) < 1.7f * t[i].R * t[i].R)
-                lamp_caster(l, &set[c]);
+                lamp_caster(l, &set[c], "a character's shadow in a lamp's light", LAMP_MAP);
         /* (whole from twice the worth of the best left out; none at it) */
         const float strength = left > 0.0f ? fminf(fmaxf((t[i].worth - left) / left, 0.0f), 1.0f) : 1.0f;
         u->lsm[i >> 2][i & 3] = (float)(t[i].light * 16 + t[i].chr + 1) + 0.25f + 0.5f * strength;
