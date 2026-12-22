@@ -3724,14 +3724,12 @@ static void set_index_buffer(const D3D12_INDEX_BUFFER_VIEW* v)
         ID3D12GraphicsCommandList_IASetIndexBuffer(g_list, v), g_drawn.ibv = *v;
 }
 
-/* a draw's viewport (x, y, w, h, then the depth range's floats), within the target's size */
-static D3D12_VIEWPORT viewport_for(const uint32_t vp[6])
+/* a draw's viewport (x, y, w, h, then the depth range's floats), within a target of w x h */
+static D3D12_VIEWPORT viewport_in(const uint32_t vp[6], uint32_t w, uint32_t h)
 {
     float zmin, zmax;
     memcpy(&zmin, &vp[4], 4);
     memcpy(&zmax, &vp[5], 4);
-    uint32_t w, h;
-    color_size(&w, &h);
     float x = (float)vp[0], y = (float)vp[1], vw = (float)vp[2], vh = (float)vp[3];
     if (x > w)
         x = (float)w;
@@ -3745,12 +3743,26 @@ static D3D12_VIEWPORT viewport_for(const uint32_t vp[6])
     return v;
 }
 
-static void set_viewport(const uint32_t vp[6])
+/* ... within the game's own target, the one its draws go to now */
+static D3D12_VIEWPORT viewport_for(const uint32_t vp[6])
 {
-    const D3D12_VIEWPORT v = viewport_for(vp);
+    uint32_t w, h;
+    color_size(&w, &h);
+    return viewport_in(vp, w, h);
+}
+
+static void viewport_bind(D3D12_VIEWPORT v)
+{
     if (memcmp(&v, &g_drawn.vp, sizeof v))
         ID3D12GraphicsCommandList_RSSetViewports(g_list, 1, &v), g_drawn.vp = v;
 }
+
+static void set_viewport(const uint32_t vp[6]) { viewport_bind(viewport_for(vp)); }
+
+/* The scene's viewport for its draws drawn again into a target of VanaCore's own, the scene's size (vn_replay, alb_replay,
+ * zn_draw, gear_replay). Not set_viewport: the game may have a smaller target bound by the time the scene is done, and the
+ * whole scene went into its upper left at that one's size, a small second picture of the world by the lamps' light */
+static void scene_viewport(const GfxScene* s, const GfxTex* color) { viewport_bind(viewport_in(s->vp, color->w, color->h)); }
 
 /* index count for a D3D primitive count */
 static uint32_t vertex_count(uint32_t prim, uint32_t n)
@@ -9191,7 +9203,7 @@ static int vn_replay(GfxTex* color, GfxTex* depth, const GfxScene* s)
     ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, &dsv);
     D3D12_RECT sc = { 0, 0, (LONG)color->w, (LONG)color->h };
     ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
-    set_viewport(s->vp);
+    scene_viewport(s, color);
     ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(l, ROOT_SUN, 4, g_vn_f, 16); /* (gfx_hlsl.c emit_fs_tail: sun_f) */
     /* sun_f.w 1 while the caster is cut out by its alpha and drawn from both sides (D3DCULL_NONE: a tree's leaves and branch
      * cards, a grate): emit_fs_tail stores its normal two longer, so the settling snow lies on its face to the sky, not the one
@@ -9308,7 +9320,7 @@ static int alb_replay(GfxTex* color, GfxTex* depth, const GfxScene* s)
     ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, &dsv);
     D3D12_RECT sc = { 0, 0, (LONG)color->w, (LONG)color->h };
     ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
-    set_viewport(s->vp);
+    scene_viewport(s, color);
     g_targets_bound = 0;
     drawn_forget();
     D3D12_GPU_VIRTUAL_ADDRESS bound_vb[GFX_NSTREAMS];
@@ -9569,7 +9581,7 @@ static int zn_draw(GfxTex* color, GfxTex* depth, const GfxScene* s)
     ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, &dsv);
     D3D12_RECT sc = { 0, 0, (LONG)color->w, (LONG)color->h };
     ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
-    set_viewport(s->vp);
+    scene_viewport(s, color);
     g_targets_bound = 0;
     drawn_forget();
     set_pso(g_zn.ps);

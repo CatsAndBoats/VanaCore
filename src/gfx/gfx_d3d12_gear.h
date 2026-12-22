@@ -73,7 +73,7 @@ static int gear_replay(const GfxTex* color, GfxTex* depth, const GfxScene* s)
     ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, &dsv);
     D3D12_RECT sc = { 0, 0, (LONG)color->w, (LONG)color->h };
     ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
-    set_viewport(s->vp);
+    scene_viewport(s, color);
     g_targets_bound = 0;
     drawn_forget();
     D3D12_GPU_VIRTUAL_ADDRESS bound_vb[GFX_NSTREAMS];
