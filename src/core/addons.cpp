@@ -2375,7 +2375,12 @@ bool on_command(const std::string& line, int mode, bool injected)
         addon_trace::command_line(line, mode, injected, "/alias");
         return true;
     }
-    if (g_depth == 0 && vanacore_command(text)) {
+    // VanaCore's own commands run between the addons' calls (one unloading an addon would close the Lua that's running).
+    // A bind touches no addon, and a line an addon runs at once from its own code (ExecuteScriptString not queued, as
+    // statustimers' key navigation makes its binds with "/bind <key> /statustimers nav <action>") comes here inside its
+    // call: Ashita binds it there and then, so /bind and /unbind are taken at any depth. They went on to the game as
+    // unknown commands, and no key of such an addon did anything (issue 86).
+    if (g_depth == 0 ? vanacore_command(text) : binds::command(text, injected)) {
         addon_trace::command_line(line, mode, injected, "VanaCore");
         return true;
     }
