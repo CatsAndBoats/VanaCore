@@ -122,13 +122,16 @@ A private server lives in `servers\<id>\`:
 - `server.ini`: `[server]` name, host, version (the XI Loader version its login reports; empty: Auto), link, icon, files
   (`own` or `retail`), folder (its own client's FINAL FANTASY XI folder) and account (the one picked); `[accounts]`
   `<n>=<user>|<password>`, the password sealed for the Windows user (DPAPI, as hex: another user or PC can't open it, and
-  the account asks for it again).
+  the account asks for it again), and `[accounts.files]` `<n>=<file>`, the settings file of an account whose file isn't named
+  by its user (below).
 - `vanacore.ini`: a copy of Retail's when it's made, without the App's `[app]` sections; what its accounts' settings files
   start from, and used itself only while there's no account.
 - `vanacore.<hash>.ini`: an account's settings file, the one its game plays with (the hash: the first 12 hex digits of the
   SHA-256 of the account's name, lowercased, as the CatsEyeXI Launcher names them). The first account's, and every account's
   from before they had their own, starts as a copy of the server's `vanacore.ini`, a later one's as a copy of the picked
-  account's. Renaming the account renames it, deleting the account puts it in the Recycle Bin.
+  account's. The same account can be added twice, one for each screen say: the second's file has 12 random digits in place of
+  the hash, so each keeps its own resolution and settings (two from when they shared a file get one each as the App opens).
+  Renaming the account keeps its file, deleting the account puts it in the Recycle Bin.
 - In all of them, its own client's `[client] pol=` and `ffxi=` are set; on the retail install they're taken out (the
   registry's). Their `[addons] boot=` names one boot script, the server's, so its accounts load the same addons.
 - its icon, copied in (`icon-<n>.png`).

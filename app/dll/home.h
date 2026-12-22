@@ -147,7 +147,8 @@ private:
         bool on = false;
     };
     // A private server's account: its name, its password sealed for this Windows user (DPAPI, as hex), its settings file in the
-    // server's folder (`file`: vanacore.<hash of its name>.ini, make_account_file's). Retail's are its
+    // server's folder (`file`: vanacore.<hash of its name>.ini, or random digits when another account has that one,
+    // make_account_file's). Retail's are its
     // profiles (PlayOnline does the login): a name and a settings file of its own (`file`, in VanaCore's folder: vanacore.ini,
     // vanacore.profile-<n>.ini), its PlayOnline member slot as its file has it ([client] retail.slot, "" none), and whether
     // Multi-Account starts it, its Multi Start switch ([app.autostart] lists their files)
@@ -348,7 +349,7 @@ private:
     std::wstring server_ini(const Server& s) const; // the settings file START uses (its account's), full path
     std::wstring account_ini(const Server& s, const Account& a) const;
     std::wstring ini_arg(const Server& s) const; // START's --ini for it
-    void make_account_file(const Server& s, Account& a, const std::wstring& from) const;
+    bool make_account_file(const Server& s, Account& a, const std::wstring& from) const;
     bool recycle(const std::wstring& path) const;
     std::wstring server_dir(const Server& s) const;
     void open_add();

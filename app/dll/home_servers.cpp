@@ -2,8 +2,9 @@
 // servers the player adds, which VanaCore logs in to itself as XI Loader does (VanaCore.exe --server --user --password, and
 // --loginversion for a version picked). Each private server has a folder, servers\<id>\: server.ini (its name, host, XI Loader
 // version, link, icon, game files, and its accounts as <n>=<user>|<password>, the password sealed for this Windows user:
-// DPAPI, as hex), its vanacore.ini (a copy of Retail's when it's made), a settings file for each account (vanacore.<hash>.ini, a
-// copy of that when it's made: its graphics and Pivot its own; START's --ini), and its icon. The App's vanacore.ini lists their
+// DPAPI, as hex; [accounts.files] <n>=<file> for one whose settings file isn't named by its user), its vanacore.ini (a copy of
+// Retail's when it's made), a settings file for each account (vanacore.<hash>.ini, a copy of that when it's made: its graphics
+// and Pivot its own; START's --ini), and its icon. The App's vanacore.ini lists their
 // folders in order in [app.servers], [app] server the one picked ("" Retail).
 //
 // Add a server: the directory (directory.h, res\server_directory.json: a server's name, host, link and icon filled in), another launcher's install (its
@@ -221,6 +222,14 @@ bool unseal(const std::wstring& hex, std::wstring& text)
     return true;
 }
 
+// vanacore.<12 hex digits>.ini, by their 6 bytes
+std::wstring hex_file(const unsigned char* digits)
+{
+    wchar_t hex[13] = {};
+    swprintf_s(hex, L"%02x%02x%02x%02x%02x%02x", digits[0], digits[1], digits[2], digits[3], digits[4], digits[5]);
+    return std::wstring(L"vanacore.") + hex + L".ini";
+}
+
 // The settings file of a private server's account, named as the CatsEyeXI Launcher names its accounts': vanacore.<first 12 hex
 // digits of the SHA-256 of the name, trimmed and lowercased>.ini. A hash, not the name: players send their settings files and
 // screenshots for support. "" when Windows can't make one (the server's vanacore.ini is used then).
@@ -248,9 +257,21 @@ std::wstring account_file(const std::wstring& user)
         BCryptCloseAlgorithmProvider(alg, 0);
     if (!ok)
         return {};
-    wchar_t hex[13] = {};
-    swprintf_s(hex, L"%02x%02x%02x%02x%02x%02x", digest[0], digest[1], digest[2], digest[3], digest[4], digest[5]);
-    return std::wstring(L"vanacore.") + hex + L".ini";
+    return hex_file(digest);
+}
+
+// A settings file in `dir` for an account whose user another account there has too: random digits in place of the hash; ""
+// when Windows can't make any
+std::wstring random_file(const std::wstring& dir)
+{
+    unsigned char digits[6] = {};
+    std::wstring file;
+    do {
+        if (BCryptGenRandom(nullptr, digits, sizeof digits, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+            return {};
+        file = hex_file(digits);
+    } while (exists(dir + L"\\" + file));
+    return file;
 }
 
 // One argument as the C runtime reads it back (CommandLineToArgvW's rules): in quotes, a quote and the backslashes before it
@@ -384,14 +405,27 @@ std::wstring Home::ini_arg(const Server& s) const
 }
 
 // A private server's account's settings file named, and made when it isn't there: a copy of `from` ("" none), else of the
-// server's vanacore.ini. One already there is the account's from before (signed out and in again): kept as it is.
-void Home::make_account_file(const Server& s, Account& a, const std::wstring& from) const
+// server's vanacore.ini. One already there is the account's from before (signed out and in again): kept as it is. The same
+// user twice, one for each screen say: the second gets a file of its own (random_file), a copy of `from`, else of the first's.
+// True when it did: the caller saves the server, which keeps its name ([accounts.files]).
+bool Home::make_account_file(const Server& s, Account& a, const std::wstring& from) const
 {
-    a.file = account_file(a.user);
+    if (a.file.empty())
+        a.file = account_file(a.user);
+    if (a.file.empty())
+        return false;
     const std::wstring path = account_ini(s, a);
-    if (a.file.empty() || exists(path) || (!from.empty() && CopyFileW(from.c_str(), path.c_str(), TRUE)))
-        return;
+    if (std::any_of(s.accounts.begin(), s.accounts.end(), [&](const Account& o) { return &o != &a && same(o.file, a.file); })) {
+        const std::wstring own = unread_ ? std::wstring() : random_file(server_dir(s)), source = from.empty() ? path : from;
+        if (own.empty() || !CopyFileW(source.c_str(), (server_dir(s) + L"\\" + own).c_str(), TRUE))
+            return false; // (shared until the lists are next loaded)
+        a.file = own;
+        return true;
+    }
+    if (exists(path) || (!from.empty() && CopyFileW(from.c_str(), path.c_str(), TRUE)))
+        return false;
     CopyFileW((server_dir(s) + L"\\vanacore.ini").c_str(), path.c_str(), TRUE); // (not there either: the Errors tab says so)
+    return false;
 }
 
 // A file or folder to the Recycle Bin: false when Windows didn't
@@ -451,7 +485,7 @@ bool Home::lists_text(std::wstring& lists, unsigned long wait) const
         if (!ini_file::readable(file, wait))
             return false;
         lists += id + L"\n";
-        for (const wchar_t* section : {L"server", L"accounts"})
+        for (const wchar_t* section : {L"server", L"accounts", L"accounts.files"})
             add(file, section);
     }
     return true;
@@ -547,8 +581,10 @@ void Home::load_servers()
         for (const std::wstring& key : keys_of(file, L"accounts")) {
             const std::wstring value = read_ini(file, L"accounts", key.c_str());
             const std::size_t bar = value.rfind(L'|');
-            if (bar != std::wstring::npos && bar > 0)
-                s.accounts.push_back({value.substr(0, bar), value.substr(bar + 1)});
+            if (bar == std::wstring::npos || bar == 0)
+                continue;
+            const std::wstring own = trimmed(read_ini(file, L"accounts.files", key.c_str()));
+            s.accounts.push_back({value.substr(0, bar), value.substr(bar + 1), own.find_first_of(L"\\/:") == std::wstring::npos ? own : L""});
         }
         s.account = std::max(0, std::min(_wtoi(read_ini(file, L"server", L"account").c_str()), static_cast<int>(s.accounts.size()) - 1));
         std::size_t hash = 0;
@@ -556,8 +592,11 @@ void Home::load_servers()
             hash = hash * 31 + c;
         s.colour = kTiles[hash % 6][0], s.ink = kTiles[hash % 6][1];
         ensure_boot(s, false); // (one from before servers had their own boot script: its own now, Retail's copied)
+        bool split = false;
         for (Account& a : s.accounts) // (one from before accounts had their own settings: a copy of the server's)
-            make_account_file(s, a, L"");
+            split = make_account_file(s, a, L"") || split;
+        if (split) // (the same user twice, from when they shared a file)
+            save_server(s);
         servers_.push_back(s);
     }
     for (const std::wstring& line : old) { // host|user|version|sealed
@@ -640,12 +679,15 @@ void Home::save_server(const Server& s)
     const std::pair<const wchar_t*, const std::wstring*> keys[] = {{L"name", &s.name}, {L"host", &s.host},     {L"version", &s.version}, {L"link", &s.link},
                                                                    {L"icon", &icon},   {L"files", &files},    {L"folder", &s.folder},   {L"account", &account},
                                                                    {L"signin", s.signin.empty() ? nullptr : &s.signin}};
-    ini_file::Section server{L"server", {}}, accounts{L"accounts", {}, true};
+    ini_file::Section server{L"server", {}}, accounts{L"accounts", {}, true}, own{L"accounts.files", {}, true};
     for (const auto& [key, value] : keys)
         server.keys.push_back({key, value != nullptr ? *value : L"", value == nullptr});
     for (std::size_t i = 0; i < s.accounts.size(); ++i)
         accounts.keys.push_back({std::to_wstring(i), s.accounts[i].user + L"|" + s.accounts[i].sealed});
-    write_ini(file, {server, accounts});
+    for (std::size_t i = 0; i < s.accounts.size(); ++i)
+        if (!s.accounts[i].file.empty() && !same(s.accounts[i].file, account_file(s.accounts[i].user)))
+            own.keys.push_back({std::to_wstring(i), s.accounts[i].file});
+    write_ini(file, {server, accounts, own});
     lists_saved();
 }
 
@@ -1147,7 +1189,7 @@ void Home::signin_finished()
         const Account a{job->name, sealed};
         const auto had = std::find_if(s.accounts.begin(), s.accounts.end(), [&](const Account& o) { return o.user == job->name; });
         if (had != s.accounts.end())
-            *had = a, s.account = static_cast<int>(had - s.accounts.begin());
+            had->sealed = sealed, s.account = static_cast<int>(had - s.accounts.begin()); // (its settings file kept)
         else if (job->expired && !s.accounts.empty() && s.account < static_cast<int>(s.accounts.size()))
             s.accounts[s.account] = a; // (the session that ran out, replaced)
         else
@@ -1820,15 +1862,10 @@ bool Home::press_servers(int hit)
         if (account_form_ < 0 || account_form_ >= static_cast<int>(s.accounts.size())) { // (its settings: a copy of the one's in use)
             make_account_file(s, a, server_ini(s));
             s.accounts.push_back(a), s.account = static_cast<int>(s.accounts.size()) - 1;
-        } else { // (a new name: its settings file goes with it, unless the old name's there twice)
-            const Account was = s.accounts[account_form_];
-            const std::wstring had = account_ini(s, was);
-            a.file = account_file(a.user);
-            if (!was.file.empty() && !a.file.empty() && !exists(account_ini(s, a)) &&
-                std::count_if(s.accounts.begin(), s.accounts.end(), [&](const Account& o) { return same(o.file, was.file); }) == 1)
-                MoveFileW(had.c_str(), account_ini(s, a).c_str());
-            make_account_file(s, a, had);
+        } else { // (its settings file stays its own, under a new name too)
+            a.file = s.accounts[account_form_].file;
             s.accounts[account_form_] = a;
+            make_account_file(s, s.accounts[account_form_], L"");
         }
         save_server(s);
         show_settings();
