@@ -105,6 +105,7 @@ exit /b 0</Command>
     <ClCompile Include="gamecursor.cpp" />
     <ClCompile Include="x87.cpp" />
     <ClCompile Include="dxvk.cpp" />
+    <ClCompile Include="stray_d3d8.cpp" />
     <ClCompile Include="fishing.cpp" />
     <ClCompile Include="autologin.cpp" />
     <ClCompile Include="titlesnow.cpp" />
@@ -470,6 +471,7 @@ exit /b 0</Command>
     <ClInclude Include="gamecursor.hpp" />
     <ClInclude Include="x87.hpp" />
     <ClInclude Include="dxvk.hpp" />
+    <ClInclude Include="stray_d3d8.hpp" />
     <ClInclude Include="fishing.hpp" />
     <ClInclude Include="autologin.hpp" />
     <ClInclude Include="titlesnow.hpp" />

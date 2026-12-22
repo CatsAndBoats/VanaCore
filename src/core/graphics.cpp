@@ -61,6 +61,7 @@
 #include "scan.hpp"
 #include "settings.hpp"
 #include "shutdown.hpp"
+#include "stray_d3d8.hpp"
 #include "trusts.hpp"
 #include "ui.hpp"
 #include "vanaclock.hpp"
@@ -1376,6 +1377,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     g_d3d12 = _wcsicmp(renderer.c_str(), L"d3d12") == 0;
     g_d3d11 = _wcsicmp(renderer.c_str(), L"d3d11") == 0;
     g_d3d9 = _wcsicmp(renderer.c_str(), L"d3d9") == 0;
+    stray_d3d8::install(g_ini.c_str(), g_dir.c_str()); // [graphics] d3d8.ignore
     if (!g_d3d12 && !g_d3d11 && !g_d3d9 && _wcsicmp(renderer.c_str(), L"d3d8") != 0)
         log::write(L"Graphics: renderer=%ls isn't d3d8, d3d9, d3d11 or d3d12; the game's own Direct3D 8", renderer.c_str());
     vanacore_gfx_set_d3d11(g_d3d11 ? 1 : 0); // VanaCore's Direct3D 8 on Direct3D 11 in place of 12
