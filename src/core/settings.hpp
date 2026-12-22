@@ -50,7 +50,7 @@ bool process_running(unsigned long pid);
 
 // Makes this game's settings the same as `from`'s, another game's session copy: a key `from` has is set here, a key it
 // hasn't is taken out here. Left alone: what belongs to this PC's install or this game's window ([client] pol, ffxi,
-// bootloader; [server]; [mcp]; [characters]; [window] last and position*; [vana] x, y). Written the way the game writes
+// bootloader; [server]; [mcp]; [characters]; [window] last and position*; [vana] x, y; [addons] layout.account and [addons.layout]). Written the way the game writes
 // (ini::set on the copy, so the file has it too). Returns the keys changed, or -1 when there is no copy or `from` isn't there.
 int merge(const std::wstring& from);
 

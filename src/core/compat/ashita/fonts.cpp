@@ -847,26 +847,39 @@ constexpr std::uintptr_t kDrawing = 1;
 std::map<std::string, std::vector<objectscale::Item>> objects_shown()
 {
     std::map<std::string, std::vector<objectscale::Item>> out;
-    const auto add = [&](const std::string& owner, std::uintptr_t id, float x, float y, float width, float height) {
+    // (key and by: which of its kind its owner made it, and the corner it's anchored at, for the account's layout)
+    const auto add = [&](const std::string& owner, std::uintptr_t id, float x, float y, float width, float height,
+                         std::uint32_t key = 0, float by_x = 0.0f, float by_y = 0.0f) {
         if (!owner.empty() && width > 0.0f && height > 0.0f)
-            out[owner].push_back({id, {x, y, x + width, y + height}, x, y});
+            out[owner].push_back({id, {x, y, x + width, y + height}, x, y, key, by_x, by_y});
     };
-    if (g_primitives_visible)
-        for (const auto& p : g_primitives)
+    const bool keyed = layout::account();
+    if (g_primitives_visible) {
+        std::map<std::string, std::uint32_t> made; // how many each owner has made, shown or not
+        for (const auto& p : g_primitives) {
+            const std::uint32_t key = keyed ? made[p->owner]++ | 0x10000u : 0;
             if (p->visible)
-                add(p->owner, id_of(*p), p->x, p->y, p->width * p->scale_x, p->height * p->scale_y);
+                add(p->owner, id_of(*p), p->x, p->y, p->width * p->scale_x, p->height * p->scale_y, key);
+        }
+    }
     if (g_fonts_visible) {
+        std::map<std::string, std::uint32_t> made;
         for (const auto& f : g_fonts) {
+            const std::uint32_t key = keyed ? made[f->owner]++ : 0;
             if (!f->visible || !shows(*f))
                 continue;
             const POINT at = place(*f);
             const SIZE box = extent(*f);
-            add(f->owner, id_of(*f), static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(box.cx),
-                static_cast<float>(box.cy));
+            const auto anchor = static_cast<uint32_t>(f->anchor);
+            const auto width = static_cast<float>(box.cx), height = static_cast<float>(box.cy);
+            const bool right = f->right || (anchor & static_cast<uint32_t>(FrameAnchor::Right)) != 0;
+            const bool bottom = (anchor & static_cast<uint32_t>(FrameAnchor::Bottom)) != 0;
+            add(f->owner, id_of(*f), static_cast<float>(at.x), static_cast<float>(at.y), width, height, key, right ? width : 0.0f,
+                bottom ? height : 0.0f);
         }
     }
     for (const auto& [owner, box] : plugin_move::boxes())
-        add(owner, kDrawing, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+        add(owner, kDrawing, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, 0x20000u);
     return out;
 }
 

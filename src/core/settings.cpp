@@ -159,6 +159,8 @@ bool kept(const ini::Value& value)
         return true;
     if (named(section, L"client"))
         return named(key, L"pol") || named(key, L"ffxi") || named(key, L"bootloader");
+    if (named(section, L"addons.layout") || (named(section, L"addons") && named(key, L"layout.account")))
+        return true; // where this account has its addons (layout_account.h)
     if (named(section, L"window"))
         return _wcsnicmp(key.c_str(), L"last", 4) == 0 || _wcsnicmp(key.c_str(), L"position", 8) == 0; // (lastsize, last.<character> too)
     if (named(section, L"vana"))

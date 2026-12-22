@@ -15,7 +15,9 @@
 #include <utility>
 #include <vector>
 
+#include "game.hpp"
 #include "json.hpp"
+#include "layout_saved.hpp"
 #include "log.hpp"
 #include "ownspace.hpp"
 
@@ -57,6 +59,8 @@ struct Seen {
     ImVec2 shift{};                // how far the addon scale moves it in from the screen's edge as it's drawn (edge_shift)
     int drawn_frame = -10;         // the frame `drawn` is for
     std::vector<Segment> drawn;    // what it drew on the foreground and background lists, between its Begin and End
+    ImVec2 want{};                 // where its addon last asked for it, as it appeared or every frame (layout_account.h)
+    bool wanted = false;
 };
 
 // A window between its Begin and End: where the foreground and background lists were as it began (or as a window begun
@@ -123,6 +127,12 @@ bool own_window_name(const char* name)
     const std::string_view text = name;
     return text.rfind("VanaCore ", 0) == 0 || text.find("###vana_") != std::string_view::npos;
 }
+
+constexpr float kSmallestScreen = 320.0f; // under it the game's window is minimized, or on its way
+ImVec2 g_own_screen{};                    // the size the own addons' windows are placed for
+bool g_own_small = false;                 // the screen is under that now: where they're pushed to isn't kept
+
+bool g_account = false; // [addons] layout.account: the account's own places, not layout.json's (layout_account.h)
 
 constexpr ULONGLONG kSaveDelayMs = 500;
 constexpr ImGuiWindowFlags kNotTopLevel = ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_Popup;
@@ -431,7 +441,7 @@ void load()
 void save()
 {
     g_dirty = false;
-    if (g_file.empty())
+    if (g_file.empty() || g_account)
         return;
     std::string text = "{\n  \"windows\": {";
     bool first = true;
@@ -520,6 +530,9 @@ ImVec2 addon_places(const std::string& name, Seen& s, Entry* e, ImVec2 top_left,
     return ImVec2(e->dx, e->dy);
 }
 
+// ---- The account's own layout ([addons] layout.account) -----------------------------------------
+#include "layout_account.h"
+
 // ---- The mouse ----------------------------------------------------------------------------------
 
 // The window under the mouse as the last frame drew them, front first: ImGui's own search (FindHoveredWindow), each window
@@ -565,6 +578,7 @@ void before_new_frame(float& x, float& y)
     g_mouse_window = g_hovered = nullptr;
     g_set_hovered = false;
     const ImVec2 mouse(x, y);
+    g_raw_mouse = mouse;
     if (GImGui == nullptr || (g_scaled.empty() && !ownspace::on()) || !ImGui::IsMousePosValid(&mouse)) {
         g_held = nullptr;
         g_held_own = false;
@@ -604,6 +618,7 @@ void mouse_at(float& x, float& y)
 
 void after_new_frame()
 {
+    account_new_frame();
     if (!g_set_hovered || GImGui == nullptr)
         return;
     // ImGui looked for the window under the mouse with it in one window's pixels: the one drawn there is the one. Not when
@@ -738,10 +753,6 @@ void note_anchor(Seen& s, float scale)
     s.anchor_pos = s.pos;
     s.anchor_size = size;
 }
-
-constexpr float kSmallestScreen = 320.0f; // under it the game's window is minimized, or on its way
-ImVec2 g_own_screen{};                    // the size the own addons' windows are placed for
-bool g_own_small = false;                 // the screen is under that now: where they're pushed to isn't kept
 } // namespace
 
 void own_screen(float w, float h, float game_w, float game_h)
@@ -829,6 +840,7 @@ int before_begin(const char* name, const std::string& owner)
     ImGuiWindow* window = ImGui::FindWindowByName(name);
     if (window == nullptr && ownspace::on() && own_owner(s.owner))
         settings_to_own(name);
+    account_window(name, s, appearing);
     Entry* e = entry_of(name);
     const bool move = std::exchange(s.move, false);
 
@@ -1025,6 +1037,7 @@ void end_frame()
             }
         }
     }
+    account_end_frame();
     if (g_dirty && GetTickCount64() - g_changed >= kSaveDelayMs)
         save();
 }
@@ -1083,6 +1096,7 @@ std::vector<objectscale::Placed> objects(std::vector<ObjectGroup> groups, int so
         for (const objectscale::Item& item : g.items)
             x = std::min(x, item.box.x0), y = std::min(y, item.box.y0);
         Entry* e = entry_of(g.name);
+        account_objects(g, e);
         objectscale::Setting setting;
         if (e != nullptr) {
             e->objects = true;
@@ -1180,6 +1194,7 @@ void set(const std::string& name, const float* x, const float* y, const float* s
             e.scale = std::clamp(*scale, 0.25f, 4.0f);
         forget_objects(name);
         touch();
+        account_set(name);
         return;
     }
     const auto seen = g_seen.find(name);
@@ -1209,6 +1224,7 @@ void set(const std::string& name, const float* x, const float* y, const float* s
     if (scale != nullptr && std::isfinite(*scale))
         e.scale = std::clamp(*scale, 0.25f, 4.0f);
     touch();
+    account_set(name);
 }
 
 void set_flags(const std::string& name, const bool* locked, const bool* no_pointer)
@@ -1237,6 +1253,7 @@ void set_flags(const std::string& name, const bool* locked, const bool* no_point
     if (no_pointer != nullptr)
         e.no_pointer = *no_pointer;
     touch();
+    account_set(name);
 }
 
 void reset(const std::string& name)
@@ -1244,6 +1261,7 @@ void reset(const std::string& name)
     const auto found = g_entries.find(name);
     if (found == g_entries.end())
         return;
+    account_set(name, true);
     forget_objects(name);
     const Entry& was = found->second;
     if (was.locked || was.no_pointer) {
@@ -1288,6 +1306,39 @@ void reload(const wchar_t* ini)
     wchar_t text[32] = L"";
     GetPrivateProfileStringW(L"addons", L"windows.scale", L"1", text, 32, ini);
     set_addon_scale(std::wcstof(text, nullptr));
+    // [addons] layout.account: the account's own places, from the settings file or (switched on as the game runs) those there now
+    const bool running = !std::exchange(g_account_ini, std::wstring(ini)).empty();
+    if (const bool on = GetPrivateProfileIntW(L"addons", L"layout.account", 0, ini) != 0; on != g_account) {
+        if (on) {
+            if (g_dirty)
+                save();
+            account_on(running);
+        } else {
+            account_off();
+        }
+    }
+}
+
+bool account()
+{
+    return g_account;
+}
+
+void player_moves()
+{
+    g_player_until = std::max(g_player_until, GetTickCount64() + 3000);
+}
+
+void unloaded(const std::string& owner)
+{
+    account_unloaded(owner);
+}
+
+void shutdown()
+{
+    if (g_account)
+        keep_moved(nullptr);
+    write_kept();
 }
 
 std::string owner_of(const std::string& name)

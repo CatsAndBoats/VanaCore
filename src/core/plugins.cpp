@@ -19,6 +19,7 @@
 #include "console.hpp"
 #include "framepacing.hpp"
 #include "framerate.hpp"
+#include "layout.hpp"
 #include "log.hpp"
 #include "plugin_memory.hpp"
 #include "x87.hpp"
@@ -315,6 +316,7 @@ bool unload(const std::string& name_in)
         windower::unload(name);
     else
         ashita::unload(name);
+    layout::unloaded("plugin/" + details.display);
     ++g_changes;
     if (!g_silent)
         say(std::string("(") + details.source->label + " Plugin) " + chat::colour(chat::kSuccess, "Unloaded: ") + details.display);
@@ -342,6 +344,7 @@ void hold(const std::string& name_in, const std::string& why)
         windower::unload(name);
     else
         ashita::unload(name);
+    layout::unloaded("plugin/" + details.display);
     ++g_changes;
     say(std::string("(") + details.source->label + " Plugin) " + details.display + " unloaded: " + why);
     log::write(L"Plugins: %hs unloaded: %hs", details.display.c_str(), why.c_str());

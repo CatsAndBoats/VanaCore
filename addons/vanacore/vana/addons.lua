@@ -225,6 +225,9 @@ do
             -- an addon package (.vcaddon): picked, shown, then installed (install.lua). Files dropped in addons\install
             -- are offered the same way.
             table.insert(rows, 2, M.rows.toggle('Hide Addons during Cutscenes', 'addons', 'hide.cutscenes', false))
+            local places = M.rows.toggle('Keep Addon Positions for this Account', 'addons', 'layout.account', false)
+            places.no_preset = true -- (the places are the account's, and so is this: settings.cpp's merge leaves them too)
+            table.insert(rows, 3, places)
             if vana.addons.package_pick ~= nil then
                 table.insert(rows, 2, { kind = 'action', label = 'Install an addon package', text = 'Install from file',
                                         icon = 'download', release = true, run = function () M.install.pick() end })

@@ -36,6 +36,7 @@
 #include "gameevents.hpp"
 #include "gamesave.hpp"
 #include "gameui.hpp"
+#include "layout.hpp"
 #include "groundmarks.hpp"
 #include "lights.hpp"
 #include "graphics.hpp"
@@ -1055,6 +1056,7 @@ void remove(Addon& addon)
         --g_scene_listeners;
     }
     ui::destroy_owned(addon.context.name);
+    layout::unloaded(gameui::key(addon.context.source, addon.context.name)); // where the player last moved its windows, kept
     gameui::release(gameui::key(addon.context.source, addon.context.name)); // the game's interface as it was before it
     sortorder::release(gameui::key(addon.context.source, addon.context.name)); // vana.sort
     groundmarks::release(addon.context.name); // vana.world.marks
@@ -2389,6 +2391,8 @@ bool on_command(const std::string& line, int mode, bool injected)
     // // line, so no Windower addon's command ever came): those go to the addons first, and to the plugins only if none
     // took it.
     const bool slashes = text.starts_with("//");
+    if (!injected && (slashes || !commands::game_has(text.substr(0, text.find(' ')))))
+        layout::player_moves(); // an addon's or plugin's ("//bars pos 100 200"): what it moves, the player moved
     std::string plugin;
     if (!slashes && plugins::on_command(line, mode, injected, plugins::Commands::BeforeAddons, plugin)) {
         addon_trace::command_line(line, mode, injected, "plugin " + plugin);

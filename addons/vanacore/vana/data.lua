@@ -1588,7 +1588,8 @@ end
 -- /vana reset ui: every window on the Layout page (addons' and plugins' ImGui windows, and their text and shapes) moved to
 -- the screen's top-left corner, 0,0, to find one gone off the screen (put there on a bigger screen or resolution, or moved by
 -- its addon). Those not shown now go there when they next show; scales stay. config\layout.json is copied first, to
--- config\layout-before-reset-<date>-<time>.json, for a layout to have back (with the game closed, rename it layout.json).
+-- config\layout-before-reset-<date>-<time>.json, for a layout to have back (with the game closed, rename it layout.json);
+-- with the account's own places ([addons] layout.account), its settings file is, to config\settings-before-reset-<...>.ini.
 function layout.reset_command(what)
     if what == nil or what:lower() ~= 'ui' then
         print('VanaCore: /vana reset ui moves every addon\'s and plugin\'s window to the top-left corner of the screen (0,0).')
@@ -1600,11 +1601,14 @@ function layout.reset_command(what)
     end
     local dir = vana.paths.install .. '\\config\\'
     local kept = nil
-    local from = io.open(dir .. 'layout.json', 'rb')
+    -- (the account's own places are in its settings file: that is copied then)
+    local own = (tonumber(vana.config.get('addons', 'layout.account') or '') or 0) ~= 0
+    local source = own and vana.config.info().file or dir .. 'layout.json'
+    local from = io.open(source, 'rb')
     if from ~= nil then
         local text = from:read('*a')
         from:close()
-        local name = 'layout-before-reset-' .. os.date('%Y-%m-%d-%H%M%S') .. '.json'
+        local name = (own and 'settings' or 'layout') .. '-before-reset-' .. os.date('%Y-%m-%d-%H%M%S') .. (own and '.ini' or '.json')
         local to = io.open(dir .. name, 'wb')
         local ok = to ~= nil and to:write(text) ~= nil
         if to ~= nil then
@@ -1612,7 +1616,7 @@ function layout.reset_command(what)
         end
         kept = ok and name or nil
         if kept == nil then
-            print('VanaCore: config\\layout.json couldn\'t be copied, so nothing was moved.')
+            print('VanaCore: ' .. source .. ' couldn\'t be copied, so nothing was moved.')
             return
         end
     end
@@ -1630,7 +1634,7 @@ function layout.reset_command(what)
     end
     print('VanaCore: ' .. count .. (count == 1 and ' window' or ' windows') .. ' moved to the top-left corner (0,0). Drag '
           .. (count == 1 and 'it' or 'them') .. ' back, or place ' .. (count == 1 and 'it' or 'them') .. ' on /vana layout.'
-          .. (kept ~= nil and ' The layout before is in config\\' .. kept .. '.' or ''))
+          .. (kept ~= nil and (own and ' The settings before are in config\\' or ' The layout before is in config\\') .. kept .. '.' or ''))
 end
 
 -- A Chat window row that takes the Windows panel's values while "Match Game Windows" is on: greyed and locked then
@@ -3596,6 +3600,7 @@ TIPS.rows = {
     -- Other
     ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you /addon load, /addon unload or /plugin unload, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
     ['addons.hide.cutscenes'] = 'Hides addon and plugin windows while a cutscene has the camera, and brings them back as it ends. Talking to an NPC hides nothing.\nRight-click an addon or plugin, or click its name, for Keep visible during cutscene. It starts on for FancyChat and Balloon, which show what is being said.',
+    ['addons.layout.account'] = 'Saves where every addon and plugin is, and its scale, in this account\'s settings, a few seconds after you move one. Each account or profile then has its own places, even for the same character.\nOff: every account shares one set of places.',
     ['addons.windows.scale'] = 'How big every addon and plugin is drawn. Each one\'s own Scale works on top of it.',
     ['addons.close.escape'] = 'Escape closes the VanaMaps, VanaRadio, VanaSort, VanaStore and Auction House windows, and tucks Party Finder into its beacon.\nOff: only their X, key or command does. Escape still goes back from a settings page.',
     ['addons.delay.login'] ='Waits until a character is in the world before loading addons. Plugins always load at start.',

@@ -9,6 +9,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gui.hpp"
@@ -237,7 +238,9 @@ void place_parts(const std::vector<std::string>& names, std::vector<objectscale:
             layout::ObjectGroup& part = parts[part_name(names[g], box->part)];
             part.owner = names[g];
             part.rest = true; // (the addon scale is in the group's)
-            part.items.push_back({item.id, at.drawn(item.box), at.x(item.at_x), at.y(item.at_y)});
+            // (known by where its addon has it, moved as the group is: whatever the scale)
+            const float x = at.x(item.at_x), y = at.y(item.at_y);
+            part.items.push_back({item.id, at.drawn(item.box), x, y, item.key, item.at_x + at.dx - x, item.at_y + at.dy - y});
             places[part_name(names[g], box->part)].push_back(&at);
         }
     std::vector<layout::ObjectGroup> groups;
@@ -263,14 +266,18 @@ void update_groups(bool hidden)
     const float gy = g_height > 0 && g_game_height > 0 ? static_cast<float>(g_game_height) / static_cast<float>(g_height) : 1.0f;
     std::map<std::string, std::vector<objectscale::Item>> boxes;
     std::set<std::string> parted; // the groups with parts
+    const bool keyed = layout::account();
+    std::map<std::pair<std::string, bool>, std::uint32_t> made; // how many of each kind each group has made, shown or not
     for (Box& box : g_boxes) {
+        const bool shape = box.rect || box.image;
+        const std::uint32_t key = keyed && !box.group.empty() ? made[{box.group, shape}]++ | (shape ? 0x10000u : 0u) : 0;
         RECT r{};
         if (hidden || box.group.empty() || !box.visible || box.placed || draws_nothing(box) || !placed_rect(box, r))
             continue;
         boxes[box.group].push_back({static_cast<std::uintptr_t>(box.id),
                                     {static_cast<float>(r.left) * gx, static_cast<float>(r.top) * gy,
                                      static_cast<float>(r.right) * gx, static_cast<float>(r.bottom) * gy},
-                                    static_cast<float>(box.x) * gx, static_cast<float>(box.y) * gy});
+                                    static_cast<float>(box.x) * gx, static_cast<float>(box.y) * gy, key});
         if (!box.part.empty())
             parted.insert(box.group);
     }

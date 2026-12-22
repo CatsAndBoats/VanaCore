@@ -9,6 +9,7 @@
 #include "freezewatch.hpp"
 #include "gamesave.hpp"
 #include "imports.hpp"
+#include "layout.hpp"
 #include "log.hpp"
 #include "plugins.hpp"
 #include "settings.hpp"
@@ -33,6 +34,8 @@ void unload_everything(const wchar_t* why, bool as_game_thread)
                as_game_thread ? L"" : L" (from another thread than the game's: plugins are left as they are)");
     addons::shutdown(as_game_thread);
     plugins::shutdown(as_game_thread);
+    if (as_game_thread)
+        layout::shutdown(); // where the player last moved an addon's window, in the account's settings
     log::write(L"Shutdown: addons and plugins unloaded");
     clients::shutdown();  // its client file, while the folder is known
     settings::shutdown(); // the session copy of vanacore.ini, after everything that could write to it

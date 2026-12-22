@@ -36,6 +36,16 @@ void reload(const wchar_t* ini);
 float addon_scale();
 void set_addon_scale(float scale);
 
+// [addons] layout.account=1 (reload): what's set for the windows and the text and shapes, and where the player moves them, is
+// the account's own, in its settings file, not in config\layout.json (layout_account.h).
+bool account();
+// The player ran a command of an addon's or plugin's: what moves in the next few seconds, they moved.
+void player_moves();
+// Addon or plugin `owner` ("windower/bars") has unloaded, and the game is ending (from its thread): what the player moved
+// last is kept.
+void unloaded(const std::string& owner);
+void shutdown();
+
 // Around ImGui::NewFrame (gui.cpp): the mouse at (x, y), over a scaled window as the last frame drew it, put into that
 // window's own pixels for ImGui; then the window ImGui takes as under the mouse made the one drawn there.
 void before_new_frame(float& x, float& y);

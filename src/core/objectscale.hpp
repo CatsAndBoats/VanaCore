@@ -23,6 +23,9 @@ struct Item {
     std::uintptr_t id = 0; // the same from frame to frame, and one in its group
     Rect box;
     float at_x = 0, at_y = 0; // its place as its addon gave it: a text that only grows, whichever way, hasn't moved
+    // The same object at every start (layout_saved.hpp, Ref): its key, and what its place is known by, from at_x, at_y
+    std::uint32_t key = 0;
+    float by_x = 0, by_y = 0;
 };
 
 // Where an object is drawn: scaled from (ox, oy), then moved by (dx, dy)
