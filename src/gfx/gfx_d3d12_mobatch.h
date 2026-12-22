@@ -39,6 +39,50 @@ static struct
     uint32_t n, cap;
 } g_mob[MOB_N]; /* by kind: the motion target's, the mask's, the light from the effects' target's and its parts' */
 
+/* The light from the effects' targets at half the scene's size (el_small) ---
+ * the depth a redraw into them is tested against: the scene's, for el_small_depth to make smaller. NULL: none that can be read */
+static GfxTex* el_small_ds(void)
+{
+    return g_ds && g_ds->use == GFX_USE_DEPTH && g_ds->srv >= 0 && g_ds->w == g_el.of_w && g_ds->h == g_el.of_h && g_fx.depthup && g_fx.vs ? g_ds : NULL;
+}
+
+/* ... the scene's depth `of` at their size, once a flush (fx_depthup, u.hist.x -1). NULL: it can't be made */
+static GfxTex* el_small_depth(GfxTex* of)
+{
+    const uint32_t w = g_el.emit->w, h = g_el.emit->h;
+    GfxTex* z = g_el.zsmall;
+    if (z && z->w == w && z->h == h && z->dxfmt == of->dxfmt && g_el.zsmall_id == g_mob_id)
+        return z;
+    if (!z || z->w != w || z->h != h || z->dxfmt != of->dxfmt)
+    {
+        gfx_tex_destroy(z);
+        z = g_el.zsmall = gfx_tex_create(GFX_TEX_2D, of->fmt, w, h, 1, GFX_USE_DEPTH);
+    }
+    if (!z || !zup_pipeline(of->dxfmt))
+        return NULL;
+    FxU u;
+    memset(&u, 0, sizeof u);
+    u.size[0] = (float)w, u.size[1] = (float)h, u.vp[2] = (float)of->w, u.vp[3] = (float)of->h, u.hist[0] = -1.0f;
+    tex_state(of, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    tex_state(z, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    const int32_t in[2] = { of->srv, -1 };
+    fx_draw_depth(target_view(z, 0, 0), w, h, g_zup_pso, &u, in);
+    g_el.zsmall_id = g_mob_id;
+    return z;
+}
+
+/* ... and a draw's viewport in them: its own by their size over the scene's, within them */
+static D3D12_VIEWPORT el_small_viewport(const uint32_t vp[6])
+{
+    float zmin, zmax;
+    memcpy(&zmin, &vp[4], 4);
+    memcpy(&zmax, &vp[5], 4);
+    const float w = (float)g_el.emit->w, h = (float)g_el.emit->h, sx = w / (float)g_el.of_w, sy = h / (float)g_el.of_h;
+    const float x = fminf((float)vp[0] * sx, w), y = fminf((float)vp[1] * sy, h);
+    const D3D12_VIEWPORT v = { x, y, fminf((float)vp[2] * sx, w - x), fminf((float)vp[3] * sy, h - y), zmin, zmax };
+    return v;
+}
+
 /* d's redraw (g_mout, g_maskout and the rest set as for draw_encode; g_mob_el for the light from the effects', g_rt its target)
  * kept for mo_flush: 1 when it's kept (or left out: its pipeline is still building, as draw_encode leaves it), 0 when it's to be
  * drawn now - a moving thing's with dlss_motion_batch 0, or its own draw wasn't the one gfx_draw just encoded */
@@ -46,8 +90,17 @@ static int mo_keep(const GfxDraw* d)
 {
     if ((!g_mob_el && g_fxs.dlss_motion_batch == 0.0f) || g_enc.d != d)
         return 0;
-    GfxTex* ds = depth_attachment();
-    ID3D12PipelineState* p = pipeline(d, ds);
+    const int half = g_mob_el && el_small();
+    GfxTex* ds = half ? el_small_ds() : depth_attachment();
+    const GfxDraw* as = d;
+    if (half && (d->depth.zwrite || d->depth.stencil)) /* (the depth made smaller is only tested against) */
+    {
+        static GfxDraw tested;
+        tested = *d;
+        tested.depth.zwrite = 0, tested.depth.stencil = 0;
+        as = &tested;
+    }
+    ID3D12PipelineState* p = pipeline(as, ds);
     if (!p)
     {
         gfx_prof_skip(GFX_SKIP_PIPELINE);
@@ -99,7 +152,7 @@ static int mo_keep(const GfxDraw* d)
             r->tex[i]->mo_batch = g_mob_id;
     if (ds)
         ds->mo_batch = g_mob_id;
-    r->vp = viewport_for(d->vp);
+    r->vp = half ? el_small_viewport(d->vp) : viewport_for(d->vp);
     r->topo = (uint8_t)topology(d->prim);
     memcpy(r->sun, g_mo_m, sizeof g_mo_m), memcpy(r->sun + 16, g_mo_f, sizeof g_mo_f);
     g_mob[k].n++, g_mob_n++;
@@ -145,6 +198,7 @@ static void mo_flush(int timed)
         }
         const char* what = k == MOB_MASK ? "the game's (again, into the moving things' mask, kept)"
             : k == MOB_MOTION ? "the game's (again, into the motion target, kept)" : "the game's (again, into the light from the effects, kept)";
+        const int half = k >= MOB_EMIT && el_small();
         GfxTex* bound_ds = NULL;
         int bound = 0;
         for (uint32_t i = 0; i < g_mob[k].n; ++i)
@@ -157,15 +211,19 @@ static void mo_flush(int timed)
             for (int s = 0; s <= GFX_NSTREAMS; ++s)
                 if (r->buf[s])
                     buf_state(r->buf[s], BUF_READ);
-            if (r->ds)
-                tex_state(r->ds, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            const int bind = !bound || r->ds != bound_ds;
+            GfxTex* ds = half && bind && r->ds ? el_small_depth(r->ds) : r->ds; /* (it draws: before this one's binds) */
+            if (r->ds && !ds)
+                break; /* no light from these this frame */
+            if (ds && !half)
+                tex_state(ds, D3D12_RESOURCE_STATE_DEPTH_WRITE);
             ID3D12GraphicsCommandList* l = list();
-            if (!bound || r->ds != bound_ds)
+            if (bind)
             {
                 D3D12_CPU_DESCRIPTOR_HANDLE dsv;
-                if (r->ds)
-                    dsv = target_view(r->ds, 0, 0);
-                ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, r->ds ? &dsv : NULL);
+                if (ds)
+                    dsv = target_view(ds, 0, 0);
+                ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, ds ? &dsv : NULL);
                 const D3D12_RECT sc = { 0, 0, (LONG)tw, (LONG)th };
                 ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
                 bound = 1, bound_ds = r->ds;

@@ -6648,7 +6648,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  float2 luv = up ? i.uv + u.hist.zw / u.vp.zw : i.uv;\n"
     "  int2 q = int2(rp);\n"
     "  float4 c = texel(7, p);\n"
-    "  float3 e = texel(6, q).rgb;\n"
+    "  float3 e = tap(6, (float2(q) + 0.5) / u.size.xy).rgb;\n" /* (that pixel's, or between the half size's: el_small) */
     "  bool dbg = int(u.grade.w) == 9;\n"
     "  float z = view_z(texel(0, u.elight3.z == 2.0 ? p : q).r);\n"
     /* (debug view 35, Lamp light: lamp_reach) */
@@ -7706,12 +7706,19 @@ static const char FX_HLSL_3[] = "float4 fx_cmask(FO i) : SV_Target { return floa
      * That still leaves the edge a render pixel wide that each frame's jitter samples differently (two output pixels at
      * DLSS's sizes): a name behind an arm wiggled along it, worst at a low frame rate (DLSS 5). So with the frame before's
      * (input 1, at the output's size: u.hist.x 1 when it's there) the depth is that one, held within what the render
-     * pixels around this one hold now - kept along an edge, where they disagree, and this frame's elsewhere */
+     * pixels around this one hold now - kept along an edge, where they disagree, and this frame's elsewhere.
+     * u.hist.x -1: the depth at half the size instead (el_small_depth), the farthest of the four pixels under each: an effect
+     * lying on a surface still passes against it */
     "float fx_depthup(FO i) : SV_Depth {\n"
     "  float2 q = i.pos.xy * (u.vp.zw / u.size.xy) + u.vp.xy;\n"
     "  int2 c = int2(clamp(q, float2(0.0, 0.0), u.vp.zw - 1.0)), e = int2(u.vp.zw) - 1;\n"
     "  float z = texel(0, c).r;\n"
     "  if (u.hist.x == 0.0) return z;\n"
+    "  if (u.hist.x < 0.0) {\n"
+    "    int2 b = int2(floor(q - 0.5));\n"
+    "    [unroll] for (int k = 0; k < 4; ++k) z = max(z, texel(0, clamp(b + int2(k & 1, k >> 1), int2(0, 0), e)).r);\n"
+    "    return z;\n"
+    "  }\n"
     "  float lo = z, hi = z;\n"
     "  [unroll] for (int y = -1; y <= 1; ++y)\n"
     "    [unroll] for (int x = -1; x <= 1; ++x) {\n"
@@ -11009,6 +11016,8 @@ static void fx_antialias(GfxTex* color, int fmt)
 #include "gfx_d3d12_occl.h" /* occl_scene: the zone's pieces tested against the scene's depth ([graphics] occl) */
 
 #ifdef VANACORE
+#include "gfx_d3d12_many.h" /* fx_many_note, fx_many_scale: a frame of very many effects draws its copies of them smaller */
+
 /* --- The light from the effects (VanaCore) -----------------------------------------------------------------------
  * FFXI lights its world with the sun, the moon and the zone's own torches; a fire, a spell, a home point's crystal are
  * glowing sprites that light nothing. Here they do, in screen space: after the scene's effects (el_note) each additive
@@ -11019,8 +11028,11 @@ static void fx_antialias(GfxTex* color, int fmt)
  * [graphics.effects] elight, elight_radius; Render visual 9 shows the lights and what they add. */
 static struct
 {
-    GfxTex* emit;        /* the additive draws after the effects, again, on black (the scene's size and format: their
-                          * pipelines draw into it as they are) */
+    GfxTex* emit;        /* the additive draws after the effects, again, on black (the scene's format: their pipelines draw into
+                          * it as they are; and its size, or half each way with very many of them: el_small) */
+    uint32_t of_w, of_h; /* the size of the scene `emit` is for */
+    GfxTex* zsmall;      /* the scene's depth at `emit`'s size while that is half (el_small_depth), made for the flush zsmall_id */
+    uint32_t zsmall_id;
     GfxTex* part[4];     /* ... alone, made when one is drawn (el_emit): the lanterns' flames (GfxDraw.el_lantern 1), the
                           * dimmed effects (2) and the characters' effects (3), each taken at its share (fx_elx); and
                           * the ones DLSS 5 isn't to take as lights (GfxDraw.dlss5_skip), taken out of its glow (fx_dlssg) */
@@ -11039,6 +11051,7 @@ static struct
     uint32_t warping;              /* GfxScene.warping, as noted */
     float warp_k;                  /* its strength's share now, easing to elight_warp while warping and back to 1 after */
     uint64_t warp_ns;              /* ... when it was last eased */
+    uint32_t adds;                 /* ... since `emit` was cleared (fx_many_note) */
     uint32_t taken;                /* the additive draws taken as lights this frame (el_emit), for the toggle finder */
     int emit_any;                  /* a draw went into `emit` since it was cleared (el_clear, el_emit): with none, and no lamp's
                                     * or spell's light, el_run has nothing to lay over the scene */
@@ -11056,14 +11069,19 @@ static struct
 /* After the effects (gfx_scene_done, the uniforms in g_el.u): the target the frame's additive draws go into again,
  * cleared. light: the scene is lit by them (el_run; 0: nor do its uniforms need to be there); hint: DLSS 5 reads them too
  * (dlss5_fx_light: their picture past white in its colour, dlss_run) */
-/* The emit target for the scene `color`, its size and format, cleared. 0: none */
+/* The emit target for the scene `color`, its format and its size (half each way with very many effects: fx_many_scale),
+ * cleared. 0: none */
 static int el_clear(GfxTex* color)
 {
     mo_flush(0); /* (its redraws kept: into it as it was, before it's cleared or goes) */
-    if (g_el.emit && (g_el.emit->w != color->w || g_el.emit->h != color->h || g_el.emit->fmt != color->fmt))
+    fx_many_note(g_el.adds), g_el.adds = 0;
+    const float k = fx_many_scale();
+    const uint32_t w = (uint32_t)((float)color->w * k + 0.5f), h = (uint32_t)((float)color->h * k + 0.5f);
+    if (g_el.emit && (g_el.emit->w != w || g_el.emit->h != h || g_el.emit->fmt != color->fmt))
         gfx_tex_destroy(g_el.emit), g_el.emit = NULL;
     if (!g_el.emit)
-        g_el.emit = gfx_tex_create(GFX_TEX_2D, color->fmt, color->w, color->h, 1, GFX_USE_RT);
+        g_el.emit = gfx_tex_create(GFX_TEX_2D, color->fmt, w, h, 1, GFX_USE_RT);
+    g_el.of_w = color->w, g_el.of_h = color->h;
     if (!g_el.emit || g_el.emit->srv < 0)
         return 0;
     static const float black[4] = { 0, 0, 0, 0 };
@@ -11088,7 +11106,7 @@ static void el_note(GfxTex* color, GfxTex* depth, int fmt, const GfxScene* s, in
 {
     /* begun at an effect's own model this frame (el_begin): what it took is kept */
     const int begun = g_el.early_serial == g_serial && g_el.emit_serial == g_serial && g_el.color == color && g_el.emit &&
-                      g_el.emit->w == color->w && g_el.emit->h == color->h && g_el.emit->fmt == color->fmt;
+                      g_el.of_w == color->w && g_el.of_h == color->h && g_el.emit->fmt == color->fmt;
     g_el.pend_serial = g_el.post_serial = g_el.emit_serial = g_el.early_serial = 0;
     if (color->srv < 0 || (light && (!depth || depth->srv < 0 || !g_fx.pso[FX_ELX] || !g_fx.by_fmt[fmt].elight)))
         return;
@@ -11112,6 +11130,7 @@ static void el_off(void)
     g_el.pend_serial = g_el.post_serial = g_el.emit_serial = g_el.early_serial = 0;
     if (g_el.emit)
         gfx_tex_destroy(g_el.emit), g_el.emit = NULL;
+    gfx_tex_destroy(g_el.zsmall), g_el.zsmall = NULL;
     for (int k = 0; k < 4; ++k)
     {
         if (g_el.part[k])
@@ -11169,16 +11188,21 @@ static int el_wanted(float inside)
  * game draws after the names over heads is still one it's to see as a light (dlss5_fx_light) */
 static int mo_keep(const GfxDraw* d);
 
+/* Whether the light's targets are half the scene's size this frame */
+static int el_small(void) { return g_el.emit && g_el.emit->w != g_el.of_w; }
+
 /* el_emit's redraw of d into `into` (its target, or a part of it: `kind`, MOB_EMIT on), kept to be drawn with the others
  * (gfx_d3d12_mobatch.h: two switches of the target and a draw's encoding an effect, else); drawn now if it writes depth or the
- * stencil (kept, it would write them later than the game did) or can't be kept */
+ * stencil (kept, it would write them later than the game did) or can't be kept. Into the half size targets (el_small) every one
+ * is kept, writing neither: the scene's depth isn't their size, and only mo_flush has one that is */
 static void el_redraw(const GfxDraw* d, GfxTex* into, int kind)
 {
     GfxTex* rt = g_rt;
     const int bound = g_targets_bound;
     g_rt = into;
-    g_mob_el = d->depth.zwrite || d->depth.stencil || d->is_char ? 0 : kind;
-    if (g_mob_el && mo_keep(d))
+    const int half = el_small();
+    g_mob_el = !half && (d->depth.zwrite || d->depth.stencil || d->is_char) ? 0 : kind;
+    if (g_mob_el && (mo_keep(d) || half))
         g_rt = rt, g_targets_bound = bound; /* (the scene's targets still bound) */
     else
     {
@@ -11200,7 +11224,7 @@ static void el_emit(const GfxDraw* d)
     if (g_el.emit_serial != g_serial || g_rt != g_el.color || g_rt_face || g_rt_level || !g_el.emit || d->vs.rhw ||
         d->overlay || d->fg_late || d->screen_fx || !d->pipe.blend || d->pipe.dst != 2 || d->pipe.op != 1)
         return;
-    g_el.taken++, g_el.emit_any = 1;
+    g_el.adds++, g_el.taken++, g_el.emit_any = 1;
     el_redraw(d, g_el.emit, MOB_EMIT);
     /* a lantern's flame, a dimmed effect or a character's effect (el_lantern): drawn again alone, so the light takes only its
      * share of it (fx_elx) */
@@ -13106,6 +13130,19 @@ static int dlss_hold(const GfxDraw* d)
 
 static void dlss_draw_over(const GfxDraw* d);
 
+/* fx_depthup's pipeline into a depth target of this format (g_zup_pso). 0: there's none */
+static int zup_pipeline(DXGI_FORMAT fmt)
+{
+    if (!g_zup_pso || g_zup_fmt != fmt)
+    {
+        if (g_zup_pso)
+            defer((IUnknown*)g_zup_pso, NULL, -1), g_zup_pso = NULL;
+        g_zup_pso = fx_make_depth_pso(g_fx.depthup, fmt);
+        g_zup_fmt = fmt;
+    }
+    return g_zup_pso != NULL;
+}
+
 /* The scene's depth at DLSS's output size (the render pixel under each output pixel), so the interface drawn over
  * DLSS's output - the names over heads - is hidden behind what's in front of it as it is without DLSS. NULL when it
  * can't be made (the interface is then drawn over everything). */
@@ -13130,14 +13167,7 @@ static GfxTex* dlss_depth_up(void)
     g_zup_serial = 0;
     if (!zup)
         return NULL;
-    if (!g_zup_pso || g_zup_fmt != depth->dxfmt)
-    {
-        if (g_zup_pso)
-            defer((IUnknown*)g_zup_pso, NULL, -1), g_zup_pso = NULL;
-        g_zup_pso = fx_make_depth_pso(g_fx.depthup, depth->dxfmt);
-        g_zup_fmt = depth->dxfmt;
-    }
-    if (!g_zup_pso)
+    if (!zup_pipeline(depth->dxfmt))
         return NULL;
     FxU u;
     memset(&u, 0, sizeof u);

@@ -49,8 +49,8 @@
     "  float3 sum = float3(0.0, 0.0, 0.0);\n" \
     "  [unroll] for (int t = 0; t < 9; ++t) {\n" \
     "    float2 o = float2(float(t % 3) - 1.0, float(t / 3) - 1.0) * rpx;\n" \
-    "    int2 q = int2(clamp(at.xy + o, u.vp.xy, u.vp.xy + u.vp.zw - 1.0));\n" \
-    "    if (lamp) sum += texel(2, q).rgb; else sum += texel(0, q).rgb;\n" \
+    "    float2 q = (floor(clamp(at.xy + o, u.vp.xy, u.vp.xy + u.vp.zw - 1.0)) + 0.5) / u.size.xy;\n" /* (their size may be half: el_small) */ \
+    "    if (lamp) sum += tap(2, q).rgb; else sum += tap(0, q).rgb;\n" \
     "  }\n" \
     "  float3 c = sum / 9.0;\n" \
     "  float l = dot(c, LUMA);\n" \

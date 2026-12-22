@@ -32,7 +32,7 @@
  * its ray meets. */
 #pragma once
 
-#define MFX_SCALE 0.5f /* the layer's size, of the scene's each way */
+#define MFX_SCALE 0.5f /* the layer's size, of the scene's each way (half that with very many effects: fx_many_scale) */
 
 static struct
 {
@@ -390,7 +390,9 @@ static void mfx_begin(GfxTex* color, const GfxScene* s)
             mfx_release();
         return;
     }
-    const uint32_t w = (uint32_t)((float)color->w * MFX_SCALE + 0.5f), h = (uint32_t)((float)color->h * MFX_SCALE + 0.5f);
+    fx_many_note(g_mfx.n), g_mfx.n = 0; /* (the frame before's) */
+    const float k = MFX_SCALE * fx_many_scale();
+    const uint32_t w = (uint32_t)((float)color->w * k + 0.5f), h = (uint32_t)((float)color->h * k + 0.5f);
     const GfxTex* sd = color->depth_seen;
     if (!s || w < 16 || h < 16 || !mfx_targets(w, h, sd && sd->use == GFX_USE_DEPTH ? sd->fmt : F_D24S8))
         return;
