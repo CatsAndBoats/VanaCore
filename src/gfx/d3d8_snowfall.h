@@ -52,6 +52,7 @@ void d3d8_set_character_ids(const unsigned* ids, unsigned count)
     g_sf_nids = ids ? (count < 256 ? count : 256) : 0;
     if (g_sf_nids)
         memcpy(g_sf_ids, ids, g_sf_nids * sizeof(*ids));
+    snow_set_character_ids(ids, count); /* (and the snow trails': whose model is whose) */
 }
 static uint8_t g_sf_player[256]; /* what each of g_chars is: 0 not a player, 1 a player, 2 a player fighting */
 void d3d8_set_character_players(const unsigned char* players, unsigned count)

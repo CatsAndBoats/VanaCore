@@ -38,6 +38,8 @@ constexpr std::uintptr_t kCheckRel = 7;
 // Where the update writes the box: lea edi,[esi+918h]; fstp/mov of its first corner follows
 constexpr char kBox[] = "8D BE 18 09 00 00";
 
+// The model's entity, and that one's id. A mount or chocobo is a model of its own, made with its rider's entity
+constexpr std::uintptr_t kEntity = 0x70, kServerId = 0x78;
 constexpr std::uintptr_t kHidden = 0xB0, kWhy = 0xB2, kCheck = 0x8F0, kCorners = 0x918, kSeen = 0x9F4;
 // The check's answer for a model drawn for its shadow alone (the game only asks whether it's 0)
 constexpr int kForShadow = 0x53484457;
@@ -49,7 +51,7 @@ struct CheckArgs { // the check's 9, passed on as they came: by value they lie o
 using Check = int(__fastcall*)(std::uintptr_t check, void* edx, CheckArgs args);
 
 // Only touched on the game's thread.
-bool g_searched = false;
+bool g_searched = false, g_draw_searched = false;
 Draw g_draw = nullptr;
 Check g_check = nullptr;
 std::uintptr_t g_marked = 0;
@@ -107,13 +109,26 @@ int __fastcall check(std::uintptr_t at, void* edx, CheckArgs args)
     return seen != 0 || !(is_behind(model) || reaches(model)) ? seen : kForShadow;
 }
 
+// Whose model is about to be drawn, for the renderer; a number no entity has for one that is nobody's
+unsigned owner(std::uintptr_t model)
+{
+    const auto entity = *reinterpret_cast<const std::uintptr_t*>(model + kEntity);
+    const unsigned id = entity != 0 ? *reinterpret_cast<const std::uint32_t*>(entity + kServerId) : 0;
+    return id != 0 ? id : 0xFFFFFFFFu;
+}
+
 // Drawn for its shadow alone, a model is left marked as the game marks one it doesn't draw: no name over it, and not to be
 // targeted, as without this. Nor is it one of the models the game draws a frame at most, or those behind the camera would
 // leave some in view undrawn
 void __fastcall draw(std::uintptr_t model, void* edx)
 {
     const std::int32_t drawn = g_drawn != nullptr ? *g_drawn : 0;
+    const bool named = vanacore_gfx_models_wanted() != 0;
+    if (named)
+        vanacore_gfx_set_model(owner(model));
     g_draw(model, edx);
+    if (named)
+        vanacore_gfx_set_model(0);
     if (*reinterpret_cast<const int*>(model + kSeen) != kForShadow && !is_behind(model))
         return;
     if (g_drawn != nullptr)
@@ -134,21 +149,31 @@ bool point_call(std::uintptr_t rel, const void* to)
     return true;
 }
 
+// The game's draw of a model, for both what's here: the shadows of those off screen, and whose model each one is
+bool hook_draw(HMODULE game)
+{
+    if (!g_draw_searched) {
+        g_draw_searched = true;
+        const std::uintptr_t function = scan::find(game, kDraw);
+        if (function == 0 || !imports::detour(reinterpret_cast<Draw>(function), kDrawPrologue, &draw, g_draw))
+            log::write(L"Graphics: the game's draw of its models wasn't found or couldn't be hooked");
+    }
+    return g_draw != nullptr;
+}
+
 void install()
 {
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
     if (game == nullptr)
         return;
     g_searched = true;
-    const std::uintptr_t marks = scan::find(game, kBehind), function = scan::find(game, kDraw), call = scan::find(game, kCheckCall);
-    if (marks == 0 || function == 0 || call == 0 || scan::find(game, kBox) == 0) {
-        log::write(L"Graphics: the game's draw of its models wasn't found: one off screen casts no shadow into view");
+    const std::uintptr_t marks = scan::find(game, kBehind), call = scan::find(game, kCheckCall);
+    // the draw first: what the other two let through, it marks
+    if (marks == 0 || call == 0 || scan::find(game, kBox) == 0 || !hook_draw(game)) {
+        log::write(L"Graphics: the game's checks of its models weren't found: one off screen casts no shadow into view");
         return;
     }
     g_drawn = crowd::models_drawn();
-    // the draw first: what the other two let through, it marks
-    if (!imports::detour(reinterpret_cast<Draw>(function), kDrawPrologue, &draw, g_draw))
-        return;
     std::int32_t by = 0;
     std::memcpy(&by, reinterpret_cast<const void*>(call + kCheckRel), 4);
     g_check = reinterpret_cast<Check>(call + kCheckRel + 4 + by);
@@ -166,6 +191,9 @@ void update()
     g_nbehind = 0;
     if (!g_searched && vanacore_gfx_shadow_reaches(nullptr) != 0)
         install();
+    if (!g_draw_searched && vanacore_gfx_models_wanted() != 0)
+        if (const HMODULE game = GetModuleHandleW(L"FFXiMain.dll"))
+            hook_draw(game);
 }
 
 } // namespace vanacore::modelcasters

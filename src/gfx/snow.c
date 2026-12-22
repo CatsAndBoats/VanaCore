@@ -19,7 +19,8 @@
  * Who: the entities near the player (vanacore_gfx_set_characters) are followed from frame to frame by where they are. Each
  * presses a foot in every stride, left and right, where the collision has snow under it at their height. A foot is the size and
  * place of the character's own: the lowest vertices of its model, as the game skinned them this frame (snow_character_draw),
- * say where each foot is and how big. With sinking on, those draws are lowered into the snow. */
+ * say where each foot is and how big. With sinking on, those draws are lowered into the snow: all of a model by the same, by
+ * the entity it is of (snow_set_model). */
 #include "snow.h"
 
 #include <math.h>
@@ -133,6 +134,11 @@ static struct
     unsigned nchars;
     float sink_of[256]; /* how far each of them is lowered, by their place in chars */
     uint8_t moving[256]; /* ... and whether it moved last frame (its feet are looked at while it does) */
+    unsigned ids[256], nids; /* chars' ids, by their place (snow_set_character_ids) */
+    unsigned sink_id[256];   /* ... and as they were when sink_of was made: the list's order changes from frame to frame */
+    unsigned model;          /* the entity whose model is being drawn, 0 not known (snow_set_model) */
+    int model_ent;           /* ... its place in chars, or -1 */
+    float model_sink;        /* ... and how far it's lowered */
     STrack trk[SN_TRACKS];
     unsigned ntrk;
     uint64_t last_ns;
@@ -877,6 +883,25 @@ static int measure_foot(unsigned ent, const float* c, float fx, float fz, int si
     return 1;
 }
 
+/* Whose model the next draws are of. Taken by each draw's first vertex (nearest_entity), the pieces of a big model that reach
+ * past 2.2 yalms from where it stands, or nearer to somebody else, weren't lowered with the rest of it: a Morbol mount's legs and
+ * tentacles stood in pieces on snow, with gaps between them */
+void snow_set_model(unsigned id)
+{
+    g.model = id, g.model_ent = -1, g.model_sink = 0.0f;
+    if (!id || !g.set.enabled)
+        return;
+    for (unsigned i = 0; i < g.nids && i < g.nchars && g.model_ent < 0; ++i)
+        if (g.ids[i] == id && g.chars[i][3] >= 0.0f)
+            g.model_ent = (int)i;
+    for (unsigned i = 0; i < 256; ++i)
+        if (g.sink_id[i] == id)
+        {
+            g.model_sink = g.sink_of[i];
+            return;
+        }
+}
+
 void snow_character_draw(GfxDraw* d)
 {
     if (!g.set.enabled || !g.ntris || !g.have_c || !g.nchars)
@@ -890,12 +915,10 @@ void snow_character_draw(GfxDraw* d)
         return;
     float p0[3];
     memcpy(p0, cpu + at, 12);
-    const int ent = nearest_entity(p0[0], p0[2], 2.2f);
-    if (ent < 0)
-        return;
-    if (g.moving[ent])
+    const int ent = g.model ? g.model_ent : nearest_entity(p0[0], p0[2], 2.2f);
+    if (ent >= 0 && g.moving[ent])
         gather_feet((unsigned)ent, cpu, bytes, stride, at); /* (a foot is only wanted while it walks) */
-    const float s = g.sink_of[ent]; /* lowered into the snow: the model's matrix moved down, the ground's depth hides what's under it */
+    const float s = g.model ? g.model_sink : ent >= 0 ? g.sink_of[ent] : 0.0f; /* lowered into the snow: the model's matrix moved down, the ground's depth hides what's under it */
     if (s >= 0.002f)
         for (int k = 0; k < 4; ++k)
             d->u.wvp[12 + k] += s * d->u.wvp[4 + k], d->u.wv[12 + k] += s * d->u.wv[4 + k];
@@ -987,6 +1010,7 @@ static void entities_step(uint64_t now)
     g.last_ns = now;
     unsigned nn = 0;
     memset(g.sink_of, 0, sizeof g.sink_of);
+    memset(g.sink_id, 0, sizeof g.sink_id);
     memset(g.moving, 0, sizeof g.moving);
     for (unsigned i = 0; i < g.nchars && nn < SN_TRACKS; ++i)
     {
@@ -1000,7 +1024,7 @@ static void entities_step(uint64_t now)
         g.moving[i] = hyp(c[0] - t.x, c[2] - t.z) > 0.005f;
         track_ground(&t, c);
         track_sink(&t, dt);
-        g.sink_of[i] = t.sink;
+        g.sink_of[i] = t.sink, g.sink_id[i] = i < g.nids ? g.ids[i] : 0;
         track_walk(&t, c, i);
         next[nn++] = t;
     }
@@ -1146,6 +1170,15 @@ void snow_set_characters(const float* xyzr, unsigned count)
     if (g.nchars)
         memcpy(g.chars, xyzr, sizeof(float) * 4 * g.nchars);
 }
+
+void snow_set_character_ids(const unsigned* ids, unsigned count)
+{
+    g.nids = ids ? (count < 256 ? count : 256) : 0;
+    if (g.nids)
+        memcpy(g.ids, ids, sizeof(*ids) * g.nids);
+}
+
+int snow_models_wanted(void) { return g.set.enabled; }
 
 void snow_scene(GfxTex* color, GfxTex* depth, const GfxScene* s)
 {

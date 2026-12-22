@@ -31,6 +31,13 @@ void snow_set_floors(const GrassFloors* floors);
 /* The characters and fixtures near the player, each frame (vanacore_gfx_set_characters): 4 floats each, (x, height, y) and a
  * character's hitbox size or -1 for a fixture. Their steps are what's pressed into the snow. */
 void snow_set_characters(const float* xyzr, unsigned count);
+/* ... and their ids, in the same order (vanacore_gfx_set_character_ids) */
+void snow_set_character_ids(const unsigned* ids, unsigned count);
+/* The entity (its id) whose model the draws from here on are of, 0 once it's drawn: a model is lowered whole, however far it
+ * reaches (vanacore_gfx_set_model). Draws between a model and the next go by the entity nearest to them. */
+void snow_set_model(unsigned id);
+/* whether trails are on, and so want snow_set_model */
+int snow_models_wanted(void);
 /* A draw of a character (a player, NPC or monster and what it wears: d3d8.c's is_char), before it's drawn: its model's lowest vertices
  * are kept as that character's feet (their size and where they are, for the prints), and with sinking on its matrices are moved down
  * into the snow it stands in. Nothing unless trails are on and the zone has snow. */

@@ -765,6 +765,8 @@ void vanacore_gfx_set_character_ids(const unsigned* ids, unsigned count)
     if (!ids || !d3d8_fe_queue(q_character_ids, a, 1, ids, 4u * count))
         d3d8_fe_sync(), d3d8_set_character_ids(ids, count);
 }
+void vanacore_gfx_set_model(unsigned id) { IN_TURN(snow_set_model, id); }
+int vanacore_gfx_models_wanted(void) { return g_start_ok && snow_models_wanted(); } /* (one number the settings set: no wait) */
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces)
 {
     d3d8_fe_sync();
