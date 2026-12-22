@@ -46,6 +46,14 @@ std::string lower(std::string s)
     return s;
 }
 
+std::wstring lower_wide(std::wstring s)
+{
+    CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
+    return s;
+}
+
+const std::wstring kNotForRetail = L"NOT FOR RETAIL"; // a row's mark: cexi-addons' addons.json has "no_retail" on it
+
 // A script's words (split at spaces and tabs)
 std::vector<std::string> words(const std::string& line)
 {
@@ -502,7 +510,12 @@ void Home::page_addons(const D2D1_RECT_F& r)
                  ui::Font::Small, r.left + 64, y, ui::rgb(ui::pal::faint));
     y += 24;
     canvas_.line(r.left, y, r.right, y, ui::rgb(ui::pal::white, 0.08f));
-    // the list: a switch, the name, its kind
+    // the list: a switch, the name, its kind (Retail's: one that can't work there is marked, its switch as any other's)
+    std::set<std::wstring> not_for_retail;
+    if (s.retail()) {
+        std::lock_guard<std::mutex> lock(bundled_->mutex);
+        not_for_retail = bundled_->not_for_retail;
+    }
     const float foot = r.bottom - 44, row = 28, top = y + 2;
     const int rows = std::max(1, static_cast<int>((foot - top) / row)), count = static_cast<int>(addons_.size());
     if (count == 0) {
@@ -519,7 +532,15 @@ void Home::page_addons(const D2D1_RECT_F& r)
                 canvas_.fill(r.left - 6, cy - row / 2 + 1, r.right - r.left + 12, row - 2, 4, ui::rgb(ui::pal::white, 0.04f));
             canvas_.toggle(r.left, cy, a.on, over && !a.locked, !a.locked);
             const std::wstring name = a.bundled >= 0 ? bundled::list()[static_cast<std::size_t>(a.bundled)].title : a.name;
-            canvas_.text(canvas_.fit(name, ui::Font::Body, 220, false), ui::Font::Body, r.left + 42, cy - 1, ui::rgb(a.on ? ui::pal::text : ui::pal::text2));
+            const bool warned = a.rank == 0 && not_for_retail.count(lower_wide((a.plugin ? L"plugin" : a.kind) + L"\\" + a.name)) != 0;
+            const float ww = warned ? canvas_.text_width(kNotForRetail, ui::Font::Label) + 16 : 0, wx = r.left + 264 - ww;
+            canvas_.text(canvas_.fit(name, ui::Font::Body, warned ? wx - 8 - (r.left + 42) : 220, false), ui::Font::Body, r.left + 42, cy - 1,
+                         ui::rgb(a.on ? ui::pal::text : ui::pal::text2));
+            if (warned) {
+                canvas_.fill(wx, cy - 9, ww, 18, 9, ui::rgb(ui::pal::amber, 0.18f));
+                canvas_.outline(wx, cy - 9, ww, 18, 9, ui::rgb(ui::pal::amber, 0.6f));
+                canvas_.text_centred(kNotForRetail, ui::Font::Label, wx + ww / 2, cy, ui::rgb(ui::pal::amber));
+            }
             const std::wstring kind = a.rank > 0 ? L"Bundled" : std::wstring(a.kind == L"ashita" ? L"Ashita" : a.kind == L"windower" ? L"Windower" : L"VanaCore") +
                                       (a.plugin ? L" plugin" : L" addon");
             const float kw = canvas_.text_width(kind, ui::Font::Small) + 14, kx = a.rank > 0 ? r.left + 150 : r.left + 272;
@@ -529,6 +550,7 @@ void Home::page_addons(const D2D1_RECT_F& r)
                 draw_bundled(a.bundled, r.right, cy);
             hits_.add(kAddonRow + i, D2D1::RectF(r.left - 6, cy - row / 2, r.right + 6, cy + row / 2));
             tip(kAddonRow + i, a.locked ? std::wstring(L"VanaCore's own window: always on")
+                               : warned ? std::wstring(L"This addon won't work on retail. Retail development is still a work in progress.")
                                : a.on ? L"Loads when " + s.name + L" starts: click to stop it" : L"Click to load it when " + s.name + L" starts");
         }
         if (count > rows) // where in the list

@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <cwctype>
 #include <iterator>
-#include <set>
 
 #include "net.h"
 #include "../exe/json.h"
@@ -324,6 +323,16 @@ bool find_release(const json::Value& catalogue, const Addon& addon, Release& out
         return is_version(out.version) && plain_path(manifest);
     }
     return false;
+}
+
+std::set<std::wstring> not_for_retail(const json::Value& catalogue)
+{
+    std::set<std::wstring> out;
+    for (const auto& [id, entry] : catalogue["addons"].members)
+        if (entry["flags"]["no_retail"].is_true())
+            for (const json::Value& target : entry["targets"].items)
+                out.insert(net::wide(lower((entry["flags"]["is_plugin"].is_true() ? "plugin" : target.str()) + "\\" + entry["install"].str())));
+    return out;
 }
 
 bool read_manifest(const json::Value& manifest, const Addon& addon, Release& out)

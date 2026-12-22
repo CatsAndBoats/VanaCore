@@ -5,6 +5,7 @@
 // the new version in as it opens (home_bundled.cpp). Another addon is another line in bundled.cpp's list.
 
 #include <cstddef>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,9 @@ struct Release {
 extern const wchar_t* const kCatalogue; // addons.json's address
 // The addon's version and addresses from addons.json; false when it isn't there
 bool find_release(const json::Value& catalogue, const Addon& addon, Release& out);
+// The addons addons.json flags as not working on retail ("no_retail"), any framework's: "vanacore\<name>", "ashita\<name>",
+// a plugin "plugin\<name>", in lower case
+std::set<std::wstring> not_for_retail(const json::Value& catalogue);
 // Its files from its manifest; false when one of them isn't a file an addon may have
 bool read_manifest(const json::Value& manifest, const Addon& addon, Release& out);
 std::wstring address(const Release& release, const File& file);

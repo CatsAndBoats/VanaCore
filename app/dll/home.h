@@ -299,6 +299,7 @@ private:
         };
         std::mutex mutex;
         std::vector<Item> items = std::vector<Item>(bundled::list().size());
+        std::set<std::wstring> not_for_retail; // (bundled.h; empty till addons.json is read)
         std::atomic<bool> busy{false};
     };
     void check_update();

@@ -119,8 +119,12 @@ void Home::run_bundled(const std::shared_ptr<Bundled>& state, const std::wstring
         net::Http http((L"VanaCoreApp/" + std::wstring(version, version + std::strlen(version))).c_str());
         std::string body;
         json::Value catalogue;
-        if (!checked.empty() && (!http.get(bundled::kCatalogue, L"*/*", kMostList, body, nullptr) || !json::parse(body, catalogue)))
+        if (http.get(bundled::kCatalogue, L"*/*", kMostList, body, nullptr) && json::parse(body, catalogue)) {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->not_for_retail = bundled::not_for_retail(catalogue);
+        } else {
             catalogue = {};
+        }
         for (const std::size_t i : checked)
             set_item(i, update_bundled(http, catalogue, dir, i, [&](const Bundled::Item& item) { return set_item(i, item); }));
     }

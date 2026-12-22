@@ -66,6 +66,11 @@ version and how it went (one that failed: press it to check again).
 That tab lists every addon, the ones VanaCore comes with first (`kOwn` in `dll/home_addons.cpp`). `vana` (always on, no switch),
 `vanastore` and `keybinds` load by themselves: their switch writes `[addons] <name>=1` or `0` in the picked account's settings file.
 
+With Retail picked, an addon that can't work there has an amber "NOT FOR RETAIL" by its name, and its row says "This addon
+won't work on retail. Retail development is still a work in progress." when pointed at; its switch works as any other's. Which
+ones: `"no_retail": true` in the addon's `flags` in cexi-addons' `addons.json`, whatever its framework, read with the versions
+above. A private server's Addons tab has none of it.
+
 Another addon is another line in the list: its folder, its name, and whether VanaCore comes with it.
 
 ## Releasing
