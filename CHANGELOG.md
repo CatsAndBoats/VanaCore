@@ -1,6 +1,11 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.81
+What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.82
+
+### Fixed
+- Fights with very many glowing effects at once, such as a boss's pillars, should no longer drop the frame rate as far on Direct3D 12. Each of the game's additive effects is drawn again for the light it gives and twice for the reflections, each over much of the screen, and at a pillar pulse that filled the graphics card: 17 ms a frame to 72, and 104 at worst. With more than 256 of them in a frame, those copies are now drawn at half their size each way, a quarter of the pixels, until 30 seconds after the last such frame. They are only read blurred or by a ray, and the game's own effects are drawn as before. The smaller light targets are tested against the scene's depth made as small (src\gfx\gfx_d3d12_many.h, src\gfx\gfx_d3d12.c, src\gfx\gfx_d3d12_mobatch.h, src\gfx\gfx_d3d12_rtfx.h, src\gfx\gfx_d3d12_slight_hlsl.h, src\gfx\VanaCore.Gfx.vcxproj, docs\reference.md)
+
+## 0.9.81
 
 ### New
 - Macros written for Windower can now run commands with /console, such as /console exec BLU/ws.txt and /console send @others follow Name, with Client > Commands > "/console <command> runs it, as in Windower" on (off by default), and the /vana window's Console button now works with /console switched off. Windower takes //, /con and /console for the same thing, while VanaCore's /console opened the console or looked for an addon of that name. With the switch on, the line becomes //<command> in the same place, before anything else sees it, so a macro's lines keep their order and an alias can follow it; /console alone, on, off, clear, all and help stay the console window's. The button runs /vana console, which can't be switched off (src\core\console.cpp, src\core\console.hpp, src\core\chat.cpp, src\core\chat_raw.h, src\core\cmdhelp.cpp, addons\vanacore\vana\data.lua, addons\vanacore\vana\vana.lua, docs\reference.md, vanacore.example.ini)
