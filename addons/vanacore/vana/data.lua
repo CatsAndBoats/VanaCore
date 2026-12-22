@@ -280,8 +280,8 @@ end
 -- (`panel`: each row its own id). Read as the game starts. Never in a preset (vana.lua PRESET_SKIP): picked by hand alone
 local function dlss_exe_browse(panel)
     local function clear() vana.config.set('graphics', 'dlss.exe', nil) end
-    return { kind = 'action', label = 'Custom .exe', text = 'Browse', icon = 'folder', release = true, rebuild = true, restart = true,
-             source = 'dlss.exe.' .. panel,
+    return { kind = 'action', label = 'Custom .exe', text = 'Browse', icon = 'folder', release = true, rebuild = true,
+             restart = true, restart_red = true, source = 'dlss.exe.' .. panel,
              tip = 'A program that runs DLSS, FSR and frame generation in place of VanaCore\'s own. DLSS and FSR both use it. Needs a restart.',
              clear_tip = 'Back to VanaCore\'s own',
              parts = { { section = 'graphics', key = 'dlss.exe' } }, reset = clear, clear = clear,
@@ -542,6 +542,8 @@ end
 local function effect(text, key, default, on) return { kind = 'header', text = text, effect = true, section = 'graphics.effects', key = key, default = default, on = on or default } end
 -- `glyph`: a Material Symbols icon name drawn before the text, in `glyph_color` (a colour of C)
 local function note(text, glyph, glyph_color) return { kind = 'note', text = text, glyph = glyph, glyph_color = glyph_color } end
+-- the footnote under a setting with a red "*" beside its name (restart_red)
+local function restart_note() return note('Requires Game Restart', 'star') end
 -- a heading in yellow: a setting that is still being worked on
 local function warn(row) row.warn = true; return row end
 -- alert: a red bar with its text across a panel
@@ -5116,6 +5118,7 @@ local TABS = {
                 inner_sub('Custom DLSS / FSR .exe', nil, 'in'),
                 callout('Only use files you trust', 'Do not run DLSS .exe files that you do not trust!', 'warning'),
                 needs_dx(dlss_exe_browse('dlss')),
+                restart_note(),
                 -- AMD FSR, DLSS's place on any card: FSR 4 on a Radeon RX 7000 or 9000, FSR 3.1 elsewhere. It upscales
                 -- under DirectX 11 or 12 (needs_dx); its frame generation is Direct3D 12's (needs_dx12)
                 needs_dx(FSR.header()),
@@ -5146,6 +5149,7 @@ local TABS = {
                 inner_sub('Custom DLSS / FSR .exe', nil, 'in'),
                 callout('Only use files you trust', 'Do not run DLSS .exe files that you do not trust!', 'warning'),
                 needs_dx(dlss_exe_browse('fsr')),
+                restart_note(),
                 -- the panel's own switch in its heading, as the others': off, the game's own distances
                 (function (row)
                     row.section, row.key, row.default = 'graphics', 'drawdistance.enabled', true

@@ -3633,9 +3633,13 @@ local function draw_row(page, sec, row, x, y, w, ctx)
         local icon = row.glyph == 'warning' and 'warning' or row.glyph == 'favorite' and 'heart' or row.glyph == 'lock' and 'lock' or 'info'
         local lines = M.wrap_lines(row, note_width(w))
         local ly = y + S(4) + S(NOTE_LINE) / 2
-        M.icon_centred(dl, lx + S(6), ly, icon, color, 10)
+        if row.glyph == 'star' then -- (a footnote to a red "*" beside a setting's name: data.lua's restart_note)
+            M.text_mid(dl, lx + S(4), ly, '*', P.rose, fonts.semi, BODY + 1, alpha)
+        else
+            M.icon_centred(dl, lx + S(6), ly, icon, color, 10)
+        end
         for _, line in ipairs(lines) do
-            M.text_mid(dl, lx + S(20), ly, line, P.text2, fonts.text, BODY - 1, alpha)
+            M.text_mid(dl, lx + S(row.glyph == 'star' and 14 or 20), ly, line, P.text2, fonts.text, BODY - 1, alpha)
             ly = ly + S(NOTE_LINE)
         end
         return h
@@ -4026,7 +4030,7 @@ local function draw_row(page, sec, row, x, y, w, ctx)
     end
     if row.restart then
         -- (after the name where it's drawn: a sub row's is set in)
-        M.text_mid(dl, (row.sub and lx + S(22) or lx) + M.measure(row.label, row.bold and fonts.semi or fonts.text, BODY) + S(5), cy - S(1), '*', P.amber,
+        M.text_mid(dl, (row.sub and lx + S(22) or lx) + M.measure(row.label, row.bold and fonts.semi or fonts.text, BODY) + S(5), cy - S(1), '*', row.restart_red and P.rose or P.amber,
                    fonts.semi, BODY + 1, alpha)
     end
     if row.asset_own then
