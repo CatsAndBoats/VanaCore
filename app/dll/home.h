@@ -20,6 +20,7 @@
 
 #include "app_api.h"
 #include "bundled.h"
+#include "ini_file.h"
 #include "migrate.h"
 #include "ui.h"
 
@@ -257,6 +258,7 @@ private:
     std::wstring form_get(const wchar_t* section, const wchar_t* key, const wchar_t* fallback = L"") const;
     void form_set(const wchar_t* section, const wchar_t* key, const std::wstring* value) { set_in(form_ini(), section, key, value); }
     void set_in(const std::wstring& file, const wchar_t* section, const wchar_t* key, const std::wstring* value);
+    bool write_ini(const std::wstring& file, const std::vector<ini_file::Section>& sections); // (false: said in vanacore.log)
     std::wstring pick_folder(const wchar_t* title) const;
     void locate();
     void open(const std::wstring& what, const wchar_t* args = nullptr);
@@ -328,6 +330,11 @@ private:
     // home_servers.cpp: the servers ([app.servers]: their folders in order, [app] server the one picked), their accounts,
     // the Accounts page, Add a server (the directory, another launcher's install, by hand) and Edit, and START's arguments
     void load_servers();
+    // The lists as the files have them (the profiles, the servers, each one's server.ini) into `lists`: false while one can't
+    // be read. refresh_servers: loaded again when another App window has changed them (true)
+    bool lists_text(std::wstring& lists, unsigned long wait) const;
+    bool refresh_servers();
+    void lists_saved();
     void save_servers();
     void save_server(const Server& s);
     void use_server(int index);
@@ -462,6 +469,8 @@ private:
     std::vector<Overlay> overlays_;
     int pivot_scroll_ = 0;
     std::vector<Server> servers_; // Retail first
+    std::wstring lists_;   // lists_text as servers_ was loaded or last saved
+    bool unread_ = false;  // a list couldn't be read, so servers_ isn't all there is: none is saved until it's been read
     int server_ = 0, rail_scroll_ = 0, account_scroll_ = 0, dir_scroll_ = 0;
     View view_ = kServerView;
     Tab tab_ = kOverview;

@@ -812,6 +812,11 @@ LRESULT Home::handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
+        if (message == WM_LBUTTONDOWN && refresh_servers()) { // (another window changed the lists: shown, and pressed again)
+            pressed_ = kNone;
+            render();
+            return 0;
+        }
         mouse(message, lparam);
         return 0;
     case WM_MOUSEWHEEL:
@@ -834,6 +839,10 @@ LRESULT Home::handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         break;
     case WM_KEYDOWN:
+        if (wparam == VK_RETURN && refresh_servers()) {
+            render();
+            return 0;
+        }
         if ((menu_ || drop_ >= 0) && wparam == VK_ESCAPE) {
             menu_ = false;
             drop_ = -1;

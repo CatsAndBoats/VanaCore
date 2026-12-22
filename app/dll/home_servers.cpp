@@ -427,8 +427,58 @@ std::vector<std::wstring> Home::settings_files(bool retail_install) const
     return out;
 }
 
+// Every list servers_ is made from, as its files have it now
+bool Home::lists_text(std::wstring& lists, unsigned long wait) const
+{
+    lists.clear();
+    const auto add = [&](const std::wstring& file, const wchar_t* section) {
+        std::vector<wchar_t> text(32768);
+        DWORD got = 0;
+        while ((got = GetPrivateProfileSectionW(section, text.data(), static_cast<DWORD>(text.size()), file.c_str())) + 2 >= text.size() && text.size() < (1u << 22))
+            text.assign(text.size() * 2, L'\0');
+        lists += std::wstring(L"[") + section + L"]\n";
+        lists.append(text.data(), got);
+    };
+    if (!ini_file::readable(app_ini_, wait))
+        return false;
+    for (const wchar_t* section : {L"app.profiles", L"app.autostart", L"app.servers"})
+        add(app_ini_, section);
+    for (const std::wstring& key : keys_of(app_ini_, L"app.servers")) {
+        const std::wstring id = trimmed(read_ini(app_ini_, L"app.servers", key.c_str()));
+        if (id.empty() || id.find_first_of(L"\\/:.|") != std::wstring::npos)
+            continue;
+        const std::wstring file = dir_ + L"\\servers\\" + id + L"\\server.ini";
+        if (!ini_file::readable(file, wait))
+            return false;
+        lists += id + L"\n";
+        for (const wchar_t* section : {L"server", L"accounts"})
+            add(file, section);
+    }
+    return true;
+}
+
+// Before a press is taken: another App window (each loads the lists as it opens) may have added, renamed or deleted some, and
+// saving this one's as they were would take that back. Not with a dialog of the App's up (what opened it is using them).
+bool Home::refresh_servers()
+{
+    std::wstring now;
+    if (!IsWindowEnabled(window_) || auto_.running || !lists_text(now, 0) || (!unread_ && now == lists_))
+        return false;
+    load_servers();
+    show_settings();
+    return true;
+}
+
+// What's in the files now is this window's own
+void Home::lists_saved()
+{
+    lists_text(lists_, 1000);
+}
+
 void Home::load_servers()
 {
+    // a list that can't be read isn't an empty one: saved as if it were, it's lost
+    unread_ = !lists_text(lists_, 2000);
     servers_.clear();
     // Retail and its profiles ([app.profiles] <n>=<name>|<file>, the one picked [app] profile; vanacore.ini's always one)
     Server retail;
@@ -551,34 +601,36 @@ void Home::load_servers()
     ini_ = server_ini(current());
 }
 
-// [app.servers] as the list has it (its keys taken out one by one: the section's notes stay), [app] server the one picked
+// [app.servers] as the list has it (the section's notes stay), [app] server the one picked
 void Home::save_servers()
 {
-    for (const std::wstring& key : keys_of(app_ini_, L"app.servers"))
-        ini_set(L"app.servers", key.c_str(), nullptr);
+    if (unread_)
+        return;
+    ini_file::Section list{L"app.servers", {}, true};
     for (std::size_t i = 1; i < servers_.size(); ++i)
-        ini_set(L"app.servers", std::to_wstring(i - 1).c_str(), &servers_[i].id);
-    ini_set(L"app", L"server", &current().id);
+        list.keys.push_back({std::to_wstring(i - 1), servers_[i].id});
+    write_ini(app_ini_, {list, {L"app", {{L"server", current().id}}}});
+    lists_saved();
 }
 
 // Its server.ini as it is now (its icon by its file's name when the file's in its folder); Retail's profiles in
-// [app.profiles] (its keys taken out one by one: the section's notes stay), [app] profile the one picked, [app.autostart] the
-// files of those with Multi Start on ([app] multi is pick_multi's)
+// [app.profiles] (the section's notes stay), [app] profile the one picked, [app.autostart] the files of those with Multi Start
+// on ([app] multi is pick_multi's). All in one write: half a list is never there
 void Home::save_server(const Server& s)
 {
+    if (unread_)
+        return;
     if (s.retail()) {
-        for (const wchar_t* section : {L"app.profiles", L"app.autostart"})
-            for (const std::wstring& key : keys_of(app_ini_, section))
-                ini_set(section, key.c_str(), nullptr);
-        int autos = 0;
-        for (std::size_t i = 0; i < s.accounts.size(); ++i) {
-            const std::wstring value = s.accounts[i].user + L"|" + s.accounts[i].file;
-            ini_set(L"app.profiles", std::to_wstring(i).c_str(), &value);
-            if (s.accounts[i].autostart)
-                ini_set(L"app.autostart", std::to_wstring(autos++).c_str(), &s.accounts[i].file);
+        ini_file::Section profiles{L"app.profiles", {}, true}, autos{L"app.autostart", {}, true}, app{L"app", {}};
+        for (const Account& a : s.accounts) {
+            profiles.keys.push_back({std::to_wstring(profiles.keys.size()), a.user + L"|" + a.file});
+            if (a.autostart)
+                autos.keys.push_back({std::to_wstring(autos.keys.size()), a.file});
         }
         if (!s.accounts.empty())
-            ini_set(L"app", L"profile", &s.accounts[s.account].user);
+            app.keys.push_back({L"profile", s.accounts[s.account].user});
+        write_ini(app_ini_, {profiles, autos, app});
+        lists_saved();
         return;
     }
     const std::wstring file = server_dir(s) + L"\\server.ini";
@@ -588,13 +640,13 @@ void Home::save_server(const Server& s)
     const std::pair<const wchar_t*, const std::wstring*> keys[] = {{L"name", &s.name}, {L"host", &s.host},     {L"version", &s.version}, {L"link", &s.link},
                                                                    {L"icon", &icon},   {L"files", &files},    {L"folder", &s.folder},   {L"account", &account},
                                                                    {L"signin", s.signin.empty() ? nullptr : &s.signin}};
+    ini_file::Section server{L"server", {}}, accounts{L"accounts", {}, true};
     for (const auto& [key, value] : keys)
-        set_in(file, L"server", key, value);
-    WritePrivateProfileStringW(L"accounts", nullptr, nullptr, file.c_str());
-    for (std::size_t i = 0; i < s.accounts.size(); ++i) {
-        const std::wstring value = s.accounts[i].user + L"|" + s.accounts[i].sealed;
-        set_in(file, L"accounts", std::to_wstring(i).c_str(), &value);
-    }
+        server.keys.push_back({key, value != nullptr ? *value : L"", value == nullptr});
+    for (std::size_t i = 0; i < s.accounts.size(); ++i)
+        accounts.keys.push_back({std::to_wstring(i), s.accounts[i].user + L"|" + s.accounts[i].sealed});
+    write_ini(file, {server, accounts});
+    lists_saved();
 }
 
 // The server START uses, its settings on the tabs
@@ -1081,6 +1133,7 @@ void Home::signin_finished()
     if (!job->done)
         return;
     signin_.reset();
+    refresh_servers(); // (another App window's changes meanwhile: the account's added to the lists as they are)
     const auto it = std::find_if(servers_.begin(), servers_.end(), [&](const Server& o) { return same(o.id, job->server); });
     if (it == servers_.end()) // (deleted meanwhile)
         return;

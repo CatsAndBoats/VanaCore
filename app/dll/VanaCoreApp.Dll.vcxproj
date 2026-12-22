@@ -55,6 +55,7 @@
     <ClCompile Include="home_news.cpp" />
     <ClCompile Include="home_settings.cpp" />
     <ClCompile Include="home_update.cpp" />
+    <ClCompile Include="ini_file.cpp" />
     <ClCompile Include="migrate.cpp" />
     <ClCompile Include="steam_art.cpp" />
     <ClCompile Include="support.cpp" />
@@ -69,6 +70,7 @@
     <ClInclude Include="home.h" />
     <ClInclude Include="signin.h" />
     <ClInclude Include="directory.h" />
+    <ClInclude Include="ini_file.h" />
     <ClInclude Include="migrate.h" />
     <ClInclude Include="steam_art.h" />
     <ClInclude Include="support.h" />

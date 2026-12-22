@@ -132,6 +132,10 @@ A private server lives in `servers\<id>\`:
   registry's). Their `[addons] boot=` names one boot script, the server's, so its accounts load the same addons.
 - its icon, copied in (`icon-<n>.png`).
 
+The App writes these files, `vanacore.ini` and the profiles' whole or not at all (`dll\ini_file.cpp`): a new file put in the old
+one's place, under the lock the game's own writes take, a list (profiles, servers, accounts) in one write. A list it couldn't
+read as it opened is never saved over, and one another App window has changed is loaded again at the next click.
+
 The App's `vanacore.ini` lists them in order in `[app.servers]` (`<n>=<id>`), and `[app] server` is the one picked (empty:
 Retail). START logs in as XI Loader does: `VanaCore.exe --server <host> --user <user> --password <password>`,
 `--loginversion` for a version picked, `--lang JP` or `EU` for such an install, `--ini servers\<id>\vanacore.<hash>.ini`.

@@ -13,6 +13,7 @@
 #include <cwchar>
 
 #include "version.h"
+#include "../../src/shared/vanacore/log_file.hpp" // (logs\vanacore.log, as VanaCore.exe and the game write it)
 
 namespace vcapp {
 
@@ -120,16 +121,21 @@ std::wstring Home::form_get(const wchar_t* section, const wchar_t* key, const wc
 // `value` null: the key taken out. A new file is made UTF-16 (as VanaCore writes vanacore.ini), so Windows keeps it so.
 void Home::set_in(const std::wstring& ini, const wchar_t* section, const wchar_t* key, const std::wstring* value)
 {
-    if (value != nullptr && !exists(ini)) {
-        const HANDLE file = CreateFileW(ini.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE) {
-            const BYTE bom[] = {0xFF, 0xFE};
-            DWORD written = 0;
-            WriteFile(file, bom, sizeof bom, &written, nullptr);
-            CloseHandle(file);
-        }
-    }
-    WritePrivateProfileStringW(section, key, value != nullptr ? value->c_str() : nullptr, ini.c_str());
+    write_ini(ini, {{section, {{key, value != nullptr ? *value : L"", value == nullptr}}}});
+}
+
+// The keys written whole or not at all (ini_file.h); what couldn't be is in logs\vanacore.log
+bool Home::write_ini(const std::wstring& ini, const std::vector<ini_file::Section>& sections)
+{
+    if (ini_file::write(ini, sections))
+        return true;
+    const DWORD error = GetLastError();
+    vanacore::LogFile log;
+    log.open(dir_);
+    log.write(L"VanaCore App: couldn't write [" + (sections.empty() ? std::wstring() : sections[0].name) + L"] to " + ini + L" (error " +
+              std::to_wstring(error) + L"); it's as it was");
+    log.close();
+    return false;
 }
 
 // --- what's installed --------------------------------------------------------------------------------------------------
