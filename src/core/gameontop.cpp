@@ -27,9 +27,6 @@ struct Area {
     bool fancy;
 };
 std::vector<Area> g_over;
-// VanaCore's own windows (/vana, the HUD Manager), the same way: a game window that meets one stays under it, as they're
-// over every addon's window
-std::vector<Area> g_own;
 
 constexpr int kSaid = 16;
 short g_said[kSaid][4] = {}; // the windows raised so far, logged (the first 16 places)
@@ -64,7 +61,6 @@ bool meets(const short* a, const int* b) { return a[0] < b[2] && b[0] < a[2] && 
 void find(bool enabled)
 {
     g_over.clear();
-    g_own.clear();
     if (!enabled)
         return;
     // the HUD Manager's boxes are up: the game's windows stay where the game drew them. A window laid over everything went
@@ -84,22 +80,15 @@ void find(bool enabled)
     gui::shown_windows_of(raise::game_on_top_owners(), windows);
     add(windows, false, g_over);
     add(plugins_plain, false, g_over);
-    if (g_over.empty())
-        return;
-    windows.clear();
-    gui::own_windows(windows);
-    add(windows, false, g_own);
 }
 
 bool any() { return !g_over.empty(); }
 
 void window(const short rect[4], bool chat)
 {
-    // VanaCore's own windows are over every addon's and over the game's: one that meets /vana or the HUD Manager stays under
-    // them, where the game drew it (laid over everything, it covered the panel, its Move widget and the box it outlines)
-    for (const Area& own : g_own)
-        if (meets(rect, own.rect))
-            return;
+    // (one that meets VanaCore's own windows too, /vana or its minimized tile, goes on top all the same: they're drawn again
+    // over it, gui::draw_own_over. Left where the game drew it, it was under the addon's window: a menu touching the tile's
+    // corner stayed under VanaMaps' minimap, reported 2026-12-22)
     for (const Area& over : g_over) {
         if ((chat && over.fancy) || !meets(rect, over.rect))
             continue;

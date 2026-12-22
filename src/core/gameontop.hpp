@@ -15,7 +15,7 @@ bool any();
 
 // A game window just drawn, at `rect` (the interface's units: left, top, right, bottom); `chat`: one of the game's chat
 // windows, which fancychat stands for and keeps closed, so they don't go over fancychat's. Laid over everything if it meets
-// one of the windows, unless it meets one of VanaCore's own (/vana, the HUD Manager).
+// one of the windows. VanaCore's own (/vana, the HUD Manager) stay over it (gui::draw_own_over).
 void window(const short rect[4], bool chat);
 
 } // namespace vanacore::gameontop

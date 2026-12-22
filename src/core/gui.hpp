@@ -27,6 +27,10 @@ void install(const wchar_t* install_dir, const wchar_t* settings_ini);
 void begin_frame(void* device, HWND window, unsigned width, unsigned height, unsigned game_width, unsigned game_height);
 void end_frame();
 void draw(void* device, unsigned width, unsigned height);
+// After the game's windows are laid back over everything (raise.cpp), in the same space as draw: VanaCore's own windows
+// (/vana and its minimized tile, the HUD Manager, their popups and tooltips) drawn again inside `boxes`, where those game
+// windows are, so they stay over them.
+void draw_own_over(void* device, unsigned width, unsigned height, const std::vector<RECT>& boxes);
 // The device is changing: its textures go.
 void release();
 // Between begin_frame and end_frame: ImGui's widgets can be used (not from a command handler).
@@ -62,7 +66,7 @@ const std::string& taken_by();
 // Where the game's windows are drawn over ImGui's (raise.cpp: the auto-translate list, the windows over
 // fancychat's chat), in the game's pixels, set each frame: the mouse there is the game's. ImGui's
 // windows under them don't take a press there and aren't hovered, unless a popup is open or ImGui holds
-// a press (a drag).
+// a press (a drag). VanaCore's own windows are over them (draw_own_over), and keep the mouse.
 void set_covered(const std::vector<RECT>& rects);
 // True when (x, y), in the game's pixels, is in one of those this frame, with no popup open (the plugin API's
 // game_window_at: a plugin's mouse callback lets it through). Any thread.
@@ -73,9 +77,6 @@ void shown_windows(const char* prefix, std::vector<RECT>& out);
 // ... and of the top-level ImGui windows (not their children) shown in the last frame that belong to one of `owners`
 // (blocks_mouse's owner: "ashita/fancychat", "vanacore/hello"), the same way.
 void shown_windows_of(const std::vector<std::string>& owners, std::vector<RECT>& out);
-// ... and of VanaCore's own top-level windows and popups (/vana, the HUD Manager: raise_own_windows' kind) shown in the last
-// frame, the same way. A game window drawn over ImGui's (raise.cpp) stays under them.
-void own_windows(std::vector<RECT>& out);
 // True while an ImGui item has the keyboard (a text box being typed in), as of the last frame: the
 // game's DirectInput keyboard reads nothing meanwhile. Any thread.
 bool wants_keyboard();

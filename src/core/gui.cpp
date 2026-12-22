@@ -89,20 +89,24 @@ std::vector<std::string> g_rects_owner; // whose each of g_rects is (owner_of_wi
 bool g_capture_all = false; // a popup is open: a click anywhere is ImGui's (it closes the popup)
 std::string g_capture_owner; // ... whose
 std::vector<RECT> g_covered; // the game's windows drawn over ImGui's (set_covered): the mouse there is the game's
+std::vector<RECT> g_rects_own; // those of g_rects that are VanaCore's own windows', which are over the game's (draw_own_over)
 std::vector<RECT> g_taken_rects; // take_mouse's this frame (game thread), published with the windows'
 std::atomic<bool> g_wants_keyboard{false};
 std::atomic<int> g_gamepad_frames{0}; // frames left of vana.gamepad.nav(true)
 std::atomic<bool> g_nav_hidden{false}; // the window it moves in is hidden by a cutscene: the controller is the game's
 
-// (x, y), in the game's pixels, over a game window drawn over ImGui's, with no popup open. Takes the lock.
+// (x, y), in the game's pixels, over a game window drawn over ImGui's and not over one of VanaCore's own there. The lock held.
+bool over_game_window(float x, float y)
+{
+    const auto in = [&](const RECT& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+    return std::any_of(g_covered.begin(), g_covered.end(), in) && std::none_of(g_rects_own.begin(), g_rects_own.end(), in);
+}
+
+// ... with no popup open. Takes the lock.
 bool covered(float x, float y)
 {
-    bool over = false;
     AcquireSRWLockShared(&g_rects_lock);
-    for (size_t i = 0; !g_capture_all && !over && i < g_covered.size(); ++i) {
-        const RECT& r = g_covered[i];
-        over = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-    }
+    const bool over = !g_capture_all && over_game_window(x, y);
     ReleaseSRWLockShared(&g_rects_lock);
     return over;
 }
@@ -379,11 +383,13 @@ bool popup_hidden()
     return cutscene::hiding() && popups.Size > 0 && popups.back().Window != nullptr && popups.back().Window->Hidden;
 }
 
+bool own_window(const ImGuiWindow* window); // (below, with the windows' order)
+
 // Where ImGui's windows take the mouse, for the mouse hook and DirectInput (window.cpp, input.cpp):
 // each shown window's rectangle (with its resizing edges), unless it lets the mouse through.
 void publish()
 {
-    std::vector<RECT> rects;
+    std::vector<RECT> rects, own;
     std::vector<std::string> owners;
     bool capture_all = false;
     std::string capture_owner;
@@ -398,6 +404,8 @@ void publish()
             rects.push_back({static_cast<LONG>(r.Min.x - edge), static_cast<LONG>(r.Min.y - edge),
                              static_cast<LONG>(r.Max.x + edge + 1), static_cast<LONG>(r.Max.y + edge + 1)});
             owners.push_back(owner_of_window(window));
+            if (own_window(window->RootWindow))
+                own.push_back(rects.back());
         }
         for (const RECT& r : g_taken_rects) {
             rects.push_back(r);
@@ -409,6 +417,7 @@ void publish()
     }
     AcquireSRWLockExclusive(&g_rects_lock);
     g_rects.swap(rects);
+    g_rects_own.swap(own);
     g_rects_owner.swap(owners);
     g_capture_all = capture_all;
     g_capture_owner.swap(capture_owner);
@@ -482,44 +491,44 @@ void* texture_of(const ImDrawCmd& command)
     return reinterpret_cast<void*>(static_cast<std::uintptr_t>(id));
 }
 
-// ImGui's draw data (the game's pixels) onto the `width` x `height` interface: positions and clip rectangles times
-// `sx`, `sy` (its pixels to a game pixel).
-void render(void* device, const ImDrawData& data, unsigned width, unsigned height, float sx, float sy)
+// `list`'s vertices into g_vertices, times `scale`
+void make_vertices(const ImDrawList& list, ImVec2 scale)
 {
-    if (data.Textures != nullptr)
-        for (ImTextureData* tex : *data.Textures)
-            if (tex->Status != ImTextureStatus_OK)
-                update_texture(device, tex);
-    set_state(device);
-    for (int n = 0; n < data.CmdListsCount; ++n) {
-        const ImDrawList& list = *data.CmdLists[n];
-        backdrop::before_list(&list); // (a window with a blurred backdrop: what's drawn before it goes into the layer the blur is of)
-        g_vertices.resize(static_cast<size_t>(list.VtxBuffer.Size));
-        for (int i = 0; i < list.VtxBuffer.Size; ++i) {
-            const ImDrawVert& from = list.VtxBuffer.Data[i];
-            const std::uint32_t c = from.col; // ABGR to ARGB
-            // -0.5: Direct3D 8's pixel centres sit on whole coordinates
-            g_vertices[i] = {from.pos.x * sx - 0.5f, from.pos.y * sy - 0.5f, 0.0f, 1.0f,
-                             (c & 0xFF00FF00u) | ((c & 0x00FF0000u) >> 16) | ((c & 0x000000FFu) << 16), from.uv.x, from.uv.y};
+    g_vertices.resize(static_cast<size_t>(list.VtxBuffer.Size));
+    for (int i = 0; i < list.VtxBuffer.Size; ++i) {
+        const ImDrawVert& from = list.VtxBuffer.Data[i];
+        const std::uint32_t c = from.col; // ABGR to ARGB
+        // -0.5: Direct3D 8's pixel centres sit on whole coordinates
+        g_vertices[i] = {from.pos.x * scale.x - 0.5f, from.pos.y * scale.y - 0.5f, 0.0f, 1.0f,
+                         (c & 0xFF00FF00u) | ((c & 0x00FF0000u) >> 16) | ((c & 0x000000FFu) << 16), from.uv.x, from.uv.y};
+    }
+}
+
+// One of ImGui's lists (the game's pixels) onto the interface: positions and clip rectangles times `scale` (its pixels to a
+// game pixel), and only inside `boxes` (the interface's pixels, none over another, or what's see-through is drawn twice).
+void draw_list(void* device, const ImDrawList& list, ImVec2 scale, const std::vector<RECT>& boxes)
+{
+    g_vertices.clear(); // (made at the first command that draws)
+    for (const ImDrawCmd& command : list.CmdBuffer) {
+        if (command.UserCallback != nullptr) {
+            if (command.UserCallback == ImDrawCallback_ResetRenderState)
+                set_state(device);
+            else
+                command.UserCallback(&list, &command);
+            continue;
         }
-        for (const ImDrawCmd& command : list.CmdBuffer) {
-            if (command.UserCallback != nullptr) {
-                if (command.UserCallback == ImDrawCallback_ResetRenderState)
-                    set_state(device);
-                else
-                    command.UserCallback(&list, &command);
+        void* texture = texture_of(command);
+        if (command.ElemCount < 3 || texture == nullptr || command.VtxOffset >= static_cast<unsigned>(list.VtxBuffer.Size))
+            continue;
+        for (const RECT& box : boxes) {
+            const float left = std::max(static_cast<float>(box.left), std::floor(command.ClipRect.x * scale.x));
+            const float top = std::max(static_cast<float>(box.top), std::floor(command.ClipRect.y * scale.y));
+            const float right = std::min(static_cast<float>(box.right), std::ceil(command.ClipRect.z * scale.x));
+            const float bottom = std::min(static_cast<float>(box.bottom), std::ceil(command.ClipRect.w * scale.y));
+            if (right - left < 1.0f || bottom - top < 1.0f)
                 continue;
-            }
-            const float clip_left = command.ClipRect.x * sx, clip_top = command.ClipRect.y * sy;
-            const float clip_right = command.ClipRect.z * sx, clip_bottom = command.ClipRect.w * sy;
-            const float left = clip_left < 0 ? 0 : std::floor(clip_left);
-            const float top = clip_top < 0 ? 0 : std::floor(clip_top);
-            const float right = clip_right > width ? static_cast<float>(width) : std::ceil(clip_right);
-            const float bottom = clip_bottom > height ? static_cast<float>(height) : std::ceil(clip_bottom);
-            void* texture = texture_of(command);
-            if (right - left < 1.0f || bottom - top < 1.0f || command.ElemCount < 3 || texture == nullptr ||
-                command.VtxOffset >= static_cast<unsigned>(list.VtxBuffer.Size))
-                continue;
+            if (g_vertices.empty())
+                make_vertices(list, scale);
             const d3d8::Viewport clip{static_cast<DWORD>(left), static_cast<DWORD>(top), static_cast<DWORD>(right - left),
                                       static_cast<DWORD>(bottom - top), 0.0f, 1.0f};
             call(device, slot::SetViewport, &clip);
@@ -531,8 +540,50 @@ void render(void* device, const ImDrawData& data, unsigned width, unsigned heigh
                  static_cast<const void*>(g_vertices.data() + command.VtxOffset), static_cast<UINT>(sizeof(Vertex)));
         }
     }
+}
+
+// ImGui's draw data (the game's pixels) onto the `width` x `height` interface, `scale` its pixels to a game pixel.
+void render(void* device, const ImDrawData& data, unsigned width, unsigned height, ImVec2 scale)
+{
+    if (data.Textures != nullptr)
+        for (ImTextureData* tex : *data.Textures)
+            if (tex->Status != ImTextureStatus_OK)
+                update_texture(device, tex);
+    set_state(device);
+    const std::vector<RECT> whole{{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)}};
+    for (int n = 0; n < data.CmdListsCount; ++n) {
+        backdrop::before_list(data.CmdLists[n]); // (a window with a blurred backdrop: what's drawn before it goes into the layer the blur is of)
+        draw_list(device, *data.CmdLists[n], scale, whole);
+    }
     call(device, slot::SetTexture, DWORD{0}, static_cast<void*>(nullptr));
     reset_state(device, width, height);
+}
+
+// `boxes` cut up so none is over another
+std::vector<RECT> cut_apart(const std::vector<RECT>& boxes)
+{
+    std::vector<RECT> out;
+    for (const RECT& box : boxes) {
+        std::vector<RECT> left{box}; // what the ones before leave of it
+        for (const RECT& taken : out) {
+            std::vector<RECT> rest;
+            for (const RECT& r : left) {
+                RECT meet{};
+                if (!IntersectRect(&meet, &r, &taken)) {
+                    rest.push_back(r);
+                    continue;
+                }
+                const RECT around[] = {{r.left, r.top, r.right, meet.top}, {r.left, meet.bottom, r.right, r.bottom},
+                                       {r.left, meet.top, meet.left, meet.bottom}, {meet.right, meet.top, r.right, meet.bottom}};
+                for (const RECT& piece : around)
+                    if (!IsRectEmpty(&piece))
+                        rest.push_back(piece);
+            }
+            left.swap(rest);
+        }
+        out.insert(out.end(), left.begin(), left.end());
+    }
+    return out;
 }
 
 int button_of(int type)
@@ -883,8 +934,34 @@ void draw(void* device, unsigned width, unsigned height)
     const ImDrawData* data = ImGui::GetDrawData();
     if (data == nullptr || !data->Valid || data->CmdListsCount == 0 || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0)
         return;
-    render(device, *data, width, height, static_cast<float>(width) / data->DisplaySize.x,
-           static_cast<float>(height) / data->DisplaySize.y);
+    render(device, *data, width, height,
+           ImVec2(static_cast<float>(width) / data->DisplaySize.x, static_cast<float>(height) / data->DisplaySize.y));
+}
+
+void draw_own_over(void* device, unsigned width, unsigned height, const std::vector<RECT>& boxes)
+{
+    if (g_context == nullptr || !shown() || device != g_device || boxes.empty())
+        return;
+    const ImDrawData* data = ImGui::GetDrawData();
+    if (data == nullptr || !data->Valid || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0)
+        return;
+    const ImGuiContext& g = *g_context;
+    // a tooltip is the window's under the mouse
+    const bool own_tooltip = g.HoveredWindow != nullptr && own_window(g.HoveredWindow->RootWindow);
+    const auto is_own = [&](const ImDrawList* list) {
+        for (const ImGuiWindow* window : g.Windows)
+            if (window->DrawList == list)
+                return (window->RootWindow->Flags & ImGuiWindowFlags_Tooltip) != 0 ? own_tooltip : own_window(window->RootWindow);
+        return false;
+    };
+    const ImVec2 scale(static_cast<float>(width) / data->DisplaySize.x, static_cast<float>(height) / data->DisplaySize.y);
+    const std::vector<RECT> apart = cut_apart(boxes);
+    set_state(device);
+    for (int n = 0; n < data->CmdListsCount; ++n)
+        if (is_own(data->CmdLists[n]))
+            draw_list(device, *data->CmdLists[n], scale, apart);
+    call(device, slot::SetTexture, DWORD{0}, static_cast<void*>(nullptr));
+    reset_state(device, width, height);
 }
 
 void release()
@@ -1084,11 +1161,7 @@ bool blocks_mouse(int ui_x, int ui_y, std::string* owner)
     if (owner != nullptr)
         *owner = g_capture_all ? g_capture_owner : std::string();
     // a game window drawn over ImGui's has the mouse there
-    bool game = false;
-    for (size_t i = 0; !over && !game && i < g_covered.size(); ++i) {
-        const RECT& r = g_covered[i];
-        game = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-    }
+    const bool game = !over && over_game_window(x, y);
     // back to front: whose window is there is the last one's, on top
     for (size_t i = 0; !g_capture_all && !game && i < g_rects.size() && (owner != nullptr || !over); ++i) {
         const RECT& r = g_rects[i];
@@ -1157,25 +1230,6 @@ void shown_windows_of(const std::vector<std::string>& owners, std::vector<RECT>&
             continue;
         const std::string owner = owner_of_window(window);
         if (std::find(owners.begin(), owners.end(), owner) == owners.end())
-            continue;
-        ImRect r = window->Rect();
-        layout::visual_rect(window, r.Min.x, r.Min.y, r.Max.x, r.Max.y); // as it's drawn (Addons > Layout's scale)
-        out.push_back({static_cast<LONG>(std::floor(r.Min.x)), static_cast<LONG>(std::floor(r.Min.y)),
-                       static_cast<LONG>(std::ceil(r.Max.x)), static_cast<LONG>(std::ceil(r.Max.y))});
-    }
-}
-
-void own_windows(std::vector<RECT>& out)
-{
-    if (g_context == nullptr || !shown())
-        return;
-    const ImGuiContext& g = *g_context;
-    for (const ImGuiWindow* window : g.Windows) {
-        const bool was_shown = g_in_frame ? window->WasActive : window->Active;
-        if (!was_shown || window->Hidden || window->Name == nullptr ||
-            (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip)) != 0)
-            continue;
-        if (!own_window(window))
             continue;
         ImRect r = window->Rect();
         layout::visual_rect(window, r.Min.x, r.Min.y, r.Max.x, r.Max.y); // as it's drawn (Addons > Layout's scale)

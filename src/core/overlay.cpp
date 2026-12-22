@@ -988,12 +988,14 @@ void draw(void* device, const d3d8::SurfaceDesc& desc, unsigned width, unsigned 
 // copies were taken as the game drew them, without that text, and covered it where it was drawn (and, with the renderer,
 // their places were cut out of VanaCore's layer). The macro bar meeting an addon's window under it (vana.ui.game_on_top,
 // fancychat's menus.ontop) lost every name and label while its macros still worked (reported 2026-11-14 by Arestia, the
-// bar bigger with the interface scaled up). Outside those windows the text stays as drawn once.
+// bar bigger with the interface scaled up). Then VanaCore's own windows over them (gui::draw_own_over: /vana, its minimized
+// tile). Outside those windows both stay as drawn once.
 void redraw_raised(void* device, unsigned width, unsigned height)
 {
     short rects[raise::kMost * 2][4] = {};
     const int count = raise::laid(rects, raise::kMost * 2);
     text::Crop boxes[raise::kMost * 2] = {};
+    std::vector<RECT> places; // the same
     int n = 0;
     for (int i = 0; i < count; ++i) {
         float x0 = 0, y0 = 0, x1 = 0, y1 = 0, scale = 0;
@@ -1002,6 +1004,7 @@ void redraw_raised(void* device, unsigned width, unsigned height)
             continue;
         boxes[n++] = {static_cast<int>(std::floor(x0)), static_cast<int>(std::floor(y0)), static_cast<int>(std::ceil(x1)),
                       static_cast<int>(std::ceil(y1))};
+        places.push_back({boxes[n - 1].left, boxes[n - 1].top, boxes[n - 1].right, boxes[n - 1].bottom});
     }
     d3d8::Saved state;
     if (n == 0) {
@@ -1011,6 +1014,7 @@ void redraw_raised(void* device, unsigned width, unsigned height)
     graphics::own_pixels(true); // (where draw drew it: VanaCore's layer, the drawn pixels)
     if (text::begin(device, width, height, state)) {
         text::replay(device, boxes, n);
+        gui::draw_own_over(device, width, height, places);
         text::end(device, state);
     } else {
         text::replay(device, nullptr, 0);
@@ -1203,7 +1207,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         const stats::Scope timing(stats::kInterface);
         draw(device, desc, width, height);
         raise::put(device); // the game's windows that go on top, over everything drawn since the game drew them
-        redraw_raised(device, width, height); // ... and VanaCore's text over them again on top
+        redraw_raised(device, width, height); // ... and VanaCore's text and own windows over them again on top
     }
     screenshot::after_overlay(device);
     graphics::own_drawing(false);
