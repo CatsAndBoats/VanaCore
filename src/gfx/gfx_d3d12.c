@@ -525,7 +525,6 @@ typedef struct FxSettings
     float dlss5_scale;
     /* the models the DLSS helper runs: DLSS's render preset (0 its own choice; 11 K, 13 M, 6 F...) and DLSS 5's */
     float dlss_preset, dlss5_preset;
-    float dlss5_any_card; /* 1: DLSS 5 tried on any card DLSS runs on, not the RTX 50 alone (dlss_card) */
     /* DLSS 5 and the game's effects (spells, flames, glows: what it draws into the scene after its world). 1: kept out of
      * DLSS 5 - it's handed the scene as it was before them, and they're added back onto its picture before DLSS
      * (dlss_run, the helper's fxadd). 1: its lights - their additive draws (el_emit) lifted above white in the colour
@@ -8484,7 +8483,6 @@ static const struct
     { "dlss5_scale", offsetof(FxSettings, dlss5_scale), 1.0f },
     { "dlss_preset", offsetof(FxSettings, dlss_preset), 0.0f },
     { "dlss5_preset", offsetof(FxSettings, dlss5_preset), 0.0f },
-    { "dlss5_any_card", offsetof(FxSettings, dlss5_any_card), 0.0f },
     { "dlss5_fx_out", offsetof(FxSettings, dlss5_fx_out), 0.0f },
     { "dlss5_fx_light", offsetof(FxSettings, dlss5_fx_light), 1.0f },
     { "dlss5_fx_gain", offsetof(FxSettings, dlss5_fx_gain), 5.0f },
@@ -11676,8 +11674,7 @@ static void el_on_draw(const GfxDraw* d)
 static UINT g_vendor; /* the device's graphics card's PCI vendor (make_device): DLSS is NVIDIA's only */
 static UINT g_device_id; /* ... and its device */
 
-/* DLSS on an NVIDIA RTX 20 or later, DLSS 5 (nr) on an RTX 50 (dlss_ipc.h VANA_DLSS5_CARD), or with dlss5_any_card
- * wherever DLSS does (NGX then says whether NVIDIA's DLL takes the card). Cards without tensor cores
+/* DLSS on an NVIDIA RTX 20 or later, DLSS 5 (nr) on an RTX 50 (dlss_ipc.h VANA_DLSS5_CARD). Cards without tensor cores
  * (a GTX 1080) crashed with it on, and with [graphics] dlss kept on, again at each start: they never start the helper.
  * Frame generation (an RTX 40 or later) isn't checked here: NGX tells the helper, and DLSS runs without it on others. */
 static int dlss_card(int nr)
@@ -11685,7 +11682,7 @@ static int dlss_card(int nr)
     const UINT id = g_device_id;
     if (g_vendor != VENDOR_NVIDIA)
         return 0;
-    if (nr && g_fxs.dlss5_any_card == 0.0f)
+    if (nr)
         return VANA_DLSS5_CARD(id);
     return id >= DEVICE_RTX30
            || (id >= DEVICE_RTX20 && id < DEVICE_RTX20_END && (id < DEVICE_RTX20_GTX || id >= DEVICE_RTX20_GTX_END));

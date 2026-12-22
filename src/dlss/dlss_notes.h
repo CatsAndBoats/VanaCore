@@ -48,8 +48,6 @@ void made(const VanaDlssShared* sh)
         say("DLSS helper: DLSS 5: not running: %s", !g_nr_available                ? g_nr_why.c_str()
                                                     : VANA_DLSS5_CARD(g_device_id) ? "its switch is off"
                                                                                    : "this isn't an RTX 50 card (or its switch is off)");
-    else if (!VANA_DLSS5_CARD(g_device_id))
-        say("DLSS helper: DLSS 5: tried on a card it isn't for (Allow on any RTX card is on)");
     else if (!g_nr_available)
         say("DLSS helper: DLSS 5: on in the settings, not running: %s", g_nr_why.c_str());
     else if (sh->color_format != DXGI_FORMAT_R16G16B16A16_FLOAT)

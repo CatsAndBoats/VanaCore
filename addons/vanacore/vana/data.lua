@@ -2477,8 +2477,6 @@ TIPS.rows = {
     ['graphics.effects.dlss_motion_plants'] = 'Also tells DLSS, FSR and frame generation how the zone\'s trees and grass sway. '
         .. 'Off, they move with the scene, which frame generation handles better. On, frame generation tears them.',
     -- DLSS 5's Advanced Settings
-    ['graphics.effects.dlss5_any_card'] = 'Unlocks DLSS 5 on RTX 20, 30 and 40 cards, to try it. NVIDIA\'s current DLSS 5 file only runs '
-        .. 'on an RTX 50: on other cards it refuses, and DLSS carries on without it. Off: RTX 50 only.',
     ['graphics.effects.dlss5_rebuild'] = 'DLSS 5 may only take up Look, Intensity, Tone, Structure, Skin structure and Find its own mask '
         .. 'when it starts. On: it restarts a second after you stop changing them, so the change shows. DLSS is off for the few '
         .. 'seconds that takes.',
@@ -5035,9 +5033,6 @@ local TABS = {
                 -- the zone's plants' own motion too (off: the depth's; frame generation tore them when given their own)
                 needs_dx12(toggle('Motion for plants', FX, 'dlss_motion_plants', false)),
                 inner_sub('Advanced DLSS 5', nil, 'in'),
-                -- DLSS 5 tried on a card it's locked on (an RTX 20, 30 or 40): never locked itself (no dlss5_why); the section
-                -- unlocks with it (M.dlss5_seen), and locks again with NVIDIA's reason if its file refuses the card
-                needs_dx12(toggle('Allow on any RTX card', FX, 'dlss5_any_card', false)),
                 -- DLSS 5's own model number: not named by NVIDIA yet. 0 is its default; the others are for trying, with the
                 -- Resolution line's timing (/vana stats) saying what each costs
                 needs_dx12(dlss5_why(choice('Model (to try)', FX, 'dlss5_preset', '0', { { '0', 'Default' }, { '1', 'Model 1' }, { '2', 'Model 2' },

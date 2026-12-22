@@ -905,7 +905,7 @@ ID3D12Resource* texture(DXGI_FORMAT format, unsigned w, unsigned h, D3D12_RESOUR
 }
 
 // Whether there's a DLSS 5 to ask for: its DLL beside this program (NGX's answer comes when the feature is made). The card
-// is the game's to check (gfx_d3d12.c dlss_card): its dlss5_any_card has it tried on any
+// is the game's to check (gfx_d3d12.c dlss_card)
 void nr_start()
 {
     wchar_t path[MAX_PATH];
