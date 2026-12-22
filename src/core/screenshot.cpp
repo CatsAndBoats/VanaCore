@@ -23,6 +23,7 @@
 #include "game.hpp"
 #include "plugins.hpp"
 #include "graphics.hpp"
+#include "imports.hpp"
 #include "log.hpp"
 #include "window.hpp"
 
@@ -456,10 +457,52 @@ bool read_clipboard(const wchar_t* ini)
     return ini == nullptr || ini[0] == L'\0' || GetPrivateProfileIntW(L"screenshots", L"clipboard", 1, ini) != 0;
 }
 
+// ---- the game's own screenshots ----------------------------------------------------------------
+// The game's own screenshot key (its keyboard settings; not VanaCore's Print Screen) makes PlayOnline's
+// pub\homeNN\open\ScreenShots\FinalFantasyXI\ with one CreateDirectoryA, then has PlayOnline count what's in
+// ...\ScreenShots\ and waits in a loop until the count is above 0 (retail FFXiMain 0x1C2070). Where ScreenShots isn't there
+// (a PlayOnline that never made its open\ folders), that CreateDirectoryA fails for the missing folder above it, the count
+// is 0 every time and the game stops for good (issue 101). So the game's CreateDirectoryA makes the folders above too.
+
+using CreateDirectoryAFn = BOOL(WINAPI*)(LPCSTR path, LPSECURITY_ATTRIBUTES security);
+CreateDirectoryAFn g_create_directory = nullptr;
+
+BOOL WINAPI game_create_directory(LPCSTR path, LPSECURITY_ATTRIBUTES security)
+{
+    if (g_create_directory(path, security))
+        return TRUE;
+    if (path == nullptr || GetLastError() != ERROR_PATH_NOT_FOUND)
+        return FALSE;
+    std::string folder(path);
+    while (folder.size() > 3 && (folder.back() == '\\' || folder.back() == '/'))
+        folder.pop_back();
+    // each folder above it, outermost first (a drive's root or a share's name just fails: it's there)
+    for (size_t at = folder.find_first_of("\\/", 3); at != std::string::npos; at = folder.find_first_of("\\/", at + 1))
+        CreateDirectoryA(folder.substr(0, at).c_str(), nullptr);
+    const BOOL made = g_create_directory(path, security);
+    const DWORD error = GetLastError();
+    static bool said = false;
+    if (!said) {
+        said = true;
+        log::write(L"Screenshots: the game's folder %hs %ls with the folders above it", path,
+                   made ? L"made" : L"couldn't be made");
+    }
+    SetLastError(error);
+    return made;
+}
+
+void on_game_loaded(HMODULE module)
+{
+    if (!imports::hook(module, "KERNEL32.dll", "CreateDirectoryA", &game_create_directory, g_create_directory))
+        log::write(L"Screenshots: the game's CreateDirectoryA couldn't be hooked: its own screenshot key can stop the game "
+                   L"where PlayOnline's ScreenShots folder isn't there");
+}
+
 } // namespace
 
 void install(const wchar_t* install_dir, const wchar_t* ini)
 {
+    imports::when_loaded(L"FFXiMain.dll", &on_game_loaded);
     g_folder = std::wstring(install_dir) + L"\\screenshots";
     g_default_overlays = read_overlays(ini);
     g_copy_to_clipboard = read_clipboard(ini);
