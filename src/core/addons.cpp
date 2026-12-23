@@ -437,7 +437,10 @@ bool call(Addon& addon, int nargs, int nresults, std::string& error)
     {
         // in ImGui's frame, VanaCore's own addons draw in its interface's pixels
         const ownspace::Scope pixels(addon.context.flavour == lua_api::Flavour::VanaCore);
+        const int over = ashita_addon ? layout::drawn_over_all() : -1;
         status = guarded_pcall(L, nargs, nresults, base, fault);
+        if (over >= 0)
+            layout::drew_over_all("ashita/" + addon.context.name, over);
     }
     --addon.busy;
     --g_depth;
@@ -3076,6 +3079,8 @@ bool on_mouse(int type, int x, int y, int game_x, int game_y, int delta, bool bl
     // The keys held with it: 1 Shift, 2 Ctrl, 4 Alt
     const int modifiers = ((GetKeyState(VK_SHIFT) & 0x8000) != 0 ? 1 : 0) | ((GetKeyState(VK_CONTROL) & 0x8000) != 0 ? 2 : 0) |
                           ((GetKeyState(VK_MENU) & 0x8000) != 0 ? 4 : 0);
+    const int message = type + WM_MOUSEFIRST;
+    const bool press = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK || message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK;
     bool taken = false;
     for (size_t i = 0; i < g_addons.size(); ++i) {
         Addon& addon = *g_addons[i];
@@ -3093,6 +3098,8 @@ bool on_mouse(int type, int x, int y, int game_x, int game_y, int delta, bool bl
         int at_x = game_pixels ? game_x : x, at_y = game_pixels ? game_y : y;
         if (addon.context.flavour == Flavour::Windower) // its text and shapes where it placed them (moved in Addons > Layout)
             ui::to_own("windower/" + addon.context.name, type, at_x, at_y);
+        else if (game_pixels && press)
+            layout::mouse_for("ashita/" + addon.context.name, at_x, at_y);
         lua_pushinteger(L, at_x);
         lua_pushinteger(L, at_y);
         lua_pushinteger(L, delta);

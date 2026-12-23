@@ -21,6 +21,8 @@ struct ImGuiWindow;
 //     addon draws itself), with its child windows, its popups and a tooltip over it, and what it draws on ImGui's
 //     foreground and background lists between its Begin and End. The addon lays it out at its own size; only the drawing
 //     is scaled, and the mouse over it is taken back into its own pixels, so clicks and drags land where they're drawn.
+//   - a window its addon puts beside another of its windows, or opens from it, is drawn beside that one as it's drawn, at its
+//     scale (layout_attach.h).
 // Game thread.
 namespace vanacore::layout {
 
@@ -53,6 +55,15 @@ void after_new_frame();
 // A mouse message's point (gui::on_mouse, between frames), put into a scaled window's own pixels as before_new_frame
 // puts the frame's: a press there is ImGui's at the place it's drawn, not where it would be unscaled.
 void mouse_at(float& x, float& y);
+
+// A press's point (the game's pixels) as Ashita addon `owner` is told of it: over a menu or list of its that's drawn with the
+// scaled window it was opened from (layout_attach.h), put into that menu's own pixels. XIHQ takes the clicks in its menus so.
+void mouse_for(const std::string& owner, int& x, int& y);
+
+// Around a call into an addon: how much is on ImGui's foreground list (-1: nothing to note), and after it, whose what came on
+// is. What it draws there for a gamepad, over a window of its own drawn scaled, is put where that is drawn (layout_pad.h).
+int drawn_over_all();
+void drew_over_all(const std::string& owner, int from);
 
 // Around ImGui::Begin(name) for an addon or plugin, `owner` who it is ("ashita/partyfinder", "vanacore/keybinds",
 // "plugin/minimap"): its place before; after, what it draws from there on noted (for its scale). And before its End.

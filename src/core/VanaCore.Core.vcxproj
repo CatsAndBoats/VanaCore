@@ -629,6 +629,9 @@ exit /b 0</Command>
     <ClInclude Include="gui.hpp" />
     <ClInclude Include="layout.hpp" />
     <ClInclude Include="layout_account.h" />
+    <ClInclude Include="layout_attach.h" />
+    <ClInclude Include="layout_clip.h" />
+    <ClInclude Include="layout_pad.h" />
     <ClInclude Include="layout_drag.h" />
     <ClInclude Include="layout_saved.hpp" />
     <ClInclude Include="objectscale.hpp" />

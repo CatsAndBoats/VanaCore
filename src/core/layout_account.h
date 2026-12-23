@@ -8,7 +8,7 @@
 //   - One that goes about by itself (a window at the target, a tooltip) isn't held to a place: it's kept as how far from its
 //     addon's place the player moved it (Place::follows).
 //   - One a click opens (a menu, a list over its button) isn't kept till the player moves it, and one that opens somewhere else
-//     than it last did goes about by itself. Kept where it first opened, XIHQ's Main Menu lists all went to one place, then,
+//     than it last did goes about by itself, as does one attached to another window (layout_attach.h: XIHQ's Armoury Chest). Kept where it first opened, XIHQ's Main Menu lists all went to one place, then,
 //     each click taken for a move of the player's, off the screen (reported 2026-12-23).
 
 constexpr ULONGLONG kStill = 3000;  // a move is kept once nothing has moved it for this long (ms)
@@ -201,7 +201,7 @@ void account_window(const char* name, Seen& s, bool appearing)
     begin_track(t, s.owner, now);
     t.clicked = mouse_held() || now < g_click_until;
     t.based = false; // (where it opens isn't a move from where it was closed)
-    if (elsewhere && (t.clicked || now >= t.settle))
+    if (!s.attached.to.empty() || (elsewhere && (t.clicked || now >= t.settle)))
         follow(name, t, now);
     else if (elsewhere)
         wander(name, t, now);

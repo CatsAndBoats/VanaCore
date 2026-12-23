@@ -45,14 +45,28 @@ bool on_the_way(ImVec2 went, ImVec2 from, ImVec2 to)
     return within(went.x, to.x - from.x) && within(went.y, to.y - from.y);
 }
 
-// The mouse is pressed in `s`'s window, and its addon puts it at `top_left` (`raw` as it gave it: addon_places): from where it
-// is now, along with the mouse. Not one that asks for the place it asked for before, or that with the mouse's move: it
-// keeps its own place, and doesn't read back where it's drawn.
-bool addon_drags(const Seen& s, ImVec2 top_left, ImVec2 raw)
+// The window with what the mouse presses in it (null: none), and that as the last frame ended: a press let go in a window drawn
+// before the one it moves is over when that one is begun
+const ImGuiWindow* g_pressed = nullptr;
+const ImGuiWindow* pressed_window()
 {
     const ImGuiContext& g = *GImGui;
-    if (s.window == nullptr || g.ActiveId == 0 || g.ActiveIdSource != ImGuiInputSource_Mouse || g.ActiveIdWindow == nullptr ||
-        g.ActiveIdWindow->RootWindow != s.window)
+    return g.ActiveId != 0 && g.ActiveIdSource == ImGuiInputSource_Mouse && g.ActiveIdWindow != nullptr ? g.ActiveIdWindow->RootWindow : nullptr;
+}
+
+bool held_by_docked(const std::string& name, const ImGuiWindow* held); // layout_attach.h
+
+// The mouse is pressed in window `name` (or in one docked to it, whose title bar moves both: XIHQ's Armoury Chest), and its
+// addon puts it at `top_left` (`raw` as it gave it: addon_places): from where it is now, along with the mouse. Not one that asks
+// for the place it asked for before, or that with the mouse's move: it keeps its own place, and doesn't read back where it's drawn.
+bool addon_drags(const std::string& name, const Seen& s, ImVec2 top_left, ImVec2 raw)
+{
+    if (s.window == nullptr || !s.attached.to.empty()) // (an attached one goes where the other does)
+        return false;
+    const ImGuiWindow* pressed = pressed_window();
+    if (pressed == nullptr)
+        pressed = g_pressed;
+    if (pressed != s.window && !held_by_docked(name, pressed))
         return false;
     if (s.gave_valid) {
         const ImVec2 asked(raw.x - s.asked.x, raw.y - s.asked.y);
