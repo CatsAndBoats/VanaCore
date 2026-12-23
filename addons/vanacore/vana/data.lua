@@ -2529,7 +2529,7 @@ TIPS.rows = {
     -- Draw distance
     ['graphics.drawdistance.enabled'] = 'On: the distances below apply. Off: the game\'s own.',
     ['graphics.trees.extend'] = 'The giant trees the game cuts off where its fog used to hide them grow on up into the sky, branches and all. The Sanctuary of Zi\'Tah so far.',
-    ['graphics.drawdistance'] = 'How far away scenery (buildings, trees, ground) is drawn. 1x is the game\'s.',
+    ['graphics.drawdistance'] = 'How far away scenery (buildings, trees, ground, water) is drawn. 1x is the game\'s.',
     ['graphics.drawdistance.objects'] = 'How far away trees, rocks and other objects are drawn, as many times their own distance. '
         .. 'Never farther than Scenery.\n'
         .. 'Game: the game\'s own, about 3x at 10x Scenery. Higher costs frames.',

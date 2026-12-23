@@ -16,6 +16,10 @@ namespace vanacore::water {
 // again in it only for more water).
 void on_frame();
 
+// Whether a resource of the game's (a model, an effect's generator) is kept under one of a zone DAT's water directories. Only
+// its names are read: neither hook is needed.
+bool kept_as_water(const char* resource);
+
 // [graphics] water.log=1: every map model and effect mesh the game loads logged with the directories above it, water or not (to find the
 // names of more water directories).
 void set_log(bool on);

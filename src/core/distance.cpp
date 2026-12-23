@@ -18,6 +18,7 @@
 #include "packets.hpp"
 #include "plugins.hpp"
 #include "scan.hpp"
+#include "water.hpp"
 
 namespace vanacore::distance {
 namespace {
@@ -150,6 +151,7 @@ constexpr char kEffectFade[] = "8B 13 8B CB FF 52 44 D9 54 24 18 D8 1D ?? ?? ?? 
 constexpr std::uintptr_t kEffectFadeOthers = 0x32; // the jne's rel32 to the rest's: fcomp [zero] there (6 bytes), the distance in st0
 constexpr std::uintptr_t kEffectFadeFar = 0x86;    // 0x48's far band: fcomp [ebp+0Ch]; fnstsw ax (5 bytes), the distance in st0
 constexpr std::size_t kEffectFadeOthersSize = 6, kEffectFadeFarSize = 5;
+constexpr std::size_t kEffectFadeStub = 48; // the room for each of the two's stubs
 
 // The zones held at the game's own scenery distance (drawdistance.large_off). With no view lists the game draws a zone
 // whole from its quadtree, every piece in view out to the draw distance, and at 5x Al'Taieu's is nearly all of it (7,385
@@ -1076,16 +1078,19 @@ float lamp_scale(float end)
     return end > 0.0f && lamps > end ? lamps / end : 1.0f;
 }
 
+#include "distance_water.h" // which effects are the zone's water, and how far they go
+
 // kEffectReach's stub: a generator's distance for its test, against the distance at step[1]
 float __cdecl effect_reach_distance(const std::uint8_t* generator, const float* step, float d)
 {
-    return d / (effect_fades(generator) ? lamp_scale(step[1]) : g_effect_reach);
+    const float own = effect_fades(generator) ? lamp_scale(step[1]) : g_effect_reach;
+    return d / (std::max)(own, water_scale(generator));
 }
 
 // kEffectFade's stubs: a copy's distance for its fade step (its far end at op[2], 0x48's at op[4])
-float __cdecl effect_fade_distance(const std::uint8_t* op, float d)
+float __cdecl effect_fade_distance(const std::uint8_t* generator, const std::uint8_t* op, float d)
 {
-    return d / lamp_scale(float_at(op + (op[0] == 0x48 ? 4 : 2) * 4));
+    return d / (std::max)(lamp_scale(float_at(op + (op[0] == 0x48 ? 4 : 2) * 4)), water_scale(generator));
 }
 
 // The rel32 at code[at] (code going to stub) that reaches target
@@ -1111,11 +1116,12 @@ bool jump_to_stub(std::uintptr_t at, std::size_t size, std::uint8_t* stub, const
 // (the steps after it read the distance from there), then back
 bool effect_fade_site(std::uintptr_t at, std::size_t size, std::uint8_t* stub)
 {
-    // pushad; sub esp,4; fstp [esp]; push ebp; call effect_fade_distance; add esp,8; popad; fst [esp+18h]
-    std::uint8_t code[32] = {0x60, 0x83, 0xEC, 0x04, 0xD9, 0x1C, 0x24, 0x55, 0xE8, 0, 0, 0, 0,
-                             0x83, 0xC4, 0x08, 0x61, 0xD9, 0x54, 0x24, 0x18};
-    constexpr std::size_t ahead = 21;
-    put_rel(code, 9, stub, reinterpret_cast<const void*>(&effect_fade_distance));
+    // pushad; sub esp,4; fstp [esp]; push ebp; push [esp+70h] (the generator: kEffectUpdate's [esp+48h], under what's pushed here);
+    // call effect_fade_distance; add esp,0Ch; popad; fst [esp+18h]
+    std::uint8_t code[kEffectFadeStub] = {0x60, 0x83, 0xEC, 0x04, 0xD9, 0x1C, 0x24, 0x55, 0xFF, 0x74, 0x24, 0x70, 0xE8, 0, 0, 0, 0,
+                                          0x83, 0xC4, 0x0C, 0x61, 0xD9, 0x54, 0x24, 0x18};
+    constexpr std::size_t ahead = 25;
+    put_rel(code, 13, stub, reinterpret_cast<const void*>(&effect_fade_distance));
     std::memcpy(code + ahead, reinterpret_cast<const void*>(at), size);
     code[ahead + size] = 0xE9;
     put_rel(code, ahead + size + 1, stub, reinterpret_cast<const void*>(at + size));
@@ -1135,7 +1141,7 @@ void effect_fade(HMODULE game)
         if (at[0] != 0xD8 || at[1] != 0x1D || at[6] != 0xDF || at[7] != 0xE0)
             others = 0;
     }
-    auto* stub = others != 0 ? static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE,
+    auto* stub = others != 0 ? static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 2 * kEffectFadeStub, MEM_COMMIT | MEM_RESERVE,
                                                                          PAGE_EXECUTE_READWRITE))
                              : nullptr;
     if (stub == nullptr) {
@@ -1143,8 +1149,12 @@ void effect_fade(HMODULE game)
                    L"drawdistance.lamps)");
         return;
     }
+    g_water_fades = water_fade_known(game, site);
+    if (!g_water_fades)
+        log::write(L"Graphics: couldn't find where the game updates its effects; ponds, rivers and fountains keep the game's "
+                   L"distance ([graphics] drawdistance)");
     if (!effect_fade_site(site + kEffectFadeFar, kEffectFadeFarSize, stub) ||
-        !effect_fade_site(others, kEffectFadeOthersSize, stub + 32)) {
+        !effect_fade_site(others, kEffectFadeOthersSize, stub + kEffectFadeStub)) {
         log::write(L"Graphics: couldn't change how far the game fades its effects out ([graphics] drawdistance.lamps)");
         return;
     }
@@ -1164,8 +1174,9 @@ bool effect_reach_stub(std::uintptr_t at, std::uint8_t* stub)
 }
 
 // How far the zone's effects play this frame (kEffectReach), and how far what they make is seen (kEffectFade): lamps' flames
-// (the effects that fade by their distance) by drawdistance.lamps, the rest by drawdistance.effects. Their stubs go in the first
-// time they're wanted and stay: at the game's they divide by 1.
+// (the effects that fade by their distance) by drawdistance.lamps, the rest by drawdistance.effects, and the zone's water as far as
+// the scenery (drawdistance) where that's farther. Their stubs go in the first time they're wanted and stay: at the game's they
+// divide by 1.
 void effect_reach(const Settings& settings)
 {
     const float wanted = settings.effects >= 1.0f ? settings.effects : 1.0f;
@@ -1174,9 +1185,12 @@ void effect_reach(const Settings& settings)
         log::write(L"Graphics: the zone's effects play out to %gx their own distance ([graphics] drawdistance.effects)", wanted);
     if (lamps != g_lamp_reach)
         log::write(L"Graphics: lamps' flames show out to %g yalms, 0 the game's ([graphics] drawdistance.lamps)", lamps);
+    // (a zone held at the game's own distance keeps its water there too)
+    const float water = settings.scenery > 1.0f && !g_whole_held ? settings.scenery : 1.0f;
     g_effect_reach = wanted;
     g_lamp_reach = lamps;
-    if (g_effects_searched || (wanted == 1.0f && lamps == 0.0f))
+    g_water_reach = water;
+    if (g_effects_searched || (wanted == 1.0f && lamps == 0.0f && water == 1.0f))
         return;
     g_effects_searched = true;
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");

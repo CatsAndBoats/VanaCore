@@ -262,6 +262,17 @@ void on_frame()
         log_count();
 }
 
+bool kept_as_water(const char* resource)
+{
+    std::uint32_t name = 0, up[kLevels] = {};
+    if (!read_names(resource, &name, up))
+        return false;
+    for (const std::uint32_t dir : up)
+        if (dir != 0 && water_name(dir))
+            return true;
+    return false;
+}
+
 void set_log(bool on)
 {
     g_log = on;
