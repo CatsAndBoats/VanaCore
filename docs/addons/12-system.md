@@ -218,7 +218,7 @@ vana.ashita.string(table, index[, language])   -- the resource manager's GetStri
 vana.ashita.string(table, text[, language])    -- the index of that text, or -1
 vana.ashita.parse_auto_translate(text, brackets)   -- auto-translate phrases spelled out
 vana.ashita.regex.search / match / replace / split  -- ECMAScript regular expressions ([Chat and commands](05-chat-and-commands.md))
-vana.ashita.execute(file[, parameters])        -- opens the file as Windows would (an editor for a text file); true if it did
+vana.ashita.execute(file[, parameters])        -- opens the file as Windows would (an editor for a text file), without waiting; false if a full path isn't there
 vana.ashita.console(show)                      -- the console window (with [client] attached=1) shown or hidden
 vana.ashita.gui_visible([visible])             -- whether ImGui's windows are drawn; the same as imgui.GetVisible/SetVisible
 vana.ashita.object(name[, interface])          -- an Ashita manager object for the FFI ('fonts', 'primitives', 'resources', 'inventory', 'device'); nil if none

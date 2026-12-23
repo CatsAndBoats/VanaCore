@@ -318,6 +318,7 @@ exit /b 0</Command>
     <ClCompile Include="gamepad.cpp" />
     <ClCompile Include="session.cpp" />
     <ClCompile Include="settings.cpp" />
+    <ClCompile Include="shellopen.cpp" />
     <ClCompile Include="shutdown.cpp" />
     <ClCompile Include="gamesave.cpp" />
     <ClCompile Include="text.cpp" />
@@ -493,6 +494,7 @@ exit /b 0</Command>
     <ClInclude Include="binds.hpp" />
     <ClInclude Include="binds_ashita_keys.h" />
     <ClInclude Include="gamepad.hpp" />
+    <ClInclude Include="shellopen.hpp" />
     <ClInclude Include="shutdown.hpp" />
     <ClInclude Include="gamesave.hpp" />
     <ClInclude Include="camera.hpp" />

@@ -2,8 +2,6 @@
 
 #include <windows.h>
 
-#include <shellapi.h>
-
 #include <lua.hpp>
 
 #include <cstdint>
@@ -15,6 +13,7 @@
 #include "chat.hpp"
 #include "compat/ashita/host.hpp"
 #include "gui.hpp"
+#include "shellopen.hpp"
 
 namespace vanacore::lua_ashita {
 namespace {
@@ -235,11 +234,9 @@ int regex_split(lua_State* L)
 // ashita.execute(file, parameters): the file opened as Windows opens it (luashitacast's profile in its editor)
 int ashita_execute(lua_State* L)
 {
-    const std::wstring file = widen(luaL_checkstring(L, 1));
-    const std::wstring parameters = widen(luaL_optstring(L, 2, ""));
-    const auto result = reinterpret_cast<std::intptr_t>(
-        ShellExecuteW(nullptr, L"open", file.c_str(), parameters.empty() ? nullptr : parameters.c_str(), nullptr, SW_SHOWNORMAL));
-    lua_pushboolean(L, result > 32);
+    const char* file = luaL_checkstring(L, 1);
+    const char* parameters = luaL_optstring(L, 2, "");
+    lua_pushboolean(L, shellopen::open(widen(file), widen(parameters)));
     return 1;
 }
 

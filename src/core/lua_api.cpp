@@ -4,7 +4,6 @@
 
 #include <commdlg.h>
 #include <mmsystem.h>
-#include <shellapi.h>
 
 #include <lua.hpp>
 
@@ -88,6 +87,7 @@
 #include "raise.hpp"
 #include "registry.hpp"
 #include "settings.hpp"
+#include "shellopen.hpp"
 #include "targetwin.hpp"
 #include "scan.hpp"
 #include "text.hpp"
@@ -1385,7 +1385,7 @@ int open_url(lua_State* L)
 {
     const char* url = luaL_checkstring(L, 1);
     const bool web = _strnicmp(url, "http://", 7) == 0 || _strnicmp(url, "https://", 8) == 0;
-    lua_pushboolean(L, web && reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", url, nullptr, nullptr, SW_SHOWNORMAL)) > 32);
+    lua_pushboolean(L, web && shellopen::open(widen(url)));
     return 1;
 }
 

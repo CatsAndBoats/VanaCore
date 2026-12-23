@@ -2,7 +2,6 @@
 #include "addons.hpp"
 
 #include <windows.h>
-#include <shellapi.h>
 
 #include <lua.hpp>
 
@@ -67,6 +66,7 @@
 #include "raise.hpp"
 #include "resource.hpp"
 #include "screenshot.hpp"
+#include "shellopen.hpp"
 #include "sortorder.hpp"
 #include "ui.hpp"
 #include "usercaches.hpp"
@@ -1190,7 +1190,7 @@ void addon_link(Addon& addon)
         say_error("Addon '" + addon.display + "' does not have a homepage link.");
         return;
     }
-    ShellExecuteA(nullptr, "open", link.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    shellopen::open(std::wstring(link.begin(), link.end()));
 }
 
 // /addon load|unload|reload <name>... [vanacore|ashita|windower], /addon list; and Ashita's others: silent [0|1],

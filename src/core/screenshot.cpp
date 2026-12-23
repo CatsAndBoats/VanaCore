@@ -2,7 +2,6 @@
 
 #include <windows.h>
 
-#include <shellapi.h>
 #include <wincodec.h>
 
 #include <algorithm>
@@ -25,6 +24,7 @@
 #include "graphics.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "shellopen.hpp"
 #include "window.hpp"
 
 #include "../gfx/vanacore_gfx.h"
@@ -518,9 +518,7 @@ void open_folder()
     if (g_folder.empty())
         return;
     CreateDirectoryW(g_folder.c_str(), nullptr); // so it opens before the first shot
-    const bool ok = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", g_folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
-    log::write(L"Screenshots: open %ls: %ls", g_folder.c_str(), ok ? L"ok" : L"failed");
-    if (!ok)
+    if (!shellopen::open(g_folder))
         report("Screenshot folder couldn't be opened: " + narrow(g_folder));
 }
 
