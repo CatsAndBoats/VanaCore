@@ -728,6 +728,7 @@ end
 -------------------------------------------------------------------------------
 
 M.SW_W, M.SW_H = 32, 17
+M.ROW_ROUND = 7 -- the corners of a row's band: under the mouse, picked (the Addons list's open one), its menu open
 
 -- `colour`: the track's when on (row.colour: the Buttons tabs' Enable, light green), the accent's if none
 -- a round-ended pill shaded left to right, `from` to `to` (colours), one rectangle for each pixel row of the corners and one
@@ -1037,7 +1038,7 @@ end
 -- less M.TAB_PAD, `y` their top, M.TABS_H tall: a sunken bar round them all, each tab a pill in it, the one picked (`index`) lit
 -- in bright cyan, the rest dim (lighter under the mouse). No line. Returns index and whether it changed.
 M.TABS_H = 30
-M.TAB_PAD = 14 -- from `x` to the names' left (the bar stands 4 out from the names, a pill's own room is 12 either side)
+M.TAB_PAD = 14 -- from `x` to the names' left (the bar starts 4 left of `x` + this; every caller passes 4 more, so it starts on the page's edge)
 
 -- the tab picked's pill: round, shaded left to right, dark blue to the accent's (the header's tabs'), one rectangle for each pixel
 -- row of the corners and one for the rest, so there's no seam. `scale` its alpha.

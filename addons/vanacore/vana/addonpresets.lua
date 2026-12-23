@@ -997,7 +997,7 @@ function ap.row_menu(row, id, x, y, w, h)
     if not imgui.IsPopupOpen(menu) then
         return
     end
-    M.outline(imgui.GetWindowDrawList(), x + S(4), y, w - S(8), h, P.accent_lo, S(3), 0, 1) -- (whose menu it is)
+    M.outline(imgui.GetWindowDrawList(), x + S(4), y, w - S(8), h, P.accent_lo, S(M.ROW_ROUND), 0, 1) -- (whose menu it is)
     M.push_popup_style()
     if imgui.BeginPopup(menu) then
         M.push(fonts.text, BODY - 0.5)

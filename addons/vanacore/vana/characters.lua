@@ -576,7 +576,7 @@ local function draw_character(row, id, lx, right, cy, alpha)
     local game = chars.online(e.name)
     local main = row.role == 'Main'
     -- the right, right to left: down, up, Make Main, group
-    local x = right - S(10)
+    local x = right - S(4)
     if not main then
         if M.icon_button(id .. '.down', x, cy, 'down', 9, P.text, P.dim, row.alt < row.alts) then
             chars.move(e.name, 1)
@@ -642,7 +642,7 @@ local function draw_group(row, id, lx, right, cy, alpha)
     if g == nil then
         return
     end
-    local x = right - S(10)
+    local x = right - S(5)
     if trash(id, x, cy, 'group:' .. g.name, 'Delete the group (its characters are kept, in no group)', true) then
         chars.remove_group(g.name)
         return
@@ -725,6 +725,7 @@ local function draw_copies(row, id, lx, right, cy, alpha)
     local st = M.st
     for i, c in ipairs(copies) do
         local bx = lx + (i - 1) * (cw + gap)
+        local cw = i == #copies and right - bx or cw -- (the last to the page's edge: the widths are rounded down)
         local armed = st.armed ~= nil and st.armed[1] == c.action and now < st.armed[2]
         local sent = st.copied ~= nil and st.copied[1] == c.action and now < st.copied[2]
         local label, icon, kind = c.label, c.icon, 'ghost'

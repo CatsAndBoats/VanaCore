@@ -1784,8 +1784,8 @@ local ROW_H = 31
 local CONTROLS_H = 70 -- a controls row's panel (the HUD's Settings: what the mouse does to the boxes)
 local FILTER_GAP = 8 -- above the Addons and Plugins pages' search row
 local PAD = 18     -- the sidebar's margin, and the page's title line's
-local LEFT = 12    -- the page's margin on the left: the names and the body
-local RIGHT = 9    -- the page's margin on the right
+local LEFT = 12    -- the page's margin on the left: the names, and every box, field, tab bar and button at the left, start on it
+local RIGHT = 9    -- the page's margin on the right: every box, control, icon and button at the right ends on it
 local PAD_ROW = 40 -- a gamepad's line: its name, its id under it
 local LAYOUT_TITLE_W = 96 -- the Layout page's window names, before their X, Y and Scale
 -- Graphics > Toggles: a chip a layer, three to a line (LAYER_GAP between them)
@@ -2603,7 +2603,7 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
         -- two lines typed in on one row, an arrow between (a menu button's name -> its command; data.lua's own_buttons), and
         -- a bin after them: row.parts their rows (text_box), row.delete { run, tip }, asked twice as a saved row's bin is
         local first, second = S(130), S(M.SLIDER_W - M.RESET_W)
-        local bin_x = right - S(10)
+        local bin_x = right - S(6)
         local at = right - S(26) - second
         -- (the name's box first: Tab goes from box to box in the order they're drawn)
         text_box(row.parts[1], id .. '.1', at - S(22) - first, first, cy, enabled, alpha)
@@ -3003,7 +3003,7 @@ local function draw_extension(row, id, x, w, lx, right, cy, alpha)
     local dl = imgui.GetWindowDrawList()
     local reading = M.help_showing(row)
     if reading then
-        M.fill(dl, x + S(4), cy - S(ROW_H) / 2, w - S(8), S(ROW_H), P.accent_bg, S(3), 0, 0.9)
+        M.fill(dl, x + S(4), cy - S(ROW_H) / 2, w - S(8), S(ROW_H), P.accent_bg, S(M.ROW_ROUND), 0, 0.9)
     end
     local sx = right - S(M.SW_W)
     local on, flipped = M.switch(id, sx, cy, row.on, not row.fixed, alpha)
@@ -3204,6 +3204,7 @@ local function draw_layers(row, id, lx, right, y)
     for k, item in ipairs(items) do
         local col, line = (k - 1) % LAYER_COLS, math.floor((k - 1) / LAYER_COLS)
         local x0, y0 = lx + col * (cw + gap), top + line * (ch + gap)
+        local cw = col == LAYER_COLS - 1 and right - x0 or cw -- (the last to the page's edge: the widths are rounded down)
         local locked, was = why[k] ~= nil, kept[item.id] == true and not on[k]
         local hovered, clicked = M.hit(id .. '.' .. item.id, x0, y0, cw, ch)
         local t = M.ease(id .. '.' .. item.id .. '.on', on[k] and 1 or 0, 16)
@@ -3269,7 +3270,7 @@ local function draw_pad(row, lx, right, y)
     local dead = state == 'gone' or state == 'off' or state == 'disabled'
     local tile = S(28)
     if in_use then
-        M.fill(dl, lx - S(8), y + S(3), right - lx + S(16), S(PAD_ROW) - S(6), P.teal, S(6), 0, 0.07)
+        M.fill(dl, lx - S(8), y + S(3), right - lx + S(13), S(PAD_ROW) - S(6), P.teal, S(6), 0, 0.07)
     end
     -- in use: the tile and its icon green
     M.fill(dl, lx, cy - tile / 2, tile, tile, in_use and M.mix(P.well, P.teal, 0.18) or P.well, S(7))
@@ -3437,7 +3438,7 @@ function textfile.draw(row, id, lx, right, y)
         status, colour = lines .. (lines == 1 and ' line' or ' lines'), P.faint
     end
     local room = right - sw - S(8) - rw - S(12) - lx
-    M.text_mid(dl, lx + S(2), cy, M.fit(status, room, fonts.text, SMALL), colour, fonts.text, SMALL)
+    M.text_mid(dl, lx, cy, M.fit(status, room, fonts.text, SMALL), colour, fonts.text, SMALL)
 end
 
 -- A row: its name on the left (a dot in the margin when it takes effect at the next start), its control on the right;
@@ -3499,7 +3500,7 @@ local function draw_row(page, sec, row, x, y, w, ctx)
         return h
     elseif row.kind == 'tabs' then
         -- a tab bar: the tab clicked picked (its rows shown in place of the others: row_height), kept in settings.lua
-        local picked, changed = M.tabs(id, lx - S(M.TAB_PAD), y + S(2), right, row.labels, st.tabs[row.id] or 1, alpha)
+        local picked, changed = M.tabs(id, lx - S(M.TAB_PAD) + S(4), y + S(2), right, row.labels, st.tabs[row.id] or 1, alpha)
         if changed then
             st.tabs[row.id] = picked
             st.picker = nil
@@ -3512,7 +3513,7 @@ local function draw_row(page, sec, row, x, y, w, ctx)
     -- no hover band on a sub-panel's heading, nor on the Addons and Plugins pages' search row (controls, not a setting)
     if hovered and row.kind ~= 'subheader' and row.kind ~= 'extension_filter' and row.kind ~= 'controls' and row.kind ~= 'columns'
         and not M.BANNER_KINDS[row.kind] and not row.big and not (M.apresets ~= nil and M.apresets.KINDS[row.kind]) then
-        M.fill(dl, x + S(4), y, w - S(8), h, P.hover, S(3), 0, 0.8)
+        M.fill(dl, x + S(4), y, w - S(8), h, P.hover, S(M.ROW_ROUND), 0, 0.8)
         if row.window ~= nil and vana.layout ~= nil then
             vana.layout.highlight(row.window) -- a Layout window's row: it's outlined in the game
         end
@@ -3713,7 +3714,7 @@ local function draw_row(page, sec, row, x, y, w, ctx)
             local now = clock()
             local confirm = st.confirm
             local asking = confirm ~= nil and confirm.name == 'delete:' .. row.label and now - confirm.at < 3
-            local clicked, hov = M.icon_button(id .. '.delete', right - S(10), cy, 'trash', 13, P.rose, asking and P.rose or P.faint)
+            local clicked, hov = M.icon_button(id .. '.delete', right - S(6), cy, 'trash', 13, P.rose, asking and P.rose or P.faint)
             if hov then
                 M.tooltip(asking and 'Click again to delete it' or row.delete.tip)
             end
@@ -4082,7 +4083,7 @@ local function draw_row(page, sec, row, x, y, w, ctx)
     if sec.title == 'Gamepads' and row.key == 'gamepad.guid' then
         -- the rescan beside the choice (the Rescan gamepads action's), locked while gamepads are disabled
         local pads_off = (tonumber(vana.config.get('input', 'gamepad.disable') or '') or 0) ~= 0
-        local clicked, hov = M.icon_button(id .. '.rescan', right - S(10), cy, 'reload', 11, P.text, P.dim, not pads_off)
+        local clicked, hov = M.icon_button(id .. '.rescan', right - S(5), cy, 'reload', 11, P.text, P.dim, not pads_off)
         if hov and not pads_off then
             M.tooltip('Looks for gamepads again, as plugging one in does')
         end
@@ -4357,7 +4358,8 @@ M.draw_group = function (page, sec, list, a, b, x, y, w, ctx)
     if view_top == nil or (by + bh >= view_top and by <= view_bottom) then
         local dl = imgui.GetWindowDrawList()
         -- (darker than the status rows' box: P.side_l, the list of pages' left edge, solid; asked for in game, 2026-11-09)
-        M.fill(dl, bx, by, bw, bh, P.side_l, S(5), 0, 1)
+        local status = list[a].kind == 'status'
+        M.fill(dl, bx, by, bw, bh, status and P.well or P.side_l, S(5), 0, status and 0.7 or 1)
         M.outline(dl, bx, by, bw, bh, P.line, S(5))
     end
     local ry = y + S(8)
@@ -4407,19 +4409,7 @@ local function draw_section(page, sec, x, y, w, over_title, rows, hy)
                 j = j + 1
             end
             if total > 0 then
-                local bx, bw = x + S(LEFT) - S(8), w - S(LEFT) - S(RIGHT) + S(16)
-                local by, bh = ry + S(2), total + S(4)
-                local view_top, view_bottom = st.view_top, st.view_bottom
-                if view_top == nil or (by + bh >= view_top and by <= view_bottom) then
-                    local dl = imgui.GetWindowDrawList()
-                    M.fill(dl, bx, by, bw, bh, P.well, S(5), 0, 0.7)
-                    M.outline(dl, bx, by, bw, bh, P.line, S(5))
-                end
-                ry = ry + S(4)
-                for k = i, j - 1 do
-                    ry = ry + draw_row(page, sec, list[k], x, ry, w, ctx)
-                end
-                ry = ry + S(4)
+                ry = M.draw_group(page, sec, list, i, j - 1, x, ry, w, ctx)
             end
             i = j
         elseif row.box_span and st.search[1] == '' then
@@ -4495,7 +4485,7 @@ function presets.draw_bundled(x, y, w)
     local function line(name, words, ticked, enabled, tip)
         local cy = at + S(ROW_H) / 2
         if M.over(x, at, w, S(ROW_H)) then
-            M.fill(dl, x + S(4), at, w - S(8), S(ROW_H), P.hover, S(3), 0, 0.8)
+            M.fill(dl, x + S(4), at, w - S(8), S(ROW_H), P.hover, S(M.ROW_ROUND), 0, 0.8)
         end
         local name_w = M.measure(name, fonts.text, BODY)
         local over, clicked = M.hit('##bundled.' .. name .. '.name', lx - S(4), at, name_w + S(8), S(ROW_H))
@@ -4514,7 +4504,7 @@ function presets.draw_bundled(x, y, w)
         M.text_mid(dl, lx + name_w + S(8), cy, words, P.faint, fonts.text, SMALL)
         local flash = st.flash
         local loaded = flash ~= nil and flash.name == name and flash.what == 'loaded' and now - flash.at < 2.5
-        M.text_right_mid(dl, right - S(4), cy, loaded and 'loaded' or 'GFX', loaded and P.teal or P.faint, fonts.text, SMALL)
+        M.text_right_mid(dl, right, cy, loaded and 'loaded' or 'GFX', loaded and P.teal or P.faint, fonts.text, SMALL)
         at = at + S(ROW_H)
         return clicked and enabled
     end
@@ -4610,7 +4600,7 @@ function presets.draw_save(id, lx, right, y)
     end
     -- what goes in it, each a checkbox
     local ty = y + fh + S(4) + S(presets.TICKS_H) / 2
-    local tx = lx + S(2)
+    local tx = lx
     M.text_mid(dl, tx, ty, 'Include', P.dim, fonts.text, SMALL + 0.5)
     tx = tx + M.measure('Include', fonts.text, SMALL + 0.5) + S(14)
     for _, part in ipairs(presets.PARTS) do
@@ -4668,7 +4658,7 @@ function presets.draw_entry(id, entry, lx, right, y)
     local asking = confirm ~= nil and confirm.name == entry.name and now - confirm.at < 3
     local step, size = S(28), 13
     local by = y + S(presets.ENTRY_H) / 2
-    local cx = right - S(10)
+    local cx = right - S(6)
     local del, del_over = M.icon_button(id .. '.delete', cx, by, 'trash', size, '#FF8A9A', asking and '#FF8A9A' or P.rose)
     if del_over then
         M.tooltip(asking and 'Click again to delete ' .. entry.name or 'Delete ' .. entry.name)
@@ -4725,7 +4715,7 @@ function presets.draw_list(x, y, w)
     end
     for _, entry in ipairs(presets.list) do -- (a delete or an update puts a new list in its place: this frame draws the old one)
         if M.over(x, at, w, S(presets.ENTRY_H)) then
-            M.fill(dl, x + S(4), at, w - S(8), S(presets.ENTRY_H), P.hover, S(3), 0, 0.8)
+            M.fill(dl, x + S(4), at, w - S(8), S(presets.ENTRY_H), P.hover, S(M.ROW_ROUND), 0, 0.8)
         end
         presets.draw_entry('##preset.' .. entry.name, entry, lx, right, at)
         at = at + S(presets.ENTRY_H)
@@ -5433,7 +5423,6 @@ end
 local function draw_page(x, y, w, h)
     local dl = imgui.GetWindowDrawList()
     local page = st.page
-    local pad = S(PAD)
     local query = st.search[1]
     local searching = query ~= ''
     local results = searching and search_results(query) or nil
@@ -5456,7 +5445,8 @@ local function draw_page(x, y, w, h)
     end
     local title_h = #hy_buttons > 0 and S(34) or 0
     if #hy_buttons > 0 then
-        local by, bx = y + title_h / 2, x + w - pad
+        -- (they end where the page's controls do: `content`, the page's width less its scrollbar, as it was last drawn)
+        local by, bx = y + title_h / 2, x + (st.content or w) - S(15) - S(RIGHT)
         for i = #hy_buttons, 1, -1 do
             local b = hy_buttons[i]
             local icon = b[3] == 'refresh' and 'reload' or b[3] == 'show_chart' and 'chart' or b[3] == 'account_tree' and 'stats' or b[3] == 'eye' and 'eye' or b[3] == 'hud' and 'hud' or nil
@@ -5489,6 +5479,7 @@ local function draw_page(x, y, w, h)
     if imgui.BeginChild('##page.' .. child, { w, bottom - y - title_h - 1 }, 0, M.NO_NAV) then
         local cx, cy0 = imgui.GetCursorScreenPos()
         local cw = (imgui.GetContentRegionAvail())
+        st.content = cw
         local at = cy0 + S(8)
         -- (the sections are panels: M.hy.card)
         local function section(pg, sec, over, rws)
@@ -5499,7 +5490,7 @@ local function draw_page(x, y, w, h)
                 at = at + section(r.page, r.section, r.page.name .. ' ›', r.rows)
             end
         elseif shown ~= nil and shown.draw ~= nil then -- (the Presets page's two)
-            at = at + presets[shown.draw](cx, at, cw)
+            at = at + presets[shown.draw](cx + S(12), at, cw - S(27)) -- (the margins M.hy.card gives a section)
         else
             for _, sec in ipairs(sections_of(page, rows)) do
                 if shown == nil or shown.all or sec.head == nil or sec.title == shown.title then
