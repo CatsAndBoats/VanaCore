@@ -7,10 +7,14 @@
 //     settings read late): wherever its addon has it now, it's drawn where this account has it.
 //   - One that goes about by itself (a window at the target, a tooltip) isn't held to a place: it's kept as how far from its
 //     addon's place the player moved it (Place::follows).
+//   - One a click opens (a menu, a list over its button) isn't kept till the player moves it, and one that opens somewhere else
+//     than it last did goes about by itself. Kept where it first opened, XIHQ's Main Menu lists all went to one place, then,
+//     each click taken for a move of the player's, off the screen (reported 2026-12-23).
 
 constexpr ULONGLONG kStill = 3000;  // a move is kept once nothing has moved it for this long (ms)
 constexpr ULONGLONG kSettle = 5000; // how long after it first appears its addon may still be placing it
 constexpr ULONGLONG kLook = 250;    // how often what's on the screen is looked at
+constexpr ULONGLONG kClick = 500;   // what appears this soon after a click, the click opened (ms)
 constexpr float kNearby = 4.0f;     // this near where it's kept, it's there (pixels)
 constexpr int kWanders = 3;         // moved by its addon this many times: it goes about by itself
 constexpr int kPuts = 6;            // put back this many times as it settles: likewise
@@ -22,6 +26,7 @@ struct Track {
     bool based = false;    // `now` is where it was at the last look
     bool sized = false;    // its size was put back
     bool by_player = false;
+    bool clicked = false;  // a click opened it
     ULONGLONG settle = 0;  // until then it's put where it's kept
     ULONGLONG changed = 0; // when it last moved, to be kept (0: nothing to keep)
     int wandered = 0, put = 0;
@@ -40,6 +45,7 @@ bool g_snapshot = false;                 // switched on just now: what's on the 
 ImVec2 g_account_screen, g_account_own;  // the game's screen, and the own addons', the places are for
 ULONGLONG g_look_at = 0;
 ULONGLONG g_player_until = 0;            // what moves until then, the player moved
+ULONGLONG g_click_until = 0;             // what appears until then, a click opened
 ImVec2 g_raw_mouse(-FLT_MAX, -FLT_MAX);
 bool g_was_held = false, g_press_ours = false;
 std::uint32_t g_character = 0;
@@ -193,7 +199,11 @@ void account_window(const char* name, Seen& s, bool appearing)
     const ULONGLONG now = GetTickCount64();
     Track& t = g_tracks[name];
     begin_track(t, s.owner, now);
-    if (elsewhere)
+    t.clicked = mouse_held() || now < g_click_until;
+    t.based = false; // (where it opens isn't a move from where it was closed)
+    if (elsewhere && (t.clicked || now >= t.settle))
+        follow(name, t, now);
+    else if (elsewhere)
         wander(name, t, now);
     const saved::Place* kept = kept_of(name);
     if (std::exchange(t.sized, true) || kept == nullptr || kept->size_w <= 0 || kept->size_h <= 0)
@@ -284,9 +294,9 @@ void look(const Window& w, ULONGLONG now)
         return;
     }
     if (!std::exchange(t.based, true)) {
-        if (kept == nullptr)
+        if (kept == nullptr && !t.clicked)
             change(t, now, false);
-        else if (now < t.settle)
+        else if (kept != nullptr && now < t.settle)
             put_back(w.name, t, *kept, now);
         return;
     }
@@ -296,7 +306,7 @@ void look(const Window& w, ULONGLONG now)
         t.wandered = 0;
     } else if (moved && now >= t.settle)
         wander(w.name, t, now);
-    else if (moved && kept == nullptr)
+    else if (moved && kept == nullptr && !t.clicked)
         change(t, now, false);
     else if (now < t.settle && kept != nullptr)
         put_back(w.name, t, *kept, now);
@@ -364,6 +374,8 @@ void note_player(ULONGLONG now)
     }
     if (g_press_ours && (held || g_was_held))
         g_player_until = std::max(g_player_until, now + 1000);
+    if (held)
+        g_click_until = now + kClick;
     g_was_held = held;
 }
 
@@ -470,11 +482,27 @@ void account_set(const std::string& name, bool forget = false)
 
 // ---- On and off ---------------------------------------------------------------------------------
 
+// A window kept wholly off the screen isn't where the player put it (a menu of 0.9.84's: `clicked`): forgotten
+void forget_off_screen()
+{
+    for (auto it = g_kept.begin(); it != g_kept.end();) {
+        const saved::Place& p = it->second;
+        const bool off = p.x >= p.screen_w || p.y >= p.screen_h || p.x + p.w <= 0 || p.y + p.h <= 0;
+        if (p.objects || p.follows || own_owner(p.owner) || p.w <= 0 || p.h <= 0 || !off) {
+            ++it;
+            continue;
+        }
+        write_soon(it->first, p.id, 0);
+        it = g_kept.erase(it);
+    }
+}
+
 void account_on(bool running)
 {
     saved::load(g_account_ini, g_kept);
     g_tracks.clear();
     g_to_write.clear();
+    forget_off_screen();
     g_account = g_apply = true;
     g_snapshot = running;
     g_account_screen = ImVec2(0, 0);
