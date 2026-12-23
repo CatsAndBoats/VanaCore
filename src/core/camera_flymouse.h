@@ -1,5 +1,6 @@
 // /freecam's mouse (camera.cpp): its movement and wheel taken for fly_step(), and the button held for the turn: the cursor
-// hidden and held where it went down, the drag ended when it's let go (fly_look, fly_wheel, fly_hold_point, fly_drag, fly_held).
+// hidden and held where it went down, the drag ended when it's let go (fly_look, fly_wheel, fly_hold_point, fly_drag, fly_move,
+// fly_held). [camera] mouse.look (camera_mouselook.h) holds the mouse with the same.
 // camera.cpp includes this inside its anonymous namespace, after the free camera's state; it is no file of its own.
 #pragma once
 
@@ -68,6 +69,25 @@ void fly_drag(bool down)
             SetCursorPos(g_fc_cursor.x, g_fc_cursor.y);
         g_fc_cursor_ok = false;
     }
+}
+
+// The mouse moved with a button held: how far the cursor is from where it was put back now, not where the message says it was
+// (messages that were queued before the cursor was put back find it there and add nothing). False once the game's window has
+// gone behind another's: the cursor is that one's, and the turn is over
+bool fly_move()
+{
+    if (window::in_background()) {
+        fly_drag(false);
+        return false;
+    }
+    POINT now{};
+    if (g_fc_centered && GetCursorPos(&now) && (now.x != g_fc_rest.x || now.y != g_fc_rest.y)) {
+        fly_look(now.x - g_fc_rest.x, now.y - g_fc_rest.y);
+        SetCursorPos(g_fc_center.x, g_fc_center.y);
+        if (!GetCursorPos(&g_fc_rest))
+            g_fc_rest = g_fc_center;
+    }
+    return true;
 }
 
 // A button the turn's held with still down: Windows' left and right as the mouse's own are swapped for a left hand (the key state

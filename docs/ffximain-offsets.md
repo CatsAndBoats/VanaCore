@@ -525,6 +525,22 @@ under each.
 **CatsEyeXI address:** the walk's call `+0xA6A87`, the walk `+0xA77A0`; the rest not recorded.
 **Retail:** the walk's call `+0xA6177`, the walk `+0xA6E90` (the client of 2026-12-14); not found: "the game's walk wasn't found", and the swing goes by the way the character went. `??` over operands; not listed as moved. `kLock` and `kLockActor` must both be found or "the game's camera follow wasn't found; lock does nothing". Hard-coded: vtable slot `+0x1BC` (inside the pattern), camera look-at `+0x50` / eye `+0x44` (`at - 3` floats), the 20-unit "jump" guard.
 
+#### Mouse look (`src/core/camera_mouselook.h`)
+
+**Setting:** `[camera] mouse.look` (default 0), `mouse.look.speed`.
+**What it does:** The camera's angle is set in `lock_follow` (`kLock` above). The walk and the turn on the spot read a camera of ours through `kFreeLook`'s four calls (its `_31` and `_33` only). The control's call of StepControl (FUN_100A6040) goes to `look_step`, which sets the character's facing after it; StepControl's call of the input for the forward key goes to `look_forward`, which answers -1 while both buttons are held.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kLookControl` | the control (FUN_100A5CC0), whole: `test byte [esi+88h],1; jnz; call [eax+310h]; test eax,eax; jnz; push place; call step` | `56 8B F1 F6 86 88 00 00 00 01 75 18 8B 06 FF 90 10 03 00 00 85 C0 75 0C 8B 4C 24 08 51 8B CE E8 ?? ?? ?? ?? 5E C2 04 00` | call at `match+31` rewritten to `look_step` |
+| `kLookKeys` | in StepControl: its two walking keys (`push 4; push 3Fh; call input; fstp; push 5; push 3Fh; call input`) | `6A 04 6A 3F E8 ?? ?? ?? ?? D9 5C 24 ?? 6A 05 6A 3F E8` | call at `match+17` rewritten to `look_forward`; the target is the game's input |
+
+Read, not changed: Follow's `push 8Bh; call config` at the zoom - 0x807 (Reverse Camera, options 0x8B and 0x8C, 1 reversed); in the walk (`kWalkStart`) auto-run's flag at `+0x5E` (`A0`), its way at `+0x6B` (`D9 05`), the link of who it follows at `+0x11C` (`B9`, then the call). Each byte is checked first.
+Character (actor) offsets: `+0x70` its state (status at `+0x170`), `+0xE8` the facing it's to have (-atan2(z, x)), `+0xF9` free (0 locked on), `+0xFB` keeps its facing as it moves, `+0x598` the quarter it moves in (3 back), `+0x620` the facing as drawn; functions `+0x1A0` and `+0x1B0` its running and backing speeds.
+
+**CatsEyeXI address:** the control `+0xA5CC0`, StepControl `+0xA6040`, the keys `+0xA63FF`.
+**Retail:** the control `+0xA53B0`, StepControl `+0xA5730`, the keys `+0xA5AEF` (the client linked 2026-12-03); `+0xA52C0`, `+0xA5640`, `+0xA59FF` (the one linked 2026-11-02). Without them the log says "the game's walking by the camera wasn't found; mouse.look does nothing".
+
 #### Mouse edge turn and left-drag turn (`src/core/camera.cpp`)
 
 **Setting:** `[camera] mouse.edgeturn` (default 1 = game's), `[camera] mouse.noleftdrag` (default 1 = patched).

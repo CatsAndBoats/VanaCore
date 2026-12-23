@@ -2963,6 +2963,10 @@ TIPS.rows = {
     ['camera.fov'] = 'How wide the view is. Higher shows more.',
     ['camera.distance.max'] = 'The farthest the camera can pull back. Each game starts 8 out.',
     ['camera.zoom.speed'] = 'How fast the mouse wheel and zoom keys zoom.',
+    ['camera.mouse.look'] = 'Hold the right button to turn the camera and your character with the mouse.\n'
+        .. 'Hold the left button to look around while you keep going your way. Hold both to run forward.\n'
+        .. 'Clicks work as before. Locked on, the mouse is the game\'s.',
+    ['camera.mouse.look.speed'] = 'How far the camera turns as you move the mouse with Mouse look on.',
     ['camera.mouse.edgeturn'] = 'The mouse at the edge of the window turns the camera, as in the game.',
     ['camera.behind'] = 'The camera swings round behind your character as you move.',
     ['camera.behind.speed'] = 'How fast the camera swings behind you.',
@@ -6132,6 +6136,10 @@ local TABS = {
                 free(slider('Stick ramp-up time', 'camera', 'stick.ramp', 0, 0, 1.5, 0.1, '%.1f s'), 0, 3),
                 -- ... and once it's let go, the camera slows to a stop over this long (camera_stick.h stick_glide)
                 free(slider('Stick slow-down time', 'camera', 'stick.stop', 0, 0, 1.5, 0.1, '%.1f s'), 0, 3),
+                -- the mouse turns the camera one to one, and the character with the right button (camera_mouselook.h)
+                toggle('Mouse look', 'camera', 'mouse.look', false),
+                (function (row) row.preview = function (value) vana.camera.preview(row.key, value) end return row end)(
+                    free(slider('Mouse look speed', 'camera', 'mouse.look.speed', 1, 0.25, 4, 0.05, '%.2fx'), 0.05, 10)),
                 toggle('Turn at screen edge', 'camera', 'mouse.edgeturn', true),
                 toggle('Disable left-click camera move', 'camera', 'mouse.noleftdrag', true),
                 toggle('Hide the cursor while turning the camera', 'camera', 'mouse.hidecursor', false),

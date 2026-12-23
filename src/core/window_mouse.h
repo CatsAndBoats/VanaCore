@@ -59,6 +59,24 @@ bool lone_release(UINT message, bool release)
     return false;
 }
 
+LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+
+// [camera] mouse.look has the message. A click it held back goes to the game now, both halves, past everything that was asked
+// already (g_asked).
+bool look_has(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if (!camera::look_mouse(message, wparam, lparam))
+        return false;
+    camera::Click click;
+    if (camera::look_click(click)) {
+        g_asked = {true, click.press, click.press_wparam, click.press_lparam};
+        procedure(window, click.press, click.press_wparam, click.press_lparam);
+        g_asked = {true, click.release, click.release_wparam, click.release_lparam};
+        procedure(window, click.release, click.release_wparam, click.release_lparam);
+    }
+    return true;
+}
+
 // The mouse's part of the window procedure, for a message in WM_MOUSEFIRST..WM_MOUSELAST: false when VanaCore keeps it from
 // the game, with what the window procedure returns for it in `result`; true when it goes on to the game, with `wparam` as
 // the game is to have it.
@@ -72,8 +90,8 @@ bool mouse_message(HWND window, UINT message, WPARAM& wparam, LPARAM lparam, LRE
         return false;
     if (message == WM_MOUSEMOVE || release)
         release_stuck();
-    // /freecam's turn (a button held): the movement is the camera's before VanaCore's windows', the cursor stays hidden, and
-    // the release ends it and still goes on to them (ImGui had the press; without it, no window took the mouse again)
+    // /freecam's or mouse.look's turn (a button held): the movement is the camera's before VanaCore's windows', the cursor stays
+    // hidden, and the release ends it and still goes on to them (ImGui had the press; without it, no window took the mouse again)
     const bool fly_release =
         (message == WM_RBUTTONUP || message == WM_LBUTTONUP) && camera::fly_dragging() && camera::fly_mouse(message, wparam);
     if (message == WM_MOUSEMOVE && camera::fly_dragging() && camera::fly_mouse(message, wparam))
@@ -93,11 +111,12 @@ bool mouse_message(HWND window, UINT message, WPARAM& wparam, LPARAM lparam, LRE
         result = message == WM_XBUTTONDOWN || message == WM_XBUTTONUP || message == WM_XBUTTONDBLCLK ? TRUE : 0;
         return false;
     }
-    if (lone_release(message, release))
+    if (look_has(window, message, wparam, lparam) || lone_release(message, release))
         return false;
     if (g_let_go && (message == WM_LBUTTONUP || message == WM_LBUTTONDOWN || (message == WM_MOUSEMOVE && (wparam & MK_LBUTTON) == 0)))
         g_let_go = false;
-    if (message == WM_MOUSEMOVE && (g_captured || g_let_go)) // dragging in VanaCore's window: the game sees no button held
+    // dragging in VanaCore's window, or a press mouse.look holds back: the game sees no button held
+    if (message == WM_MOUSEMOVE && (g_captured || g_let_go || camera::look_holds()))
         wparam &= ~kHeld;
     return true;
 }

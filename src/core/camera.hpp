@@ -8,7 +8,8 @@
 // where the game's own zoom narrows and widens the field of view. [camera] fov sets the field of view.
 // [camera] offset.x, offset.y move the camera aside, your character that far from the screen's middle; [camera] lock takes
 // the camera along with your character at once. [camera] view.reset: the controller's Change View button turns the camera
-// round behind your character instead of switching to first person. [camera] zoom.speed, mouse.edgeturn (the
+// round behind your character instead of switching to first person. [camera] mouse.look turns the camera and your character with
+// the mouse one to one. [camera] zoom.speed, mouse.edgeturn (the
 // cursor at the window's edge turning the camera), mouse.noleftdrag (a left-button drag not moving the camera), behind (the camera swinging round behind your character as it moves) and
 // freelook (the camera turning without turning your character as it walks). /freecam detaches the camera from your character
 // altogether: it flies where you send it while your character stands still.
@@ -26,7 +27,7 @@ void install(const wchar_t* ini);
 void on_frame();
 
 // A [camera] setting (fov, turn, turn.vertical, battle.distance, battle.range, distance.max, zoom.speed, behind.speed,
-// behind.delay, offset.x, offset.y) as the /vana
+// behind.delay, offset.x, offset.y, mouse.look.speed) as the /vana
 // window's slider is dragged:
 // applied at once, without vanacore.ini, which the window writes when the slider is let go. Game thread.
 void preview(const std::string& key, float value);
@@ -106,10 +107,26 @@ bool takes_letter(unsigned dik, unsigned modifiers);
 // cursor is hidden and held where the button went down meanwhile, and shows there again when it's let go. Game thread.
 bool fly_mouse(UINT message, WPARAM wparam);
 
-// A button is held for the free camera's turn: the window's procedure gives fly_mouse() the mouse before VanaCore's own
+// A button is held for the free camera's turn, or [camera] mouse.look's: the window's procedure gives fly_mouse() the mouse before VanaCore's own
 // windows then (one under the cursor, where it's held, took its movement, and the camera jumped by all of it
 // once the cursor came out from under it)
 bool fly_dragging();
+
+// [camera] mouse.look, from the game window's procedure: a press of the left or right button over the world, held back from the
+// game till it's a look (dragged, or the right one held; its mouse is fly_mouse()'s and fly_dragging()'s from then on) or a
+// click. True: the message isn't the game's. look_holds(): a press is held back, so the mouse's movement shows the game no
+// button. look_click(): true, once, for a click to give the game after all. Game thread.
+struct Click {
+    UINT press = 0;
+    WPARAM press_wparam = 0;
+    LPARAM press_lparam = 0;
+    UINT release = 0;
+    WPARAM release_wparam = 0;
+    LPARAM release_lparam = 0;
+};
+bool look_mouse(UINT message, WPARAM wparam, LPARAM lparam);
+bool look_holds();
+bool look_click(Click& click);
 
 // The game's collision ray from `from` to `to` (the game's draw coordinates): 1 where nothing of the zone is between them, 0 where
 // something is, -1 where that isn't known (the ray or the zone's collision isn't there). Game thread.
