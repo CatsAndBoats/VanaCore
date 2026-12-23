@@ -16,9 +16,12 @@ namespace vanacore::hideui {
 void install(const wchar_t* ini);
 void reload(const wchar_t* ini);
 
-// Each frame, on the game's thread: hide.camera's patch to the game's mouse frame put in or taken out as it says, and
-// the cursor hidden or shown again for mouse.hidecursor.
+// Each frame, on the game's thread: hide.camera's patch to the game's mouse frame put in or taken out as it says.
 void on_frame();
+
+// Each frame, once addons and ImGui have had theirs (either may set a cursor): the cursor hidden or shown again for
+// mouse.hidecursor, [camera] mouse.look and /freecam. Game thread.
+void cursor_frame();
 
 // A key message from the game's window (WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP): true if it's hide.key, which
 // the game then doesn't see; its press (not a repeat) hides the interface or shows it again.

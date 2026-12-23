@@ -112,6 +112,9 @@ bool fly_mouse(UINT message, WPARAM wparam);
 // once the cursor came out from under it)
 bool fly_dragging();
 
+// The mouse may come to turn the camera that way: the free camera or mouse.look is on (hideui.cpp's hold on the game's cursor)
+bool takes_mouse();
+
 // [camera] mouse.look, from the game window's procedure: a press of the left or right button over the world, held back from the
 // game till it's a look (dragged, or the right one held; its mouse is fly_mouse()'s and fly_dragging()'s from then on) or a
 // click. True: the message isn't the game's. look_holds(): a press is held back, so the mouse's movement shows the game no

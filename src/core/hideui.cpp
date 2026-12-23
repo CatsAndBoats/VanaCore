@@ -8,6 +8,7 @@
 #include <string>
 
 #include "binds.hpp"
+#include "camera.hpp"
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
@@ -75,8 +76,9 @@ constexpr std::uint8_t kGoOn[4] = {0x8B, 0xCE, 0xEB, 0x03}; // mov ecx,esi; jmp 
 // The right button's drag is the mouse's state 5 (FUN_10124CB0 takes it there once the cursor is 8 pixels from the
 // press, or the button is held a moment); while it lasts the camera's turn axes (3 and 4, FUN_10122A30) are the cursor's
 // distance from the press. The game's cursor is a Windows one, an arrow for the way it turns: it sets it with SetCursor
-// (its window class has none). With [camera] mouse.hidecursor VanaCore takes FFXiMain's SetCursor import, keeps what the
-// game last set, and sets none while the drag lasts; the game's comes back when it ends.
+// (its window class has none), every frame. With [camera] mouse.hidecursor VanaCore takes FFXiMain's SetCursor import, keeps
+// what the game last set, and sets none while the drag lasts; the game's comes back when it ends. The same while [camera]
+// mouse.look or /freecam turns the camera (camera::fly_dragging()): the game has no part in that drag, and went on setting its.
 //
 // The manager's input frame: mov ecx,[the mouse]; call <the mouse's frame>; mov ecx,<the manager>; call ...; test eax,eax;
 // mov [esp+10h],eax
@@ -181,7 +183,7 @@ HCURSOR WINAPI set_cursor(HCURSOR cursor)
 {
     const HCURSOR before = g_game_cursor;
     g_game_cursor = cursor;
-    return g_cursor_hidden ? before : g_set_cursor(cursor);
+    return g_cursor_hidden || camera::fly_dragging() ? before : g_set_cursor(cursor);
 }
 
 bool camera_drag()
@@ -190,25 +192,25 @@ bool camera_drag()
     return mouse != 0 && *reinterpret_cast<const std::uint8_t*>(mouse + kMouseState) == kCameraDrag;
 }
 
-// The cursor hidden while the right button turns the camera, and the game's back after. Game thread (the window's, so
-// SetCursor reaches it).
+// The cursor hidden while the mouse turns the camera, and the game's back after. Game thread (the window's, so SetCursor
+// reaches it).
 void update_cursor()
 {
-    if (!g_cursor_hooked && g_hide_cursor && found() && g_mouse != 0) {
+    if (!g_cursor_hooked && ((g_hide_cursor && found() && g_mouse != 0) || camera::takes_mouse())) {
         g_cursor_hooked = true;
         if (const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
             game == nullptr || !imports::hook(game, "USER32.dll", "SetCursor", &set_cursor, g_set_cursor)) {
             g_set_cursor = nullptr;
-            log::write(L"Hide UI: the game's SetCursor import couldn't be hooked; [camera] mouse.hidecursor does nothing");
+            log::write(L"Hide UI: the game's SetCursor import couldn't be hooked; the cursor may show while the mouse turns the camera");
         } else {
             g_game_cursor = GetCursor();
         }
     }
     if (g_set_cursor == nullptr)
         return;
-    const bool hide = g_hide_cursor && camera_drag();
+    const bool hide = camera::fly_dragging() || (g_hide_cursor && g_mouse != 0 && camera_drag());
     if (hide)
-        g_set_cursor(nullptr); // each frame: anything else that sets one meanwhile (an ImGui window) is undone
+        g_set_cursor(nullptr); // each frame: anything else that sets one meanwhile (an ImGui window, an addon) is undone
     else if (g_cursor_hidden)
         g_set_cursor(g_game_cursor);
     g_cursor_hidden = hide;
@@ -314,7 +316,6 @@ void on_frame()
 {
     if (g_camera != g_camera_applied)
         apply_camera();
-    update_cursor();
     if (!found())
         return;
     if (!g_calls_hooked)
@@ -322,6 +323,11 @@ void on_frame()
     if (!hidden())
         g_asked = 0; // shown, however it came back
     window::let_go_lost_buttons();
+}
+
+void cursor_frame()
+{
+    update_cursor();
 }
 
 bool on_key(UINT message, WPARAM wparam, LPARAM lparam)

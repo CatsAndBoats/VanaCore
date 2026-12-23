@@ -19,6 +19,7 @@
 
 #include "addonbox.hpp"
 #include "backdrop.hpp"
+#include "camera.hpp"
 #include "cutscene.hpp"
 #include "d3d8.hpp"
 #include "hideui.hpp"
@@ -348,9 +349,12 @@ void set_mouse_position(HWND window, ImVec2 at, unsigned width, unsigned height)
         SetCursorPos(to.x, to.y);
 }
 
-// ImGui's cursor shapes (resize arrows, the text beam) over its windows, as Ashita sets them.
+// ImGui's cursor shapes (resize arrows, the text beam) over its windows, as Ashita sets them. None while the mouse turns the
+// camera (hideui.cpp has it hidden).
 void update_cursor(const ImGuiIO& io)
 {
+    if (camera::fly_dragging())
+        return;
     const int cursor = io.MouseDrawCursor ? ImGuiMouseCursor_None : ImGui::GetMouseCursor();
     if (cursor == g_cursor || (io.ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange) != 0)
         return;
@@ -881,7 +885,9 @@ void begin_frame(void* device, HWND window, unsigned width, unsigned height, uns
         set_mouse_position(window, io.MousePos, width, height);
     ImVec2 mouse = mouse_position(window, width, height);
     // over a game window drawn over ImGui's (raise.cpp), none of ImGui's is under it; not while it holds a press (a drag)
-    if (g_taken == 0 && covered(mouse.x, mouse.y))
+    // Nor while the mouse turns the camera ([camera] mouse.look, /freecam): it isn't on the screen then, so a pointer an addon
+    // draws at it (XIHQ's), or ImGui's own, goes with Windows'
+    if (camera::fly_dragging() || (g_taken == 0 && covered(mouse.x, mouse.y)))
         mouse = ImVec2(-FLT_MAX, -FLT_MAX);
     const ImVec2 on_screen = mouse; // (the HUD Manager's Addon View boxes are where they're drawn)
     layout::before_new_frame(mouse.x, mouse.y); // over a scaled window: in its own pixels

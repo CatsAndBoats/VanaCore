@@ -1203,6 +1203,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
         console::draw(); // and /console's
         gui::end_frame();
     }
+    hideui::cursor_frame(); // after whatever set a cursor above
     {
         const stats::Scope timing(stats::kInterface);
         draw(device, desc, width, height);

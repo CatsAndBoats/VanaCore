@@ -2180,7 +2180,7 @@ Further hard-coded offsets reached from the name function: `+0x54` (`push offset
 #### Camera with the interface hidden, and hidden cursor (`src/core/hideui.cpp`)
 
 **Setting:** `[ui] hide.camera` (default 1), `[camera] mouse.hidecursor` (default 0).
-**What it does:** `hide.camera` patches the mouse frame (FUN_10124EA0), which returns early with the interface hidden, so that it carries on: `site+0x1A` `C6 46 4D 00` -> `90 90 90 90`, and `site+0x23` `5F 5E 5B 83` -> `8B CE EB 03`. Written by `apply_camera` between frames when the setting is on, and the original bytes are written back when it is turned off. `mouse.hidecursor` hooks FFXiMain's USER32 `SetCursor` import (IAT, not a pattern) and uses the mouse object pointer read from the second pattern.
+**What it does:** `hide.camera` patches the mouse frame (FUN_10124EA0), which returns early with the interface hidden, so that it carries on: `site+0x1A` `C6 46 4D 00` -> `90 90 90 90`, and `site+0x23` `5F 5E 5B 83` -> `8B CE EB 03`. Written by `apply_camera` between frames when the setting is on, and the original bytes are written back when it is turned off. `mouse.hidecursor` hooks FFXiMain's USER32 `SetCursor` import (IAT, not a pattern) and uses the mouse object pointer read from the second pattern. `mouse.look` and `/freecam` use the same hook (without the mouse object): the game's mouse frame sets its cursor every frame (FUN_100096D0, called at `+0x124E6D`), which put it back on the screen during their drags.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|

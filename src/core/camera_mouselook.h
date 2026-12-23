@@ -128,6 +128,7 @@ void look_start(unsigned buttons)
     g_fc_dy = 0;
     g_fc_buttons = buttons;
     fly_drag(true);
+    g_fc_cursor = g_look_press.at; // it shows again where the button went down, not where the drag had it by now
 }
 
 // The mouse moved with a press held back: true once that's a look, which has the movement

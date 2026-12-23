@@ -2077,6 +2077,11 @@ bool fly_dragging()
     return g_fc_drag.load(); // /freecam's, or mouse.look's
 }
 
+bool takes_mouse()
+{
+    return g_look_on || g_fc_on.load();
+}
+
 bool fly_mouse(UINT message, WPARAM wparam)
 {
     const bool flying = g_fc_on.load();
