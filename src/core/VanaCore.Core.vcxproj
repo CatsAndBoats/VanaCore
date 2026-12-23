@@ -579,6 +579,7 @@ exit /b 0</Command>
     <ClInclude Include="menulog.hpp" />
     <ClInclude Include="partymenu.hpp" />
     <ClInclude Include="compat\ashita\abi.hpp" />
+    <ClInclude Include="compat\ashita\d3dx_dds.h" />
     <ClInclude Include="compat\ashita\backend.hpp" />
     <ClInclude Include="compat\ashita\host.hpp" />
     <ClInclude Include="compat\ashita\xiuiplus.hpp" />

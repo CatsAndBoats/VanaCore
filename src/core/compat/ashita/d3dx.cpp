@@ -1,8 +1,8 @@
 // D3DX 8's texture loading and sprites, for Ashita addons: their `d3d8` library declares D3DX's
 // functions in ffi.C, where LuaJIT finds them among the exports of the module it's linked into
 // (VanaCore.Core.dll). Ashita links D3DX 8 into its core; the Windows SDK no longer has it, so the part
-// addons use is here: textures from image files and memory (WIC: PNG, BMP, JPEG, GIF, TIFF, and the
-// game's item icons, whose bitmaps come without a file header), with a full mip chain and D3DX's colour
+// addons use is here: textures from image files and memory (WIC: PNG, BMP, JPEG, GIF, TIFF, DXT DDS, and
+// the game's item icons, whose bitmaps come without a file header; Targa and uncompressed DDS here), with a full mip chain and D3DX's colour
 // key, and ID3DXSprite, drawn through the game's Direct3D 8 device with DrawPrimitiveUP.
 
 #include <windows.h>
@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <cwctype>
@@ -53,7 +54,7 @@ struct ImageInfo {
 
 struct Image {
     UINT width = 0, height = 0;
-    DWORD file_format = 0;            // D3DXIFF_*: 0 BMP, 1 JPG, 3 PNG, 6 DIB
+    DWORD file_format = 0;            // D3DXIFF_*: 0 BMP, 1 JPG, 2 TGA, 3 PNG, 4 DDS, 6 DIB
     std::vector<std::uint32_t> pixels; // 0xAARRGGBB, straight alpha
 };
 
@@ -360,25 +361,33 @@ void resize_to(Image& out, UINT want_w, UINT want_h)
     out.height = h;
 }
 
-bool is_tga(const std::wstring& path)
+#include "d3dx_dds.h"
+
+bool has_ending(const std::wstring& path, const wchar_t* ending)
 {
     if (path.size() < 4)
         return false;
     std::wstring end = path.substr(path.size() - 4);
     for (wchar_t& c : end)
         c = static_cast<wchar_t>(std::towlower(c));
-    return end == L".tga";
+    return end == ending;
 }
 
 bool decode(const std::wstring& path, const void* data, size_t size, UINT want_w, UINT want_h, bool header_only, Image& out)
 {
-    if (!path.empty() && is_tga(path)) {
+    // The kinds Windows' decoders don't read (a DXT .dds they do: decode_dds leaves it to them)
+    const bool tga = has_ending(path, L".tga");
+    if (tga || has_ending(path, L".dds")) {
         std::ifstream file(layout_path(path), std::ios::binary);
         std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        if (decode_tga(bytes.data(), bytes.size(), header_only, out)) {
+        if ((tga ? decode_tga : decode_dds)(bytes.data(), bytes.size(), header_only, out)) {
             resize_to(out, want_w, want_h);
             return true;
         }
+    }
+    if (decode_dds(static_cast<const std::uint8_t*>(data), size, header_only, out)) {
+        resize_to(out, want_w, want_h);
+        return true;
     }
     bool ok = decoder().run([&](IWICImagingFactory* factory) {
         return decode_now(factory, path, static_cast<const std::uint8_t*>(data), size, want_w, want_h, header_only, out);
@@ -408,7 +417,7 @@ void fill_info(const Image& image, ImageInfo* info)
     *info = {image.width, image.height, 1, 1, d3d8::kFormatA8R8G8B8, kTextureResource, image.file_format};
 }
 
-// The image as a texture on `device`: D3DX's CreateTextureFromFileEx after the decoding.
+// The image as a texture on `device`: D3DX's CreateTextureFromFileEx after the decoding. Its pixels are taken.
 HRESULT make_texture(void* device, Image& image, UINT levels, DWORD usage, DWORD format, DWORD pool, DWORD colour_key, void** texture)
 {
     if (device == nullptr || texture == nullptr)
@@ -433,7 +442,7 @@ HRESULT make_texture(void* device, Image& image, UINT levels, DWORD usage, DWORD
     if (FAILED(hr) || made == nullptr)
         return FAILED(hr) ? hr : kInvalidCall;
     // each level from the one before: a 2x2 box
-    std::vector<std::uint32_t> level = image.pixels, next;
+    std::vector<std::uint32_t> level = std::move(image.pixels), next;
     UINT w = image.width, h = image.height;
     for (UINT l = 0; l < levels; ++l) {
         d3d8::LockedRect locked{};
