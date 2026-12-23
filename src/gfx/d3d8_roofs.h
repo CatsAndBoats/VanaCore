@@ -1,0 +1,89 @@
+/* The zone's roofs: where something is over the ground, for the rain, the falling snow and the settling snow. The core lays them
+ * once a zone from all of its geometry, on its reading thread (core/shelter.cpp), and hands over a grid: each cell's height from
+ * which on down everything is sheltered. A house's or a shop's rooms (the sub-area the game shows) are a second grid. Every
+ * question about a roof is answered from these two, here and in the settling snow's shader (gfx_d3d12_snow_hlsl.h snow_open),
+ * so it is the same from wherever the camera is. d3d8_rain.h includes this; it is no file of its own. */
+#pragma once
+
+typedef struct Roofs
+{
+    int16_t* y; /* a cell's height, the world's y (down) in 1/32 yalms; INT16_MAX open sky; odd: water's (the snow's alone) */
+    uint32_t nx, nz;
+    float lo[2], cell; /* the grid's corner in the world (x, z) and a cell's side */
+    int zone;          /* whose they are, 0 none */
+    int open;          /* ... it's known to have none (a boat) */
+    GfxTex* tex;       /* the settling snow's, filled ROOFS_ROWS rows a frame (roofs_tex) */
+    uint32_t row;      /* the next row it wants */
+} Roofs;
+static Roofs g_roofs[2]; /* the zone's, the rooms' */
+static int g_roofs_gen;  /* counted up at each hand-over: the shelter map is laid again (cover_update) */
+
+#define ROOFS_SCALE 32.0f
+#define ROOFS_ROWS 128
+#define ROOFS_WIDE 8192 /* the widest grid (core/shelter.cpp keeps to 8000) */
+
+static void roofs_lost(void)
+{
+    for (int k = 0; k < 2; ++k)
+        gfx_tex_destroy(g_roofs[k].tex), g_roofs[k].tex = NULL, g_roofs[k].row = 0;
+}
+
+/* gfx: vanacore_gfx_set_roofs. rooms 1: the sub-area's; zone 0: none known (yet) */
+void d3d8_set_roofs(int rooms, const RoofsIn* in)
+{
+    Roofs* r = &g_roofs[rooms != 0];
+    gfx_tex_destroy(r->tex);
+    free(r->y);
+    memset(r, 0, sizeof *r);
+    ++g_roofs_gen;
+    if (!in || !in->zone)
+        return;
+    r->zone = in->zone, r->open = in->open;
+    const size_t n = (size_t)in->nx * in->nz;
+    if (!in->y || !n || in->nx > ROOFS_WIDE || !(in->cell > 0.0f) || (r->y = (int16_t*)malloc(n * sizeof(int16_t))) == NULL)
+        return;
+    memcpy(r->y, in->y, n * sizeof(int16_t));
+    r->nx = in->nx, r->nz = in->nz, r->lo[0] = in->lo[0], r->lo[1] = in->lo[1], r->cell = in->cell;
+}
+
+/* the height over (x, z) from which on down everything is under a roof (the world's y); COVER_SKY under the sky, over water too */
+static float roof_over(float x, float z)
+{
+    float y = COVER_SKY;
+    for (int k = 0; k < 2; ++k)
+    {
+        const Roofs* r = &g_roofs[k];
+        const float i = (x - r->lo[0]) / (r->y ? r->cell : 1.0f), j = (z - r->lo[1]) / (r->y ? r->cell : 1.0f);
+        if (!r->y || !(i >= 0.0f && j >= 0.0f && i < (float)r->nx && j < (float)r->nz))
+            continue;
+        const int16_t v = r->y[(size_t)j * r->nx + (size_t)i];
+        if (!(v & 1)) /* (INT16_MAX is odd) */
+            y = fminf(y, (float)v / ROOFS_SCALE);
+    }
+    return y;
+}
+
+/* grid k as the settling snow reads it: a texel 1 + the height's place over the lowest there can be, 0 open sky - as is anything
+ * read off its edge. NULL with no grid, or until the whole of it is up */
+static GfxTex* roofs_tex(int k)
+{
+    static uint16_t px[8][ROOFS_WIDE];
+    Roofs* r = &g_roofs[k];
+    if (!r->y)
+        return NULL;
+    if (!r->tex)
+        r->tex = gfx_tex_create(GFX_TEX_2D, 51u /* D3DFMT_A8L8: the low byte in red, the high in alpha */, r->nx, r->nz, 1, GFX_USE_SAMPLE), r->row = 0;
+    for (int n = 0; r->tex && r->row < r->nz && n < ROOFS_ROWS; n += 8)
+    {
+        const uint32_t rows = r->nz - r->row < 8 ? r->nz - r->row : 8;
+        for (uint32_t b = 0; b < rows; ++b)
+            for (uint32_t a = 0; a < r->nx; ++a)
+            {
+                const int v = r->y[(size_t)(r->row + b) * r->nx + a];
+                px[b][a] = v == INT16_MAX ? 0 : (uint16_t)(v + 32768 > 0 ? v + 32768 : 1);
+            }
+        gfx_tex_upload_rect(r->tex, 0, 0, 0, r->row, r->nx, rows, px, sizeof px[0]);
+        r->row += rows;
+    }
+    return r->row >= r->nz ? r->tex : NULL;
+}

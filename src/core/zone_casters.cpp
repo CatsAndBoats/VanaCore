@@ -19,6 +19,7 @@
 #include "dats.hpp"
 #include "log.hpp"
 #include "scan.hpp"
+#include "shelter.hpp"
 #include "zonefloor.hpp"
 #include "zonelights.hpp"
 #include "zonemesh.hpp"
@@ -34,6 +35,7 @@ struct Job {
     std::vector<std::int16_t> canopy;
     unsigned canopy_nx = 0, canopy_nz = 0, canopy_cells = 0; // ... its cells each way, and how many have leaves over them
     float canopy_lo[2] = {0, 0}, canopy_cell = 0;             // ... its corner in the world (x, z) and a cell's side
+    shelter::Grid roofs;   // where something is over the ground (read, below)
     std::vector<int> subs; // the zone's sub-areas (zonemesh::sub_areas)
     bool ok = false;
     std::string why;
@@ -45,11 +47,12 @@ int g_wanted = 0;           // the zone whose meshes were last asked for (0: non
 bool g_shaded = false;      // ... and the read had the textures and colours the ray-traced reflections want
 
 // The sub-area the player is in (zonemesh::sub_areas: a house's or a shop's rooms, from a DAT of their own): its meshes' solid
-// parts, roofs for the rain's and the snow's shelter (vanacore_gfx_set_sub_area_mesh). The zone's DAT has the building's closed
+// parts, and the roofs they are for the rain and the snow (vanacore_gfx_set_roofs). The zone's DAT has the building's closed
 // shell alone, and a back room of a San d'Oria house the shell has no roof over had the snow falling and lying in it (2026-12-08)
 struct SubJob {
     int zone = 0, sub = 0;
     std::vector<float> pos;
+    shelter::Grid roofs;
     std::vector<float> places; // where its own effects are (zonelights::Zone::places): its lamps' flames and glows
     bool ok = false;
     std::string why;
@@ -84,7 +87,7 @@ std::uint32_t model_file(int zone)
 }
 
 // The canopy: over a grid laid on the whole zone, the highest cut-out surface over each cell - a tree's leaves, an awning's
-// cloth. The rain's shelter map has the zone's solid parts for its roofs (d3d8_set_cover_mesh) and none of these, so the settling
+// cloth. The roofs are the zone's solid parts alone (shelter.cpp), none of these, so the settling
 // snow lay as thick under a tree as in the open; with this it lies thinner there (gfx: d3d8_canopy.h, snow_open). Laid here, on
 // the reading thread: East Ronfaure has 594 thousand cut-out triangles, the Sanctuary of Zi'Tah 1.5 million. A cell is a yalm,
 // more in a zone too wide for 2.5 million of them (5 MB). Each triangle marks the cells whose middle it covers, and the one its
@@ -159,8 +162,8 @@ void canopy(Job& job)
 // at every login there (2026-11-17, the megathread). Short of memory, the shadows come from the game's draws, as with it off.
 void read(std::shared_ptr<Job> job)
 {
+    std::vector<std::uint8_t> dat;
     try {
-        std::vector<std::uint8_t> dat;
         if (dats::read(model_file(job->zone), dat)) {
             job->ok = zonemesh::read(dat, zonefloor::game_key_table(), game_key_table2(), job->mesh, job->why, job->shade);
             job->subs = zonemesh::sub_areas(dat);
@@ -176,6 +179,15 @@ void read(std::shared_ptr<Job> job)
             canopy(*job);
     } catch (const std::exception&) {
         job->canopy.clear();
+    }
+    try { // (short of memory: from the meshes that were read, or none and no snow lies)
+        zonefloor::Floors walls;
+        if (!zonefloor::read_floors(dat, zonefloor::game_key_table(), walls, true))
+            walls = zonefloor::Floors{};
+        std::vector<std::uint8_t>().swap(dat);
+        shelter::build(job->mesh, walls, false, job->roofs);
+    } catch (const std::exception&) {
+        job->roofs = shelter::Grid{};
     }
     job->done = true;
 }
@@ -208,6 +220,14 @@ void hand(int zone, const Job* job)
     vanacore_gfx_set_zone_mesh(&v);
 }
 
+// The zone's roofs to the graphics, or (rooms) the sub-area's; zone 0, or an empty grid: not known. `open`: a zone with none
+void hand_roofs(bool rooms, int zone, const shelter::Grid& g, bool open = false)
+{
+    const bool known = !g.y.empty() || open;
+    const VanaRoofs r{known ? zone : 0, open ? 1 : 0, g.y.empty() ? nullptr : g.y.data(), g.nx, g.nz, {g.lo[0], g.lo[1]}, g.cell};
+    vanacore_gfx_set_roofs(rooms ? 1 : 0, &r);
+}
+
 // A sub-area's DAT (the game's FUN_10177850: its id + 0x64, + 0x144F7 from 0x258), read as a zone's: its own meshes where its
 // own ZoneDef places them, in the zone's world
 void read_sub(std::shared_ptr<SubJob> job)
@@ -223,9 +243,11 @@ void read_sub(std::shared_ptr<SubJob> job)
             job->ok = zonemesh::read(dat, zonefloor::game_key_table(), game_key_table2(), mesh, job->why, false);
         } else
             job->why = "its DAT couldn't be read";
+        if (job->ok)
+            shelter::build(mesh, zonefloor::Floors{}, true, job->roofs);
         job->pos = std::move(mesh.pos);
     } catch (const std::exception& e) {
-        job->pos.clear(), job->ok = false, job->why = e.what();
+        job->pos.clear(), job->roofs = shelter::Grid{}, job->ok = false, job->why = e.what();
     }
     job->done = true;
 }
@@ -300,7 +322,7 @@ void update_sub(int model, bool wanted, int known_as)
         g_sub_wanted = sub;
         g_sub_job.reset(); // another sub-area's read finishes on its own, unheard
         g_rooms.clear(), g_rooms_looked = false;
-        vanacore_gfx_set_sub_area_mesh(0, nullptr, 0);
+        hand_roofs(true, 0, {});
         if (sub == 0)
             return;
         auto job = std::make_shared<SubJob>();
@@ -319,7 +341,7 @@ void update_sub(int model, bool wanted, int known_as)
                    model, job->sub, job->why.c_str());
         return;
     }
-    vanacore_gfx_set_sub_area_mesh(job->zone, job->pos.data(), static_cast<unsigned>(job->pos.size() / 3));
+    hand_roofs(true, job->zone, job->roofs);
     g_rooms = std::move(job->pos), g_rooms_looked = false;
 }
 
@@ -346,8 +368,13 @@ const std::uint8_t* game_key_table2()
 namespace {
 
 // the zone's own meshes (update)
-void update_zone(int zone, int known_as)
+void update_zone(int zone, int known_as, bool boat)
 {
+    static int open = 0; // the boat whose zone was handed over as having no roofs
+    if ((boat ? known_as : 0) != open) {
+        open = boat ? known_as : 0;
+        hand_roofs(false, open, {}, open != 0);
+    }
     // (the reflections turned to ray tracing in a zone already read without what they want: read it again)
     if (zone != 0 && zone == g_wanted && !g_job && !g_shaded && (vanacore_gfx_floors_wanted() & 4) != 0)
         g_wanted = -1;
@@ -355,8 +382,11 @@ void update_zone(int zone, int known_as)
         g_wanted = zone;
         g_job.reset(); // another zone's read finishes on its own, unheard
         hand(0, nullptr);
-        if (zone != g_subs_zone) // (the same zone read again keeps them)
+        if (zone != g_subs_zone) { // (the same zone read again keeps them)
             g_subs.clear(), g_subs_zone = 0;
+            if (open == 0)
+                hand_roofs(false, 0, {});
+        }
         if (zone == 0)
             return;
         auto job = std::make_shared<Job>();
@@ -372,6 +402,9 @@ void update_zone(int zone, int known_as)
     const std::shared_ptr<Job> job = std::move(g_job);
     const zonemesh::Mesh& m = job->mesh;
     g_subs = job->subs, g_subs_zone = zone;
+    hand_roofs(false, known_as, job->roofs);
+    log::write(L"Graphics: zone %d's roofs for the rain and the snow: %u by %u cells of %.2f yalms, %u under one, %u water%ls", zone, job->roofs.nx, job->roofs.nz,
+               static_cast<double>(job->roofs.cell), job->roofs.roofed, job->roofs.wet, job->roofs.y.empty() ? L" (none could be laid: no snow lies here)" : L"");
     if (!job->ok) {
         log::write(L"Graphics: zone %d's own meshes weren't read for the sun's shadows (file %u: %hs); they come from what the game "
                    L"draws ([graphics.effects] sun_zone_mesh)",
@@ -397,9 +430,11 @@ void update_zone(int zone, int known_as)
 
 } // namespace
 
-void update(int zone, bool wanted, int known_as, const float* at)
+void update(int zone, bool wanted, int known_as, const float* at, bool boat)
 {
-    update_zone(wanted ? zone : 0, known_as);
+    if (boat)
+        zone = 0;
+    update_zone(wanted ? zone : 0, known_as, boat);
     update_sub(wanted ? zone : 0, wanted, known_as);
     // in a house or a shop the lamp lights stay on by day (gfx_d3d12_lamp_clock.h)
     vanacore_gfx_set_in_sub_area(in_rooms(at) ? 1 : 0);

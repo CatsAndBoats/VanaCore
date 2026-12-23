@@ -142,465 +142,74 @@ static int rain_game_skip(const GfxDraw* d, uint32_t tex0)
     return d->rain_fx;
 }
 
-/* --- the shelter: the zone's collision cast down ---------------------------------------------------------------------- */
-/* Where the rain can't fall: under a roof, a bridge, a cave's ceiling. The zone's whole collision (d3d8_set_cover, the same
- * hand-over as the collision view's) is laid in the world once and binned over x and z; a map of COVER_N cells a side, COVER_CELL
- * yalms each, follows the player: each cell holds the height (the world's y, down) of the roof over the ground there - the
- * topmost surface one can see that has a floor at least COVER_ROOF yalms under it - or a sky's worth of height with none. The pass
- * reads it (stage 5) where each streak and splash is: under the roof's height, the rain is kept out. A hill beside the player has one
- * surface at its cell, no floor beneath, and takes the rain; a bridge shelters the water under it and takes the rain on top.
- * The map is laid again, a few rows a frame, when the player has moved COVER_MOVE yalms from its centre. The near-vertical
- * triangles (walls) never shelter and aren't kept. */
+/* --- the shelter ------------------------------------------------------------------------------------------------------ */
+/* Where the rain can't fall: under a roof, a bridge, a cave's ceiling, as the zone's roofs have it (d3d8_roofs.h: one grid over
+ * the whole zone, and one over the rooms of the house the player is in). The passes' shaders read a piece of them, a map of
+ * COVER_N cells a side, COVER_CELL yalms each, that follows the camera: each cell holds the height (the world's y, down) of the
+ * roof over its middle, or a sky's worth of height with none. The pass reads it (stage 5) where each streak and splash is: under
+ * the roof's height, the rain is kept out. A bridge shelters the water under it and takes the rain on top. The map is laid again,
+ * a few rows a frame, when the camera has moved COVER_MOVE yalms from its centre. */
 #define COVER_N 128
 #define COVER_CELL 0.75f
-#define COVER_ROOF 2.0f
 #define COVER_EPS 0.4f /* a point is sheltered this far under its roof or more (the ground at the roof's own height is open) */
-#define COVER_LID 35.0f /* a roof further above its floor than this is the zone's invisible lid, no shelter (cover_unseen's fallback) */
-#define COVER_LEAF 1.0f /* a collision surface this near the drawn cut-outs' (d3d8_canopy.h) is one of them */
-#define COVER_INDOORS 1.6f /* a sub-area's roof (a house's, a shop's: source 2) is laid this much higher, so nothing under it takes
-                           * snow, its rafters and the roof's own surface too: the snow's coat counts a roof 1.2 yalms or more over
-                           * a point (gfx_d3d12_snow_hlsl.h snow_open), and the rafters just under a San d'Oria house's ceiling wore
-                           * snow (2026-12-08) */
 #define COVER_MOVE 12.0f
-#define COVER_BIN 4.0f /* (8 before the zone's own meshes joined the collision: their bins hold many more) */
-#define COVER_ROWS 6 /* rows laid a frame (12 before the zone's own meshes made each cell's cast dearer) */
-#define COVER_MOST 400000u /* triangles kept, at most */
+#define COVER_ROWS 16 /* rows laid a frame */
 #define COVER_SKY 1e9f
-#define COVER_NONE 2e9f /* (while a map is laid) nothing at all over or under the cell's middle: inside a wall (cover_fill) */
 #define COVER_FMT 21u /* D3DFMT_A8R8G8B8: the roof's height about the map's reference, 8.8 fixed point in R (whole) and G (fraction), 0xFFFF the sky; the leaves' in B and A (d3d8_canopy.h) */
 #define COVER_RANGE 128.0f
-/* a set of the shelter's triangles binned over x and z (cover_bins_build): set 0 the zone's (sources 0 and 1, below), set 1 the
- * sub-area's (source 2), binned apart so a house entered doesn't bin the whole zone again (some 120 thousand triangles) */
-typedef struct
-{
-    float lo[2], hi[2]; /* their box over x and z */
-    uint32_t bx, bz;    /* bins */
-    uint32_t* first;    /* bin b's triangles are at[first[b]..first[b+1]), each counted from the set's first (cover_set_first) */
-    uint32_t* at;
-    uint32_t n;         /* the set's triangles, 0 while it's empty (or couldn't be binned) */
-} CoverBins;
 
 static struct
 {
-    int zone;
-    uint32_t ntri;      /* the sets' triangles */
-    CoverBins bins[2];
     float map[COVER_N * COVER_N]; /* the roof's height a cell, COVER_SKY with none: the one in use */
     float next[COVER_N * COVER_N]; /* ... the one being laid, round (nx, nz, ny) */
     uint32_t px[COVER_N * COVER_N]; /* ... as the texture holds it */
-    int gen;            /* counted up at each build: the far grid's roofs (d3d8_rain_ground.h) are cast again */
+    int gen, zone;      /* the roofs it was laid from (g_roofs_gen), and whose */
     float ox, oz, oy;   /* the map's corner (its cell 0, 0) in the world, and its reference height (the camera's as it was laid) */
     float nx, nz, ny;   /* ... the next map's, while it's laid */
     int ready;          /* a whole map is in the texture: the old one stays in use while the next is laid */
-    int row;            /* the next row to lay (COVER_N: laid) */
+    int laying, row;    /* the next is being laid, and its next row */
     int dirty;          /* the texture wants the map */
     GfxTex* tex;
 } g_cover;
 
-/* the shelter's surfaces in the world, 9 floats a triangle, the near-level ones alone: [0] the zone's collision (d3d8_set_cover),
- * [1] the zone's own meshes as the game draws them (d3d8_set_cover_mesh, core/zone_casters.cpp) - an archway, a covered passage,
- * an awning or a roof nobody walks on is in the drawn meshes and not in the collision, and the rain fell through it; [2] the
- * meshes of the sub-area the player is in (d3d8_set_cover_sub): a town's house or shop, whose rooms the game draws from a DAT
- * of their own in place of the building's closed shell. The zone's DAT has the shell alone, and a back room of a San d'Oria
- * house the shell has no roof over had the snow falling and lying in it (2026-12-08) */
-static struct
-{
-    float* tri;
-    uint32_t n;
-    int zone;
-} g_cover_src[3];
+#include "d3d8_roofs.h"
+#include "d3d8_canopy.h" /* the leaves over it, for the settling snow (d3d8_set_canopy, cover_texel) */
+#include "d3d8_rain_ground.h" /* the far drops' ground */
 
-static const float* cover_tri(uint32_t i)
-{
-    int k = 0;
-    while (k < 2 && i >= g_cover_src[k].n)
-        i -= g_cover_src[k++].n;
-    return &g_cover_src[k].tri[(size_t)i * 9];
-}
-
-/* set k's triangles (cover_tri), from cover_set_first(k): the zone's or the sub-area's */
-static uint32_t cover_set_first(int k) { return k ? g_cover_src[0].n + g_cover_src[1].n : 0; }
-static uint32_t cover_set_n(int k) { return k ? g_cover_src[2].n : g_cover_src[0].n + g_cover_src[1].n; }
-
-/* a placed triangle w kept: not too steep and not degenerate. The collision's to 72 degrees (a wall never shelters); the drawn
- * meshes' (drawn) to 84: a cave's ceiling is rock in steep facets, and at 72 Norg's was full of holes the rain fell through,
- * its drops gone mid-air as they drifted under the facets kept beside them */
-static int cover_keep(const float* w, int drawn)
-{
-    const float ax = w[3] - w[0], ay = w[4] - w[1], az = w[5] - w[2], bx = w[6] - w[0], by = w[7] - w[1], bz = w[8] - w[2];
-    const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-    const float l2 = nx * nx + ny * ny + nz * nz;
-    return l2 > 1e-12f && ny * ny >= (drawn ? 0.011f : 0.09f) * l2;
-}
-
-static uint32_t cover_bin(const CoverBins* b, float x, float z)
-{
-    int i = (int)((x - b->lo[0]) / COVER_BIN), j = (int)((z - b->lo[1]) / COVER_BIN);
-    i = i < 0 ? 0 : i >= (int)b->bx ? (int)b->bx - 1 : i;
-    j = j < 0 ? 0 : j >= (int)b->bz ? (int)b->bz - 1 : j;
-    return (uint32_t)j * b->bx + (uint32_t)i;
-}
-
-/* set k's triangles binned over x and z: each goes into every bin its box touches (counted, then placed) */
-static void cover_bins_build(int k)
-{
-    CoverBins* b = &g_cover.bins[k];
-    free(b->first), free(b->at);
-    memset(b, 0, sizeof *b);
-    const uint32_t base = cover_set_first(k), n = cover_set_n(k);
-    if (!n)
-        return;
-    b->lo[0] = b->lo[1] = 1e30f, b->hi[0] = b->hi[1] = -1e30f;
-    for (uint32_t t = 0; t < n; ++t)
-    {
-        const float* w = cover_tri(base + t);
-        for (int c = 0; c < 3; ++c)
-        {
-            b->lo[0] = fminf(b->lo[0], w[c * 3]), b->hi[0] = fmaxf(b->hi[0], w[c * 3]);
-            b->lo[1] = fminf(b->lo[1], w[c * 3 + 2]), b->hi[1] = fmaxf(b->hi[1], w[c * 3 + 2]);
-        }
-    }
-    b->bx = (uint32_t)((b->hi[0] - b->lo[0]) / COVER_BIN) + 1, b->bz = (uint32_t)((b->hi[1] - b->lo[1]) / COVER_BIN) + 1;
-    const uint32_t nb = b->bx * b->bz;
-    b->first = (uint32_t*)calloc((size_t)nb + 1, sizeof(uint32_t));
-    uint32_t* count = (uint32_t*)calloc(nb, sizeof(uint32_t));
-    for (int pass = 0; pass < 2 && b->first && count; ++pass)
-    {
-        for (uint32_t t = 0; t < n; ++t)
-        {
-            const float* w = cover_tri(base + t);
-            const uint32_t b0 = cover_bin(b, fminf(w[0], fminf(w[3], w[6])), fminf(w[2], fminf(w[5], w[8])));
-            const uint32_t b1 = cover_bin(b, fmaxf(w[0], fmaxf(w[3], w[6])), fmaxf(w[2], fmaxf(w[5], w[8])));
-            for (uint32_t j = b0 / b->bx; j <= b1 / b->bx; ++j)
-                for (uint32_t i = b0 % b->bx; i <= b1 % b->bx; ++i)
-                {
-                    const uint32_t bin = j * b->bx + i;
-                    if (pass == 0)
-                        ++count[bin];
-                    else
-                        b->at[b->first[bin] + count[bin]++] = t;
-                }
-        }
-        if (pass == 0)
-        {
-            uint32_t sum = 0;
-            for (uint32_t bin = 0; bin < nb; ++bin)
-                b->first[bin] = sum, sum += count[bin], count[bin] = 0;
-            b->first[nb] = sum;
-            if (!(b->at = (uint32_t*)malloc((size_t)(sum ? sum : 1) * sizeof(uint32_t))))
-                break;
-        }
-    }
-    free(count);
-    if (b->first && b->at)
-        b->n = n;
-}
-
-/* set k binned again; the map is laid again round the player at the next frame, the last one kept in use meanwhile (none at
- * all once every source is empty) */
-static void cover_build(int k)
-{
-    const int was = g_cover.zone;
-    cover_bins_build(k);
-    g_cover.ntri = g_cover.bins[0].n + g_cover.bins[1].n;
-    g_cover.row = COVER_N;
-    if (!g_cover.ntri)
-    {
-        g_cover.zone = 0, g_cover.ready = 0;
-        return;
-    }
-    g_cover.zone = g_cover_src[0].zone ? g_cover_src[0].zone : g_cover_src[1].zone ? g_cover_src[1].zone : g_cover_src[2].zone;
-    if (g_cover.zone != was)
-        g_cover.ready = 0; /* another zone's map: none until this one's is laid */
-    g_cover.ox = g_cover.oz = 1e30f; /* laid at the next frame, round the player */
-    ++g_cover.gen;
-}
-
-static void cover_src_clear(int k)
-{
-    free(g_cover_src[k].tri);
-    g_cover_src[k].tri = NULL, g_cover_src[k].n = 0, g_cover_src[k].zone = 0;
-}
-
-/* source 0 from the collision's near-level triangles placed in the world (d3d8_set_cover); left empty with none */
-static void cover_src_collision(const GrassFloors* f)
-{
-    if (!f || !f->zone || !f->npairs || !f->nmesh || !f->ntris || !f->tris || !f->mesh_first || !f->matrices || !f->pairs)
-        return;
-    uint64_t total = 0;
-    for (uint32_t k = 0; k < f->npairs; ++k)
-    {
-        if (f->pairs[2 * k] >= f->nmatrices || f->pairs[2 * k + 1] >= f->nmesh)
-            return;
-        total += f->mesh_first[f->pairs[2 * k + 1] + 1] - f->mesh_first[f->pairs[2 * k + 1]];
-    }
-    if (!total || total > 4u * COVER_MOST || !(g_cover_src[0].tri = (float*)malloc((size_t)total * 9 * sizeof(float))))
-        return;
-    uint32_t n = 0;
-    for (uint32_t k = 0; k < f->npairs && n < COVER_MOST; ++k)
-    {
-        const uint32_t mesh = f->pairs[2 * k + 1];
-        const float* m = &f->matrices[f->pairs[2 * k] * 12];
-        for (uint32_t t = f->mesh_first[mesh]; t < f->mesh_first[mesh + 1] && n < COVER_MOST; ++t)
-        {
-            float* w = &g_cover_src[0].tri[n * 9];
-            for (int c = 0; c < 3; ++c)
-            {
-                const float* p = &f->tris[t * 9 + c * 3];
-                for (int j = 0; j < 3; ++j)
-                    w[c * 3 + j] = p[0] * m[j] + p[1] * m[3 + j] + p[2] * m[6 + j] + m[9 + j];
-            }
-            n += (uint32_t)cover_keep(w, 0);
-        }
-    }
-    g_cover_src[0].n = n, g_cover_src[0].zone = f->zone;
-}
-
-/* the zone's collision (d3d8_set_cover) */
-void d3d8_set_cover(const GrassFloors* f)
-{
-    cover_src_clear(0);
-    /* the meshes of a zone left, once another zone's collision comes (a zone change hands its own none first, zone_casters.cpp).
-     * Not at a collision let go (none, zone 0): the collision is read again mid-zone when something else wants it (Weather
-     * Effects or the rain switched on, the collision view, the ray-traced reflections), and that dropped the zone's drawn roofs
-     * till the next zone - the snow fell and lay in Lower Jeuno's halls and under its arcades */
-    const int left = f && f->zone && g_cover_src[2].zone && f->zone != g_cover_src[2].zone;
-    if (g_cover_src[1].zone && f && f->zone && f->zone != g_cover_src[1].zone)
-        cover_src_clear(1);
-    if (left)
-        cover_src_clear(2);
-    cover_src_collision(f);
-    cover_build(0);
-    if (left)
-        cover_build(1);
-}
-
-/* source k (1 or 2) from meshes as the game draws them (their solid parts, in the world, 3 floats a vertex, a triangle each
- * three); zone 0: none */
-static void cover_src_mesh(int k, int zone, const float* pos, uint32_t npos)
-{
-    cover_src_clear(k);
-    const uint32_t nt = pos && zone ? npos / 3 : 0;
-    if (nt && (g_cover_src[k].tri = (float*)malloc((size_t)(nt < COVER_MOST ? nt : COVER_MOST) * 9 * sizeof(float))) != NULL)
-    {
-        uint32_t n = 0;
-        for (uint32_t t = 0; t < nt && n < COVER_MOST; ++t)
-        {
-            float* w = &g_cover_src[k].tri[n * 9];
-            memcpy(w, &pos[(size_t)t * 9], 9 * sizeof(float));
-            n += (uint32_t)cover_keep(w, 1);
-        }
-        g_cover_src[k].n = n, g_cover_src[k].zone = zone;
-    }
-}
-
-/* the zone's own meshes (zonemesh.c's) as a second source of roofs (d3d8_set_cover_mesh); zone 0: none. Another zone's
- * sub-area goes once this one's come (zone_casters.cpp hands none for a sub-area as the zone changes) */
-void d3d8_set_cover_mesh(int zone, const float* pos, uint32_t npos)
-{
-    cover_src_mesh(1, zone, pos, npos);
-    cover_build(0);
-    if (zone && g_cover_src[2].zone && g_cover_src[2].zone != zone)
-        cover_src_clear(2), cover_build(1);
-}
-
-/* the meshes of the sub-area the player is in (core/zone_casters.cpp: a house's or a shop's rooms, from their own DAT) as a
- * third (d3d8_set_cover_sub); zone 0: none, the player out of every sub-area */
-void d3d8_set_cover_sub(int zone, const float* pos, uint32_t npos)
-{
-    cover_src_mesh(2, zone, pos, npos);
-    cover_build(1);
-}
-
-#include "d3d8_canopy.h" /* the leaves over it, for the settling snow (d3d8_set_canopy, cover_texel), and cover_unseen's */
-
-/* the roof's height over (x, z): the surfaces cast through there, from the top down; the topmost one that can be seen and has
- * anything at all COVER_ROOF or more under it (a roof, a bridge, a hall's floor over a passage, an awning). A point is
- * sheltered when it's more than COVER_EPS under it, so the top of a terrace over a tunnel still takes the rain while the
- * tunnel doesn't. Nothing here goes by where the camera is: a lone surface is a roof over whatever shows under it (a cave's
- * ceiling over water the collision has no bed for), where it was one only with the camera under it, and the snow along the
- * walls round it came and went with the camera's height (Southern San d'Oria, 2026-12-20).
- *   A sub-area's roof is laid higher (COVER_INDOORS), and the zone's with one under it. COVER_NONE with nothing cast at all
- * (cover_roof's the sky) */
-static float cover_indoors(const float* ys, const unsigned char* seen, int i, int ny)
-{
-    for (int k = i; k < ny; ++k) /* the roof or anything under it a sub-area's: the zone's shell over a house's ceiling too */
-        if (seen[k] == 2)
-            return ys[i] - COVER_INDOORS;
-    return ys[i];
-}
-
-/* a surface of the collision (y, over x and z) that nothing drawn is at: no roof, though a floor for one over it. Towns have
- * invisible ceilings that keep people in: Southern San d'Oria's, 8 yalms over the bridges between its walls, kept the snow and
- * the rain off them. A drawn roof is a surface of its own (sources 1 and 2); a cut-out one (an awning, a rope bridge) is in
- * the canopy's grid alone. Where the zone's meshes aren't read (yet) the collision is all there is, and only one further over
- * the next surface down (`below`) than COVER_LID is taken for unseen */
-static int cover_unseen(float x, float z, float y, float below)
-{
-    if (!g_cover_src[1].n)
-        return below - y > COVER_LID;
-    return fabsf(canopy_at(x, z) - y) > COVER_LEAF;
-}
-
-static float cover_cast(float x, float z)
-{
-    float ys[32];
-    unsigned char seen[32];
-    int ny = 0;
-    for (int set = 0; set < 2; ++set) /* the zone's triangles, then the sub-area's */
-    {
-        const CoverBins* bn = &g_cover.bins[set];
-        if (!bn->n)
-            continue;
-        const uint32_t b = cover_bin(bn, x, z), base = cover_set_first(set);
-        for (uint32_t i = bn->first[b]; i < bn->first[b + 1]; ++i)
-        {
-            const uint32_t t = base + bn->at[i];
-            const float* w = cover_tri(t);
-            const float d0 = (w[3] - w[0]) * (z - w[2]) - (w[5] - w[2]) * (x - w[0]);
-            const float d1 = (w[6] - w[3]) * (z - w[5]) - (w[8] - w[5]) * (x - w[3]);
-            const float d2 = (w[0] - w[6]) * (z - w[8]) - (w[2] - w[8]) * (x - w[6]);
-            if ((d0 < 0.0f || d1 < 0.0f || d2 < 0.0f) && (d0 > 0.0f || d1 > 0.0f || d2 > 0.0f))
-                continue;
-            const float area = d0 + d1 + d2;
-            if (fabsf(area) < 1e-9f)
-                continue;
-            /* 1 the zone's meshes, 2 a sub-area's: drawn, never the lid; 0 the collision */
-            const unsigned char s = t >= cover_set_first(1) ? 2 : t >= g_cover_src[0].n;
-            const float y = (w[1] * d1 + w[4] * d2 + w[7] * d0) / area; /* the height by the barycentric weights */
-            /* the 32 highest kept: the first 32 found were the collision's (listed first), and in a cave town stacked with floors
-             * Norg's ceiling, a drawn mesh's, was never reached - it rained inside */
-            int at = ny < 32 ? ny++ : -1;
-            if (at < 0)
-            {
-                at = 0;
-                for (int k = 1; k < 32; ++k)
-                    at = ys[k] > ys[at] ? k : at;
-                if (!(y < ys[at]))
-                    continue;
-            }
-            ys[at] = y, seen[at] = s;
-        }
-    }
-    if (ny == 0)
-        return COVER_NONE;
-    if (ny == 1)
-        return seen[0] || !cover_unseen(x, z, ys[0], COVER_SKY) ? cover_indoors(ys, seen, 0, 1) : COVER_SKY;
-    for (int i = 1; i < ny; ++i) /* highest in space first: the smallest y */
-    {
-        const float y = ys[i];
-        const unsigned char s = seen[i];
-        int j = i;
-        while (j > 0 && ys[j - 1] > y)
-            ys[j] = ys[j - 1], seen[j] = seen[j - 1], --j;
-        ys[j] = y, seen[j] = s;
-    }
-    for (int i = 0; i + 1 < ny; ++i)
-    {
-        if (!seen[i] && cover_unseen(x, z, ys[i], ys[i + 1]))
-            continue; /* an invisible ceiling, the zone's lid: not a roof */
-        for (int k = i + 1; k < ny; ++k)
-            if (ys[k] - ys[i] >= COVER_ROOF)
-                return cover_indoors(ys, seen, i, ny);
-        return COVER_SKY; /* the ground and whatever lies flat on it: open */
-    }
-    return COVER_SKY;
-}
-
-static float cover_roof(float x, float z)
-{
-    const float y = cover_cast(x, z);
-    return y < COVER_NONE ? y : COVER_SKY;
-}
-
-#include "d3d8_rain_ground.h" /* the far drops' ground and roofs */
-
-/* the roof over (x, z) from the map in use, at once (the drops' and the characters' shelter, every frame); off the map, the
- * cast itself when `exact`, else the far grid's (none where it isn't laid yet) */
-static float cover_at(float x, float z, int exact)
-{
-    if (!g_cover.ntri || !g_rain_set.shelter)
-        return COVER_SKY;
-    const int i = (int)floorf((x - g_cover.ox) / COVER_CELL), j = (int)floorf((z - g_cover.oz) / COVER_CELL);
-    if (g_cover.ready && i >= 0 && j >= 0 && i < COVER_N && j < COVER_N)
-        return g_cover.map[j * COVER_N + i];
-    return exact ? cover_roof(x, z) : rain_ground_roof(x, z);
-}
-
-/* the laid map (next) into the one in use, each roof kept only where the four cells round it are under a roof too: a cell's
- * roof is its middle's, so a roof's edge reached out up to a cell past its wall (dry steps along a building's front, dry
- * squares round a plinth); drawn in by a cell, it never does, and things under some 1.5 yalms across (a statue's arm, a
- * lamp's cap) shelter nothing. The shader's soft read (emit_rain_fs) fades over the cells left. A wall's cell (cover_fill)
- * is kept whole */
-static unsigned char g_cover_fill[COVER_N * COVER_N]; /* the pass of cover_fill that gave the cell its roof, 0 none */
-static void cover_erode(void)
-{
-    for (int j = 0; j < COVER_N; ++j)
-        for (int i = 0; i < COVER_N; ++i)
-        {
-            const float* n = g_cover.next;
-            const int c = j * COVER_N + i;
-            const int all = n[c] < COVER_SKY && (g_cover_fill[c] || ((i == 0 || n[c - 1] < COVER_SKY) && (i == COVER_N - 1 || n[c + 1] < COVER_SKY) &&
-                                                                     (j == 0 || n[c - COVER_N] < COVER_SKY) && (j == COVER_N - 1 || n[c + COVER_N] < COVER_SKY)));
-            g_cover.map[c] = all ? n[c] : COVER_SKY;
-        }
-}
-
-/* a cell inside a wall: nothing over or under its middle (COVER_NONE). As the sky it opened the cells beside it (cover_erode,
- * then the shaders' soft reads): in Lower Jeuno's halls, whose ceilings end at each wall's face, the snow lay along every wall
- * and fell beside them. It takes the highest roof of the four cells round it, up to three cells into a thick wall (each pass
- * from the cells the last ones gave, so a solid isn't filled across from one side); with none, a solid out in the open, the sky */
-static void cover_fill(void)
-{
-    float* n = g_cover.next;
-    memset(g_cover_fill, 0, sizeof g_cover_fill);
-    for (unsigned char pass = 1; pass <= 3; ++pass)
-        for (int j = 0; j < COVER_N; ++j)
-            for (int i = 0; i < COVER_N; ++i)
-            {
-                const int c = j * COVER_N + i;
-                if (n[c] < COVER_NONE)
-                    continue;
-                const int k[4] = { i > 0 ? c - 1 : -1, i < COVER_N - 1 ? c + 1 : -1, j > 0 ? c - COVER_N : -1, j < COVER_N - 1 ? c + COVER_N : -1 };
-                float y = COVER_NONE;
-                for (int e = 0; e < 4; ++e)
-                    if (k[e] >= 0 && n[k[e]] < COVER_SKY && g_cover_fill[k[e]] < pass)
-                        y = fminf(y, n[k[e]]);
-                if (y < COVER_NONE)
-                    n[c] = y, g_cover_fill[c] = pass;
-            }
-    for (int c = 0; c < COVER_N * COVER_N; ++c)
-        if (n[c] >= COVER_NONE)
-            n[c] = COVER_SKY;
-}
+/* the roof over (x, z), at once (the drops' and the characters' shelter, every frame), as rain.shelter has it */
+static float cover_at(float x, float z) { return g_rain_set.shelter ? roof_over(x, z) : COVER_SKY; }
 
 /* the map laid round (x, z) a few rows a frame; the texture made and filled once it's whole */
 static void cover_update(float x, float y, float z)
 {
-    if (!g_cover.ntri || !g_rain_set.shelter)
-        return;
     /* the next map is laid round the camera into `next` while the last whole one stays in use, so the shelter never lapses
-     * (laying straight into the one in use left the rain open everywhere for the frames it took, every few steps) */
+     * (laying straight into the one in use left the rain open everywhere for the frames it took, every few steps) - but in another
+     * zone. Other roofs in this one (a house entered): laid again at once */
+    const int other = g_cover.gen != g_roofs_gen;
+    g_cover.gen = g_roofs_gen;
+    if (other)
+        g_cover.laying = 0;
+    if (g_cover.zone != g_roofs[0].zone || (!g_roofs[0].y && !g_roofs[1].y))
+        g_cover.zone = g_roofs[0].zone, g_cover.ready = g_cover.dirty = 0;
+    if (!g_roofs[0].y && !g_roofs[1].y)
+        return;
     const float cx = g_cover.ox + COVER_N * COVER_CELL * 0.5f, cz = g_cover.oz + COVER_N * COVER_CELL * 0.5f;
-    if (g_cover.row >= COVER_N && (!g_cover.ready || fabsf(x - cx) > COVER_MOVE || fabsf(z - cz) > COVER_MOVE || fabsf(y - g_cover.oy) > COVER_RANGE * 0.25f))
+    if (!g_cover.laying && (other || !g_cover.ready || fabsf(x - cx) > COVER_MOVE || fabsf(z - cz) > COVER_MOVE || fabsf(y - g_cover.oy) > COVER_RANGE * 0.25f))
     {
-        /* (on the cells' own grid: a map laid a part of a cell aside from the last casts at other points, and what lies at
-         * a roof's edge - the settling snow's coat most of all - jumps each time the map moves) */
+        /* (on the cells' own grid: a map laid a part of a cell aside from the last reads at other points, and what lies at
+         * a roof's edge jumps each time the map moves) */
         g_cover.nx = (floorf(x / COVER_CELL) - COVER_N * 0.5f) * COVER_CELL, g_cover.nz = (floorf(z / COVER_CELL) - COVER_N * 0.5f) * COVER_CELL, g_cover.ny = y;
-        g_cover.row = 0;
+        g_cover.row = 0, g_cover.laying = 1;
     }
-    if (g_cover.row < COVER_N)
+    for (int r = 0; g_cover.laying && r < COVER_ROWS; ++r)
     {
-        for (int r = 0; r < COVER_ROWS && g_cover.row < COVER_N; ++r, ++g_cover.row)
-            for (int i = 0; i < COVER_N; ++i)
-                g_cover.next[g_cover.row * COVER_N + i] = cover_cast(g_cover.nx + ((float)i + 0.5f) * COVER_CELL, g_cover.nz + ((float)g_cover.row + 0.5f) * COVER_CELL);
-        if (g_cover.row >= COVER_N)
-        {
-            cover_fill();
-            cover_erode();
-            g_cover.ox = g_cover.nx, g_cover.oz = g_cover.nz, g_cover.oy = g_cover.ny;
-            g_cover.dirty = 1;
-        }
+        for (int i = 0; i < COVER_N; ++i)
+            g_cover.next[g_cover.row * COVER_N + i] = roof_over(g_cover.nx + ((float)i + 0.5f) * COVER_CELL, g_cover.nz + ((float)g_cover.row + 0.5f) * COVER_CELL);
+        if (++g_cover.row < COVER_N)
+            continue;
+        memcpy(g_cover.map, g_cover.next, sizeof g_cover.map);
+        g_cover.ox = g_cover.nx, g_cover.oz = g_cover.nz, g_cover.oy = g_cover.ny;
+        g_cover.dirty = 1, g_cover.laying = 0;
     }
     if (g_cover.dirty)
     {
@@ -612,6 +221,13 @@ static void cover_update(float x, float y, float z)
             gfx_tex_upload(g_cover.tex, 0, 0, g_cover.px, COVER_N * 4), g_cover.ready = 1;
         g_cover.dirty = 0;
     }
+}
+
+/* the device lost (d3d8_device_lost): the textures made and filled again */
+static void cover_lost(void)
+{
+    gfx_tex_destroy(g_cover.tex), g_cover.tex = NULL, g_cover.dirty = g_cover.ready, g_cover.ready = 0;
+    roofs_lost();
 }
 
 static void rain_particles_update(float dt, const float cam[3], float wind);
@@ -801,7 +417,7 @@ static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
     static float lens_now = 0.0f;
     if (lens > 0.0f)
     {
-        const float roof = cover_at(inv[12], inv[14], 1);
+        const float roof = cover_at(inv[12], inv[14]);
         if (roof < COVER_SKY && inv[13] > roof + COVER_EPS)
             lens = 0.0f;
     }
@@ -839,7 +455,7 @@ static void rain_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
 /* --- the drops, the spatter and the rings: particles ------------------------------------------------------------------ */
 /* Real things in the world, not a flicker: near the camera (DROP_REACH) the rain is a pool of drops, each falling at 12 yalms
  * a second with the wind's lean from well above the camera to the ground under it (the zone's floors: grass_floor_near) or the
- * roof over it (the shelter map's cover_roof), drawn as a thin grey streak along its motion. Where one lands it throws a
+ * roof over it (cover_at), drawn as a thin grey streak along its motion. Where one lands it throws a
  * splash: four to six droplets up and outward a few centimetres that fall back within 0.2 s (the same pool as the spatter the
  * characters throw off their heads, shoulders and arms), and a thin ring that spreads on the ground and fades. All blended,
  * never brighter than the sky, tested against the scene's depth, drawn by the pass (rain_particles). rain.splash scales the
@@ -985,7 +601,7 @@ static void drop_spawn(const float cam[3], float wind)
     float land = p[1] + 14.0f;
     if (grass_floor_near(p, 40.0f, &dy) >= 0 && dy > 0.5f)
         land = p[1] + dy;
-    const float roof = cover_at(p[0], p[2], 1);
+    const float roof = cover_at(p[0], p[2]);
     if (roof < COVER_SKY && p[1] > roof - COVER_EPS)
         return; /* born under a roof (a cave's ceiling lower than the drops' height): no drop there */
     if (roof < COVER_SKY && roof > p[1] && roof < land)
@@ -1009,7 +625,7 @@ static void mid_spawn(const float cam[3], float wind)
     float dy = 0.0f, land = p[1] + 24.0f, k = 0.0f;
     if (grass_floor_near(p, 40.0f, &dy) >= 0 && dy > 0.5f)
         land = p[1] + dy, k = splash_at(rad);
-    const float roof = cover_at(p[0], p[2], 0);
+    const float roof = cover_at(p[0], p[2]);
     if (roof < COVER_SKY && p[1] > roof - COVER_EPS)
         return;
     if (roof < COVER_SKY && roof > p[1] && roof < land)
@@ -1022,7 +638,7 @@ static void mid_spawn(const float cam[3], float wind)
 
 /* a far drop spawned in the ring between mid_reach() and FAR_REACH, even in the distance's log (so thinning as 1/r squared), a
  * fifth fewer each 100 yalms out (rain_band); 6 to 20 yalms over the ground the far grid has there, landing on it with its
- * splash (splash_at); none where the grid knows no ground yet, none under a roof (cover_at: the map, else the grid's) */
+ * splash (splash_at); none where the grid knows no ground yet, none under a roof (cover_at) */
 static void far_spawn(const float cam[3], float wind)
 {
     if (g_far_n >= FAR_N)
@@ -1037,7 +653,7 @@ static void far_spawn(const float cam[3], float wind)
     if (!ground)
         return; /* not laid yet, or no floor there: nothing known of a roof over it either (Norg's far rain) */
     const float p[3] = { x, gy - 6.0f - 14.0f * spat_rand(), z };
-    const float roof = cover_at(p[0], p[2], 0);
+    const float roof = cover_at(p[0], p[2]);
     if (roof < COVER_SKY && p[1] > roof - COVER_EPS)
         return;
     float land = gy;
@@ -1059,7 +675,7 @@ static void drops_move(Drop* pool, uint32_t* count, float dt, const float cam[3]
         for (int a = 0; a < 3; ++a)
             d->p[a] += d->v[a] * dt;
         const float dx = d->p[0] - cam[0], dz = d->p[2] - cam[2];
-        const float roof = cover_at(d->p[0], d->p[2], 0);
+        const float roof = cover_at(d->p[0], d->p[2]);
         const int landed = d->p[1] >= d->land;
         if (landed || dx * dx + dz * dz > reach * reach || (roof < COVER_SKY && d->p[1] > roof + COVER_EPS))
         {
@@ -1079,7 +695,7 @@ static void drops_move(Drop* pool, uint32_t* count, float dt, const float cam[3]
  * new drops and the characters' spatter spawn by the rain's heaviness and rain.splash */
 static void rain_particles_update(float dt, const float cam[3], float wind)
 {
-    const float over = cover_at(cam[0], cam[2], 1);
+    const float over = cover_at(cam[0], cam[2]);
     g_rain_indoor = over < COVER_SKY && cam[1] > over + COVER_EPS;
     drops_move(g_drop, &g_drop_n, dt, cam, DROP_REACH + 6.0f, wind, 1);
     drops_move(g_mid, &g_mid_n, dt, cam, mid_reach() + 6.0f, wind, 1);
@@ -1136,7 +752,7 @@ static void rain_particles_update(float dt, const float cam[3], float wind)
         const float dx = c[0] - cam[0], dz = c[2] - cam[2];
         if (dx * dx + dz * dz > SPAT_REACH * SPAT_REACH)
             continue;
-        const float roof = cover_at(c[0], c[2], 1);
+        const float roof = cover_at(c[0], c[2]);
         if (roof < COVER_SKY && c[1] > roof + COVER_EPS)
             continue; /* under a roof: no drops break on it */
         float want = rate * dt;

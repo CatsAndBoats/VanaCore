@@ -241,7 +241,7 @@ static int water_model(const GfxDraw* d, uint32_t nverts, uint32_t up_data, floa
     if (up_data || d->vs.rhw || !e->used || e->stream >= GFX_NSTREAMS)
         return 0;
     const Obj* vb = obj(g_dev.cur.stream[e->stream]);
-    if (!vb || vb->kind != O_VB || !vb->water)
+    if (!vb || vb->kind != O_VB || vb->water != 1)
         return 0;
     const int shaders = d->vs.prog || d->fs.prog;
     float W[16];
@@ -704,12 +704,7 @@ static int water_draw(GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts
     return g_water_mode == 1 ? water_draw_surface(d, nverts, lo, hi, W, V) : 0;
 }
 
-/* Whether a draw is water for the settling snow, which lies on none (GfxDraw game_water): the game's, as it was told already, or
- * one made VanaCore's, in its place or kept for its pass (kept: water_draw's answer). 2: what's drawn over it (water_river) */
-static uint8_t water_marked(const GfxDraw* d, int kept)
-{
-    return d->game_water == 2 ? 2 : (uint8_t)(d->game_water || d->fs.water || (kept == 2 && !g_water_as_is));
-}
+#include "d3d8_water_snow.h" /* what is water to the settling snow, which lies on none (water_named, water_marked) */
 
 /* One of the game's own layers over the water (mode 1, after a tile drawn this frame): unlit, blended, fogged, a static
  * flat mesh - the sheets the game lays over its tiles, in colour and as the shimmer - not the sprites (dynamic, or with a second

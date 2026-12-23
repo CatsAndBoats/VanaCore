@@ -141,6 +141,7 @@ static void water_set_zone(int zone); /* d3d8_water_level.h: a ferry's zone (g_w
 static int rain_game_skip(const GfxDraw* d, uint32_t tex0), rain_game_tex(const GfxDraw* d, uint32_t tex0);
 static void water_device_lost(void); /* the collision's water's buffer (d3d8_water.h) */
 static void rain_mask_lost(void);     /* the wet ground's mask (d3d8_rain.h) */
+static void cover_lost(void);         /* ... and the shelter's maps */
 
 /* --- formats ----------------------------------------------------------------------------------------- */
 static uint32_t fmt_block(uint32_t f) /* bytes per 4x4 block, or 0 */
@@ -224,7 +225,7 @@ typedef struct Obj
     uint8_t grow;        /* GROW_*: what pw x ph follows */
     uint64_t hash;       /* textures: the hash of the first level (texture_hash), 0 until the grass asked */
     const struct UvwEntry* uvw; /* textures: a texture pack's world mapping for it (<hash>_<w>x<h>.uv, d3d8_kerb.h uvw_*) */
-    uint8_t water;       /* vertex buffers: made while the game loaded a water model (d3d8_water_loading) */
+    uint8_t water;       /* vertex buffers: made while the game loaded a water model (d3d8_water_loading); 2 water to the snow alone */
     /* the front end on a thread of its own (d3d8_fe.h): a dynamic buffer's memory as that thread reads it (buf_mem) - a copy of mem
      * that each unlock's bytes are written into in turn, or, once a discard lock has handed the game a new block, mem itself */
     uint32_t wmem;
@@ -1781,8 +1782,8 @@ static void water_buffer_mark(Obj* b)
 {
     if (!g_water_loading || !b || b->kind != O_VB)
         return;
-    const uint8_t water = g_water_loading == 1;
-    if (water && !b->water)
+    const uint8_t water = g_water_loading == 1 ? 1 : g_water_loading == 3 ? 2 : 0;
+    if (water == 1 && b->water != 1)
         ++g_water_buffers;
     b->water = water;
 }
@@ -3731,6 +3732,7 @@ void d3d8_device_lost(void)
     grass_device_lost();
     water_device_lost();
     rain_mask_lost();
+    cover_lost();
     grab_lost();
     floors_device_lost();
     snow_device_lost();
@@ -6186,7 +6188,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         return;
     decal_pull(d, up_data);
     /* after decal_pull: a tile pushed back is pushed back; 2: VanaCore's water to keep for its pass (water_keep, below) */
-    d->game_water = d->water != 0; /* no settling snow under it (gfx.h); water_draw may say so of a tile too */
+    d->game_water = (uint8_t)water_named(d, nverts, up_data); /* no settling snow under it (gfx.h); water_draw may say so of a tile too */
     const int water_kept = water_draw(d, prim, count, nverts, up_data, d->water, water_lo, water_hi);
     if (water_kept == 1)
         return;

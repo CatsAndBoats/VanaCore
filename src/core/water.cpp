@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -49,6 +50,11 @@ constexpr int kLevels = 4; // the directories looked at above a model
 // The directories the zone DATs keep their water models under (XI on Anything's), and the names of their water effect meshes:
 // mizu and miz1 (water), umi1 (the sea), sea, taki (waterfalls), kawa (rivers), wat...
 constexpr const char* kWaterNames[] = {"miz", "umi", "sea", "taki", "kawa", "wat"};
+// ... and water by its name to the settling snow alone, which lies on none of it nor on what is seen through it, where it is drawn as
+// a level sheet (gfx: d3d8_water.h water_named): ike (ponds: Rabao, Ru'Aun), riv (Giddeus, Yhoator), lak (lakes), kaw, nam (waves),
+// num (swamps), mz (Pashhow's), muz, izu (springs), fun (fountains), sui (basins, water wheels), poo, nmi. VanaCore's water isn't
+// drawn in their place: many are glitter, splashes and wheels
+constexpr const char* kWetNames[] = {"ike", "riv", "lak", "kaw", "nam", "num", "mz", "muz", "izu", "fun", "sui", "poo", "nmi"};
 constexpr ULONGLONG kQuiet = 2000; // ms without a model loading before the count is logged
 constexpr int kNames = 8;          // the water directories named in the log line
 
@@ -72,14 +78,20 @@ ULONGLONG g_counted_load = 0;
 unsigned g_seen_models = 0, g_seen_water = 0, g_seen_buffers = 0;
 int g_logged_zone = -1;
 
-bool water_name(std::uint32_t name)
+template <std::size_t N>
+bool named(std::uint32_t name, const char* const (&prefixes)[N])
 {
     char text[5] = {};
     std::memcpy(text, &name, 4);
-    for (const char* prefix : kWaterNames)
+    for (const char* prefix : prefixes)
         if (std::strncmp(text, prefix, std::strlen(prefix)) == 0)
             return true;
     return false;
+}
+
+bool water_name(std::uint32_t name)
+{
+    return named(name, kWaterNames);
 }
 
 std::wstring name_text(std::uint32_t name)
@@ -130,19 +142,21 @@ void remember(std::uint32_t name)
 }
 
 // A model or mesh loading: its name (an effect mesh's own name: `own`) or a directory above it is water's. Counted, logged with
-// water.log, and loaded with VanaCore's Direct3D 8 told which (1 water, 2 not), so the vertex buffers it makes or writes are
+// water.log, and loaded with VanaCore's Direct3D 8 told which (1 water, 2 not, 3 water to the settling snow alone), so the vertex buffers it makes or writes are
 // flagged as water or not (on this thread only; a buffer the game takes back from its pool of released ones is written, not
 // made, and keeps no other model's flag)
 void* model_loading(char* resource, void* edx, ModelLoad original, bool own, const wchar_t* kind)
 {
     std::uint32_t name = 0, up[kLevels] = {};
     std::uint32_t found = 0;
+    bool wet = false;
     if (resource != nullptr && read_names(resource, &name, up)) {
         if (own && name != 0 && water_name(name))
             found = name;
         for (const std::uint32_t dir : up)
             if (found == 0 && dir != 0 && water_name(dir))
                 found = dir;
+        wet = found == 0 && (named(name, kWetNames) || std::any_of(up, up + kLevels, [](std::uint32_t dir) { return named(dir, kWetNames); }));
     }
     ++g_models;
     g_last_load = GetTickCount64();
@@ -152,9 +166,9 @@ void* model_loading(char* resource, void* edx, ModelLoad original, bool own, con
     }
     if (g_log)
         log::write(L"Water: %ls %ls in %ls/%ls/%ls/%ls%ls", kind, name_text(name).c_str(), name_text(up[3]).c_str(),
-                   name_text(up[2]).c_str(), name_text(up[1]).c_str(), name_text(up[0]).c_str(), found != 0 ? L": water" : L"");
+                   name_text(up[2]).c_str(), name_text(up[1]).c_str(), name_text(up[0]).c_str(), found != 0 ? L": water" : wet ? L": water to the snow" : L"");
     // set for this load and put back after it, not cleared: a load inside another (none known) keeps the outer one's
-    const int was = vanacore_gfx_water_loading(found != 0 ? 1 : 2);
+    const int was = vanacore_gfx_water_loading(found != 0 ? 1 : wet ? 3 : 2);
     void* const model = original(resource, edx);
     vanacore_gfx_water_loading(was);
     return model;

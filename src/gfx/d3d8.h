@@ -136,13 +136,18 @@ typedef struct RainSettings
     float water;   /* the drops' rings on VanaCore's water (rain.water, 0 none to 3; d3d8_rain.h rain_water_bind) */
 } RainSettings;
 void d3d8_set_rain(const RainSettings* settings);
-/* the zone's whole collision (vanacore_gfx_set_collision), for the rain's shelter map; NULL or zone 0: none */
-void d3d8_set_cover(const GrassFloors* collision);
-/* the zone's own meshes' solid triangles (in the world, vanacore_gfx_set_zone_mesh), roofs for the rain's shelter too; 0: none */
-void d3d8_set_cover_mesh(int zone, const float* pos, uint32_t npos);
-/* ... and the sub-area's the player is in (vanacore_gfx_set_sub_area_mesh: a house's rooms); 0: none */
-void d3d8_set_cover_sub(int zone, const float* pos, uint32_t npos);
-/* ... and the leaves over it (d3d8_canopy.h): a grid over the zone, nx by nz cells of `cell` yalms from the corner lo (x, z), each
+/* the zone's roofs, or (rooms 1) those of the sub-area the player is in (vanacore_gfx_set_roofs, d3d8_roofs.h): over a grid of nx by
+ * nz cells of `cell` yalms from the corner lo (x, z), the height from which on down it is sheltered, the world's y in 1/32 yalms
+ * (INT16_MAX open sky; an odd one the water's, which no snow lies on); copied. open: the zone is known to have none. zone 0: not known */
+typedef struct RoofsIn
+{
+    int zone, open;
+    const short* y;
+    uint32_t nx, nz;
+    float lo[2], cell;
+} RoofsIn;
+void d3d8_set_roofs(int rooms, const RoofsIn* in);
+/* ... and the leaves over them (d3d8_canopy.h): a grid over the zone, nx by nz cells of `cell` yalms from the corner lo (x, z), each
  * its highest cut-out surface's y in sixteenths of a yalm (INT16_MAX none); copied. The settling snow lies thinner under them.
  * zone 0, or none: let go */
 void d3d8_set_canopy(int zone, const short* y, uint32_t nx, uint32_t nz, const float* lo, float cell);
@@ -243,7 +248,7 @@ void d3d8_set_water_zone_rivers(const uint16_t* zones, const float* levels, unsi
  * zone 0, or NULL: none. */
 void d3d8_set_water_floors(const GrassFloors* floors);
 /* The game's water models (vanacore_gfx_water_loading): 1 while the calling thread loads one, 2 while it loads another model
- * (its buffers' water flag cleared), 0 after; and how many vertex buffers have been flagged while one loaded, so far */
+ * (its buffers' water flag cleared), 3 one that is water to the settling snow alone, 0 after; and how many vertex buffers have been flagged while one loaded, so far */
 int d3d8_water_loading(int on);
 uint32_t d3d8_water_buffers(void);
 void d3d8_set_window_opacity(float all, float chat);

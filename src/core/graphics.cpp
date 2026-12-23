@@ -2317,12 +2317,12 @@ void track_focus()
         s_rt_wanted = rt_wanted;
         grass_floors::update_collision(floors_zone, false); // let it go, so the next call reads it again (or lets the tree go)
     }
-    grass_floors::update_collision(floors_zone, g_collision_show || g_rain_shelter || g_weather_shelter || rt_wanted); // (the rain's shelter reads it too)
+    grass_floors::update_collision(floors_zone, g_collision_show || rt_wanted);
     game::Entity self;
     const bool known = index != 0 && game::entity(index, self) && self.id == id;
     const float feet[3] = {known ? self.x : 0.0f, known ? self.z : 0.0f, known ? self.y : 0.0f};
     // (none on a boat: they lie where the DAT has them, and the zone moves; shadows, reflections and the rain's roofs were of hills not there)
-    zone_casters::update(g_ship_zone ? 0 : static_cast<int>(model), g_effects || g_rain_shelter || g_weather_shelter, static_cast<int>(zone), known ? feet : nullptr); // the zone's own meshes for the sun's shadows (sun_zone_mesh), and the rain's roofs
+    zone_casters::update(static_cast<int>(model), g_effects || g_rain_shelter || g_weather_shelter, static_cast<int>(zone), known ? feet : nullptr, g_ship_zone); // the zone's own meshes for the sun's shadows (sun_zone_mesh), and the rain's roofs
     vanacore_gfx_set_focus(known ? self.x : 0.0f, known ? self.z : 0.0f, known ? self.y : 0.0f, known ? 1 : 0);
     // ... and for the sun's shadows from what the camera doesn't see (casters.cpp)
     casters::update(known ? self.x : 0.0f, known ? self.z : 0.0f, known ? self.y : 0.0f, known);

@@ -9,9 +9,10 @@
  *     few triangles have vertex normals that lean to the sky, and wore snow up their sides ("we need some slope detection").
  *     With the smooth normals drawn and neither at the pixel, no snow: VanaCore's water, its grass, a zone shader with no
  *     normal - the depth's own facing would lay it on a lake. With none drawn at all (the sun's shading off), the depth's;
- *   - where: the pixel's place in the world (u.snowx, y, z: the view's inverse, a row each) read against the rain's shelter map
- *     (snow_open, as gfx_hlsl_rain.h's `open`: nine cells, a tent each): none under a roof, a bridge or in a cave, and
- *     less under a tree's leaves (the map's canopy: d3d8_canopy.h);
+ *   - where: the pixel's place in the world (u.snowx, y, z: the view's inverse, a row each) read against the zone's roofs
+ *     (snow_open, d3d8_roofs.h: nine cells, a tent each): none under a roof, a bridge or in a cave, nor on a river or
+ *     a pond the zone has painted on its ground (the grid has those too), and less under a
+ *     tree's leaves (the rain's shelter map's canopy: d3d8_canopy.h);
  *   - how much: u.snow.x on the world, and on a character (the stencil's mask, input 10) its own (snow_on: u.snowe, the
  *     players followed, what they shed as they moved or fought off them; no one else has any), each 0 to 1 as it builds. The world's settles first where it
  *     lies flattest, the line it has reached broken up by a gradient noise laid in the world and taken across a wide band, so
@@ -58,9 +59,11 @@ static float g_snow_relief;
     "  float4 snowb;  // ... x weather.snow.brightness, y weather.snow.relief.scale\n" \
     "  float4 snowfade; // xy: snow relief fade start and end in yalms; z weather.snow.opacity to 1, w what it has over 1 (1: no ground seen through)\n" \
     "  float4 snowmix;  // x weather.snow.relief.soft, y weather.snow.relief.detail; z the heap slot + 1 of the characters from above (0 none)\n" \
-    "  float4 snowf;  // the far shelter map (snow_far): its corner in the world (x, z), its reference height, its heap slot + 1 (0 none)\n"
+    "  float4 snowf;  // the zone's roofs (snow_roofed): the grid's corner in the world (x, z), 1 over its cell's side, its heap slot + 1 (0 none)\n" \
+    "  float4 snowg;  // ... and the roofs of the rooms the player is in\n"
 
-/* the shelter map's texel (d3d8_rain.h g_cover: the roof's height in red and green), by its heap slot + 1 in u.snow.w. Among
+/* the shelter map's texel (d3d8_rain.h g_cover: the leaves' height in blue and alpha), by its heap slot + 1 in u.snow.w, and a
+ * roof grid's cell (d3d8_roofs.h roofs_tex: 0 open sky, as Load has it off the grid), its slot + 1 in s. Among
  * the helpers Direct3D 11 swaps for its own (gfx_d3d11.c fx_source's BIND: open sky). Behind a real branch (SLOT_READS_HLSL) */
 #define SNOW_SLOT_HLSL \
     "float4 snow_map(int2 c) {\n" \
@@ -68,11 +71,11 @@ static float g_snow_relief;
     "  return float4(1.0, 1.0, 1.0, 1.0);\n" \
     "}\n" \
     "#define SNOW_MAP(c) snow_map(c)\n" \
-    "float2 snow_mapf(int2 c) {\n" \
-    "  [branch] if (u.snowf.w > 0.5) return tx2[(uint)u.snowf.w - 1].Load(int3(c, 0)).rg;\n" \
-    "  return float2(1.0, 1.0);\n" \
+    "float snow_grid(float s, int2 c) {\n" \
+    "  [branch] if (s > 0.5) return dot(tx2[(uint)s - 1].Load(int3(c, 0)).ra, float2(255.0, 65280.0));\n" \
+    "  return 0.0;\n" \
     "}\n" \
-    "#define SNOW_FAR(c) snow_mapf(c)\n" \
+    "#define SNOW_GRID(s, c) snow_grid(s, c)\n" \
     "float snow_tops(int2 c) {\n" \
     "  [branch] if (u.snowmix.z > 0.5) return tx2[(uint)u.snowmix.z - 1].Load(int3(c, 0)).r;\n" \
     "  return 1.0;\n" \
@@ -134,48 +137,43 @@ static float g_snow_relief;
     "  float th = lerp(1.5, 0.64, a) - 0.08 * max(amt - 1.0, 0.0);\n" \
     "  return smoothstep(th - 0.14, th + 0.14, f + (p - 0.5) * lerp(2.0, 0.36, a));\n" \
     "}\n" \
-    /* the roof over the map's cell c in x, and in y the leaves (d3d8_canopy.h: a tree's, in the map's blue and alpha) - each the \
-     * world's y, down; 1e9 open sky, and off the map: 128 cells a side, COVER_N */ \
-    "float2 snow_roof(float2 c) {\n" \
-    "  if (any(c < 0.0) || any(c > 127.0)) return float2(1e9, 1e9);\n" \
-    "  float4 t = SNOW_MAP(int2(c)); float2 v = float2(t.r, t.b) * (255.0 * 256.0) + float2(t.g, t.a) * 255.0;\n" \
-    "  return float2(v.x >= 65534.0 ? 1e9 : u.snowc.w + v.x / 256.0 - 128.0, v.y >= 65534.0 ? 1e9 : u.snowc.w + v.y / 256.0 - 128.0);\n" \
+    /* the leaves over the shelter map's cell c (d3d8_canopy.h: a tree's, in its blue and alpha), the world's y, down; 1e9 open \
+     * sky, and off the map: 128 cells a side, COVER_N */ \
+    "float snow_leaf(float2 c) {\n" \
+    "  if (any(c < 0.0) || any(c > 127.0)) return 1e9;\n" \
+    "  float4 t = SNOW_MAP(int2(c)); float v = t.b * (255.0 * 256.0) + t.a * 255.0;\n" \
+    "  return v >= 65534.0 ? 1e9 : u.snowc.w + v / 256.0 - 128.0;\n" \
     "}\n" \
-    /* ... and the roof over the far map's cell c (d3d8_cover_far.h: 256 cells a side, 2 yalms each) */ \
-    "float snow_far(float2 c) {\n" \
-    "  if (any(c < 0.0) || any(c > 255.0)) return 1e9;\n" \
-    "  float2 t = SNOW_FAR(int2(c)); float v = t.r * (255.0 * 256.0) + t.g * 255.0;\n" \
-    "  return v >= 65534.5 ? 1e9 : u.snowf.z + v / 128.0 - 256.0;\n" \
+    /* how much of the world's point W is under the roofs of grid g (u.snowf, u.snowg), 0 to 1: whole from a quarter of a yalm \
+     * under a cell's height, which is just under the roof's own surface (core/shelter.cpp) */ \
+    "float snow_roofed(float4 g, float3 W) {\n" \
+    "  if (g.w < 0.5) return 0.0;\n" \
+    "  float2 tc = (W.xz - g.xy) * g.z - 0.5, tb = floor(tc + 0.5); float sw = 0.0, s = 0.0;\n" \
+    "  [loop] for (int k = 0; k < 9; ++k) {\n" \
+    "    float2 c = tb + float2(k % 3 - 1, k / 3 - 1), w = max(0.0, 1.0 - abs(tc - c) / 1.5);\n" \
+    "    float v = SNOW_GRID(g.w, int2(c));\n" \
+    "    s += w.x * w.y * (v < 0.5 ? 0.0 : smoothstep(0.0, 0.25, W.y - (v - 32768.0) / 32.0)); sw += w.x * w.y;\n" \
+    "  }\n" \
+    "  return s / sw;\n" \
     "}\n" \
-    /* how open to the sky the world's point W is, 0 under a roof to 1: a roof counts from 0.9 yalms over it, whole by \
-     * 1.9 (at 1.2 exactly, a railing just that far under its beam was open in one column and sheltered in the next). Under a \
+    /* how open to the sky the world's point W is, 0 under a roof to 1. Under a \
      * tree's leaves, patches: some of the snow comes through the gaps in them, so a noise in the world (some three yalms \
      * across, a finer one in it) says how much - next to none in one spot, as much as the open in the next, most of it \
      * between. The coat's own threshold (snow_lies2) turns that into bare ground, a dusting and drifts (a tree's three \
      * tenths everywhere were an even grey under it) */ \
     "float snow_open(float3 W, float foot, bool actor) {\n" \
-    "  if (u.snow.z <= 0.0) return 1.0;\n" \
-    "  float2 tc = (W.xz - u.snowm.xy) * u.snow.z * 128.0 - 0.5;\n" \
-    /* (past the near map, whose cells the camera carries 48 yalms each way, the far one's) */ \
-    "  bool far_ = u.snowf.w > 0.5 && (any(tc < 1.0) || any(tc > 126.0));\n" \
-    "  if (far_) tc = (W.xz - u.snowf.xy) * 0.5 - 0.5;\n" \
-    "  float2 tb = floor(tc + 0.5); float sw = 0.0, so = 0.0, sl = 0.0;\n" \
-    "  float2 lc = W.xz * 0.5 - floor((u.snowm.xy + 48.0) * 0.5) + 63.5, lb = floor(lc + 0.5); float leafSum = 0.0;\n" \
-    /* snow_open is inlined at several sites in fx_comp; keep one pair of map reads per loop body. */ \
-    "  [loop] for (int oy = -1; oy <= 1; ++oy) { [loop] for (int ox = -1; ox <= 1; ++ox) {\n" \
-    "    float2 c = tb + float2(ox, oy); float2 dd = abs(tc - c);\n" \
-    "    float wt = max(0.0, 1.0 - dd.x / 1.5) * max(0.0, 1.0 - dd.y / 1.5);\n" \
-    "    float ry; [branch] if (far_) ry = snow_far(c); else ry = snow_roof(c).x;\n" \
-    "    so += wt * (1.0 - smoothstep(0.9, 1.9, W.y - ry));\n" \
-    "    float2 leaf = lb + float2(ox, oy), lw = max(0.0, 1.0 - abs(lc - leaf) / 1.5);\n" \
-    "    leafSum += lw.x * lw.y; sl += lw.x * lw.y * smoothstep(0.9, 1.9, W.y - snow_roof(leaf).y);\n" \
-    "    sw += wt;\n" \
-    "  } }\n" \
+    "  float so = 1.0 - max(snow_roofed(u.snowf, W), snow_roofed(u.snowg, W));\n" \
+    "  if (u.snow.z <= 0.0 || so <= 0.0) return so;\n" \
+    "  float2 lc = W.xz * 0.5 - floor((u.snowm.xy + 48.0) * 0.5) + 63.5, lb = floor(lc + 0.5); float leafSum = 0.0, sl = 0.0;\n" \
+    "  [loop] for (int k = 0; k < 9; ++k) {\n" \
+    "    float2 leaf = lb + float2(k % 3 - 1, k / 3 - 1), lw = max(0.0, 1.0 - abs(lc - leaf) / 1.5);\n" \
+    "    leafSum += lw.x * lw.y; sl += lw.x * lw.y * smoothstep(0.9, 1.9, W.y - snow_leaf(leaf));\n" \
+    "  }\n" \
     "  float dist = length(W.xz - float2(u.snowx.w, u.snowz.w));\n" \
     "  [branch] if (sl > 0.0 && dist < u.snowb.w) {\n" \
     "    float fade = smoothstep(0.0, max(0.001, u.snowb.w - u.snowb.z), dist - u.snowb.z);\n" \
     /* Actors are sheltered too, but the patches fixed to the ground don't belong on a moving body. */ \
-    "    if (actor) return (so / sw) * (1.0 - 0.48 * (1.0 - fade) * sl / leafSum);\n" \
+    "    if (actor) return so * (1.0 - 0.48 * (1.0 - fade) * sl / leafSum);\n" \
     "    float2 q = float2(W.x * 0.6 + W.z * 0.8, W.z * 0.6 - W.x * 0.8);\n" \
     /* Warp the patch outlines and vary their feather from place to place. Filter the small scallops by pixel footprint. */ \
     "    float shape = snow_noise(q * 0.18 + 13.0); q += (shape - 0.5) * float2(1.7, -2.3);\n" \
@@ -185,7 +183,7 @@ static float g_snow_relief;
     "    float gaps = lerp(0.04, 1.0, smoothstep(0.50 - feather, 0.50 + feather, n));\n" \
     "    so *= lerp(1.0, gaps, (1.0 - fade) * sl / leafSum);\n" \
     "  }\n" \
-    "  return sw > 0.0 ? so / sw : 1.0;\n" \
+    "  return so;\n" \
     "}\n" \
     /* a character's own snow at W: that of the followed character it is nearest (u.snowe: within a yalm of its body), else \
      * none; at the title screen the common one. who: which of them it is */ \

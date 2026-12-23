@@ -1,7 +1,7 @@
 // VanaCore's weathers other than rain: [graphics] weather* read into a VanaWeather for the graphics (vanacore_gfx_set_weather_fx,
 // d3d8_weather.h), from apply_live. An include unit of graphics.cpp (its readers and globals are in scope), as graphics_rain.h is.
 
-static bool g_weather_shelter = false; // the weathers want the zone's collision for the rain's shelter map (track_focus)
+static bool g_weather_shelter = false; // the weathers want the zone's roofs (track_focus)
 static int g_weather_preview = -1;     // weather.preview: the weather shown whatever the server's, -1 none
 static bool g_weather_borrow = true;   // weather.sky: a weather the zone has no look for borrows another zone's (track_weather_look)
 

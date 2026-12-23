@@ -1,11 +1,11 @@
-/* The canopy: the leaves over the shelter map (d3d8_rain.h, which includes this; it is no file of its own). The map's roofs are
- * the zone's collision and the solid parts of its own meshes; a tree's leaves are neither (cut out by their texture's alpha,
+/* The canopy: the leaves over the shelter map (d3d8_rain.h, which includes this; it is no file of its own). The roofs are
+ * the solid parts of the zone's own meshes (d3d8_roofs.h); a tree's leaves are no such thing (cut out by their texture's alpha,
  * and nobody walks on them), so the settling snow lay as thick under a tree as in the open ("I'm under a tree, wouldn't that
  * occlude the snow?"). The core lays the cut-out parts' highest surface over a grid on the whole zone, on its reading thread
  * (core/zone_casters.cpp: East Ronfaure has 594 thousand cut-out triangles, too many to cast here a cell at a time), and hands
  * the grid over with the zone's meshes (d3d8_set_canopy). The shelter map's texture carries it beside the roof's height, in
- * its blue and alpha as the roof's is in its red and green; the settling snow reads both (gfx_d3d12_snow_hlsl.h snow_open)
- * and lies thinner under leaves, none under a roof. The rain reads the red and green alone: it falls through a tree as before. */
+ * its blue and alpha as the roof's is in its red and green; the settling snow reads the leaves from it (gfx_d3d12_snow_hlsl.h
+ * snow_open) and lies thinner under them. The rain reads the red and green alone: it falls through a tree as before. */
 #pragma once
 
 static struct

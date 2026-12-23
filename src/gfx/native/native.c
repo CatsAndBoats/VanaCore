@@ -855,16 +855,16 @@ void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* in)
 {
     d3d8_fe_sync();
     zonemesh_set(in);
-    d3d8_set_cover_mesh(in ? in->zone : 0, in ? in->pos : NULL, in ? in->npos : 0); /* the rain's roofs too (d3d8_rain.h) */
-    if (in) /* ... and the leaves over them, for the settling snow (d3d8_canopy.h) */
+    if (in) /* the leaves too, for the settling snow (d3d8_canopy.h) */
         d3d8_set_canopy(in->zone, in->canopy, in->canopy_nx, in->canopy_nz, in->canopy_lo, in->canopy_cell);
     else
         d3d8_set_canopy(0, NULL, 0, 0, NULL, 0.0f);
 }
-void vanacore_gfx_set_sub_area_mesh(int zone, const float* pos, unsigned npos)
+void vanacore_gfx_set_roofs(int rooms, const VanaRoofs* in)
 {
     d3d8_fe_sync();
-    d3d8_set_cover_sub(zone, pos, npos); /* the rain's and the snow's roofs (d3d8_rain.h) */
+    const RoofsIn r = { in->zone, in->open, in->y, in->nx, in->nz, { in->lo[0], in->lo[1] }, in->cell };
+    d3d8_set_roofs(rooms, &r); /* the rain's and the snow's shelter (d3d8_roofs.h) */
 }
 void vanacore_gfx_set_sub_area_places(const float* places, unsigned nplaces) { d3d8_fe_sync(); gfx_sub_places_set(places, nplaces); }
 static GrassFloors floors_of(const VanaFloors* in)
@@ -896,7 +896,6 @@ void vanacore_gfx_set_collision(const VanaFloors* in)
     d3d8_fe_sync();
     const GrassFloors f = floors_of(in);
     floors_set_collision(&f); /* the collision view (floors.c) */
-    d3d8_set_cover(&f);       /* the rain's shelter (d3d8_rain.h) */
 }
 void vanacore_gfx_set_snow(const VanaSnow* in)
 {

@@ -3,7 +3,7 @@
 
 #include "graphics_weather.h" // the other weathers, read with the rain (read_rain's end)
 
-static bool g_rain_shelter = false; // VanaCore's rain wants the zone's floors and its collision (track_focus: grass_floors::update, update_collision)
+static bool g_rain_shelter = false; // VanaCore's rain wants the zone's floors and its roofs (track_focus: grass_floors::update, zone_casters::update)
 
 static void read_rain(When when)
 {
@@ -56,7 +56,7 @@ static void read_rain(When when)
         rain.rain = 1;
     if (!flag(L"water", false) && !held_wet)
         rain.rain = 0, rain.wet = 0, rain.ground = 0, rain.lens_on = 0, rain.force = rain.force < 0 ? -1 : 0, rain.view = 0;
-    g_rain_shelter = rain.rain != 0; // the drops want the zone's floors to land on; the shelter its collision as well
+    g_rain_shelter = rain.rain != 0; // the drops want the zone's floors to land on, and its roofs
     static VanaRain was{};
     static bool said = false;
     if (!said || std::memcmp(&was, &rain, sizeof rain) != 0) {

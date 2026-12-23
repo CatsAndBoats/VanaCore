@@ -319,6 +319,7 @@ exit /b 0</Command>
     <ClCompile Include="session.cpp" />
     <ClCompile Include="settings.cpp" />
     <ClCompile Include="shellopen.cpp" />
+    <ClCompile Include="shelter.cpp" />
     <ClCompile Include="shutdown.cpp" />
     <ClCompile Include="gamesave.cpp" />
     <ClCompile Include="text.cpp" />

@@ -385,7 +385,7 @@ static uint32_t wx_layer(float* v, uint32_t room, int k, int li, float dt, float
         if (zv < -margin || fabsf(dx * inv[0] + dy * inv[1] + dz * inv[2]) > (zv + margin) * g_wx_view[0] + margin ||
             fabsf(dx * inv[4] + dy * inv[5] + dz * inv[6]) > (zv + margin) * g_wx_view[1] + margin)
             continue;
-        const float roof = cover_at(q->p[0], q->p[2], 0);
+        const float roof = cover_at(q->p[0], q->p[2]);
         if (roof < COVER_SKY && q->p[1] > roof - COVER_EPS) /* under a roof: none */
             continue;
         const uint32_t pick = l->col[(uint32_t)(q->s2 * 2.999f)];

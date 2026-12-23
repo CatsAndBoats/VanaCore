@@ -5,7 +5,7 @@
  * builds up on what is open to the sky - the world's rocks, roofs, ledges and branches, and the players - and
  * thaws once it stops. Here only how far it has built, 0 none to 1, and the hand-over each scene (gfx_scene_snow): the coat
  * itself is laid by Direct3D 12's composite (gfx_d3d12_snow_hlsl.h), where the surfaces' own normals and the characters' mask
- * are, with the rain's shelter map (g_cover), and past it the far one (d3d8_cover_far.h), keeping it out from under roofs.
+ * are, with the zone's roofs (d3d8_roofs.h) keeping it out from under them. Until they are known none lies on anything.
  * Direct3D 11 has none.
  *   - the world's builds over weather.snow.build seconds (90; a blizzard's faster, by how much falls) and thaws over
  *     weather.snow.melt (120); the characters' three times as fast, and off them four times as fast;
@@ -22,8 +22,6 @@
  * d3d8.c includes this after d3d8_weather.h (its settings, its kinds, the rain's zone and shelter) and calls snowfall_pass
  * after weather_pass. It is no file of its own. */
 #pragma once
-
-#include "d3d8_cover_far.h" /* the roofs past the rain's shelter map (cover_far_update) */
 
 static float g_sf_world, g_sf_chars; /* how far the snow has built, 0 none to 1: on the world, on the characters */
 static uint64_t g_sf_last_ns;
@@ -162,7 +160,9 @@ static int sf_lies(int snowing)
         return SF_NO_WEATHER;
     if (!(g_wx_set.settle_in >> weather & 1u))
         return SF_NOT_TICKED;
-    if (wx_kind_of(weather) != 3 && wx_indoors()) /* (snow beside a weather that is not snow: outdoors only, wx_snow_too) */
+    /* (snow beside a weather that is not snow: outdoors only, wx_snow_too. And in a zone with no sky at all none lies whatever the
+     * weather: Oldton Movalpolos' cavern has no ceiling in its files for the roofs to be laid from) */
+    if (d3d8_fixed_light() || (wx_kind_of(weather) != 3 && wx_indoors()))
         return SF_INDOORS;
     if (g_wx_set.settle_zones && !((g_rain_zone_weathers & 0x80000000u) && (g_rain_zone_weathers & (1u << 12 | 1u << 13))))
         return SF_NOT_SNOW_ZONE;
@@ -317,9 +317,12 @@ static void snowfall_pass(const GfxScene* s)
     const float solid = fminf(fmaxf(g_wx_set.snow_opacity, 0.0f), 2.0f), seen = solid > 0.0f ? 1.0f : 0.0f; /* (unseen: none is laid) */
     const float world = seen * g_sf_world * fminf(fmaxf(g_wx_set.cover, 0.0f), 2.0f), chars = seen * g_sf_chars * saturate_f(g_wx_set.chars);
     float inv[16];
-    if (!(world + chars > 0.0f) || !g_scene.cam || !water_affine_inv(inv, s->view))
+    /* (the zone's roofs not known yet, or not up yet: none lies till they are, or it lay in every room for a zone-in's first second) */
+    const int roofs = g_sf_title || g_roofs[0].open || roofs_tex(0) != NULL;
+    g_water_snow = roofs && world > 0.0f; /* (the game's sheets of water told for it: water_named) */
+    if (!(world + chars > 0.0f) || !roofs || !g_scene.cam || !water_affine_inv(inv, s->view))
     {
-        gfx_scene_snow(0.0f, 0.0f, NULL, NULL, NULL, NULL);
+        gfx_scene_snow(0.0f, 0.0f, NULL, NULL, NULL, NULL, NULL);
         snowprints_pass(0.0f, 0.0f, 0.0f);
         return;
     }
@@ -328,7 +331,6 @@ static void snowfall_pass(const GfxScene* s)
         laid |= g_wx_amt[k] > 0.001f;
     if (!laid)
         cover_update(inv[12], inv[13], inv[14]);
-    cover_far_update(inv[12], inv[13], inv[14]);
     /* (4, 5: what the world's lit draws keep of the game's ambient and of its sun's or moon's light - Night, the brighteners:
      * night_light - so the coat is lit as the ground under it. The effects' ambient stays the game's, and by it the snow
      * kept the day's light through a night that had taken three quarters of the world's: four times the cobbles' brightness
@@ -337,12 +339,13 @@ static void snowfall_pass(const GfxScene* s)
     d3d8_brighten(&kd, &ka), night_dim(&nd, &na);
     const float at[GFX_SNOW_AT] = { g_cover.ox, g_cover.oy, g_cover.oz, COVER_N * COVER_CELL, ka * na, kd * nd, saturate_f(g_wx_set.relief),
                            fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), sf_bright(s->vana_minute), g_wx_set.canopy_start, g_wx_set.canopy_end, g_wx_set.relief_start, g_wx_set.relief_end, solid,
-                           fminf(fmaxf(g_wx_set.relief_soft, 0.0f), 3.0f), fminf(fmaxf(g_wx_set.relief_detail, 0.0f), 3.0f), g_cover_far.ox, g_cover_far.oz, g_cover_far.oy };
+                           fminf(fmaxf(g_wx_set.relief_soft, 0.0f), 3.0f), fminf(fmaxf(g_wx_set.relief_detail, 0.0f), 3.0f),
+                           g_roofs[0].lo[0], g_roofs[0].lo[1], g_roofs[0].cell, g_roofs[1].lo[0], g_roofs[1].lo[1], g_roofs[1].cell };
     float ents[GFX_SNOW_ENTS][4];
     sf_chars_near(inv[12], inv[14], saturate_f(g_wx_set.chars), ents);
     if (g_sf_title) /* title models have no zone entity; snow_on uses the title's common amount */
         ents[0][3] = -1.0f;
-    gfx_scene_snow(world, chars, g_cover.tex && g_cover.ready && g_rain_set.shelter ? g_cover.tex : NULL, g_cover_far.ready ? g_cover_far.tex : NULL, at, &ents[0][0]);
+    gfx_scene_snow(world, chars, g_cover.ready ? g_cover.tex : NULL, roofs_tex(0), roofs_tex(1), at, &ents[0][0]);
     /* the prints characters leave in the world's (d3d8_snowprints.h): shown round a point SP_AHEAD yalms along the way the
      * camera looks, where what it sees is. Round the camera itself, one drawn back or set high saw none of them */
     const float ahead = s->proj[11] < 0.0f ? -SP_AHEAD : SP_AHEAD;

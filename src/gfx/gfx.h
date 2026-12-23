@@ -673,18 +673,18 @@ void gfx_scene_floors(GfxTex* id, GfxTex* depth, int state);
 void gfx_scene_rain_mask(GfxTex* mask, float wet, float reflect, float puddles);
 int gfx_scene_rain_mask_wanted(void);
 /* the settling snow this frame (d3d8_snowfall.h): how far it has built on the world and on the characters (each 0 none to 1),
- * and the rain's shelter map (NULL none) with at its corner's x, its reference height, its corner's z and its width in world
+ * and the rain's shelter map (leaves: read for those over it alone; NULL none) with at its corner's x, its reference height, its corner's z and its width in world
  * units, then what the world's lit draws keep of the game's ambient and of its sun's or moon's light (Night: night_light)
  * and weather.snow.relief, weather.snow.relief.scale, weather.snow.brightness, the canopy and relief fade distances
- * and weather.snow.opacity, .relief.soft and .relief.detail, and the far shelter map (shelter_far, d3d8_cover_far.h: the roofs
- * past the first one; NULL none)'s corner's x and z and its reference height (at[GFX_SNOW_AT] in all);
+ * and weather.snow.opacity, .relief.soft and .relief.detail, and the zone's roofs' (d3d8_roofs.h, roofs_tex; NULL none) and
+ * the rooms' (of the house the player is in; NULL none) corner's x and z and cell's side, each (at[GFX_SNOW_AT] in all);
  * ents the GFX_SNOW_ENTS players nearest the camera, and who stands by them, 4 floats each (NULL none): its x and z in the world, its own snow
  * (what a player shed while they moved or fought is off it, anyone else's is 0), its body's radius. A character that is none of
  * them has none; with the first's radius under 0 (the title screen) all have the common `chars`. Direct3D
  * 12's composite lays the coat (gfx_d3d12_snow_hlsl.h); called each scene, 0 and 0 with none */
 #define GFX_SNOW_ENTS 16
-#define GFX_SNOW_AT 19
-void gfx_scene_snow(float world, float chars, GfxTex* shelter, GfxTex* shelter_far, const float* at, const float* ents);
+#define GFX_SNOW_AT 22
+void gfx_scene_snow(float world, float chars, GfxTex* leaves, GfxTex* roofs, GfxTex* rooms, const float* at, const float* ents);
 /* ... and the prints characters left in it and the paths they wore (d3d8_snowprints.h): the two maps (NULL none of that) with
  * at[5] the shown middle's x and z in the world, the prints' clock and the paths' in ticks, and how much of the snow a bare
  * path loses (0 to 1). Returns 1 where the back end lays them (Direct3D 12 with the effects on), else 0 and nobody keeps a
