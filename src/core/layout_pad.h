@@ -8,14 +8,14 @@
 // What an addon's call drew on the foreground list this frame: vertices from, to
 struct Over {
     std::string owner;
-    int from, to;
+    int from = 0, to = 0;
 };
 std::vector<Over> g_over;
 
 // One thing drawn: a shape with what's drawn on it, a picture in several pieces
 struct Drawn {
     ImRect box;
-    int from, to; // vertices
+    int from = 0, to = 0; // vertices
     bool moved = false;
 };
 

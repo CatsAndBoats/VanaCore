@@ -84,12 +84,12 @@ struct Seen {
 // A window between its Begin and End: where the foreground and background lists were as it began (or as a window begun
 // inside it ended).
 struct Open {
-    ImGuiWindow* window;
-    Seen* seen;
-    int fg, bg;
-    float scale; // what it's drawn at (widen_viewport while what's inside it is begun)
+    ImGuiWindow* window = nullptr;
+    Seen* seen = nullptr;
+    int fg = 0, bg = 0;
+    float scale = 1; // what it's drawn at (widen_viewport while what's inside it is begun)
     ImVec2 low;  // ... and the point of its own pixels at the screen's top left (shown_from)
-    std::size_t mouse; // mousespace::depth() before it
+    std::size_t mouse = 0; // mousespace::depth() before it
 };
 
 // A window drawn at a scale this frame: its top-left corner (where the scale is from), its scale, and where that corner
@@ -869,7 +869,6 @@ int before_begin(const char* name, const std::string& owner)
     s.frame = frame;
     if (appearing)
         s.appeared = frame;
-    ImGuiNextWindowData& next = g.NextWindowData;
     if (window == nullptr && ownspace::on() && own_owner(s.owner))
         settings_to_own(name);
     bool addon_placed = false;
@@ -882,6 +881,7 @@ int before_begin(const char* name, const std::string& owner)
     // its place: what its addon gives moved by the offset; a placed one put back where it was set as it appears (or at
     // once, moved from the Layout tab), unless its addon places it every frame
     if (addon_placed) {
+        ImGuiNextWindowData& next = g.NextWindowData;
         const ImVec2 d = addon_places(name, s, e, top_left, next.PosVal);
         next.PosVal.x += d.x;
         next.PosVal.y += d.y;
@@ -1307,7 +1307,7 @@ void set(const std::string& name, const float* x, const float* y, const float* s
         const ImVec2 to(x != nullptr ? *x : 0.0f, y != nullptr ? *y : 0.0f);
         const ImVec2 at = own_owner(e.owner) ? to_own(to) : to; // (given in the game's pixels)
         // (one attached to another window is drawn that far from where it's put)
-        const ImVec2 off = shown && !s->attached.to.empty() ? s->attached.shift : ImVec2(0, 0);
+        const ImVec2 off = s != nullptr && shown && !s->attached.to.empty() ? s->attached.shift : ImVec2(0, 0);
         e.x = x != nullptr ? at.x - off.x : e.x;
         e.y = y != nullptr ? at.y - off.y : e.y;
         e.placed = true;

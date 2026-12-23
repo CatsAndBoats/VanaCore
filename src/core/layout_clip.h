@@ -83,9 +83,9 @@ void widen_clip(const char* name, float scale, ImVec2 low = ImVec2(0, 0))
         widen_viewport(scale, low);
         return;
     }
-    ImGuiContext& g = *GImGui;
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGuiWindow* window = ImGui::FindWindowByName(name);
+    const ImGuiContext& g = *GImGui;
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImGuiWindow* window = ImGui::FindWindowByName(name);
     // not placed by its addon this frame: kept on the screen (what ImGui does with a window as it is begun, which
     // would take the widened viewport for the screen)
     if (window != nullptr && window->WasActive && (g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasPos) == 0) {
