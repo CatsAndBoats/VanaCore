@@ -11,9 +11,10 @@ vana.lua with the shared table M; drawn each frame it's open, the /vana window h
   settings     the element's rows, a line each, narrower than /vana's: a place's X and Y on lines of their own under it
 
 Addon View (/hud addons, [vana] hud.addons): yellow boxes over the addons' and plugins' windows and their text and shapes
-in place of the game windows' blue ones (vana.lua's hud.addon_boxes); the drop-down is the addons, and the settings the
-picked one's windows, each's X, Y and Scale as Addons > Layout has them (hud.addon_section). Over the drop-down, Addon
-Scale: every addon's at once ([addons] windows.scale), each one's own Scale on top.
+in place of the game windows' blue ones (vana.lua's hud.addon_boxes); the drop-down is those windows, each an item of its
+own ("xihq - Character"; an addon with one window goes by its name alone), and the settings the picked one's X, Y and Scale
+as Addons > Layout has them (hud.addon_section). Over the drop-down, Addon Scale: every addon's at once ([addons]
+windows.scale), each one's own Scale on top.
 
 What the mouse does to the boxes is the Settings window's Controls, at its top (the HUD page's Settings, data.lua).
 The Settings window is the HUD page's Settings section, drawn here (side_window): the page
@@ -27,9 +28,9 @@ local BODY, SMALL = M.BODY, M.SMALL
 local st = M.st
 
 -- pick: the element shown (its section's title), nil for none; back: the /vana window's page, hidden while this is open;
--- addon: the Addon View's addon shown (its owner, 'ashita/xiui'), nil for none; view: the view drawn last frame
+-- piece: the Addon View's window shown (its name, as vana.layout.windows() has it), nil for none; view: the view drawn last frame
 -- settings_open: the Settings window (beside this one), opened by the gear on its title line
-M.hudman = { open = false, pick = nil, back = nil, addon = nil, view = nil, settings_open = false }
+M.hudman = { open = false, pick = nil, back = nil, piece = nil, view = nil, settings_open = false }
 local hm = M.hudman
 
 local WIN_W = 384
@@ -111,12 +112,12 @@ function M.hud_open()
     end
 end
 
--- the Addon View's addon `owner` shown ('ashita/xiui'; nil: none): its boxes picked in the game, for the arrow keys
-function M.hud_pick_addon(owner)
-    if owner ~= hm.addon and M.hud_owns(st.picker) then
+-- the Addon View's window `name` shown (nil: none): its box picked in the game, for the arrow keys
+function M.hud_pick_piece(name)
+    if name ~= hm.piece and M.hud_owns(st.picker) then
         st.picker = nil
     end
-    hm.addon = owner
+    hm.piece = name
 end
 
 function M.hud_close()
@@ -246,18 +247,20 @@ local function grouped_options(elements, keep)
     return options
 end
 
--- The Addon View's drop-down: the addons (vana.lua's hud.addons) under their kind's heading, by name; with Open only, those
--- drawing now (the one shown stays)
+-- The Addon View's drop-down: each addon's windows (vana.lua's hud.addons) under their kind's heading, by addon; with Open
+-- only, those drawn now (the one shown stays)
 local KIND_ORDER = { { 'ashita', 'Ashita addons' }, { 'windower', 'Windower addons' }, { 'vanacore', 'VanaCore addons' },
                      { 'plugin', 'Plugins' } }
 local function addon_options(addons)
     local open_only = M.hud.open_only()
     local by = {}
     for _, addon in ipairs(addons) do
-        if addon.shown or not open_only or addon.owner == hm.addon then
-            local list = by[addon.kind] or {}
-            by[addon.kind] = list
-            list[#list + 1] = { addon.owner, addon.name }
+        for _, piece in ipairs(addon.pieces) do
+            if piece.window.shown or not open_only or piece.window.name == hm.piece then
+                local list = by[addon.kind] or {}
+                by[addon.kind] = list
+                list[#list + 1] = { piece.window.name, piece.label }
+            end
         end
     end
     local options = {}
@@ -867,14 +870,14 @@ function M.draw_hud(now)
         end
     end
     hm.view = addon_view
-    local elements, addons, addon = M.hud.elements(), nil, nil
+    local elements, addons, piece = M.hud.elements(), nil, nil
     local sec = nil
     if addon_view then
         local by
         addons, by = M.hud.addons()
-        addon = hm.addon ~= nil and by[hm.addon] or nil
-        hm.addon = addon ~= nil and hm.addon or nil -- (unloaded: none)
-        sec = addon ~= nil and M.hud.addon_section(addon) or nil
+        piece = hm.piece ~= nil and by[hm.piece] or nil
+        hm.piece = piece ~= nil and hm.piece or nil -- (gone: none)
+        sec = piece ~= nil and M.hud.addon_section(piece) or nil
     else
         for _, s in ipairs(elements) do
             if s.title == hm.pick then
@@ -971,18 +974,18 @@ function M.draw_hud(now)
             M.hline(dl, x, x + pw, y + head_h, P.line)
         end
 
-        -- the element: the game windows by name, in categories (the Addon View: the addons, by kind); its reset after it
+        -- the element: the game windows by name, in categories (the Addon View: the addons' windows, by kind); its reset after it
         local py = y + head_h + S(PICK_H) / 2
         local options = addon_view and addon_options(addons) or grouped_options(elements, listed)
-        local current = addon_view and hm.addon or hm.pick
+        local current = addon_view and hm.piece or hm.pick
         local reset_w = S(28)
         local picked, moved = M.dropdown(addon_view and '##hudm.pick.addon' or '##hudm.pick', lx, py, w - reset_w, options, current or '',
                                          #options > 0, 1, true, true, PICK)
         if moved and addon_view then
-            M.hud_pick_addon(picked ~= '' and picked or nil)
+            M.hud_pick_piece(picked ~= '' and picked or nil)
             local _, by = M.hud.addons()
-            addon = hm.addon ~= nil and by[hm.addon] or nil
-            sec = addon ~= nil and M.hud.addon_section(addon) or nil
+            piece = hm.piece ~= nil and by[hm.piece] or nil
+            sec = piece ~= nil and M.hud.addon_section(piece) or nil
         elseif moved then
             M.hud_pick(picked ~= '' and picked or nil)
             sec = nil
@@ -993,16 +996,16 @@ function M.draw_hud(now)
             end
         end
         if current == nil then -- (the drop-down's own text is empty: the value isn't one of them)
-            M.text_mid(dl, lx + S(6), py - S(0.5), addon_view and 'Select an addon' or 'Select an element', P.dim, fonts.text, PICK.size)
+            M.text_mid(dl, lx + S(6), py - S(0.5), 'Select an element', P.dim, fonts.text, PICK.size)
         end
         local reset_clicked, over_reset = M.icon_button('##hudm.reset', lx + w - S(8), py, 'reset', 10, P.text, P.faint, sec ~= nil)
         if over_reset and sec ~= nil then
-            M.tooltip(addon_view and 'Reset ' .. sec.title .. "'s windows: their places and scale as its addon has them"
+            M.tooltip(addon_view and 'Reset ' .. piece.label .. ': its place and scale as its addon has them'
                                  or 'Reset ' .. sec.title .. ' to the defaults')
         end
         if reset_clicked and sec ~= nil then
             if addon_view then
-                M.hud.addon_reset(addon)
+                M.hud.addon_reset(piece)
             else
                 M.reset_rows(sec.rows)
             end
@@ -1015,7 +1018,7 @@ function M.draw_hud(now)
         -- its settings, scrolling (each element its own scroll)
         local by = y + fixed + 1
         imgui.SetCursorScreenPos({ x, by })
-        local body_id = addon_view and 'addon.' .. (hm.addon or '') or (hm.pick or '')
+        local body_id = addon_view and 'addon.' .. (hm.piece or ''):gsub('[%z#]', '_') or (hm.pick or '')
         if imgui.BeginChild('##hudm.body.' .. body_id, { pw, body_h - 1 }, 0, M.NO_NAV) then
             local bx, cy0 = imgui.GetCursorScreenPos()
             local bw = (imgui.GetContentRegionAvail())

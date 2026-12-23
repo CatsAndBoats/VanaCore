@@ -20,7 +20,8 @@ In game (//vana works the same):
   /vana preset <name>     loads the preset of that name, all it holds (a scripts\boot.txt line can); alone, Presets
   /vana hudpreset <name>  loads the Game Options and HUD Layout of the preset of that name; alone, Presets
   /hud [element]          the HUD Manager (hud.lua): every game window's box, and the one picked's settings
-  /hud addons             the HUD Manager in its Addon View: the addons' windows' boxes; /hud <addon> at that one
+  /hud addons             the HUD Manager in its Addon View: the addons' windows' boxes; /hud <addon> at its first,
+                          /hud <addon> <window> at that one
   /vana hud manager       the HUD Manager opened or closed, as /hud (the game's Config > HUD runs it)
   /vana commands          the Client page's Commands: VanaCore's commands, each switched on or off ([commands])
   /vana boot              the Client page's Boot.txt: scripts\boot.txt in a box to edit and save
@@ -6427,8 +6428,8 @@ function hud.game_boxes(snap)
 end
 
 -- The HUD Manager's Addon View ([vana] hud.addons, its title line's puzzle piece): yellow boxes over the addons' and
--- plugins' windows and their text and shapes (vana.layout.box) in place of the game windows' blue ones, and its list the
--- addons. Their windows are Addons > Layout's (data.lua's M.layout), moved the same way (config\layout.json). Needs a
+-- plugins' windows and their text and shapes (vana.layout.box) in place of the game windows' blue ones, and its list
+-- those windows. They are Addons > Layout's (data.lua's M.layout), moved the same way (config\layout.json). Needs a
 -- VanaCore.Core.dll with vana.layout.box.
 function hud.addon_view()
     return vana.layout ~= nil and vana.layout.box ~= nil and hud.on('hud.addons')
@@ -6482,21 +6483,42 @@ function hud.xiuiplus_editor()
     vana.chat.run('/xiuiplus edit')
 end
 
+-- `addon`'s windows as the Addon View names them, { window, addon, title, label } each: its title is its own name
+-- (hud.window_title) without the addon's before it ("xihq_hud_minimap" is xihq's "hud_minimap"), its label the addon's and
+-- that ("xihq - Character"), or the addon's name alone where that's all it has
+function hud.pieces_of(addon)
+    local lead = addon.name:lower()
+    local pieces, count = {}, {}
+    for _, w in ipairs(addon.windows) do
+        local whole = hud.window_title(w)
+        local title = whole:lower():sub(1, #lead) == lead and whole:sub(#lead + 1):match('^[%s_%-:.]+(.+)$') or whole
+        count[title] = (count[title] or 0) + 1
+        pieces[#pieces + 1] = { window = w, addon = addon, title = title, full = whole }
+    end
+    for _, piece in ipairs(pieces) do
+        if count[piece.title] > 1 then -- two of its windows go by one name
+            local _, id = M.layout.title(piece.window.name)
+            piece.title = id ~= nil and piece.title .. ' (' .. id .. ')' or piece.full
+        end
+        piece.label = (#pieces == 1 or piece.title:lower() == lead) and addon.name or addon.name .. ' - ' .. piece.title
+    end
+    return pieces
+end
+
 -- The Addon View's addons: each owner of a window Addons > Layout has (not this window's), as { owner, name, kind
--- ('ashita', 'plugin', 'vanacore', 'windower'), shown (something on the screen now), windows (those on the screen first,
--- then by name) }, by name; and the same by owner
+-- ('ashita', 'plugin', 'vanacore', 'windower'), windows (those on the screen first, then by name), pieces (hud.pieces_of) },
+-- by name; and every piece by its window's name
 function hud.addons()
     local list, by = {}, {}
     for _, w in ipairs((M.layout.windows())) do
         if w.owner ~= '' then
             local addon = by[w.owner]
             if addon == nil then
-                addon = { owner = w.owner, name = hud.addon_name(w.owner), kind = w.owner:match('^(%w+)/') or '', shown = false, windows = {} }
+                addon = { owner = w.owner, name = hud.addon_name(w.owner), kind = w.owner:match('^(%w+)/') or '', windows = {} }
                 by[w.owner] = addon
                 list[#list + 1] = addon
             end
             addon.windows[#addon.windows + 1] = w
-            addon.shown = addon.shown or w.shown
         end
     end
     table.sort(list, function (a, b)
@@ -6505,10 +6527,15 @@ function hud.addons()
         end
         return a.owner < b.owner
     end)
+    local by_window = {}
     for _, addon in ipairs(list) do
         table.sort(addon.windows, M.layout.before)
+        addon.pieces = hud.pieces_of(addon)
+        for _, piece in ipairs(addon.pieces) do
+            by_window[piece.window.name] = piece
+        end
     end
-    return list, by
+    return list, by_window
 end
 
 -- where window `name` is now (vana.layout.windows()'s x and y), or nil
@@ -6518,23 +6545,18 @@ function hud.layout_at(name)
     return w ~= nil and { x = w.x, y = w.y } or nil
 end
 
--- each frame of the Addon View: a box over every addon window and text and shapes on the screen, its addon's name over its
--- corner (with Show element names; an addon with more than one, the window's name after it), Shift + drag moving it (to
--- the grid hud.grid gives, `snap`) and the picked addon's (hudman.addon) the arrow keys'. A move let go is a step for Ctrl+Z,
--- and a box clicked picks its addon in the HUD Manager
+-- each frame of the Addon View: a box over every addon window and text and shapes on the screen, its name in the drop-down
+-- over its corner (with Show element names), Shift + drag moving it (to the grid hud.grid gives, `snap`) and the picked one
+-- (hudman.piece) the arrow keys'. A move let go is a step for Ctrl+Z, and a box clicked is picked in the HUD Manager
 function hud.addon_boxes(snap)
     local names = hud.on('hud.names')
     local step = {}
     for _, addon in ipairs((hud.addons())) do
-        local shown = 0 -- (all of an addon that is in parts has no box: its parts do, each with its name)
-        for _, w in ipairs(addon.windows) do
-            shown = shown + (w.shown and 1 or 0)
-        end
-        local picked = addon.owner == M.hudman.addon
-        for _, w in ipairs(addon.windows) do
-            if w.shown and not w.whole then
-                local label = names and (shown > 1 and addon.name .. ': ' .. hud.window_title(w) or addon.name) or nil
-                local ok, _, x, _, from_x, from_y = pcall(vana.layout.box, w.name, label, snap, picked)
+        for _, piece in ipairs(addon.pieces) do
+            local w = piece.window
+            if w.shown and not w.whole then -- (all of an addon that is in parts has no box: its parts do)
+                local ok, _, x, _, from_x, from_y = pcall(vana.layout.box, w.name, names and piece.label or nil, snap,
+                                                          w.name == M.hudman.piece)
                 if ok and x ~= nil then
                     step[#step + 1] = { layout = w.name, x = from_x, y = from_y }
                 end
@@ -6547,68 +6569,53 @@ function hud.addon_boxes(snap)
         local _, by_name = M.layout.windows()
         local w = by_name[clicked]
         if w ~= nil and w.owner ~= '' then
-            M.hud_pick_addon(w.owner)
+            M.hud_pick_piece(clicked)
         end
     end
 end
 
--- The Addon View's settings for an addon (hud.lua): each of its windows by name (and "Text" for its text and shapes), its X,
--- Y and Scale under it, as Addons > Layout has them; built again when its windows change. As a HUD page section,
--- { title, owner, rows }.
-hud.addon_built = { owner = nil, signature = nil, sec = nil }
-function hud.addon_section(addon)
+-- The Addon View's settings for a window (hud.lua; one of hud.pieces_of's): its X, Y and Scale under its name, as Addons >
+-- Layout has them; built again when it changes. As a HUD page section, { title, owner, rows }.
+hud.addon_built = { signature = nil, sec = nil }
+function hud.addon_section(piece)
     local built = hud.addon_built
-    local signature = M.layout.signature_of(addon.windows)
-    if built.owner == addon.owner and built.signature == signature then
+    local w, addon = piece.window, piece.addon
+    local signature = M.layout.signature_of({ w }) .. '\1' .. piece.label
+    if built.signature == signature then
         return built.sec
     end
     local sw, sh = vana.ui.screen()
-    local titles = {}
-    for _, w in ipairs(addon.windows) do
-        local title = hud.window_title(w)
-        titles[title] = (titles[title] or 0) + 1
+    local sliders = { M.layout.slider('X', w, 'x', 0, math.max(1, sw or 1920), 1, '%d'),
+                      M.layout.slider('Y', w, 'y', 0, math.max(1, sh or 1080), 1, '%d'),
+                      M.layout.slider('Scale', w, 'scale', 0.5, 2, 0.05, '%.2fx') }
+    -- (ImGui's ids end at a NUL: Addons > Layout's keys have one between the window and the X, Y or Scale)
+    for _, sub in ipairs(sliders) do
+        sub.key = w.name:gsub('[%z#]', '_') .. '|' .. sub.label:lower()
     end
     local rows = {}
-    for _, w in ipairs(addon.windows) do
-        local title = hud.window_title(w)
-        local _, id = M.layout.title(w.name)
-        if titles[title] > 1 and id ~= nil then
-            title = title .. ' (' .. id .. ')' -- two of its windows go by one name
-        end
-        local sliders = { M.layout.slider('X', w, 'x', 0, math.max(1, sw or 1920), 1, '%d'),
-                          M.layout.slider('Y', w, 'y', 0, math.max(1, sh or 1080), 1, '%d'),
-                          M.layout.slider('Scale', w, 'scale', 0.5, 2, 0.05, '%.2fx') }
-        -- (ImGui's ids end at a NUL: Addons > Layout's keys have one between the window and the X, Y or Scale)
-        for _, sub in ipairs(sliders) do
-            sub.key = w.name:gsub('[%z#]', '_') .. '|' .. sub.label:lower()
-        end
-        rows[#rows + 1] = { kind = 'layout', label = title .. (w.shown and '' or ' (not shown)'), window = w.name, sliders = sliders,
-                            flags = M.layout.flags_of(w), -- (its Lock and No Pointer Events, at its name's end)
-                            tip = w.whole and 'All of ' .. addon.name .. ' together: each part\'s own place and scale are on top'
-                                  or not w.shown and 'Not on the screen now: its place is kept for when it is' or w.pinned
-                                  and 'Placed by its addon: moved, it keeps that far from where the addon puts it' or nil,
-                            reset = function () vana.layout.reset(w.name) end }
-    end
+    rows[1] = { kind = 'layout', label = piece.title .. (w.shown and '' or ' (not shown)'), window = w.name, sliders = sliders,
+                flags = M.layout.flags_of(w), -- (its Lock and No Pointer Events, at its name's end)
+                tip = w.whole and 'All of ' .. addon.name .. ' together: each part\'s own place and scale are on top'
+                      or not w.shown and 'Not on the screen now: its place is kept for when it is' or w.pinned
+                      and 'Placed by its addon: moved, it keeps that far from where the addon puts it' or nil,
+                reset = function () vana.layout.reset(w.name) end }
     if addon.owner:lower() == 'plugin/xiuiplus' then
         table.insert(rows, 1, { kind = 'button', label = 'Open XIUI+ Editor', run = hud.xiuiplus_editor,
                                 tip = 'XIUI+\'s own editor (/xiuiplus edit): every element\'s place, size and settings, kept by XIUI+' })
     end
-    built.owner, built.signature = addon.owner, signature
+    built.signature = signature
     built.sec = { title = addon.name, owner = addon.owner, rows = rows }
     return built.sec
 end
 
--- the Addon View's reset: every window of the addon forgotten (Addons > Layout's reset: its scale 1 again, one its addon
--- places back there), where each was a step for Ctrl+Z
-function hud.addon_reset(addon)
-    local step = {}
-    for _, w in ipairs(addon.windows) do
-        if w.saved then
-            step[#step + 1] = { layout = w.name, x = w.x, y = w.y }
-            vana.layout.reset(w.name)
-        end
+-- the Addon View's reset: what's set for the window forgotten (Addons > Layout's reset: its scale 1 again, one its addon
+-- places back there), where it was a step for Ctrl+Z
+function hud.addon_reset(piece)
+    local w = piece.window
+    if w.saved then
+        vana.layout.reset(w.name)
+        hud.undo_push({ { layout = w.name, x = w.x, y = w.y } })
     end
-    hud.undo_push(step)
 end
 
 local debug_failed_at = 0
@@ -7133,14 +7140,18 @@ vana.events.on('command', function (e)
                     return true
                 end
             end
-            -- an addon by its name (or the start of it): the Addon View at that one
+            -- an addon by its name (or the start of it), and one of its windows after it (/hud xihq character): the Addon View
+            -- at that one, or at the addon's first
             if vana.layout.box ~= nil then
                 for _, addon in ipairs((hud.addons())) do
-                    if addon.name:lower():sub(1, #want) == want then
-                        vana.config.set('vana', 'hud.addons', '1')
-                        hud.open_manager()
-                        M.hud_pick_addon(addon.owner)
-                        return true
+                    for _, piece in ipairs(addon.pieces) do
+                        local label = piece.label:lower()
+                        if label:sub(1, #want) == want or (addon.name .. ' ' .. piece.title):lower():sub(1, #want) == want then
+                            vana.config.set('vana', 'hud.addons', '1')
+                            hud.open_manager()
+                            M.hud_pick_piece(piece.window.name)
+                            return true
+                        end
                     end
                 end
             end
