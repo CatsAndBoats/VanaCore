@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{9A153916-383A-44EE-BA4F-F634678E37E0}</ProjectGuid>
+    <ConfigurationType>Application</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="common.props" />
+  <ItemGroup>
+    <ClCompile Include="host.cpp" />
+    <ClInclude Include="check.inl" />
+    <ClInclude Include="plugin.h" />
+    <ClInclude Include="..\..\src\dlss\dlss_ipc.h" />
+    <ProjectReference Include="SampleNR.vcxproj">
+      <Project>{94E2B67A-BC10-424D-BE3A-D3E28BCEBBC2}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
