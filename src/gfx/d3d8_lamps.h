@@ -56,6 +56,33 @@ static int effect_world(const GfxDraw* d, uint32_t nverts, float p[3], float* ra
     return 1;
 }
 
+/* An effect of the game's that shows nothing but writes its depth: added on (SRCALPHA, ONE) with an alpha the texture factor has
+ * at 0, drawn round the camera. Not drawn at all. The game draws a new copy of an effect once at 0 before its script's first step,
+ * which ends it where it's too far to be seen, and its generator makes another every 40 ticks. Bastok Markets' tunnel behind the
+ * gate has 8 lamps' glass and the light over its walls so, seen from across the square: their depth stood in front of the walls
+ * for that one frame, VanaCore's effects shaded it for the world's, and the archway flashed bright every 0.7 s (2026-12-23).
+ * Only what writes depth: a flame at 0 writes none, and lamp_note still counts it */
+static int effect_unseen(const GfxDraw* d)
+{
+    if (d->vs.rhw || d->fs.prog || !d->pipe.blend || d->pipe.src != 5 || d->pipe.dst != 2 || d->pipe.op != 1 || !d->depth.zenable ||
+        !d->depth.zwrite || (g_dev.cur.rs[60] >> 24) || !camera_near())
+        return 0;
+    int none = 0; /* the alpha so far is 0 (the first stage's D3DTA_CURRENT is the diffuse: not known) */
+    for (int i = 0; i < d->fs.nstages && i < 8 && d->fs.st[i].cop != 1; ++i)
+    {
+        const GfxStage* st = &d->fs.st[i];
+        if (st->result == 5) /* D3DTA_TEMP: not followed */
+            return 0;
+        const int a1 = (st->aa1 & 0x3F) == 3 || ((st->aa1 & 0x3F) == 1 && none); /* D3DTA_TFACTOR, D3DTA_CURRENT */
+        const int a2 = (st->aa2 & 0x3F) == 3 || ((st->aa2 & 0x3F) == 1 && none);
+        if (st->aop == 2 || st->aop == 3) /* D3DTOP_SELECTARG1, 2 */
+            none = st->aop == 2 ? a1 : a2;
+        else if (st->aop != 1) /* D3DTOP_MODULATE, 2X, 4X; any other: not known */
+            none = st->aop >= 4 && st->aop <= 6 && (a1 || a2);
+    }
+    return none;
+}
+
 /* A lamp is at most this far across its middle, in world units: a torch's flame and its halo are 1 to 3; a zone's light shaft,
  * a haze sheet or a portal's column are many times that, and are no point a light can stand at */
 #define LAMP_MAX_RADIUS 3.5f

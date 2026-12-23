@@ -6047,6 +6047,16 @@ static int game_shadow_hidden(const GfxDraw* d)
     return 0;
 }
 
+/* A draw left out whole: the game's own character shadow under VanaCore's, or an effect that shows nothing (d3d8_lamps.h) */
+static int draw_hidden(const GfxDraw* d)
+{
+#ifdef VANACORE
+    if (effect_unseen(d))
+        return 1;
+#endif
+    return game_shadow_hidden(d);
+}
+
 /* a window's piece as window_alpha found it drawn: tinted (1: the vertices' colour alone, the texture's pattern left out; 2: a
  * frame piece whose light the game adds to what's behind it, a colour of the player's own laid over instead; 3: a solid border's
  * line, colour and alpha both the vertices'), or its background scaled (blended by the scaled alpha: the game draws it unblended,
@@ -6135,7 +6145,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     GfxDraw* d = &g_draw;
     if (!relief_build_draw(d)) /* build_draw, with a texture pack's paving laid by the world (d3d8_kerb.h) */
         return;
-    if (game_shadow_hidden(d))
+    if (draw_hidden(d))
         return;
     if (!tall_keep(d, &prim, &count, start, &indices, &index_size, up_data, &n)) /* a giant tree's copy: its band alone */
         return;
