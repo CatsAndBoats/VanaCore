@@ -767,6 +767,20 @@ local function column_widths(natural, room)
     return widths
 end
 
+-- A link's cell, its text from (x, y): whether the mouse is on one of its lines. A click there opens it.
+local function over_link(cell, x, y, line_h)
+    for j, line in ipairs(cell.lines) do
+        if M.over(x, y + (j - 1) * line_h, M.measure(line, cell.font, cell.size), line_h) then
+            M.tooltip('Opens ' .. cell.link .. ' in your browser')
+            if imgui.IsMouseClicked(0) then
+                vana.system.open_url(cell.link)
+            end
+            return true
+        end
+    end
+    return false
+end
+
 -- A table, `w` wide, from the scrolling child's cursor: `grid` is { rows = { { { text, code }, ... }, ... }, header,
 -- label_col, colours }: the header row and the label column on a darker ground, each cell wrapped in its column, hairlines
 -- between. Laid out once for each width (grid.layout).
@@ -797,7 +811,7 @@ local function draw_grid(grid, w)
                 local lines = row[c].words ~= nil and wrap_words(row[c].words, widths[c], font, size)
                               or wrap(row[c].text, widths[c], font, size)
                 local _, h = M.measure('Ag', font, size)
-                cells[c] = { lines = lines, font = font, size = size, colour = colour, dy = (line_h - h) / 2 }
+                cells[c] = { lines = lines, font = font, size = size, colour = colour, dy = (line_h - h) / 2, link = row[c].link }
                 most = math.max(most, #lines)
             end
             local h = most * line_h + S(CELL_Y) * 2
@@ -828,10 +842,15 @@ local function draw_grid(grid, w)
         end
         cx = x
         for c, cell in ipairs(row.cells) do
+            local over = cell.link ~= nil and over_link(cell, cx + S(CELL_X), ry + S(CELL_Y), t.line_h)
             for j, line in ipairs(cell.lines) do
                 local ly = ry + S(CELL_Y) + (j - 1) * t.line_h + cell.dy
                 if type(line) == 'string' then
-                    M.text(dl, cx + S(CELL_X), ly, line, cell.colour, cell.font, cell.size)
+                    M.text(dl, cx + S(CELL_X), ly, line, over and P.accent2 or cell.colour, cell.font, cell.size)
+                    if over then
+                        M.hline(dl, cx + S(CELL_X), cx + S(CELL_X) + M.measure(line, cell.font, cell.size),
+                                ry + S(CELL_Y) + j * t.line_h - S(1), P.accent2, 0.7)
+                    end
                 else
                     -- words of pieces: each piece where the text before it ends, code in teal
                     local px = cx + S(CELL_X)
@@ -854,14 +873,26 @@ local function draw_grid(grid, w)
     imgui.Dummy({ w, t.h })
 end
 
-local DETAIL_COLOURS = { Link = 'accent' }
+-- Whether an addon's link may be opened by a click: a page on GitHub and nothing else. The link is whatever the addon's
+-- file says, so its host is compared whole (no user name, port or longer name around it), and only a web address's own
+-- characters are let through.
+local function github_link(url)
+    local scheme, host, rest = url:match('^(%a+)://([^/?#]+)(.*)$')
+    if scheme == nil then
+        return false
+    end
+    scheme, host = scheme:lower(), host:lower()
+    return (scheme == 'https' or scheme == 'http') and (host == 'github.com' or host == 'www.github.com')
+           and rest:gsub('%%%x%x', ''):find("[^%w%-%._~:/?#@!$&'()*+,;=]") == nil
+end
 
--- The details as a grid: labels down the left, each value beside its label
+-- The details as a grid: labels down the left, each value beside its label, a GitHub link in the accent
 local function details_grid(details)
     local grid = { rows = {}, label_col = true, colours = {} }
     for i, d in ipairs(details) do
-        grid.rows[i] = { { text = d[1] }, { text = d[2] } }
-        grid.colours[i] = P[DETAIL_COLOURS[d[1]] or 'text2']
+        local link = d[1] == 'Link' and github_link(d[2]) and d[2] or nil
+        grid.rows[i] = { { text = d[1] }, { text = d[2], link = link } }
+        grid.colours[i] = link ~= nil and P.accent or P.text2
     end
     return grid
 end
