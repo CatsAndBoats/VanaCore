@@ -57,7 +57,8 @@ static float g_snow_relief;
     SNOWP_U_HLSL \
     "  float4 snowb;  // ... x weather.snow.brightness, y weather.snow.relief.scale\n" \
     "  float4 snowfade; // xy: snow relief fade start and end in yalms; z weather.snow.opacity to 1, w what it has over 1 (1: no ground seen through)\n" \
-    "  float4 snowmix;  // x weather.snow.relief.soft, y weather.snow.relief.detail; z the heap slot + 1 of the characters from above (0 none)\n"
+    "  float4 snowmix;  // x weather.snow.relief.soft, y weather.snow.relief.detail; z the heap slot + 1 of the characters from above (0 none)\n" \
+    "  float4 snowf;  // the far shelter map (snow_far): its corner in the world (x, z), its reference height, its heap slot + 1 (0 none)\n"
 
 /* the shelter map's texel (d3d8_rain.h g_cover: the roof's height in red and green), by its heap slot + 1 in u.snow.w. Among
  * the helpers Direct3D 11 swaps for its own (gfx_d3d11.c fx_source's BIND: open sky). Behind a real branch (SLOT_READS_HLSL) */
@@ -67,6 +68,11 @@ static float g_snow_relief;
     "  return float4(1.0, 1.0, 1.0, 1.0);\n" \
     "}\n" \
     "#define SNOW_MAP(c) snow_map(c)\n" \
+    "float2 snow_mapf(int2 c) {\n" \
+    "  [branch] if (u.snowf.w > 0.5) return tx2[(uint)u.snowf.w - 1].Load(int3(c, 0)).rg;\n" \
+    "  return float2(1.0, 1.0);\n" \
+    "}\n" \
+    "#define SNOW_FAR(c) snow_mapf(c)\n" \
     "float snow_tops(int2 c) {\n" \
     "  [branch] if (u.snowmix.z > 0.5) return tx2[(uint)u.snowmix.z - 1].Load(int3(c, 0)).r;\n" \
     "  return 1.0;\n" \
@@ -135,6 +141,12 @@ static float g_snow_relief;
     "  float4 t = SNOW_MAP(int2(c)); float2 v = float2(t.r, t.b) * (255.0 * 256.0) + float2(t.g, t.a) * 255.0;\n" \
     "  return float2(v.x >= 65534.0 ? 1e9 : u.snowc.w + v.x / 256.0 - 128.0, v.y >= 65534.0 ? 1e9 : u.snowc.w + v.y / 256.0 - 128.0);\n" \
     "}\n" \
+    /* ... and the roof over the far map's cell c (d3d8_cover_far.h: 256 cells a side, 2 yalms each) */ \
+    "float snow_far(float2 c) {\n" \
+    "  if (any(c < 0.0) || any(c > 255.0)) return 1e9;\n" \
+    "  float2 t = SNOW_FAR(int2(c)); float v = t.r * (255.0 * 256.0) + t.g * 255.0;\n" \
+    "  return v >= 65534.5 ? 1e9 : u.snowf.z + v / 128.0 - 256.0;\n" \
+    "}\n" \
     /* how open to the sky the world's point W is, 0 under a roof to 1: a roof counts from 0.9 yalms over it, whole by \
      * 1.9 (at 1.2 exactly, a railing just that far under its beam was open in one column and sheltered in the next). Under a \
      * tree's leaves, patches: some of the snow comes through the gaps in them, so a noise in the world (some three yalms \
@@ -143,13 +155,18 @@ static float g_snow_relief;
      * tenths everywhere were an even grey under it) */ \
     "float snow_open(float3 W, float foot, bool actor) {\n" \
     "  if (u.snow.z <= 0.0) return 1.0;\n" \
-    "  float2 tc = (W.xz - u.snowm.xy) * u.snow.z * 128.0 - 0.5; float2 tb = floor(tc + 0.5); float sw = 0.0, so = 0.0, sl = 0.0;\n" \
+    "  float2 tc = (W.xz - u.snowm.xy) * u.snow.z * 128.0 - 0.5;\n" \
+    /* (past the near map, whose cells the camera carries 48 yalms each way, the far one's) */ \
+    "  bool far_ = u.snowf.w > 0.5 && (any(tc < 1.0) || any(tc > 126.0));\n" \
+    "  if (far_) tc = (W.xz - u.snowf.xy) * 0.5 - 0.5;\n" \
+    "  float2 tb = floor(tc + 0.5); float sw = 0.0, so = 0.0, sl = 0.0;\n" \
     "  float2 lc = W.xz * 0.5 - floor((u.snowm.xy + 48.0) * 0.5) + 63.5, lb = floor(lc + 0.5); float leafSum = 0.0;\n" \
     /* snow_open is inlined at several sites in fx_comp; keep one pair of map reads per loop body. */ \
     "  [loop] for (int oy = -1; oy <= 1; ++oy) { [loop] for (int ox = -1; ox <= 1; ++ox) {\n" \
     "    float2 c = tb + float2(ox, oy); float2 dd = abs(tc - c);\n" \
     "    float wt = max(0.0, 1.0 - dd.x / 1.5) * max(0.0, 1.0 - dd.y / 1.5);\n" \
-    "    so += wt * (1.0 - smoothstep(0.9, 1.9, W.y - snow_roof(c).x));\n" \
+    "    float ry; [branch] if (far_) ry = snow_far(c); else ry = snow_roof(c).x;\n" \
+    "    so += wt * (1.0 - smoothstep(0.9, 1.9, W.y - ry));\n" \
     "    float2 leaf = lb + float2(ox, oy), lw = max(0.0, 1.0 - abs(lc - leaf) / 1.5);\n" \
     "    leafSum += lw.x * lw.y; sl += lw.x * lw.y * smoothstep(0.9, 1.9, W.y - snow_roof(leaf).y);\n" \
     "    sw += wt;\n" \

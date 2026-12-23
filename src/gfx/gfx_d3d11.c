@@ -2542,7 +2542,7 @@ typedef struct FxU
         rtx[4], rbf[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's ray-traced reflections' blur and relief fade: 0 here
         lpos[GFX_POINT_LIGHTS][4], lcolr[GFX_POINT_LIGHTS][4], lsha[GFX_POINT_LIGHTS][4], // cppcheck-suppress unusedStructMember ; Direct3D 12's point lights: 0 here
         llc2[4], lchar[GFX_LAMP_CHARS][4], llc3[4], lsm[10][4], // cppcheck-suppress unusedStructMember ; their layer and characters: 0 here
-        snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], snowfade[4], snowmix[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's settling snow (gfx_d3d12_snow_hlsl.h): 0 here
+        snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], snowfade[4], snowmix[4], snowf[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's settling snow (gfx_d3d12_snow_hlsl.h): 0 here
         smap3[4], smapn3[4], smapm3[4], /* the maps' own squares in their still layers (sun_square); smapm3 and their w Direct3D 12's: 0 here */
         smapc[4], smapl[4], // cppcheck-suppress unusedStructMember ; Direct3D 12's characters' shadows' own softness (sun_soft_movers): 0 here, no layers to tell them by
         wref[4], wup[4]; // cppcheck-suppress unusedStructMember ; Direct3D 12's Water Style Game (gfx_d3d12_water_hlsl.h): 0 here, but wup's w, the height fog's bottom
@@ -2909,7 +2909,7 @@ static char* fx_source(void)
         "#define LIFT_AT(px) flift.Load(int3(int2(px), 0)).rgb\n"
         /* (the rain's wet ground's mask is Direct3D 12's: none, u.rain.w 0) */
         "#define RAIN_AT(px) float4(0.0, 0.0, 0.0, 0.0)\n"
-        "#define SNOW_MAP(c) float4(1.0, 1.0, 1.0, 1.0)\n#define SNOW_TOPS(c) 1.0\n" /* (the settling snow's shelter map, and the characters' tops: Direct3D 12's, u.snow 0) */
+        "#define SNOW_MAP(c) float4(1.0, 1.0, 1.0, 1.0)\n#define SNOW_FAR(c) float2(1.0, 1.0)\n#define SNOW_TOPS(c) 1.0\n" /* (the settling snow's shelter maps, and the characters' tops: Direct3D 12's, u.snow 0) */
         "#define SNOWP_AT(c) float4(0.5, 0.0, 0.0, 0.0)\n" /* (... and the map of the prints in it) */
         "#define SNOWQ_AT(c) float4(0.0, 0.0, 0.0, 0.0)\n" /* (... and of the paths worn in it) */
         "#define LAYER_AT(h, px) 0.0\n" /* (the sun maps' still layers, sun_look's: Direct3D 12's, u.smapl 0: no caster told a character's) */
@@ -5642,7 +5642,7 @@ void gfx_scene_rt_geometry(const void* data, uint32_t bytes, uint32_t node_bytes
 }
 void gfx_scene_rain_mask(GfxTex* mask, float wet, float reflect, float puddles) { (void)mask, (void)wet, (void)reflect, (void)puddles; }
 int gfx_scene_rain_mask_wanted(void) { return 0; }
-void gfx_scene_snow(float world, float chars, GfxTex* shelter, const float* at, const float* ents) { (void)world; (void)chars; (void)shelter; (void)at; (void)ents; }
+void gfx_scene_snow(float world, float chars, GfxTex* shelter, GfxTex* shelter_far, const float* at, const float* ents) { (void)world; (void)chars; (void)shelter; (void)shelter_far; (void)at; (void)ents; }
 int gfx_scene_snow_prints(GfxTex* prints, GfxTex* paths, const float* at) { (void)prints; (void)paths; (void)at; return 0; }
 
 /* the shadows' record is Direct3D 12's (gfx_sun_record.h) */

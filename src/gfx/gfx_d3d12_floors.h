@@ -24,15 +24,15 @@ int gfx_scene_rain_mask_wanted(void)
 /* gfx.h: the settling snow this frame (d3d8_snowfall.h), for the composite (gfx_d3d12_snow_hlsl.h) */
 static struct
 {
-    GfxTex* shelter;
-    float world, chars, at[GFX_SNOW_AT]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade; 11,12 relief fade; 13 opacity; 14,15 relief softness, detail */
+    GfxTex *shelter, *shelter_far;
+    float world, chars, at[GFX_SNOW_AT]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade; 11,12 relief fade; 13 opacity; 14,15 relief softness, detail; 16-18 the far shelter map's corner and reference height */
     float ents[GFX_SNOW_ENTS][4];
     uint64_t serial;
 } g_snow_in;
 
-void gfx_scene_snow(float world, float chars, GfxTex* shelter, const float* at, const float* ents)
+void gfx_scene_snow(float world, float chars, GfxTex* shelter, GfxTex* shelter_far, const float* at, const float* ents)
 {
-    g_snow_in.world = world, g_snow_in.chars = chars, g_snow_in.shelter = shelter, g_snow_in.serial = g_serial;
+    g_snow_in.world = world, g_snow_in.chars = chars, g_snow_in.shelter = shelter, g_snow_in.shelter_far = shelter_far, g_snow_in.serial = g_serial;
     g_snow_relief = at && world > 0.0f ? at[6] : 0.0f; /* (the paving's detail draw has the parallax while it lies: gfx_pom_refl_on) */
     if (at)
         memcpy(g_snow_in.at, at, sizeof g_snow_in.at);
@@ -65,6 +65,7 @@ int gfx_scene_snow_prints(GfxTex* prints, GfxTex* paths, const float* at)
  * world from a view-space position), the scene's ambient, and the shelter map by its heap slot; none with none handed over */
 static void snow_coat_u(FxU* u, const GfxScene* s)
 {
+    memset(u->snowf, 0, sizeof u->snowf);
     memset(u->snow, 0, sizeof u->snow), memset(u->snowp, 0, sizeof u->snowp), memset(u->snowq, 0, sizeof u->snowq);
     u->snowb[0] = u->snowb[1] = 1.0f, u->snowb[2] = u->snowb[3] = 0.0f, u->snowfade[2] = 1.0f, u->snowfade[3] = 0.0f;
     u->snowmix[0] = u->snowmix[1] = 1.0f, u->snowmix[2] = u->snowmix[3] = 0.0f;
@@ -89,6 +90,12 @@ static void snow_coat_u(FxU* u, const GfxScene* s)
         tex_state(m, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         u->snow[2] = 1.0f / g_snow_in.at[3], u->snow[3] = (float)(m->srv + 1);
         u->snowm[0] = g_snow_in.at[0], u->snowm[1] = g_snow_in.at[2], u->snowc[3] = g_snow_in.at[1];
+    }
+    GfxTex* far_ = m ? g_snow_in.shelter_far : NULL;
+    if (far_ && far_->srv >= 0)
+    {
+        tex_state(far_, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        memcpy(u->snowf, &g_snow_in.at[16], 3 * sizeof(float)), u->snowf[3] = (float)(far_->srv + 1);
     }
     const int walked = g_snowp_in.serial == g_serial && g_snow_in.world > 0.0f; /* the prints in the world's, and the paths */
     GfxTex *p = walked ? g_snowp_in.map : NULL, *q = walked ? g_snowp_in.paths : NULL;
