@@ -558,6 +558,7 @@ static struct
     float vp[4];         /* ... and the viewport */
     GfxTex* obj;         /* the game's sun and moon this frame, alone (sky_obj_draw), till laid on the scene (sky_obj_lay) */
     uint64_t obj_serial; /* the frame it holds (0 none) */
+    uint64_t laid;       /* the frame whose scene has been through sky_obj_lay: what comes after is laid on at once */
 } g_sk;
 
 /* its shaders, for fx_build to compile with the effects' (gfx_fx_compile_all): VanaCore's sky, the sun and moon over it,
@@ -605,7 +606,7 @@ static void sky_drop(void)
     g_sk.cube_made = 0, g_sk.serial = 0;
     if (g_sk.obj)
         gfx_tex_destroy(g_sk.obj), g_sk.obj = NULL;
-    g_sk.obj_serial = 0, g_sk.rt = NULL;
+    g_sk.obj_serial = 0, g_sk.laid = 0, g_sk.rt = NULL;
 }
 
 /* the clouds into hist[] (their layer this frame: its heap slot), or -1 for none */
@@ -789,7 +790,9 @@ static int32_t sky_layer(const GfxTex* color)
 
 /* draw_one: the game's sun or moon (GfxDraw.sky_obj) into the scene this frame's clouds are in. The game draws it after the
  * world, over the sky: over the clouds. So it's drawn alone into a layer of its own instead, against the scene's depth as it
- * is (the world covers it as before), for sky_obj_lay. 0: not taken (no clouds in this target, no pipeline), drawn as it is */
+ * is (the world covers it as before), for sky_obj_lay; one that comes once the scene is done is laid at once. 0: not taken
+ * (no clouds in this target, no pipeline), drawn as it is */
+static int32_t sky_obj_lay(GfxTex* color);
 static int sky_obj_draw(const GfxDraw* d)
 {
     GfxTex* rt = g_rt;
@@ -816,6 +819,8 @@ static int sky_obj_draw(const GfxDraw* d)
     draw_encode(d);
     g_sk.obj->depth_seen = seen;
     g_rt = rt, g_targets_bound = 0;
+    if (g_sk.laid == g_serial) /* the scene is done already (d3d8.c sky_light): nothing else lays it */
+        sky_obj_lay(rt);
     return 1;
 }
 
@@ -824,6 +829,8 @@ static int sky_obj_draw(const GfxDraw* d)
 static int32_t sky_obj_lay(GfxTex* color)
 {
     const int32_t layer = color ? sky_layer(color) : -1;
+    if (layer >= 0)
+        g_sk.laid = g_serial;
     if (g_sk.obj_serial != g_serial || !g_sk.obj)
         return layer;
     g_sk.obj_serial = 0; /* once */

@@ -4648,6 +4648,17 @@ static int sky_sheet(const GfxDraw* d, uint32_t nverts)
     return blend_across2(d, nverts) > SKY_SHEET_WIDE * SKY_SHEET_WIDE;
 }
 
+/* The game's sun, moon or stars into the world's scene (c its target), under VanaCore's clouds: dimmed by them (sky.c
+ * sky_object). After the scene's end too, where an effect the game drew ahead of its sky ended it: a new particle of Bastok
+ * Markets' came first for one frame in 62, and the moon and stars after it shone through the overcast sky at full strength
+ * for that frame (2026-12-23). There only what's as wide as a sheet of the sky or as far as the moon, not the effects */
+static int sky_light(const GfxDraw* d, const GfxTex* c, uint32_t nverts)
+{
+    if (c != g_scene.rt || !(g_scene.draws || g_scene.done) || !sky_object(d, g_dev.cur.xf[2], g_dev.cur.xf[24], nverts))
+        return 0;
+    return !g_scene.done || !camera_near() || sky_sheet(d, nverts);
+}
+
 /* 3D drawn into the scene after its world that is fixed to the screen, not placed in the world (GfxDraw.screen_fx): the
  * Records of Eminence's "New Challenge" banner is drawn a quarter of a yalm in front of the camera, with a projection of its
  * own. The light from the effects took it for a flame and lit the walls far behind it as brightly as a fire beside them.
@@ -4838,9 +4849,8 @@ static void scene_note(GfxDraw* d, uint32_t nverts)
         if (c == g_scene.rt && g_scene.draws && !g_scene.done && (!g_scene.world || c == g_scene.world) &&
             d->depth.zenable && !d->depth.zwrite && camera_near())
             d->el_early = 1;
-        /* ... and the game's sun, moon or stars under VanaCore's clouds: dimmed by them (sky.c sky_object) */
-        if (c == g_scene.rt && g_scene.draws && !g_scene.done)
-            d->sky_obj = (uint8_t)sky_object(d, g_dev.cur.xf[2], g_dev.cur.xf[24], nverts);
+        /* ... and the game's sun, moon or stars under VanaCore's clouds: dimmed by them */
+        d->sky_obj = (uint8_t)sky_light(d, c, nverts);
         /* ... and one DLSS 5 isn't to take as a light (dlss5_skip_tex) */
         d->dlss5_skip = (uint8_t)dlss5_skip_texture(obj(g_dev.cur.tex[0]));
     }
