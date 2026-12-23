@@ -62,8 +62,10 @@ int before_begin(const char* name, const std::string& owner);
 void after_begin();
 // Around the ImGui::Begin of one of VanaCore's own windows its C++ draws ("VanaCore stats"): the display's pixels it shows
 // are what ImGui clips it to, the same as for an addon's (a window drawn smaller than it is laid out would be cut off).
+// clip_begin also has the mouse in its pixels (mousespace.hpp), until own_end, before its End.
 void clip_begin(const char* name);
 void clip_end();
+void own_end();
 void before_end();
 // An addon's SetWindowPos for window `name` (nullptr: the one it's in) with ImGui's `cond`: where to put it instead (moved
 // by the window's offset).

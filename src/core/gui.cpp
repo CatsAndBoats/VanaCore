@@ -26,6 +26,7 @@
 #include "layout.hpp"
 #include "mapwin.hpp"
 #include "log.hpp"
+#include "mousespace.hpp"
 #include "ownspace.hpp"
 
 // ImGui's failed checks (imconfig.h): logged once each, then ImGui carries on as Ashita's does.
@@ -905,7 +906,6 @@ void begin_frame(void* device, HWND window, unsigned width, unsigned height, uns
     }
     ImGui::NewFrame();
     layout::after_new_frame();
-    ownspace::after_new_frame();
     addonbox::after_new_frame(on_screen.x, on_screen.y); // over an addon's box (Addon View), its window doesn't have the mouse
     if (g_gamepad_frames > 0)
         --g_gamepad_frames;
@@ -922,7 +922,12 @@ void end_frame()
     raise_own_windows();
     raise_modal();
     hide_addon_windows();
-    ImGui::Render(); // (anything left open is closed first: recovery_log)
+    ImGui::EndFrame(); // (anything left open is closed first: recovery_log)
+    // ImGui's own pointer (io.MouseDrawCursor), which it draws now, where the mouse is on the screen
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 mouse = std::exchange(io.MousePos, mousespace::on_screen());
+    ImGui::Render();
+    io.MousePos = mouse;
     g_in_frame = false;
     publish();
 }

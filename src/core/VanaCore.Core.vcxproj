@@ -240,6 +240,7 @@ exit /b 0</Command>
     <ClCompile Include="layout.cpp" />
     <ClCompile Include="layout_saved.cpp" />
     <ClCompile Include="objectscale.cpp" />
+    <ClCompile Include="mousespace.cpp" />
     <ClCompile Include="ownspace.cpp" />
     <ClCompile Include="image.cpp" />
     <ClCompile Include="imports.cpp" />
@@ -624,8 +625,10 @@ exit /b 0</Command>
     <ClInclude Include="gui.hpp" />
     <ClInclude Include="layout.hpp" />
     <ClInclude Include="layout_account.h" />
+    <ClInclude Include="layout_drag.h" />
     <ClInclude Include="layout_saved.hpp" />
     <ClInclude Include="objectscale.hpp" />
+    <ClInclude Include="mousespace.hpp" />
     <ClInclude Include="ownspace.hpp" />
     <None Include="compat\ashita\gui_v416.inc" />
     <ClInclude Include="image.hpp" />

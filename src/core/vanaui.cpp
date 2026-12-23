@@ -332,6 +332,7 @@ void end_window(bool shown)
         resize_corner();
         ImGui::PopFont();
     }
+    layout::own_end();
     ImGui::End();
 }
 

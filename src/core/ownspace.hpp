@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+
 struct ImGuiWindow;
 
 // VanaCore's own addons ("vanacore/...") draw in VanaCore's interface pixels, vana.ui.screen()'s, as their docs say; ImGui
@@ -29,13 +31,7 @@ View screen();
 // are in the interface's pixels until the frame ends.
 bool has(const ImGuiWindow* window);
 
-// The mouse ImGui is given for this frame: in the interface's pixels (`own`: it's over an own addon's window) or not, and
-// where it is in the game's. Then, after ImGui::NewFrame, each side gets it in its own.
-void mouse(bool own, float x, float y);
-void after_new_frame();
-
-// From layout::end_frame: the mouse as ImGui had it at NewFrame, and the frame's own windows known; then (their scale
-// applied) their drawing put on the game's pixels.
+// From layout::end_frame: the frame's own windows known; then (their scale applied) their drawing put on the game's pixels.
 void end_frame();
 void apply();
 
@@ -49,6 +45,7 @@ public:
 
 private:
     bool entered_;
+    std::size_t mouse_ = 0; // mousespace::depth() before it
 };
 
 // Inside one, while VanaCore's C++ draws in the game's pixels for the addon (the HUD Manager's boxes and grid): ImGui as
@@ -62,6 +59,7 @@ public:
 
 private:
     bool left_;
+    std::size_t mouse_ = 0;
 };
 
 } // namespace vanacore::ownspace
