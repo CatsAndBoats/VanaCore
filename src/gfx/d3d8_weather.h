@@ -206,8 +206,8 @@ static void wx_tick(float dt)
 {
     const int weather = wx_weather();
     const int kind = g_wx_set.on && weather >= 0 && wx_zone_has(weather) ? wx_kind_of(weather) : -1;
-    if (wx_no_snow())
-        g_wx_amt[3] = 0.0f; /* no lingering flakes on entry */
+    if (wx_no_snow() || (g_rain_zone != g_wx_was_zone && !(g_wx_set.amount[3] > 0.0f)))
+        g_wx_amt[3] = 0.0f; /* no lingering flakes on entry (the second: an airship, whose amount graphics_weather.h has at 0) */
     /* a weather coming, or a new zone: its own heading (weather.wind.fixed off), so no two storms blow alike. The kind going
      * keeps the one it had as it fades */
     if (kind >= 0 && (kind != g_wx_was_kind || g_rain_zone != g_wx_was_zone))

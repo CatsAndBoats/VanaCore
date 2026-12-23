@@ -13,6 +13,7 @@ helped with.
 | [JMelt173](https://github.com/JMelt173) | [#83](https://github.com/CatsAndBoats/VanaCore/issues/83) resolutions typed in, for a UI size the lists don't have, and [#102](https://github.com/CatsAndBoats/VanaCore/issues/102) clothing flickering through itself on characters, with videos that showed it a frame at a time |
 | [Mr-Sithel](https://github.com/Mr-Sithel) | [#84](https://github.com/CatsAndBoats/VanaCore/issues/84) cutscenes no faster at an unlocked frame rate, with where to try it |
 | [AssortedGoods](https://github.com/AssortedGoods) | [#95](https://github.com/CatsAndBoats/VanaCore/issues/95) Swing behind when moving curving the character off a straight line, with the loop behind it found in the source |
+| [xavierre](https://github.com/xavierre) | [#107](https://github.com/CatsAndBoats/VanaCore/issues/107) snow lying on the airship's deck, under its roof |
 | Ender | retail: PlayOnline's desktop-wide mouse hook (PolHook.dll) that made Explorer and other programs' mouse lag, found and written up |
 
 To add yourself, open an issue or pull request; it's added here once it's in.

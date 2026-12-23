@@ -94,7 +94,9 @@ static void read_weather(When when)
     const int force = static_cast<int>(number(L"weather.snow.force", 0.0f, -1.0f, 1.0f));
     wx.snow_force = force > 0 ? 1 : 0;
     g_snow_kept_out = force < 0;
-    if (force < 0)
+    // ... and none of VanaCore's falls or lies on an airship (223 to 226, g_airship), whose files have sunshine alone: it lay on the
+    // deck under the roof (issue 107). Only VanaCam's snow does, its Falling snow (1) or a weather it holds
+    if (force < 0 || (g_airship && held < 0 && force == 0))
         wx.settle_in = 0, wx.amount[3] = 0.0f;
     if (wx.snow_force) {
         wx.settle_in = 0xFFFFFu, wx.settle_zones = 0;
