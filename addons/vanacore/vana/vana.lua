@@ -2996,7 +2996,8 @@ local function kind_width()
     return kind_column.w
 end
 
--- An addon or plugin, in columns that line up down the list: its name (a click shows its panel), ? for its panel, Reload
+-- An addon or plugin, in columns that line up down the list: its name (a click shows its panel), an addon's star (a
+-- favourite's always, the others' while the mouse is on the row: addons.lua's favourites), ? for its panel, Reload
 -- while it's loaded, the kind it is, and the switch that loads or unloads it (on and locked for those CatsEyeXI
 -- requires). The row whose help is open is tinted.
 local function draw_extension(row, id, x, w, lx, right, cy, alpha)
@@ -3032,7 +3033,25 @@ local function draw_extension(row, id, x, w, lx, right, cy, alpha)
     if help_hovered then
         M.tooltip('Read me and details')
     end
-    local room = hx - S(16) - lx
+    local fx = hx
+    if row.what == 'addon' then
+        fx = hx - S(24)
+        local r, top = S(10), cy - S(ROW_H) / 2
+        -- (always there to click, drawn or not: held, it would otherwise go, as the row isn't `over` while a button is)
+        local star_hovered, star_clicked, star_held = M.hit(id .. '.fav', fx - r, cy - r, r * 2, r * 2)
+        if star_clicked then
+            M.favourites.toggle(row)
+        end
+        local favourite = M.favourites.has(row)
+        if favourite or star_hovered or star_held or M.over(x, top, w, S(ROW_H)) then
+            M.icon_centred(dl, fx, cy, 'star', (favourite or star_hovered) and P.amber or P.faint, 10,
+                           star_hovered and not favourite and 0.6 or 1)
+        end
+        if star_hovered then
+            M.tooltip(favourite and 'Remove from Favourites' or 'Favourite')
+        end
+    end
+    local room = fx - S(16) - lx
     local name = M.fit(row.label, room, fonts.text, BODY)
     local name_hovered, name_clicked = M.hit(id .. '.name', lx, cy - S(10), M.measure(name, fonts.text, BODY), S(20))
     local color = reading and P.accent or name_hovered and P.accent2 or row.on and P.text or P.dim
@@ -3045,7 +3064,7 @@ local function draw_extension(row, id, x, w, lx, right, cy, alpha)
         end
     end
     if M.apresets ~= nil then
-        M.apresets.row_menu(row, id, x, cy - S(ROW_H) / 2, w, S(ROW_H)) -- a right-click: the presets, Keep visible during cutscene
+        M.apresets.row_menu(row, id, x, cy - S(ROW_H) / 2, w, S(ROW_H)) -- a right-click: Favourite, the presets, Keep visible during cutscene
     end
 end
 
@@ -4363,8 +4382,17 @@ M.draw_group = function (page, sec, list, a, b, x, y, w, ctx)
         M.outline(dl, bx, by, bw, bh, P.line, S(5))
     end
     local ry = y + S(8)
+    local drawn = false
     for k = a, b do
-        ry = ry + draw_row(page, sec, list[k], x + inset, ry, w - inset - inset_right, ctx)
+        local rh = draw_row(page, sec, list[k], x + inset, ry, w - inset - inset_right, ctx)
+        -- (list[a].box_lines, the Addons list: a faint line between one row and the next, as a panel's rows have)
+        if list[a].box_lines and rh > 0 then
+            if drawn and (view_top == nil or (ry >= view_top and ry <= view_bottom)) then
+                M.hline(imgui.GetWindowDrawList(), x + inset + S(LEFT), x + w - inset_right - S(RIGHT), ry, M.hy.LINE, 0.07)
+            end
+            drawn = true
+        end
+        ry = ry + rh
     end
     return math.max(ry, by + bh) + S(6)
 end
@@ -4413,7 +4441,7 @@ local function draw_section(page, sec, x, y, w, over_title, rows, hy)
             end
             i = j
         elseif row.box_span and st.search[1] == '' then
-            -- this row and the ones after it (box_span in all) in a box of their own (the main menu's Font line and its shadow)
+            -- this row and the ones after it (box_span in all) in a box of their own (the main menu's Font line and its shadow, the Addons list)
             local last = math.min(#list, i + row.box_span - 1)
             local shown = 0 -- (another tab's box, its rows with no height: nothing to draw)
             for k = i, last do

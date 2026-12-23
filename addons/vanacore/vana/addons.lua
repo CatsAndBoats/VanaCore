@@ -70,6 +70,60 @@ function keep.set(row, on)
     vana.config.set('addons', keep_key(row), on ~= keep_default(row) and value or nil)
 end
 
+-- Favourites: the addons starred in the list, each by its kind and name ("ashita/xihq": two kinds can have one of the
+-- same name), a line each in config\vanacore\addon_favourites.txt, shared by every character. The file is read again
+-- before a change is written, so two games open at once keep each other's.
+local fav = { FOLDER = vana.paths.install .. '\\config\\vanacore', TAB = 'addons.list', set = {} }
+fav.FILE = fav.FOLDER .. '\\addon_favourites.txt'
+M.favourites = fav
+
+function fav.read()
+    fav.set = {}
+    local file = io.open(fav.FILE, 'rb')
+    if file == nil then
+        return
+    end
+    for line in file:read('*a'):gmatch('[^\r\n]+') do
+        fav.set[line:lower()] = true
+    end
+    file:close()
+end
+
+function fav.key(source, name)
+    return source .. '/' .. name:lower()
+end
+
+function fav.has(row)
+    return fav.set[row.fav or fav.key(row.source, row.name)] == true
+end
+
+function fav.toggle(row)
+    local on = not fav.has(row)
+    fav.read()
+    fav.set[fav.key(row.source, row.name)] = on or nil
+    local lines = {}
+    for key in pairs(fav.set) do
+        lines[#lines + 1] = key
+    end
+    table.sort(lines)
+    vana.fs.create_dir(fav.FOLDER)
+    if not vana.fs.write(fav.FILE, table.concat(lines, '\n') .. '\n') then
+        print('VanaCore: couldn\'t save the favourite addons (' .. fav.FILE .. ').')
+    end
+end
+
+-- whether the list shows a row by the tab picked (All, Favourites, Active: those loaded); the window's own search looks in
+-- every addon
+function fav.in_tab(row)
+    local tab = M.st.tabs[fav.TAB]
+    if row.what ~= 'addon' or M.st.search[1] ~= '' then
+        return true
+    elseif tab == 2 then
+        return fav.has(row)
+    end
+    return tab ~= 3 or row.on
+end
+
 -- What's loaded now: 'source\0name' (the name lower case) -> its entry (vana.addons.loaded()'s: version, desc, state, ...),
 -- or nil when this VanaCore can't say
 local function loaded_now(what)
@@ -125,8 +179,8 @@ local function by_name(a, b)
 end
 
 -- The Addons and Plugins pages' own search and filters (the row under List / Layout on Addons, at the top of Plugins):
--- the words in a name, only those loaded, only those of the kinds picked (none picked: every kind). Each page keeps its
--- own, while the window is open and shut.
+-- the words in a name, only those loaded (Plugins alone: Addons has its Active tab), only those of the kinds picked (none
+-- picked: every kind). Each page keeps its own, while the window is open and shut.
 local filters = {
     addon = { query = { '' }, active = false, kinds = {} },
     plugin = { query = { '' }, active = false, kinds = {} },
@@ -138,6 +192,9 @@ local function filtering(what)
 end
 
 local function passes(row)
+    if not fav.in_tab(row) then
+        return false
+    end
     local filter = filters[row.what]
     local query = filter.query[1]:lower():match('^%s*(.-)%s*$')
     if query ~= '' and not row.name:lower():find(query, 1, true) then
@@ -150,31 +207,36 @@ local function passes(row)
 end
 
 -- The page's rows: a heading saying how many are loaded, then every one by name (CatsEyeXI's own first). `filtered`:
--- each row shown while it passes the filters (looked at each frame), and a line when none does.
+-- each row shown while it passes the filters (looked at each frame), and a line when none does. The Addons page's has its
+-- All, Favourites and Active tabs under the heading, which counts every addon, or the favourites on their tab.
 local function list_rows(what, filtered)
     local plural = what == 'addon' and 'Addons' or 'Plugins'
     local loaded = loaded_now(what)
     if loaded == nil then
         return { M.rows.header(plural), M.rows.note("This VanaCore can't say what is loaded: update it.", 'warning') }
     end
+    if what == 'addon' then
+        fav.read()
+    end
     local list = {}
     for _, entry in ipairs(installed(what)) do
         local lower = entry.name:lower()
         list[#list + 1] = { kind = 'extension', label = entry.name, name = entry.name, source = entry.source, what = what,
                             on = loaded[entry.source .. '\0' .. lower] ~= nil, rank = FIRST[what][lower] or 99,
-                            fixed = FIXED[what][lower] == true }
+                            fixed = FIXED[what][lower] == true, fav = what == 'addon' and fav.key(entry.source, lower) or nil }
     end
     table.sort(list, by_name)
     local head = M.rows.header('Installed')
     -- counted as it's drawn: a switch flips its row's `on` at once
     head.tag = function ()
-        local on = 0
+        local on, count = 0, 0
         for _, row in ipairs(list) do
-            if row.on then
-                on = on + 1
+            if not filtered or M.st.tabs[fav.TAB] ~= 2 or fav.in_tab(row) then
+                count = count + 1
+                on = on + (row.on and 1 or 0)
             end
         end
-        local loaded_tag = string.format('%d of %d loaded', on, #list)
+        local loaded_tag = string.format('%d of %d loaded', on, count)
         if filtered and filtering(what) then
             local shown = 0
             for _, row in ipairs(list) do
@@ -187,6 +249,9 @@ local function list_rows(what, filtered)
         return loaded_tag
     end
     local rows = { head }
+    if filtered and what == 'addon' then
+        rows[2] = { kind = 'tabs', id = fav.TAB, source = 'tabs', labels = { 'All', 'Favourites', 'Active' } }
+    end
     for _, row in ipairs(list) do
         if filtered then
             row.show_if = function () return passes(row) end
@@ -196,16 +261,25 @@ local function list_rows(what, filtered)
     if #list == 0 then
         rows[#rows + 1] = M.rows.note('None in the ' .. plural:lower() .. ' folder.', 'info')
     elseif filtered then
-        local none = M.rows.note('No ' .. plural:lower() .. ' match the search and filters.', 'info')
-        none.show_if = function ()
+        local function any(test)
             for _, row in ipairs(list) do
-                if passes(row) then
-                    return false
+                if test(row) then
+                    return true
                 end
             end
-            return true
+            return false
         end
+        local none = M.rows.note('No ' .. plural:lower() .. ' match the search and filters.', 'info')
+        none.show_if = function () return any(fav.in_tab) and not any(passes) end
         rows[#rows + 1] = none
+        if what == 'addon' then
+            local empty = M.rows.note('No favourites yet. Click the star on an addon to add it.', 'info')
+            empty.show_if = function () return not any(fav.in_tab) end
+            rows[#rows + 1] = empty
+        end
+    end
+    if filtered and what == 'addon' then
+        rows[3].box_span, rows[3].box_lines = #rows - 2, true -- (the list in the Advanced Settings' box, under the tabs)
     end
     return rows
 end
@@ -249,7 +323,7 @@ do
     end
 end
 
--- The filter row (vana.lua's draw_row): the search box, then the switches on the right: Active, and the kinds (plugins
+-- The filter row (vana.lua's draw_row): the search box, then the switches on the right: Active (Plugins alone), and the kinds (plugins
 -- are Ashita's or Windower's; VanaCore has none of its own)
 local FILTER_KINDS = {
     addon = { { 'windower', 'Windower' }, { 'ashita', 'Ashita' }, { 'vanacore', 'VanaCore' } },
@@ -295,25 +369,28 @@ function M.draw_extension_filter(id, what, lx, right, cy, alpha)
     local dl = imgui.GetWindowDrawList()
     local filter, kind_list = filters[what], FILTER_KINDS[what]
     id = id .. '.' .. what -- its own switches' fades and clicks on each page
-    -- the kinds at the right end, Active before them
+    -- the kinds at the right end, Active before them on Plugins
     local kinds = {}
     for i, k in ipairs(kind_list) do
         kinds[i] = { k[2], filter.kinds[k[1]] == true }
     end
     local kinds_w = M.segments_width(FILTER_LABELS[what])
-    local active_w = M.segments_width({ 'Active' })
     local kx = right - kinds_w
-    local ax = kx - S(12) - active_w
+    local ax = kx -- the left end of the switches
     local picked = toggles(id .. '.kinds', kx, cy, kinds, alpha)
     if picked ~= nil then
         local kind = kind_list[picked][1]
         filter.kinds[kind] = not filter.kinds[kind] or nil
     end
-    if toggles(id .. '.active', ax, cy, { { 'Active', filter.active } }, alpha) ~= nil then
-        filter.active = not filter.active
-    end
-    if M.over(ax, cy - S(12), active_w, S(24)) then
-        M.tooltip('Only those loaded')
+    if what == 'plugin' then
+        local active_w = M.segments_width({ 'Active' })
+        ax = kx - S(12) - active_w
+        if toggles(id .. '.active', ax, cy, { { 'Active', filter.active } }, alpha) ~= nil then
+            filter.active = not filter.active
+        end
+        if M.over(ax, cy - S(12), active_w, S(24)) then
+            M.tooltip('Only those loaded')
+        end
     end
 
     -- the search box: from the left to the switches, as tall as they are, its text their size and on their line (the

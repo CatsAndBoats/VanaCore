@@ -983,11 +983,13 @@ local function draw_add(row, id, lx, right, cy, alpha)
     end
 end
 
--- The menu a right-click anywhere on a row of the Addons or Plugins list opens (vana.lua's draw_extension): the presets, for
--- an addon that can be unloaded, and Keep visible during cutscene (addons.lua); (x, y, w, h): the row
+-- The menu a right-click anywhere on a row of the Addons or Plugins list opens (vana.lua's draw_extension): Favourite, for an
+-- addon (addons.lua), the presets, for an addon that can be unloaded, and Keep visible during cutscene (addons.lua);
+-- (x, y, w, h): the row
 function ap.row_menu(row, id, x, y, w, h)
-    local presetable, keep = row.what == 'addon' and not row.fixed, M.cutscene_keep
-    if not presetable and not keep.offered(row) then
+    local addon, keep = row.what == 'addon', M.cutscene_keep
+    local presetable = addon and not row.fixed
+    if not addon and not keep.offered(row) then
         return
     end
     local menu = id .. '.menu'
@@ -1001,6 +1003,14 @@ function ap.row_menu(row, id, x, y, w, h)
     M.push_popup_style()
     if imgui.BeginPopup(menu) then
         M.push(fonts.text, BODY - 0.5)
+        if addon then
+            if imgui.MenuItem(M.favourites.has(row) and 'Remove from Favourites' or 'Favourite') then
+                M.favourites.toggle(row)
+            end
+            if presetable or keep.offered(row) then
+                imgui.Separator()
+            end
+        end
         if presetable and imgui.MenuItem('Create Preset') then
             ac.focus = ap.create_with(row.name).uid .. '.name'
             to_end = true
