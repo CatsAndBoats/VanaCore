@@ -111,16 +111,6 @@ constexpr std::size_t kListEndSize = 5;
 constexpr std::uintptr_t kSlotHasLists = 0x34, kCameraEye = 0x390F0, kDrawDistanceSq = 0x39424;
 constexpr float kFillMin = 25.0f, kFillSize = 0.02f;
 
-// How far the pieces with their own distance are drawn (drawdistance.objects). Most of an open zone's pieces have one, its
-// far (chunk+0xD0, squared; flagged at chunk+0x0B): La Theine's trees, rocks and props, 11,154 of its 12,203 pieces, most
-// 50 or 200 out. Such a piece is drawn while d² <= M * far², M stored once a draw at renderer+0x39428 from FUN_10187d70:
-// the scenery multiplier as it is, not squared, so at 10x they reach only √10 (3.2) times their far while the ground
-// reaches 10x (2026-12-06). Ours, when set, goes in after the game's store:
-//   call <multiplier>; fstp dword [ebp+39428h]; mov eax,[...]; mov ecx,[ebp+39420h]
-constexpr char kObjectReach[] = "E8 ?? ?? ?? ?? D9 9D 28 94 03 00 A1 ?? ?? ?? ?? 8B 8D 20 94 03 00";
-constexpr std::uintptr_t kObjectReachStore = 5; // the fstp (6 bytes): ours jumps to the stub
-constexpr std::size_t kObjectReachSize = 6;
-
 // How far the zone's effects play (drawdistance.effects). An effect's generator runs a script each frame whose step 0x0A
 // (FUN_10049500, case 10; XIClient's CYyGenerator) checks its distance from the camera against its own, from its file (40
 // for Lower Jeuno's lamps' flames; 0 takes the zone's draw distance, which drawdistance scales already): past it nothing
@@ -229,8 +219,6 @@ bool g_end_hooked = false;
 bool g_whole_walked = false;   // twin_hidden saw a whole zone's piece since the last frame (Twins::whole)
 ULONGLONG g_whole_at = 0;      // when apply() last found it had
 bool g_whole_held = false;     // the zone at the game's own distance for it
-bool g_reach_searched = false;
-volatile float g_object_reach = 0.0f;         // ours in its place, read by the stub; 0 the game's
 bool g_effects_searched = false;
 volatile float g_effect_reach = 1.0f;         // drawdistance.effects, read by the stubs (1 the game's)
 volatile float g_lamp_reach = 0.0f;           // drawdistance.lamps in yalms, read by the stubs (0 the game's)
@@ -669,28 +657,41 @@ void pick_twins(Twins& t, std::uintptr_t camera)
     }
 }
 
+// A piece's box from the camera: its nearest point's distance and its corner to corner size, both squared
+struct Extent {
+    float near_sq = 0.0f, size_sq = 0.0f;
+};
+
+Extent extent(std::uintptr_t renderer, std::uintptr_t chunk)
+{
+    const auto* eye = reinterpret_cast<const float*>(renderer + kCameraEye);
+    const Box box = chunk_box(chunk);
+    Extent e;
+    for (int k = 0; k < 3; ++k) {
+        const float d = eye[k] < box.lo[k] ? box.lo[k] - eye[k] : eye[k] > box.hi[k] ? eye[k] - box.hi[k] : 0.0f;
+        e.near_sq += d * d;
+        e.size_sq += (box.hi[k] - box.lo[k]) * (box.hi[k] - box.lo[k]);
+    }
+    return e;
+}
+
 // Past the lists, after the list walk: a piece the list didn't draw drawn only if it's big (kFillMin) and big enough
 // at its distance to make out
 bool fill_hidden(const Twins& t, std::uintptr_t renderer, std::uintptr_t chunk, std::size_t i)
 {
     if (!t.camera_known || t.listed[i])
         return true; // drawn by the list (or what it drew can't be known)
-    const auto* eye = reinterpret_cast<const float*>(renderer + kCameraEye);
-    const Box box = chunk_box(chunk);
-    float near_sq = 0.0f, size_sq = 0.0f;
-    for (int k = 0; k < 3; ++k) {
-        const float d = eye[k] < box.lo[k] ? box.lo[k] - eye[k] : eye[k] > box.hi[k] ? eye[k] - box.hi[k] : 0.0f;
-        near_sq += d * d;
-        size_sq += (box.hi[k] - box.lo[k]) * (box.hi[k] - box.lo[k]);
-    }
+    const auto [near_sq, size_sq] = extent(renderer, chunk);
     return size_sq < kFillMin * kFillMin || size_sq < kFillSize * kFillSize * near_sq;
 }
 
 // Where the camera has no view list (none for its cell, or an empty one), the game walks its quadtree instead: every
 // piece in view out to the draw distance, which at 5x is most of an open zone (Abyssea-Konschtat, 2026-10-23: 12,000
-// draws a frame, 17 fps, where its lists had 2,300 and 60). The lists are made for the game's own distance, so there
-// the quadtree is held to that (1x), or to where the fog ends when ours lies farther: nothing past it shows anyway.
-// True leaves the piece undrawn.
+// draws a frame, 17 fps, where its lists had 2,300 and 60). Nearly all of that is small props with their own distance.
+// So past the game's own distance (1x; the fog's end when ours lies farther) those are left out there, unless they have a
+// ring of their own (drawdistance.objects), and the ground, the hills and the buildings go on to yours. Holding all of it to 1x, as this did, cut the Crag of Mea and the hills
+// round it off at 302 whatever drawdistance was: Tahrongi Canyon has only 2 lists, and none by the crag (2026-12-23;
+// from there, 657 of the 4,528 pieces past 302 all round are kept). True leaves the piece undrawn.
 bool far_hidden(Twins& t, std::uintptr_t renderer, std::uintptr_t chunk)
 {
     const float mult = g_scenery.field != nullptr ? *g_scenery.field : 0.0f;
@@ -703,17 +704,16 @@ bool far_hidden(Twins& t, std::uintptr_t renderer, std::uintptr_t chunk)
     if (!t.far_logged) {
         t.far_logged = true;
         log::write(L"Graphics: the camera is where this zone has no view list; the zone is drawn from its quadtree there, "
-                   L"as far as %.0f ([graphics] drawdistance: the game's own distance, or the fog's end)",
+                   L"its small objects as far as %.0f ([graphics] drawdistance: the game's own distance, or the fog's end)",
                    std::sqrt(cap_sq));
     }
-    const auto* eye = reinterpret_cast<const float*>(renderer + kCameraEye);
-    const Box box = chunk_box(chunk);
-    float near_sq = 0.0f;
-    for (int k = 0; k < 3; ++k) {
-        const float d = eye[k] < box.lo[k] ? box.lo[k] - eye[k] : eye[k] > box.hi[k] ? eye[k] - box.hi[k] : 0.0f;
-        near_sq += d * d;
-    }
-    return near_sq > cap_sq;
+    const auto [near_sq, size_sq] = extent(renderer, chunk);
+    if (near_sq <= cap_sq)
+        return false;
+    const bool own_far = *reinterpret_cast<const std::uint8_t*>(chunk + kHasFar) != 0;
+    if (own_far && g_settings.objects > 0.0f)
+        return false; // inside Objects' ring, which the game has tested
+    return size_sq < kFillSize * kFillSize * near_sq || (own_far && size_sq < kFillMin * kFillMin);
 }
 
 // A zone drawn whole, past the game's own distance (kWholeSize): true leaves the piece undrawn
@@ -722,19 +722,46 @@ bool whole_small(std::uintptr_t renderer, std::uintptr_t chunk)
     const float mult = g_scenery.field != nullptr ? *g_scenery.field : 0.0f;
     if (mult <= 1.0f)
         return false;
-    const auto* eye = reinterpret_cast<const float*>(renderer + kCameraEye);
-    const Box box = chunk_box(chunk);
-    float near_sq = 0.0f, size_sq = 0.0f;
-    for (int k = 0; k < 3; ++k) {
-        const float d = eye[k] < box.lo[k] ? box.lo[k] - eye[k] : eye[k] > box.hi[k] ? eye[k] - box.hi[k] : 0.0f;
-        near_sq += d * d;
-        size_sq += (box.hi[k] - box.lo[k]) * (box.hi[k] - box.lo[k]);
-    }
+    const auto [near_sq, size_sq] = extent(renderer, chunk);
     if (size_sq >= kWholeSize * kWholeSize * near_sq)
         return false;
     const float own_sq = *reinterpret_cast<const float*>(renderer + kDrawDistanceSq) / (mult * mult);
     const bool has_far = *reinterpret_cast<const std::uint8_t*>(chunk + kHasFar) != 0;
     return near_sq > own_sq || (has_far && near_sq > *reinterpret_cast<const float*>(chunk + kFarSq));
+}
+
+// One zone slot's far copies, worked out again when its zone is another
+Twins& zone_twins(int s, std::uintptr_t slot)
+{
+    Twins& t = g_twins[s];
+    if (t.chunks != *reinterpret_cast<const std::uintptr_t*>(slot + kSlotChunks) ||
+        t.count != *reinterpret_cast<const int*>(slot + kSlotChunkCount) ||
+        t.list_count != *reinterpret_cast<const int*>(slot + kSlotListCount) ||
+        t.lists != *reinterpret_cast<const std::uintptr_t*>(slot + kSlotLists))
+        find_twins(t, slot);
+    return t;
+}
+
+// Whether the quadtree's piece `i` is left out: a cap, a backdrop, a far copy, or too small for how far off it is. `first`:
+// the zone's first slot; `listed`: the camera has a view list there
+bool piece_hidden(Twins& t, std::uintptr_t renderer, std::uintptr_t chunk, std::size_t i, bool first, bool listed)
+{
+    if (!t.cap.empty() && t.cap[i] != 0)
+        return true;
+    if (!t.backdrop.empty() && t.backdrop[i] != 0 && t.camera_known && !t.listed[i])
+        return true;
+    if (t.camera_indoors && t.camera_known && t.far_piece[i] != 0 && !t.listed[i])
+        return true;
+    if (!t.hidden.empty() && t.hidden[i] != 0)
+        return true;
+    // the zone's first slot is the one the game draws from the camera's list, when it has one; without one (or
+    // with an empty one) it's walking the quadtree, its small props held to the game's own reach unless
+    // drawdistance.full asks for everything. Only for a zone that has view lists at all (find_twins' own bar): a ship's
+    // has none, the quadtree is all it is ever drawn from, and holding that to the game's reach left the sea and the
+    // coast out of the boat ride
+    if (first && !listed && t.list_count > 1 && !g_list_skipped && far_hidden(t, renderer, chunk))
+        return true;
+    return t.whole && whole_small(renderer, chunk);
 }
 
 // From the stub in the quadtree's chunk loop: true leaves the chunk undrawn
@@ -746,32 +773,14 @@ bool __stdcall twin_hidden(std::uintptr_t renderer, std::uintptr_t chunk)
         const int count = *reinterpret_cast<const int*>(slot + kSlotChunkCount);
         if (chunk < chunks || count <= 0 || chunk >= chunks + static_cast<std::uintptr_t>(count) * kChunkSize)
             continue;
-        Twins& t = g_twins[s];
-        if (t.chunks != chunks || t.count != count ||
-            t.list_count != *reinterpret_cast<const int*>(slot + kSlotListCount) ||
-            t.lists != *reinterpret_cast<const std::uintptr_t*>(slot + kSlotLists))
-            find_twins(t, slot);
+        Twins& t = zone_twins(s, slot);
         g_whole_walked |= t.whole;
         const std::uintptr_t camera = *reinterpret_cast<const std::uintptr_t*>(renderer + kCameraList);
         if (camera != t.camera)
             pick_twins(t, camera);
         const auto i = static_cast<std::size_t>((chunk - chunks) / kChunkSize);
-        if (!t.cap.empty() && t.cap[i] != 0)
-            return true;
-        if (!t.backdrop.empty() && t.backdrop[i] != 0 && t.camera_known && !t.listed[i])
-            return true;
-        if (t.camera_indoors && t.camera_known && t.far_piece[i] != 0 && !t.listed[i])
-            return true;
-        if (!t.hidden.empty() && t.hidden[i] != 0)
-            return true;
-        // the zone's first slot is the one the game draws from the camera's list, when it has one; without one (or
-        // with an empty one) it's walking the quadtree, held to the game's own reach unless drawdistance.full asks for
-        // everything. Only for a zone that has view lists at all (find_twins' own bar): a ship's has none, the quadtree is
-        // all it is ever drawn from, and holding that to the game's reach left the sea and the coast out of the boat ride
         const bool listed = camera != 0 && *reinterpret_cast<const int*>(camera) != 0;
-        if (s == 0 && !listed && t.list_count > 1 && !g_list_skipped && far_hidden(t, renderer, chunk))
-            return true;
-        if (t.whole && whole_small(renderer, chunk))
+        if (piece_hidden(t, renderer, chunk, i, s == 0, listed))
             return true;
         // far off and behind what was drawn, as the renderer's last tests found it ([graphics] occl)
         if (s == 0 && occlusion::hidden(renderer, chunks, count, i))
@@ -935,16 +944,23 @@ void skip_view_lists(bool skip)
                     : L"Graphics: the zone drawn from the game's view lists ([graphics] drawdistance.full)");
 }
 
+// Whether the zone's distance is another than the log last said: a ring by its yalms, its multiplier being each zone's own
+bool zone_changed(const Settings& now)
+{
+    return now.world != g_logged.world || (now.world <= 0.0f && now.scenery != g_logged.scenery);
+}
+
 void log_changes(const Settings& now)
 {
     if (now.objects != g_logged.objects)
-        log::write(now.objects > 0 ? L"Graphics: objects drawn as far as %g times their own distance, up to the zone's "
-                                     L"([graphics] drawdistance.objects)"
+        log::write(now.objects > 0 ? L"Graphics: objects drawn within %g yalms, up to the zone's ([graphics] drawdistance.objects)"
                                    : L"Graphics: objects drawn as far as the game draws them ([graphics] drawdistance.objects)",
                    now.objects);
-    if (now.scenery != g_logged.scenery || now.mobs != g_logged.mobs) {
+    if (zone_changed(now) || now.mobs != g_logged.mobs) {
         wchar_t scenery[32] = L"the game's", mobs[32] = L"the game's";
-        if (now.scenery > 0)
+        if (now.world > 0)
+            swprintf_s(scenery, L"within %g yalms", now.world);
+        else if (now.scenery > 0)
             swprintf_s(scenery, L"%g times", now.scenery);
         if (now.mobs > 0)
             swprintf_s(mobs, L"%g times", now.mobs);
@@ -985,48 +1001,7 @@ float zone_multiplier(const Settings& settings)
     return held ? 0.0f : settings.scenery;
 }
 
-// The objects' reach for this frame (kObjectReach): drawdistance.objects times each piece's far, never past the multiplier
-// the zone has now (scenery, the ferry's, the game's own where drawdistance.large_off holds it) and never nearer than the
-// game's own reach (√ of it). Its stub goes in the first time it's wanted and stays: with 0 it leaves the game's store be.
-void object_reach(const Settings& settings)
-{
-    const float zone = g_scenery.field != nullptr ? *g_scenery.field : 0.0f;
-    const float objects = std::min(settings.objects, zone);
-    g_object_reach = objects > 0.0f && objects * objects > zone ? objects * objects : 0.0f;
-    if (g_reach_searched || g_object_reach == 0.0f)
-        return;
-    g_reach_searched = true;
-    const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
-    const std::uintptr_t site = game != nullptr ? scan::find(game, kObjectReach) : 0;
-    auto* stub = site != 0 ? static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE,
-                                                                       PAGE_EXECUTE_READWRITE))
-                           : nullptr;
-    if (stub == nullptr) {
-        log::write(L"Graphics: couldn't find where the game sets how far its objects are drawn; they keep the game's "
-                   L"reach ([graphics] drawdistance.objects)");
-        return;
-    }
-    const std::uintptr_t at = site + kObjectReachStore;
-    // fstp dword [ebp+39428h] (the game's); push eax; mov eax,[g_object_reach]; test eax,eax; je +6;
-    // mov [ebp+39428h],eax; pop eax; jmp back
-    std::uint8_t code[] = {0xD9, 0x9D, 0x28, 0x94, 0x03, 0x00, 0x50, 0xA1, 0, 0, 0, 0, 0x85, 0xC0, 0x74, 0x06,
-                           0x89, 0x85, 0x28, 0x94, 0x03, 0x00, 0x58, 0xE9, 0, 0, 0, 0};
-    const auto reach = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_object_reach));
-    const auto back = static_cast<std::int32_t>(at + kObjectReachSize - (reinterpret_cast<std::uintptr_t>(stub) + sizeof code));
-    std::memcpy(code + 8, &reach, 4);
-    std::memcpy(code + 24, &back, 4);
-    std::memcpy(stub, code, sizeof code);
-    FlushInstructionCache(GetCurrentProcess(), stub, 32);
-    std::uint8_t ours[kObjectReachSize] = {0xE9, 0, 0, 0, 0, 0x90};
-    const auto to_stub = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(stub) - (at + 5));
-    std::memcpy(ours + 1, &to_stub, 4);
-    if (!write_code(at, ours, kObjectReachSize)) {
-        log::write(L"Graphics: couldn't change how far the game's objects are drawn ([graphics] drawdistance.objects)");
-        return;
-    }
-    log::write(L"Graphics: how far the game's objects are drawn is set at FFXiMain.dll+0x%X ([graphics] drawdistance.objects)",
-               static_cast<unsigned>(site - reinterpret_cast<std::uintptr_t>(game)));
-}
+#include "distance_rings.h" // the zone's and its objects' rings, in yalms
 
 // A float at `p` in the game's effect scripts, read by its bytes (the script's words are whole numbers and floats alike)
 float float_at(const void* p)
@@ -1212,10 +1187,25 @@ void effect_reach(const Settings& settings)
     effect_fade(game);
 }
 
+#include "distance_view.h" // the Debug window's map of the rings
+
 } // namespace
 
-void apply(const Settings& settings)
+const RingView* ring_view(float range)
 {
+    g_view_range = range;
+    g_view_asked = GetTickCount64();
+    if (!g_view_searched && GetModuleHandleW(L"FFXiMain.dll") != nullptr)
+        hook_zone_draw();
+    return g_view.ready && g_view_asked - g_view_taken < kViewKept ? &g_view : nullptr;
+}
+
+void apply(const Settings& wanted_settings)
+{
+    Settings settings = wanted_settings;
+    g_zone_own = zone_own();
+    if (settings.world > 0.0f)
+        settings.scenery = ring_multiplier(settings.world);
     g_settings = settings;
     g_walk_start = 0; // a new frame: the target checks' walk begins again (endless_walk)
     g_walk_ended = false;
@@ -1254,7 +1244,7 @@ void apply(const Settings& settings)
     if (g_scenery.field != nullptr) {
         keep(g_scenery, zone_multiplier(settings));
         keep(g_mobs, settings.mobs);
-        object_reach(settings);
+        object_ring(settings);
     }
     // Past the game's own distances (1x): with drawdistance.full, past its view lists (every piece in view); else the
     // lists, with drawdistance.fill the big pieces they leave out from the quadtree too, so the far ground isn't missing
@@ -1276,7 +1266,7 @@ void apply(const Settings& settings)
         else
             log::write(L"Graphics: couldn't find the game's fog; it stays as the game sets it ([graphics] fog)");
     }
-    if (settings.scenery != g_logged.scenery || settings.mobs != g_logged.mobs || settings.objects != g_logged.objects ||
+    if (zone_changed(settings) || settings.mobs != g_logged.mobs || settings.objects != g_logged.objects ||
         settings.fog != g_logged.fog ||
         settings.fog_start != g_logged.fog_start || settings.fog_end != g_logged.fog_end)
         log_changes(settings);

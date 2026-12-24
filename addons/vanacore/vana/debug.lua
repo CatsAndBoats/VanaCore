@@ -23,6 +23,10 @@ the /vana window open or not, in the same look (draw.lua).
   Shadow rings       where the shadows' rings fall (sun_rings: fewer taps past each one out
                      from the camera) and the taps each takes: Show rings tints the picture by ring (the Debug view's 15), with each one's switch and spacing beside it, the Graphics page's own settings; then Mass
                      Grass's rings (grass.rings.show: circles on the ground, never saved) with where they fall
+  Draw distance      the draw distance's two rings (World and Scenery, Objects: the Graphics page's own settings) with the
+                     zone's pieces from above round the camera: drawn, left out though inside a ring, and outside
+                     (vana.graphics.draw_rings, distance_view.h; read only while the tab shows). Show in world draws the
+                     rings over the picture at your feet's height, till it's hidden or the game closes
   Frame recording    /vana debug <seconds> and /vana debug stop (debugrec.cpp): each frame's time and where it went, into
                      logs\frames-*.csv and logs\debug-*.log
 
@@ -549,6 +553,167 @@ local function collision_draw(dl, x, y, w, now)
 end
 
 -------------------------------------------------------------------------------
+-- Draw distance ([graphics] drawdistance, drawdistance.objects): vana.graphics.draw_rings
+-------------------------------------------------------------------------------
+
+local WORLD_COLOUR, OBJECT_COLOUR, LEFT_COLOUR, OUTSIDE_COLOUR = '#40A0FF', P.green, P.rose, '#4A5160'
+-- a square's colour on the map, by its byte (distance.hpp RingView::Piece)
+local PIECE_COLOURS = { OUTSIDE_COLOUR, LEFT_COLOUR, WORLD_COLOUR, OBJECT_COLOUR }
+local MAP_SIZE = 264
+local rings = { range = 1000, view = nil, world = false } -- yalms from the map's middle to its edge; the last look; Show in world
+
+local function distance_height()
+    return S(ROW_H) * 3 + S(6) + S(MAP_SIZE) + S(4)
+end
+
+-- the rings as circles round (cx, cy), `scale` pixels a yalm: the zone's own distance faint, then the two
+local function map_rings(dl, cx, cy, scale, view)
+    for _, r in ipairs({ { view.own, P.dim, 1 }, { view.world, WORLD_COLOUR, 2 }, { view.objects, OBJECT_COLOUR, 2 } }) do
+        if r[1] > 0 then
+            dl:AddCircle({ cx, cy }, r[1] * scale, M.u32(r[2], 0.9), 96, S(r[3]))
+        end
+    end
+end
+
+local function distance_map(dl, x, y, size, view)
+    M.fill(dl, x, y, size, size, '#0B0E14', S(4))
+    if view == nil then
+        M.text_mid(dl, x + S(12), y + size / 2, 'No zone drawn', P.dim, fonts.text, SMALL)
+        return
+    end
+    dl:PushClipRect({ x, y }, { x + size, y + size }, true)
+    local n, map = view.squares, view.map
+    for row = 0, n - 1 do
+        local top, bottom = math.floor(y + row * size / n), math.floor(y + (row + 1) * size / n)
+        local col = 0
+        while col < n do
+            local kind, from = map:byte(row * n + col + 1), col
+            repeat
+                col = col + 1
+            until col >= n or map:byte(row * n + col + 1) ~= kind
+            if PIECE_COLOURS[kind] ~= nil then
+                local left, right = math.floor(x + from * size / n), math.floor(x + col * size / n)
+                M.fill(dl, left, top, right - left, bottom - top, PIECE_COLOURS[kind], 0, 0, kind == 1 and 0.6 or 0.85)
+            end
+        end
+    end
+    map_rings(dl, x + size / 2, y + size / 2, size / 2 / rings.asked, view)
+    M.circle(dl, x + size / 2, y + size / 2, S(3), P.white)
+    dl:PopClipRect()
+end
+
+local function distance_draw(dl, x, y, w, now)
+    for i, row in ipairs(M.DRAW_RINGS) do
+        local ry = y + S(ROW_H) / 2
+        M.circle(dl, x + S(4), ry, S(4), i == 1 and WORLD_COLOUR or OBJECT_COLOUR)
+        M.text_mid(dl, x + S(14), ry, row.label, P.text, fonts.text, BODY - 0.5)
+        local px = x + S(150)
+        local value = M.read(row)
+        local v, moved, released = M.slider('##debug.distance.' .. i, px, ry, value, row.min, row.max, row.step, true,
+                                            { text = row.format(value), width = x + w - px, value_w = S(86), curve = row.curve })
+        if moved then
+            M.write(row, v) -- once a frame while dragged (draw_debug's flush)
+        end
+        if released then
+            M.write(row, v, true)
+        end
+        y = y + S(ROW_H)
+    end
+
+    local ry = y + S(ROW_H) / 2
+    local clicked, bw = M.button('##debug.distance.world', x, ry, rings.world and 'Hide in world' or 'Show in world', 'eye',
+                                 rings.world and 'accent' or 'ghost')
+    if imgui.IsItemHovered() then
+        M.tooltip('Both rings as circles round the camera, at the height of your feet. Easiest to see from above, with /freecam')
+    end
+    if clicked then
+        rings.world = not rings.world
+    end
+    M.text_mid(dl, x + bw + S(12), ry, M.fit('Below: the zone from above, the camera in the middle, north up', w - bw - S(12), fonts.text,
+                                             SMALL + 0.5), P.text2, fonts.text, SMALL + 0.5)
+    y = y + S(ROW_H) + S(6)
+
+    rings.asked = rings.range
+    local view = vana.graphics.draw_rings ~= nil and vana.graphics.draw_rings(rings.range) or nil
+    rings.view = view
+    distance_map(dl, x, y, S(MAP_SIZE), view)
+    if view == nil then
+        return
+    end
+    -- as far as the wider ring and a bit, or the zone's farthest piece where that's nearer
+    local widest = math.max(view.own, view.world, view.objects) * 1.2
+    rings.range = math.max(100, math.ceil(math.min(widest, view.farthest * 1.05) / 50) * 50)
+
+    local lx, rw = x + S(MAP_SIZE) + S(16), w - S(MAP_SIZE) - S(16)
+    local zone, props = view.zone, view.props
+    local function line(colour, label, value)
+        local cy = y + S(NOTE_H) / 2
+        if colour ~= nil then
+            M.circle(dl, lx + S(4), cy, S(4), colour)
+        end
+        local vw = M.measure(value, fonts.semi, SMALL + 0.5)
+        M.text_mid(dl, lx + S(14), cy, M.fit(label, rw - S(22) - vw, fonts.text, SMALL + 0.5), P.text2, fonts.text, SMALL + 0.5)
+        M.text_mid(dl, lx + rw - vw, cy, value, P.text, fonts.semi, SMALL + 0.5)
+        y = y + S(NOTE_H)
+    end
+    local function of(n, all)
+        return string.format('%d of %d', n, all)
+    end
+    line(WORLD_COLOUR, 'World and Scenery', of(zone[1], zone[1] + zone[2] + zone[3]))
+    line(OBJECT_COLOUR, 'Objects', of(props[1], props[1] + props[2] + props[3]))
+    line(LEFT_COLOUR, 'Inside, left out', tostring(zone[2] + props[2]))
+    line(OUTSIDE_COLOUR, 'Outside', tostring(zone[3] + props[3]))
+    y = y + S(8)
+    line(nil, 'World ring now', string.format('%.0f yalms', view.world))
+    line(nil, 'Objects ring now', view.objects > 0 and string.format('%.0f yalms', view.objects) or 'Game')
+    line(nil, 'The game\'s own here', string.format('%.0f yalms', view.own))
+    line(nil, 'Farthest piece', string.format('%.0f yalms', view.farthest))
+    line(nil, 'Map, middle to edge', string.format('%.0f yalms', rings.asked))
+    y = y + S(8)
+    for _, text in ipairs({ 'Left out: not on the zone\'s list for', 'where the camera is, or too small', 'to see from there.' }) do
+        M.text_mid(dl, lx, y + S(NOTE_H) / 2, M.fit(text, rw, fonts.text, SMALL), P.dim, fonts.text, SMALL)
+        y = y + S(NOTE_H) - S(3)
+    end
+end
+
+-- Show in world: the rings over the picture (vana.lua's frame, the Debug window open or not), at the player's feet
+function M.draw_ring_circles()
+    if not rings.world then
+        return
+    end
+    local view = vana.graphics.draw_rings(rings.range)
+    local party = view ~= nil and vana.game.party() or nil
+    local own = type(party) == 'table' and type(party.members) == 'table' and party.members[1] or nil
+    local me = own ~= nil and own.target_index ~= nil and vana.game.entity(own.target_index) or nil
+    if me == nil or me.z == nil then
+        return
+    end
+    local sw, sh = vana.ui.screen()
+    sw, sh = (sw and sw > 0) and sw or 1920, (sh and sh > 0) and sh or 1080
+    local dw, dh = M.display(sw, sh)
+    imgui.SetNextWindowPos({ 0, 0 }, 0)
+    imgui.SetNextWindowSize({ dw, dh }, 0)
+    if imgui.Begin('##vana_draw_rings', nil, SHEET_FLAGS) then
+        local dl = imgui.GetWindowDrawList()
+        for _, r in ipairs({ { view.world, WORLD_COLOUR }, { view.objects, OBJECT_COLOUR } }) do
+            local px, py
+            for i = 0, r[1] > 0 and 180 or -1 do
+                local a = i * math.pi / 90
+                local sx, sy = vana.world.to_screen(view.x + math.cos(a) * r[1], view.y + math.sin(a) * r[1], me.z)
+                if sx ~= nil then
+                    sx, sy = sx * dw / sw, sy * dh / sh
+                    if px ~= nil then
+                        dl:AddLine({ px, py }, { sx, sy }, M.u32(r[2], 0.9), 2)
+                    end
+                end
+                px, py = sx, sy
+            end
+        end
+    end
+    imgui.End()
+end
+
+-------------------------------------------------------------------------------
 -- Frame recording (/vana debug <seconds>)
 -------------------------------------------------------------------------------
 
@@ -631,6 +796,7 @@ local TABS = {
     { id = 'grass', tab = 'Grass', title = 'Mass Grass', height = grass_height, draw = grass_draw },
     { id = 'crash', tab = 'DLSS / FSR', title = 'DLSS / FSR', height = crash_height, draw = crash_draw },
     { id = 'rings', tab = 'Rings', title = 'Shadow, rain & grass rings', height = rings_height, draw = rings_draw },
+    { id = 'distance', tab = 'Distance', title = 'Draw distance', height = distance_height, draw = distance_draw },
     { id = 'record', tab = 'Recording', title = 'Frame recording', height = record_height, draw = record_draw },
 }
 local TAB_LABELS = {}

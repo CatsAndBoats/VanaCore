@@ -48,6 +48,7 @@
 #include "crowd.hpp"
 #include "dats.hpp"
 #include "discord.hpp"
+#include "distance.hpp"
 #include "equipstats.hpp"
 #include "font_folder.hpp"
 #include "game.hpp"
@@ -3894,8 +3895,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "recompile", &graphics_recompile);
     set_function(L, "damage_test", &graphics_damage_test);
     set_function(L, "dlss_indicator", &graphics_dlss_indicator);
-    set_function(L, "dlss_crash_test", &graphics_dlss_crash_test);
-    set_function(L, "sun_balls", &graphics_sun_balls);
+    add_debug(L); // dlss_crash_test, sun_balls, draw_rings
     set_function(L, "grass_assets", &graphics_grass_assets);
     set_function(L, "grass_capture", &graphics_grass_capture);
     set_function(L, "grass_capture_status", &graphics_grass_capture_status);

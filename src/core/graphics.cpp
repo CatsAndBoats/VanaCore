@@ -678,6 +678,7 @@ int read_fsr_framegen(bool report)
     return 0;
 }
 
+#include "graphics_rings.h" // read_rings: how far the zone and its objects are drawn, in yalms
 #include "graphics_rides.h" // ship_zone, airship_zone: the boats' and the airships' zones, and g_ship_zone
 
 // Startup, the device made, vanacore.ini changed on disk, or reload() (the /vana window: no log).
@@ -798,9 +799,8 @@ void apply_live(When when)
     g_crowd.fps = static_cast<int>(number(L"crowd.fps", 0.0f, 0.0f, 1000.0f));
     // drawdistance.enabled=0 puts both back to 1x; the values are 5 when not set
     const bool distance_on = flag(L"drawdistance.enabled", true);
-    g_distance.scenery = distance_on ? number(L"drawdistance", 5.0f, 0.0f, 100.0f) : 1.0f;
+    read_rings(distance_on); // drawdistance, drawdistance.objects: in yalms
     g_distance.mobs = distance_on ? number(L"drawdistance.mobs", 5.0f, 0.0f, 100.0f) : 1.0f;
-    g_distance.objects = distance_on ? number(L"drawdistance.objects", 0.0f, 0.0f, 100.0f) : 0.0f; // 0: the game's
     g_distance.effects = distance_on ? number(L"drawdistance.effects", 0.0f, 0.0f, 100.0f) : 0.0f; // 0 (1): the game's
     g_distance.lamps = distance_on ? number(L"drawdistance.lamps", 0.0f, 0.0f, 1000.0f) : 0.0f;    // yalms, 0 the game's
     // Ashita's drawdistance addon writes the same multipliers, which distance::apply puts back every frame
@@ -810,9 +810,9 @@ void apply_live(When when)
     // zone moves past the boat with no view lists, so the game draws all of it in view out to the distance. Read again as
     // the player boards or leaves one (apply_live from the zone's watch)
     if (g_ship_zone && !g_airship && distance_on)
-        g_distance.scenery = number(L"drawdistance.ship", 1.0f, 0.0f, 100.0f);
+        zone_at(number(L"drawdistance.ship", 1.0f, 0.0f, 100.0f));
     if (g_throne_room)
-        g_distance.scenery = 1.0f;
+        zone_at(1.0f);
     // drawdistance.target=game|drawn: characters drawn past the game's own distance can't be targeted (distance.cpp
     // targetable), or can be as far as they're drawn
     const std::wstring target = read(L"graphics", L"drawdistance.target", L"game");

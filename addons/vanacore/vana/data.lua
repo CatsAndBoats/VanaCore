@@ -124,6 +124,41 @@ end
 -- A slider with more of its track for its low values (draw.lua M.slider's curve: the power its value goes up by along it), and
 -- that track longer than the rest, `wide` across with its value
 function M.curved(row, curve, wide) row.curve = curve; row.wide = wide; return row end
+-- A distance from the camera in yalms, kept as "600y"; under 50 (0y) the game's own. A plain number, as these were kept till
+-- 2026-12-23, is a multiplier: `times` yalms each, 1 or less the game's (graphics_rings.h reads them so too)
+function M.ring(label, key, default, times)
+    local row = M.curved(free(slider(label, 'graphics', key, default, 0, 2000, 10, '%.0f'), 0, 20000), 2)
+    local kept = { kind = 'slider', section = row.section, key = row.key, step = 1, suffix = 'y' } -- (what M.write writes)
+    row.kept_default = string.format('%dy', default) -- (its default as a preset writes it out: vana.lua default_text)
+    row.format = function (v) return v < 50 and 'Game' or string.format('%.0f yalms', v) end
+    row.get = function ()
+        local text = (vana.config.get(row.section, row.key) or ''):lower()
+        local yalms = tonumber(text:match('^(.*)y$') or '')
+        local multiplier = tonumber(text)
+        local value = yalms or (multiplier ~= nil and (multiplier <= 1 and 0 or multiplier * times)) or default
+        return value < 50 and 0 or math.min(row.high, value)
+    end
+    row.set = function (value, now)
+        if value == nil then
+            vana.config.set(row.section, row.key, nil)
+            vana.graphics.reload()
+            return
+        end
+        M.write(kept, value, now)
+    end
+    return row
+end
+-- both: the Graphics page's rows, and the Debug window's Draw distance tab's
+M.DRAW_RINGS = { M.ring('World and Scenery', 'drawdistance', 1250, 250), M.ring('Objects', 'drawdistance.objects', 1250, 100) }
+-- (Objects not set are the game's with World and Scenery at Game: graphics_rings.h read_rings)
+do
+    local world, objects = M.DRAW_RINGS[1], M.DRAW_RINGS[2]
+    local get = objects.get
+    objects.get = function ()
+        local text = vana.config.get('graphics', 'drawdistance.objects')
+        return (text == nil or text == '') and world.get() == 0 and 0 or get()
+    end
+end
 -- A slider's value as its digits need, no zeros after the point (6.25, 5, 10)
 local function trimmed(row) row.format = function (v) return (string.format('%.2f', v):gsub('0+$', ''):gsub('%.$', '')) end; return row end
 -- A slider shown in other units than vanacore.ini keeps it in: shown = kept * a + b (Mass Grass's Range in tens of yalms, its
@@ -2529,10 +2564,10 @@ TIPS.rows = {
     -- Draw distance
     ['graphics.drawdistance.enabled'] = 'On: the distances below apply. Off: the game\'s own.',
     ['graphics.trees.extend'] = 'The giant trees the game cuts off where its fog used to hide them grow on up into the sky, branches and all. The Sanctuary of Zi\'Tah so far.',
-    ['graphics.drawdistance'] = 'How far away scenery (buildings, trees, ground, water) is drawn. 1x is the game\'s.',
-    ['graphics.drawdistance.objects'] = 'How far away trees, rocks and other objects are drawn, as many times their own distance. '
-        .. 'Never farther than Scenery.\n'
-        .. 'Game: the game\'s own, about 3x at 10x Scenery. Higher costs frames.',
+    ['graphics.drawdistance'] = 'Everything within this distance is drawn: ground, hills, buildings and water. The same in every zone.\n'
+        .. 'Game: the game\'s own, about 250 to 300 yalms in most zones.',
+    ['graphics.drawdistance.objects'] = 'Trees, rocks and other objects within this distance are drawn. Never farther than World and Scenery.\n'
+        .. 'Game: each one\'s own distance. Higher costs frames.',
     ['graphics.drawdistance.effects'] = 'How far away the zone\'s effects play (fountains, smoke, crystals\' glow), '
         .. 'as many times their own distance. Lamps have their own, Lamp Lights.\n'
         .. 'Game: the game\'s own. Higher costs a few frames in busy towns.',
@@ -2541,20 +2576,20 @@ TIPS.rows = {
     ['graphics.drawdistance.mobs'] = 'How far away players, NPCs and monsters are drawn. 1x is the game\'s.',
     ['graphics.crowd'] = 'The most characters shown at once. The game shows the nearest and leaves the rest of a crowd out. 50 is the game\'s.',
     ['graphics.crowd.fps'] = 'Shows fewer characters, the farthest first, while the game runs under this frame rate.',
-    ['graphics.drawdistance.ship'] = 'How far away scenery is drawn on boats (the ferries, the Phanauet Channel barge, the Manaclipper), in place of Scenery. 1x is the game\'s.',
+    ['graphics.drawdistance.ship'] = 'How far away scenery is drawn on boats (the ferries, the Phanauet Channel barge, the Manaclipper), in place of World and Scenery. 1x is the game\'s.',
     ['graphics.drawdistance.target'] = 'How far away you can target them. As far as drawn reaches NPCs and doors behind walls.',
-    ['graphics.drawdistance.full'] = 'Draws every piece of the zone in view out to the Scenery distance, instead of the game\'s '
+    ['graphics.drawdistance.full'] = 'Draws every piece of the zone in view out to the World and Scenery distance, instead of the game\'s '
         .. 'own lists of what can be seen from where you are.\n'
         .. 'Fills in far ground that can be missing in a few places (trees standing on nothing).\n'
-        .. 'Costs a lot of frames, most in big zones and cities. Needs Scenery above 1x.',
+        .. 'Costs a lot of frames, most in big zones and cities. Needs World and Scenery above 1x.',
     ['graphics.drawdistance.fill'] = 'Draws the game\'s own lists of what can be seen from where you are, and the big pieces '
         .. 'they leave out (ground, buildings).\n'
         .. 'Fills in far ground that can be missing in a few places, for far fewer frames than the whole zone.\n'
-        .. 'Needs Scenery above 1x; Draw the whole zone in view takes over when on.',
-    ['graphics.drawdistance.large_off'] = 'Al\'Taieu keeps the game\'s own Scenery distance. The fog and characters keep yours.\n'
+        .. 'Needs World and Scenery above 1x; Draw the whole zone in view takes over when on.',
+    ['graphics.drawdistance.large_off'] = 'Al\'Taieu keeps the game\'s own World and Scenery distance. The fog and characters keep yours.\n'
         .. 'The game draws all of it in view at once there, so 5x draws over twice as much: about half the frames.',
     ['graphics.effects.batch'] = 'Draws the zone\'s repeated pieces (the same tree again and again) together, many in one draw.\n'
-        .. 'Far fewer draws a frame at long Scenery distances, where the game waits on them. Experimental.',
+        .. 'Far fewer draws a frame at long World and Scenery distances, where the game waits on them. Experimental.',
     ['graphics.lod'] = 'Which meshes buildings and trees use as they get farther away.\n'
         .. 'Low: the game\'s, which swaps to simpler ones with distance.\n'
         .. 'Medium: keeps the detailed ones 4 times farther out.\n'
@@ -5166,13 +5201,11 @@ local TABS = {
                                    set = function (on) vana.config.set('graphics', 'drawdistance.enabled', on and '1' or '0') end }
                     return row
                 end)(header('Draw distance')),
-                free(slider('Scenery', 'graphics', 'drawdistance', 5, 1, 10, 1, '%.0fx'), 0.1, 100),
-                -- trees, rocks and props: times their own distance, up to Scenery's ([graphics] drawdistance.objects; 0 the game's,
-                -- the square root of Scenery: distance.cpp kObjectReach)
-                (function (row)
-                    row.format = function (v) return v < 1 and 'Game' or string.format('%.0fx', v) end
-                    return row
-                end)(free(slider('Objects', 'graphics', 'drawdistance.objects', 0, 0, 10, 1, '%.0fx'), 0, 100)),
+                -- both rings round the camera in yalms, the same in every zone (distance_rings.h); from before they were, a plain
+                -- number is a multiplier: 250 yalms each for the zone, 100 for its objects (distance.hpp kRingScenery, kRingObjects)
+                M.DRAW_RINGS[1],
+                -- trees, rocks and props, up to World and Scenery's; Game each one's own distance
+                M.DRAW_RINGS[2],
                 -- the zone's effects (lamps' flames, fountains): times each one's own distance ([graphics] drawdistance.effects;
                 -- 0 or 1 the game's: distance.cpp kEffectReach)
                 (function (row)
@@ -5186,17 +5219,14 @@ local TABS = {
                     return row
                 end)(slider('Lamp Lights', 'graphics', 'drawdistance.lamps', 0, 0, 150, 10, '%.0f')),
                 free(slider('Characters', 'graphics', 'drawdistance.mobs', 5, 1, 10, 1, '%.0fx'), 0.1, 100),
+                slider('Character Count', 'graphics', 'crowd', 50, 10, 130, 1, '%d'),
                 free(slider('Boat rides', 'graphics', 'drawdistance.ship', 1, 1, 10, 1, '%.0fx'), 0.1, 100),
                 scenery_detail,
                 -- Giant trees (src/core/tall_trees.cpp): the giant trees a zone cuts off where its fog hid them (Zi'Tah's cedars)
                 -- drawn on up into the sky, with their branches ([graphics] trees.extend, off by default for now; any renderer)
                 toggle('Giant trees', 'graphics', 'trees.extend', false),
                 -- (what was the Hiding sub-panel: with the distances, above the Advanced Settings group)
-                slider('Characters shown at once', 'graphics', 'crowd', 50, 10, 130, 1, '%d'),
-                (function (row)
-                    row.format = function (v) return v < 1 and 'Off' or string.format('%d FPS', v) end
-                    return row
-                end)(slider('Hold a frame rate in crowds', 'graphics', 'crowd.fps', 0, 0, 144, 1, '%d')),
+                subheader('Hide Toggles'),
                 toggle('Hide other players', 'graphics', 'hide.players', false),
                 toggle('Hide other players\' pets', 'graphics', 'hide.pets', false),
                 toggle('Hide other players\' trusts', 'graphics', 'hide.trusts', false),
@@ -5210,8 +5240,12 @@ local TABS = {
                 custom_fog(shown_as(free(slider('Custom fog starts at', 'graphics', 'fog.start', 1, 1, 20, 1, '%d'), 0, 50), 0.01)),
                 custom_fog(shown_as(free(slider('Custom fog ends at', 'graphics', 'fog.end', 4, 1, 100, 1, '%d'), 0, 200), 0.01)),
                 advanced_group('Fine-tuning for the draw distance: filling in far ground that can be missing, the whole zone in view, '
-                               .. 'and how the far scenery is drawn. Most players never need these.'),
+                               .. 'how the far scenery is drawn, and holding a frame rate in crowds. Most players never need these.'),
                 advanced_warning(),
+                (function (row)
+                    row.format = function (v) return v < 1 and 'Off' or string.format('%d FPS', v) end
+                    return row
+                end)(slider('Hold a frame rate in crowds', 'graphics', 'crowd.fps', 0, 0, 144, 1, '%d')),
                 toggle('Fill in missing far ground', 'graphics', 'drawdistance.fill', false),
                 toggle('Draw the whole zone in view', 'graphics', 'drawdistance.full', false),
                 toggle('Off in large open zones', 'graphics', 'drawdistance.large_off', true),
@@ -8172,7 +8206,7 @@ local function format_value(row, value)
         return value and '1' or '0'
     elseif row.kind == 'slider' then
         if row.step >= 1 then
-            return tostring(math.floor(value + 0.5))
+            return tostring(math.floor(value + 0.5)) .. (row.suffix or '')
         end
         local text = string.format('%.4f', value):gsub('0+$', ''):gsub('%.$', '')
         return text

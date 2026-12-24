@@ -721,7 +721,8 @@ local QUALITY = {
         [FX .. '.refl_quality'] = { '', '', '', '3' },
         [FX .. '.filter'] = { '0', '', '', '' },
         [FX .. '.aniso'] = { '2', '8', '', '' },
-        ['graphics.drawdistance'] = { '1', '3', '', '8' },
+        ['graphics.drawdistance'] = { '0y', '750y', '', '2000y' },
+        ['graphics.drawdistance.objects'] = { '0y', '750y', '', '2000y' },
         ['graphics.drawdistance.mobs'] = { '1', '3', '', '8' },
         ['graphics.antialias'] = { '', '', '', 'fxaa' },
         ['graphics.glow.quality'] = { '0', '', '', '3' },
@@ -1179,6 +1180,9 @@ end
 -- what a setting left unset runs with, as vanacore.ini's text; nil where its row can't say (kept elsewhere than the ini,
 -- or a colour: unset is "none picked" there, which its default colour isn't)
 local function default_text(row)
+    if row ~= nil and row.kept_default ~= nil then
+        return row.kept_default
+    end
     if row == nil or row.get ~= nil or row.default == nil or row.kind == 'colour' then
         return nil
     end
@@ -6670,6 +6674,7 @@ local function present()
             print('VanaCore: debug: ' .. tostring(err))
         end
     end
+    pcall(M.draw_ring_circles) -- the draw distance's rings in the world, while its Debug tab shows them (debug.lua)
     pcall(M.draw_sun_balls) -- the Debug view's Characters in the sun maps, over the picture (debug.lua)
     if M.gptest.recording then -- the Gamepad Test's recording runs with its window shut too
         local ok, err = pcall(M.gamepadtest_tick, now)

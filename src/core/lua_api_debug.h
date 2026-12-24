@@ -36,3 +36,41 @@ int graphics_sun_balls(lua_State* L)
     }
     return 1;
 }
+
+// graphics.draw_rings(range): the draw distance's rings and the zone's pieces from above, `range` yalms each way from the
+// camera, looked at again about 7 times a second while it's called - { own, world, objects, farthest, x, y, squares, map,
+// zone = {drawn, left out, outside}, props = {...} }; map is squares * squares bytes, north up, each a distance::RingView::Piece.
+// nil with no zone drawn in the last second
+int graphics_draw_rings(lua_State* L)
+{
+    const auto* view = distance::ring_view(static_cast<float>(luaL_checknumber(L, 1)));
+    if (view == nullptr)
+        return 0;
+    lua_newtable(L);
+    set_number(L, "own", view->own);
+    set_number(L, "world", view->world);
+    set_number(L, "objects", view->objects);
+    set_number(L, "farthest", view->farthest);
+    set_number(L, "x", view->eye[0]);
+    set_number(L, "y", view->eye[2]); // (as vana.game.entity has them: y north, z the height)
+    set_number(L, "squares", distance::RingView::kSquares);
+    lua_pushlstring(L, view->map, sizeof view->map);
+    lua_setfield(L, -2, "map");
+    for (int kind = 0; kind < 2; ++kind) {
+        lua_createtable(L, 3, 0);
+        for (int i = 0; i < 3; ++i) {
+            lua_pushinteger(L, view->count[kind][i]);
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, kind == 0 ? "zone" : "props");
+    }
+    return 1;
+}
+
+// The Debug window's, on vana.graphics
+void add_debug(lua_State* L)
+{
+    set_function(L, "dlss_crash_test", &graphics_dlss_crash_test);
+    set_function(L, "sun_balls", &graphics_sun_balls);
+    set_function(L, "draw_rings", &graphics_draw_rings);
+}
