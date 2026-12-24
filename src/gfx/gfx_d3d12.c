@@ -59,6 +59,7 @@
 #include "gfx_sun_movers_hlsl.h" /* SUN_MOVERS_HLSL: fx_blur's zone smoothing leaves the moving casters' shadows sharp */
 #include "gfx_d3d12_snow_hlsl.h" /* the settling snow in the composite (FX_HLSL: SNOW_U_HLSL, SNOW_PROTO_HLSL, SNOW_COAT_HLSL, SNOW_REFL_HLSL, and SNOW_FUNCS_HLSL in its last part) */
 #include "gfx_d3d12_gear_hlsl.h" /* shiny gear's gloss and reflection (FX_HLSL: GEAR_HLSL, fx_gear, fx_gearr, fx_gearb) */
+#include "gfx_d3d12_foot_hlsl.h" /* the strip of light at a wall's foot, behind it (FX_HLSL: SUN_FOOT_HLSL) */
 #include "gfx_d3d12_wet_hlsl.h" /* the rain's wet gloss (FX_HLSL: WET_FACTORS_HLSL, FLOOR_NORMAL_HLSL, WET_LAYER_HLSL, WET_GLOSS_HLSL) */
 #include "gfx_d3d12_water_hlsl.h" /* Water Style Game: the game's water in the reflections (FX_HLSL: WATER_U_HLSL, WATER_SSR_HLSL, WATER_AMT_HLSL) */
 #ifdef VANACORE
@@ -5160,7 +5161,7 @@ static const char FX_HLSL_1[] =
      * cast onto it (sun_map's faces turned from the light, whose neighbours shade them from the shared edge on) */
     /* g_snug: the look for casters and the filter drawn in from 32 texels' reach to 8 (1: all the way), sun_map's for a point it
      * lifted onto a curved surface's bulge: the wide ones' taps landed on the polygons beside it, the bulge's own */
-    "static float g_snug = 0.0;\n"
+    "static float g_snug = 0.0;\n" SUN_FOOT_HLSL /* (gfx_d3d12_foot_hlsl.h: sun_foot) */
     "float sun_look(uint km, float4x4 lm, float4 p, float du, float minw, float3 P, float3 N, float dist, float k, float nl, float skip,\n"
     "    float wide, out float edge, out float bd) {\n"
     "  bd = 1e4;\n"
@@ -5206,7 +5207,9 @@ static const char FX_HLSL_1[] =
     "    float d = texel(km, int2(q)).r;\n"
     "    if (d < z) { bs += d; bn += 1.0; bc += LAYER_AT(hl, q) - 0.05 / du > d ? 1.0 : 0.0; }\n"
     "  }\n"
-    "  if (bn == 0.0) return 1.0;\n"
+    "  bool feet = minw <= 0.0 && skip <= 0.0 && wide <= 0.0;\n" /* (not a character's own, nor where near casters are left out) */
+    "  float off = p.y * du + distance(Q, P);\n"
+    "  if (bn == 0.0) return feet ? sun_foot(km, lm, p.x, du, P, N, nl, off + 1.5 * p.x * lean) : 1.0;\n"
     "  bd = (z - bs / bn) * du;\n"
     /* the penumbra: wider the farther the caster, never narrower than 2 cm (no hard pixel edge); with no
      * softness (sun_soft 0) half a texel, as sharp as the map has it. Each by the zone's softness and the characters' (smapc), as
@@ -5223,11 +5226,12 @@ static const char FX_HLSL_1[] =
      * grows with it (a slope of one); never under the soft edge's floor of a texel and a half, whatever the
      * filter is: with hard edges (sun_soft 0) half a texel left a slope speckled (acne), and a sloped roof
      * seen against the sun showed it as a pattern of dots in bands */
-    "  float zc = z - (skip > 0.0 ? skip / du : 0.0) - max(pen, 1.5 * tx) * p.w * lean, sum = 0.0;\n"
+    "  float slant = max(pen, 1.5 * tx) * p.w * lean, zc = z - (skip > 0.0 ? skip / du : 0.0) - slant, sum = 0.0;\n"
     "  [loop] for (int t = 0; t < n; ++t) {\n"
     "    float2 dk = float2(ca * DISK[t].x - sa * DISK[t].y, sa * DISK[t].x + ca * DISK[t].y);\n"
     "    sum += tx2[slot(km)].SampleCmpLevelZero(smpc[fsi[0].w], uv + dk * pen, zc);\n"
     "  }\n"
+    "  if (feet && sum > 0.0) sum *= sun_foot(km, lm, p.x, du, P, N, nl, off + slant * du);\n"
     "  return lerp(1.0, sum / float(n), own);\n"
     "}\n"
     /* in the sun (1) or not (0) by the maps (inputs 1 far, 2 near, 7 middle): the near cascade where P is in it, the middle
@@ -5311,11 +5315,12 @@ static const char FX_HLSL_1[] =
      * within 11 degrees of edge-on to it (none past 20), and casters within 8 units of it along the light, its own bulge, are
      * left out there (sun_look's skip, by g_snug): with the lift alone La Theine's hills, 37 degrees steep and more, had faces
      * near edge-on to a sun 58 degrees up shaded whole, dark squares down every slope (2026-11-22). A farther caster still
-     * shades it. Not on floors (fl: the smooth normal within 30 degrees of up, none past 40): under a low sun all ground is
-     * near edge-on, and a character's whole shadow and a trunk's first 8 units were gone (Qufim's snow, 2026-11-23). Dropped
-     * 2026-11-11: casters left out by distance on every polygon (a dome's shoulder lit); lifting by the filter (lit shards) */
+     * shades it. Not on floors (fl: the normal within 30 degrees of up, none past 40): under a low sun all ground is
+     * near edge-on, and a character's whole shadow and a trunk's first 8 units were gone (Qufim's snow, 2026-11-23). A floor by
+     * its plane too: at a cliff's foot the smooth normal leans with the cliff's, and whole polygons of ground lay lit in its
+     * shadow (Giddeus, 2026-12-24). Dropped 2026-11-11: casters left out by distance on every polygon, lifting by the filter */
     "  float3 Pm = P, Nm = Ng;\n"
-    "  float nlm = nlg, fl = 1.0 - smoothstep(0.77, 0.87, dot(Ns.xyz, u.up.xyz));\n"
+    "  float nlm = nlg, fl = 1.0 - smoothstep(0.77, 0.87, max(dot(Ns.xyz, u.up.xyz), dot(Ng, u.up.xyz)));\n"
     "  if (cv > 0.0) {\n"
     "    float wl = cv * (1.0 - smoothstep(0.2, 0.35, nlg)), wt = cv * (1.0 - smoothstep(0.1, 0.2, nlg));\n"
     "    Pm = P + Ns.xyz * (g_lift.x * 1.5 * wl + g_lift.y * wt);\n"
