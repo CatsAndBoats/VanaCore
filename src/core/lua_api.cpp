@@ -2637,34 +2637,7 @@ int game_self(lua_State* L)
     return static_cast<int>(std::size(values));
 }
 
-int game_target(lua_State* L)
-{
-    game::Target target;
-    if (!game::target(target)) {
-        lua_pushnil(L);
-        return 1;
-    }
-    lua_createtable(L, 0, 10);
-    set_number(L, "index", target.index);
-    set_number(L, "id", target.id);
-    set_bool(L, "active", target.active);
-    set_number(L, "sub_index", target.sub_index);
-    set_number(L, "sub_id", target.sub_id);
-    set_bool(L, "sub_active", target.sub_active);
-    set_bool(L, "is_sub_target", target.is_sub_target);
-    set_bool(L, "locked", target.locked);
-    set_bool(L, "menu_open", target.menu_open);
-    lua_createtable(L, 2, 0); // raw: the game's two entries as they are
-    for (int slot = 0; slot < 2; ++slot) {
-        lua_createtable(L, 0, 3);
-        set_number(L, "index", target.raw_index[slot]);
-        set_number(L, "id", target.raw_id[slot]);
-        set_bool(L, "active", target.raw_active[slot]);
-        lua_rawseti(L, -2, slot + 1);
-    }
-    lua_setfield(L, -2, "raw");
-    return 1;
-}
+#include "lua_api_target.h" // game.target()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // vana.gamepad: the controllers Windows lists, for /vana > Client > Gamepads.

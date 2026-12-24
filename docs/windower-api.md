@@ -460,6 +460,7 @@ What that found, and what VanaCore does now:
 | `get_player()` `autorun`, `follow_index` | the run direction or false; who is followed | missing | set |
 | `get_player()` `main_job_full`, `sub_job_full` | the job's full name | missing | set |
 | `get_info().mog_house` | from the zone-in packet | always false | from the zone-in packet |
+| `get_info().target_arrow` | the target data's +0x10 (x), +0x18 (y) and +0x14 (z), whether or not a spot is being aimed at | always `{0, 0, 0}` | the same place while a spot is being aimed at (the byte at +0x22), else `{0, 0, 0}`, as the game's own `/ma` takes it |
 | `get_party_info().alliance_count` | the three counts added | missing | set |
 | party member `flags`, `is_leader`, `is_quartermaster` | the member's flags, bits 2 and 4 | missing | set |
 | party member `lots` | a table, always there: by pool slot 0-9 the member's lot (a number) or `'pass'` (the game's -1), nothing for neither (its 0) | missing | set |

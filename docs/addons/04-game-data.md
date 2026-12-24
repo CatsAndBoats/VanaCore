@@ -431,6 +431,7 @@ local t = vana.game.target()
 | `is_sub_target` | A sub target is being chosen |
 | `locked` | Locked on |
 | `menu_open` | A game menu is open |
+| `arrow` | `{ x, y, z }`: the spot on the ground being aimed at (a Geo- spell's circle, moved off its target), nil while none is. Still there as the aimed line runs (`text_out`) |
 | `raw` | `[1..2]` `{ index, id, active }`: the game's two entries as they are |
 
 ```lua

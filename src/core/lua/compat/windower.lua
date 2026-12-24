@@ -1189,10 +1189,11 @@ function windower.ffxi.get_info()
         moon = moon,
         moon_phase = moon_phase,
         weather = weather,
-        -- Where the ground-target arrow points ({0, 0, 0} while none is up). GearSwap reads it for every action it
-        -- takes with a target id (initialize_arrow_offset); without it each /ja, /ma or /ws <me> errored and went to the
-        -- game without precast. VanaCore doesn't find the arrow yet: always none.
-        target_arrow = { x = 0, y = 0, z = 0 },
+        -- The spot on the ground being aimed at (a Geo- spell's circle), {0, 0, 0} while none is. GearSwap reads it for
+        -- every action it takes with a target id (initialize_arrow_offset) and sends the spell there, so it has to be the
+        -- game's: it's up while the aimed line runs ('outgoing text'). Windower gives the game's three numbers whether or
+        -- not it's up, the last spot aimed at among them; here, as in the game's own /ma, only while it is.
+        target_arrow = target ~= nil and target.arrow or { x = 0, y = 0, z = 0 },
     }
 end
 

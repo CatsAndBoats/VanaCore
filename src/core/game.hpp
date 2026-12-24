@@ -280,6 +280,10 @@ struct Target {
     bool is_sub_target = false; // a sub target is being chosen
     bool locked = false;        // locked on
     bool menu_open = false;     // a game menu is open
+    // The spot on the ground being aimed at (a Geo- spell's circle, moved off its target): up until the line it was
+    // aimed for has run. x and y are the ground, z the height, as an entity's.
+    bool arrow = false;
+    float arrow_x = 0.0f, arrow_y = 0.0f, arrow_z = 0.0f;
     // The game's two entries as they are (slot 0 is the sub target while one is being chosen).
     unsigned raw_index[2] = {};
     std::uint32_t raw_id[2] = {};

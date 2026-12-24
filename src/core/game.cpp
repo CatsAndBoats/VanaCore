@@ -103,8 +103,8 @@ constexpr size_t kHpMax = 0x00, kMpMax = 0x04, kMainJob = 0x08, kMainJobLevel = 
 // Target fields (two 0x28-byte entries, then flags).
 constexpr size_t kTargetSize = 0x78;
 namespace target_field {
-constexpr size_t kEntry = 0x28, kIndex = 0x00, kServerId = 0x04, kActive = 0x20, kIsSubTarget = 0x52, kLocked = 0x5C,
-                 kMenuOpen = 0x74;
+constexpr size_t kEntry = 0x28, kIndex = 0x00, kServerId = 0x04, kArrowX = 0x10, kArrowZ = 0x14, kArrowY = 0x18, kActive = 0x20,
+                 kArrowActive = 0x22, kIsSubTarget = 0x52, kLocked = 0x5C, kMenuOpen = 0x74;
 }
 
 bool g_resolved = false;
@@ -777,6 +777,13 @@ bool target(Target& out)
     out.sub_active = out.is_sub_target && sub[kActive] != 0;
     out.locked = (get<std::uint32_t>(raw, kLocked) & 1) != 0;
     out.menu_open = raw[kMenuOpen] != 0;
+    // The first entry's, as the game's own /ma reads it. The place stays in memory after the byte is cleared: not then.
+    out.arrow = raw[kArrowActive] != 0;
+    if (out.arrow) {
+        out.arrow_x = get<float>(raw, kArrowX);
+        out.arrow_y = get<float>(raw, kArrowY);
+        out.arrow_z = get<float>(raw, kArrowZ);
+    }
     for (int slot = 0; slot < 2; ++slot) {
         out.raw_index[slot] = get<std::uint32_t>(raw + slot * kEntry, kIndex);
         out.raw_id[slot] = get<std::uint32_t>(raw + slot * kEntry, kServerId);
