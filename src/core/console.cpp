@@ -807,7 +807,9 @@ bool own_word(const std::string& word)
     return std::find_if(std::begin(kOwn), std::end(kOwn), [&](const char* each) { return word == each; }) != std::end(kOwn);
 }
 
-// "/console <name>": that addon's or plugin's lines only, if it has any or has loaded
+// "/console <name>": that addon's or plugin's lines only, if it has any or has loaded. The name alone: with more after it
+// ("/console send @others follow Name", a Windower macro with console.windower off) it's a command, and opened the console
+// over the game with the keyboard in it.
 bool pick(const std::string& name)
 {
     const std::lock_guard lock(g_lock);
@@ -1011,11 +1013,13 @@ bool command(const std::vector<std::string>& parts, bool typed)
     } else if (option == "all") {
         g_view.source.clear();
         set_open(true, typed);
-    } else if (pick(option))
+    } else if (parts.size() == 2 && pick(option))
         set_open(true, typed);
     else
         chat::echo("/console [on|off|clear|all|<addon or plugin>]: the console, what addons and plugins print and their "
-                   "errors, with a line to type commands in. " + parts[1] + " has no lines.");
+                   "errors, with a line to type commands in. " +
+                   (parts.size() == 2 ? parts[1] + " has no lines."
+                                      : std::string("/console <command> runs it with its switch on in /vana > Client > Commands.")));
     return true;
 }
 

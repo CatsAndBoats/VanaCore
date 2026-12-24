@@ -3937,10 +3937,11 @@ local function commands_rows()
             rows[#rows + 1] = row
             if c[1] == 'console' then
                 -- [client] console.windower (console.cpp's windower_line): "/console <command>" in old macros
-                local run = resets(toggle('/console <command> runs it, as in Windower', 'client', 'console.windower', false))
+                local run = resets(toggle('Run /console commands directly (aka Windower)', 'client', 'console.windower', false))
                 run.tip = 'For macros written for Windower: /console exec blu/ws.txt and /console send @others follow Name run the command.\n'
                           .. '/con does the same. /console alone still opens the console.\n'
-                          .. "Off: /console <addon> shows that addon's lines."
+                          .. "Off: they don't run, and /console <addon> shows that addon's lines."
+                run.sub = true -- (set in under /console, never locked: it runs them with /console off too)
                 rows[#rows + 1] = run
             end
         end
