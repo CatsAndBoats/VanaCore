@@ -137,6 +137,7 @@ static struct
     unsigned ids[256], nids; /* chars' ids, by their place (snow_set_character_ids) */
     unsigned sink_id[256];   /* ... and as they were when sink_of was made: the list's order changes from frame to frame */
     unsigned model;          /* the entity whose model is being drawn, 0 not known (snow_set_model) */
+    int model_bare;          /* ... it takes no settling snow (snow_set_model_bare) */
     int model_ent;           /* ... its place in chars, or -1 */
     float model_sink;        /* ... and how far it's lowered */
     STrack trk[SN_TRACKS];
@@ -888,7 +889,7 @@ static int measure_foot(unsigned ent, const float* c, float fx, float fz, int si
  * tentacles stood in pieces on snow, with gaps between them */
 void snow_set_model(unsigned id)
 {
-    g.model = id, g.model_ent = -1, g.model_sink = 0.0f;
+    g.model = id, g.model_ent = -1, g.model_sink = 0.0f, g.model_bare = 0;
     if (!id || !g.set.enabled)
         return;
     for (unsigned i = 0; i < g.nids && i < g.nchars && g.model_ent < 0; ++i)
@@ -1178,6 +1179,9 @@ void snow_set_character_ids(const unsigned* ids, unsigned count)
         memcpy(g.ids, ids, sizeof(*ids) * g.nids);
 }
 
+unsigned snow_model(void) { return g.model; }
+void snow_set_model_bare(int bare) { g.model_bare = bare; }
+int snow_model_bare(void) { return g.model_bare; }
 int snow_models_wanted(void) { return g.set.enabled; }
 
 void snow_scene(GfxTex* color, GfxTex* depth, const GfxScene* s)

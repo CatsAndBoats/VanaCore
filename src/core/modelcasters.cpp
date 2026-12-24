@@ -8,6 +8,7 @@
 
 #include "../gfx/vanacore_gfx.h"
 #include "crowd.hpp"
+#include "decorations.hpp"
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
@@ -124,8 +125,12 @@ void __fastcall draw(std::uintptr_t model, void* edx)
 {
     const std::int32_t drawn = g_drawn != nullptr ? *g_drawn : 0;
     const bool named = vanacore_gfx_models_wanted() != 0;
-    if (named)
-        vanacore_gfx_set_model(owner(model));
+    if (named) {
+        const unsigned id = owner(model);
+        vanacore_gfx_set_model(id);
+        if (decorations::placed(id))
+            vanacore_gfx_set_model_bare();
+    }
     g_draw(model, edx);
     if (named)
         vanacore_gfx_set_model(0);

@@ -131,7 +131,7 @@ static int batch_why(const GfxDraw* d)
         return BATCH_WHY_KIND;
     if (d->vs.rhw || d->vs.prog || d->fs.prog || !d->depth.zenable)
         return BATCH_WHY_PROGRAM;
-    if (d->water || d->fs.water || d->fs.nmap || d->overlay || d->screen_fx || d->is_char || d->el_lantern || d->dlss5_skip ||
+    if (d->water || d->fs.water || d->fs.nmap || d->overlay || d->screen_fx || d->is_char || d->model || d->el_lantern || d->dlss5_skip ||
         d->el_early || d->label || d->text_shadow)
         return BATCH_WHY_SPECIAL;
     if (d->zbias && !blended)

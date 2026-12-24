@@ -134,6 +134,7 @@ struct GfxTex
     uint32_t texel;       /* bytes per texel in D3D12's layout */
     uint64_t used;        /* the last submission that referenced it */
     int has_stencil, x8;
+    uint8_t game_stencil, marked; /* a depth surface's: the game's scene draws with its stencil; it holds our bits (gfx_d3d12_cmask.h) */
     D3D12_RESOURCE_STATES state;
     int32_t srv;          /* its slot in the shader-visible heap, or -1 */
     int32_t* views;       /* RTV (or DSV) slots per subresource, created on first use; -1 until then */
@@ -3525,7 +3526,7 @@ static ID3D12PipelineState* pipeline_for(const PipeKey* k, const uint32_t* vs_to
 /* ... and the zone's pieces drawn by the game's Bump Mapping, the mask's blue: no smooth normal reached the snow there, and their
  * paving and stairs stayed bare in straight-edged patches (issue 98). It lies on them by the depth's slope (snow_bump) */
 #define BUMP_STENCIL 0x20
-static int g_game_stencil; /* the game drew with the stencil on (a draw that isn't a character's): left as it is, no bit of ours */
+static void game_stencil(const GfxDraw* d, GfxTex* ds); /* a draw of the game's or an addon's with the stencil on */
 static int cmask_usable(const GfxTex* ds);
 static uint8_t stencil_mark(const GfxDraw* d, const GfxTex* ds, uint8_t* ref);
 #endif
@@ -3551,12 +3552,8 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
             k.depth.stencil = 0;
 #ifdef VANACORE
         uint8_t ref;
-        if (k.depth.stencil && !g_game_stencil)
-        {
-            g_game_stencil = 1;
-            fprintf(stderr, "[recomp] gfx: the game draws with the stencil: the characters' share of the occlusion (ao_chars) stays on "
-                            "their depth drawn again\n");
-        }
+        if (k.depth.stencil)
+            game_stencil(d, ds);
         if (!k.depth.stencil && (k.depth.swrite = stencil_mark(d, ds, &ref)) != 0) /* KEEP, KEEP, REPLACE, ALWAYS: our bits only */
             k.depth.stencil = 1, k.depth.sfail = k.depth.szfail = 1, k.depth.spass = 3, k.depth.sfunc = 8, k.depth.sread = 0xFF,
             bump = ref == BUMP_STENCIL;
@@ -4062,7 +4059,7 @@ static void draw_encode(const GfxDraw* d);
 static void caster_only(const GfxDraw* d);
 #ifdef VANACORE
 static int water_rays_bind(ID3D12GraphicsCommandList* l, const GfxDraw* d); /* (gfx_d3d12_wrays.h) */
-static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, const GfxTex* ds); /* (gfx_d3d12_cmask.h) */
+static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, GfxTex* ds); /* (gfx_d3d12_cmask.h) */
 static int nout_wanted(const GfxDraw* d);
 static float g_vn_f[4];  /* the smooth normals' sun_f (vn_replay): the projection's 1/P00, 1/P11 and P23, from the scene before */
 static int nout_begin(void);
@@ -4693,6 +4690,7 @@ void gfx_clear(uint32_t nrects, const int32_t* rects, uint32_t flags, uint32_t c
     GfxTex* ds = depth_attachment();
     if (ds && (flags & 6))
     {
+        ds->marked &= !(flags & 4);
         D3D12_CLEAR_FLAGS f = (D3D12_CLEAR_FLAGS)(((flags & 2) ? D3D12_CLEAR_FLAG_DEPTH : 0) | ((flags & 4) && ds->has_stencil ? D3D12_CLEAR_FLAG_STENCIL : 0));
         if (f)
             ID3D12GraphicsCommandList_ClearDepthStencilView(g_list, target_view(ds, 0, 0), f, z, (UINT8)stencil, n, whole ? NULL : r);

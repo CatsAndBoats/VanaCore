@@ -36,6 +36,11 @@ void snow_set_character_ids(const unsigned* ids, unsigned count);
 /* The entity (its id) whose model the draws from here on are of, 0 once it's drawn: a model is lowered whole, however far it
  * reaches (vanacore_gfx_set_model). Draws between a model and the next go by the entity nearest to them. */
 void snow_set_model(unsigned id);
+/* ... that id, 0 between models */
+unsigned snow_model(void);
+/* ... it takes no settling snow, until the next snow_set_model; and whether it does */
+void snow_set_model_bare(int bare);
+int snow_model_bare(void);
 /* whether trails are on, and so want snow_set_model */
 int snow_models_wanted(void);
 /* A draw of a character (a player, NPC or monster and what it wears: d3d8.c's is_char), before it's drawn: its model's lowest vertices

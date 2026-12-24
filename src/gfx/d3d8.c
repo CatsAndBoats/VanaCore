@@ -3249,7 +3249,7 @@ static int build_draw(GfxDraw* d)
     if (g_dev.ds)
     {
         d->depth.zenable = rs[7] != 0, d->depth.zwrite = rs[14] != 0, d->depth.zfunc = (uint8_t)rs[23];
-        if (rs[52]) /* STENCILENABLE */
+        if (rs[52] && (rs[53] != 1 || rs[54] != 1 || rs[55] != 1 || rs[56] != 8)) /* STENCILENABLE, and to some end (not always passed and kept) */
         {
             d->depth.stencil = 1;
             d->depth.sfail = (uint8_t)rs[53], d->depth.szfail = (uint8_t)rs[54], d->depth.spass = (uint8_t)rs[55];
@@ -5839,6 +5839,14 @@ static int world_character(const GfxDraw* d, uint32_t up_data)
     return d->vs.lighting && !d->water && !d->fs.water && is_character(d, up_data);
 }
 
+/* what a draw is of the model of an entity being drawn (GfxDraw.model) */
+static uint8_t entity_model(const GfxDraw* d)
+{
+    if (snow_model_bare() && d->depth.zwrite && !d->vs.rhw)
+        return 2;
+    return d->caster && snow_model();
+}
+
 static int kerb_drawing(void); /* (VanaCore's kerbs: the zone's ground, under the identity too - d3d8_kerb.h) */
 static int is_character(const GfxDraw* d, uint32_t up_data)
 {
@@ -6200,7 +6208,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
 #endif
     look_fog(d); /* a borrowed weather's fog, before the scene takes its fog from the draw (d3d8_weather_look.h) */
     scene_note(d, nverts);
-    d->is_char = (uint8_t)world_character(d, up_data);
+    d->is_char = (uint8_t)world_character(d, up_data), d->model = entity_model(d);
     look_light(d);
     night_light(d);
     baked_light(d);

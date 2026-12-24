@@ -195,6 +195,7 @@ typedef struct WeatherSettings
     float patches; /* how thin the settled snow lies in patches on open ground, 0 an even sheet to 1 nearly bare in them (weather.snow.patches) */
 } WeatherSettings;
 void d3d8_set_weather_fx(const WeatherSettings* settings);
+int d3d8_settle_wanted(void); /* weather.snow.settle is on: it wants to know whose model is drawn (snow.h snow_set_model) */
 /* A weather's look borrowed from another zone's files (d3d8_weather_look.h; vanacore_gfx.h VanaWeatherLook, field for field),
  * each frame: active 0 lets the last one fade out */
 typedef struct WeatherLook

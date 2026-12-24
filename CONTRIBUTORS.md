@@ -14,7 +14,7 @@ helped with.
 | [Mr-Sithel](https://github.com/Mr-Sithel) | [#84](https://github.com/CatsAndBoats/VanaCore/issues/84) cutscenes no faster at an unlocked frame rate, with where to try it |
 | [AssortedGoods](https://github.com/AssortedGoods) | [#95](https://github.com/CatsAndBoats/VanaCore/issues/95) Swing behind when moving curving the character off a straight line, with the loop behind it found in the source |
 | [xavierre](https://github.com/xavierre) | [#107](https://github.com/CatsAndBoats/VanaCore/issues/107) snow lying on the airship's deck, under its roof, and the snow flashing in Port Jeuno |
-| [skolprymal](https://github.com/skolprymal) | [#106](https://github.com/CatsAndBoats/VanaCore/issues/106) snow lying under rivers and water, and coming and going with the distance, with videos of both |
+| [skolprymal](https://github.com/skolprymal) | [#106](https://github.com/CatsAndBoats/VanaCore/issues/106) snow lying under rivers and water, and coming and going with the distance, with videos of both, and snow covering the Starlight Celebration's trees |
 | Ender | retail: PlayOnline's desktop-wide mouse hook (PolHook.dll) that made Explorer and other programs' mouse lag, found and written up |
 
 To add yourself, open an issue or pull request; it's added here once it's in.

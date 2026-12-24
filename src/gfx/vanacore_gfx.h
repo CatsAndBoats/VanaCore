@@ -104,6 +104,8 @@ void vanacore_gfx_set_character_ids(const unsigned* ids, unsigned count);
 /* The entity (its id, as vanacore_gfx_set_character_ids has them; any other number for a model that is nobody's) whose model the
  * game is about to draw, and 0 after it: with [graphics] snow.sink the whole of it is lowered alike. Asked for while _wanted. */
 void vanacore_gfx_set_model(unsigned id);
+/* ... and no settling snow lies on it, whatever else says (a Christmas decoration), until the next vanacore_gfx_set_model */
+void vanacore_gfx_set_model_bare(void);
 int vanacore_gfx_models_wanted(void);
 /* The zone's own lights and effects (core/zonelights.cpp, its DAT), for the lamp lights ([graphics.effects] elight_lamp): `count`
  * lights of 9 floats - where it is in the world as the game draws it, how far the game has it reach, its colour, its power now

@@ -41,7 +41,7 @@ static int32_t cmask_for_snow(int made, const FxU* u)
  * bounce light falls on characters then, as before). */
 static int cmask_usable(const GfxTex* ds)
 {
-    return ds && ds->has_stencil && !g_game_stencil &&
+    return ds && ds->has_stencil && !ds->game_stencil &&
            ((g_fxs.ao > 0.0f && (g_fxs.ao_chars != 1.0f || g_fxs.ao_soft_chars > 0.0f)) || g_fxs.gi > 0.0f || g_aura_on ||
             g_fxs.sun > 0.0f || (int)g_fxs.debug == 19 || g_fx_rain > 0.0f || g_fx_snow > 0.0f || cmask_in_ssr(0.0f)) &&
            g_fx.state == 2 && g_fx.pso[FX_CMASK]; /* (a plain read: asked of every character's draw, twice with DLSS on) */
@@ -54,15 +54,35 @@ static int wmask_usable(const GfxTex* ds)
     return g_fx_snow > 0.0f && g_fx.cmask_zone[0] && cmask_usable(ds);
 }
 
-/* What a draw marks the stencil with (*ref) and the bits it writes there, 0 for a draw that marks nothing: a character its own bit, the
- * water its own - and a tuft of VanaCore's grass none - and a solid piece of the zone drawn by the game's Bump Mapping (its vertex and
+/* A draw of the game's or an addon's with the stencil on. In the 3D scene it's the game's to use, and that depth surface gets no bit
+ * of ours again. After the scene (an addon's round map, a window cut to a shape), or flat on the screen, the mask has been made or
+ * needn't wait: our bits are cleared from under it, so it finds the stencil as the game left it, and the scene keeps its marks. One
+ * such draw used to end them for the session, on any surface: the settling snow then lay on NPCs, on the Starlight trees and on water */
+static void game_stencil(const GfxDraw* d, GfxTex* ds)
+{
+    if (d->vs.rhw || g_fx.cmask_serial == g_serial)
+    {
+        if (ds->marked)
+            ID3D12GraphicsCommandList_ClearDepthStencilView(list(), target_view(ds, 0, 0), D3D12_CLEAR_FLAG_STENCIL, 0.0f, 0, 0, NULL);
+        ds->marked = 0;
+        return;
+    }
+    if (!ds->game_stencil)
+        fprintf(stderr, "[recomp] gfx: the game draws its scene with the stencil: the characters' share of the occlusion (ao_chars) stays on "
+                        "their depth drawn again\n");
+    ds->game_stencil = 1;
+}
+
+/* What a draw marks the stencil with (*ref) and the bits it writes there, 0 for a draw that marks nothing: a character, or whatever else
+ * is a piece of an entity's model (GfxDraw model), its own bit (and the water's with it on a Christmas decoration, which takes no
+ * snow: without it the snow of a player standing by one lay on its branches), the water its own - and a tuft of VanaCore's grass none - and a solid piece of the zone drawn by the game's Bump Mapping (its vertex and
  * pixel shaders, a normal among its vertices) its own, while the snow lies. Each clears the others' behind it, so the last drawn there
  * has the pixel, but for the characters' bit, which stays as it was */
 static uint8_t stencil_mark(const GfxDraw* d, const GfxTex* ds, uint8_t* ref)
 {
     *ref = 0;
-    if (d->is_char && cmask_usable(ds))
-        return *ref = CHAR_STENCIL, CHAR_STENCIL | WATER_STENCIL | BUMP_STENCIL;
+    if ((d->is_char || d->model) && cmask_usable(ds))
+        return *ref = d->model == 2 ? CHAR_STENCIL | WATER_STENCIL : CHAR_STENCIL, CHAR_STENCIL | WATER_STENCIL | BUMP_STENCIL;
     if (d->game_water && wmask_usable(ds))
         return *ref = d->game_water == 2 ? 0 : WATER_STENCIL, WATER_STENCIL | BUMP_STENCIL;
     if (d->vs.prog && d->fs.prog && d->caster && d->vs.el[GFX_R_NORMAL].used && g_fx.cmask_zone[1] && wmask_usable(ds))
@@ -104,13 +124,13 @@ static void cmask_pass(GfxTex* depth, FxTex* to)
 }
 
 /* the stencil reference a draw writes or tests by, where its depth surface has one */
-static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, const GfxTex* ds)
+static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, GfxTex* ds)
 {
     uint32_t sref = d->stencil_ref;
     int suse = ds && ds->has_stencil && d->depth.stencil;
     uint8_t ref;
     if (!d->depth.stencil && stencil_mark(d, ds, &ref)) /* its pipeline writes one of our bits (pipeline) */
-        suse = 1, sref = ref;
+        suse = 1, sref = ref, ds->marked = 1;
     if (suse && sref != g_drawn.stencil_ref)
         ID3D12GraphicsCommandList_OMSetStencilRef(l, sref), g_drawn.stencil_ref = sref;
 }

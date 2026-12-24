@@ -15,6 +15,10 @@ namespace vanacore::decorations {
 // one). others.cpp leaves them out with it (hide.decorations).
 bool decoration(const std::uint8_t* packet, std::size_t length);
 
+// Whether the entity of this server id is one of them, as its updates had it: its model is drawn with no settling snow on it
+// (modelcasters.cpp). On the game's thread.
+bool placed(std::uint32_t id);
+
 // Each buffer the game receives, `size` bytes, its 28-byte header first: on the game's thread, before the plugins see its
 // packets. Changed in place.
 void on_received(std::uint8_t* buffer, std::size_t size);

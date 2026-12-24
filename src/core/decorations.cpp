@@ -87,8 +87,27 @@ bool holiday(const std::uint8_t* packet, std::size_t length)
            holiday_model(at<std::uint16_t>(packet, kModel)) && blank_name(packet, length);
 }
 
+// The decorations there are, their server ids by their index: known from the first update with the model and the name, as
+// most have neither
+constexpr std::size_t kIndex = 0x08;
+constexpr unsigned kEntities = 0x900;
+std::uint32_t g_placed[kEntities];
+
+void note(const std::uint8_t* packet, std::size_t length)
+{
+    const unsigned index = length > kSent ? at<std::uint16_t>(packet, kIndex) : kEntities;
+    if (index >= kEntities)
+        return;
+    const auto id = at<std::uint32_t>(packet, kId);
+    if ((packet[kSent] & kGone) == 0 && decoration(packet, length))
+        g_placed[index] = id;
+    else if ((packet[kSent] & kGone) != 0 || g_placed[index] != id)
+        g_placed[index] = 0;
+}
+
 void on_entity(std::uint8_t* packet, std::size_t length)
 {
+    note(packet, length);
     if (!starlight(packet, length) || (packet[kSent] & kPosition) == 0 || (packet[kSent] & kGone) != 0)
         return;
     const auto flags = at<std::uint16_t>(packet, kFlags);
@@ -107,6 +126,16 @@ void on_entity(std::uint8_t* packet, std::size_t length)
 bool decoration(const std::uint8_t* packet, std::size_t length)
 {
     return starlight(packet, length) || holiday(packet, length);
+}
+
+bool placed(std::uint32_t id)
+{
+    if (id == 0)
+        return false;
+    for (const std::uint32_t one : g_placed)
+        if (one == id)
+            return true;
+    return false;
 }
 
 void on_received(std::uint8_t* buffer, std::size_t size)
