@@ -49,11 +49,18 @@ static void read_water(When when)
     water.horizon = flag(L"water.horizon", false) ? 1 : 0; // experimental: the sea drawn on past the zone's edge to the horizon
     // the zone's floors: the sheets are told by the footsteps' water (grass_floor_near, water.detect=2); the sea to the horizon needs
     // the floors' box to tell the sea's tiles (at the zone's rim) from a marsh's, whatever water.detect is (d3d8_water.h sea_note)
-    g_water_floors = water.enabled != 0 && water.style != 0 && (water.detect >= 2 || water.horizon != 0 || water.sea != 0);
+    g_water_floors = water.enabled != 0 && water.style != 0 && (water.detect >= 2 || water.horizon != 0 || water.sea != 0 ||
+        flag(L"water.walk", false)); // (and what a character stands in is told by them)
     water.falls = number(L"water.falls", 1.0f, 0.0f, 3.0f);    // a waterfall's churn and foam on the water it lands in
     water.caustics = number(L"water.caustics", 1.0f, 0.0f, 3.0f); // the rippling light on the bed in shallow water
     water.debris = number(L"water.debris", 1.0f, 0.0f, 3.0f);     // fine bits adrift on and in the water
     water.shine = number(L"water.shine", 0.0f, 0.0f, 1.0f);       // 0 soft water, its bed showing, to 1 a mirror
+    // the ripples players, NPCs and monsters make walking through the water (d3d8_water_walk.h): how broad they are (1 as made), how many
+    // yalms they spread before they're gone, how much of the short ones is smoothed out
+    water.walk = flag(L"water.walk", false) ? 1 : 0;
+    water.walk_size = number(L"water.walk.size", 1.0f, 0.5f, 3.0f);
+    water.walk_distance = number(L"water.walk.distance", 8.0f, 2.0f, 20.0f);
+    water.walk_smooth = number(L"water.walk.smooth", 0.5f, 0.0f, 1.0f);
     water.relief = number(L"water.relief", 1.0f, 0.0f, 3.0f);     // the wavelets lit as slopes, the refraction with them
     water.sea = flag(L"water.sea", true) ? 1 : 0;                // the game's sea tiles replaced by VanaCore's one sea plane
     water.shadows = flag(L"water.shadows", false) ? 1 : 0;        // the sun's shadows on the water (off: none fall on it)

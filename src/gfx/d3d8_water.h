@@ -789,6 +789,9 @@ static void water_pass_draw(GfxDraw* d, GfxTex* colour_copy, GfxTex* depth_copy,
 static void water_shore_bind(GfxDraw* d);  /* d3d8_water_shore.h: the scene's depth without its characters, once the rest is bound */
 static void water_mirror_bind(GfxDraw* d); /* d3d8_water_mirror.h: the world mirrored in the water, on one of the pass's draws */
 static void water_mirror_late(GfxDraw* d, uint32_t prim, uint32_t count); /* ... on one after the pass */
+static void water_walk_update(const GfxScene* s); /* d3d8_water_walk.h: the ripples characters make, moved on */
+static void water_walk_bind(GfxDraw* d);          /* ... on one of the pass's draws, after water_shore_bind */
+static void water_walk_free(void);
 static void rain_water_bind(GfxDraw* d);   /* d3d8_rain.h: the rain's drops landing on it, after water_mirror_bind */
 static int g_wmirror_lost; /* ... the device was lost since its mirror was made: the back end's texture went with it */
 static uint32_t g_water_late_at; /* the scene's frame a water draw last came after the pass (water_keep): water_mirror */
@@ -833,6 +836,7 @@ static int water_keep(GfxDraw* d, uint32_t prim, uint32_t count, int kind)
             water_mirror_late(d, prim, count);
             rain_water_bind(d);
             water_shore_bind(d);
+            water_walk_bind(d);
             g_water_as_is = 0;
             return 0;
         }
@@ -1059,6 +1063,7 @@ static void water_device_lost(void)
     g_wmirror_lost = 1;
     water_rays_free();
     water_shore_free();
+    water_walk_free();
 }
 
 /* the CPU row of index slot i of the draw (its own row for a draw without indices) */
@@ -1310,6 +1315,7 @@ static void water_ground_setup(GfxDraw* d, const GfxScene* s, int copies, GfxTex
         water_mirror_bind(d); /* (the water's draws alone: the rain's pass sets its draw up by water_pass_draw too) */
         rain_water_bind(d);
         water_shore_bind(d);
+        water_walk_bind(d);
     }
 }
 
@@ -1407,6 +1413,7 @@ static void water_pass_draws(const WaterPass* p)
             water_mirror_bind(d);
             rain_water_bind(d);
             water_shore_bind(d);
+            water_walk_bind(d);
         }
         water_tris_draw(d);
     }
@@ -1439,6 +1446,7 @@ static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
     if (copies) /* kept for a water draw that comes after the scene is done (water_keep) */
     {
         g_water_late.c = colour_copy, g_water_late.d = depth_copy, g_water_late.w = w, g_water_late.h = h, g_water_late.frame = g_scene.frame;
+        water_walk_update(s);
         water_mirror(color, s, horizon, sea_y); /* the world mirrored in the nearest water's level, for the draws below (water_pass_draw) */
     }
     const WaterPass pass = { color, s, colour_copy, depth_copy, w, h, copies, floors, horizon };

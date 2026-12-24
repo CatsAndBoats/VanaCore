@@ -6008,6 +6008,7 @@ static void grass_hook(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t
 
 #include "d3d8_water.h" /* VanaCore's water: what it is (water_tile_shape, water_model), its draws (water_draw, water_shade) and its pass (water_pass) */
 #include "d3d8_rain.h" /* VanaCore's rain: the streaks, splashes and shelter (rain_pass) */
+#include "d3d8_water_walk.h" /* the ripples characters make in VanaCore's water (water_walk_update, water_walk_bind) */
 #include "d3d8_weather.h" /* VanaCore's other weathers: snow, dust, leaves, embers, motes, ash (weather_pass) */
 #include "d3d8_snowfall.h" /* ... and the snow settling on the world and the characters (snowfall_pass) */
 #include "d3d8_sand.h" /* Living Sand: the weather and wind it's given, its passes (sand_pass, sand_late_pass; sand.c) */

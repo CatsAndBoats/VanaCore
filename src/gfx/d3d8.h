@@ -244,6 +244,10 @@ typedef struct WaterSettings
     int style; /* water.style: 1 VanaCore's own water, 0 the game's, reflecting (d3d8_set_water: gfx_set_water_refl) */
     float debris; /* water.debris: fine bits adrift on and in VanaCore's water, 0 none (gfx_hlsl_water_debris.h) */
     float mirror_night; /* water.mirror.night: `mirror` at night, never over it (d3d8_water.h water_mirror_clock) */
+    /* the ripples characters make walking through the water (d3d8_water_walk.h): water.walk, how broad they are (water.walk.size), how
+     * many yalms they spread before they're gone (water.walk.distance) and how much of the short ones is smoothed out (water.walk.smooth) */
+    int walk;
+    float walk_size, walk_distance, walk_smooth;
     float shine; /* water.shine: how much of a mirror the water is, 0 soft, its bed showing, to 1 the whole mirror */
 } WaterSettings;
 void d3d8_set_water(const WaterSettings* settings);

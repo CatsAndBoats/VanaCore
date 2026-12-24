@@ -141,6 +141,10 @@ typedef struct GfxVsKey
 #define GFX_WATER_RAYS 5
 /* GfxStage.ncoord of the stage a draw of the water pass's has the scene's depth without its characters in (d3d8_water_shore.h) */
 #define WATER_SHORE_COORD 3
+/* ... and of the one with the ripples characters make in it (d3d8_water_walk.h); the second in stage 2, where the rain's shelter map
+ * would be: the rain lands there too, everywhere */
+#define WATER_WALK_COORD 4
+#define WATER_WALK_RAIN_COORD 5
 
 typedef struct GfxStage
 {

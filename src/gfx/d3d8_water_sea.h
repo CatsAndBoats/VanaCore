@@ -181,7 +181,7 @@ static void water_horizon_pass(const GfxScene* s, int copies, GfxTex* colour_cop
         }
     }
     if (copies && !g_water_set.view)
-        water_shore_bind(&d); /* (again: the cascades have taken their stages) */
+        water_shore_bind(&d), water_walk_bind(&d); /* (again: the cascades have taken their stages) */
     d.pipe.blend = 1, d.pipe.src = 5, d.pipe.dst = 6, d.pipe.op = 1; /* SRCALPHA, INVSRCALPHA, ADD */
     water_tris_draw(&d);
     if (full)

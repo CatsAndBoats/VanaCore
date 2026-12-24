@@ -598,6 +598,10 @@ typedef struct VanaWater
     int style;
     float debris; /* water.debris: fine bits adrift on and in VanaCore's water, 0 none to 3 */
     float mirror_night; /* water.mirror.night: `mirror` at night, never over it */
+    /* water.walk (Character & NPC ripples): 1 characters walking through the water leave ripples in it; how broad (water.walk.size, 1 as
+     * made), how many yalms they spread (water.walk.distance), how smooth they are (water.walk.smooth, 0 to 1) */
+    int walk;
+    float walk_size, walk_distance, walk_smooth;
     float shine; /* water.shine: how much of a mirror the water is, 0 soft, its bed showing (the default), to 1 the whole mirror */
 } VanaWater;
 void vanacore_gfx_set_water(const VanaWater* settings);

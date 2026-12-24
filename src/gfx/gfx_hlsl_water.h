@@ -42,6 +42,7 @@ static void water_tex(char* tex, char* smp, size_t n, int i)
 
 #include "gfx_hlsl_water_debris.h" /* emit_water_silt, emit_water_afloat: what drifts in it */
 #include "gfx_hlsl_water_rain.h" /* emit_water_rain_functions, emit_water_rain: the rain's drops landing on the water (stage 2) */
+#include "gfx_hlsl_water_walk.h" /* emit_water_walk: the ripples characters make in it */
 
 /* the functions the water's pixel function calls, at file scope before it: a hash, a value noise with its gradient over a
  * 64-cell period, and the view-space z a depth value stands for */
@@ -93,8 +94,8 @@ static void emit_water_functions(Sb* b)
 
 /* the settings, where the pixel stands and the surface's slope from the swell and the ripples: g (the world's x and z), fp (the
  * world distance a pixel covers), foam_n (the ripples' height, for the foam); rain: the rain's drops land on it too
- * (gfx_hlsl_water_rain.h), wrain their brightness (0 without) */
-static void emit_water_surface(Sb* b, int water, int rain)
+ * (gfx_hlsl_water_rain.h), wrain their brightness (0 without); walk: the stage, and one, of the characters' ripples (0 none) */
+static void emit_water_surface(Sb* b, int water, int rain, int walk)
 {
     static const struct
     {
@@ -193,6 +194,8 @@ static void emit_water_surface(Sb* b, int water, int rain)
         "  float wrain = 0.0;\n");
     if (rain)
         emit_water_rain(b);
+    if (walk)
+        emit_water_walk(b, walk - 1);
     sb_printf(b,
         /* and flatter at grazing angles (under about 15 degrees): the big swells' slopes flipped the reflection between the sky
          * and the body there, high-contrast bands across the far sea (Lower Jeuno, waves 3, size 4) */
@@ -633,6 +636,8 @@ static int water_look(const GfxFsKey* k)
     for (int i = 0; i < 6; ++i)
         if (k->water >= 2 && k->st[i].tex && k->st[i].ncoord == WATER_SHORE_COORD)
             look |= (i + 1) << 4;
+        else if (k->water >= 2 && k->st[i].tex && k->st[i].ncoord >= WATER_WALK_COORD)
+            look |= (i + 1) << 8 | (k->st[i].ncoord == WATER_WALK_RAIN_COORD ? BIT[2] : 0);
         else if (i < 4 && k->st[i].tex && (i || k->water >= 2))
             look |= BIT[i];
     return look;
@@ -643,17 +648,19 @@ static int water_look(const GfxFsKey* k)
  * in stage 3 (d3d8_water_mirror.h), bit 1: the rain lands on it, its shelter map in stage 2 (d3d8_rain.h rain_water_bind), bit 2:
  * the sky alone in stage 1 for the mirror's sky (gfx_sky_copy), bit 3: what it mirrors ray traced, in stage 0
  * (gfx_hlsl_water_rays.h); from bit 4: the stage, and one, the scene's depth without its characters is in (WATER_SHORE_COORD; 0
- * none: the depth copy's) */
+ * none: the depth copy's); from bit 8: the stage, and one, the characters' ripples are in (WATER_WALK_COORD, 0 none) */
 static void emit_water_fs(Sb* b, const GfxVsKey* vk, int water, int fog, int look)
 {
     const int mirror = (look & (1 | 8)) ? ((look & 1) ? WATER_HAS_WORLD : 0) | ((look & 4) ? WATER_HAS_SKY : 0) | ((look & 8) ? WATER_HAS_RAYS : 0) : 0;
     sb_printf(b, "  float3 wfog = u.fogcolor.rgb;\n"); /* the fog's colour for the water (emit_fs_tail; emit_water_depth sets it) */
-    emit_water_surface(b, water, water >= 2 && (look & 2));
+    emit_water_surface(b, water, water >= 2 && (look & 2), look >> 8 & 15);
     emit_water_light(b, vk);
     if (water >= 2)
-        emit_water_depth(b, vk, water >= 3, fog, water == 4, mirror, look >> 4 ? (look >> 4) - 1 : 7);
+        emit_water_depth(b, vk, water >= 3, fog, water == 4, mirror, look >> 4 & 15 ? (look >> 4 & 15) - 1 : 7);
     else
         sb_printf(b,
             "  float3 body = lerp(deep, shallow, saturate(q2.z * (0.1 + 0.7 * pow(1.0 - cv, 1.5))));\n"
             "  float4 col = float4(saturate(lerp(body, sky, F) + spc * (1.5 * q1.w)), 1.0);\n");
+    if (look >> 8 & 15)
+        emit_water_walk_light(b);
 }
