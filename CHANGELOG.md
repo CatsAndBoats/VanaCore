@@ -2,6 +2,17 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.88
+
+### Changed
+- **Performance:** Large zones such as North Gustaberg should now need much less memory to load their shadows.
+
+### Fixed
+- **Targeting:** Characters and doors completely hidden behind walls or floors should no longer be targetable.
+- **Check Window:** Empty slots should now use the same slot name settings as your Equipment window (Vana > Game Options > Equipment).
+- **Shadows:** Invisible walls should no longer cast shadows when the game is short of memory.
+- **Screenshots:** The game's own screenshot key should no longer freeze the game when Windows blocks its screenshots folder.
+
 ## 0.9.87
 
 ### New
