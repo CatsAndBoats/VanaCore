@@ -608,7 +608,7 @@ void gfx_fx_set(const char* key, float v)
     else if (!strcmp(key, "sun_disc")) /* the sun's disc (d3d8_sundisc.h): its brightness, 0 off */
         g_gfx_sun_disc = v == v ? fminf(fmaxf(v, 0.0f), 2.0f) : 0.0f;
     else if (!strcmp(key, "sun_disc_size"))
-        g_gfx_sun_disc_size = v == v ? fminf(fmaxf(v, 0.1f), 8.0f) : 1.0f;
+        g_gfx_sun_disc_size = v == v ? fminf(fmaxf(v, 0.05f), 1.0f) : 1.0f;
     else if (!strcmp(key, "sun_disc_fade"))
         g_gfx_sun_disc_fade = v == v ? fminf(fmaxf(v, 0.0f), 1.0f) : 0.1f;
     else if (!strcmp(key, "sun_glow")) /* ... and the game's glow under it */

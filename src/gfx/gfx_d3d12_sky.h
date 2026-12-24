@@ -514,10 +514,20 @@ static const char SKY_HLSL[] =
     "  return float4(dm.rgb * c.a + c.rgb * cloud.w, dm.a);\n"
     "}\n"
     // the game's sun and moon, drawn alone into a layer of the scene's size (input 0), onto the scene: each pixel less what
-    // the clouds before it keep (input 1's alpha: the clouds' layer); added (blended ONE, 1 - alpha)
+    // the clouds before it keep (input 1's alpha: the clouds' layer, evened over 3 x 3 as sky_ps lays it, or a disc's face had
+    // the march's grain on it). What adds light has no alpha and is added; the sun's disc covers the sky behind it by its own
+    // (blended ONE, 1 - alpha), so none of it is left where the cloud is thick
     "float4 skyobj_ps(FO i) : SV_Target {\n"
-    "  float3 o = tx2[ti[0].x].Load(int3(i.pos.xy, 0)).rgb;\n"
-    "  return float4(o * tx2[ti[0].y].SampleLevel(smp[si[0].x], i.uv, 0).a, 0.0);\n"
+    "  float4 o = tx2[ti[0].x].Load(int3(i.pos.xy, 0));\n"
+    "  if (!any(o)) discard;\n"
+    "  uint cw, ch;\n"
+    "  tx2[ti[0].y].GetDimensions(cw, ch);\n"
+    "  float2 tx = 1.0 / float2(cw, ch);\n"
+    "  float T = 0.0;\n"
+    "  [unroll] for (int y = -1; y <= 1; ++y)\n"
+    "    [unroll] for (int x = -1; x <= 1; ++x)\n"
+    "      T += tx2[ti[0].y].SampleLevel(smp[si[0].x], i.uv + float2(x, y) * tx, 0).a / 9.0;\n"
+    "  return o * T;\n"
     "}\n";
 
 static const char* sky_hlsl(void) { return SKY_HLSL; }
@@ -790,8 +800,9 @@ static int32_t sky_layer(const GfxTex* color)
 
 /* draw_one: the game's sun or moon (GfxDraw.sky_obj) into the scene this frame's clouds are in. The game draws it after the
  * world, over the sky: over the clouds. So it's drawn alone into a layer of its own instead, against the scene's depth as it
- * is (the world covers it as before), for sky_obj_lay; one that comes once the scene is done is laid at once. 0: not taken
- * (no clouds in this target, no pipeline), drawn as it is */
+ * is (the world covers it as before), for sky_obj_lay; one that comes once the scene is done is laid at once, and so is the
+ * sun with its disc, the last of its draws (GFX_SKY_DISC): the game's own cloud layers come next, and where they're kept
+ * (sky.gameclouds) they cross it. 0: not taken (no clouds in this target, no pipeline), drawn as it is */
 static int32_t sky_obj_lay(GfxTex* color);
 static int sky_obj_draw(const GfxDraw* d)
 {
@@ -801,10 +812,11 @@ static int sky_obj_draw(const GfxDraw* d)
     const int fmt = fx_by_fmt(rt->dxfmt);
     if (fmt < 0 || !g_fx.by_fmt[fmt].skyobj)
         return 0;
-    if (g_sk.obj && (g_sk.obj->w != rt->w || g_sk.obj->h != rt->h || g_sk.obj->fmt != rt->fmt))
+    const uint32_t layer_fmt = rt->fmt == F_X8R8G8B8 ? F_A8R8G8B8 : rt->fmt; /* the same pixels, their alpha readable */
+    if (g_sk.obj && (g_sk.obj->w != rt->w || g_sk.obj->h != rt->h || g_sk.obj->fmt != layer_fmt))
         gfx_tex_destroy(g_sk.obj), g_sk.obj = NULL, g_sk.obj_serial = 0;
     if (!g_sk.obj)
-        g_sk.obj = gfx_tex_create(GFX_TEX_2D, rt->fmt, rt->w, rt->h, 1, GFX_USE_RT);
+        g_sk.obj = gfx_tex_create(GFX_TEX_2D, layer_fmt, rt->w, rt->h, 1, GFX_USE_RT);
     if (!g_sk.obj || g_sk.obj->srv < 0)
         return 0;
     if (g_sk.obj_serial != g_serial)
@@ -816,11 +828,17 @@ static int sky_obj_draw(const GfxDraw* d)
     }
     GfxTex* seen = g_sk.obj->depth_seen;
     g_rt = g_sk.obj, g_targets_bound = 0;
-    draw_encode(d);
+    /* the layer's alpha is how much of the sky is covered: all of the disc's own, none for what adds light (mirror_cover) */
+    static GfxDraw o;
+    o = *d;
+    o.pipe.over = 2, o.pipe.write_mask = 0xF;
+    draw_encode(&o);
     g_sk.obj->depth_seen = seen;
     g_rt = rt, g_targets_bound = 0;
     if (g_sk.laid == g_serial) /* the scene is done already (d3d8.c sky_light): nothing else lays it */
         sky_obj_lay(rt);
+    else if (d->sky_obj == GFX_SKY_DISC) /* (the scene isn't done: the moon and stars after it wait for its end as ever) */
+        sky_obj_lay(rt), g_sk.laid = 0;
     return 1;
 }
 

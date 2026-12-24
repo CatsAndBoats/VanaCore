@@ -5403,7 +5403,7 @@ local TABS = {
                 -- drawn straight after it, in its place, under the game's clouds. Brightness is its switch's key too (0 off)
                 effect_sub('Sun disc', 'sun_disc', 0, 1),
                 slider('Brightness', FX, 'sun_disc', 1, 0, 2, 0.05),
-                slider('Size', FX, 'sun_disc_size', 1, 0.1, 8, 0.05),
+                slider('Size', FX, 'sun_disc_size', 1, 0.05, 1, 0.01),
                 slider('Edge fade', FX, 'sun_disc_fade', 0.1, 0, 1, 0.05),
                 slider('Glow', FX, 'sun_glow', 1, 0, 1, 0.05),
                 slider('Haze', FX, 'sun_haze', 0.6, 0, 2, 0.05),

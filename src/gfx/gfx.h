@@ -291,7 +291,9 @@ typedef struct GfxDraw
     uint8_t dlss5_skip; /* an additive draw DLSS 5 isn't to take as a light ([graphics.effects] dlss5_skip_tex: its texture's
                          * hash; Al'Taieu's portal pools): left out of its glow (gfx_d3d12.c el_emit, fx_dlssg) */
     uint8_t sky_obj; /* the game's sun or moon while VanaCore's clouds are drawn (sky.c sky_object): laid on the scene less what
-                      * the clouds before it keep (gfx_d3d12_sky.h sky_obj_draw, sky_obj_lay) */
+                      * the clouds before it keep (gfx_d3d12_sky.h sky_obj_draw, sky_obj_lay); GFX_SKY_DISC the sun's disc
+                      * (d3d8_sundisc.h), which covers the sky behind it and doesn't add to it */
+#define GFX_SKY_DISC 2
     uint8_t el_early; /* an additive effect's own model near the camera (a zone's door glow, made once, round the camera) drawn
                        * before the world's scene ended: the light from the effects takes it too (gfx_d3d12.c el_emit) */
     uint8_t rain_fx; /* rain: VanaCore's drops and splashes (d3d8_rain.h particles_draw), the game's own rain (its texture,

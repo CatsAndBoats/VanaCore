@@ -20,9 +20,11 @@
  * the line is there only then - a sunset's band of light.
  *
  * They are draws as the game's is - draw(), so every renderer has them, tested against the world's depth (the hills hide
- * them) and under the game's cloud layers, which the game draws next and which cross them. The haze and the line are added
- * as the game's sun is, so VanaCore's clouds cover them too (sky_object); the disc, laid over, isn't taken by them. All sink
- * out as the sun goes under the horizon (over 3 degrees), where the game's own dish is still drawn. */
+ * them) and under the game's cloud layers, which the game draws next and which cross them. VanaCore's clouds are in the sky
+ * before any of it, so what comes after goes over them. The haze and the line are added as the game's sun is, so they are
+ * dimmed by those clouds as it is (sky_object); the disc, laid over, was not, and shone whole through an overcast sky
+ * (2026-12-23). It goes the same way now (GFX_SKY_DISC): thick cloud hides it, thin cloud lets its share through. All sink out
+ * as the sun goes under the horizon (over 3 degrees), where the game's own dish is still drawn. */
 #pragma once
 
 #define SUNDISC_ROWS 96                    /* the disc, in rows across it from the bottom (the heat shimmer's stripes run along them) */
@@ -45,6 +47,7 @@
 
 static uint32_t g_sundisc_mem, g_sunhaze_mem, g_sunline_mem; /* their vertices, in guest memory (draw()'s) */
 static int g_sundisc_busy;
+static int g_sundisc_under; /* the draw being made is the disc, behind VanaCore's clouds (GFX_SKY_DISC) */
 
 /* a vertex at y, z (y along the horizon, z up from it), white with this alpha (0 to 1) */
 static uint8_t* sundisc_point(uint8_t* at, float y, float z, float alpha)
@@ -269,10 +272,13 @@ static int sundisc_world(float* M, const float* W, const float* g, float radius,
     return 1;
 }
 
-/* draw_build's, for the game's sun dish while there is a disc: its glow dimmed to sun_glow (1 as the game draws it, 0 none),
- * so the disc's edge can stand clear of it. Its colour only: the dish's alpha is its blend's (SRCALPHA). */
+/* build_draw's, for the game's sun dish while there is a disc: its glow dimmed to sun_glow (1 as the game draws it, 0 none),
+ * so the disc's edge can stand clear of it. Its colour only: the dish's alpha is its blend's (SRCALPHA). And for the disc
+ * itself, which is marked to go behind VanaCore's clouds. */
 static void sundisc_glow(GfxDraw* d, const State* s)
 {
+    if (g_sundisc_under)
+        d->sky_obj = GFX_SKY_DISC;
     if (!(g_gfx_sun_disc > 0.0f) || g_gfx_sun_glow == 1.0f || g_sundisc_busy || !sundisc_is_sun(d, s))
         return;
     for (int i = 0; i < 3; ++i)
@@ -330,6 +336,7 @@ static void sundisc_after(const GfxDraw* d)
     const State* s = &g_dev.cur;
     if (!(g_gfx_sun_disc > 0.0f) || g_sundisc_busy || !sundisc_is_sun(d, s))
         return;
+    const int clouds = d->sky_obj; /* the dish went behind VanaCore's clouds: so does the disc (d is another draw's below) */
     const float sine = sundisc_sine(s);
     const float up = fminf(fmaxf((sine + SUNDISC_SINK) / SUNDISC_SINK, 0.0f), 1.0f);
     if (!(up > 0.0f))
@@ -363,11 +370,13 @@ static void sundisc_after(const GfxDraw* d)
     if (sundisc_world(M, s->xf[24], down, radius, 1.0f, 1.0f) && sundisc_build(fade, heat, tau))
     {
         colour = sundisc_colour(tint, 0.5f * fmaxf(g_gfx_sun_disc, 1.0f), fminf(g_gfx_sun_disc, 1.0f) * up);
+        g_sundisc_under = clouds;
         sundisc_draw(g_sundisc_mem, SUNDISC_VERTS, M, colour, 6 /* INVSRCALPHA */);
+        g_sundisc_under = 0;
     }
     if (g_cap)
         fprintf(g_cap, "  sun disc: drawn after the sun above (%g degrees across, fade %g, colour %08x, %g of it over the "
-                       "horizon, %g of the way down to it; haze %g, line %g, shimmer %g)\n",
-            SUNDISC_DEGREES * g_gfx_sun_disc_size, fade, colour, up, low, haze, line, heat);
+                       "horizon, %g of the way down to it; haze %g, line %g, shimmer %g%s)\n",
+            SUNDISC_DEGREES * g_gfx_sun_disc_size, fade, colour, up, low, haze, line, heat, clouds ? "; behind VanaCore's clouds" : "");
     g_sundisc_busy = 0;
 }
