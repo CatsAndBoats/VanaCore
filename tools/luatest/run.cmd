@@ -11,7 +11,8 @@
 @rem then vana.gamedata over the data in addons\vanacore\libs\gamedata, as CatsEyeXI and as retail; then Lua 5.1 chunks for
 @rem Windower addons (src\core\lua\compat\lua51.lua): lua51_test.lua's program, compiled by Windower's own Lua
 @rem (plugins\LuaCore.dll of the Windower folder VANACORE_WINDOWER names; skipped without one) and run through lua51.lua,
-@rem plain and stripped, must print what Windower's Lua prints from the source, line for line.
+@rem plain and stripped, must print what Windower's Lua prints from the source, line for line; and the same for 5.1's `arg`
+@rem in functions that take `...` (arg_test.lua's program, from source in both).
 @rem
 @rem   run.cmd [Windower libs folder]   (default: build\Debug\addons\windower\libs, if it's there)
 @echo off
@@ -93,3 +94,12 @@ if errorlevel 1 (
     exit /b 1
 )
 echo lua51: Windower's Lua 5.1 chunks run as Windower runs them
+"%OUT%\luarun.exe" "%HERE%arg_test.lua" gen "%L51%\arg.lua" || exit /b 1
+"%L51%\lua51ref.exe" "%WINLUA%" run "%L51%\arg.lua" > "%L51%\arg_windower.txt"
+"%OUT%\luarun.exe" "%HERE%arg_test.lua" run "%ROOT%src\core\lua\compat\windower.lua" "%L51%\arg.lua" > "%L51%\arg_vanacore.txt"
+fc /b "%L51%\arg_windower.txt" "%L51%\arg_vanacore.txt" >nul
+if errorlevel 1 (
+    echo arg: FAILED, %L51%\arg_vanacore.txt isn't arg_windower.txt
+    exit /b 1
+)
+echo arg: a function's arg is what it is in Windower

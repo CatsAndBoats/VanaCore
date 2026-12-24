@@ -128,12 +128,157 @@ do
     loadfile = function (path, ...) return load(remap_read(path), ...) end
 end
 
+-- Lua 5.1's `arg`: in Windower's Lua a function that takes `...` has a local `arg` too, the arguments as a table with
+-- their count in n; nil when the function also uses `...` itself. LuaJIT has none, so an addon whose handlers read arg[1]
+-- (FFXIChecklist's commands) stopped with "attempt to index global 'arg'". with_arg(text) gives a source each such
+-- function's `arg` as a local written after its parameters, on the same line, so errors keep their line numbers; nil when
+-- it has none to give. The table is made by a function the whole source gets as an upvalue, not a global: an addon may
+-- run it in an environment of its own (setfenv).
+local with_arg, make_arg
+do
+    local find, sub, byte = string.find, string.sub, string.byte
+    local select = select
+    make_arg = function (...)
+        return { n = select('#', ...), ... }
+    end
+    local OPENS = { ['do'] = true, ['if'] = true, ['repeat'] = true } -- (a while's and a for's block is its do's)
+    local CLOSES = { ['end'] = true, ['until'] = true }
+
+    -- Past the long bracket (a string's or a comment's) that starts at `at`, or nil when none does
+    local function past_long(text, at)
+        local _, to, level = find(text, '^%[(=*)%[', at)
+        if to == nil then
+            return nil
+        end
+        local _, last = find(text, ']' .. level .. ']', to + 1, true)
+        return (last or #text) + 1
+    end
+
+    local function past_string(text, at)
+        local stop = sub(text, at, at) == '"' and '["\\]' or "['\\]"
+        at = at + 1
+        while true do
+            local hit = find(text, stop, at)
+            if hit == nil then
+                return #text + 1
+            elseif sub(text, hit, hit) ~= '\\' then
+                return hit + 1
+            end
+            at = hit + 2
+        end
+    end
+
+    -- The functions that take `...` and name `arg`, in the source's order: { at = after its parameters' ')', dots = it
+    -- uses `...` itself }
+    local function find_functions(text)
+        local found, blocks = {}, {} -- blocks: the open ones, a function's record or false
+        local inner, params = nil, nil -- the function the code is in; the one whose parameters are being read
+        local at, size, field = 1, #text, false
+        while at <= size do
+            local _, to = find(text, '^%s+', at)
+            at = to ~= nil and to + 1 or at
+            local c = byte(text, at)
+            if c == nil then
+                break
+            end
+            local was_field = field
+            field = false
+            local _, name_end = find(text, '^[%a_\128-\255][%w_\128-\255]*', at)
+            if name_end ~= nil then
+                local word = sub(text, at, name_end)
+                at = name_end + 1
+                if word == 'function' then
+                    inner = { outer = inner }
+                    params = inner
+                    blocks[#blocks + 1] = inner
+                elseif OPENS[word] then
+                    blocks[#blocks + 1] = false
+                elseif CLOSES[word] then
+                    local closed = table.remove(blocks)
+                    if closed then
+                        inner = closed.outer
+                    end
+                elseif word == 'arg' and not was_field and params == nil then
+                    -- the innermost function's that has one; one that takes no `...` sees the one around it
+                    local owner = inner
+                    while owner ~= nil and not owner.vararg do
+                        owner = owner.outer
+                    end
+                    if owner ~= nil then
+                        owner.named = true
+                    end
+                end
+            elseif c == 45 and byte(text, at + 1) == 45 then -- a comment
+                at = past_long(text, at + 2) or (find(text, '\n', at, true) or size) + 1
+            elseif c == 34 or c == 39 then
+                at = past_string(text, at)
+            elseif c == 91 then
+                at = past_long(text, at) or at + 1
+            elseif c == 46 then
+                if sub(text, at, at + 2) == '...' then
+                    if params ~= nil then
+                        params.vararg = true
+                    elseif inner ~= nil then
+                        inner.dots = true
+                    end
+                    at = at + 3
+                elseif byte(text, at + 1) == 46 then
+                    at = at + 2
+                else
+                    field, at = true, at + 1
+                end
+            elseif c >= 48 and c <= 57 then
+                local _, last = find(text, '^[%w_]*%.?[%w_]*', at)
+                if sub(text, last, last + 1) == '..' then -- 1..x
+                    last = last - 1
+                end
+                at = last + 1
+            else
+                if c == 41 and params ~= nil then
+                    if params.vararg then
+                        params.at = at + 1
+                        found[#found + 1] = params
+                    end
+                    params = nil
+                end
+                field, at = c == 58, at + 1
+            end
+        end
+        return found
+    end
+
+    with_arg = function (text)
+        if type(text) ~= 'string' or not find(text, '%f[%w_]arg%f[^%w_]') or not find(text, '...', 1, true) or
+            sub(text, 1, 1) == '\27' then
+            return nil
+        end
+        local parts, from, makes = {}, 1, false
+        for _, fn in ipairs(find_functions(text)) do
+            if fn.named then
+                parts[#parts + 1] = sub(text, from, fn.at - 1)
+                parts[#parts + 1] = fn.dots and ' local arg; ' or ' local arg = _windower_arg(...); '
+                from, makes = fn.at, makes or not fn.dots
+            end
+        end
+        if from == 1 then
+            return nil
+        end
+        parts[#parts + 1] = sub(text, from)
+        local whole = table.concat(parts)
+        if makes then
+            whole = whole:gsub('^\239\187\191', ''):gsub('^#[^\n]*', '')
+            whole = 'local _windower_arg = ... return function (...) ' .. whole .. '\nend'
+        end
+        return whole, makes
+    end
+end
+
 -- Lua 5.1 chunks: Windower's Lua runs a file or string that its string.dump (or a luac) made as it runs source, and an
 -- addon can ship its files so (Sage: all of them, its main file too). LuaJIT takes only its own ("cannot load
 -- incompatible bytecode"), so compat\lua51.lua makes one into what LuaJIT runs, at loadstring, load, loadfile, dofile
 -- and require, and for the main file (addons.cpp, through what this file returns). lua51.lua is loaded the first
 -- time one comes.
-local load_chunk
+local load_chunk, load_source
 do
     local SIGNATURE = '\27Lua\81'
     local lua51
@@ -148,8 +293,23 @@ do
     local function is_chunk(s)
         return type(s) == 'string' and s:sub(1, #SIGNATURE) == SIGNATURE
     end
-    -- The whole file when it's a 5.1 chunk, else nil (read through io.open: the remapped paths)
-    local function chunk_file(path)
+    local base_loadstring, base_load, base_loadfile, base_dofile = loadstring, load, loadfile, dofile
+    -- s as a function when LuaJIT can't take it as it is: a 5.1 chunk, or a source with functions whose `arg` with_arg
+    -- gives them (one that doesn't compile is left to LuaJIT as it was written, for its own error); else nil. A chunk
+    -- that can't be loaded is nil and why
+    local function load_special(s, chunkname)
+        if is_chunk(s) then
+            return load_chunk(s, chunkname)
+        end
+        local source, makes = with_arg(s)
+        if source == nil then
+            return nil
+        end
+        local fn = base_loadstring(source, chunkname or s)
+        return fn ~= nil and makes and fn(make_arg) or fn
+    end
+    -- The same for a file (read through io.open: the remapped paths)
+    local function load_special_file(path)
         if type(path) ~= 'string' then
             return nil
         end
@@ -157,19 +317,19 @@ do
         if file == nil then
             return nil
         end
-        local head = file:read(#SIGNATURE)
-        local bytes = is_chunk(head) and head .. (file:read('*a') or '') or nil
+        local bytes = file:read('*a')
         file:close()
-        return bytes
+        return load_special(bytes, '@' .. path)
     end
 
-    local base_loadstring, base_load, base_loadfile, base_dofile = loadstring, load, loadfile, dofile
-    loadstring = function (s, chunkname)
-        if is_chunk(s) then
-            return load_chunk(s, chunkname)
+    load_source = function (s, chunkname)
+        local fn, problem = load_special(s, chunkname)
+        if fn ~= nil or problem ~= nil then
+            return fn, problem
         end
         return base_loadstring(s, chunkname)
     end
+    loadstring = load_source
     -- load(reader): 5.1 reads all the pieces in its protected parser, so a reader's error is load's nil and message
     load = function (reader, chunkname)
         if type(reader) ~= 'function' then
@@ -187,43 +347,33 @@ do
             end
             pieces[#pieces + 1] = piece
         end
-        local whole = table.concat(pieces)
-        if is_chunk(whole) then
-            return load_chunk(whole, chunkname or '=(load)')
-        end
-        return base_loadstring(whole, chunkname or '=(load)')
+        return load_source(table.concat(pieces), chunkname or '=(load)')
     end
     loadfile = function (path, ...)
-        local bytes = chunk_file(path)
-        if bytes ~= nil then
-            return load_chunk(bytes, '@' .. path)
+        local fn, problem = load_special_file(path)
+        if fn ~= nil or problem ~= nil then
+            return fn, problem
         end
         return base_loadfile(path, ...)
     end
     dofile = function (path, ...)
-        local bytes = chunk_file(path)
-        if bytes == nil then
-            return base_dofile(path, ...)
-        end
-        local chunk, problem = load_chunk(bytes, '@' .. path)
-        if chunk == nil then
+        local chunk, problem = load_special_file(path)
+        if problem ~= nil then
             error(problem, 0)
+        elseif chunk == nil then
+            return base_dofile(path, ...)
         end
         return chunk()
     end
-    -- require: the Lua files' searcher (package.loaders[2], package.path) takes a 5.1 chunk too
+    -- require: the Lua files' searcher (package.loaders[2], package.path) takes these too
     local lua_files = package.loaders[2]
     package.loaders[2] = function (name)
         local path = package.searchpath(name, package.path)
-        local bytes = path and chunk_file(path)
-        if bytes == nil then
-            return lua_files(name)
-        end
-        local chunk, problem = load_chunk(bytes, '@' .. path)
-        if chunk == nil then
+        local chunk, problem = load_special_file(path)
+        if problem ~= nil then
             error(("error loading module '%s' from file '%s':\n\t%s"):format(name, path, problem), 0)
         end
-        return chunk
+        return chunk or lua_files(name)
     end
 end
 
@@ -343,6 +493,10 @@ local job_point_names = {
 -- logged in and at login (register_event('load', 'login', ...)) does it once, at the login
 local login_missed = vana.loaded_after_login == true
 local login_hidden = login_missed
+-- The player as the login's zone-in packet (0x00A) has them, from then until the game has them itself (arrive, below);
+-- else nil. LuaCore.dll raises 'login' at that packet (0x100832F5), with get_player and logged_in answering from it, so
+-- an addon that sets itself up at login is ready for the packets that come next: its jobs (0x01B), quests and key items.
+local arriving = nil
 local input_held -- Windower's input commands as this addon sends them (send_command's note_input, below)
 
 -- Logged in: the player is there and has a job (the game reads job 0 for a moment at login and while zoning: a job last
@@ -353,7 +507,7 @@ local input_held -- Windower's input commands as this addon sends them (send_com
 local function logged_in()
     local party, me = party_and_me()
     if me == nil then
-        return false
+        return arriving ~= nil
     end
     local stats = game.player()
     return (stats ~= nil and stats.main_job or 0) ~= 0 or (party.members[1].main_job or 0) ~= 0 or last_jobs ~= nil
@@ -802,17 +956,20 @@ end
 
 function windower.ffxi.get_player()
     local party, me = party_and_me()
-    if me == nil then
+    local entity, member
+    if me ~= nil then
+        entity, member = game.entity(me), party.members[1]
+    elseif arriving ~= nil then
+        entity, member = arriving, arriving
+    else
         return nil
     end
-    local entity = game.entity(me)
-    local member = party.members[1]
     local stats = game.player() or { main_job = member.main_job, main_job_level = member.main_job_level,
                                      sub_job = member.sub_job, sub_job_level = member.sub_job_level, buffs = {},
                                      hp_max = 0, mp_max = 0 }
     -- Windower's player has a job while the game reads none (zoning), which addons key their settings by: the party's
     -- member 1 knows the job (it's what login is raised from) before the player structure does
-    if (stats.main_job or 0) == 0 and (member.main_job or 0) ~= 0 then
+    if ((stats.main_job or 0) == 0 or me == nil) and (member.main_job or 0) ~= 0 then
         stats = setmetatable({ main_job = member.main_job, main_job_level = member.main_job_level,
                                sub_job = member.sub_job or 0, sub_job_level = member.sub_job_level or 0 },
                              { __index = stats })
@@ -830,7 +987,7 @@ function windower.ffxi.get_player()
     -- player.jobs always has the main and sub job (their levels are known here even while the game's own getter isn't
     -- found or reads 0), as addons index it by the job's short name unguarded (GearSwap's check_wearable)
     local jobs = { NON = 0 }
-    for name, level in pairs(job_levels()) do
+    for name, level in pairs(me ~= nil and job_levels() or {}) do
         jobs[name] = level
     end
     if job_names[stats.main_job] ~= nil and (jobs[job_names[stats.main_job]] or 0) == 0 then
@@ -1021,7 +1178,7 @@ function windower.ffxi.get_info()
     local time, day, moon, moon_phase, weather, chat_open = world()
     return {
         logged_in = not login_hidden and logged_in(),
-        zone = party and party.members[1].zone or 0,
+        zone = arriving ~= nil and arriving.zone or party and party.members[1].zone or 0,
         language = language,
         server = 12, -- the server's id isn't known to VanaCore: one that the resources name
         mog_house = in_mog_house(),
@@ -2114,10 +2271,18 @@ local CHANGING = {
 }
 local heard = {}
 
+local note_zone_in, arrive -- below, with poll: a login's zone-in packet seen, and 'login' for it before the next one
+
 local function raise_changing(name, e)
     local list, how = handlers[name], CHANGING[name]
     if list == nil then
         return false
+    end
+    if name == 'incoming chunk' and not e.injected then
+        arrive()
+        if e.id == 0x00A then
+            note_zone_in(e.data)
+        end
     end
     for _, handler in ipairs({ unpack(list) }) do
         received_buffer = name == 'incoming chunk' and e.vana_chunk or nil
@@ -2341,10 +2506,44 @@ local function my_name()
     return me ~= nil and party.members[1].name or nil
 end
 
+-- A zone-in packet while nobody is logged in is a login's. Its handlers see it before 'login', as on Windower, so that
+-- waits for the next packet (arrive) or, when none comes first, for poll to find the player.
+local zone_in = nil
+note_zone_in = function (packet)
+    zone_in = was.known and was.logged_in == false and #packet >= 0xB8 and packet or nil
+end
+
+-- Raises 'login' for the zone-in packet noted, if poll hasn't
+arrive = function ()
+    local packet = zone_in
+    if packet == nil then
+        return
+    end
+    zone_in = nil
+    if was.logged_in then
+        return
+    end
+    local function dword(at)
+        local a, b, c, d = packet:byte(at + 1, at + 4)
+        return a + b * 0x100 + c * 0x10000 + d * 0x1000000
+    end
+    local main_job, sub_job = packet:byte(0xB5), packet:byte(0xB8)
+    arriving = {
+        at = os.clock(),
+        id = dword(0x04), index = dword(0x08) % 0x10000, zone = dword(0x30) % 0x10000,
+        name = packet:sub(0x85, 0x94):match('^%Z*'), status = 0,
+        main_job = main_job, main_job_level = packet:byte(0xBD + main_job) or 0, -- each job's level from 0xBC
+        sub_job = sub_job, sub_job_level = packet:byte(0xBD + sub_job) or 0,
+        hp = 0, mp = 0, tp = 0, hpp = 0, mpp = 0,
+    }
+    was.logged_in, was.id, was.name = true, arriving.id, arriving.name
+    raise('login', was.name)
+end
+
 -- Raises login/logout, zone, job, target, status and vitals changes Windower would.
 local function poll()
     if not derived_listened() then
-        was.known = false
+        was.known, arriving = false, nil
         return
     end
     -- Between zones the game reads no player at all, which is not a logout: on Windower a zone change raises 'zone
@@ -2362,6 +2561,18 @@ local function poll()
     -- React (its handler runs lua r react), and an hp change to 0 is the character dying to anything watching it.
     if logged_in and main_job == 0 then
         return
+    end
+    -- 'login' was raised at the zone-in packet: the game has the player some frames later. Never (a minute on): a logout
+    if arriving ~= nil and was.logged_in == true then
+        if not logged_in and os.clock() - arriving.at < 60 then
+            return
+        end
+        arriving = nil
+        was.id = logged_in and id or was.id
+        if logged_in then
+            was.zone, was.main_job, was.sub_job, was.status, was.target = zone, main_job, sub_job, status, target
+            was.hp, was.mp, was.tp, was.hpp, was.mpp = hp, mp, tp, hpp, mpp
+        end
     end
     -- The player's entity goes a moment before the zone-out packet is in (the zoning above), so a gap of under a
     -- second isn't a logout yet: it's the start of one, or of a zone change (as gameevents.cpp's kLogoutAfter).
@@ -4578,5 +4789,5 @@ do
     end
 end
 
--- addons.cpp loads a main file that's a 5.1 chunk with this
-return load_chunk
+-- addons.cpp loads the main file with this
+return load_source

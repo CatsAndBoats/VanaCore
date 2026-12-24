@@ -411,6 +411,24 @@ and the main file. Tables are made with 5.1's sizes (`NEWTABLE`'s, and `SETLIST`
 190 locals, a 25,700-item constructor) under Windower's own Lua from source and under VanaCore from the chunk, plain
 and stripped: the three outputs must be the same.
 
+### `arg` in functions that take `...`
+
+Windower's Lua is 5.1 with its old varargs on: a function that takes `...` and doesn't use it has a local `arg`, a table
+of the arguments with their count in `n` (`windower.register_event('addon command', function (...) if arg[1] == ...`:
+FFXIChecklist, Trust, Itemizer). When the function does use `...` itself, `arg` is still a local there, but nil. LuaJIT
+has neither, so `with_arg` in `compat/windower.lua` writes the local into the source of each function that names `arg`,
+on the same line, wherever a Windower addon's source is loaded (the same places as a precompiled chunk). VanaCore's own
+and Ashita's addons don't get it. `tools\luatest\arg_test.lua`'s program must print the same under Windower's own Lua.
+
+### When `login` comes
+
+`LuaCore.dll` raises `login` at the login's zone-in packet (0x00A; `0x100832F5`), after that packet's `incoming chunk`
+handlers, with `get_player()` and `get_info().logged_in` answering from the packet. So it comes before the packets the
+server sends next (the job info, 0x01B, then key items, quests and the bags), and an addon that sets itself up at
+`login` is ready for them. VanaCore raises it before the first `incoming chunk` that follows the zone-in, with the
+player's name, id, index, zone and jobs from it until the game has them itself; an addon without an `incoming chunk`
+handler gets it when the game has the player, some frames later.
+
 ## The field-by-field audit
 
 The list above says a call exists. It does not say the call does what Windower's does: `turn(angle)` was a "yes"
