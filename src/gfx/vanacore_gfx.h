@@ -596,6 +596,9 @@ typedef struct VanaWater
     /* water.style (Water Style): 1 VanaCore's own water (Custom, the default), 0 the game's own water, reflecting (Game: the
      * scene effects' reflections, Direct3D 12's; strength, reach and ripples by water.mirror, .reach and .waves) */
     int style;
+    float debris; /* water.debris: fine bits adrift on and in VanaCore's water, 0 none to 3 */
+    float mirror_night; /* water.mirror.night: `mirror` at night, never over it */
+    float shine; /* water.shine: how much of a mirror the water is, 0 soft, its bed showing (the default), to 1 the whole mirror */
 } VanaWater;
 void vanacore_gfx_set_water(const VanaWater* settings);
 /* The zones (the game's zone ids) VanaCore's water is never drawn in, the game's own left there as with water off; copied, and

@@ -40,6 +40,7 @@ static void water_tex(char* tex, char* smp, size_t n, int i)
     snprintf(smp, n, "smp[si[%d].%c]", i >> 2, c);
 }
 
+#include "gfx_hlsl_water_debris.h" /* emit_water_silt, emit_water_afloat: what drifts in it */
 #include "gfx_hlsl_water_rain.h" /* emit_water_rain_functions, emit_water_rain: the rain's drops landing on the water (stage 2) */
 
 /* the functions the water's pixel function calls, at file scope before it: a hash, a value noise with its gradient over a
@@ -66,7 +67,7 @@ static void emit_water_functions(Sb* b)
         "}\n"
         /* the view-space z of a depth value (clip w = z * hand): zp the projection's z scale, offset and hand and the viewport's
          * least depth, zr the viewport's depth range; the far plane (the sky, cleared depth) is far below the surface at zs */
-        /* Worley cells for the foam's bubbles: the nearest and second-nearest of the feature points of the cell of x and its
+        /* Worley cells for the whitecaps' network: the nearest and second-nearest of the feature points of the cell of x and its
          * eight neighbours (one a cell, drifting round the cell's middle with time, so the cells pop and reform) */
         "float2 water_cells(float2 x, float t) {\n"
         "  float2 c = floor(x), f = x - c;\n"
@@ -86,6 +87,7 @@ static void emit_water_functions(Sb* b)
         "  if (d >= 0.999999 || !(z * zp.z > 0.0)) return zs * 1000.0;\n"
         "  return z;\n"
         "}\n");
+    emit_water_debris_functions(b);
     emit_water_rain_functions(b);
 }
 
@@ -263,69 +265,116 @@ static void emit_water_caustics(Sb* b, int ground)
         ground ? "Dv" : "max(hs * (1.0 - r1), 0.0)");
 }
 
-/* the shore's foam and its bubbles, over col; dt and ds the depth copy and its sampler (the edge test) */
-static void emit_water_foam(Sb* b, const char* dt, const char* ds)
+/* how far over the water the shore is from the pixel, for the foam: fdist in yalms (1000 past the foam's reach); dt and ds the
+ * depth copy and its sampler. The nearer of two:
+ *   - what stands out of the water beside the pixel (a wall, a rock, a pier), eight ways round the pixel: how far
+ *     over the water its foot is. What only hangs over the water in the view (a bee, a fish's back, the bank before the camera) is
+ *     further off over the water than it is on the screen, and further still by its height past a third of a yalm;
+ *   - where the bed comes up: its depth over its slope, and a look at that place, that there is a shore (a fish just under the
+ *     surface slopes too).
+ * All read at whole pixels, the view not bent by the waves: the bent one jumps a pixel along each ripple, which drew the ripples'
+ * outlines on the open water in dashes. The slope is the bed's over some 0.4 yalms or more, so it turns smoothly from one polygon of the bed to
+ * the next. By the depth alone the foam lay over the whole of a bed rising gently to its bank (the pool in Giddeus) */
+static void emit_water_shore(Sb* b, int ground, const char* dt, const char* ds)
 {
     sb_printf(b,
-        /* the shore's foam: a band where the water meets anything. Two tests: the bed's depth under the pixel reaching nothing (a
-         * beach, the foot of a wall), and the scene's depth around the pixel holding something nearer than the surface (a rock, a
-         * pier, a bank rising out of the water: the edge), read at four points 0.35 yalms out and four 0.9 out. A dense rim at
-         * either, and streaks of foam over three widths past the bed's, a finer scrolling noise read through a soft ramp that opens
-         * toward the rim and surges with the swell's time (its two slow waves beat against each other over the 600 s, seamless
-         * at the wrap); the foam is never a flat white, the noise breaks it. wq.y the shore width (at least 0.8 for the band),
-         * wq.z the foam's strength */
-        "  float fw = max(shore, 0.8);\n"
-        /* (none by the bed's depth where that is the vertex's, vown: a sheet's or a pond's, whose depths step from triangle to
-         * triangle, and the steps were lines of foam) */
-        "  float frim = (1.0 - smoothstep(0.0, fw * 0.6, D)) * (1.0 - vown);\n"
-        "  float freach = (1.0 - smoothstep(fw * 0.3, fw * 3.0, D)) * (1.0 - vown);\n"
-        "  float fedge = 0.0;\n"
-        "  { float2 pxn = float2(0.35, 0.35) / max(fp, 1e-4) / wsz, pxf = float2(0.9, 0.9) / max(fp, 1e-4) / wsz;\n"
-        /* (nearer, but only by up to a tenth of the distance, at least 2 yalms: what rises out of the water there. The ferry's rail
-         * and the monsters on its deck, a few yalms off in front of the sea 300 out, were outlined in foam, 2026-11-21) */
-        "    float zs = pe.z * 0.985, zm = max(pe.z - max(2.0, pe.z * 0.1), 0.0);\n"
-        "    float2 on[4] = { float2(pxn.x, 0.0), float2(-pxn.x, 0.0), float2(0.0, pxn.y), float2(0.0, -pxn.y) };\n"
-        "    float2 of[4] = { float2(pxf.x, pxf.y), float2(-pxf.x, pxf.y), float2(pxf.x, -pxf.y), float2(-pxf.x, -pxf.y) };\n"
-        "    [unroll] for (int ei = 0; ei < 4; ++ei) {\n"
-        "      float zn = water_viewz(%s.SampleLevel(%s, clamp(uv0 + on[ei], uvlo, uvhi), 0).r, zp, ws.x, pe.z);\n"
-        "      float zf = water_viewz(%s.SampleLevel(%s, clamp(uv0 + of[ei], uvlo, uvhi), 0).r, zp, ws.x, pe.z);\n"
-        "      fedge = max(fedge, (zn > zm && zn < zs) ? 1.0 : 0.0);\n"
-        "      fedge = max(fedge, (zf > zm && zf < zs) ? 0.4 : 0.0); } }\n"
-        "  float fsurge = 0.5 + 0.5 * sin(t * 0.209440 + D * 0.9) * sin(t * 0.146608 + p.x * 0.05 + p.z * 0.07);\n"
-        "  float2 xf = p.xz / (0.8 * max(q3.w, 0.25)) + float2(0.32 * t, -0.213333 * t);\n"
-        "  float3 nf = water_noise(xf), nf2 = water_noise(xf * 2.7 + 3.3);\n"
-        "  float ffine = saturate(0.8 / (6.0 * fp) - 1.0);\n"
-        "  float foam_s = nf.x * 0.6 + nf2.x * 0.4 * ffine + (1.0 - ffine) * 0.2;\n"
-        /* the streaks past the rim only where the bed is rising toward it (the depth's slope across the screen): a shallow basin
-         * a yalm deep everywhere (Bastok Markets' fountain) was foam all over */
-        "  float fslope = smoothstep(0.03, 0.2, length(float2(ddx(D), ddy(D))) / max(fp, 1e-4));\n"
-        /* the dense rim only where the bed reaches the surface (a tenth of the band) or rises toward it: a flat shelf a hand under
-         * the surface (a stream's bank shelves, West Ronfaure's) was a pale flat patch of foam with the shelf's straight edges */
-        "  frim *= max(fslope, 1.0 - smoothstep(fw * 0.08, fw * 0.25, D));\n"
-        "  float fdense = max(frim, fedge);\n"
-        "  float fstreak = max(freach * max(fslope, frim), fedge * 0.7) * smoothstep(0.55 - 0.35 * fdense - 0.15 * fsurge, 0.85 - 0.2 * fdense, foam_s);\n"
-        /* (none on a ferry's sea, matrix 5's byte 1 at 3: d3d8_water_sea.h; its whitecaps stay) */
-        "  float fl = wq.z * saturate(fdense * (0.2 + 0.8 * smoothstep(0.42, 0.78, foam_s)) + fstreak) * (u.texm[5][1][0] > 2.5 ? 0.0 : 1.0);\n"
-        /* the foam as bubbles: Worley cells at two scales (0.32 and 0.11 yalms), bright rims and clearer middles, popping and
-         * reforming with time; thin foam breaks into separate bubbles (the cells' middles alone), dense foam (against the bank,
-         * under a fall's foot) is whole, with a darkening under it so it sits on the water. The froth at a fall's foot joins it */
+        "  float fdist = 1000.0, Db;\n" /* (Db: how deep the bed is right under the pixel; 0 with the ground at the surface or over it) */
+        "  { float zc = water_viewz(%s.SampleLevel(%s, uv0, 0).r, zp, ws.x, pe.z);\n"
+        "    float Df = max(hs * (1.0 - zc / pe.z), 0.0);\n"
+        "    Db = Df;\n"
+        "%s"
+        /* out from the pixel eight ways to what stands out of the water, as far as foam goes: a look at a third of the way and one
+         * at the whole, and what's found closed in on by halves. (Taken where it was first seen, the way there jumped, and the foam
+         * with it, along lines as straight as the bank) */
+        "    float fr = min(fw * 1.5, 2.0);\n"
+        "    float3 bp[4];\n" /* the bed a third of that each way, from the camera */
+        "    [unroll] for (int k = 0; k < 8; ++k) {\n"
+        "      float2 at = (k < 4 ? float2(k < 2 ? 1.0 : 0.0, k < 2 ? 0.0 : 1.0) : float2(0.7, k < 6 ? 0.7 : -0.7)) * ((k %% 2 ? -fr : fr) / fp);\n"
+        "      float fk = 0.35, lo = 0.0, hi = 2.0, hh = 0.0;\n"
+        "      float3 hq = 0.0;\n"
+        "      if (k < 4) bp[k] = 0.0;\n"
+        "      [loop] for (int m = 0; m < 7; ++m) {\n"
+        "        float2 uq = clamp(uv0 + round(at * fk) / wsz, uvlo, uvhi), po = (uq - uv0) * wsz;\n"
+        "        float3 rq = rd + rdx * po.x + rdy * po.y;\n"
+        "        float3 q = rq * water_viewz(%s.SampleLevel(%s, uq, 0).r, zp, ws.x, pe.z);\n"
+        "        float qh = dot(up, q) - hs;\n" /* over the surface */
+        "        if (qh > 0.03) { hi = fk; hq = q; hh = qh; } else lo = fk;\n"
+        "        if (k < 4 && m == 0) {\n" /* what hangs over the water is no slope of the bed: the bed carried on level there */
+        "          float up_r = dot(up, rq);\n"
+        "          if (qh > 0.03 && abs(up_r) > 1e-4) q = lerp(q, rq * ((hs - Df) / up_r), smoothstep(0.5, 0.8, qh));\n"
+        "          bp[k] = q; }\n"
+        "        if (hi > 1.5) { if (fk > 0.9) break; fk = 1.0; }\n"
+        "        else fk = (lo + hi) * 0.5; }\n"
+        "      if (hi < 1.5) fdist = min(fdist, length(hq - pe - up * hh) + max(hh - 0.35, 0.0) * 4.0 + 4.0 * fw * smoothstep(0.7, 1.0, hi)); }\n"
+        /* its slope from the bed under the pixel to each side, mostly the side that's flatter: over a ledge in the bed the two sides
+         * taken together gave a slope that isn't there, and the foam a ruled edge along it */
+        "    float3 bc = rd * ((hs - Df) / (abs(hs) > 1e-4 ? hs / pe.z : 1e-4)), ba[2];\n"
+        "    [unroll] for (int ka = 0; ka < 2; ++ka) {\n"
+        "      float3 b0 = bp[ka * 2] - bc, b1 = bc - bp[ka * 2 + 1];\n"
+        "      float h0 = dot(b0, up), h1 = dot(b1, up);\n"
+        "      float w0 = h1 * h1 / max(dot(b1, b1), 1e-6) + 1e-4, w1 = h0 * h0 / max(dot(b0, b0), 1e-6) + 1e-4;\n"
+        "      w0 *= w0; w1 *= w1;\n"
+        "      ba[ka] = (b0 * w0 + b1 * w1) / (w0 + w1); }\n"
+        "    float3 bn = cross(ba[0], ba[1]);\n"
+        "    float bu = dot(bn, up);\n"
+        "    float3 bg = (bn - up * bu) / (abs(bu) > 1e-6 ? bu : 1e-6);\n" /* the bed's slope; it falls along bg */
+        "    float bs = max(length(bg), 1e-4), bd = Df / clamp(bs, 0.05, 1.0);\n"
+        "    if (vown < 0.5 && bd < fw * 1.5) {\n"
+        "      float3 sq = pe - bg / bs * (bd + 0.25);\n" /* the surface a little past the shore */
+        "      float2 so = float2((sq.x / sq.z - rd.x) / rdx.x, (sq.y / sq.z - rd.y) / rdy.y);\n"
+        "      float2 uq = uv0 + round(so) / wsz;\n"
+        "      float sz = water_viewz(%s.SampleLevel(%s, clamp(uq, uvlo, uvhi), 0).r, zp, ws.x, pe.z);\n"
+        "      float sd = any(uq != clamp(uq, uvlo, uvhi)) ? 0.0 : hs * (1.0 - sz / sq.z);\n" /* how deep it is there: the shore is dry */
+        "      fdist = min(fdist, bd + 4.0 * fw * smoothstep(0.005, 0.05, sd)); } }\n",
+        dt, ds,
+        /* (the ground's water: the vertex's depth where the scene has no bed under it, as D) */
+        ground ? "    if (zc / pe.z <= 1.0 || Df >= 24.0) Df = Dv;\n" : "", dt, ds, dt, ds);
+}
+
+/* the shore's foam and the froth at a fall's foot, over col, and the water's edge eased into what it meets; ct and cs, dt and ds the
+ * colour and the depth copy and their samplers (emit_water_shore), fogged: the scene's colour is out of the fog by ff (emit_water_depth) */
+static void emit_water_foam(Sb* b, int ground, int fogged, const char* ct, const char* cs, const char* dt, const char* ds)
+{
+    sb_printf(b, "  float fw = max(shore, 0.8);\n");
+    emit_water_shore(b, ground, dt, ds);
+    sb_printf(b,
+        /* the shore's line uneven by a slow noise (0.7 and 0.27 yalms) and breathing with the swell (two waves that beat against
+         * each other over the 600 s, seamless at the wrap) */
+        "  float fsurge = sin(t * 0.209440 + p.x * 0.31) * sin(t * 0.146608 + p.x * 0.05 + p.z * 0.37);\n"
+        "  float fbreak = water_noise(p.xz / 0.7 + float2(0.106667 * t, -0.106667 * t)).x * 0.65 + water_noise(p.xz / 0.27 - 0.213333 * t).x * 0.35;\n"
+        "  float fsea = u.texm[5][1][0] > 2.5 || hs > 0.0 ? 0.0 : 1.0;\n" /* 0 on a ferry's sea (d3d8_water_sea.h) and from under the water */
+        /* the water thins to nothing where it meets a wall or a bank, over some 0.6 yalms: what goes on under it there is the same
+         * rock, so the two run into each other, where the water stopped at a ruled line */
+        "  float fmeet = lerp(1.0, smoothstep(0.0, 0.4 + 0.4 * fbreak, fdist), fsea);\n"
+        "  if (fmeet < 0.999) {\n"
+        "    float3 fs0 = %s.SampleLevel(%s, uv0, 0).rgb;\n"
+        "%s"
+        "    col.rgb = lerp(fs0, col.rgb, fmeet); }\n"
+        /* the foam's cover: up from nothing at the line itself over a quarter of a yalm, most there, and evenly out again by fw (wq.y
+         * the shore's width, at least 0.8 yalms), that wandering by a quarter either way; wq.z its strength. (From 0.4 to 1.7 of
+         * it, the foam was clumps with bare water between them) */
+        "  float fshore = pow(1.0 - smoothstep(0.0, 1.3, fdist / (fw * (0.85 + 0.35 * fbreak + 0.1 * fsurge))), 1.4) * smoothstep(-0.04, 0.25, fdist);\n"
         "  float fn = foot > 0.0 ? smoothstep(0.32, 0.72, foot_n) * 0.75 + 0.25 : 0.0;\n"
-        "  float fa = saturate(fl * 0.9 + foot * fn * wq.z * 0.9);\n"
-        "  if (fa > 0.003) {\n"
-        "    float fA = saturate(0.32 / (6.0 * fp) - 1.0), fB = saturate(0.11 / (6.0 * fp) - 1.0);\n"
-        "    float2 cA = water_cells(p.xz / 0.32, t * 0.9), cB = water_cells(p.xz / 0.11 + 3.1, t * 1.3);\n"
-        /* the rims soft (a crisp net of white lines on the stream's bank was the first cut) and the two scales cross-faded */
-        "    float rimA = (1.0 - smoothstep(0.0, 0.34, cA.y - cA.x)) * fA, rimB = (1.0 - smoothstep(0.0, 0.4, cB.y - cB.x)) * fB;\n"
-        "    float rim = max(rimA * rimA, rimB * rimB * 0.7);\n"
-        "    float bubA = lerp(1.0, 1.0 - smoothstep(0.25, 0.55, cA.x), fA);\n"
-        "    float dense = smoothstep(0.25, 0.8, fa);\n"
-        "    float body = lerp(bubA, 1.0, dense);\n"
-        "    float bright = 0.6 + 0.4 * rim;\n"
-        "    float fcov = fa * body * (0.78 + 0.22 * rim);\n"
-        "    col.rgb *= 1.0 - 0.18 * dense * fa;\n"
-        "    col.rgb = lerp(col.rgb, saturate(Lc * (0.7 + 0.3 * bright) + 0.08), saturate(fcov)); }\n"
-        "",
-        dt, ds, dt, ds); /* the edge test's depth samples */
+        "  float fs1 = saturate(fshore * fsea * wq.z), fa = saturate(foot * fn * 0.9 * wq.z);\n"
+        "  if (max(fa, fs1) > 0.003) {\n"
+        /* the froth: three layers of value noise (35, 13 and 5 cm), each to its mean where its cells near the pixels' size. Under a
+         * fall it moves the cover's soft step up and down; along a shore it's only a texture in an even veil, never what cuts its
+         * edge, and the water shows through it. (Worley cells of 32 cm were cracked ice, a narrow step through finer noise was
+         * specks, and the soft step along the shores was still ragged patches) */
+        "    float3 ff3 = saturate(float3(0.35, 0.13, 0.05) / (3.0 * fp) - 1.0);\n"
+        "    float3 fz3 = float3(water_noise(p.xz / 0.35 + float2(0.106667 * t, 0.213333 * t)).x, water_noise(p.xz / 0.13 + float2(-0.213333 * t, 0.106667 * t)).x,\n"
+        "        water_noise(p.xz / 0.05 + 0.32 * t).x);\n"
+        "    float froth = dot(lerp(0.5, fz3, ff3), float3(0.5, 0.32, 0.18));\n"
+        "    float fcov = max(fa * smoothstep(0.0, 1.0, fa * 0.9 + (froth - 0.5) * 2.0) * 0.9, fs1 * lerp(0.4, 1.0, smoothstep(0.25, 0.75, froth)) * 0.6);\n"
+        /* its light: the ambient and half the sun's or the moon's (no shadow falls on the water, water.shadows, and most shores lie
+         * under a bank), and never more than some way over the water it lies on: white in the moon's full light it glowed between
+         * banks in the shade. Half of its colour is the water's own */
+        "    float3 flit = saturate((u.ambient.rgb + Lc) * 0.4), flw = float3(0.30, 0.59, 0.11);\n"
+        "    float flc = dot(col.rgb, flw);\n"
+        "    flit *= min(1.0, (flc * lerp(1.6, 2.0, fa) + 0.03) / max(dot(flit, flw), 1e-3));\n"
+        "    flit = lerp(flit, saturate(col.rgb * (dot(flit, flw) / max(flc, 1e-3))), 0.5);\n"
+        "    col.rgb = lerp(col.rgb, flit, saturate(fcov)); }\n",
+        ct, cs, fogged ? "    fs0 = (fs0 - u.fogcolor.rgb * (1.0 - ff)) / ff;\n" : "");
 }
 
 /* emit_water_depth's part for the ocean (water 4): its crests' glow and whitecaps over `col` */
@@ -370,7 +419,11 @@ static void emit_water_ground_fade(Sb* b, const char* dt, const char* ds)
         /* the ground's water fades out where its bed reaches the surface (the collision's depth at the vertex), so a water
          * triangle ending on the bank shows no edge of its own; the foam's rim lies just past the fade */
         /* (the whole sea, byte 1 at 2: by the depth read from the scene under it, its own vertices all deep) */
-        "  col.a *= smoothstep(0.0, max(shore * 0.5, 0.15), seaf > 1.5 ? D : Dv);\n"
+        "  float afade = smoothstep(0.0, max(shore * 0.5, 0.15), seaf > 1.5 ? D : Dv);\n"
+        /* (a pond's cells, flooded a yalm at a time, by the bed drawn under the pixel: by the cells' own depths the water ended
+         * in steps, ruled lines a yalm long, on a bank that comes up through them) */
+        "  if (vpond > 0.5 && hs < 0.0) afade = smoothstep(0.0, 0.1 + 0.16 * fbreak, Db);\n"
+        "  col.a *= afade;\n"
         /* a sheet's holes' cell goes where the ground drawn under it (the depth under the pixel itself) lies at the level: over
          * ground painted as the water (Caedarva Mire's pond) the cells were squares of foam. The clip writes no depth there, so
          * a neighbouring sheet's water under the cell is drawn */
@@ -403,26 +456,67 @@ static void emit_water_open_fog(Sb* b, int fog)
         fog == 3 ? "smoothstep(0.015, 0.06, -hs / max(u.params.w, 1.0))" : "0.0");
 }
 
-/* the pass (water 2): what's under the surface from the scene's copies, by the depth under each pixel; the shore. The ground's
- * water (water 3): the bed's depth from the vertex (the first texture coordinate's x), the rest the same */
-static void emit_water_depth(Sb* b, const GfxVsKey* vk, int ground, int fog, int ocean, int mirror)
+/* D: how deep the bed is under the surface at the pixel; L: the light's way through the water to it; ffl: the least of the sky in
+ * it (emit_water_depth's own, after hs, r1, Dv and cv) */
+static void emit_water_bed(Sb* b, int ground)
 {
-    char ct[32], cs[32], dt[32], ds[32];
+    if (ground)
+        sb_printf(b,
+            /* how deep the bed is under the surface: the scene's depth under the pixel where it is sane (the ground under the
+             * water, which the pass drew first; per pixel, so a pool's bed reads smooth), else the collision's per vertex (facets
+             * over a big triangle: Yuhtunga's pool showed its polygon edges) */
+            "  float Dp = max(hs * (1.0 - r1), 0.0);\n"
+            "  float D = (vown < 0.5 && r1 > 1.0 && Dp < 24.0) ? Dp : Dv;\n" /* (a sane depth: not the far plane; the test no longer
+                                                                  * leans on Dv, which differs chunk to chunk and drew a straight seam mid-pool) */
+            /* the whole sea (matrix 5's byte 1 at 2): the bed read from the scene only near the shore (its fade and foam), the open
+             * sea its own deep past 2 to 6 yalms of it. The game draws the harbour's bed meshes by the camera's distance (Lower
+             * Jeuno: zoomed in they're drawn, out they're not), and the sea read them: bright teal over a bed some yalms down,
+             * dark once they went */
+            "  if (u.texm[5][1][0] > 1.5) D = lerp(D, Dv, smoothstep(2.0, 6.0, D));\n"
+            "  if (u.texm[5][1][0] > 2.5) D = Dv;\n" /* a ferry's sea (byte 1 at 3): deep against the hull too, no shore */
+            /* (not the horizon's sheet, matrix 5's byte 1: shaded as the tiles it carries on from, or it was a lighter second sea) */
+            "  float ffl = u.texm[5][1][0] > 0.5 ? 0.0 : q1.z;\n" /* the sky in it at least a third at a grazing view (fgz) (times the reflection setting): what the game
+                                                       * paints under a stream is a dark bed meant to be seen through its own bright
+                                                       * shimmer sheet, which the water covers; seen through clear water alone the
+                                                       * stream was dark navy at noon */
+            "  float L = lerp(0.5, 0.7, qsh) * D / max(cv, 0.3);\n"); /* the light's way through the water to it, along the view: shorter than the
+                                                          * pass's, so the game's own painting of the stream (its bed, in these zones) shows
+                                                          * through, as the game's stream is clear; at 1.6 a stream was dark navy at noon */
+    else
+        sb_printf(b,
+            "  float D = max(hs * (1.0 - r1), 0.0);\n"   /* how deep the bed is under the surface there */
+            "  float ffl = 0.0;\n"
+            "  float L = dist * (r1 - 1.0);\n");       /* the light's way through the water to the bed. (The floors once here for
+                                                            * Rabao's pond, a depth of 0.3, the way at least the depth and the sky at
+                                                            * least a third, made a town's basin opaque navy; Rabao's pond is the game's
+                                                            * own draw now) */
+}
+
+/* the pass (water 2): what's under the surface from the scene's copies, by the depth under each pixel; the shore. The ground's
+ * water (water 3): the bed's depth from the vertex (the first texture coordinate's x), the rest the same. banks: the stage the
+ * shore is told by, the depth without the characters or the depth copy itself */
+static void emit_water_depth(Sb* b, const GfxVsKey* vk, int ground, int fog, int ocean, int mirror, int banks)
+{
+    char ct[32], cs[32], dt[32], ds[32], bt[32], bs[32];
+    water_tex(bt, bs, sizeof bt, banks);
     water_tex(ct, cs, sizeof ct, 6);
     water_tex(dt, ds, sizeof dt, 7);
     sb_printf(b,
         "  float2 wsz = ws.yz;\n"
+        "  float qsh = u.texm[1][1][0];\n" /* water.shine: 0 the bed seen through it, 1 the mirror (matrix 1's byte 1) */
         "  float2 uv0 = vin.pos.xy / wsz;\n"
         "  float2 uvlo = (u.vp.xy + 1.0) / wsz, uvhi = (u.vp.xy + u.vp.zw - 1.0) / wsz;\n"
-        "  float hs = dot(up, pe);\n"); /* the surface's height over the camera: below it, negative */
+        "  float hs = dot(up, pe);\n" /* the surface's height over the camera: below it, negative */
+        "  float3 rd = pe / pe.z, rdx = ddx(rd), rdy = ddy(rd);\n"); /* the view through the pixel, and a pixel across and down */
     if (ground)
         sb_printf(b,
             /* the vertex's depth (d3d8_water.h BAKE_STRIDE), negated for a chunk's own water where the chunk writes depth: the
              * scene's depth under that is the chunk's own, 3 cm down, and read as the bed it was foam from bank to bank (Caedarva
-             * Mire's pond, West Ronfaure's pale triangle). BAKE_FILL_TAG over it for a sheet's holes' cells */
+             * Mire's pond, West Ronfaure's pale triangle). BAKE_FILL_TAG over it for a sheet's holes' cells, BAKE_POND_TAG for the
+             * cells of a pond flooded from a layer */
             "  float tv = %s;\n"
-            "  float vown = tv < 0.0 ? 1.0 : 0.0, vfill = tv > 500.0 ? 1.0 : 0.0;\n"
-            "  float Dv = max(tv < 0.0 ? -tv : tv - 1000.0 * vfill, 0.0);\n"
+            "  float vown = tv < 0.0 ? 1.0 : 0.0, vpond = tv > 1500.0 ? 1.0 : 0.0, vfill = tv > 500.0 && tv < 1500.0 ? 1.0 : 0.0;\n"
+            "  float Dv = max(tv < 0.0 ? -tv : tv - 1000.0 * vfill - 2000.0 * vpond, 0.0);\n"
             "  float r0 = 1.0;\n"
             "  float D0 = Dv;\n",
             vk->ntex ? "vin.t0.x" : "0.0");
@@ -459,35 +553,7 @@ static void emit_water_depth(Sb* b, const GfxVsKey* vk, int ground, int fog, int
     else
         sb_printf(b, "  float ffx = 1.0;\n");
     emit_water_caustics(b, ground);
-    if (ground)
-        sb_printf(b,
-            /* how deep the bed is under the surface: the scene's depth under the pixel where it is sane (the ground under the
-             * water, which the pass drew first; per pixel, so a pool's bed reads smooth), else the collision's per vertex (facets
-             * over a big triangle: Yuhtunga's pool showed its polygon edges) */
-            "  float Dp = max(hs * (1.0 - r1), 0.0);\n"
-            "  float D = (vown < 0.5 && r1 > 1.0 && Dp < 24.0) ? Dp : Dv;\n" /* (a sane depth: not the far plane; the test no longer
-                                                                  * leans on Dv, which differs chunk to chunk and drew a straight seam mid-pool) */
-            /* the whole sea (matrix 5's byte 1 at 2): the bed read from the scene only near the shore (its fade and foam), the open
-             * sea its own deep past 2 to 6 yalms of it. The game draws the harbour's bed meshes by the camera's distance (Lower
-             * Jeuno: zoomed in they're drawn, out they're not), and the sea read them: bright teal over a bed some yalms down,
-             * dark once they went */
-            "  if (u.texm[5][1][0] > 1.5) D = lerp(D, Dv, smoothstep(2.0, 6.0, D));\n"
-            "  if (u.texm[5][1][0] > 2.5) D = Dv;\n" /* a ferry's sea (byte 1 at 3): deep against the hull too, no shore */
-            /* (not the horizon's sheet, matrix 5's byte 1: shaded as the tiles it carries on from, or it was a lighter second sea) */
-            "  F = max(F, u.texm[5][1][0] > 0.5 ? 0.0 : 0.35 * q1.z);\n" /* the sky in it at least a third (times the reflection setting): what the game
-                                                       * paints under a stream is a dark bed meant to be seen through its own bright
-                                                       * shimmer sheet, which the water covers; seen through clear water alone the
-                                                       * stream was dark navy at noon */
-            "  float L = 0.7 * D / max(cv, 0.3);\n"); /* the light's way through the water to it, along the view: shorter than the
-                                                          * pass's, so the game's own painting of the stream (its bed, in these zones) shows
-                                                          * through, as the game's stream is clear; at 1.6 a stream was dark navy at noon */
-    else
-        sb_printf(b,
-            "  float D = max(hs * (1.0 - r1), 0.0);\n"   /* how deep the bed is under the surface there */
-            "  float L = dist * (r1 - 1.0);\n");       /* the light's way through the water to the bed. (The floors once here for
-                                                            * Rabao's pond, a depth of 0.3, the way at least the depth and the sky at
-                                                            * least a third, made a town's basin opaque navy; Rabao's pond is the game's
-                                                            * own draw now) */
+    emit_water_bed(b, ground);
     sb_printf(b,
         "  float clar = ws.w;\n"
         "  float dm = 1.0 - exp(-D * 2.0 / (clar * max(q2.z, 0.05)));\n"
@@ -497,10 +563,23 @@ static void emit_water_depth(Sb* b, const GfxVsKey* vk, int ground, int fog, int
          * took it over. (Its body once took half of what was drawn behind it, meant for the dome's painted sea; behind Lower Jeuno's
          * sea is VanaCore's sky or nothing, and the sea came out a flat grey from above) */
         "  float wopen = smoothstep(8.0, 30.0, D);\n"
+        /* how far the water mirrors more than it would by its angle alone (fgz; the floors of the sky's share above and the
+         * world's, emit_water_mirror): wholly at a grazing view and over deep water, least looking down into a shallow, where
+         * the bed is to be seen. The same floor at every angle, a third of it sky and half of it the shore, was a mirror
+         * laid in a stream. The fine ripples take from it and give to it (foam_n), so it's never one even sheet. water.shine
+         * (qsh) brings that mirror back, whole at 1 */
+        "  float fgz = 1.0 - saturate(dot(up, V));\n"
+        "  fgz = lerp(max(saturate(fgz * fgz * 1.7), smoothstep(3.0, 9.0, D)), 1.0, qsh);\n"
+        "  float frf = lerp(0.55 + 0.9 * foam_n, 1.0, max(wopen, qsh));\n"
+        "  F = max(F, ffl * lerp(0.10, 0.35, fgz) * frf);\n"
         "  F *= 1.0 - 0.45 * wopen;\n"
         /* what shows through is at most 85% of the bed: the water's own colour is in it even a hand deep (the game's basin in
          * Bastok Markets is a clear green over its mosaic) */
         "  float3 tr = exp(-L * float3(1.5, 1.0, 0.8) / clar) * 0.85;\n"
+        "");
+    if (!ocean)
+        emit_water_silt(b);
+    sb_printf(b,
         "  float3 under = sc * tr + bodyc * (1.0 - tr);\n"
         "  float shore = max(wq.y, 0.02);\n"
         "  float edge = smoothstep(0.0, shore * 0.5, D);\n"
@@ -536,19 +615,35 @@ static void emit_water_depth(Sb* b, const GfxVsKey* vk, int ground, int fog, int
         "  if (hs > 0.0) col.rgb = lerp(sc_raw, shallow * 1.4, 0.45);\n"
         "",
         ocean ? "  q_relo = min(q_relo, 0.3);\n" : "");
-    emit_water_foam(b, dt, ds);
+    if (!ocean)
+        emit_water_afloat(b);
+    emit_water_foam(b, ground, fog != 0, ct, cs, bt, bs);
     if (ocean)
         emit_water_whitecaps(b);
     emit_water_open_fog(b, fog);
     if (ground)
-        emit_water_ground_fade(b, dt, ds);
+        emit_water_ground_fade(b, bt, bs);
+}
+
+/* emit_water_fs's look for a draw's key: what it has in its stages (the shore's depth isn't what the others are) */
+static int water_look(const GfxFsKey* k)
+{
+    int look = 0;
+    static const uint8_t BIT[4] = { 8, 4, 2, 1 }; /* stages 0 to 3 */
+    for (int i = 0; i < 6; ++i)
+        if (k->water >= 2 && k->st[i].tex && k->st[i].ncoord == WATER_SHORE_COORD)
+            look |= (i + 1) << 4;
+        else if (i < 4 && k->st[i].tex && (i || k->water >= 2))
+            look |= BIT[i];
+    return look;
 }
 
 /* the pixel function's body for a draw made VanaCore's water (GfxFsKey.water): 1 in its place, 2 the water pass, 3 the
  * ground's water in the pass; fog the draw's pixel fog mode (GfxFsKey.fog); look's bit 0: the world mirrored in the water is
  * in stage 3 (d3d8_water_mirror.h), bit 1: the rain lands on it, its shelter map in stage 2 (d3d8_rain.h rain_water_bind), bit 2:
  * the sky alone in stage 1 for the mirror's sky (gfx_sky_copy), bit 3: what it mirrors ray traced, in stage 0
- * (gfx_hlsl_water_rays.h) */
+ * (gfx_hlsl_water_rays.h); from bit 4: the stage, and one, the scene's depth without its characters is in (WATER_SHORE_COORD; 0
+ * none: the depth copy's) */
 static void emit_water_fs(Sb* b, const GfxVsKey* vk, int water, int fog, int look)
 {
     const int mirror = (look & (1 | 8)) ? ((look & 1) ? WATER_HAS_WORLD : 0) | ((look & 4) ? WATER_HAS_SKY : 0) | ((look & 8) ? WATER_HAS_RAYS : 0) : 0;
@@ -556,7 +651,7 @@ static void emit_water_fs(Sb* b, const GfxVsKey* vk, int water, int fog, int loo
     emit_water_surface(b, water, water >= 2 && (look & 2));
     emit_water_light(b, vk);
     if (water >= 2)
-        emit_water_depth(b, vk, water >= 3, fog, water == 4, mirror);
+        emit_water_depth(b, vk, water >= 3, fog, water == 4, mirror, look >> 4 ? (look >> 4) - 1 : 7);
     else
         sb_printf(b,
             "  float3 body = lerp(deep, shallow, saturate(q2.z * (0.1 + 0.7 * pow(1.0 - cv, 1.5))));\n"

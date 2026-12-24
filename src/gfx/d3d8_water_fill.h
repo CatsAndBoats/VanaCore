@@ -44,7 +44,7 @@ typedef struct FillGrid
     int boxed;
     float x0, z0, y; /* its first cell's corner in the world, and the level */
     uint32_t nx, nz;
-    float tag; /* added to its cells' depths: BAKE_FILL_TAG for a sheet's holes (bake_fill), 0 for a flooded pond's */
+    float tag; /* added to its cells' depths: BAKE_FILL_TAG for a sheet's holes (bake_fill), BAKE_POND_TAG for a pond flooded from a layer, 0 for one from its surface */
     int pond;  /* a pond's surface flooded (bake_flood): its sheet's cells water whatever the collision has under them, the pond's
                 * out from them where its water floors are at the level or under it, every cell BAKE_DEEP deep */
     int flood; /* bake_flood's (either kind): a cell with a point over what lies well under the level is none (fill_wet) */
@@ -399,7 +399,7 @@ static void bake_flood(WaterBake* b, float y, int pond, int own)
     /* (not at a sea's level: VanaCore's sea plane is its water) */
     const int ok = !(g_sea.n >= SEA_LEAST && sea_zone() && fabsf(y - g_sea.y) <= 1.5f) && fill_grid(b, y, FLOOD_REACH + FILL_REACH, &g);
     if (ok)
-        fill_cover(b, &g), g.pond = pond, g.flood = 1;
+        fill_cover(b, &g), g.pond = pond, g.flood = 1, g.tag = pond ? 0.0f : BAKE_POND_TAG;
     g_bake_nv = b->at, b->n = 0; /* the layer's triangles (the last in the pool) let go; the flood's cells take their place */
     if (!ok)
         return;

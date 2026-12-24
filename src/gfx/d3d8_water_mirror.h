@@ -159,7 +159,7 @@ static void water_mirror(const GfxTex* color, const GfxScene* s, int has_sea, fl
 {
     float inv[16], level;
     g_wmirror.tex = g_wmirror.sky = NULL, g_wmirror_lost = 0;
-    if (!(g_water_set.mirror > 0.0f) || !g_water_set.pass || g_water_set.view || !water_affine_inv(inv, s->view))
+    if (!(g_water_mirror > 0.0f) || !g_water_set.pass || g_water_set.view || !water_affine_inv(inv, s->view))
         return;
     /* none of the water shows, and hasn't for some frames (a town's sea, in the frame and behind its buildings: Lower Jeuno's
      * crowd was drawn again for it every frame, 1.4 ms of the GPU's 33): no world drawn again, no sky kept. Back within a few
@@ -183,7 +183,7 @@ static void water_mirror(const GfxTex* color, const GfxScene* s, int has_sea, fl
 }
 
 /* The mirror on one of the water's draws (after water_pass_draw): stage 3 (clamped, filtered), and texture matrix 2's bytes 0-4 its
- * strength (water.mirror), its level, how far the waves push it about (water.mirror.waves) and the projection's x and y
+ * strength (g_water_mirror), its level, how far the waves push it about (water.mirror.waves) and the projection's x and y
  * scales (the pixel function finds the sky a level surface mirrors on the screen by them). This frame's, or the frame
  * before's for a water draw that comes after the frame counter moved on (water_keep's late ones). And the rays' picture in stage 0,
  * with the mirror or without */
@@ -201,7 +201,7 @@ static void water_mirror_bind(GfxDraw* d)
     }
     float* m = d->u.texm[2];
     memset(m, 0, 64);
-    m[0] = g_water_set.mirror, m[1] = g_wmirror.level, m[2] = g_water_set.mirror_waves;
+    m[0] = g_water_mirror, m[1] = g_wmirror.level, m[2] = g_water_set.mirror_waves;
     m[3] = g_scene.s.proj[0], m[4] = g_scene.s.proj[5]; /* (the sky's place on the screen by its direction) */
     if (g_wmirror.sky) /* the sky alone in stage 1, read at that place: nothing nearer stands over it there */
     {

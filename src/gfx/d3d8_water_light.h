@@ -115,6 +115,7 @@ static void water_shade(GfxDraw* d, const float lo[3], const float hi[3], const 
     d->u.texm[5][0] = (float)g_water_set.probe; /* matrix 5's byte 0: the probe (water.probe), 0 otherwise */
     memset(d->u.texm[2], 0, 64); /* matrix 2: the mirror's and the rain's, set on the pass's draws (water_mirror_bind, rain_water_bind); none here */
     d->u.texm[5][2] = g_water_set.caustics, d->u.texm[5][3] = g_water_set.relief; /* bytes 2 and 3 */
+    memset(d->u.texm[1], 0, 64), d->u.texm[1][0] = g_water_set.debris, d->u.texm[1][1] = g_water_set.shine; /* matrix 1's bytes 0 and 1 (the rays' draws put their own there) */
     water_feet_set(d->u.texm[5], lo, hi);
     if (rect && g_water_tiles < WATER_RECTS)
     {

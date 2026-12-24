@@ -113,6 +113,60 @@ static int bake_moving(uintptr_t key, uint32_t count, uint32_t prim, const float
     return moved;
 }
 
+/* An additive layer of the game's (b, seed 1) over a pond flooded from it: 1 when most of it (LAYER_UNDER of its area) lies over
+ * flooded cells at its level, and the game's draw is to be left out. The layers are the game's look of the water, two or three of
+ * them lapping over each other a hand apart; still drawn, 3 cm under VanaCore's surface and after it, they were laid over it in
+ * places: tones that changed along the layers' own edges, sawteeth where the two surfaces met (Giddeus' pool). One lying mostly
+ * over dry ground stays the game's. Told once, and again when more has been flooded (flood_pump) */
+#define LAYER_UNDER 0.6f
+static int bake_layer_under(WaterBake* b, const GfxDraw* d, uint32_t nverts, const float* W)
+{
+    if (b->under_at == g_flood_n + 1)
+        return b->under;
+    const GfxElem* e = &d->vs.el[GFX_R_POSITION];
+    float all = 0.0f, wet = 0.0f;
+    for (uint32_t k = 0; k < b->count; ++k)
+    {
+        float o[3][3];
+        int c = 0;
+        for (; c < 3; ++c)
+        {
+            const int32_t row = bake_row(d, b->prim == GFX_TRIANGLELIST ? 3 * k + (uint32_t)c : k + (uint32_t)c);
+            float v[3];
+            if (row < 0 || (uint32_t)row >= nverts)
+                break;
+            memcpy(v, (const uint8_t*)d->cpu[e->stream] + (size_t)row * g_dev.cur.stride[e->stream] + d->u.offset[GFX_R_POSITION], 12);
+            for (int j = 0; j < 3; ++j)
+                o[c][j] = v[0] * W[j] + v[1] * W[4 + j] + v[2] * W[8 + j] + W[12 + j];
+        }
+        if (c < 3)
+            continue;
+        const float area = fabsf((o[1][0] - o[0][0]) * (o[2][2] - o[0][2]) - (o[2][0] - o[0][0]) * (o[1][2] - o[0][2]));
+        const float x = (o[0][0] + o[1][0] + o[2][0]) / 3.0f, y = (o[0][1] + o[1][1] + o[2][1]) / 3.0f, z = (o[0][2] + o[1][2] + o[2][2]) / 3.0f;
+        all += area;
+        if (flood_at((int)floorf(x), (int)floorf(z), (int)lrintf(y * 2.0f), 0))
+            wet += area;
+    }
+    b->under = all > 0.0f && wet >= LAYER_UNDER * all;
+    b->under_at = g_flood_n + 1;
+    if (g_water_set.log)
+        rt_log("[recomp] water: an additive layer at %.2f, x %.0f..%.0f z %.0f..%.0f, %.0f%% over flooded water: %s\n", b->lo[1], b->lo[0],
+            b->hi[0], b->lo[2], b->hi[2], all > 0.0f ? wet / all * 100.0f : 0.0f, b->under ? "left out" : "the game's");
+    return b->under;
+}
+
+/* ... by its mesh alone, for a draw whose place can't be told this frame (water_frames) */
+static int bake_layer_known(uintptr_t key, uint32_t count, uint32_t prim)
+{
+    for (uint32_t h = bake_hash(key, count, prim), k = 0; k < BAKE_HASH && g_bake_ix[h]; ++k, h = (h + 1) & (BAKE_HASH - 1))
+    {
+        const WaterBake* b = &g_bake[g_bake_ix[h] - 1];
+        if (b->under && b->key == key && b->count == count && b->prim == prim)
+            return 1;
+    }
+    return 0;
+}
+
 /* a box (lo, hi: in the world) reaching the collision's water: within its box in x and z, and not under the beds or more than 12
  * yalms over them */
 static int bake_reaches(const float lo[3], const float hi[3])

@@ -180,6 +180,8 @@ static void water_horizon_pass(const GfxScene* s, int copies, GfxTex* colour_cop
             d.samp[4 + c] = (GfxSampler){ 1, 1, 1, 2, 3, 2, 8, 0, 0, 0, { 0, 0 }, 0 }; /* WRAP, LINEAR, ANISOTROPIC x8, mips */
         }
     }
+    if (copies && !g_water_set.view)
+        water_shore_bind(&d); /* (again: the cascades have taken their stages) */
     d.pipe.blend = 1, d.pipe.src = 5, d.pipe.dst = 6, d.pipe.op = 1; /* SRCALPHA, INVSRCALPHA, ADD */
     water_tris_draw(&d);
     if (full)

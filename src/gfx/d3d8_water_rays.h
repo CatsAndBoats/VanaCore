@@ -25,7 +25,7 @@ static void water_rays_free(void)
 static int water_rays_begin(const uint32_t vp[6])
 {
     g_wrays.ready = 0;
-    if (!gfx_water_rays_ready() || !(g_water_set.mirror > 0.0f) || !g_water_set.pass || g_water_set.view)
+    if (!gfx_water_rays_ready() || !(g_water_mirror > 0.0f) || !g_water_set.pass || g_water_set.view)
         return 0;
     const float share = fminf(fmaxf(g_water_set.mirror_scale, 0.1f), 1.0f);
     const uint32_t w = (uint32_t)fmaxf((float)vp[2] * share, 64.0f), h = (uint32_t)fmaxf((float)vp[3] * share, 64.0f);

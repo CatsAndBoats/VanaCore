@@ -139,6 +139,8 @@ typedef struct GfxVsKey
 
 /* GfxFsKey.water: a draw of the water into the target of what it mirrors, ray traced (d3d8_water_rays.h, gfx_hlsl_water_rays.h) */
 #define GFX_WATER_RAYS 5
+/* GfxStage.ncoord of the stage a draw of the water pass's has the scene's depth without its characters in (d3d8_water_shore.h) */
+#define WATER_SHORE_COORD 3
 
 typedef struct GfxStage
 {

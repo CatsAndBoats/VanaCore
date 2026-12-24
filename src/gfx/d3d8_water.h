@@ -129,12 +129,25 @@ static int water_ground_under(const float lo[3], const float hi[3]); /* below */
 static void sea_note(const float lo[3], const float hi[3], int own); /* below: a tile's level, for the sea drawn on to the horizon */
 static int sea_own(const float lo[3], const float hi[3]);            /* below: a tile of the sea, dropped for VanaCore's plane */
 
+/* How strongly the world is mirrored now: the night's strength (water.mirror.night) to the day's (water.mirror) by the game's
+ * clock, the Time of Day held too, over the settled snow's hours (d3d8_snowfall.h sf_bright): up 05:30 to 06:40, down 18:00 to
+ * 19:00. The day's while the clock isn't known (0). Each frame's from water_pass */
+static float g_water_mirror = 1.0f;
+static float sf_ramp(float lo, float hi, float m); /* d3d8_snowfall.h */
+static void water_mirror_clock(float minute)
+{
+    const WaterSettings* w = &g_water_set;
+    const float day = minute > 0.0f ? sf_ramp(330.0f, 400.0f, minute) - sf_ramp(1080.0f, 1140.0f, minute) : 1.0f;
+    g_water_mirror = w->mirror_night + (w->mirror - w->mirror_night) * day;
+    gfx_set_water_refl(w->enabled && !w->style ? g_water_mirror : 0.0f, w->mirror_reach, w->mirror_waves);
+}
+
 void d3d8_set_water(const WaterSettings* s)
 {
     g_water_set = *s;
     g_water_mode = s->enabled && s->style && !g_water_zone_off ? 1 : 0;
     /* Water Style Game (style 0): the game's own water, reflecting by the scene effects (gfx_shared.h gfx_set_water_refl) */
-    gfx_set_water_refl(s->enabled && !s->style ? s->mirror : 0.0f, s->mirror_reach, s->mirror_waves);
+    water_mirror_clock(g_scene.s.vana_minute);
     gfx_set_water_rays(g_water_mode == 1 && s->pass && s->mirror > 0.0f); /* ... and VanaCore's own, by rays (d3d8_water_rays.h) */
     g_water_turn[0] = cosf(s->direction * 0.01745329252f), g_water_turn[1] = sinf(s->direction * 0.01745329252f);
 }
@@ -312,6 +325,7 @@ static void water_view(GfxDraw* d, uint32_t rgb)
 }
 #include "d3d8_water_light.h" /* the sun, the moon and the ambient the water is shaded by (water_lights, water_sun, water_shade) */
 #include "d3d8_water_rays.h" /* what the water mirrors, ray traced (water_rays_begin, water_rays_draw) */
+#include "d3d8_water_shore.h" /* the scene's depth before its characters, for the shores (water_shore_take, water_shore_bind) */
 #include "d3d8_water_tris.h" /* the triangles debug view (water_tris_draw; debug=34) */
 
 
@@ -772,58 +786,14 @@ static struct
     uint32_t w, h, frame;
 } g_water_late;
 static void water_pass_draw(GfxDraw* d, GfxTex* colour_copy, GfxTex* depth_copy, uint32_t w, uint32_t h, const GfxScene* s);
+static void water_shore_bind(GfxDraw* d);  /* d3d8_water_shore.h: the scene's depth without its characters, once the rest is bound */
 static void water_mirror_bind(GfxDraw* d); /* d3d8_water_mirror.h: the world mirrored in the water, on one of the pass's draws */
 static void water_mirror_late(GfxDraw* d, uint32_t prim, uint32_t count); /* ... on one after the pass */
 static void rain_water_bind(GfxDraw* d);   /* d3d8_rain.h: the rain's drops landing on it, after water_mirror_bind */
 static int g_wmirror_lost; /* ... the device was lost since its mirror was made: the back end's texture went with it */
 static uint32_t g_water_late_at; /* the scene's frame a water draw last came after the pass (water_keep): water_mirror */
 
-/* A draw kept for the pass reads the game's textures and buffers as they were when it was kept; the game may release them
- * before the scene ends (at a zone change, a settings reload: the kept draw's vertex buffer or shimmer texture gone), and
- * drawn then it handed Direct3D 11 freed views (DXMT's "pure virtual function called" trap on the pass's first draw, Yuhtunga
- * Jungle, three times). So d3d8.c's object release drops every kept draw that reads the object (count 0: gfx_draw skips it) */
-static void water_kept_drop(const GfxTex* t, const GfxBuf* b)
-{
-    if (!t && !b)
-        return;
-    for (uint32_t i = 0; i < g_water_kept_n; ++i)
-    {
-        GfxDraw* d = &g_water_kept[i].d;
-        int reads = 0;
-        for (int j = 0; j < 8 && !reads; ++j)
-            reads = t && d->tex[j] == t;
-        for (int s = 0; s < GFX_NSTREAMS && !reads; ++s)
-            reads = b && d->buf[s] == b;
-        if (reads || (b && d->ibuf == b))
-            d->count = 0;
-    }
-}
-
-/* A kept draw's static streams and indices copied too (its vertices as the CPU has them now, d->cpu): the game writes some of its
- * "static" buffers again within a frame (d3d8.c Buffer_Lock marks them for upload, and the upload goes in command order), so a
- * kept draw read from the buffer at the scene's end drew whatever the game had put there since, through the tile's matrices:
- * thin stray triangles of water on the ground (Lower Jeuno's terrace, by the statue). Too large to copy: read from the buffer */
-static void water_keep_static(WaterKept* k, const GfxDraw* d, uint32_t prim, uint32_t count)
-{
-    for (int s = 0; s < GFX_NSTREAMS; ++s)
-    {
-        if (!d->buf[s] || !d->cpu[s] || !d->cpu_size[s] || d->cpu_size[s] > WATER_KEEP_COPY)
-            continue;
-        void* v = water_copy_room(&k->copy[s], &k->copy_cap[s], d->cpu_size[s]);
-        if (!v)
-            continue;
-        memcpy(v, d->cpu[s], d->cpu_size[s]);
-        k->d.data[s] = v, k->d.size[s] = d->cpu_size[s];
-        k->d.buf[s] = NULL, k->d.buf_off[s] = 0;
-    }
-    if (d->indices && d->ibuf)
-    {
-        const uint32_t n = water_prim_indices(prim, count) * (d->index_size ? d->index_size : 2);
-        void* v = n <= WATER_KEEP_COPY ? water_copy_room(&k->icopy, &k->icopy_cap, n) : NULL;
-        if (v)
-            memcpy(v, d->indices, n), k->d.indices = v, k->d.ibuf = NULL, k->d.ibuf_off = 0;
-    }
-}
+#include "d3d8_water_kept.h" /* a kept draw let go of with what it reads, and its static streams copied (water_kept_drop, water_keep_static) */
 
 /* Keeps the draw for the pass (kind: what water_draw gave; 2 is a draw to keep), from draw_packet once the world's light is on
  * it. 0 for any other kind, or when it can't be kept (the scene is done: a late draw; the target is a level or face of a
@@ -862,6 +832,7 @@ static int water_keep(GfxDraw* d, uint32_t prim, uint32_t count, int kind)
             water_pass_draw(d, cc, dc, w, h, &g_scene.s);
             water_mirror_late(d, prim, count);
             rain_water_bind(d);
+            water_shore_bind(d);
             g_water_as_is = 0;
             return 0;
         }
@@ -976,6 +947,7 @@ static void water_pass_draw(GfxDraw* d, GfxTex* colour_copy, GfxTex* depth_copy,
 #define BAKE_STRIDE 4 /* x, y, z, the bed's depth: negated for a chunk that writes depth (the scene's depth under its water is its
                        * own: the pixel function takes the vertex's), plus BAKE_FILL_TAG for a hole's cell (bake_fill) */
 #define BAKE_FILL_TAG 1000.0f
+#define BAKE_POND_TAG 2000.0f /* ... or this, for a cell of a pond flooded from an additive layer (bake_flood): its bed is the scene's */
 typedef struct WaterBake
 {
     uintptr_t key;     /* the draw's first vertex on the CPU, and its indices */
@@ -986,6 +958,8 @@ typedef struct WaterBake
     uint32_t gen;      /* the sea's generation it was baked at (g_sea.gen): one without water is looked at again once the sea's level is known */
     float t[3];        /* where it was drawn: its world matrix's translation (bake_find: one mesh at several places, an entry each) */
     int seed;          /* 1 an additive layer, 2 a pond's surface: its pond flooded from it (bake_flood), its own triangles not the water; 3 a surface over a bed (d3d8_water_over.h) */
+    int under;         /* an additive layer lying in flooded water: the game's own draw left out (bake_layer_under) */
+    uint32_t under_at; /* ... as told with this many cells flooded, and one (0: not looked at yet) */
     int wet;           /* in g_bake_wet */
     int moved;         /* its mesh is a model the game moves: no water (bake_moving) */
 } WaterBake;
@@ -1084,6 +1058,7 @@ static void water_device_lost(void)
     ocean_lost();
     g_wmirror_lost = 1;
     water_rays_free();
+    water_shore_free();
 }
 
 /* the CPU row of index slot i of the draw (its own row for a draw without indices) */
@@ -1236,8 +1211,8 @@ static int water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_
         return 0;
     float W[16];
     water_frames(W);
-    if (g_water_folded < 0) /* the world can't be told this frame: looked at another time */
-        return 0;
+    if (g_water_folded < 0) /* the world can't be told this frame: looked at another time (a layer known to lie in the water left out) */
+        return kind == 2 && bake_layer_known((uintptr_t)d->cpu[e->stream] ^ ((uintptr_t)d->indices << 1), count, prim);
     g_bake_folded += g_water_folded != 0;
     const uintptr_t key = (uintptr_t)d->cpu[e->stream] ^ ((uintptr_t)d->indices << 1);
     WaterBake* b = bake_find(key, count, prim, &W[12]);
@@ -1281,6 +1256,8 @@ static int water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_
     }
     if (b->n)
         b->seen = g_scene.frame;
+    if (kind == 2 && b->seed == 1 && fabsf(b->t[0] - W[12]) + fabsf(b->t[2] - W[14]) < 1.5f) /* (past BAKE_PLACES: another place's entry) */
+        return bake_layer_under(b, d, nverts, W);
     return !d->pipe.blend && d->depth.zwrite && bake_sea_sheet(b);
 }
 
@@ -1314,6 +1291,7 @@ static void water_ground_setup(GfxDraw* d, const GfxScene* s, int copies, GfxTex
     mat_mul(d->u.wvp, s->view, s->proj);
     memcpy(d->u.wv, s->view, 64);
     memcpy(d->u.wvit, I, 64);
+    view_depth(d->u.wvit, s->proj); /* its depth worked out as the game's own draws' is: level with what lies at its height */
     d->pipe.write_mask = 0xF;
     d->depth.zenable = 1, d->depth.zwrite = 1, d->depth.zfunc = 4; /* LESSEQUAL */
     /* blended by its alpha: the shader fades the ground's water out where its bed reaches the surface, so a chunk's water
@@ -1331,6 +1309,7 @@ static void water_ground_setup(GfxDraw* d, const GfxScene* s, int copies, GfxTex
         water_pass_draw(d, colour_copy, depth_copy, w, h, s), d->fs.water = 3;
         water_mirror_bind(d); /* (the water's draws alone: the rain's pass sets its draw up by water_pass_draw too) */
         rain_water_bind(d);
+        water_shore_bind(d);
     }
 }
 
@@ -1427,6 +1406,7 @@ static void water_pass_draws(const WaterPass* p)
             water_pass_draw(d, p->colour_copy, p->depth_copy, p->w, p->h, p->s);
             water_mirror_bind(d);
             rain_water_bind(d);
+            water_shore_bind(d);
         }
         water_tris_draw(d);
     }
@@ -1446,6 +1426,7 @@ static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
     float sea_y;
     const int horizon = g_water_mode == 1 && (g_water_set.horizon || (g_water_set.sea && g_sea.n >= SEA_LEAST)) && sea_level(&sea_y);
     g_scene.s.water_noshadow = 0;
+    water_mirror_clock(s->vana_minute);
     if ((!g_water_kept_n && !floors && !horizon) || !color)
         return;
     GfxTex *colour_copy = NULL, *depth_copy = NULL;

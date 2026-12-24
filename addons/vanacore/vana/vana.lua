@@ -2183,7 +2183,7 @@ local function draw_range(row, id, sx, cy, enabled, alpha, width, value_w)
         if st.picker ~= nil and st.picker.id == id and st.picker.row == part then
             st.picker = nil
         else
-            open_number(part, id, cy, row.label .. (value_clicked == 1 and ', lowest' or ', highest'))
+            open_number(part, id, cy, row.label .. ', ' .. (row.pins or { 'lowest', 'highest' })[value_clicked])
         end
     end
     if reset_clicked then

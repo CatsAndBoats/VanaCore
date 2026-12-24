@@ -1081,8 +1081,7 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
     }
     if (k->water && !depth_only(vk) && !vk->rhw)
     {
-        emit_water_fs(b, vk, k->water, k->fog,
-            (k->st[3].tex != 0) | (k->st[2].tex != 0) << 1 | (k->st[1].tex != 0) << 2 | (k->water >= 2 && k->st[0].tex != 0) << 3);
+        emit_water_fs(b, vk, k->water, k->fog, water_look(k));
         emit_fs_tail(b, k, vk, "col", 1);
         return;
     }

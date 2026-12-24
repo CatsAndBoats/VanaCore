@@ -52,13 +52,17 @@ static void read_water(When when)
     g_water_floors = water.enabled != 0 && water.style != 0 && (water.detect >= 2 || water.horizon != 0 || water.sea != 0);
     water.falls = number(L"water.falls", 1.0f, 0.0f, 3.0f);    // a waterfall's churn and foam on the water it lands in
     water.caustics = number(L"water.caustics", 1.0f, 0.0f, 3.0f); // the rippling light on the bed in shallow water
+    water.debris = number(L"water.debris", 1.0f, 0.0f, 3.0f);     // fine bits adrift on and in the water
+    water.shine = number(L"water.shine", 0.0f, 0.0f, 1.0f);       // 0 soft water, its bed showing, to 1 a mirror
     water.relief = number(L"water.relief", 1.0f, 0.0f, 3.0f);     // the wavelets lit as slopes, the refraction with them
     water.sea = flag(L"water.sea", true) ? 1 : 0;                // the game's sea tiles replaced by VanaCore's one sea plane
     water.shadows = flag(L"water.shadows", false) ? 1 : 0;        // the sun's shadows on the water (off: none fall on it)
     // the world mirrored in the water (d3d8_water_mirror.h): water.mirror its strength (0 off), water.mirror.scale the mirror's size
     // as a share of the scene's each way, water.mirror.reach how far from the camera what's mirrored reaches (yalms, 0 all of it),
     // water.mirror.waves how far the waves push it about
-    water.mirror = number(L"water.mirror", 1.0f, 0.0f, 2.0f);
+    // water.mirror.night: its strength at night, never over the day's (a slider's two pins)
+    water.mirror = number(L"water.mirror", 1.15f, 0.0f, 2.0f);
+    water.mirror_night = std::min(number(L"water.mirror.night", 0.5f, 0.0f, 2.0f), water.mirror);
     water.mirror_scale = number(L"water.mirror.scale", 0.5f, 0.25f, 1.0f);
     water.mirror_reach = number(L"water.mirror.reach", 300.0f, 0.0f, 2000.0f);
     water.mirror_waves = number(L"water.mirror.waves", 1.0f, 0.0f, 4.0f);

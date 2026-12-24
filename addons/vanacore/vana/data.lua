@@ -2259,6 +2259,21 @@ function M.pinned(label, section, key, lo, hi, min, max, step, fmt)
     return row
 end
 
+-- A setting's two pins as its strength at night and by day: the day's is `key` itself, kept from before there were two, and the
+-- night's <key>.night. Never more at night than by day (their defaults: at_night, by_day)
+function M.night_day(label, section, key, at_night, by_day, min, max, step, fmt)
+    local row = M.pinned(label, section, key, at_night, by_day, min, max, step, fmt)
+    local night, day = row.parts[1], row.parts[2]
+    night.key, day.key = key .. '.night', key
+    row.source, row.pins = night.key, { 'at night', 'by day' }
+    night.get = function ()
+        local days = tonumber(vana.config.get(section, key) or '') or by_day
+        local own = tonumber(vana.config.get(section, night.key) or '') or at_night
+        return math.max(min, math.min(max, own, days))
+    end
+    return row
+end
+
 -- ... whose typed numbers go beyond the slider's ends, from `low` to `high` (free, for each pin)
 function M.free_pins(row, low, high)
     for _, part in ipairs(row.parts) do
@@ -2905,14 +2920,16 @@ TIPS.rows = {
     ['graphics.water.speed'] = 'How fast the waves move.',
     ['graphics.water.size'] = 'How big each wave is.',
     ['graphics.water.direction'] = 'Which way the waves travel.',
-    ['graphics.water.reflection'] = 'How much of the sky shows in the water.',
+    ['graphics.water.reflection'] = 'How strongly the sky shows in the water.',
+    ['graphics.water.debris'] = 'Fine silt, specks and bits of leaf drifting in and on the water. 0 is off. Needs the water pass.',
+    ['graphics.water.shine'] = 'How glossy the water is. 0 is soft, with the bed showing through. 1 is shiny, like a mirror.',
     ['graphics.water.glint'] = 'The sparkle of the sun and moon on the water.',
     ['graphics.water.glint.size'] = 'How big the sparkles are.',
-    ['graphics.water.mirror'] = 'How strongly the world around the water is mirrored in it: the shore, trees, walls and cliffs. 0 is off. Custom needs the water pass.',
+    ['graphics.water.mirror'] = 'How strongly the shore, trees, cliffs and characters show in the water: the first pin at night, the second by day. It rises from 5:30 to 6:40 and falls from 18:00 to 19:00, game time. 0 is off.',
     ['graphics.water.style'] = 'Custom: VanaCore\'s own water. Game: the game\'s own water, with the world and the sky mirrored in it (DirectX 12).',
-    ['graphics.water.mirror.scale'] = 'How sharp the mirrored world is: its size as a share of the picture. Lower is softer and faster.',
-    ['graphics.water.mirror.reach'] = 'How far from the camera things are still mirrored, in yalms. 0 mirrors everything drawn. Lower is faster.',
-    ['graphics.water.mirror.waves'] = 'How much the waves break up the mirrored world. 0 is a still mirror.',
+    ['graphics.water.mirror.scale'] = 'How sharp the reflections are. Lower is softer and faster.',
+    ['graphics.water.mirror.reach'] = 'How far away things still show in the water, in yalms. 0 is no limit. Lower is faster.',
+    ['graphics.water.mirror.waves'] = 'How much the waves blur and break up the reflections. 0 is a still mirror.',
     -- Mass grass
     ['graphics.grass.radius'] = 'How far from you grass is drawn, in tens of yalms: 7 is 70. Click the number to type up to 50.',
     ['graphics.grass.density'] = 'How thickly the grass grows: 100% is the most. More costs frame rate and video memory.',
@@ -5662,8 +5679,8 @@ local TABS = {
                 callout('Extremely beta', 'Being heavily tested and debugged right now. What you see is not the final look.', 'danger'),
                 note("Custom is VanaCore's own water in place of the game's: the zone's flat water tiles (Bastok Markets'), the game's level water models (the sea) and, with Find water at All, the ponds and streams in the zone's own meshes, wherever your footsteps say there's water. Waterfalls stay the game's. Game keeps the game's own water and mirrors the world and the sky in it (DirectX 12). Off, the game's water is drawn."),
                 -- Water Style (water.style): Custom, VanaCore's own water (the rows below); Game, the game's own water given the
-                -- reflections (Direct3D 12's: gfx_d3d12_water_hlsl.h), as strong as World mirror, reaching Mirror reach, rippled by
-                -- Mirror ripple; the rows of VanaCore's own water locked (custom_water)
+                -- reflections (Direct3D 12's: gfx_d3d12_water_hlsl.h), as strong as Reflection strength, reaching Reflection distance,
+                -- broken up by Reflection waviness; the rows of VanaCore's own water locked (custom_water)
                 needs_dx(choice('Water Style', 'graphics', 'water.style', '1', { { '0', 'Game' }, { '1', 'Custom' } })),
                 custom_water(needs_dx(choice('Find water', 'graphics', 'water.detect', '2', { { '0', 'Tiles' }, { '1', 'Water models' }, { '2', 'All' } }))),
                 subheader('Depth'),
@@ -5678,6 +5695,7 @@ local TABS = {
                 custom_water(needs_dx(slider('Foam', 'graphics', 'water.foam', 1, 0, 3, 0.05))),
                 custom_water(needs_dx(slider('Waterfalls', 'graphics', 'water.falls', 1, 0, 3, 0.05))),
                 custom_water(needs_dx(slider('Caustics', 'graphics', 'water.caustics', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Debris', 'graphics', 'water.debris', 1, 0, 3, 0.05))),
                 custom_water(needs_dx(slider('Relief', 'graphics', 'water.relief', 1, 0, 3, 0.05))),
                 -- VanaCore's rain (src/gfx/d3d8_rain.h, gfx_hlsl_rain.h): while the weather is rain
                 subheader('Rain'),
@@ -5719,14 +5737,15 @@ local TABS = {
                 custom_water(needs_dx(slider('Ripples', 'graphics', 'water.ripples', 1, 0, 3, 0.05))),
                 custom_water(needs_dx(slider('Ripple size', 'graphics', 'water.ripple.size', 1, 0.25, 4, 0.05))),
                 subheader('Reflections'),
-                custom_water(needs_dx(slider('Sky reflection', 'graphics', 'water.reflection', 1, 0, 2, 0.05))),
-                custom_water(needs_dx(slider('Sun and moon glint', 'graphics', 'water.glint', 1, 0, 3, 0.05))),
-                custom_water(needs_dx(slider('Glint size', 'graphics', 'water.glint.size', 1, 0.2, 4, 0.05))),
-                needs_dx(slider('World mirror', 'graphics', 'water.mirror', 1, 0, 2, 0.05)),
+                needs_dx(M.night_day('Reflection strength, night to day', 'graphics', 'water.mirror', 0.5, 1.15, 0, 2, 0.05)),
                 note("The shore, trees, walls and cliffs mirrored in the water, upside down and broken up by the waves, and the sky as it is (clouds, a dusk's colours), where the water showed two sky colours alone. Custom needs the water pass. With Reflections' Method at Ray Tracing, all water mirrors the zone. Without it, Custom mirrors one level at a time, the lake, pond or sea nearest the camera. 0 is off."),
-                custom_water(needs_dx(slider('Mirror detail', 'graphics', 'water.mirror.scale', 0.5, 0.25, 1, 0.05))),
-                needs_dx(slider('Mirror reach', 'graphics', 'water.mirror.reach', 300, 0, 2000, 10, '%d')),
-                needs_dx(slider('Mirror ripple', 'graphics', 'water.mirror.waves', 1, 0, 4, 0.05)),
+                custom_water(needs_dx(slider('Shine', 'graphics', 'water.shine', 0, 0, 1, 0.05))),
+                custom_water(needs_dx(slider('Reflection sharpness', 'graphics', 'water.mirror.scale', 0.5, 0.25, 1, 0.05))),
+                needs_dx(slider('Reflection distance', 'graphics', 'water.mirror.reach', 300, 0, 2000, 10, '%d')),
+                needs_dx(slider('Reflection waviness', 'graphics', 'water.mirror.waves', 1, 0, 4, 0.05)),
+                custom_water(needs_dx(slider('Sky strength', 'graphics', 'water.reflection', 1, 0, 2, 0.05))),
+                custom_water(needs_dx(slider('Sun and moon sparkle', 'graphics', 'water.glint', 1, 0, 3, 0.05))),
+                custom_water(needs_dx(slider('Sparkle size', 'graphics', 'water.glint.size', 1, 0.2, 4, 0.05))),
                 -- VanaCore's weathers other than rain (src/gfx/d3d8_weather.h): particles in the air round the camera in the server's
                 -- weather, in a zone that has it ([graphics] weather*; graphics_weather.h). weather.preview is this session's only
                 -- shown on the Mods page (vana.lua's MOVED_PANELS; 2026-11-27, "(Experimental)" off its name, the banner instead)

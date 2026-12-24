@@ -6232,6 +6232,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         return;
 #ifdef VANACORE
     scene_char(d, scene_was);
+    water_shore_take(d); /* (before the first character: d3d8_water_shore.h) */
     character_draw_hooks(d);
     if (sand_twister_take(d, up_data)) /* a storm's twister: its funnel drawn by Living Sand in its place (d3d8_sand.h) */
         return;
