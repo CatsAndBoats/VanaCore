@@ -5889,7 +5889,7 @@ local TABS = {
                 needs_dx12(slider('Build time', 'graphics', 'weather.snow.build', 90, 5, 600, 5, '%d s')),
                 needs_dx12(slider('Thaw time', 'graphics', 'weather.snow.melt', 120, 5, 600, 5, '%d s')),
                 needs_dx12(slider('Opacity', 'graphics', 'weather.snow.opacity', 2, 0, 2, 0.05)),
-                needs_dx12(slider('Thin patches', 'graphics', 'weather.snow.patches', 0.5, 0, 1, 0.05)),
+                needs_dx12(slider('Thin patches', 'graphics', 'weather.snow.patches', 0.3, 0, 1, 0.05)),
                 needs_dx12(M.pinned('Brightness', 'graphics', 'weather.snow.brightness', 1, 1.25, 0.5, 1.5, 0.05)),
                 needs_dx12(M.pinned('Tree clearing fade', 'graphics', 'weather.snow.canopy', 55, 100, 0, 100, 1, '%d y')),
                 needs_dx12(slider('Stone Relief depth', 'graphics', 'weather.snow.relief', 1, 0, 1, 0.05)),

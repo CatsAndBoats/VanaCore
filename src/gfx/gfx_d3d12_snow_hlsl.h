@@ -106,6 +106,7 @@ static float g_snow_relief;
 #define SNOW_PROTO_HLSL \
     "float4 snow_coat(float3 c, float2 fpx, float z);\n" \
     "float snow_pl(float3 c, float3 pl, float k);\n" \
+    "float snow_wall(float2 fpx, float z);\n" \
     "float snow_lies2(uint dk, float2 fpx, float3 P, out float3 N, out float lump, out float rel, out float fg);\n" \
     SNOW_BARE_PROTO_HLSL \
     SNOWP_PROTO_HLSL
@@ -154,14 +155,15 @@ static float g_snow_relief;
     "  float m = lerp(snow_noise(r * 2.6 + 41.0), 0.5, smoothstep(0.15, 0.5, foot * 2.6));\n" \
     "  return float2(a * 0.55 + b * 0.3 + m * 0.15, m);\n" \
     "}\n" \
+    /* (under: how far below its line the coat has thinned to none) */ \
     /* how much of the coat lies at a pixel: amt how far it has built (0 none, 1 whole on level ground; over 1, to 2, only a \
      * little further up the slopes), f how level the pixel is, p snow_pat's x. It spreads in patches, and as much more ground \
      * is under it for each step of amt: by one even line it all came between 0.3 and 0.6 (2026-12-19) */ \
-    "float snow_cut(float amt, float f, float p) {\n" \
+    "float snow_cut(float amt, float f, float p, float under = 0.14) {\n" \
     "  float a = min(amt, 1.0);\n" \
     "  a *= 2.9 - a * (5.0 - 3.1 * a);\n" \
     "  float th = lerp(1.5, 0.64, a) - 0.08 * max(amt - 1.0, 0.0);\n" \
-    "  return smoothstep(th - 0.14, th + 0.14, f + (p - 0.5) * lerp(2.0, 0.36, a));\n" \
+    "  return smoothstep(th - under, th + 0.14, f + (p - 0.5) * lerp(2.0, 0.36, a));\n" \
     "}\n" \
     /* the leaves over the shelter map's cell c (d3d8_canopy.h: a tree's, in its blue and alpha), the world's y, down; 1e9 open \
      * sky, and off the map: 128 cells a side, COVER_N */ \
@@ -256,18 +258,28 @@ static float g_snow_relief;
      * fifth, less the further off, those turned far from this one (a tread beside its riser, the ground at a spire's foot) and \
      * other things left out. A statue's triangles are smaller than that, each turned its own way, and one by one they cut its \
      * snow in shards; a canyon's rock and banks are some yalms each, the slopes beside them counted, so what goes by this fades \
-     * from one to the next. The taps are turned at each pixel: the same sixteen everywhere drew the edges as steps beside them */ \
-    "float snow_round(uint dk, float2 fpx, float3 G, float3 P) {\n" \
+     * from one to the next. The taps are turned at each pixel: the same ones everywhere drew the edges as steps beside them. \
+     * bank: how much of a drift lies against the surface there, by how far over the level ground beside it the pixel is, up to \
+     * some half a yalm and by a noise in the world (W): the ground and a wall that stands in it share no normals, and the snow \
+     * ended in a ruled line along the wall's foot (Giddeus, 2026-12-24). None on a face plumb upright, built as \
+     * a riser is, or with a tread over it, nor an overhang; rock is hardly ever within a degree of it */ \
+    "float snow_round(uint dk, float2 fpx, float3 G, float3 P, float3 W, out float bank) {\n" \
     "  float r = clamp(0.6 * abs(u.proj.x) * u.vp.z / max(abs(P.z), 0.1), 3.0, 400.0), s = 0.5 * dot(G, -u.snowy.xyz), n = 0.5;\n" \
+    "  float hs = 0.0, hn = 0.0, ab = 0.0;\n" \
     "  float t0 = 6.2831853 * frac(52.9829189 * frac(dot(floor(fpx), float2(0.06711056, 0.00583715))));\n" \
-    "  [loop] for (int k = 0; k < 16; ++k) {\n" \
-    "    float a = 2.3999632 * k + t0, t2 = (k + 0.5) / 16.0, ft; float2 q = floor(fpx + float2(cos(a), sin(a)) * (r * sqrt(t2))) + 0.5;\n" \
+    "  [loop] for (int k = 0; k < 24; ++k) {\n" \
+    "    float a = 2.3999632 * k + t0, t2 = (k + 0.5) / 24.0, ft; float2 q = floor(fpx + float2(cos(a), sin(a)) * (r * sqrt(t2))) + 0.5;\n" \
     "    if (any(q < u.vp.xy + 2.0) || any(q > u.vp.xy + u.vp.zw - 2.0)) continue;\n" \
     "    float3 Q = pos_at(dk, q); float far_ = length(Q - P);\n" \
     "    if (abs(Q.z) < 1e-6 || far_ > 2.16) continue;\n" \
-    "    float3 T = snow_face(dk, q, Q, ft); float w = smoothstep(0.15, 0.4, dot(T, G)) * (1.0 - 0.85 * t2) * (1.0 - smoothstep(1.44, 2.16, far_));\n" \
-    "    s += w * dot(T, -u.snowy.xyz); n += w;\n" \
+    "    float3 T = snow_face(dk, q, Q, ft); float g = (1.0 - 0.85 * t2) * (1.0 - smoothstep(1.44, 2.16, far_));\n" \
+    "    float w = smoothstep(0.15, 0.4, dot(T, G)) * g, tu = dot(T, -u.snowy.xyz), h = dot(Q - P, u.snowy.xyz);\n" \
+    "    s += w * tu; n += w; g *= smoothstep(0.75, 0.9, tu);\n" \
+    "    if (h > -0.05) { hs += g * h; hn += g; } else if (h < -0.15 && h > -0.7) ab += g;\n" \
     "  }\n" \
+    "  float nz = snow_noise((W.xz + W.y * float2(0.37, -0.29)) * 0.9 + 53.0);\n" \
+    "  bank = hn > 0.0 ? (1.0 - smoothstep(0.0, 1.0, hs / hn + (0.5 - nz) * 0.7)) * (1.0 - smoothstep(1.0, 4.0, ab)) : 0.0;\n" \
+    "  float gu = dot(G, -u.snowy.xyz); bank *= smoothstep(-0.1, -0.04, gu) * smoothstep(0.015, 0.035, abs(gu));\n" \
     "  return s / n;\n" \
     "}\n" \
     /* how much of the snow the thin patches leave (u.snowmix.w, weather.snow.patches, 0 none): by noises some thirty and nine \
@@ -367,30 +379,52 @@ static float g_snow_relief;
      * slopes away beside it (snow_round): there the normals are the rock's own curve, and a triangle whitened whole against them \
      * ended the snow in straight lines and points along a canyon's walls and ledges, Tahrongi Canyon, 2026-12-23) */ \
     "  float lev = cut ? 0.0 : smoothstep(0.9, 0.97, fg) * (paved ? smoothstep(0.25, 0.4, fg - fs) : smoothstep(0.08, 0.2, fg - fs));\n" \
+    "  float bank = 0.0;\n" \
     "  [branch] if (lev > 0.0) {\n" \
-    "    lev *= smoothstep(0.86, 0.97, snow_round(dk, fpx, G, P));\n" \
+    "    lev *= smoothstep(0.76, 0.97, snow_round(dk, fpx, G, P, W, bank));\n" \
     "    fs = lerp(fs, max(fs, fg), lev);\n" \
     "    if (!paved) N = normalize(lerp(N, G, lev));\n" \
     "  }\n" \
     "  float2 pat = snow_pat(W.xz + W.y * float2(0.37, -0.29), foot);\n" \
     "  lump = pat.y;\n" \
-    /* (no more than the slope round the pixel allows, whatever its normals say: a spire's side is as steep all round. Not asked \
-     * where it is bare by the normals already, most of a cliff) */ \
-    "  float fu = fs, far_ = smoothstep(70.0, 120.0, length(P));\n" \
-    "  [branch] if (!cut && fs > fg + 0.05 && far_ < 1.0 && snow_cut(paved ? snow_paved(amt) : amt, fs, pat.x) > 0.0)\n" \
-    "    fu = lerp(fs, min(fs, snow_round(dk, fpx, G, P) + 0.25), smoothstep(0.05, 0.15, fs - fg) * (1.0 - far_));\n" \
+    /* (no more than the slope round the pixel allows, whatever its normals say: a spire's side is as steep all round. By a \
+     * quarter more than that it still ran up rock 65 degrees steep between two ledges, in smears (Giddeus, 2026-12-24): a \
+     * twentieth, thinning out over a longer run, so neither the taps' grain nor the triangles show in it, and the drift at the \
+     * foot over that. It takes snow away only, all of it from no difference up, so it starts at no triangle's edge. Not \
+     * asked where it is bare by the normals already, most of a cliff) */ \
+    "  float far_ = smoothstep(70.0, 120.0, length(P)), am = paved ? snow_paved(amt) : amt, k = snow_cut(am, fs, pat.x);\n" \
+    "  [branch] if (!cut && fs > fg + 0.05 && far_ < 1.0 && k > 0.0) {\n" \
+    "    float m = smoothstep(0.05, 0.15, fs - fg) * (1.0 - far_), r = snow_round(dk, fpx, G, P, W, bank) + 0.05;\n" \
+    "    k = lerp(min(k, snow_cut(am, lerp(fs, min(fs, r), m), pat.x, 0.3)), k, bank);\n" \
+    "  }\n" \
     "  if (paved && u.snowm.w > 0.0) {\n" \
     "    float4 nd = detail_at(fpx);\n" \
     "    float dep = saturate(2.0 * (1.0 - sqrt(dot(nd.xyz, nd.xyz)))), dr = 0.0;\n" \
     "    rel = snow_relief(dep, W, amt, foot, 0.0);\n" \
     "    [branch] if (rel < 0.98) dr = snow_drift(dk, fpx, P, W);\n" \
     "    [branch] if (dr > 0.0) rel = snow_relief(dep, W, amt, foot, dr);\n" \
-    "    amt = snow_paved(amt);\n" \
     "  }\n" \
     "  if (!paved && !cut) rel = snow_patches(W, amt, pat.x);\n" \
     /* (weather.snow.opacity over 1: where it lies whole the stones' bumps are filled in, lit by the surface's own plane) */ \
     "  if (paved && u.snowfade.w > 0.0) N = normalize(lerp(N, G, u.snowfade.w * smoothstep(0.4, 0.9, rel)));\n" \
-    "  return snow_cut(amt, fu, pat.x);\n" \
+    "  return k;\n" \
+    "}\n" \
+    /* how much of a wall's shaded side (steep, turned from the sun) stands within two yalms of the pixel toward a low sun, 0 to 1, \
+     * fading out from a yalm and a fifth and with the sun over some 27 degrees up: ten steps through the depth. A character is \
+     * no wall: the maps have it, and in front of the ground on the screen it would leave a dark rim round itself */ \
+    "float snow_wall(float2 fpx, float z) {\n" \
+    "  float3 P = view_pos(fpx, z), S = u.sunsh.xyz, T; float2 x; float ft;\n" \
+    "  float low = 1.0 - smoothstep(0.45, 0.65, dot(S, -u.snowy.xyz)), j = frac(52.9829189 * frac(dot(floor(fpx), float2(0.06711056, 0.00583715))));\n" \
+    "  if (low <= 0.0 || abs(P.z) > 100.0) return 0.0;\n" \
+    "  [loop] for (int k = 0; k < 10; ++k) {\n" \
+    "    float t = 0.2 * (k + j) + 0.06; float3 R = P + S * t; x = snow_px(R);\n" \
+    "    if (R.z * u.hand.x <= 0.05 || any(x < u.vp.xy + 2.0) || any(x > u.vp.xy + u.vp.zw - 2.0)) break;\n" \
+    "    float3 Q = pos_at(2, x); float d = (R.z - Q.z) * u.hand.x;\n" \
+    "    if (abs(Q.z) < 1e-6 || d < 0.03 + 0.004 * abs(R.z) || d > 2.2 || (u.aoc.w > 0.0 && texel(10, int2(x)).r > 0.5)) continue;\n" \
+    "    T = snow_face(2, x, Q, ft);\n" \
+    "    if (dot(T, S) < -0.2 && dot(T, -u.snowy.xyz) < 0.55) return low * (1.0 - smoothstep(1.2, 2.0, t)) * (1.0 - smoothstep(70.0, 100.0, abs(P.z)));\n" \
+    "  }\n" \
+    "  return 0.0;\n" \
     "}\n" \
     /* what shows where the point X of the plane through P facing G would: S it, x its pixel; how far S is in front of the \
      * plane (toward the camera), under 0 behind it; the sky is behind everything */ \
@@ -592,6 +626,12 @@ static float g_snow_relief;
     "  return float4(lerp(c, max(c * show, S), cover), cover);\n" \
     "}\n" \
     SNOWP_FUNCS_HLSL
+
+/* fx_comp, its shadows' share read (sun): settled snow at the foot of a wall between it and a low sun is in the wall's shadow. The
+ * maps hold a point off its surface by their texels, over a yalm for ground the sun only grazes, and so from behind a wall one
+ * polygon thick: that strip came out lit, its edges the ground's triangles. The bare ground's own shade hid it; the snow, pale
+ * whichever way it faces, was a bright band with straight edges (Giddeus at dusk, 2026-12-24) */
+#define SNOW_SHADE_HLSL "  [branch] if (snowk > 0.01 && u.smap.x > 0.0 && u.sun.w > 0.0) sun = min(sun, 1.0 - u.smap.x * snowk * snow_wall(i.pos.xy, z));\n"
 
 /* fx_comp, once the pixel's colour c and view z are read: the coat, before the occlusion and the shadows; snowk how much of
  * the pixel is snow now, which the occlusion leaves alone (fx_comp's own line) */

@@ -7440,7 +7440,7 @@ static const char FX_HLSL_3[] = "float4 fx_cmask(FO i) : SV_Target { return floa
     "  if (u.ao.y > 0.0 || u.shadow.x > 0.0 || u.smap.x > 0.0) os = ao_at(1, i.uv, z * u.hand.x);\n"
     /* what glows (a lamp's glass, a lit doorway: near white in a colour) is light, not a surface: the occlusion leaves it, as
      * it greyed the lamps it stood next to (from XI on Anything, rubymatrix/xi-on-anything, gfx_hlsl.c) */
-    "  float o = lerp(os.x, 1.0, smoothstep(0.6, 0.95, max(c.r, max(c.g, c.b)))), sun = lerp(1.0, os.y, u.smap.x) * lerp(1.0, os.z, u.shadow.x);\n"
+    "  float o = lerp(os.x, 1.0, smoothstep(0.6, 0.95, max(c.r, max(c.g, c.b)))), sun = lerp(1.0, os.y, u.smap.x) * lerp(1.0, os.z, u.shadow.x);\n" SNOW_SHADE_HLSL
     /* ao_chars: on a character the occlusion at its own share of ao's strength (the characters' depth is input 9, as for their
      * lines); a share past 1 can't take it below nothing */
     "  if (u.aoc.y > 0.0 && z != 0.0 && char_line(i.pos.xy, view_pos(i.pos.xy, z), z * u.hand.x)) o = saturate(lerp(1.0, o, u.aoc.x));\n"
@@ -7574,8 +7574,8 @@ static const char FX_HLSL_3[] = "float4 fx_cmask(FO i) : SV_Target { return floa
     "  float4 c = u.post2.w > 0.5 ? texel(0, int2(i.pos.xy)) : tap(0, i.uv);\n"
     "  c.rgb = moon_grade(post_grade(c.rgb));\n"
     "  return c;\n"
-    "}\n"
-    SNOW_FUNCS_HLSL FX_LAMP_HLSL /* (gfx_d3d12_lamp_hlsl.h: the lamps' and the spells' light, fx_lamp and fx_lampb) */
+    "}\n";
+static const char FX_HLSL_4[] = SNOW_FUNCS_HLSL FX_LAMP_HLSL /* (gfx_d3d12_lamp_hlsl.h: the lamps' and the spells' light, fx_lamp and fx_lampb) */
     /* VanaCore's DLSS inputs, at (0, 0) of targets the size of the scene's viewport (input 0 the scene's depth):
      * the depth as it is, and each pixel's motion, in render pixels to where it was the frame before - the
      * camera's alone, through its view and projection then (u.reproj); the sky's as if far off. With dlss_motion
@@ -8006,12 +8006,12 @@ static const char FX_PREFIX[] = "";
 #endif
 static const char* fx_hlsl(void)
 {
-    static char whole[sizeof FX_PREFIX - 1 + sizeof FX_HLSL_1 - 1 + sizeof FX_HLSL_2 - 1 + sizeof FX_HLSL_3];
+    static char whole[sizeof FX_PREFIX - 1 + sizeof FX_HLSL_1 - 1 + sizeof FX_HLSL_2 - 1 + sizeof FX_HLSL_3 - 1 + sizeof FX_HLSL_4];
     if (!whole[0])
     {
-        const size_t a = sizeof FX_PREFIX - 1, b = a + sizeof FX_HLSL_1 - 1, c = b + sizeof FX_HLSL_2 - 1;
-        memcpy(whole, FX_PREFIX, a), memcpy(whole + a, FX_HLSL_1, b - a);
-        memcpy(whole + b, FX_HLSL_2, c - b), memcpy(whole + c, FX_HLSL_3, sizeof FX_HLSL_3);
+        const size_t a = sizeof FX_PREFIX - 1, b = a + sizeof FX_HLSL_1 - 1, c = b + sizeof FX_HLSL_2 - 1, d = c + sizeof FX_HLSL_3 - 1;
+        memcpy(whole, FX_PREFIX, a), memcpy(whole + a, FX_HLSL_1, b - a), memcpy(whole + b, FX_HLSL_2, c - b);
+        memcpy(whole + c, FX_HLSL_3, d - c), memcpy(whole + d, FX_HLSL_4, sizeof FX_HLSL_4);
     }
     return whole;
 }

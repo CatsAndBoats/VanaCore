@@ -96,6 +96,42 @@ std::uint32_t model_file(int zone)
 // cover nothing. y counts down, so the highest is the smallest.
 constexpr std::int16_t kNoCanopy = INT16_MAX;
 
+// The leaves too few to keep snow off taken out again: a cell stays only in a square of 7 by 7 with leaves over half of it, or
+// under a piece of cloth (`cloth`: a triangle of two square yalms or more from above). The map the snow reads is coarser and
+// blurred, so a palm's few tufts bared the ground for some yalms round it: Giddeus's ledges lay half bare, in patches with
+// hard outlines, under two of them and a shrub (2026-12-24). A wood keeps all of its cells, Giddeus three quarters.
+void drop_tufts(std::vector<std::int16_t>& grid, const std::vector<bool>& cloth, int nx, int nz)
+{
+    constexpr int kSide = 7, kNeed = 24;
+    const int w = nx + kSide * 2 + 1; // the sums of all before each cell, both ways, with the square's width of nothing round
+    const auto sums = [&](const auto& on) {
+        std::vector<std::uint32_t> s(static_cast<std::size_t>(w) * static_cast<std::size_t>(nz + kSide * 2 + 1), 0u);
+        for (int j = 0; j < nz + kSide * 2; ++j) {
+            std::uint32_t row = 0;
+            for (int i = 0; i < nx + kSide * 2; ++i) {
+                row += on(i - kSide, j - kSide) ? 1u : 0u;
+                const std::size_t at = static_cast<std::size_t>(j + 1) * static_cast<std::size_t>(w) + static_cast<std::size_t>(i + 1);
+                s[at] = s[at - static_cast<std::size_t>(w)] + row;
+            }
+        }
+        return s;
+    };
+    // how many of the square whose first cell is (i, j)
+    const auto square = [&](const std::vector<std::uint32_t>& s, int i, int j) {
+        const std::size_t a = static_cast<std::size_t>(j + kSide) * static_cast<std::size_t>(w) + static_cast<std::size_t>(i + kSide);
+        const std::size_t b = a + static_cast<std::size_t>(kSide) * static_cast<std::size_t>(w);
+        return s[b + kSide] - s[b] - s[a + kSide] + s[a];
+    };
+    const auto cell = [&](int i, int j) { return static_cast<std::size_t>(j) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i); };
+    const auto leaf = [&](int i, int j) { return i >= 0 && j >= 0 && i < nx && j < nz && grid[cell(i, j)] != kNoCanopy; };
+    const std::vector<std::uint32_t> leaves = sums(leaf);
+    const std::vector<std::uint32_t> full = sums([&](int i, int j) { return i <= nx - 1 && j <= nz - 1 && square(leaves, i, j) >= kNeed; });
+    for (int j = 0; j < nz; ++j)
+        for (int i = 0; i < nx; ++i)
+            if (!cloth[cell(i, j)] && square(full, i - kSide + 1, j - kSide + 1) == 0)
+                grid[cell(i, j)] = kNoCanopy;
+}
+
 void canopy(Job& job)
 {
     const zonemesh::Mesh& m = job.mesh;
@@ -111,10 +147,13 @@ void canopy(Job& job)
     const float cell = std::max(1.0f, std::sqrt((hi[0] - lo[0]) * (hi[1] - lo[1]) / 2.5e6f));
     const int nx = static_cast<int>((hi[0] - lo[0]) / cell) + 1, nz = static_cast<int>((hi[1] - lo[1]) / cell) + 1;
     std::vector<std::int16_t> grid(static_cast<std::size_t>(nx) * static_cast<std::size_t>(nz), kNoCanopy);
-    const auto put = [&](int i, int j, float y) {
+    std::vector<bool> cloth(grid.size(), false);
+    const auto put = [&](int i, int j, float y, bool wide) {
         if (i < 0 || j < 0 || i >= nx || j >= nz)
             return;
-        std::int16_t& at = grid[static_cast<std::size_t>(j) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i)];
+        const std::size_t cell_at = static_cast<std::size_t>(j) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i);
+        std::int16_t& at = grid[cell_at];
+        cloth[cell_at] = cloth[cell_at] || wide;
         at = std::min(at, static_cast<std::int16_t>(std::clamp(y * 16.0f, -32767.0f, 32766.0f)));
     };
     for (const zonemesh::Range& r : m.ranges) {
@@ -130,7 +169,7 @@ void canopy(Job& job)
             if (!(l2 > 1e-12f) || py * py < 0.03f * l2)
                 continue;
             put(static_cast<int>(((a[0] + b[0] + c[0]) / 3.0f - lo[0]) / cell), static_cast<int>(((a[2] + b[2] + c[2]) / 3.0f - lo[1]) / cell),
-                (a[1] + b[1] + c[1]) / 3.0f);
+                (a[1] + b[1] + c[1]) / 3.0f, false);
             const int i0 = std::max(0, static_cast<int>((std::min({a[0], b[0], c[0]}) - lo[0]) / cell));
             const int i1 = std::min(nx - 1, static_cast<int>((std::max({a[0], b[0], c[0]}) - lo[0]) / cell));
             const int j0 = std::max(0, static_cast<int>((std::min({a[2], b[2], c[2]}) - lo[1]) / cell));
@@ -145,10 +184,11 @@ void canopy(Job& job)
                         continue;
                     const float area = d0 + d1 + d2;
                     if (std::fabs(area) > 1e-9f)
-                        put(i, j, (a[1] * d1 + b[1] * d2 + c[1] * d0) / area); // the height by the barycentric weights
+                        put(i, j, (a[1] * d1 + b[1] * d2 + c[1] * d0) / area, std::fabs(py) >= 4.0f); // the height by the barycentric weights
                 }
         }
     }
+    drop_tufts(grid, cloth, nx, nz);
     job.canopy_cells = static_cast<unsigned>(std::count_if(grid.begin(), grid.end(), [](std::int16_t y) { return y != kNoCanopy; }));
     if (job.canopy_cells == 0)
         return;
