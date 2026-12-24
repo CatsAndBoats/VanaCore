@@ -1,6 +1,32 @@
 # Changelog
 
-What's new in each VanaCore release. A release's notes on GitHub are its section here (`## 0.9.86
+What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
+
+## 0.9.87
+
+### New
+- **Settling Snow:** Snow now thins out in patches on open ground by default, and you can change how much (Vana > Mods > Snow Effects > Thin patches).
+
+### Changed
+- **Draw Distance:** World and Scenery and Objects are now set in yalms, the same in every zone, and your saved settings are converted (Vana > Graphics > Draw distance).
+- **Draw Distance:** Trees, rocks and other objects now show out to 1,250 yalms by default, so lower Objects if your frame rate drops.
+- **Draw Distance:** Characters shown at once is now called Character Count, and holding a frame rate in crowds has moved to Advanced Settings.
+- **Reflections:** Reflections and wet shine on the ground now fade away as snow settles over them.
+- **Sun Disc:** The Size slider now goes from 0.05 to 1 in finer steps, and larger saved sizes become 1 (Vana > Graphics > Lighting).
+
+### Fixed
+- **Settling Snow:** Snow should no longer lie indoors, in tunnels, or in rivers and other water, near or far.
+- **Settling Snow:** Snow in Port Jeuno should no longer flash up in full for a moment as you pass houses and shops.
+- **Settling Snow:** Snow should now fade out softly on rocks, slopes and kerbs, instead of ending in hard straight lines.
+- **Settling Snow:** Snow should no longer cover Christmas decorations, or take on the colour of the grass around street lamps.
+- **Settling Snow:** Snow should now build up slowly on players, instead of appearing all at once.
+- **Draw Distance:** Large scenery, such as the crag in Tahrongi Canyon, should no longer go missing at long distances.
+- **Sun Disc:** The sun should now go behind True Sky's clouds instead of shining in front of them.
+- **Mass Grass:** Grass around street lamps should no longer glow orange during the day.
+- **Screenshots:** The game's own screenshot key should no longer freeze the game on retail.
+- **Windower Addon: FFXIChecklist:** The addon should now open and pick up your character's details when you log in.
+
+## 0.9.86
 
 ### New
 - You can now mark addons as favourites, with the star on an addon's row or a right-click on it. The list has All, Favourites and Active tabs, and sits in a panel of its own under them. Favourites are kept in config\vanacore\addon_favourites.txt, shared by every character (addons\vanacore\vana\addons.lua, addons\vanacore\vana\addonpresets.lua, addons\vanacore\vana\vana.lua, docs\reference.md)
@@ -1225,8 +1251,6 @@ What's new in each VanaCore release. A release's notes on GitHub are its section
 - Release: VanaCore App released on its own (app.yaml: dev builds, signs, pushes VanaCoreApp.exe and .dll to vcdev and drafts an app-v<version> release; prod puts the tested draft's files into the vanacore build and the latest VanaCore release's zip, then publishes it, never marked latest). The exe is the last published App's while VCAPP_EXE_VERSION is unchanged. VanaCore carries the newest published App: release.yaml bundles it into every package, promote.yaml again after promoting (bundle_app.ps1). push_build.py --partial pushes a few files into a build without listing or deleting the rest
 - docs/reference.md: Sound slots, what sound.max_sounds above 20 changes (the 26 walks VanaCore rewrites, the cache check before a loaded sound is freed among them; the status list kept at 20), and what more slots don't change: sound groups stopping each other, the 0x20 once-at-a-time bit, the 22 loaded sound files, voice stealing. World Sounds Volume covers the weather and the zones' and events' ambient loops (in soundmix.cpp since f2e4f0d), weather changing at once as it moves
 - docs/ffximain-offsets.md: every place VanaCore hooks, patches or reads in FFXiMain.dll, feature by feature (132 sections, about 390 patterns): its setting, what it changes, each pattern with its source line, what's read back from the match, the CatsEyeXI addresses the source records, and how it copes with retail. Above the catalogue: how a signature becomes a hook (scan::find, scan::operand, detours, call rewrites, byte patches), what keeps the patterns working in retail (wildcards, read-back, alternatives, sigs::item_data_shift), and a watch list of what the audit can't see: the gamepad's fixed addresses in input.cpp, operands read past a pattern's end, fixed distances (kTargetPointer 0x2F4), structure fields written into patterns, and the patterns added since the 2026-10-31 audit. Linked from retail-signatures.md and reference.md
-
-## <version>`), under New, Changed, Fixed and Misc: write the next version's section with its version bump.
 
 ## 0.9.9
 
