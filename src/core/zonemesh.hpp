@@ -24,6 +24,7 @@ struct Range {
     std::uint32_t first = 0, count = 0; // vertices in Mesh::pos (texture < 0) or Mesh::cut
     std::int32_t texture = -1;          // -1 solid; else the cut-out's texture in Mesh::textures
     bool rt_only = false;               // for the ray-traced reflections alone (read's `shade`): a part that moves or is blended
+    int stand_in = 0;                   // the sub-area it stands in for (sub_areas; 0 none): the game hides it while it shows that one
     float lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
 };
 
@@ -66,7 +67,8 @@ bool drawn_with(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1
                 const std::vector<std::string>& textures, std::vector<float>& tris);
 
 // The zone's sub-areas (xi-tools docs/zone/subareas.md): a town's houses and shops, whose rooms the game draws from a DAT of their
-// own (file id: the id + 0x64, + 0x144F7 from 0x258) in place of the building's closed shell while the player is in them. Their
+// own (file id: the id + 0x64, + 0x144F7 from 0x258) in place of the building's closed shell while the player is in them, and Ru'Aun
+// Gardens' islands, in place of simpler ones. What each takes the place of is linked to it (Range::stand_in). Their
 // ids, each once, as the DAT's ZoneInteraction section (0x36, "RID", not encrypted) gives its 'm' volumes; empty with none.
 std::vector<int> sub_areas(const std::vector<std::uint8_t>& dat);
 

@@ -11,7 +11,9 @@
  * They reach the maps the way the caster pass's draws do (gfx_draw with `sought` 2, in world space, each part by its own
  * `piece`): the sun's cache keeps each and draws it into the maps every frame, the still layers among them, and while they come
  * the game's own draws of the zone are left out of the maps (gfx_sun_cache.h sun_pass_only). A share goes each frame, each part
- * again every ZM_ROUND frames, inside the cache's keep (PIECE_KEEP). Characters still cast from the game's draws. Direct3D 12's
+ * again every ZM_ROUND frames, inside the cache's keep (PIECE_KEEP). Characters still cast from the game's draws. While the game
+ * shows a sub-area - a shop's rooms, one of Ru'Aun Gardens' islands, from a DAT of its own - it hides what stands in for it in the
+ * zone's meshes, and so do these: the sub-area's cast in its place (zonemesh_set_sub_area). Direct3D 12's
  * (Direct3D 11 has no caster pass: its gfx_draw drops `sought` draws). */
 #include "zonemesh.h"
 
@@ -33,47 +35,81 @@ float g_gfx_zone_mesh = 1.0f;
 typedef struct ZRange
 {
     uint32_t first, count; /* vertices */
-    int32_t texture;       /* -1 solid (zm.pos); else zm.tex's (zm.cut) */
+    int32_t texture;       /* -1 solid (pos); else tex's (cut) */
+    int stand_in;          /* the sub-area it's hidden for while that is shown (VanaZoneMeshRange) */
 } ZRange;
 
-static struct
+/* a DAT's meshes: the zone's, or a sub-area's */
+typedef struct ZMeshes
 {
-    int zone;               /* the zone they're for (0: none held) */
     GfxBuf *pos, *cut;      /* solid: x, y, z; cut out: x, y, z, u, v */
-    GfxBuf *cpos, *cnrm;    /* the curved surfaces' triangles alone (zm_curved): x, y, z; nx, ny, nz, curve (VanaZoneMesh.nrm) */
-    uint32_t ncurved;       /* ... their vertices */
-    uint32_t npos;          /* pos's vertices */
     ZRange* ranges;
     uint32_t nranges;
     GfxTex** tex;
     uint32_t ntex;
+} ZMeshes;
+
+static struct
+{
+    int zone;               /* the zone they're for (0: none held) */
+    ZMeshes m;
+    GfxBuf *cpos, *cnrm;    /* the curved surfaces' triangles alone (zm_curved): x, y, z; nx, ny, nz, curve (VanaZoneMesh.nrm) */
+    uint32_t ncurved;       /* ... their vertices */
     uint32_t next;          /* the part handed over next (zonemesh_scene) */
 } zm;
+
+/* The sub-area the game shows (zonemesh_set_sub_area; 0: none held), its meshes, and a triangle of no size: what a part that
+ * stands in for it is drawn as meanwhile, which puts the shadow cache's copy of the part out at once and not PIECE_KEEP frames on */
+static struct
+{
+    int id;
+    ZMeshes m;
+    GfxBuf* none;
+    int all; /* every part is handed over at the next scene: the sub-area came or went */
+} zsub;
+#define ZM_SUB_PIECE 0x100000u /* the sub-area's parts' pieces, past the zone's own */
+
+static void meshes_free(ZMeshes* m)
+{
+    gfx_buf_destroy(m->pos);
+    gfx_buf_destroy(m->cut);
+    for (uint32_t i = 0; i < m->ntex; ++i)
+        gfx_tex_destroy(m->tex[i]);
+    free(m->tex);
+    free(m->ranges);
+    memset(m, 0, sizeof *m);
+}
+
+static void zsub_free(void)
+{
+    if (!zsub.id)
+        return;
+    gfx_thread_sync(); /* (as zm_free) */
+    meshes_free(&zsub.m);
+    gfx_buf_destroy(zsub.none);
+    memset(&zsub, 0, sizeof zsub);
+    zsub.all = 1;
+}
 
 static void zm_free(void)
 {
     gfx_thread_sync(); /* (the back end reads them in a scene still queued: [graphics.effects] gfxthread) */
     gfx_scene_rt_geometry(NULL, 0, 0, 1, 0, NULL, 0); /* (the ray-traced reflections' tree was built from them: let go of it and its textures first) */
-    gfx_buf_destroy(zm.pos);
-    gfx_buf_destroy(zm.cut);
+    meshes_free(&zm.m);
     gfx_buf_destroy(zm.cpos);
     gfx_buf_destroy(zm.cnrm);
-    for (uint32_t i = 0; i < zm.ntex; ++i)
-        gfx_tex_destroy(zm.tex[i]);
-    free(zm.tex);
-    free(zm.ranges);
     memset(&zm, 0, sizeof zm);
 }
 
 void zonemesh_set_zone(int zone)
 {
     if (zm.zone && zone != zm.zone)
-        zm_free(); /* the last zone's meshes cast nothing in this one; its own are handed over once read */
+        zm_free(), zsub_free(); /* the last zone's meshes cast nothing in this one; its own are handed over once read */
 }
 
 void zonemesh_device_lost(void)
 {
-    zm_free(); /* handed over again (core: zone_casters::forget) */
+    zm_free(), zsub_free(); /* handed over again (core: zone_casters::forget) */
 }
 
 static GfxBuf* zm_buf(const float* v, uint32_t floats)
@@ -181,7 +217,7 @@ static void zm_curved(const VanaZoneMesh* m)
 /* The ray-traced reflections' second tree ([graphics.effects] refl_rt 2, gfx_scene_floors_wanted bit 4): every triangle of the zone's
  * meshes, solid and cut-out, as a tree (rtbvh.c) for the back end's trace, so what the floor reflects doesn't depend on what the
  * camera sees. Each triangle carries 10 words beside it for the hit's colour: its corners' uv (6), their vertex colours (3), and its
- * texture (the index + 1 in zm.tex, which the back end keeps a list of, bits 0 to 15; bit 16 for a cut-out). Built here, once a
+ * texture (the index + 1 in zm.m.tex, which the back end keeps a list of, bits 0 to 15; bit 16 for a cut-out). Built here, once a
  * zone, with the meshes; turned on later, it's built at the next zone. */
 #define ZM_RT_WORDS 10u
 
@@ -227,7 +263,7 @@ static void zm_rt_tree(const VanaZoneMesh* m)
                 w[6 + c] = m->col[(size_t)t * 3u + (size_t)c];
             }
             const int tx = m->tex[t];
-            w[9] = tx >= 0 && (uint32_t)tx < zm.ntex && zm.tex[tx] ? (uint32_t)tx + 1u : 0u;
+            w[9] = tx >= 0 && (uint32_t)tx < zm.m.ntex && zm.m.tex[tx] ? (uint32_t)tx + 1u : 0u;
         }
         else
         {
@@ -249,7 +285,7 @@ static void zm_rt_tree(const VanaZoneMesh* m)
         for (uint32_t i = 0; i < m->nranges; ++i)
         {
             const VanaZoneMeshRange* r = &m->ranges[i];
-            if (r->texture < 0 || (uint32_t)r->texture >= zm.ntex || !zm.tex[r->texture])
+            if (r->texture < 0 || (uint32_t)r->texture >= zm.m.ntex || !zm.m.tex[r->texture])
                 continue;
             for (uint32_t c = r->first / 3u; c < (r->first + r->count) / 3u && c < nc; ++c)
                 pay[(size_t)(ns + c) * ZM_RT_WORDS + 9] = 0x10000u | ((uint32_t)r->texture + 1u);
@@ -273,54 +309,76 @@ static void zm_rt_tree(const VanaZoneMesh* m)
     free(v), free(pay);
     if (!tree)
         return;
-    gfx_scene_rt_geometry(tree, bytes, node_bytes, 1, attr_at, zm.tex, zm.ntex);
+    gfx_scene_rt_geometry(tree, bytes, node_bytes, 1, attr_at, zm.m.tex, zm.m.ntex);
     rt_log("[recomp] gfx: ray tracing: the zone's meshes as a tree: %u solid and %u cut-out triangles, %u KB, built in %u ms; %s, "
            "%u textures, mean vertex colour %d %d %d, %u triangles of things that move\n",
-        ns, nc, bytes >> 10, (unsigned)((gfx_now_ns() - t0) / 1000000u), have ? "textured" : "no uv or textures handed over", zm.ntex,
+        ns, nc, bytes >> 10, (unsigned)((gfx_now_ns() - t0) / 1000000u), have ? "textured" : "no uv or textures handed over", zm.m.ntex,
         cn ? (int)(csum[0] / cn) : 0, cn ? (int)(csum[1] / cn) : 0, cn ? (int)(csum[2] / cn) : 0, nmove);
     free(tree);
 }
 
-void zonemesh_set(const VanaZoneMesh* m)
+/* the meshes' vertices, textures and parts as the sun's maps take them, on the GPU; 0 without memory for them, or none */
+static int meshes_take(ZMeshes* to, const VanaZoneMesh* m)
 {
-    zm_free();
     if (!m || !m->zone || !m->nranges || !m->ranges)
-        return;
-    zm.ranges = (ZRange*)calloc(m->nranges, sizeof *zm.ranges);
-    zm.tex = m->ntextures ? (GfxTex**)calloc(m->ntextures, sizeof *zm.tex) : NULL;
-    if (!zm.ranges || (m->ntextures && !zm.tex))
+        return 0;
+    to->ranges = (ZRange*)calloc(m->nranges, sizeof *to->ranges);
+    to->tex = m->ntextures ? (GfxTex**)calloc(m->ntextures, sizeof *to->tex) : NULL;
+    if (!to->ranges || (m->ntextures && !to->tex))
     {
-        zm_free();
-        return;
+        meshes_free(to);
+        return 0;
     }
-    zm.pos = zm_buf(m->pos, m->npos * 3u);
-    zm.cut = zm_buf(m->cut, m->ncut * 5u);
-    zm_curved(m);
-    zm.npos = zm.pos ? m->npos - m->npos % 3 : 0;
-    zm.ntex = m->ntextures;
-    for (uint32_t i = 0; i < zm.ntex; ++i)
-        zm.tex[i] = zm_texture(&m->textures[i]);
+    to->pos = zm_buf(m->pos, m->npos * 3u);
+    to->cut = zm_buf(m->cut, m->ncut * 5u);
+    to->ntex = m->ntextures;
+    for (uint32_t i = 0; i < to->ntex; ++i)
+        to->tex[i] = zm_texture(&m->textures[i]);
     for (uint32_t i = 0; i < m->nranges; ++i)
     {
         const VanaZoneMeshRange* r = &m->ranges[i];
         const int cut = r->texture >= 0;
         if (r->rt_only)
             continue; /* (the ray-traced reflections' alone: in their tree, no caster) */
-        if (r->count < 3 || (cut ? !zm.cut || r->first + r->count > m->ncut || (uint32_t)r->texture >= zm.ntex || !zm.tex[r->texture]
-                                 : !zm.pos || r->first + r->count > m->npos))
+        if (r->count < 3 || (cut ? !to->cut || r->first + r->count > m->ncut || (uint32_t)r->texture >= to->ntex || !to->tex[r->texture]
+                                 : !to->pos || r->first + r->count > m->npos))
             continue; /* (a cut-out whose texture the DAT hasn't: left out) */
-        zm.ranges[zm.nranges++] = (ZRange){ r->first, r->count - r->count % 3, r->texture };
+        to->ranges[to->nranges++] = (ZRange){ r->first, r->count - r->count % 3, r->texture, r->stand_in };
     }
+    return 1;
+}
+
+void zonemesh_set(const VanaZoneMesh* m)
+{
+    zm_free();
+    if (!meshes_take(&zm.m, m))
+        return;
+    zm_curved(m);
     zm.zone = m->zone;
     zm_rt_tree(m);
     rt_log("[recomp] gfx: zone %d's own meshes for the sun's shadows: %u parts, %u solid and %u cut-out vertices (%u KB), %u "
            "textures; %u vertices of curved rock and ground ([graphics.effects] sun_zone_mesh, sun_curved)\n",
-        m->zone, zm.nranges, m->npos, m->ncut, (m->npos * 12u + m->ncut * 20u) / 1024u, zm.ntex, zm.ncurved);
+        m->zone, zm.m.nranges, m->npos, m->ncut, (m->npos * 12u + m->ncut * 20u) / 1024u, zm.m.ntex, zm.ncurved);
+}
+
+void zonemesh_set_sub_area(int id, const VanaZoneMesh* m)
+{
+    static const float none[9] = { 0 };
+    zsub_free();
+    if (!id || !meshes_take(&zsub.m, m))
+        return;
+    zsub.none = zm_buf(none, 9);
+    zsub.id = id, zsub.all = 1;
+    uint32_t hidden = 0;
+    for (uint32_t i = 0; i < zm.m.nranges; ++i)
+        hidden += zm.m.ranges[i].stand_in == id;
+    rt_log("[recomp] gfx: zone %d's sub-area %d casts the sun's shadows: %u parts, %u solid and %u cut-out vertices, in place of %u of the zone's\n",
+        m->zone, id, zsub.m.nranges, m->npos, m->ncut, hidden);
 }
 
 int zonemesh_resident(void)
 {
-    return g_gfx_zone_mesh != 0.0f && zm.nranges != 0;
+    return g_gfx_zone_mesh != 0.0f && zm.m.nranges != 0;
 }
 
 int zonemesh_normals(GfxBuf** pos, GfxBuf** nrm, uint32_t* n)
@@ -331,13 +389,18 @@ int zonemesh_normals(GfxBuf** pos, GfxBuf** nrm, uint32_t* n)
     return 1;
 }
 
-/* part i as a draw of the caster pass's: in the world (sought 2: its matrix the identity, the vertices placed already), both
- * sides, depth written; a cut-out with its texture and the alpha test */
+/* part i of the zone's meshes, past them the sub-area's, as a draw of the caster pass's: in the world (sought 2: its matrix
+ * the identity, the vertices placed already), both sides, depth written; a cut-out with its texture and the alpha test. One that stands in for the sub-area: zsub.none */
 static void zm_draw(uint32_t i, const GfxScene* s)
 {
     static GfxDraw d;
-    const ZRange* r = &zm.ranges[i];
-    const int cut = r->texture >= 0;
+    const int sub = i >= zm.m.nranges;
+    const ZMeshes* m = sub ? &zsub.m : &zm.m;
+    const ZRange* r = &m->ranges[sub ? i - zm.m.nranges : i];
+    const int hidden = !sub && zsub.id && r->stand_in == zsub.id;
+    if (hidden && !zsub.none)
+        return;
+    const int cut = r->texture >= 0 && !hidden;
     const uint32_t stride = cut ? 20u : 12u;
     memset(&d, 0, sizeof d);
     d.vs.el[GFX_R_POSITION] = (GfxElem){ 1, 0, GFX_FLOAT3, 0 };
@@ -351,7 +414,7 @@ static void zm_draw(uint32_t i, const GfxScene* s)
         d.fs.st[0] = (GfxStage){ 2 /* SELECTARG1 */, 2 /* TEXTURE */, 0, 1, 2, 2, 0, 1, 1, 1 /* 2D */, 0, 2 };
         d.fs.alpha_func = 5; /* GREATER */
         d.u.params[1] = ZM_ALPHA_REF;
-        d.tex[0] = zm.tex[r->texture];
+        d.tex[0] = m->tex[r->texture];
         d.samp[0].addr_u = d.samp[0].addr_v = d.samp[0].addr_w = 1; /* WRAP */
         d.samp[0].mag = d.samp[0].min = d.samp[0].mip = 2;          /* LINEAR */
     }
@@ -367,9 +430,9 @@ static void zm_draw(uint32_t i, const GfxScene* s)
     d.cull = 1; /* NONE: a mirrored placement turns its faces over */
     d.fill = 3;
     d.depth.zenable = 1, d.depth.zwrite = 1, d.depth.zfunc = 4;
-    d.prim = GFX_TRIANGLELIST, d.count = r->count / 3;
-    d.buf[0] = cut ? zm.cut : zm.pos, d.buf_off[0] = r->first * stride, d.size[0] = r->count * stride;
-    d.sought = 2, d.piece = i + 1, d.piece_draw = 0;
+    d.prim = GFX_TRIANGLELIST, d.count = hidden ? 1 : r->count / 3;
+    d.buf[0] = hidden ? zsub.none : cut ? m->cut : m->pos, d.buf_off[0] = hidden ? 0 : r->first * stride, d.size[0] = d.count * 3 * stride;
+    d.sought = 2, d.piece = (sub ? ZM_SUB_PIECE + i - zm.m.nranges : i) + 1, d.piece_draw = 0;
     gfx_draw(&d);
 }
 
@@ -377,10 +440,11 @@ void zonemesh_scene(const GfxScene* s)
 {
     if (!zonemesh_resident() || !s)
         return;
-    const uint32_t share = (zm.nranges + ZM_ROUND - 1) / ZM_ROUND;
+    const uint32_t n = zm.m.nranges + zsub.m.nranges, share = zsub.all ? n : (n + ZM_ROUND - 1) / ZM_ROUND;
+    zsub.all = 0;
     for (uint32_t k = 0; k < share; ++k)
     {
-        if (zm.next >= zm.nranges)
+        if (zm.next >= n)
             zm.next = 0;
         zm_draw(zm.next++, s);
     }

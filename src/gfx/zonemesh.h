@@ -19,6 +19,9 @@ extern float g_gfx_zone_mesh;
 void zonemesh_set_zone(int zone);
 /* A zone's meshes (core/zone_casters.cpp): copied to the GPU. zone 0, or none: let go. */
 void zonemesh_set(const VanaZoneMesh* m);
+/* The sub-area the game shows (its id), with its own meshes: they cast in place of the zone's parts that stand in for it
+ * (VanaZoneMeshRange.stand_in). id 0, or no meshes: let go, and those parts cast again. */
+void zonemesh_set_sub_area(int id, const VanaZoneMesh* m);
 /* The graphics device lost: the buffers and textures went with it; the zone's are handed over again. */
 void zonemesh_device_lost(void);
 /* 1 while the zone's own meshes are what the sun's maps take for it (held, sun_zone_mesh on): the caster pass draws only the

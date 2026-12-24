@@ -386,14 +386,20 @@ constexpr std::uint64_t kRtOnly = 1ull << 62; // (a bucket's key: the part is fo
 
 std::int32_t texture_of_key(std::uint64_t key)
 {
-    return static_cast<std::int32_t>((key >> 32) & 0x3FFFFFFF) - 1;
+    return static_cast<std::int32_t>((key >> 32) & 0xFFFF) - 1;
 }
 
-std::uint64_t bucket_key(const float* o, std::int32_t texture, bool rt_only)
+int stand_in_of_key(std::uint64_t key)
+{
+    return static_cast<int>((key >> 48) & 0x3FFF);
+}
+
+std::uint64_t bucket_key(const float* o, std::int32_t texture, bool rt_only, int stand_in)
 {
     const auto cx = static_cast<std::int32_t>(std::floor(o[0] / kCell)) & 0xFFFF;
     const auto cz = static_cast<std::int32_t>(std::floor(o[2] / kCell)) & 0xFFFF;
-    return static_cast<std::uint64_t>(static_cast<std::uint32_t>(texture + 1)) << 32 | static_cast<std::uint32_t>(cx) << 16 |
+    return static_cast<std::uint64_t>(static_cast<std::uint32_t>(stand_in) & 0x3FFFu) << 48 |
+           static_cast<std::uint64_t>(static_cast<std::uint32_t>(texture + 1) & 0xFFFFu) << 32 | static_cast<std::uint32_t>(cx) << 16 |
            static_cast<std::uint32_t>(cz) | (rt_only ? kRtOnly : 0);
 }
 
@@ -443,11 +449,19 @@ int left_out(const Buf& b, std::size_t r)
     return block == '_' || block == '@' ? 2 : 0;
 }
 
-// A placement drawn: its mesh, its record in the ZoneDef, and whether it moves (for the reflections alone)
+// The sub-area a placement stands in for (sub_areas; 0 none; a key has 14 bits for it: the game's are under 600)
+int stand_in_of(const Buf& b, std::size_t r)
+{
+    const std::uint32_t id = b.u32(r + 0x50);
+    return id <= 0x3FFF ? static_cast<int>(id) : 0;
+}
+
+// A placement drawn: its mesh, its record in the ZoneDef, whether it moves (for the reflections alone), and what it stands in for
 struct Placed {
     const MeshDef* m;
     std::size_t record;
     bool moving;
+    int stand_in;
 };
 
 // A part of a placement and the textures it takes: the cut-out's (-1: solid), and with `shade` a solid one's own
@@ -478,7 +492,7 @@ void count(const Placed& p, const Place& pl, const std::vector<std::uint8_t>& da
         }
         const std::int32_t texture = p.m->cutout ? texture_of(dat, part.texture, out, textures) : -1;
         const std::int32_t own = shade && texture < 0 ? texture_of(dat, part.texture, out, textures) : -1;
-        Bucket& bk = buckets[bucket_key(pl.o, texture, p.moving)]; // (a map's values stay where they are as it grows)
+        Bucket& bk = buckets[bucket_key(pl.o, texture, p.moving, p.stand_in)]; // (a map's values stay where they are as it grows)
         bk.corners += static_cast<std::uint32_t>(part.tris.size() / 5);
         out.triangles += part.tris.size() / 15;
         pieces.push_back({&part, texture, own, &bk});
@@ -547,6 +561,7 @@ void list_ranges(const Buckets& buckets, Mesh& out)
         r.first = bk->first, r.count = bk->corners;
         r.texture = texture_of_key(key);
         r.rt_only = (key & kRtOnly) != 0;
+        r.stand_in = stand_in_of_key(key);
         std::memcpy(r.lo, bk->lo, sizeof r.lo), std::memcpy(r.hi, bk->hi, sizeof r.hi);
         out.ranges.push_back(r);
     }
@@ -639,7 +654,7 @@ bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, cons
             continue;
         }
         out.placed++;
-        placed.push_back({m, r, why_out == 2});
+        placed.push_back({m, r, why_out == 2, stand_in_of(b, r)});
     }
     shade = shade && still_triangles(placed) <= shade_most;
     Buckets buckets;

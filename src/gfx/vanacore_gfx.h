@@ -304,6 +304,7 @@ typedef struct VanaZoneMeshRange
     int texture;
     float lo[3], hi[3];
     int rt_only; /* for the ray-traced reflections alone (a mover, a blended part): not the sun's shadows */
+    int stand_in; /* the sub-area it stands in for, 0 none (vanacore_gfx_set_zone_sub_area) */
 } VanaZoneMeshRange;
 typedef struct VanaZoneMeshTexture
 {
@@ -338,6 +339,10 @@ typedef struct VanaZoneMesh
     float canopy_lo[2], canopy_cell;
 } VanaZoneMesh;
 void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* mesh);
+/* The sub-area the game shows, with the meshes of its own DAT (zone, pos, cut, ranges and textures of it are read): a town's house
+ * or shop, an island of Ru'Aun Gardens. The game hides the zone's parts that stand in for it (stand_in) meanwhile, so the sun's maps
+ * take these in their place. Copied. sub 0, or no mesh: let go. */
+void vanacore_gfx_set_zone_sub_area(int sub, const VanaZoneMesh* mesh);
 /* The roofs that keep the rain, the falling snow and the settling snow out (core/shelter.cpp; gfx: d3d8_roofs.h): the zone's, or
  * (rooms 1) those of the sub-area the player is in - a town's house or shop, whose rooms the game draws from a DAT of their own in
  * place of the building's closed shell (core/zone_casters.cpp). Over a grid of nx by nz cells of `cell` yalms from the corner lo

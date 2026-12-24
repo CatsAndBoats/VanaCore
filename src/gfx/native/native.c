@@ -868,6 +868,7 @@ void vanacore_gfx_set_zone_mesh(const VanaZoneMesh* in)
     else
         d3d8_set_canopy(0, NULL, 0, 0, NULL, 0.0f);
 }
+void vanacore_gfx_set_zone_sub_area(int sub, const VanaZoneMesh* in) { d3d8_fe_sync(); zonemesh_set_sub_area(sub, in); }
 void vanacore_gfx_set_roofs(int rooms, const VanaRoofs* in)
 {
     d3d8_fe_sync();

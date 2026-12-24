@@ -15,6 +15,7 @@
 #include "modelcasters.hpp"
 #include "scan.hpp"
 #include "tall_trees.hpp"
+#include "zone_casters.hpp"
 
 namespace vanacore::casters {
 namespace {
@@ -95,7 +96,7 @@ constexpr std::uintptr_t kRenderMode = 0x3949C, kCameraEye = 0x390F0;
 // is its id in the zone's map (its MZB entry's): a door's starts '_' (Lower Jeuno's "_6tb", the id the server opens it by), a
 // lift's '@'; the rest have none
 // (+0xD0: the square of the distance it's drawn within, its MZB entry's +0x40)
-constexpr std::uintptr_t kChunkSize = 0x16C, kChunkType = 0x08, kChunkMeshes = 0x10, kChunkHigh = 0x18, kChunkId = 0xC0,
+constexpr std::uintptr_t kChunkSize = 0x16C, kChunkType = 0x08, kChunkMeshes = 0x10, kChunkHigh = 0x18, kChunkId = 0xC0, kChunkStandIn = 0xC4,
                          kChunkFarSq = 0xD0, kChunkCorners = 0xF4;
 
 // How many pieces a slot's walk draws for the shadows: its round's (every piece within reach) share of kRoundWalks, within kLeast
@@ -196,10 +197,15 @@ float box_rise(const Box& b, const float* at) { return std::max(std::fabs(b.lo[1
 // camera gets. The pass puts the renderer's eye inside each piece (seek_piece), so it drew them, and they cast shadows of nothing
 // wherever the pass casts for the zone: North Gustaberg has 492 (hitwall_*), laid along its cliffs and slopes, some 400 of them
 // drawn at a far draw distance (a player short of memory for the zone's own meshes, 2026-12-23). Those meshes leave them out too
-// (zonemesh.cpp left_out)
+// (zonemesh.cpp left_out). Nor what stands in for the sub-area the game shows, which draws that in its place: Ru'Aun Gardens'
+// islands are each a sub-area, and the plain front of a stand-in's pillars, up to 0.7 yalms before the panel sunk in the pillars
+// seen, laid a square shadow over it (2026-12-24)
 bool drawable(std::uintptr_t chunk)
 {
     if (read<float>(chunk + kChunkFarSq) == 1.0f)
+        return false;
+    const int stand_in = read<int>(chunk + kChunkStandIn);
+    if (stand_in != 0 && stand_in == zone_casters::shown_sub_area())
         return false;
     if (read<std::uint8_t>(chunk + kChunkType) <= 1)
         return g_render_uas != nullptr && read<std::uintptr_t>(chunk + kChunkHigh) != 0;
