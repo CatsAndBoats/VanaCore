@@ -7,7 +7,9 @@
 // Ashita's aliases (/alias): a word that stands for a command. A line whose first word is an alias's trigger runs the
 // alias's command instead, with the rest of the line after it: with /alias /rdm /lac fwd, "/rdm dt" runs "/lac fwd dt".
 // LuAshitacast profiles make their toggles this way (/alias /dt /lac fwd dt). Typed lines, macros, binds, scripts and
-// addons' commands are all expanded, before VanaCore, plugins, addons or the game see them. A command can be several,
+// addons' commands are all expanded, before VanaCore, plugins, addons or the game see them, but for a line that is one of
+// the commands Ashita takes itself before its aliases (/bind, /alias, /exec...: own_command), which is never an alias's.
+// A command can be several,
 // split at each ; as a bind's are (/alias /x /echo a; /wait 3; /echo b), as Windower's aliases can. With [client]
 // doubleslash on (the default; /vana > Client > Developer > Allow // commands), a trigger's slashes are part of it, as in
 // Windower and Ashita: /alias //dismount /dismount runs for //dismount only, and its /dismount is the game's. A trigger

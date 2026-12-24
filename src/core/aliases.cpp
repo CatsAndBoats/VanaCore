@@ -10,6 +10,7 @@
 
 #include "binds.hpp"
 #include "chat.hpp"
+#include "commands.hpp"
 #include "log.hpp"
 
 namespace vanacore::aliases {
@@ -73,6 +74,21 @@ bool triggers(std::string_view word, const Alias& alias)
 bool takes(const Alias& given, const Alias& other)
 {
     return given.key == other.key && (!g_double || given.slashes == 0 || given.slashes == other.slashes);
+}
+
+// Whether `word` (a line's first word, or a trigger) is a command VanaCore takes itself that Ashita takes before it looks at
+// its aliases. Ashita.dll's command handler tries its own table first (/bind, /unbind, /alias, /exec, /execstr, /wait...),
+// and only a line none of them took is looked up as an alias, its plugins' commands (/addon is the Addons plugin's) before
+// both. So an alias of such a name never runs there, and must not here: with /alias /bind /ma "Bind" <t> (a spell's name
+// as a command), every "/bind F9 /mnk evatoggle" a LuAshitacast profile or statustimers ran went to the game as
+// /ma "Bind" <t> F9 /mnk evatoggle, "A command error occurred", and no key was bound (issue 86). One switched off in
+// Client > Commands is left to the alias, as it is to the addons.
+bool own_command(std::string_view word)
+{
+    static constexpr std::string_view kOwn[] = {"bind",  "unbind", "alias", "exec", "execstr",   "wait",     "sleep",
+                                                "pause", "copy",   "paste", "exit", "terminate", "fillmode", "addon"};
+    const std::string key = key_of(word);
+    return std::find(std::begin(kOwn), std::end(kOwn), key) != std::end(kOwn) && commands::on("/" + key);
 }
 
 void say(const std::string& text)
@@ -139,7 +155,8 @@ void add(std::string_view line, size_t at)
         std::erase_if(g_aliases, [&](const Alias& other) { return takes(alias, other); });
         g_aliases.push_back(alias);
     }
-    log::write(L"Aliases: %hs runs \"%hs\"", alias.trigger.c_str(), alias.command.c_str());
+    log::write(L"Aliases: %hs runs \"%hs\"%hs", alias.trigger.c_str(), alias.command.c_str(),
+               own_command(alias.trigger) ? " (never: that's a command of VanaCore's own, which comes first, as Ashita's does)" : "");
     if (!g_silent)
         say("Alias " + alias.trigger + " runs " + alias.command);
 }
@@ -173,7 +190,7 @@ void remove(std::string_view line, size_t at)
 const Alias* alias_of(std::string_view line, size_t& at)
 {
     const std::string word = next_word(line, at);
-    if (word.empty() || word[0] != '/')
+    if (word.empty() || word[0] != '/' || own_command(word))
         return nullptr;
     const auto find = [](const std::string& trigger) {
         return std::find_if(g_aliases.rbegin(), g_aliases.rend(), [&](const Alias& each) { return triggers(trigger, each); });
