@@ -1,6 +1,18 @@
 // Ashita's "/raw <command>", and aliases (chat.cpp): chat.cpp includes this inside its anonymous namespace, after g_parse and
 // g_commands and before parse_input; it is no file of its own.
 
+// A line for the game itself. "/macro set <n>" and "/macro book <n>" bring up another macro page: the number key still held
+// from the macro that says so isn't a press of the new page's macro.
+int to_game(const char* line, int mode)
+{
+    const char* at = line;
+    while (at != nullptr && (*at == ' ' || *at == '\t'))
+        ++at;
+    if (at != nullptr && _strnicmp(at, "/macro ", 7) == 0)
+        input::hide_held_numbers();
+    return g_parse(line, mode);
+}
+
 // Ashita's "/raw <command>": the command goes to the game as it is, past every plugin and addon (Shorthand sends
 // "/raw /ma "Cure IV" <stpc>" for a macro's /ma). The game has no /raw of its own: its command lookup fails on it, so
 // sub-target tags never open their cursor. Returns the command after "/raw ", or null when the line isn't one.
@@ -46,7 +58,7 @@ int handled_line(size_t queued_before, int mode)
         logged = true;
         log::write(L"Chat: a plugin's /raw copy of a macro or sub-target line runs in its place, mode %d (logged once)", kind);
     }
-    return g_parse(raw_command(copy.c_str()), mode);
+    return to_game(raw_command(copy.c_str()), mode);
 }
 
 // A line that's an alias (/alias): `line` is then the command in its place, kept in `expanded`. One of several commands

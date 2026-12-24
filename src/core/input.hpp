@@ -38,6 +38,10 @@ bool modal_quiet();
 // a key on their own as well, as soon as one shows it pressed (whichever comes first).
 void hide_key(unsigned scan_code);
 
+// The number keys held now read as up to the game until they're let go: a macro line changed the macro page, and the key that
+// ran it isn't a press of the new page's macro (input_numbers.h).
+void hide_held_numbers();
+
 // A plugin or addon took a mouse event from the window's messages (FFXIDB's minimap): the game reads
 // the mouse through DirectInput too, so there it goes without it as well. A press: no buttons until
 // they're all up; a wheel turn: no wheel for its next reads.

@@ -346,6 +346,8 @@ std::atomic<bool> g_logged_gui_keyboard{false};
 // code (DIK_*).
 std::atomic<bool> g_hidden_keys[256];
 
+#include "input_numbers.h" // number_key, really_down, hide_kept_numbers: a held number key is one press, one macro
+
 // Ctrl+V and Ctrl+C in the open chat line are VanaCore's paste and copy (window.cpp): their V and C hidden from the
 // game's keyboard (V is its first-person view).
 bool chat_shortcut(unsigned key)
@@ -416,7 +418,7 @@ void hide_note_state(const BYTE* keys, DWORD size)
     }
 }
 
-// A whole read as the game gets it: the hidden keys up; one seen up isn't hidden any more.
+// A whole read as the game gets it: the hidden keys up; one seen up isn't hidden any more (a number key: once it is up).
 void hide_in_state(BYTE* keys, DWORD size)
 {
     const DWORD count = std::min<DWORD>(size, 256);
@@ -425,7 +427,7 @@ void hide_in_state(BYTE* keys, DWORD size)
             continue;
         if ((keys[key] & 0x80) != 0)
             keys[key] = 0;
-        else
+        else if (!number_key(key) || !really_down(key))
             g_hidden_keys[key] = false;
     }
 }
@@ -668,9 +670,10 @@ HRESULT STDMETHODCALLTYPE get_device_state(IDirectInputDevice8A* device, DWORD s
             let_go(device, data, size);
         gamepad::on_dinput_state(device, size, data);
     }
-    if (gui_keyboard || (keyboard && g_modal))
+    if (gui_keyboard || (keyboard && g_modal)) {
+        hide_kept_numbers(static_cast<const BYTE*>(data), size);
         std::memset(data, 0, size);
-    else if (keyboard)
+    } else if (keyboard)
         hide_in_state(static_cast<BYTE*>(data), size);
     if (device == g_mouse)
         once(g_logged_di_state, L"the game reads the mouse through DirectInput (GetDeviceState)");
@@ -1921,6 +1924,13 @@ void hide_key(unsigned scan_code)
 {
     if (scan_code != 0 && scan_code < 256)
         g_hidden_keys[scan_code] = true;
+}
+
+void hide_held_numbers()
+{
+    for (unsigned key = DIK_1; key <= DIK_0; ++key)
+        if (really_down(key))
+            g_hidden_keys[key] = true;
 }
 
 void mouse_taken(bool press, bool wheel)
