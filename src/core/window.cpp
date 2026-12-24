@@ -1444,6 +1444,7 @@ void apply(const wchar_t* ini, bool exclusive)
             put(position, covers_monitor(g_window), position_key());
     }
     Layout layout = read_layout(ini);
+    set_narrow_aside(layout);
     if (g_applied && layout == g_layout)
         return;
     const HWND window = g_window;
@@ -1455,9 +1456,11 @@ void apply(const wchar_t* ini, bool exclusive)
     const Mode mode_before = mode_of(g_layout);
     // resolution.game changed while the game runs (the Client tab's Resolution): the window takes it, not the size its
     // edges were dragged to
-    if (!first && (layout.width != g_layout.width || layout.height != g_layout.height) && layout.kept_width != 0) {
+    if (!first && (layout.width != g_layout.width || layout.height != g_layout.height) &&
+        (layout.kept_width != 0 || g_aside.cx != 0)) {
         ini::set(g_ini, L"window", L"lastsize", nullptr);
         layout.kept_width = layout.kept_height = 0;
+        g_aside = {};
     }
     if (!first && g_layout.kept_width != 0 && layout.kept_width == 0)
         forget_size();
@@ -1634,6 +1637,8 @@ void poll()
             g_place_due = !g_placed;
         else if (changed && !g_exclusive)
             put(position, covers_monitor(g_window), position_key());
+        if (position != L"last")
+            drop_aside();
     }
     if (std::exchange(g_placed, false))
         keep_place();

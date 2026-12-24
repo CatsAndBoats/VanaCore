@@ -4,11 +4,48 @@
 bool g_in_world = false;  // a character is in the game, as poll() last saw it
 bool g_placed = false;    // the window was put somewhere before a character logged in: the place is that character's
 bool g_place_due = false; // a character logged in: the window goes to its place, once it isn't minimized
+SIZE g_aside{};           // a lastsize too narrow to start at (set_narrow_aside), until a character logs in; 0,0 none
 
 // "last" as this character's key: last.<character>
 std::wstring own_key(const wchar_t* key)
 {
     return std::wstring(key) + L"." + wide(g_character);
+}
+
+// A strip: taller than wide, and over twice as narrow for its height as the game's resolution (two games side by side are
+// about twice, so theirs isn't one)
+bool narrow(const Layout& layout)
+{
+    unsigned width = static_cast<unsigned>(layout.width), height = static_cast<unsigned>(layout.height);
+    if (width == 0 || height == 0)
+        ui::game_screen(width, height);
+    return layout.kept_width != 0 && layout.kept_width < layout.kept_height &&
+           9LL * layout.kept_width * height < 4LL * layout.kept_height * width;
+}
+
+// A window left as a strip at the side of the screen made every start one, the whole game squashed into it, whatever
+// Resolution the launcher showed. The game starts at its Resolution instead. The size stays in the file until a character
+// logs in: one whose own place has that size (Arrange windows' Main + side) goes back to it, else it's taken out.
+void set_narrow_aside(Layout& layout)
+{
+    if (!g_applied && layout.resizable && narrow(layout)) {
+        g_aside = {layout.kept_width, layout.kept_height};
+        log::write(L"Window: %dx%d ([window] lastsize) is a strip: started at the game's resolution", layout.kept_width,
+                   layout.kept_height);
+    }
+    if (g_aside.cx == 0)
+        return;
+    if (layout.kept_width == g_aside.cx && layout.kept_height == g_aside.cy)
+        layout.kept_width = layout.kept_height = 0;
+    else // another size, or none, since
+        g_aside = {};
+}
+
+// No character's place has the strip's size: it goes
+void drop_aside()
+{
+    if (std::exchange(g_aside, SIZE{}).cx != 0)
+        ini::set(g_ini, L"window", L"lastsize", nullptr);
 }
 
 // Full screen: it covers its monitor and has no edges to drag (a borderless window sized to the whole monitor has them)
@@ -59,6 +96,7 @@ void remember_size()
     const std::wstring size = std::to_wstring(client.right) + L"x" + std::to_wstring(client.bottom);
     if (!ini::set(g_ini, L"window", L"lastsize", size.c_str()))
         return;
+    g_aside = {};
     // the window is that size already: apply() has nothing to make again
     g_layout.kept_width = client.right, g_layout.kept_height = client.bottom;
     g_made = {client.right, client.bottom};
@@ -78,6 +116,7 @@ void keep_place()
 {
     remember();
     remember_own_size();
+    drop_aside();
 }
 
 // A character logged in with position=last: the window to the place, and the size, it was left at for that character. One
@@ -87,13 +126,18 @@ void restore_place()
 {
     const HWND window = g_window;
     POINT at{};
-    if (g_exclusive || IsZoomed(window) || !parse_point(setting(own_key(L"last")), at))
+    const bool placed = parse_point(setting(own_key(L"last")), at);
+    const std::wstring size = setting(own_key(L"lastsize")), now = setting(L"lastsize");
+    if (!placed || size.empty())
+        drop_aside();
+    if (g_exclusive || IsZoomed(window) || !placed)
         return;
     const bool full = full_screen(window);
-    const std::wstring size = setting(own_key(L"lastsize")), now = setting(L"lastsize");
-    if (!full && g_layout.resizable && !size.empty() && !now.empty() && size != now &&
-        ini::set(g_ini, L"window", L"lastsize", size.c_str()))
+    if (!full && g_layout.resizable && !size.empty() && !now.empty() && (size != now || g_aside.cx != 0) &&
+        (size == now || ini::set(g_ini, L"window", L"lastsize", size.c_str()))) {
+        g_aside = {};
         apply(g_ini.c_str(), g_exclusive);
+    }
     if (move_to(at, full))
         log::write(L"Window: at %ld,%ld ([window] %ls)", at.x, at.y, own_key(L"last").c_str());
 }
