@@ -2,6 +2,29 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.90
+
+### New
+- **Water Shader:** Characters, NPCs and monsters can now leave ripples as they move through water, off by default (Vana > Mods > Water Shader > Character & NPC ripples).
+- **Water Shader:** Fine silt and bits of leaf now drift in the water, and you can change how much (Vana > Mods > Water Shader > Debris).
+- **Water Shader:** You can now choose how glossy the water is, from soft to a full mirror (Vana > Mods > Water Shader > Shine).
+- **Addons:** Addons can now make a character's weapons glow in a colour, shown only on your own screen.
+
+### Changed
+- **Water Shader:** Water is now softer and less like a mirror, with more of the bed showing when you look down.
+- **Water Shader:** Reflection strength now has separate settings for night and day, and the reflection options have plainer names (Vana > Mods > Water Shader > Reflections).
+- **Settling Snow:** Thin patches are now fainter by default, so open ground should look less bare.
+
+### Fixed
+- **Water Shader:** Foam along the shore should now be thin and soft, instead of wide, bright and cracked.
+- **Water Shader:** Overlapping water, such as the pools in Giddeus, should no longer flicker or show hard edges.
+- **Water Shader:** Characters standing in water should no longer have foam shapes or a blue rim around them.
+- **Settling Snow:** Snow should no longer smear up steep rock, stop in hard lines at walls, or shine at their foot at dusk.
+- **Settling Snow:** Small palms and shrubs should no longer leave large bare patches in the snow around them.
+- **Flickering:** Snowy river banks and other scenery should no longer flash for a single frame.
+- **Ashita Addons:** Key binds should no longer fail when you have an alias named /bind.
+- **Game Window:** The game should no longer open as a narrow strip at the side of your screen.
+
 ## 0.9.89
 
 ### Fixed
