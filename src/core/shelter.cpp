@@ -270,11 +270,12 @@ void fill_walls(const Work& w, float far_)
 }
 
 // A gap between two roofs, or a roof and a wall's inside, no wider than 2 x kGap across: closed, where what is under the sky there
-// lies lower than the roof beside it (what stands up through a roof - a chimney, a tower - stays open). Looked at along the rows
-// and the columns
+// lies lower than the roof beside it (what stands up through a roof - a chimney, a tower - stays open), or is that roof itself going on
+// over a wall with nothing drawn under it: the arch by Port Jeuno's bridge had a strip of snow indoors along such a wall (2026-12-23).
+// That one keeps its own height, a roof as those beside it are. Looked at along the rows and the columns
 void close_gaps(const Work& w)
 {
-    const int most = std::max(1, static_cast<int>(2.0f * kGap / w.cell + 0.5f));
+    const int most = std::max(1, static_cast<int>(2.0f * kGap / w.cell + 0.5f)), same = static_cast<int>(w.cell * kUnits);
     std::vector<std::pair<std::size_t, std::int16_t>> found;
     const auto line = [&](std::size_t from, std::size_t step, int n) {
         int last = -1; // the last cell under a roof, or inside a wall
@@ -288,6 +289,8 @@ void close_gaps(const Work& w)
                 for (std::size_t c = p + step; roof != kSky && c < k; c += step)
                     if (w.y[c] > roof)
                         found.emplace_back(c, roof);
+                    else if (w.kind[c] == kOpen && roof - w.y[c] <= same)
+                        found.emplace_back(c, kSky);
             }
             last = i;
         }
@@ -297,6 +300,11 @@ void close_gaps(const Work& w)
     for (int i = 0; i < w.nx; ++i)
         line(w.at(i, 0), static_cast<std::size_t>(w.nx), w.nz);
     for (const auto& [k, roof] : found) {
+        if (roof == kSky) { // (the roof's own)
+            if (w.kind[k] == kOpen)
+                w.kind[k] = kRoof;
+            continue;
+        }
         w.y[k] = w.kind[k] == kFilled ? std::min(w.y[k], roof) : roof;
         w.kind[k] = kFilled;
     }
