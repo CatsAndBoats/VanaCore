@@ -15,7 +15,9 @@
  *   - a player that moves or fights (weapon drawn on a target) sheds theirs (SF_SHAKE seconds), and it settles on them again
  *     once they have stood still, out of battle, a moment: each of the entities near the player (g_chars) is followed from
  *     frame to frame by where it stands, and the GFX_SNOW_ENTS nearest the camera handed over with their own (sf_chars_near);
- *     the rest have none. A coat that only follows the facing would come and go on an arm as it swings;
+ *     the rest have none, the last of those fading out toward it. A coat that only follows the facing would come and go on an
+ *     arm as it swings. Under a roof it thaws, whatever falls outside, so none is waiting on them as they step out; and one
+ *     lost from the list a moment keeps theirs (sf_chars_gone). One new to it has all that has fallen since the snow began;
  *   - weather.snow.cover (0 none to 2) and weather.snow.chars (0 none to 1) how far each builds at most;
  *   - at the title screen and the character select ([client] title.snow, d3d8_set_title_snow) it lies whole on their scene
  *     from the first frame, whatever the weather and weather.snow.settle, and is gone the frame they go.
@@ -41,11 +43,13 @@ void d3d8_set_title_snow(int on)
 
 typedef struct
 {
-    float x, z, r; /* where it stood last frame, and its body's radius */
+    float x, y, z, r; /* where it stood last frame (y down), and its body's radius */
     float amt;     /* its own snow, 0 none to the characters' common one (g_sf_chars) */
     float still;   /* seconds since it last moved */
     unsigned id;
     uint8_t player; /* snow settles on players alone */
+    uint8_t roofed; /* under a roof */
+    uint8_t gone;   /* not in the list now, its snow kept for its return */
 } SfChar;
 static unsigned g_sf_ids[256], g_sf_nids;
 void d3d8_set_character_ids(const unsigned* ids, unsigned count)
@@ -65,80 +69,146 @@ void d3d8_set_character_players(const unsigned char* players, unsigned count)
 static SfChar g_sf_char[256];
 static int g_sf_nchar;
 
-/* Follow the same id across frames; only anonymous actors need the old nearest-position fallback. */
-static void sf_chars_tick(float dt, float rate)
+static int sf_roofed(const SfChar* e)
+{
+    return e->y > roof_over(e->x, e->z) + COVER_EPS;
+}
+
+/* one's snow moved on: shed on the move (or in a fight, `still` 0), thawing under a roof, else at the common rate */
+static void sf_char_step(SfChar* e, float dt, float rate, float thaw)
+{
+    if (e->still < SF_REST)
+        rate = -1.0f / SF_SHAKE;
+    else if (e->roofed)
+        rate = fminf(rate, thaw);
+    e->amt = !e->player ? 0.0f : fminf(fmaxf(e->amt + dt * rate, 0.0f), g_sf_chars);
+}
+
+/* The one of last frame's that is e, -1 none, and how far it has gone since. The same id across frames; only anonymous actors
+ * need the old nearest-position fallback. */
+static int sf_char_was(const SfChar* e, float* moved)
+{
+    int from = -1;
+    float best = 1.5f * 1.5f;
+    for (int j = 0; j < g_sf_nchar; ++j)
+    {
+        if (e->id != g_sf_char[j].id)
+            continue;
+        const float dx = g_sf_char[j].x - e->x, dz = g_sf_char[j].z - e->z, d = dx * dx + dz * dz;
+        if (e->id || d < best)
+            best = d, from = j;
+        if (e->id)
+            break;
+    }
+    *moved = sqrtf(best);
+    return from;
+}
+
+/* The players in last frame's list and not in this one (`now`, n of them; `met` those that are) go on after it, where they
+ * stood: the player's own is out of it half a second when the party list can't be read, any while the game doesn't draw them,
+ * and each came back as one never seen, with all the snow that had fallen. Let go once they have that much. Returns the count */
+static int sf_chars_gone(SfChar now[256], int n, const uint8_t met[256], float dt, float rate, float thaw)
+{
+    for (int j = 0; j < g_sf_nchar && n < 256; ++j)
+    {
+        SfChar e = g_sf_char[j];
+        if (met[j] || !e.id || !e.player)
+            continue;
+        e.gone = 1, e.still += dt, e.roofed = (uint8_t)sf_roofed(&e);
+        sf_char_step(&e, dt, rate, thaw);
+        if (e.roofed || e.amt < g_sf_chars)
+            now[n++] = e;
+    }
+    return n;
+}
+
+static void sf_chars_tick(float dt, float rate, float thaw)
 {
     static SfChar now[256];
+    uint8_t met[256] = { 0 };
     int n = 0;
     for (unsigned i = 0; i < g_nchars; ++i)
     {
         const float* c = g_chars[i];
         if (c[3] < 0.0f) /* a fixture */
             continue;
-        SfChar e = { c[0], c[2], fmaxf(c[3], 0.3f), g_sf_player[i] == 2 ? 0.0f : g_sf_chars, SF_REST, i < g_sf_nids ? g_sf_ids[i] : 0, g_sf_player[i] != 0 };
-        int from = -1;
-        float best = 1.5f * 1.5f;
-        for (int j = 0; j < g_sf_nchar; ++j)
-        {
-            if (e.id != g_sf_char[j].id)
-                continue;
-            const float dx = g_sf_char[j].x - e.x, dz = g_sf_char[j].z - e.z, d = dx * dx + dz * dz;
-            if (e.id) { best = d; from = j; break; }
-            if (d < best)
-                best = d, from = j;
-        }
+        const int fights = g_sf_player[i] == 2; /* a fight shakes it off, on the spot or not */
+        SfChar e = { .x = c[0], .y = c[1], .z = c[2], .r = fmaxf(c[3], 0.3f), .still = SF_REST, .id = i < g_sf_nids ? g_sf_ids[i] : 0, .player = g_sf_player[i] != 0 };
+        e.roofed = (uint8_t)sf_roofed(&e);
+        float moved;
+        const int from = sf_char_was(&e, &moved);
         if (from >= 0)
         {
+            met[from] = 1;
             e.amt = g_sf_char[from].amt, e.still = g_sf_char[from].still;
             if (dt > 0.0f)
-                e.still = sqrtf(best) > SF_MOVES * dt ? 0.0f : e.still + dt;
+                e.still = moved > SF_MOVES * dt ? 0.0f : e.still + dt;
         }
-        if (g_sf_player[i] == 2) /* a fight shakes it off, on the spot or not */
+        else
+            e.amt = fights || e.roofed ? 0.0f : g_sf_chars;
+        if (fights)
             e.still = 0.0f;
-        e.amt = !e.player ? 0.0f : fminf(fmaxf(e.amt + dt * (e.still < SF_REST ? -1.0f / SF_SHAKE : rate), 0.0f), g_sf_chars);
+        sf_char_step(&e, dt, rate, thaw);
         now[n++] = e;
     }
+    n = sf_chars_gone(now, n, met, dt, rate, thaw);
     memcpy(g_sf_char, now, sizeof(SfChar) * (size_t)n), g_sf_nchar = n;
 }
 
 /* whether the composite needs to know of it: a player, or a body so near a snowy one that its pixels would take their snow */
 static int sf_char_told(const SfChar* e)
 {
+    if (e->gone)
+        return 0;
     if (e->player)
         return 1;
     for (int i = 0; i < g_sf_nchar; ++i)
     {
         const SfChar* p = &g_sf_char[i];
         const float dx = p->x - e->x, dz = p->z - e->z, reach = p->r + e->r + 4.0f;
-        if (p->amt > 0.0f && dx * dx + dz * dz < reach * reach)
+        if (!p->gone && p->amt > 0.0f && dx * dx + dz * dz < reach * reach)
             return 1;
     }
     return 0;
 }
 
+/* the nearest to (cx, cz) not taken yet, -1 none, and how far it is */
+static int sf_char_next(const uint8_t taken[256], float cx, float cz, float* far_)
+{
+    int pick = -1;
+    float best = 1e30f;
+    for (int i = 0; i < g_sf_nchar; ++i)
+    {
+        const float dx = g_sf_char[i].x - cx, dz = g_sf_char[i].z - cz, d = dx * dx + dz * dz;
+        if (!taken[i] && d < best)
+            best = d, pick = i;
+    }
+    *far_ = sqrtf(best);
+    return pick;
+}
+
 /* the GFX_SNOW_ENTS of them nearest (cx, cz), for the composite: x, z, its snow times `cap`, its radius; the rest of the
- * list far off, where no pixel is */
+ * list far off, where no pixel is. In a crowd of more, the snow of the last few eases to none at the distance of the first
+ * left out, or one's came and went whole as the two changed places */
+#define SF_EASE 2.0f /* yalms */
 static void sf_chars_near(float cx, float cz, float cap, float out[GFX_SNOW_ENTS][4])
 {
     uint8_t taken[256] = { 0 };
+    float at[GFX_SNOW_ENTS], end;
     for (int i = 0; i < g_sf_nchar; ++i)
         taken[i] = !sf_char_told(&g_sf_char[i]);
     for (int k = 0; k < GFX_SNOW_ENTS; ++k)
     {
-        int pick = -1;
-        float best = 1e30f;
-        for (int i = 0; i < g_sf_nchar; ++i)
-        {
-            const float dx = g_sf_char[i].x - cx, dz = g_sf_char[i].z - cz, d = dx * dx + dz * dz;
-            if (!taken[i] && d < best)
-                best = d, pick = i;
-        }
+        const int pick = sf_char_next(taken, cx, cz, &at[k]);
         out[k][0] = out[k][1] = 1e9f, out[k][2] = out[k][3] = 0.0f;
         if (pick < 0)
             continue;
         taken[pick] = 1;
         out[k][0] = g_sf_char[pick].x, out[k][1] = g_sf_char[pick].z, out[k][2] = g_sf_char[pick].amt * cap, out[k][3] = g_sf_char[pick].r;
     }
+    if (sf_char_next(taken, cx, cz, &end) >= 0)
+        for (int k = 0; k < GFX_SNOW_ENTS; ++k)
+            out[k][2] *= saturate_f((end - at[k]) / SF_EASE);
 }
 
 /* it snows: what wx_tick eases the flakes toward - the weather's own, or snow beside a weather the snow is set to lie in */
@@ -219,12 +289,13 @@ static void sf_note_ends(float was, uint64_t now)
 }
 
 /* weather.snow.now (this session only; /vana's Demo Showcase), after the coat has moved on this tick: 1 whole at once while it
- * lies and gone at once when it stops, a still player's too; -1 bare ground the moment it's set (the characters' too), and
- * built from there as it falls, a zone just come into too (sf_tick leaves SF_HERE's snow out). Returns the characters' rate */
+ * lies and gone at once when it stops, the players' standing in it too, once: what they shed after builds as ever, or it was
+ * whole on them half a second after every step (2026-12-23); -1 bare ground the moment it's set (the characters' too), and
+ * built from there as it falls, a zone just come into too (sf_tick leaves SF_HERE's snow out) */
 static int g_sf_now_was;
-static float sf_now(int snowing, float rate)
+static void sf_now(int snowing)
 {
-    const int mode = g_wx_set.snow_now;
+    const int mode = g_wx_set.snow_now, lay = mode > 0 && snowing && (g_sf_now_was <= 0 || g_sf_chars < 1.0f);
     if (mode < 0 && g_sf_now_was >= 0)
     {
         g_sf_world = g_sf_chars = 0.0f;
@@ -233,9 +304,11 @@ static float sf_now(int snowing, float rate)
     }
     g_sf_now_was = mode;
     if (mode <= 0)
-        return rate;
+        return;
     g_sf_world = g_sf_chars = snowing ? 1.0f : 0.0f;
-    return snowing ? 1000.0f : rate;
+    for (int i = 0; lay && i < g_sf_nchar; ++i)
+        if (g_sf_char[i].player && !g_sf_char[i].roofed && g_sf_char[i].still >= SF_REST)
+            g_sf_char[i].amt = 1.0f;
 }
 
 static void sf_tick(void)
@@ -256,7 +329,7 @@ static void sf_tick(void)
     {
         g_sf_title_was = g_sf_title;
         g_sf_world = g_sf_chars = g_sf_title ? 1.0f : 0.0f;
-        sf_chars_tick(0.0f, 0.0f);
+        sf_chars_tick(0.0f, 0.0f, 0.0f);
         for (int i = 0; i < g_sf_nchar; ++i)
             g_sf_char[i].amt = g_sf_chars;
         return;
@@ -284,11 +357,12 @@ static void sf_tick(void)
     if (snowing && g_sf_since < SF_HERE && g_wx_set.snow_now >= 0) /* it snowed here before the player came */
         g_sf_world = 1.0f;
     g_sf_world += (float)dt * (snowing ? heavy / build : -1.0f / melt);
-    g_sf_chars += (float)dt * (snowing ? 3.0f * heavy / build : -4.0f / melt);
+    const float thaw = -4.0f / melt, rate = snowing ? 3.0f * heavy / build : thaw; /* the characters' */
+    g_sf_chars += (float)dt * rate;
     g_sf_world = saturate_f(g_sf_world), g_sf_chars = saturate_f(g_sf_chars);
-    const float rate = sf_now(snowing, snowing ? 3.0f * heavy / build : -4.0f / melt);
+    sf_now(snowing);
     sf_note_ends(was, now);
-    sf_chars_tick((float)dt, rate);
+    sf_chars_tick((float)dt, rate, thaw);
 }
 
 #include "d3d8_snowprints.h" /* the prints characters leave in the world's snow (snowprints_pass) */
