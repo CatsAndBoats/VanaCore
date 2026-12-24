@@ -45,6 +45,8 @@ void d3d8_set_mover_parts(int slot, int count, const float* parts);
 int d3d8_mover_part_box(int slot, int part, float* box);
 /* where the player stands, in the world as the game draws it; known 0 when not (vanacore_gfx_set_focus) */
 void d3d8_set_focus(float x, float y, float z, int known);
+/* whose the game's next visibility probe is (vanacore_gfx_sight; d3d8_sight.h) */
+int d3d8_sight(uint32_t ticket);
 /* the characters and fixtures near the player, 4 floats each (vanacore_gfx_set_characters) */
 void d3d8_set_characters(const float* xyzr, unsigned count);
 /* ... and which of them are players, and fighting, a byte each (vanacore_gfx_set_character_players; d3d8_snowfall.h) */

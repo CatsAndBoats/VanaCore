@@ -454,6 +454,9 @@ void gfx_tex_read(GfxTex* t, uint32_t face, uint32_t level, void* dst, uint32_t 
  * and a new copy queued behind this frame's work. Only the first read of a level waits. For
  * read-only locks the game polls every frame (FFXI's occlusion probe). */
 void gfx_tex_read_async(GfxTex* t, uint32_t face, uint32_t level, void* dst, uint32_t pitch);
+/* The game's 16x16 visibility probe of a character or a door (d3d8_sight.h): a copy of it queued, never waited for, and whether
+ * anything of it is lit told under `ticket` once the GPU has done it (gfx_shared.h gfx_sight_take). None is told when it can't be. */
+void gfx_sight(GfxTex* t, uint32_t face, uint32_t level, uint32_t ticket);
 /* A rectangle between textures of one format. */
 void gfx_copy(GfxTex* src, uint32_t sface, uint32_t slevel, uint32_t sx, uint32_t sy, uint32_t w, uint32_t h,
     GfxTex* dst, uint32_t dface, uint32_t dlevel, uint32_t dx, uint32_t dy);

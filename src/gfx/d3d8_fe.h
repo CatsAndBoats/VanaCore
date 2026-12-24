@@ -80,7 +80,7 @@ int g_gfx_fethread = 0;
 
 enum
 {
-    FE_WRAP, FE_CALL, FE_WRITE, FE_DESTROY, FE_PROBE, FE_FN, FE_TAKE
+    FE_WRAP, FE_CALL, FE_WRITE, FE_DESTROY, FE_PROBE, FE_FN, FE_TAKE, FE_SIGHT
 };
 
 #define FE_WORDS 8 /* the most arguments one of VanaCore's own calls takes */
@@ -550,6 +550,7 @@ static void fe_run(const FeHead* h)
             gfx_tex_read_async(gt, face, level, GUEST_PTR(s->wmem), fmt_pitch(s->format, s->width));
         break;
     }
+    case FE_SIGHT: sight_read(obj(((const uint32_t*)p)[0]), ((const uint32_t*)p)[1]); break;
     }
 }
 
@@ -1170,7 +1171,16 @@ static int fe_surface_lock(Guest* g)
         fe_sent();
     }
     else
+    {
+        const uint32_t ticket = sight_take_ticket();
+        if (ticket)
+        {
+            uint32_t* a = (uint32_t*)fe_put(FE_SIGHT, 8);
+            a[0] = s->guest, a[1] = ticket;
+            fe_sent();
+        }
         memset(GUEST_PTR(bits), 0xFF, (size_t)pitch * s->height);
+    }
     g_fe.probe_sky = 0;
     fe_locked_rect(s, bits, pitch, ARG(1), ARG(2));
     FE_RET(D3D_OK, 4);

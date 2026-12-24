@@ -6391,6 +6391,8 @@ static void Texture_GetSurfaceLevel(Guest* g)
 #define LOCK_NOOVERWRITE 0x1000u
 #define LOCK_DISCARD 0x2000u
 
+#include "d3d8_sight.h" /* sight_read, sight_take_ticket: a character's visibility probe read behind the answer the game gets */
+
 /* D3DLOCKED_RECT for a surface and an optional RECT. A surface the GPU owns is read back first
  * and written again at unlock; one the game owns is uploaded before its next draw. 0 if the surface has no memory
  * to lock (pitch and bits written as 0). */
@@ -6429,7 +6431,8 @@ static int lock_rect(Obj* s, uint32_t locked, uint32_t rect, uint32_t flags)
              * bit 7 of the blue byte counted over 8x8 samples: 0 hidden .. 256 fully visible) reads fully visible,
              * with no wait for the GPU. Reading it for real stalls the CPU on the whole scene every frame (7-8 ms at
              * a 4096x4096 background), and a late answer makes characters flicker; answering visible draws what the
-             * probe would have hidden, which the depth test hides anyway. FFXI_PROBE=gpu reads it. Not so the sky
+             * probe would have hidden, which the depth test hides anyway (what it hides can't be targeted either:
+             * sight_read, core/sight.cpp). FFXI_PROBE=gpu reads it. Not so the sky
              * probe: the sun's lens flare draws without a depth test, so it is the probe that hides it behind walls.
              * That one reads a frame late, for free; the flare writes no depth, so the late answer does not feed back
              * into the next. */
@@ -6439,7 +6442,7 @@ static int lock_rect(Obj* s, uint32_t locked, uint32_t rect, uint32_t flags)
             if (visible && sky)
                 gfx_tex_read_async(g, face, level, GUEST_PTR(bits), pitch);
             else if (visible && probe)
-                memset(GUEST_PTR(bits), 0xFF, (size_t)pitch * s->height);
+                sight_read(s, sight_take_ticket()), memset(GUEST_PTR(bits), 0xFF, (size_t)pitch * s->height);
             else if (async && (flags & LOCK_READONLY) && s->width * s->height <= 128 * 128)
                 gfx_tex_read_async(g, face, level, GUEST_PTR(bits), pitch);
             else

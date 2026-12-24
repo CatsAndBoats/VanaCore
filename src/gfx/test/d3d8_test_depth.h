@@ -15,6 +15,9 @@ static void test_far_layers(void)
     call(g_dev, D_SetTransform, 2, 256, m);
     memcpy(GUEST_PTR(m), proj, 64);
     call(g_dev, D_SetTransform, 2, 3, m);
+    call(g_dev, 26 /* CreateDepthStencilSurface */, 5, W, H, 75 /* D24S8 */, 0, g_out); /* (test_background_depth leaves none set) */
+    const uint32_t depth = rd32(g_out);
+    call(g_dev, D_SetRenderTarget, 2, g_bb, depth);
     call(g_dev, D_SetRenderState, 2, 137, 0); /* LIGHTING */
     call(g_dev, D_SetRenderState, 2, 22, 1);  /* CULL none */
     call(g_dev, D_SetRenderState, 2, 7, 1);   /* ZENABLE */
@@ -59,4 +62,6 @@ static void test_far_layers(void)
     call(g_dev, D_SetTransform, 2, 2, m);
     call(g_dev, D_SetTransform, 2, 3, m);
     call(g_dev, D_SetRenderState, 2, 7, 0);
+    call(g_dev, D_SetRenderTarget, 2, g_bb, 0);
+    call(depth, S_Release, 0);
 }

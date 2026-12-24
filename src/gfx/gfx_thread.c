@@ -78,7 +78,7 @@ enum
     OP_SKIP, OP_DRAW, OP_TARGETS, OP_CLEAR, OP_COPY, OP_BATCH, OP_SCENE_DONE, OP_WORLD_DEPTH, OP_SHOT_WANT, OP_SEEN_BEGIN,
     OP_SEEN_END, OP_FLOORS, OP_RAIN, OP_SNOW, OP_GLOW, OP_GLOW_GRASS, OP_SKY, OP_SKY_WANT, OP_FX_SET, OP_FX_REBUILD, OP_PRESENT,
     OP_LAYER, OP_BACKDROPS, OP_LAYER_BELOW, OP_TEX_DESTROY, OP_BUF_DESTROY, OP_BUF_UPLOAD, OP_JITTER, OP_LIGHT, OP_READ,
-    OP_SNAP, OP_MIRROR, OP_TEX_UPLOAD, OP_COUNT
+    OP_SNAP, OP_MIRROR, OP_TEX_UPLOAD, OP_SIGHT, OP_COUNT
 };
 
 /* the reasons the game's thread waited for the ring to empty, for the log */
@@ -732,6 +732,7 @@ static void run_rest(const Rec* r)
     case OP_JITTER: gfx12_jitter_set(a->f); break;
     case OP_LIGHT: run_light(r); break;
     case OP_READ: run_read(r); break;
+    case OP_SIGHT: g_real->sight((GfxTex*)a->p[0], (uint32_t)a->i[0], (uint32_t)a->i[1], (uint32_t)a->i[2]); break;
     case OP_SNAP: run_snap(r); break;
     case OP_MIRROR: run_mirror(r); break;
     default: break;
@@ -1431,7 +1432,7 @@ static int th_shutdown(void)
 
 const GfxBackend gfx_thread_backend = { th_init, th_set_vsync, th_adapter_name, th_video_memory, th_resize, th_buf_create,
     th_buf_destroy, th_buf_upload, th_tex_create, th_tex_destroy, th_tex_upload, NULL /* (gfx_thread_upload_rect) */, th_tex_read,
-    th_tex_read_async, NULL /* (gfx_thread_copy) */, th_set_targets, th_clear, th_draw, th_batch, th_scene_done, th_scene_world_depth,
+    th_tex_read_async, th_sight, NULL /* (gfx_thread_copy) */, th_set_targets, th_clear, th_draw, th_batch, th_scene_done, th_scene_world_depth,
     th_scene_snapshot, th_scene_snapshot2, th_scene_shot_want, th_scene_shot, th_scene_mirror, th_seen_begin, th_seen_end,
     th_scene_floors, th_scene_floors_wanted, th_scene_rt_geometry, th_scene_rain_mask, th_scene_rain_mask_wanted, th_scene_snow,
     th_scene_snow_prints, th_seek_reach, th_sun_record, th_glow, th_glow_over_grass, th_sky, th_sky_copy, th_work_part,

@@ -20,6 +20,7 @@
 #define gfx_tex_upload_rect GFX_CAT(GFX_PREFIX, _tex_upload_rect)
 #define gfx_tex_read GFX_CAT(GFX_PREFIX, _tex_read)
 #define gfx_tex_read_async GFX_CAT(GFX_PREFIX, _tex_read_async)
+#define gfx_sight GFX_CAT(GFX_PREFIX, _sight)
 #define gfx_copy GFX_CAT(GFX_PREFIX, _copy)
 #define gfx_set_targets GFX_CAT(GFX_PREFIX, _set_targets)
 #define gfx_clear GFX_CAT(GFX_PREFIX, _clear)

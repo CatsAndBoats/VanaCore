@@ -1018,6 +1018,8 @@ void gfx_tex_read_async(GfxTex* t, uint32_t face, uint32_t level, void* dst, uin
     t->rb_serial[slot] = g_serial, t->rb_face[slot] = face, t->rb_level[slot] = level, t->rb_index[slot] = index;
 }
 
+#include "gfx_d3d11_sight.h" /* gfx_sight, sight_tell: the game's visibility probes, read without waiting */
+
 void gfx_copy(GfxTex* src, uint32_t sface, uint32_t slevel, uint32_t sx, uint32_t sy, uint32_t w, uint32_t h, GfxTex* dst, uint32_t dface,
     uint32_t dlevel, uint32_t dx, uint32_t dy)
 {
@@ -2438,6 +2440,7 @@ void gfx_present(GfxTex* bb)
 {
     if (!g_dev)
         return;
+    sight_tell();
     int presented = 0;
     if (g_swap && bb && bb->srv && g_present_ps)
     {

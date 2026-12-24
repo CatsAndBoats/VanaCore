@@ -2778,8 +2778,9 @@ static uint32_t readback_row(const GfxTex* t, uint32_t w)
     return (w * t->texel + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
 }
 
-/* a copy of the level into buf, recorded with the frame's other work */
-static void queue_readback(GfxTex* t, uint32_t face, uint32_t level, uint32_t w, uint32_t h, uint32_t row, ID3D12Resource* buf)
+/* a copy of the level into buf from `at`, recorded with the frame's other work */
+static void queue_readback(GfxTex* t, uint32_t face, uint32_t level, uint32_t w, uint32_t h, uint32_t row, ID3D12Resource* buf,
+    uint64_t at)
 {
     tex_state(t, D3D12_RESOURCE_STATE_COPY_SOURCE);
     D3D12_TEXTURE_COPY_LOCATION dst, from;
@@ -2790,6 +2791,7 @@ static void queue_readback(GfxTex* t, uint32_t face, uint32_t level, uint32_t w,
     from.SubresourceIndex = subresource(t, face, level);
     dst.pResource = buf;
     dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    dst.PlacedFootprint.Offset = at;
     dst.PlacedFootprint.Footprint.Format = t->dxfmt;
     dst.PlacedFootprint.Footprint.Width = w;
     dst.PlacedFootprint.Footprint.Height = h;
@@ -2822,7 +2824,7 @@ void gfx_tex_read(GfxTex* t, uint32_t face, uint32_t level, void* dst, uint32_t 
 #ifdef VANACORE
     zl_on_read(t); /* the scene read back: its zone lines laid first */
 #endif
-    queue_readback(t, face, level, w, h, row, g_sync_rb);
+    queue_readback(t, face, level, w, h, row, g_sync_rb, 0);
     uint64_t t0 = gfx_profiling ? gfx_now_ns() : 0;
     submit(1);
     if (gfx_profiling)
@@ -2886,9 +2888,11 @@ void gfx_tex_read_async(GfxTex* t, uint32_t face, uint32_t level, void* dst, uin
             return;
         ID3D12Resource_Map(t->rb[slot], 0, NULL, (void**)&t->rb_cpu[slot]); /* readback memory stays mapped */
     }
-    queue_readback(t, face, level, w, h, row, t->rb[slot]);
+    queue_readback(t, face, level, w, h, row, t->rb[slot], 0);
     t->rb_serial[slot] = pending(), t->rb_face[slot] = face, t->rb_level[slot] = level, t->rb_index[slot] = index;
 }
+
+#include "gfx_d3d12_sight.h" /* gfx_sight, sight_tell: the game's visibility probes, read without waiting */
 
 void gfx_copy(GfxTex* src, uint32_t sface, uint32_t slevel, uint32_t sx, uint32_t sy, uint32_t w, uint32_t h, GfxTex* dst,
     uint32_t dface, uint32_t dlevel, uint32_t dx, uint32_t dy)
@@ -16831,6 +16835,7 @@ void gfx_present(GfxTex* bb)
 {
     if (!g_dev)
         return;
+    sight_tell();
     if (gfx_profiling) /* what this frame did, once, for the toggle finder */
     {
         gfx_watch_value("glow: laid over the scene (gfx_glow calls)", (float)g_glow_calls);
@@ -17555,6 +17560,7 @@ int gfx_shutdown(void)
         ID3D12QueryHeap_Release(g_sq), g_sq = NULL;
     if (g_sync_rb)
         ID3D12Resource_Release(g_sync_rb), g_sync_rb = NULL, g_sync_rb_size = 0;
+    sight_drop();
     /* everything deferred, released now; then the frames' upload rings and the static buffers' slabs */
     collect_all();
     for (int i = 0; i < FRAMES; ++i)

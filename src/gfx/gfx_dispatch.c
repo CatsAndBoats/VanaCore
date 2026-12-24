@@ -280,6 +280,11 @@ void gfx_tex_read_async(GfxTex* t, uint32_t face, uint32_t level, void* dst, uin
     quads_flush();
     g_backend->tex_read_async(t, face, level, dst, pitch);
 }
+void gfx_sight(GfxTex* t, uint32_t face, uint32_t level, uint32_t ticket)
+{
+    quads_flush();
+    g_backend->sight(t, face, level, ticket);
+}
 void gfx_copy(GfxTex* src, uint32_t sface, uint32_t slevel, uint32_t sx, uint32_t sy, uint32_t w, uint32_t h, GfxTex* dst, uint32_t dface,
     uint32_t dlevel, uint32_t dx, uint32_t dy)
 {

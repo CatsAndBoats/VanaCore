@@ -7,6 +7,15 @@
 
 #include "gfx.h"
 
+/* The answers of the game's visibility probes (gfx.h gfx_sight), from the back end's thread to the game's: _told adds one, _take
+ * hands over up to `most` of those not taken yet, oldest first, each its ticket * 2 + 1 if anything was lit. One that finds no
+ * room is dropped. _lit: whether anything of the 16x16 32-bit pixels at p is, as the game counts them (FFXiMain 0x1006C6C0: the
+ * first byte's top bit, every second pixel of every second row). */
+#define GFX_SIGHT_N 16u
+void gfx_sight_told(uint32_t ticket, int lit);
+uint32_t gfx_sight_take(uint32_t* out, uint32_t most);
+int gfx_sight_lit(const uint8_t* p, uint32_t row);
+
 /* The sun as the shadows follow it (from XI on Anything, rubymatrix/xi-on-anything, gfx_d3d12.c): the game moves it on in
  * steps (a quarter degree each game minute, every 2.4 s), and the shadows glide from where they are to each over the next 2.5
  * seconds rather than jump their whole edge - long ones at dawn and dusk most. at: where they are now (the back end's sunw),

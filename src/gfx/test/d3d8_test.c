@@ -1322,6 +1322,7 @@ static void test_env_vote(void)
     CHECK(env_is(&sc, &in), "env: another zone's pair waited on the last one's votes");
 }
 
+#include "d3d8_test_sight.h"
 #include "d3d8_test_threads.h" /* test_second_thread */
 #include "d3d8_test_depth.h" /* test_far_layers */
 
@@ -1382,6 +1383,8 @@ static int run_tests(uint32_t d3d, const char* name, int d3d12)
         test_far_layers();
     if (d3d12)
         test_env_vote();
+    if (d3d12)
+        test_sight(pp);
     if (d3d12)
         test_second_thread();
     if (d3d12 && !gfx_selected_d3d11())

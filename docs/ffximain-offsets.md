@@ -615,6 +615,18 @@ Character (actor) offsets: `+0x70` its state (status at `+0x170`), `+0xE8` the f
 **CatsEyeXI address:** `kCharDistance` is FUN_1018A3B0 = `+0x18A3B0` (comment); the check's address is given in the comment as FUN_10083240 (`+0x83240`; the comment wording could mean the check or a caller). The log prints the check's address.
 **Retail:** `??` over the target-list address and call targets; the `100.0f` (`00 00 C8 42`) is literal; not listed as changed. Fragile: actor depth read at actor+`0x8C` and config area at config+`0x1C` (hard-coded); the game's `actor+0xB2` draw flag mentioned in a comment. Missing: "couldn't find the game's target check; characters can be targeted as far as they're drawn".
 
+#### Visibility check of characters and doors (`src/core/sight.cpp`)
+
+**What it does:** The game draws each character's (every 4th frame) and door's (every frame) box into 16x16 pixels against the scene's depth and counts them; with 0 it marks the actor (`+0xB2`), draws nothing of it and refuses it as a target. VanaCore's renderer answers "shows" at once, reads the pixels behind that without waiting, and `sight::hidden` refuses in the target check above what the real answer has at 0. An actor with no answer in the last 16 frames isn't hidden.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kCharacterCall` (`sight.cpp`) | the character actor's call of the check (actor = probe - `0x8F0`) | `8D 8E F0 08 00 00 E8 ?? ?? ?? ?? 3B C5 89 86 F4 09 00 00` | the call's rel32 at +7 pointed at ours, which calls on to what was there |
+| `kDoorCall` (`sight.cpp`) | the door actor's (actor = probe - `0x88C`) | `8D 8E 8C 08 00 00 E8 ?? ?? ?? ?? 85 C0 0F 84` | the same |
+
+**CatsEyeXI address:** the check FUN_1006C090 (`+0x6C090`), the calls at `+0xCC3D2` and `+0xAC68E`.
+**Retail:** `??` over the call targets only. Fragile: the actors' field offsets (probe, `+0x70` entity, entity `+0x78` id). Missing: "the game's visibility check of its ... wasn't found": they can be targeted through walls.
+
 #### Zone view lists, quadtree and far copies (`src/core/distance.cpp`)
 
 **Setting:** `[graphics] drawdistance` above 1, `drawdistance.full`, `drawdistance.fill`, `drawdistance.large_off`, `occl`; each hook only goes in while wanted.

@@ -107,6 +107,11 @@ void vanacore_gfx_set_model(unsigned id);
 /* ... and no settling snow lies on it, whatever else says (a Christmas decoration), until the next vanacore_gfx_set_model */
 void vanacore_gfx_set_model_bare(void);
 int vanacore_gfx_models_wanted(void);
+/* The game's 16x16 visibility probe, which it's answered "shows" for without a wait, read for real behind that (core/sight.cpp).
+ * _sight: the next probe the game reads is this ticket's (1 to 0x7FFFFFFF; 0: nobody's); 1 when the last one given was taken by a
+ * probe. _sight_answers: those the GPU has finished since, up to `most`, each its ticket * 2 + 1 if any of it showed. Game thread. */
+int vanacore_gfx_sight(unsigned ticket);
+unsigned vanacore_gfx_sight_answers(unsigned* out, unsigned most);
 /* The zone's own lights and effects (core/zonelights.cpp, its DAT), for the lamp lights ([graphics.effects] elight_lamp): `count`
  * lights of 9 floats - where it is in the world as the game draws it, how far the game has it reach, its colour, its power now
  * (0 out), 1 for a street lamp (its power goes by a lamp's hours: the lights near it with none go by it) - and where each of `nplaces` other effects of the zone's is (3 floats). Copied. */

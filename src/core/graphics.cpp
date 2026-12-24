@@ -61,6 +61,7 @@
 #include "scan.hpp"
 #include "settings.hpp"
 #include "shutdown.hpp"
+#include "sight.hpp"
 #include "stray_d3d8.hpp"
 #include "trusts.hpp"
 #include "ui.hpp"
@@ -2353,6 +2354,8 @@ void on_frame()
         water::on_frame(); // the game's water models, known as it loads them (water.detect, debug=11)
     }
     lod::apply();
+    if (g_active)
+        sight::update(); // what the game's visibility check finds hidden can't be targeted (distance::apply's hook)
     distance::apply(g_distance);
     gamesnow::hide(g_snow_kept_out);
     crowd::apply(g_crowd);

@@ -220,6 +220,7 @@ exit /b 0</Command>
     <ClCompile Include="bumpmap.cpp" />
     <ClCompile Include="casters.cpp" />
     <ClCompile Include="modelcasters.cpp" />
+    <ClCompile Include="sight.cpp" />
     <ClCompile Include="tall_trees.cpp" />
     <ClCompile Include="distance.cpp" />
     <ClCompile Include="gamesnow.cpp" />
@@ -606,6 +607,7 @@ exit /b 0</Command>
     <ClInclude Include="bumpmap.hpp" />
     <ClInclude Include="casters.hpp" />
     <ClInclude Include="modelcasters.hpp" />
+    <ClInclude Include="sight.hpp" />
     <ClInclude Include="tall_trees.hpp" />
     <ClInclude Include="distance.hpp" />
     <ClInclude Include="distance_rings.h" />

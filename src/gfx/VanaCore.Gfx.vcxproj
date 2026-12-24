@@ -116,6 +116,10 @@
     <ClInclude Include="d3d8_water_tris.h" />
     <ClInclude Include="d3d8_chatfont.h" />
     <ClInclude Include="d3d8_kerb.h" />
+    <ClInclude Include="d3d8_sight.h" />
+    <ClInclude Include="gfx_d3d11_sight.h" />
+    <ClInclude Include="gfx_d3d12_sight.h" />
+    <ClInclude Include="gfx_shared_sight.h" />
     <ClInclude Include="d3d8_glow_depth.h" />
     <ClInclude Include="d3d8_sundisc.h" />
     <ClInclude Include="d3d8_chatfont_big.h" />

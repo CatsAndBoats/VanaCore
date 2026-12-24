@@ -1496,3 +1496,5 @@ void gfx_fx_compile_all(GfxFxShader* list, int n, GfxFxCompile compile, void* ct
     for (DWORD i = 0; i < made; ++i)
         CloseHandle(threads[i]);
 }
+
+#include "gfx_shared_sight.h" /* gfx_sight_told, gfx_sight_take, gfx_sight_lit: the visibility probes' answers */

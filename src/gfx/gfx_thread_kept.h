@@ -97,6 +97,15 @@ static void th_tex_read_async(GfxTex* t, uint32_t face, uint32_t level, void* ds
         rec_put(OP_READ, &a, sizeof a);
 }
 
+/* a character's visibility probe: queued in its turn, its answer told whenever the back end has it (gfx_sight_take) */
+static void th_sight(GfxTex* t, uint32_t face, uint32_t level, uint32_t ticket)
+{
+    AGen a = { { t } };
+    a.i[0] = (int32_t)face, a.i[1] = (int32_t)level, a.i[2] = (int32_t)ticket;
+    if (!fe_here() || !queued(OP_SIGHT, &a, sizeof a))
+        g_real->sight(t, face, level, ticket);
+}
+
 /* The water's and Living Sand's copies of the scene, asked every frame: the same copies as the last time for the same target
  * (the back end keeps them for its size), taken in the thread's turn (run_snap); the ring emptied and the call made here the
  * first time, and again when the target or its size changed or the thread couldn't take one */

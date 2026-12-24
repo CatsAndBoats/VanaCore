@@ -18,6 +18,7 @@
 #include "packets.hpp"
 #include "plugins.hpp"
 #include "scan.hpp"
+#include "sight.hpp"
 #include "water.hpp"
 
 namespace vanacore::distance {
@@ -39,10 +40,11 @@ constexpr std::uintptr_t kSceneryAt = 7, kMobsAt = 0xF;
 constexpr char kFog[] = "55 56 8B F1 57 8B 46 E4 83 F8 01 8B 44 24 10 74 ?? 8B 4C 24 14 8B 54 24 18 C7 00 FF FF FF FF";
 constexpr std::size_t kFogPrologue = 5; // push ebp; push esi; mov esi,ecx; push edi
 
-// What can be targeted (drawdistance.target=game). The game has no line of sight: Tab, the mouse and the
-// nearest-target keys take any character it drew this frame, out to 50 yalms, walls or not. A character past
-// the characters' draw distance isn't drawn (FUN_100C6120 marks it, actor+0xB2), so a farther drawdistance.mobs
-// makes doors and NPCs behind walls targetable that the game's own distance hides. The game's check, a cdecl
+// What can be targeted (drawdistance.target=game, and never what's hidden). Tab, the mouse and the nearest-target
+// keys take any character the game hasn't marked as not drawn (actor+0xB2), out to 50 yalms: one past the
+// characters' draw distance is marked (FUN_100C6120), and so is one its visibility check finds wholly behind
+// walls. That check reads as "shows" with VanaCore's renderer, so its real answer is asked of sight.cpp, and a
+// farther drawdistance.mobs is held to the game's own distance here. The game's check, a cdecl
 // (actor, player's, types, types refused, self too) that every target pick calls (FUN_10083240):
 //   sub esp,8; push ebx; push ebp; push esi; push edi; mov ecx,<target list>; call; mov edi,[esp+1Ch]; mov ebp,eax;
 //   mov ecx,edi; mov [esp+14h],ebp; call; cmp al,1; sete [esp+1Ch]
@@ -278,14 +280,16 @@ bool endless_walk()
     return g_walk_ended;
 }
 
-// The game's check, less an endless walk; with drawdistance.target=game, also less the characters drawn past the game's
-// own distance, which it would have hidden
+// The game's check, less an endless walk and what its visibility check finds hidden; with drawdistance.target=game, also
+// less the characters drawn past the game's own distance, which it would have hidden
 std::uint32_t __cdecl targetable(std::uintptr_t actor, std::uintptr_t player, std::uint32_t types, std::uint32_t refused,
                                  char self)
 {
     if (endless_walk())
         return 0;
     const std::uint32_t taken = g_targetable(actor, player, types, refused, self);
+    if ((taken & 0xFF) != 0 && sight::hidden(actor))
+        return taken & ~0xFFu;
     if ((taken & 0xFF) == 0 || g_settings.target_drawn || actor == 0 || g_config == nullptr ||
         g_char_distance == nullptr || g_mobs.set < 0 || g_mobs.game <= 0 || g_mobs.set <= g_mobs.game)
         return taken;
