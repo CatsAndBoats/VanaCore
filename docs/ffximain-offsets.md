@@ -14,7 +14,7 @@ remove a pattern, change its row here in the same commit.
 - [How it survives retail](#how-it-survives-retail): what keeps a pattern working across builds
 - [Watch list](#watch-list): what the audit can't check, and what could break on the next patch
 - [Adding a signature](#adding-a-signature)
-- [The catalogue](#the-catalogue): every feature, its patterns and what it does with them (133 sections, 461
+- [The catalogue](#the-catalogue): every feature, its patterns and what it does with them (134 sections, 462
   pattern rows: about 392 different patterns, some used by more than one feature or by Ashita's table too)
 
 ## How it works
@@ -290,6 +290,7 @@ under each.
 | [Frame pacing (`src/core/framepacing.cpp`)](#frame-pacing-srccoreframepacingcpp) | 10 |
 | [SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)](#sse-skinning-on-amd-cpus-srccoreskinssecpp) | 1 |
 | [Skinning in ordinary memory (`src/core/skinbuf.cpp`)](#skinning-in-ordinary-memory-srccoreskinbufcpp) | 8 |
+| [A glow on weapons (`src/core/weaponglow.cpp`)](#a-glow-on-weapons-srccoreweaponglowcpp) | 1 |
 | [Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)](#waits-on-dxvks-direct3d-8-srccoredxvkcpp) | 4 |
 | [Palette textures made uncompressed (`src/core/texplain.cpp`)](#palette-textures-made-uncompressed-srccoretexplaincpp) | 2 |
 | [Frame timing log and recording (`src/core/frametime.cpp`)](#frame-timing-log-and-recording-srccoreframetimecpp) | none |
@@ -939,6 +940,18 @@ Character (actor) offsets: `+0x70` its state (status at `+0x170`), `+0xE8` the f
 
 **CatsEyeXI address:** the call at `+0x2DC04`, in the function at `+0x2DA20`; the dispatcher at `+0x2EFE0`, with no other caller.
 **Retail:** the call at `+0x2DDF4`, the dispatcher at `+0x2F1D0` (VanaCore issue #64). Checked offline on 2026-12-12 against the unpacked builds in `build\sigverify` (stamps `694e5965` CatsEyeXI, `6ae818b4` and `6b113b4b` retail): every pattern there. Hard-coded, and checked by `kExpected`: the object's model at `+0x5E` and two-bone bit at `+0x34`; the model's vertex count at `+0x58` and locked pointers at `+0x8E`, `+0x92`, `+0x96`, `+0x9A`. Missing: `Skinning: the game's skinning call wasn't found in FFXiMain.dll` (or `isn't as expected`); the game's own way stays.
+
+#### A glow on weapons (`src/core/weaponglow.cpp`)
+
+**Setting:** none: hooked the first time an addon calls `vana.world.glow` for a character who's there, and left hooked.
+**What it does:** The game draws each piece a character wears with one function, a thiscall on the piece's mesh. The mesh's name (4 letters at `+0x20`) says what it is: `wep0` and `2hs ` the main hand's, `wep1` the other hand's weapon, `wep2` a ranged weapon, `wep3` and `weps` a shield. Where the character has a glow on that slot, the renderer is told round the call, and the game's draw runs as ever.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kDraw` (`weaponglow.cpp`) | the mesh draw, matched at its start | `83 EC 50 53 55 56 57 8B D9 6A 00 89 5C 24 20 E8` | detour (5-byte prologue) |
+
+**CatsEyeXI address:** `+0x2DA20`, the function [Skinning in ordinary memory](#skinning-in-ordinary-memory-srccoreskinbufcpp) has a call of.
+**Retail:** `+0x2DC10`. Checked offline on 2026-12-24 against the three unpacked builds in `build\sigverify`: one match in each. Hard-coded: the mesh's name at `+0x20`; the entity's target index at `+0x74` and server id at `+0x78` (`src/core/modelcasters.cpp`). Missing: a log line, and no glow.
 
 #### Palette textures made uncompressed (`src/core/texplain.cpp`)
 

@@ -83,6 +83,7 @@
 #include "geobubbles.hpp"
 #include "resmem.hpp"
 #include "bighead.hpp"
+#include "weaponglow.hpp"
 #include "createload.hpp"
 #include "freezewatch.hpp"
 #include "backdrop.hpp"
@@ -726,14 +727,6 @@ void set_logo()
     g_logo_path.clear();
 }
 
-// The label's box colour (font.background), `opacity` times as opaque, as text::fill takes it.
-std::uint32_t background_argb(double opacity)
-{
-    const auto channel = [](float value) { return static_cast<std::uint32_t>(std::lround(value < 0 ? 0 : value > 255 ? 255 : value)); };
-    return channel(g_style.background[3] * 255.0f * static_cast<float>(opacity)) << 24 | channel(g_style.background[0]) << 16 |
-           channel(g_style.background[1]) << 8 | channel(g_style.background[2]);
-}
-
 #include "overlay_label.h" // pick_label_font, label_style, set_label, draw_label: "VanaCore" and its version, top-left
 
 // The window's icons (the title bar's and Alt+Tab's, and the taskbar's) as VanaCore's, in place of the
@@ -1083,6 +1076,7 @@ void game_features()
     gearload::on_frame(); // gear parts that don't load, logged with [logging] extra=1
     resmem::on_frame(); // the game's memory for models and textures grows when it's full
     bighead::on_frame(g_ini.c_str());
+    weaponglow::on_frame(g_ini.c_str()); // vana.world.glow's, and [client] weaponglow, weaponglow.party
     createload::on_frame(); // character creation's file loading: its allocator locked between its threads
     itemlist::on_frame();
     hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
@@ -1403,6 +1397,7 @@ void check_settings()
     dxvk::reload(g_ini.c_str());
     texplain::reload(g_ini.c_str());
     bighead::reload(g_ini.c_str());
+    weaponglow::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
     autologin::reload(g_ini.c_str());
     helpbar::reload(g_ini.c_str());

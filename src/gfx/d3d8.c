@@ -123,6 +123,7 @@ static void scene_present(void);
 static uint32_t g_water_tiles; /* VanaCore's water drawn since the last Present (water_shade) */
 static void water_feet_turn(void); /* d3d8_water.h: the waterfalls' feet seen this frame are the next frame's */
 static void water_kept_drop(const GfxTex* t, const GfxBuf* b); /* d3d8_water.h: a draw kept for the water pass that reads them is dropped */
+static void weapon_glow_drop(const GfxTex* t), weapon_glow_lost(void), weapon_glow_present(void), weapon_glow_scene(GfxTex* color, GfxTex* depth), weapon_glow_lay(GfxTex* color, GfxTex* depth); /* d3d8_weapon_glow.h */
 static uint32_t g_water_shape_tiles; /* of them, tiles found by their shape: the game's layers over them go (water_layer) */
 static uint32_t g_water_kept_n; /* of them, kept for the water pass (d3d8_water.h water_keep), drawn at the scene's end (water_pass) */
 static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
@@ -306,7 +307,7 @@ static void obj_destroy(Obj* o)
     }
     free(o->subs);
     scene_forget(o->gpu);
-    water_kept_drop(o->gpu, o->gbuf);
+    water_kept_drop(o->gpu, o->gbuf), weapon_glow_drop(o->gpu);
     gfx_tex_destroy(o->gpu);
     gfx_thread_buf_wait(o->gbuf); /* (its memory read by a draw still queued) */
     gfx_buf_destroy(o->gbuf);
@@ -1466,7 +1467,7 @@ static void IDirect3DDevice8_Present(Guest* g)
     g_bg_count = 0;
     wc_present();
     g_glow_laid = 0; /* tinted copies with no shrinking or solid copy after them: the next frame's are another glow's */
-    glow_depth_present();
+    glow_depth_present(), weapon_glow_present();
     grab_present();
     cap_present();
     kerb_present();
@@ -3723,7 +3724,7 @@ void d3d8_device_lost(void)
     gfx_tex_destroy(g_ui_layer), g_ui_layer = NULL, g_ui_w = g_ui_h = 0, g_ui_drawn = 0;
     gfx_tex_destroy(g_ui_layer2), g_ui_layer2 = NULL, g_ui_drawn2 = g_ui_split = 0;
     gfx_tex_destroy(g_plain), g_plain = NULL;
-    chatfont_lost();
+    chatfont_lost(), weapon_glow_lost();
     winimage_lost();
     for (int i = 0; i < D3D8_RAISE_MOST; ++i)
         gfx_tex_destroy(g_raised[i].tex), memset(&g_raised[i], 0, sizeof g_raised[i]);
@@ -4418,6 +4419,7 @@ static void scene_finish(const char* why)
         water_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* VanaCore's water over the world, the grass under it (d3d8_water.h) */
         gfx_work(GFX_WORK_BIRDS);
         birds_scene(g_scene.rt, g_grass_depth, &g_scene.s); /* MassBirds over the water, under the rain (birds.c) */
+        weapon_glow_scene(g_scene.rt, g_grass_depth); /* the glow on characters' weapons, made ready (d3d8_weapon_glow.h) */
         gfx_work(GFX_WORK_RAIN);
         rain_pass(g_scene.rt, g_grass_depth, &g_scene.s);  /* VanaCore's rain over it all (d3d8_rain.h) */
         /* ... and its other weathers (d3d8_weather.h): drawn after the scene's effects while frame generation makes frames, for
@@ -4433,6 +4435,7 @@ static void scene_finish(const char* why)
         snowfall_pass(&g_scene.s); /* ... the snow settled on the world and the characters, for the effects to lay (d3d8_snowfall.h) */
         gfx_work(-1);
         gfx_scene_done(g_scene.rt, &g_scene.s);
+        weapon_glow_lay(g_scene.rt, g_grass_depth); /* (after the snow the effects lay) */
         if (wx_late)
         {
             gfx_work(GFX_WORK_WEATHER); /* (its GPU time is in the interface held for DLSS: it's drawn there) */
@@ -6104,6 +6107,7 @@ static void window_look(GfxDraw* d, int window_scaled, int window_tinted)
 #include "d3d8_kerb.h"     /* kerb_after: VanaCore's kerbs where the paving changes, drawn after the frame's first relief paving */
 #include "d3d8_sundisc.h"  /* sundisc_after: [graphics.effects] sun_disc, a disc drawn after the game's sun glow */
 #include "d3d8_glow_depth.h" /* glow_depth: a solid glowing or see-through body's depth into the world's */
+#include "d3d8_weapon_glow.h" /* weapon_glow_keep, _scene: an addon's glow on characters' weapons (vana.world.glow) */
 
 /* d3d8_drop_draws: how deep in windows drawn into nothing (gamewin.cpp) the game is */
 static int g_drop_draws;
@@ -6287,6 +6291,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         water_tris_draw(d);
     else
         run_draw(d, up_data);
+    weapon_glow_keep(d); /* (d3d8_weapon_glow.h) */
     glow_depth(d); /* a solid summon's or trust's depth into the world's: the game draws it only into the glow's picture */
     chatfont_laid(d);
     tips_gradient(d, prim, n, up_data, up_stride); /* [client] tips.rarity.gradient: over an item's details' background */

@@ -1,0 +1,34 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+struct lua_State;
+
+// A glow in a colour of an addon's on a character's weapons alone (vana.world.glow, docs\addons\18-widgets.md). The game draws
+// each piece a character wears with a function of its own, given the piece's mesh, and the mesh's name says which hand it's for:
+// the draws made in it are told to the renderer as glowing (vanacore_gfx_weapon_glow, src\gfx\d3d8_weapon_glow.h). Direct3D 12 and
+// 11; only this player's game shows it. Nothing is hooked until a glow is first asked for. Only used from the game's thread.
+//
+// VanaCore's own (/vana > Mods > ???), a fixed orange on the main, sub and ranged weapons, where no addon has that weapon glowing:
+//   [client] weaponglow=0         1: on the player's own character's
+//   [client] weaponglow.party=0   1: on the other members' of the player's party, trusts too
+namespace vanacore::weaponglow {
+
+// vana.world.glow(index, options) -> whether that character is there; no options takes this addon's glow off it, and no index
+// takes off all of this addon's
+int lua_glow(lua_State* L);
+// `owner`'s glows gone (the addon unloaded)
+void release(const std::string& owner);
+
+// The two settings read again
+void reload(const wchar_t* ini);
+// Any glow asked for: modelcasters.cpp then says whose model is being drawn
+bool any();
+// The model about to be drawn is this entity's (its target index and server id), and 0, 0 after it
+void drawing(unsigned index, std::uint32_t id);
+// Each frame: the glows of the characters that have gone (or whose index is another's now) are dropped, and VanaCore's own put on
+// whoever is in the party now
+void on_frame(const wchar_t* ini);
+
+} // namespace vanacore::weaponglow

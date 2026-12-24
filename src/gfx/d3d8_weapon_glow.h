@@ -1,0 +1,204 @@
+/* d3d8.c's glow on a character's weapons, in a colour an addon gives (vana.world.glow; core\weaponglow.cpp): an include unit of
+ * d3d8.c, before draw_packet. It uses that file's statics and is no file of its own.
+ *
+ * The game's thread says which draws are a glowing weapon's (d3d8_weapon_glow, round the game's draw of its mesh). Each that writes
+ * the depth is drawn as ever and kept, its vertices copied; at the scene's end (weapon_glow_scene) they're drawn again flat in the
+ * glow's colour into a picture of VanaCore's own, black else, against the scene's finished depth: what hides a weapon hides its
+ * glow, whenever it was drawn. That picture blurred is then added to the scene (weapon_glow_lay, gfx_glow's added light), so the
+ * glow follows the weapon's shape: after the scene's effects, since the settled snow they lay covers what is on the ground, and a
+ * glow laid before them was cut off wherever snow was behind it (2026-12-24). A see-through character's weapons (drawn into the glow's picture, g_glow_src: d3d8_glow_depth.h) are kept too.
+ *
+ * Nothing is kept, made or drawn while no addon has a glow on. */
+#pragma once
+
+#define WGLOW_MOST 512        /* draws kept a frame: a weapon is a few to some twenty */
+#define WGLOW_BYTES (1u << 20) /* the most bytes copied of one of a draw's streams */
+#define WGLOW_IDLE 600        /* frames without one after which the memory and the picture are let go */
+
+typedef struct WeaponGlowDraw
+{
+    GfxDraw d;
+    float strength;
+    void* copy[GFX_NSTREAMS]; /* its vertices, the slot's own memory (kept from frame to frame) */
+    uint32_t copy_cap[GFX_NSTREAMS];
+    void* icopy;
+    uint32_t icopy_cap;
+} WeaponGlowDraw;
+
+static struct
+{
+    float rgb[3], strength; /* the weapon being drawn's, strength 0 none */
+    WeaponGlowDraw* kept[WGLOW_MOST]; /* made as they're needed */
+    uint32_t n, idle;
+    float most;  /* the strongest in the picture, 0 none this frame */
+    GfxTex* tex; /* the picture, w x h */
+    uint32_t w, h;
+} g_wglow;
+
+/* From the game's thread, in turn: the draws from here on are of a weapon glowing in this colour (strength 0 to 4), 0 of none */
+void d3d8_weapon_glow(float r, float g, float b, float strength)
+{
+    g_wglow.rgb[0] = r, g_wglow.rgb[1] = g, g_wglow.rgb[2] = b, g_wglow.strength = strength;
+}
+
+/* The draw's vertices and indices copied into the slot: the game writes its own over before the scene ends. 0 when they can't be */
+static int weapon_glow_copy(WeaponGlowDraw* k, const GfxDraw* d)
+{
+    for (int s = 0; s < GFX_NSTREAMS; ++s)
+    {
+        const void* from = d->data[s] ? d->data[s] : d->buf[s] ? d->cpu[s] : NULL;
+        const uint32_t n = d->data[s] ? d->size[s] : d->cpu_size[s];
+        if (!from && !d->buf[s])
+            continue;
+        void* v = from && n && n <= WGLOW_BYTES ? water_copy_room(&k->copy[s], &k->copy_cap[s], n) : NULL;
+        if (!v)
+            return 0;
+        memcpy(v, from, n);
+        k->d.data[s] = k->d.cpu[s] = v, k->d.size[s] = k->d.cpu_size[s] = n;
+        k->d.buf[s] = NULL, k->d.buf_off[s] = 0;
+    }
+    if (d->indices)
+    {
+        const uint32_t n = water_prim_indices(d->prim, d->count) * (d->index_size ? d->index_size : 2);
+        void* v = n <= WGLOW_BYTES ? water_copy_room(&k->icopy, &k->icopy_cap, n) : NULL;
+        if (!v)
+            return 0;
+        memcpy(v, d->indices, n);
+        k->d.indices = v, k->d.ibuf = NULL, k->d.ibuf_off = 0;
+    }
+    return 1;
+}
+
+/* Made flat: the colour alone (the texture factor's), its alpha as the game has it for the alpha test, no light, fog or blend, tested
+ * against the depth and not written to it, and none of what marks a draw as the scene's */
+static void weapon_glow_flat(GfxDraw* d, const float rgb[3])
+{
+    for (int i = 0; i < 8 && i < d->fs.nstages; ++i)
+        d->fs.st[i].cop = 2, d->fs.st[i].ca1 = 3; /* SELECTARG1, TFACTOR */
+    memcpy(d->u.tfactor, rgb, 3 * sizeof(float));
+    d->vs.lighting = d->vs.specular = 0;
+    d->fs.fog = d->fs.specular_add = d->fs.nmap = d->fs.pool = d->fs.hfog = d->fs.wet = d->fs.pom = d->fs.gear_view = 0;
+    memset(&d->pipe, 0, sizeof d->pipe);
+    d->pipe.write_mask = 0x7;
+    d->depth.zwrite = d->depth.stencil = 0, d->depth.zfunc = 4; /* LESSEQUAL */
+    d->zbias += 1; /* a hair nearer than itself */
+    d->caster = d->overlay = d->is_char = d->model = d->sought = 0;
+    d->piece = 0, d->piece_draw = 0;
+}
+
+/* Whether the draw goes where the world's do (1), or into a see-through character's own picture, which is laid over it (2) */
+static int weapon_glow_into(void)
+{
+    uint32_t face = 0, level = 0;
+    const Obj* rt = obj(g_dev.rt);
+    const Obj* into = rt ? pixels_of(rt) : NULL;
+    const GfxTex* world = g_scene.world ? g_scene.world : g_scene.rt;
+    if (!into || !world || !g_scene.draws || g_scene.done || g_scene.world_done)
+        return 0;
+    if (surface_gpu(rt, &face, &level) == world)
+        return !face && !level;
+    const Obj* scene = obj(g_scene_obj);
+    return g_glow_src && into->guest == g_glow_src && scene && rt->width == scene->width && rt->height == scene->height ? 2 : 0;
+}
+
+/* After each draw (draw_packet): a glowing weapon's kept */
+static void weapon_glow_keep(const GfxDraw* d)
+{
+    if (g_wglow.strength <= 0.0f || d->vs.rhw || d->fs.prog || !d->depth.zenable || !d->depth.zwrite || g_wglow.n >= WGLOW_MOST)
+        return;
+    const int into = weapon_glow_into();
+    WeaponGlowDraw** slot = &g_wglow.kept[g_wglow.n];
+    if (!into || (!*slot && !(*slot = (WeaponGlowDraw*)calloc(1, sizeof **slot))))
+        return;
+    WeaponGlowDraw* k = *slot;
+    k->d = *d, k->strength = g_wglow.strength;
+    if (!weapon_glow_copy(k, d))
+        return;
+    weapon_glow_flat(&k->d, g_wglow.rgb);
+    float jit[2];
+    if (into == 2 && gfx_dlss_jitter(jit)) /* as the world's draws are moved, and so its depth (scene_note) */
+        memcpy(&k->d.u.pad0[0], &jit[0], 4), memcpy(&k->d.u.pad0[1], &jit[1], 4);
+    ++g_wglow.n;
+}
+
+/* A texture going away: what's kept no longer reads it (count 0: gfx_draw skips it) */
+static void weapon_glow_drop(const GfxTex* t)
+{
+    for (uint32_t i = 0; t && i < g_wglow.n; ++i)
+        for (int j = 0; j < 8; ++j)
+            if (g_wglow.kept[i]->d.tex[j] == t)
+                g_wglow.kept[i]->d.count = 0;
+}
+
+/* The device lost, or none glowing for a while: the picture let go */
+static void weapon_glow_lost(void)
+{
+    gfx_tex_destroy(g_wglow.tex), g_wglow.tex = NULL, g_wglow.n = 0;
+}
+
+/* The picture, the scene's size (w x h) */
+static GfxTex* weapon_glow_picture(uint32_t w, uint32_t h)
+{
+    if (g_wglow.tex && (g_wglow.w != w || g_wglow.h != h))
+        gfx_tex_destroy(g_wglow.tex), g_wglow.tex = NULL;
+    if (!g_wglow.tex)
+        g_wglow.tex = gfx_tex_create(GFX_TEX_2D, 21 /* D3DFMT_A8R8G8B8 */, w, h, 1, GFX_USE_RT), g_wglow.w = w, g_wglow.h = h;
+    return g_wglow.tex;
+}
+
+/* At the scene's end (scene_finish), before its effects: the frame's glowing weapons into the picture. Each one's colour goes in as
+ * its share of the strongest, whose strength the whole is then added at: a faint glow keeps all its shades */
+static void weapon_glow_scene(GfxTex* color, GfxTex* depth)
+{
+    uint32_t w = 0, h = 0, face = 0, level = 0;
+    const Obj* scene = obj(g_scene_obj);
+    g_wglow.most = 0.0f;
+    if (!g_wglow.n || !color || !depth || !scene || surface_gpu(scene, &face, &level) != color)
+        return;
+    d3d8_scene_size(&w, &h);
+    if (!w || !h || !weapon_glow_picture(w, h))
+        return;
+    float most = 0.0f;
+    for (uint32_t i = 0; i < g_wglow.n; ++i)
+        most = gfx_maxf(most, g_wglow.kept[i]->strength);
+    const uint32_t vp[6] = { 0, 0, w, h, 0, 0x3F800000u };
+    gfx_set_targets(g_wglow.tex, 0, 0, depth);
+    gfx_clear(0, NULL, 1, 0xFF000000u, 1.0f, 0, vp);
+    for (uint32_t i = 0; i < g_wglow.n; ++i)
+    {
+        WeaponGlowDraw* k = g_wglow.kept[i];
+        for (int c = 0; c < 3; ++c)
+            k->d.u.tfactor[c] *= k->strength / most;
+        gfx_draw(&k->d);
+    }
+    gfx_set_targets(color, 0, 0, depth);
+    g_wglow.most = most;
+}
+
+/* ... and after them, before the game's own effects are drawn over the scene: the picture's glow added to it */
+static void weapon_glow_lay(GfxTex* color, GfxTex* depth)
+{
+    const float most = g_wglow.most;
+    if (most <= 0.0f || !g_wglow.tex)
+        return;
+    g_wglow.most = 0.0f;
+    gfx_set_targets(color, 0, 0, depth);
+    const float tint[4] = { 1.0f, 1.0f, 1.0f, -most }; /* (under 0: added light, gfx.h gfx_glow) */
+    gfx_glow(g_wglow.tex, tint, NULL);
+}
+
+/* At Present: the frame's are done with, and after a while without any, their memory and the picture */
+static void weapon_glow_present(void)
+{
+    g_wglow.idle = g_wglow.n ? 0 : g_wglow.idle + 1;
+    g_wglow.n = 0;
+    if (g_wglow.idle != WGLOW_IDLE)
+        return;
+    weapon_glow_lost();
+    for (uint32_t i = 0; i < WGLOW_MOST && g_wglow.kept[i]; ++i)
+    {
+        for (int s = 0; s < GFX_NSTREAMS; ++s)
+            free(g_wglow.kept[i]->copy[s]);
+        free(g_wglow.kept[i]->icopy), free(g_wglow.kept[i]), g_wglow.kept[i] = NULL;
+    }
+}

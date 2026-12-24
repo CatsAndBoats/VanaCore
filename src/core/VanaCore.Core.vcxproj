@@ -347,6 +347,7 @@ exit /b 0</Command>
     <ClCompile Include="sparkles.cpp" />
     <ClCompile Include="groundmarks.cpp" />
     <ClCompile Include="lights.cpp" />
+    <ClCompile Include="weaponglow.cpp" />
   </ItemGroup>
   <!-- LuaSocket's C half (third_party\luasocket, its Windows sources), as it is: socket.core and mime.core for addons,
        linked in (VanaCore's LuaJIT is static, so a module DLL couldn't link to it) and not exported -->
@@ -740,6 +741,7 @@ exit /b 0</Command>
     <ClInclude Include="sparkles.hpp" />
     <ClInclude Include="groundmarks.hpp" />
     <ClInclude Include="lights.hpp" />
+    <ClInclude Include="weaponglow.hpp" />
     <ClInclude Include="smoothfps.hpp" />
   </ItemGroup>
   <ItemGroup>

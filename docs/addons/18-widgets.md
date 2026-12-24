@@ -12,8 +12,9 @@ point of the world (`vana.world.place`), over or under the interface, behind wal
 `vana.world` also has what an addon marking things in the world needs beside its boxes: [rings of light and
 waymarks](#rings-of-light-on-the-ground-vanaworldmarks) drawn on the ground by the scene effects (`vana.world.marks`), [the
 ground under a pixel](#where-is-a-point-vanaworldto_screen-vanaworldvisible-and-vanaworldpick) for putting one down with the
-mouse (`vana.world.pick`), [where a name is](#where-a-name-is-vanaworldname_at) on the screen (`vana.world.name_at`), and
-[lights of your own](#lights-of-your-own-vanaworldlights) lighting the world round them (`vana.world.lights`).
+mouse (`vana.world.pick`), [where a name is](#where-a-name-is-vanaworldname_at) on the screen (`vana.world.name_at`),
+[lights of your own](#lights-of-your-own-vanaworldlights) lighting the world round them (`vana.world.lights`), and [a glow on
+a character's weapons](#a-glow-on-weapons-vanaworldglow) (`vana.world.glow`).
 
 ```lua
 local star = vana.ui.text({ text = '*', size = 18, color = '#FFD040', background = '#00000000' })
@@ -282,3 +283,41 @@ more than 64 lights is an error naming the entry, and none of the list is taken 
 Your lights, VanaCore's own (`addons\vanacore\vana\data\lights.json`) and every other addon's share the zone's own lights'
 24 places, the nearest the camera lit. They need the renderer `d3d12` with the lamps on (/vana > Graphics > Lighting, Indoor &
 Dungeon Lighting); elsewhere nothing is lit. **VanaCore 0.9.48 or later** (`vana.world.lights` is `nil` before).
+
+## A glow on weapons: `vana.world.glow`
+
+```lua
+local me = vana.game.party().members[1].target_index
+vana.world.glow(me, { slots = { 'main', 'sub' }, color = '#FF6A20', strength = 1.5 })
+vana.world.glow(me)   -- off that character
+vana.world.glow()     -- off everyone this addon has glowing
+```
+
+A glow in a colour of yours round a character's weapons alone, following each weapon's own shape as it moves. Only the player's
+own game shows it. `index` is the character's target index: the player's own, or anyone else's.
+
+- `slots`: which weapons, a list of `'main'`, `'sub'` (the other hand's weapon), `'shield'` and `'ranged'`. Left out: main and
+  sub. A slot with nothing in it, or whose weapon the game isn't showing, has no glow.
+- `color`: `'#RRGGBB'` (white).
+- `strength`: 0 to 4 (1). 0 shows nothing.
+
+It returns `true` when that character is there, else `false`, and nothing is kept for one who isn't. Each call replaces this addon's
+glow on that character. It costs next to nothing to call every frame, so breathing and flares are a new `strength` each time:
+
+```lua
+vana.on('present', function()
+    local party = vana.game.party()
+    local me = party and party.members[1]
+    if me == nil then return end
+    local breath = 1.2 + 0.5 * math.sin(vana.time.clock() * 2)
+    vana.world.glow(me.target_index, { color = '#FF6A20', strength = breath })
+end, 'weapon_glow')
+```
+
+A character who goes out of range or a zone change ends the glow: ask again when they're back (calling it each frame does). Unloading
+the addon takes all of its glows off. Where two addons have the same weapon glowing, the stronger one shows.
+
+What hides a weapon hides its glow. The look is VanaCore's own and doesn't follow the player's trust and avatar glow
+settings. An option that's wrong (a slot not in the list above, a `color` that isn't `'#RRGGBB'`) is an error, and the glow set before
+stays. It needs the renderer `d3d12` or `d3d11`; with any other nothing shows. **VanaCore 0.9.90 or later**
+(`vana.world.glow` is `nil` before).

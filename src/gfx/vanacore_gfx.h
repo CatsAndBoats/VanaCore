@@ -107,6 +107,9 @@ void vanacore_gfx_set_model(unsigned id);
 /* ... and no settling snow lies on it, whatever else says (a Christmas decoration), until the next vanacore_gfx_set_model */
 void vanacore_gfx_set_model_bare(void);
 int vanacore_gfx_models_wanted(void);
+/* The game's draws from here on are of a character's weapon an addon has glowing (vana.world.glow), in this colour (0 to 1 each) and this
+ * strong (0 to 4); strength 0: of none. Round the game's draw of the weapon's mesh (core/weaponglow.cpp), on its thread */
+void vanacore_gfx_weapon_glow(float r, float g, float b, float strength);
 /* The game's 16x16 visibility probe, which it's answered "shows" for without a wait, read for real behind that (core/sight.cpp).
  * _sight: the next probe the game reads is this ticket's (1 to 0x7FFFFFFF; 0: nobody's); 1 when the last one given was taken by a
  * probe. _sight_answers: those the GPU has finished since, up to `most`, each its ticket * 2 + 1 if any of it showed. Game thread. */

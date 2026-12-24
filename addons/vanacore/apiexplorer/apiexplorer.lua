@@ -610,6 +610,18 @@ if t == nil or not t.active then return 'target something first' end
 local x, top, bottom = vana.world.name_at(t.index)
 if x == nil then return 'its name isn\'t drawn now' end
 return { x = x, top = top, bottom = bottom }]=] },
+        { name = 'A glow on my weapons', code = [=[
+-- vana.world.glow(index, options): a glow in a colour round a character's weapons alone, following their shape: slots a list
+-- of 'main', 'sub', 'shield', 'ranged' (left out: main and sub), color '#RRGGBB', strength 0 to 4. A new strength every frame
+-- makes it breathe. Only you see it; Direct3D 12 or 11. Remove the widgets stops it. VanaCore 0.9.90 or later.
+if vana.world.glow == nil then return 'this VanaCore has no vana.world.glow' end
+vana.on('present', function()
+    local party = vana.game.party()
+    local me = party and party.members[1]
+    if me == nil then return end
+    vana.world.glow(me.target_index, { color = '#FF6A20', strength = 1.2 + 0.5 * math.sin(vana.time.clock() * 2) })
+end, 'apiexplorer_glow')
+return 'Your main and sub weapons glow orange and breathe. Draw them for a better look.']=] },
         { name = 'Remove the widgets', code = [=[
 -- Destroying a box ends its placement (an addon's boxes also go when it unloads). vana.world.detach(box) instead puts a box back
 -- on the screen at its x and y.
@@ -627,9 +639,11 @@ vana.off('present', 'apiexplorer_line')       -- the line's handler
 vana.off('present', 'apiexplorer_monsters')   -- the monsters' tags'
 vana.off('present', 'apiexplorer_beam')       -- the beam of light's
 vana.off('mouse', 'apiexplorer_pick')         -- the ground under the mouse's
+vana.off('present', 'apiexplorer_glow')       -- the weapons' glow's
 apiexplorer_widgets = nil
 vana.gameui.show('nameplates')
 vana.world.marks()                            -- the waymarks and rings
+if vana.world.glow then vana.world.glow() end -- the weapons' glow
 return ('%d widget(s) removed, the marks taken off; the game\'s names are shown again.'):format(removed)]=] },
     } },
     { name = 'Game data (static tables)', calls = {

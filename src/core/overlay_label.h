@@ -2,7 +2,7 @@
 // from left to right, a little spaced, then its version in a light yellow, both in Segoe UI Bold (Tahoma where Windows
 // hasn't it: Wine), set end to end as one line. font.size and font.outline size and edge it, font.background is one box
 // behind both; font.family, font.bold, font.italic and font.color are the FPS counter's. overlay.cpp includes this inside
-// its unnamed namespace, after g_style, g_label and background_argb, whose names it uses. It is no file of its own.
+// its unnamed namespace, after g_style and g_label, whose names it uses. It is no file of its own.
 #pragma once
 
 constexpr wchar_t kLabelName[] = L"VANACORE";
@@ -13,6 +13,14 @@ constexpr float kLabelYellow[3] = {255.0f, 241.0f, 166.0f};                     
 
 text::Sprite g_label_version; // the version, after g_label's "VANACORE"
 bool g_label_font = false;    // Segoe UI is there (pick_label_font)
+
+// The label's box colour (font.background), `opacity` times as opaque, as text::fill takes it.
+std::uint32_t background_argb(double opacity)
+{
+    const auto channel = [](float value) { return static_cast<std::uint32_t>(std::lround(value < 0 ? 0 : value > 255 ? 255 : value)); };
+    return channel(g_style.background[3] * 255.0f * static_cast<float>(opacity)) << 24 | channel(g_style.background[0]) << 16 |
+           channel(g_style.background[1]) << 8 | channel(g_style.background[2]);
+}
 
 // Segoe UI if Windows has it (Wine hasn't, and would put a font of its own choosing in its place), else Tahoma
 void pick_label_font()

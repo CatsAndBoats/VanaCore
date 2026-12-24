@@ -49,7 +49,9 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
     }
     int fmt = fx_by_fmt(g_rt->dxfmt);
     ID3D12PipelineState* mp = fx_mip_pso(src->dxfmt);
-    if (fmt < 0 || !g_fx.by_fmt[fmt].glow || !mp)
+    const int added = tint[3] < 0.0f; /* light added, each in its own colour (gfx.h), its blur in textures of its own */
+    FxTex* const blur = g_fx.glow + (added ? 2 : 0);
+    if (fmt < 0 || !g_fx.by_fmt[fmt].glow || !g_fx.by_fmt[fmt].glowa || !mp)
         return;
     const int part_was = gpu_part_cur();
     gpu_part(GP_GLOW);
@@ -64,13 +66,13 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
      * blur again (glow.quality 0-3: step limit 2.5, 1.5, 1 and 0.75 texels, 1, 1, 2 and 3 rounds) */
     static const float STEP_LIMIT[4] = { 2.5f, 1.5f, 1.0f, 0.75f };
     const int q = (int)fminf(fmaxf(g_fxs.glow_quality + 0.5f, 0.0f), 3.0f);
-    float step = 1.5f * fminf(fmaxf(g_fxs.glow_size, 0.1f), 4.0f);
+    float step = 1.5f * (added ? (float)src->h / 1080.0f : fminf(fmaxf(g_fxs.glow_size, 0.1f), 4.0f)); /* (added: alike at any resolution) */
     uint32_t lv = 2;
     while (step > STEP_LIMIT[q] && lv < 6 && lv + 1 < (uint32_t)src->mips)
         lv++, step *= 0.5f;
     const uint32_t w = (src->w >> lv) ? (src->w >> lv) : 1, h = (src->h >> lv) ? (src->h >> lv) : 1;
     const DXGI_FORMAT RGBA = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    if (!fx_tex(&g_fx.glow[0], RGBA, w, h) || !fx_tex(&g_fx.glow[1], RGBA, w, h))
+    if (!fx_tex(&blur[0], RGBA, w, h) || !fx_tex(&blur[1], RGBA, w, h))
     {
         gpu_part(part_was);
         return;
@@ -78,22 +80,26 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
     FxU u;
     memset(&u, 0, sizeof u);
     memcpy(u.glow, tint, sizeof u.glow);
-    u.glow[3] *= fmaxf(g_fxs.glow_strength, 0.0f);
+    u.glow[3] = added ? -tint[3] : tint[3] * fmaxf(g_fxs.glow_strength, 0.0f);
     u.glow2[0] = (float)lv, u.glow2[1] = step, u.glow2[2] = 1.0f;
-    fx_pass(&g_fx.glow[0], FX_GLOWB, &u, &src->srv_mips, 1, 1, 0);
+    fx_pass(&blur[0], FX_GLOWB, &u, &src->srv_mips, 1, 1, 0);
     u.glow2[0] = 0.0f, u.glow2[2] = 0.0f;
-    fx_pass(&g_fx.glow[1], FX_GLOWB, &u, &g_fx.glow[0].srv, 1, 0, 1);
+    fx_pass(&blur[1], FX_GLOWB, &u, &blur[0].srv, 1, 0, 1);
     for (int again = 1; again < (q == 0 ? 1 : q); ++again) /* more rounds: smoother, over its own result */
     {
-        fx_pass(&g_fx.glow[0], FX_GLOWB, &u, &g_fx.glow[1].srv, 1, 1, 0);
-        fx_pass(&g_fx.glow[1], FX_GLOWB, &u, &g_fx.glow[0].srv, 1, 0, 1);
+        fx_pass(&blur[0], FX_GLOWB, &u, &blur[1].srv, 1, 1, 0);
+        fx_pass(&blur[1], FX_GLOWB, &u, &blur[0].srv, 1, 0, 1);
     }
-    glow_keep(w, h, &u, away);
+    if (added)
+        u.glow2[3] = -1.0f; /* (fx_glowc) */
+    else
+        glow_keep(w, h, &u, away);
     uint32_t tw, th;
     level_size(g_rt, g_rt_level, &tw, &th);
     tex_state(g_rt, D3D12_RESOURCE_STATE_RENDER_TARGET);
     float vp[4] = { 0, 0, (float)tw, (float)th };
-    fx_draw(target_view(g_rt, g_rt_face, g_rt_level), tw, th, g_fx.by_fmt[fmt].glow, vp, &u, &g_fx.glow[1].srv, 1, 0, 0);
+    const int32_t in[2] = { blur[1].srv, src->srv_mips };
+    fx_draw(target_view(g_rt, g_rt_face, g_rt_level), tw, th, added ? g_fx.by_fmt[fmt].glowa : g_fx.by_fmt[fmt].glow, vp, &u, in, added ? 2 : 1, 0, 0);
     gpu_part(part_was);
 }
 

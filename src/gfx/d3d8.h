@@ -70,6 +70,8 @@ int d3d8_scene_shown(uint32_t* w, uint32_t* h);
 int d3d8_camera(float* view, float* proj, uint32_t* viewport);
 /* the character whose name the game draws next, carried by its draws (GfxDraw.label); 0 none (vanacore_gfx_label) */
 void d3d8_set_label(uint32_t id);
+/* the draws from here on are of a character's weapon glowing in this colour, strength 0 to 4, 0 of none (vanacore_gfx_weapon_glow) */
+void d3d8_weapon_glow(float r, float g, float b, float strength);
 /* the light on the characters (players, NPCs, monsters) times k ([graphics] characters.brightness); 1 as the game has it */
 void d3d8_set_character_light(float k);
 /* the least ambient light on the characters, 0 to 1 ([graphics] characters.ambient); 0 off */

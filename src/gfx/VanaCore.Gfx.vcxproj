@@ -121,6 +121,7 @@
     <ClInclude Include="gfx_d3d12_sight.h" />
     <ClInclude Include="gfx_shared_sight.h" />
     <ClInclude Include="d3d8_glow_depth.h" />
+    <ClInclude Include="d3d8_weapon_glow.h" />
     <ClInclude Include="d3d8_sundisc.h" />
     <ClInclude Include="d3d8_chatfont_big.h" />
     <ClInclude Include="d3d8_chatfont_report.h" />

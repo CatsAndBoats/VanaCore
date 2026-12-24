@@ -769,6 +769,11 @@ int vanacore_gfx_sight(unsigned ticket) { return d3d8_sight(ticket); } /* (the g
 unsigned vanacore_gfx_sight_answers(unsigned* out, unsigned most) { return gfx_sight_take(out, most); }
 void vanacore_gfx_set_model(unsigned id) { IN_TURN(snow_set_model, id); }
 void vanacore_gfx_set_model_bare(void) { IN_TURN(snow_set_model_bare, 1); }
+void vanacore_gfx_weapon_glow(float r, float g, float b, float strength)
+{
+    if (g_start_ok)
+        IN_TURN(d3d8_weapon_glow, fbits(r), fbits(g), fbits(b), fbits(strength));
+}
 int vanacore_gfx_models_wanted(void) { return g_start_ok && (snow_models_wanted() || d3d8_settle_wanted()); } /* (numbers the settings set: no wait) */
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces)
 {

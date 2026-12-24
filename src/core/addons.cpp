@@ -70,6 +70,7 @@
 #include "sortorder.hpp"
 #include "ui.hpp"
 #include "usercaches.hpp"
+#include "weaponglow.hpp"
 #include "window.hpp"
 #include "x87.hpp"
 
@@ -1062,6 +1063,7 @@ void remove(Addon& addon)
     sortorder::release(gameui::key(addon.context.source, addon.context.name)); // vana.sort
     groundmarks::release(addon.context.name); // vana.world.marks
     lights::release(addon.context.name);      // vana.world.lights
+    weaponglow::release(addon.context.name);  // vana.world.glow
     raise::game_on_top(gameui::key(addon.context.source, addon.context.name), false); // vana.ui.game_on_top
     if (addon.context.flavour == Flavour::Ashita)
         ashita::release_addon(addon.context.name);

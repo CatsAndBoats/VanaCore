@@ -12,6 +12,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
+#include "weaponglow.hpp"
 
 namespace vanacore::modelcasters {
 namespace {
@@ -40,7 +41,7 @@ constexpr std::uintptr_t kCheckRel = 7;
 constexpr char kBox[] = "8D BE 18 09 00 00";
 
 // The model's entity, and that one's id. A mount or chocobo is a model of its own, made with its rider's entity
-constexpr std::uintptr_t kEntity = 0x70, kServerId = 0x78;
+constexpr std::uintptr_t kEntity = 0x70, kIndex = 0x74, kServerId = 0x78;
 constexpr std::uintptr_t kHidden = 0xB0, kWhy = 0xB2, kCheck = 0x8F0, kCorners = 0x918, kSeen = 0x9F4;
 // The check's answer for a model drawn for its shadow alone (the game only asks whether it's 0)
 constexpr int kForShadow = 0x53484457;
@@ -124,6 +125,10 @@ unsigned owner(std::uintptr_t model)
 void __fastcall draw(std::uintptr_t model, void* edx)
 {
     const std::int32_t drawn = g_drawn != nullptr ? *g_drawn : 0;
+    const auto entity = *reinterpret_cast<const std::uintptr_t*>(model + kEntity);
+    const bool glows = entity != 0 && weaponglow::any(); // (vana.world.glow)
+    if (glows)
+        weaponglow::drawing(*reinterpret_cast<const std::uint32_t*>(entity + kIndex), *reinterpret_cast<const std::uint32_t*>(entity + kServerId));
     const bool named = vanacore_gfx_models_wanted() != 0;
     if (named) {
         const unsigned id = owner(model);
@@ -132,6 +137,8 @@ void __fastcall draw(std::uintptr_t model, void* edx)
             vanacore_gfx_set_model_bare();
     }
     g_draw(model, edx);
+    if (glows)
+        weaponglow::drawing(0, 0);
     if (named)
         vanacore_gfx_set_model(0);
     if (*reinterpret_cast<const int*>(model + kSeen) != kForShadow && !is_behind(model))
@@ -196,7 +203,7 @@ void update()
     g_nbehind = 0;
     if (!g_searched && vanacore_gfx_shadow_reaches(nullptr) != 0)
         install();
-    if (!g_draw_searched && vanacore_gfx_models_wanted() != 0)
+    if (!g_draw_searched && (vanacore_gfx_models_wanted() != 0 || weaponglow::any()))
         if (const HMODULE game = GetModuleHandleW(L"FFXiMain.dll"))
             hook_draw(game);
 }
