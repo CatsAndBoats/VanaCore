@@ -462,9 +462,9 @@ bool read_clipboard(const wchar_t* ini)
 // pub\homeNN\open\ScreenShots\FinalFantasyXI\ with one CreateDirectoryA, then has PlayOnline count the files in
 // ...\ScreenShots\ on a thread of its own and waits in a loop until the count comes back (retail FFXiMain 0x1C2070, and
 // 0x1C2100 as it saves). PlayOnline's count gives nothing back when it can't list the folder, the same as "not done
-// yet", so with ScreenShots not there the game waits for good (issue 101). Two places see to it that it's there: the
-// game's CreateDirectoryA makes the folders above the one it asks for, and PlayOnline's listing of a missing
-// ...\open\ScreenShots makes it (with the folders above) and lists it again.
+// yet", so with ScreenShots not there, or there but not listable by this Windows account (its permissions), the game
+// waits for good (issue 101). The game's CreateDirectoryA makes the folders above the one it asks for, and PlayOnline's
+// listing of ...\open\ScreenShots that fails makes a missing folder and lists it again, else lists an empty one.
 
 // Makes each folder above `path` (its last part left out), outermost first: a drive's root or a share's name just fails.
 template <typename Char, typename Create>
@@ -521,6 +521,57 @@ std::wstring screenshots_listed(LPCWSTR search)
     return folder;
 }
 
+// A listing of an empty folder of VanaCore's own (%TEMP%\VanaCore\empty), in place of a ScreenShots folder that can't be
+// listed: PlayOnline counts no screenshots there, and the game goes on.
+HANDLE list_nothing(FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search, LPVOID filter, DWORD flags)
+{
+    wchar_t temp[MAX_PATH + 2] = {};
+    const DWORD length = GetTempPathW(MAX_PATH, temp);
+    if (length == 0 || length > MAX_PATH)
+        return INVALID_HANDLE_VALUE;
+    std::wstring folder(temp, length);
+    while (!folder.empty() && (folder.back() == L'\\' || folder.back() == L'/'))
+        folder.pop_back();
+    folder += L"\\VanaCore";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    folder += L"\\empty";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    return g_find_first((folder + L"\\*").c_str(), level, data, search, filter, flags);
+}
+
+// PlayOnline's ...\open\ScreenShots\* listing, which failed with `error`: a missing folder is made (with the folders
+// above it) and listed again; one that still can't be listed, Windows' permissions on it say, is listed as empty.
+HANDLE list_screenshots(const std::wstring& folder, DWORD error, LPCWSTR path, FINDEX_INFO_LEVELS level, LPVOID data,
+                        FINDEX_SEARCH_OPS search, LPVOID filter, DWORD flags)
+{
+    const bool missing = error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND;
+    HANDLE found = INVALID_HANDLE_VALUE;
+    DWORD listed_error = error;
+    bool made = false;
+    if (missing) {
+        make_parents(folder, &CreateDirectoryW);
+        made = CreateDirectoryW(folder.c_str(), nullptr) != FALSE;
+        found = g_find_first(path, level, data, search, filter, flags);
+        listed_error = found != INVALID_HANDLE_VALUE ? ERROR_SUCCESS : GetLastError();
+    }
+    if (found == INVALID_HANDLE_VALUE)
+        found = list_nothing(level, data, search, filter, flags);
+    static int said = 0;
+    if (said < 3) { // a few: each press of the key lists it again
+        ++said;
+        if (listed_error == ERROR_SUCCESS)
+            log::write(L"Screenshots: PlayOnline's %ls wasn't there for the game's screenshot: made and listed now",
+                       folder.c_str());
+        else
+            log::write(L"Screenshots: PlayOnline can't list %ls for the game's screenshot (error %lu%ls): %ls",
+                       folder.c_str(), listed_error,
+                       !missing ? L"" : made ? L", made just now" : L", not there and couldn't be made",
+                       found != INVALID_HANDLE_VALUE ? L"counted as empty, so the game goes on" : L"the game may stop");
+    }
+    SetLastError(found != INVALID_HANDLE_VALUE ? ERROR_SUCCESS : listed_error);
+    return found;
+}
+
 HANDLE WINAPI polcore_find_first(LPCWSTR path, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search,
                                  LPVOID filter, DWORD flags)
 {
@@ -528,26 +579,12 @@ HANDLE WINAPI polcore_find_first(LPCWSTR path, FINDEX_INFO_LEVELS level, LPVOID 
     if (found != INVALID_HANDLE_VALUE)
         return found;
     const DWORD error = GetLastError();
-    const std::wstring folder =
-        error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND ? screenshots_listed(path) : std::wstring();
+    const std::wstring folder = screenshots_listed(path);
     if (folder.empty()) {
         SetLastError(error);
         return found;
     }
-    make_parents(folder, &CreateDirectoryW);
-    const bool made = CreateDirectoryW(folder.c_str(), nullptr) != FALSE;
-    const DWORD made_error = made ? ERROR_SUCCESS : GetLastError();
-    const HANDLE again = g_find_first(path, level, data, search, filter, flags);
-    const DWORD again_error = GetLastError();
-    static int said = 0;
-    if (said < 3) { // a few, for a folder Windows won't make: each press of the key tries again
-        ++said;
-        log::write(L"Screenshots: PlayOnline's %ls wasn't there for the game's screenshot: %ls (error %lu), listed %ls",
-                   folder.c_str(), made ? L"made" : L"couldn't be made", made_error,
-                   again != INVALID_HANDLE_VALUE ? L"now" : L"still not");
-    }
-    SetLastError(again_error);
-    return again;
+    return list_screenshots(folder, error, path, level, data, search, filter, flags);
 }
 
 void on_game_loaded(HMODULE module)
