@@ -24,6 +24,8 @@
 // "Sub", ... "Ear 1", "Ring 2": always the same words) one whole text in the Equipment Slots' True Font (equip.font), its top left
 // kPadLeft, kPadTop in from the square's. The squares are read off the picture hook as the game draws them (itemslot.cpp), in rows
 // of four; a square with an item's icon over it (the item-icon hook, itemrarity.cpp) has no name, as the game's was under the icon.
+// The Check window's (/check, "menu    inspect ") are the same, its own letters left out by itemslot.cpp (reported 2026-12-24: they
+// were the game's there whatever the Equipment window's were).
 //
 // The party list's and the alliance lists' names and numbers the same way (asked for 2026-12-05: "doesn't the party get the
 // character name so it would know that, and what number to render for hp"): the game has each as a string where it prints it,
@@ -51,7 +53,7 @@ bool equip_wanted();
 // Around the game's drawing of a window (chat.cpp's window draw), its layout (a window's +4; null none): every window drawn is
 // noted with its rectangle, in the order they're drawn (what's drawn later is over what's earlier), an item list's ("menu
 // inventor", "mnstorag", "itmstora", "bank") has the names printed in it taken, and the Equipment window ("menu    equip   ")
-// has its squares and icons noted
+// and the Check window ("menu    inspect ") have their squares and icons noted
 struct Window {
     Window(const void* window, const char* layout);
     ~Window();
@@ -68,10 +70,10 @@ private:
     const void* window_;
 };
 
-// The Equipment window is being drawn and its slot names are VanaCore's own
+// The Equipment window or the Check window is being drawn and its slot names are VanaCore's own
 bool in_equip();
 
-// The game draws one of the Equipment window's slot squares with its top left at x, y (the interface's units), or an item's icon
+// The game draws one of that window's slot squares with its top left at x, y (the interface's units), or an item's icon
 // there (a square's own place within a few units): noted for the frame's names
 void equip_square(int x, int y);
 void equip_icon(int x, int y);

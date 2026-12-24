@@ -1413,6 +1413,8 @@ bool area_on(int area) { return area >= 0 && area < kAreas && g_built[area].on; 
 // (as the settings have it: an area left out with its own True Font off is never built, the lists' numbers at size 0)
 bool area_left_out(int area) { return area >= 0 && area < kAreas && g_want[area].none; }
 
+bool slot_names_out() { return g_equip_hide || g_equip_whole || g_want[kEquip].none; }
+
 float text_width(int area, const char* text)
 {
     if (area < 0 || area >= kAreas || !g_built[area].on || text == nullptr)

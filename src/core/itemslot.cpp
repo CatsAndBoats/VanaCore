@@ -12,6 +12,7 @@
 
 #include "asm_text.hpp"
 #include "buttons.hpp"
+#include "chatfont.hpp"
 #include "d3d8.hpp"
 #include "gamewin.hpp"
 #include "imports.hpp"
@@ -100,6 +101,9 @@ constexpr char kEquipSet[16] = {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'm', 'c'
 // item's icon (itemrarity.cpp's icon hook hands its places in): a slot with an item shows the item, as in the Equipment
 // window, and an empty one its name
 constexpr char kLetters[16] = {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'm', 'e', 'n', 'u', '2', 'f', 'o', 'n'};
+// Those letters and the "font    font" digit after "Ear" and "Ring" are drawn at the square's own x, y, straight after it
+// (ROM\119\51.DAT's "menu    framesus" 40 to 55: the square is each picture's first part)
+constexpr char kDigits[16] = {'f', 'o', 'n', 't', ' ', ' ', ' ', ' ', 'f', 'o', 'n', 't', ' ', ' ', ' ', ' '};
 constexpr int kIconsAtMost = 32, kIconSide = 32, kIconSlack = 2;
 struct IconPlaces {
     int count = 0;
@@ -182,6 +186,9 @@ unsigned g_equip_frame = ~0u;
 IconPlaces g_icons_last, g_icons_now;
 unsigned g_icons_frame = ~0u;
 bool g_names_logged = false;
+// The last slot square drawn, while the Check window is: its window and place (check_name)
+const char* g_named_window = nullptr;
+int g_named_x = 0, g_named_y = 0;
 
 bool g_tried = false;
 DrawQuad g_draw = nullptr; // the game's, through the trampoline
@@ -408,6 +415,38 @@ bool name_under_icon(const char* quad, int x, int y)
                    x, y, g_icons_last.count, g_icons_last.x[0], g_icons_last.y[0]);
     }
     return false;
+}
+
+// The window being drawn is the Check window
+bool in_check()
+{
+    if (g_window == nullptr)
+        return false;
+    __try {
+        const char* layout = *reinterpret_cast<const char* const*>(g_window + kWindowLayout);
+        return layout != nullptr && std::memcmp(layout + kLayoutName, kInspect, sizeof kInspect) == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// A letter or digit of a slot's name in the Check window, with the Equipment window's slot names not the game's (equip.font: True
+// Font, which listtext.cpp draws here too, or hidden): not drawn. Told by its place, its square's: View Wares' letters are the
+// same sheet's and stay
+bool check_name(const char* quad, int x, int y)
+{
+    if (!chatfont::slot_names_out())
+        return false;
+    const bool square = std::memcmp(quad + kName, kSlotName, sizeof kSlotName) == 0;
+    if (!square && std::memcmp(quad + kName, kLetters, sizeof kLetters) != 0 && std::memcmp(quad + kName, kDigits, sizeof kDigits) != 0)
+        return false;
+    if (!in_check())
+        return false;
+    if (square) {
+        g_named_window = g_window, g_named_x = x, g_named_y = y;
+        return false;
+    }
+    return g_named_window == g_window && g_named_x == x && g_named_y == y;
 }
 
 // The first level of a DXT1 texture: its blocks read into `blocks`, or written from them. False if it isn't one, or
@@ -831,6 +870,8 @@ void __fastcall draw_hook(char* quad, void*, int x, int y, float sx, float sy, s
     const jplabels::Quad label(quad); // (a game in Japanese: which label's part it is, for True Font)
     const profilewin::TitleQuad title(quad); // (the Profile panel's titles: their own True Font, profile.title.font)
     gamewin::quad(quad, x, y, sx, sy, colour); // vana.gameui.window: the window drawn now's pictures and labels, when they're kept
+    if (check_name(quad, x, y))
+        return; // a Check window slot's name, VanaCore's own text or hidden as the Equipment window's are (equip.font)
     if (sliders::on_quad(quad, x, y, sx, sy, colour))
         return; // a slider's part with [client] sliders.style=flat: its own bar, fill and knob drawn (sliders.cpp)
     if (buttons::on_quad(quad, x, y, sx, sy, colour, flags))
@@ -842,7 +883,7 @@ void __fastcall draw_hook(char* quad, void*, int x, int y, float sx, float sy, s
     if (name_under_icon(quad, x, y))
         return; // a Check or Equipment Set window slot's name under its item's icon (items.equip)
     if (listtext::in_equip() && std::memcmp(quad + kName, kSlotName, sizeof kSlotName) == 0 && equip_slot(quad, sx))
-        listtext::equip_square(x, y); // the Equipment window's slot names are VanaCore's own text at each square (listtext.cpp)
+        listtext::equip_square(x, y); // the Equipment and Check windows' slot names are VanaCore's own text at each square (listtext.cpp)
     if ((g_style == Style::Game && g_written.empty() && !g_equip) ||
         std::memcmp(quad + kName, kSlotName, sizeof kSlotName) != 0) {
         g_draw(quad, x, y, sx, sy, colour, flags);
@@ -1044,6 +1085,7 @@ void on_frame()
          gamewin::wants_quads() || jplabels::on() || // (a game in Japanese: True Font's labels' words, jplabels.cpp)
          labeltext::wants_quads() ||                 // (the Config and main menu windows' labels drawn whole)
          listtext::equip_wanted() ||                 // (the Equipment window's slot names drawn whole: its squares noted)
+         chatfont::slot_names_out() ||               // (the Check window's left out: check_name)
          profilewin::wants_quads()) &&               // (the Profile panel's titles' True Font)
         !g_tried)
         install_hook();

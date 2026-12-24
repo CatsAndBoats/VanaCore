@@ -30,6 +30,9 @@ constexpr std::ptrdiff_t kRect = 0x3A;       // a window's left, top, right and 
 // ("inventor"), Mog House's storage ("mnstorag", "itmstora") and the banks'
 constexpr const char* kLists[] = {"inventor", "mnstorag", "itmstora", "bank"};
 constexpr char kEquipLayout[16] = {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'e', 'q', 'u', 'i', 'p', ' ', ' ', ' '};
+// The Check window (/check: another's gear), whose 16 squares are the Equipment window's, in its order (its layout's pictures 40 to
+// 55 of "menu    framesus", ROM\119\51.DAT)
+constexpr char kCheckLayout[16] = {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'i', 'n', 's', 'p', 'e', 'c', 't', ' '};
 constexpr int kCellBaseline = 14; // the menu font's 16 x 16 cell: its capitals stand on row 14, below the text draw's y
 constexpr std::size_t kLetters = 64;
 constexpr int kTextsMost = 256, kWindowsMost = 96, kPiecesMost = 16;
@@ -69,6 +72,7 @@ constexpr float kSqueezeMost = -1.5f;
 struct Placed {
     const void* window;
     short rect[4];
+    float s, ox, oy; // the Equipment or Check window's scale about ox, oy (hudwin's <id>.scale): 1 none
 };
 struct Text {
     const void* window; // the list's
@@ -91,7 +95,7 @@ struct KeptRun {
     std::size_t n;
     wchar_t text[kRunLetters];
 };
-// A square or an icon the Equipment window drew: its window (and its place in the frame's windows) and top left
+// A square or an icon the Equipment window or the Check window drew: its window (and its place in the frame's windows) and top left
 struct Spot {
     const void* window;
     int index;
@@ -136,7 +140,7 @@ struct Look {
 Placed g_windows[kWindowsMost] = {}; // this frame's windows as they were drawn (draw takes them)
 int g_window_count = 0;
 int g_now = -1;       // the item list being drawn's place in them, -1 none
-int g_equip_now = -1; // the Equipment window being drawn's, -1 none
+int g_equip_now = -1; // the Equipment window or Check window being drawn's, -1 none
 int g_cur = -1;       // the window being drawn's, whichever it is (a stat is kept in it), -1 none
 int g_party = -1;     // the True Font area (VANA_FONT_PARTY, _ALLIANCE) of the party or alliance list being drawn, -1 none
 float g_party_scale[3] = {1.0f, 0.0f, 0.0f}; // ... its scale and the point it's about
@@ -179,7 +183,11 @@ bool list_window(const char* layout)
     return false;
 }
 
-bool equip_layout(const char* layout) { return std::memcmp(layout + kLayoutName, kEquipLayout, sizeof kEquipLayout) == 0; }
+bool equip_layout(const char* layout)
+{
+    return std::memcmp(layout + kLayoutName, kEquipLayout, sizeof kEquipLayout) == 0 ||
+           std::memcmp(layout + kLayoutName, kCheckLayout, sizeof kCheckLayout) == 0;
+}
 
 // The True Font area of the party list's layout ("menu    partywin") or an alliance list's ("raid1", "raid2"), -1 for any other
 int party_area(const char* layout)
@@ -556,13 +564,12 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
     }
 }
 
-// The Equipment window's squares of the first one's window, row by row and left to right (a row's squares share a top, to within
-// kRowGap): how many
-int ordered_squares(Spot (&out)[kSquaresMost])
+// The squares of window `window`, row by row and left to right (a row's squares share a top, to within kRowGap): how many
+int ordered_squares(const void* window, Spot (&out)[kSquaresMost])
 {
     int n = 0;
     for (int i = 0; i < g_square_count; ++i)
-        if (g_squares[i].window == g_squares[0].window)
+        if (g_squares[i].window == window)
             out[n++] = g_squares[i];
     std::sort(out, out + n, [](const Spot& a, const Spot& b) { return a.y < b.y; });
     for (int i = 1, row = 0; i < n; ++i) {
@@ -587,12 +594,13 @@ bool covered(const Spot& square)
     return false;
 }
 
-// Each of the Equipment window's 16 slots' name, in the squares the game drew this frame that no icon covers. Nothing unless all
-// 16 squares are there in four rows: the names can't be told apart otherwise
-void draw_slots(void* device, unsigned width, unsigned height, const Look& look, const Frame& frame, bool shade)
+// Each of the 16 slots' name in window `window` (the Equipment window or the Check window), in the squares the game drew this
+// frame that no icon covers. Nothing unless all 16 squares are there in four rows: the names can't be told apart otherwise
+void draw_window_slots(void* device, unsigned width, unsigned height, const void* window, const Look& look, const Frame& frame,
+                       bool shade)
 {
     Spot squares[kSquaresMost] = {};
-    const int n = g_square_count > 0 ? ordered_squares(squares) : 0;
+    const int n = ordered_squares(window, squares);
     if (n != kSlots || squares[n - 1].row != kSlots / kPerRow - 1)
         return;
     static bool said = false;
@@ -607,9 +615,22 @@ void draw_slots(void* device, unsigned width, unsigned height, const Look& look,
         Text t = {};
         t.window = squares[i].window, t.index = squares[i].index, t.x = squares[i].x + kPadLeft, t.base = squares[i].y + kPadTop;
         t.colour = kSlotColour, t.corner = true, t.area = VANA_FONT_EQUIP;
+        const Placed& placed = g_windows[t.index];
+        t.s = placed.s, t.ox = placed.ox, t.oy = placed.oy;
+        t.own = t.s != 1.0f; // (its rectangle is as the game laid it out, not as it's drawn)
         const std::size_t length = std::strlen(kSlotNames[i]);
         std::memcpy(t.text, kSlotNames[i], length < kLetters - 1 ? length : kLetters - 1);
         draw_text(device, width, height, look, t, frame, shade);
+    }
+}
+
+// Both windows' names (they can be open together): each window's once, at its first square
+void draw_slots(void* device, unsigned width, unsigned height, const Look& look, const Frame& frame, bool shade)
+{
+    for (int i = 0; i < g_square_count; ++i) {
+        const void* const window = g_squares[i].window;
+        if (std::none_of(g_squares, g_squares + i, [window](const Spot& s) { return s.window == window; }))
+            draw_window_slots(device, width, height, window, look, frame, shade);
     }
 }
 
@@ -726,6 +747,9 @@ Window::Window(const void* window, const char* layout)
         g_when = GetTickCount();
     }
     if (slots && equip_layout(layout)) {
+        double s = 1.0, ox = 0.0, oy = 0.0;
+        const bool scaled = hudwin::scaled(window, s, ox, oy);
+        placed.s = scaled ? static_cast<float>(s) : 1.0f, placed.ox = static_cast<float>(ox), placed.oy = static_cast<float>(oy);
         g_equip_now = index_;
         forget_spots(window);
         g_when = GetTickCount();
