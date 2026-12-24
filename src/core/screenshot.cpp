@@ -459,10 +459,24 @@ bool read_clipboard(const wchar_t* ini)
 
 // ---- the game's own screenshots ----------------------------------------------------------------
 // The game's own screenshot key (its keyboard settings; not VanaCore's Print Screen) makes PlayOnline's
-// pub\homeNN\open\ScreenShots\FinalFantasyXI\ with one CreateDirectoryA, then has PlayOnline count what's in
-// ...\ScreenShots\ and waits in a loop until the count is above 0 (retail FFXiMain 0x1C2070). Where ScreenShots isn't there
-// (a PlayOnline that never made its open\ folders), that CreateDirectoryA fails for the missing folder above it, the count
-// is 0 every time and the game stops for good (issue 101). So the game's CreateDirectoryA makes the folders above too.
+// pub\homeNN\open\ScreenShots\FinalFantasyXI\ with one CreateDirectoryA, then has PlayOnline count the files in
+// ...\ScreenShots\ on a thread of its own and waits in a loop until the count comes back (retail FFXiMain 0x1C2070, and
+// 0x1C2100 as it saves). PlayOnline's count gives nothing back when it can't list the folder, the same as "not done
+// yet", so with ScreenShots not there the game waits for good (issue 101). Two places see to it that it's there: the
+// game's CreateDirectoryA makes the folders above the one it asks for, and PlayOnline's listing of a missing
+// ...\open\ScreenShots makes it (with the folders above) and lists it again.
+
+// Makes each folder above `path` (its last part left out), outermost first: a drive's root or a share's name just fails.
+template <typename Char, typename Create>
+void make_parents(std::basic_string<Char> path, Create create)
+{
+    static constexpr Char kSeparators[] = {Char('\\'), Char('/'), Char(0)};
+    while (path.size() > 3 && (path.back() == Char('\\') || path.back() == Char('/')))
+        path.pop_back();
+    for (size_t at = path.find_first_of(kSeparators, 3); at != std::basic_string<Char>::npos;
+         at = path.find_first_of(kSeparators, at + 1))
+        create(path.substr(0, at).c_str(), nullptr);
+}
 
 using CreateDirectoryAFn = BOOL(WINAPI*)(LPCSTR path, LPSECURITY_ATTRIBUTES security);
 CreateDirectoryAFn g_create_directory = nullptr;
@@ -473,12 +487,7 @@ BOOL WINAPI game_create_directory(LPCSTR path, LPSECURITY_ATTRIBUTES security)
         return TRUE;
     if (path == nullptr || GetLastError() != ERROR_PATH_NOT_FOUND)
         return FALSE;
-    std::string folder(path);
-    while (folder.size() > 3 && (folder.back() == '\\' || folder.back() == '/'))
-        folder.pop_back();
-    // each folder above it, outermost first (a drive's root or a share's name just fails: it's there)
-    for (size_t at = folder.find_first_of("\\/", 3); at != std::string::npos; at = folder.find_first_of("\\/", at + 1))
-        CreateDirectoryA(folder.substr(0, at).c_str(), nullptr);
+    make_parents(std::string(path), &CreateDirectoryA);
     const BOOL made = g_create_directory(path, security);
     const DWORD error = GetLastError();
     static bool said = false;
@@ -491,11 +500,69 @@ BOOL WINAPI game_create_directory(LPCSTR path, LPSECURITY_ATTRIBUTES security)
     return made;
 }
 
+using FindFirstFileExWFn = decltype(&::FindFirstFileExW);
+FindFirstFileExWFn g_find_first = nullptr;
+
+// The folder a search names where it's PlayOnline's ...\open\ScreenShots\* (it writes ScreenShots\\*), else empty
+std::wstring screenshots_listed(LPCWSTR search)
+{
+    std::wstring folder(search != nullptr ? search : L"");
+    if (folder.empty() || folder.back() != L'*')
+        return {};
+    folder.pop_back();
+    while (!folder.empty() && (folder.back() == L'\\' || folder.back() == L'/'))
+        folder.pop_back();
+    const size_t name = folder.find_last_of(L"\\/");
+    if (name == std::wstring::npos || name == 0 || _wcsicmp(folder.c_str() + name + 1, L"ScreenShots") != 0)
+        return {};
+    const size_t parent = folder.find_last_of(L"\\/", name - 1);
+    if (parent == std::wstring::npos || name - parent - 1 != 4 || _wcsnicmp(folder.c_str() + parent + 1, L"open", 4) != 0)
+        return {};
+    return folder;
+}
+
+HANDLE WINAPI polcore_find_first(LPCWSTR path, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search,
+                                 LPVOID filter, DWORD flags)
+{
+    const HANDLE found = g_find_first(path, level, data, search, filter, flags);
+    if (found != INVALID_HANDLE_VALUE)
+        return found;
+    const DWORD error = GetLastError();
+    const std::wstring folder =
+        error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND ? screenshots_listed(path) : std::wstring();
+    if (folder.empty()) {
+        SetLastError(error);
+        return found;
+    }
+    make_parents(folder, &CreateDirectoryW);
+    const bool made = CreateDirectoryW(folder.c_str(), nullptr) != FALSE;
+    const DWORD made_error = made ? ERROR_SUCCESS : GetLastError();
+    const HANDLE again = g_find_first(path, level, data, search, filter, flags);
+    const DWORD again_error = GetLastError();
+    static int said = 0;
+    if (said < 3) { // a few, for a folder Windows won't make: each press of the key tries again
+        ++said;
+        log::write(L"Screenshots: PlayOnline's %ls wasn't there for the game's screenshot: %ls (error %lu), listed %ls",
+                   folder.c_str(), made ? L"made" : L"couldn't be made", made_error,
+                   again != INVALID_HANDLE_VALUE ? L"now" : L"still not");
+    }
+    SetLastError(again_error);
+    return again;
+}
+
 void on_game_loaded(HMODULE module)
 {
     if (!imports::hook(module, "KERNEL32.dll", "CreateDirectoryA", &game_create_directory, g_create_directory))
-        log::write(L"Screenshots: the game's CreateDirectoryA couldn't be hooked: its own screenshot key can stop the game "
-                   L"where PlayOnline's ScreenShots folder isn't there");
+        log::write(L"Screenshots: the game's CreateDirectoryA couldn't be hooked: it doesn't make the folders above its "
+                   L"screenshot folder");
+}
+
+// polcore.dll (or polcoreEU.dll) as it loads: its C runtime lists folders with FindFirstFileExW
+void on_polcore(HMODULE module)
+{
+    if (!imports::hook(module, "KERNEL32.dll", "FindFirstFileExW", &polcore_find_first, g_find_first))
+        log::write(L"Screenshots: PlayOnline's FindFirstFileExW couldn't be hooked: the game's own screenshot key can stop "
+                   L"the game where PlayOnline's ScreenShots folder isn't there");
 }
 
 } // namespace
@@ -503,6 +570,8 @@ void on_game_loaded(HMODULE module)
 void install(const wchar_t* install_dir, const wchar_t* ini)
 {
     imports::when_loaded(L"FFXiMain.dll", &on_game_loaded);
+    imports::when_loaded(L"polcore.dll", &on_polcore);
+    imports::when_loaded(L"polcoreEU.dll", &on_polcore);
     g_folder = std::wstring(install_dir) + L"\\screenshots";
     g_default_overlays = read_overlays(ini);
     g_copy_to_clipboard = read_clipboard(ini);
