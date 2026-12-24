@@ -378,12 +378,24 @@ int highest(const Work& w, int i, int j, int reach)
     return y;
 }
 
+// Whether a ceiling's back is the topmost within `reach` cells of (i, j)
+bool ceiling_near(const Work& w, int i, int j, int reach)
+{
+    for (int b = std::max(j - reach, 0); b <= std::min(j + reach, w.nz - 1); ++b)
+        for (int a = std::max(i - reach, 0); a <= std::min(i + reach, w.nx - 1); ++a)
+            if (w.kind[w.at(a, b)] == kCeiling)
+                return true;
+    return false;
+}
+
 // The finished cells: the shelter begins just under the roof's own surface - its lowest over the cell and those round it, where they
 // are one slope (a pitched roof, a hill over a cave), or the snow on it would go in steps - and a cell at a roof's edge is open,
-// or the shelter reached out past its wall. `out` has the water already (settle_band): a roof over it takes its place
+// or the shelter reached out past its wall. In a sub-area (`rooms`) that goes for what has no ceiling by it too: Ru'Aun Gardens' islands
+// are sub-areas, open to the sky, and taken for rooms their own ground was a ceiling, with snow on the plants alone (2026-12-24).
+// `out` has the water already (settle_band): a roof over it takes its place
 void finish(const Work& w, bool rooms, std::vector<std::int16_t>& out)
 {
-    const auto slope = static_cast<int>(2.5f * w.cell * kUnits), under = static_cast<int>((rooms ? -kRooms : kUnder) * kUnits);
+    const auto slope = static_cast<int>(2.5f * w.cell * kUnits);
     const int reach = std::max(1, static_cast<int>(kStep / w.cell + 0.5f));
     const auto shut = [](int y) { return static_cast<std::int16_t>(std::clamp(y, -32767, 32766) & ~1); }; // (even: a roof's, not the water's)
     for (int j = 1; j + 1 < w.nz; ++j)
@@ -392,10 +404,12 @@ void finish(const Work& w, bool rooms, std::vector<std::int16_t>& out)
             if (!w.roofed(k))
                 continue;
             const auto step = static_cast<std::size_t>(w.nx);
+            const bool inside = rooms && ceiling_near(w, i, j, reach);
+            const auto under = static_cast<int>((inside ? -kRooms : kUnder) * kUnits);
             const bool edge = !w.roofed(k - 1) || !w.roofed(k + 1) || !w.roofed(k - step) || !w.roofed(k + step);
-            if (edge && w.kind[k] != kFilled && !rooms)
+            if (edge && w.kind[k] != kFilled && !inside)
                 continue;
-            if (w.kind[k] != kRoof || rooms) { // (rooms: a sloping ceiling's upper side would stand out of the shelter)
+            if (w.kind[k] != kRoof || inside) { // (inside: a sloping ceiling's upper side would stand out of the shelter)
                 out[k] = shut(highest(w, i, j, reach) + under);
                 continue;
             }
