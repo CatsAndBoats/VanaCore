@@ -138,6 +138,9 @@ int grass_floor_tops(int tx, int tz, float* top);
 /* the light on the tufts and flowers, times their brightness (0.05 to 1; 1 as made): VanaCore's time of day
  * (grass.brightness.auto). The grass is drawn easing toward it, settled in about ten seconds; nothing is made again. */
 void grass_set_light(float k);
+/* the light the tufts are drawn in this scene, already in their colour (the ground's under them, with grass.match): the lamp lights
+ * take it off again for the grass's own colour, which they light as they do the ground's (gfx_d3d12.c fx_elc) */
+void grass_lit(float rgb[3]);
 /* the settling snow built on the world this scene, 0 none to 1, from the back end that lays its coat (gfx_scene_snow): the tufts
  * stand lower in it (grass_vs.h); said each scene, a scene without it has them whole */
 void grass_set_snow(float built);

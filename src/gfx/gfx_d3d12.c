@@ -5020,6 +5020,7 @@ static const char FX_HLSL_1[] =
     "  float4 lchar[16]; // ... who stands in their light: where each character stands in view space, w its body's radius (0 none)\n"
     "  float4 llc3;   // ... x the widest disc, yz the layer's size, w 1 with the characters' map standing for all of them (no capsules)\n"
     "  float4 lsm[10];   // ... the characters' shadow map's squares (input 11, lamp_maps): its light * 16 + its character + 1, 0 none; the fraction its strength\n"
+    "  float4 ltuft;     // ... the light in the colour of VanaCore's grass (grass_lit), w 1 with the grass told apart (fx_elc: tuft_at)\n"
     SNOW_U_HLSL
     "  float4 smap3;  // where each sun map's own square this frame (round the player) lies in the still layer it's drawn through\n"
     "  float4 smapn3; // (sun_far_hold, sun_near_hold): xy its centre in the layer map's -1..1, z its half-width over the layer's;\n"
@@ -6715,11 +6716,12 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * grew brighter the darker it was set (Crawlers' Nest, 2026-12-01: 75 to 124 of 255) */
     /* ... and with the surfaces' own colour (input 10, alb_replay): the light times that colour, as a light lights a surface, where
      * a surface was drawn into it, a quarter of it so Lamp Lights' 2 lights a room as 0.5 did with this (lit against the real colour, 2
-     * blew a Mog House out to flat orange: Josh, 2026-12-09); elsewhere (the sky, what's blended, the grass: lit where its blades
-     * are, fx_lamp) as above */
+     * blew a Mog House out to flat orange: Josh, 2026-12-09); VanaCore's grass by its own colour the same way (tuft_u, tuft_at);
+     * elsewhere (the sky, what's blended) as above */
     "  if (u.llc2.w > 0.0) {\n"
     "    float3 lw = light_layer(rp, dist);\n"
     "    float4 al = u.llc2.x > 0.0 ? texel(10, int2(rp)) : float4(0.0, 0.0, 0.0, 0.0);\n"
+    "    if (u.ltuft.w > 0.0 && al.a <= 0.5 && tuft_at(0, 9, 11, q)) al = float4(saturate(s / u.ltuft.rgb), 1.0);\n"
     "    float3 la = al.a > 0.5 ? lw * al.rgb * 0.25 : lw * (s * pow(0.12 / clamp(b, 0.03, 1.0), 0.2) + u.llc2.y);\n"
     "    add += light_ease(la, c.rgb + add);\n"
     "  }\n"
@@ -8105,7 +8107,7 @@ typedef struct FxU
         toon4[4], /* the lines on VanaCore's grass (outline_grass): share of the lines' strength, width, threshold, fade */
         rtx[4], rbf[4], /* the ray-traced reflections (refl_rt_blur): x the blur's radius in texels of their layer; rbf: refl_bump_near */
         lpos[GFX_POINT_LIGHTS][4], lcolr[GFX_POINT_LIGHTS][4], lsha[GFX_POINT_LIGHTS][4], /* the point lights (el_lights, pl_upload) */
-        llc2[4], lchar[GFX_LAMP_CHARS][4], llc3[4], lsm[10][4], // cppcheck-suppress unusedStructMember ; their layer and characters (lsm: LAMP_TILES / 4)
+        llc2[4], lchar[GFX_LAMP_CHARS][4], llc3[4], lsm[10][4], ltuft[4], // cppcheck-suppress unusedStructMember ; their layer and characters (lsm: LAMP_TILES / 4); the grass's own light
         snow[4], snowx[4], snowy[4], snowz[4], snowc[4], snowm[4], snowe[GFX_SNOW_ENTS][4], snowp[4], snowq[4], snowb[4], snowfade[4], snowmix[4], snowf[4], snowg[4], /* the settling snow (snow_coat_u, gfx_d3d12_snow_hlsl.h) */
         smap3[4], smapn3[4], smapm3[4], /* the far, sharp and middle maps' own squares in their still layers (sun_square) */
         smapc[4], smapl[4], /* the characters' shadows' softness (sun_soft_movers), the layers that tell them (sun_tell_layers) */
@@ -11595,20 +11597,21 @@ static void el_run(GfxTex* onto, const float ovp[4])
         tex_state(zup, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     /* ... and the light the lamps and the spells give (input 8, lamp_layer) */
     /* ... and the surfaces' own colour the lamps light (input 10, alb_replay; u.llc2.x 1 with it): this scene's, not onto DLSS's output */
-    int32_t c_in[11] = { zup ? zup->srv : depth->srv, -1, -1, -1, -1, -1, emit->srv, copy->srv, -1, depth->srv, -1 };
+    int32_t c_in[12] = { zup ? zup->srv : depth->srv, -1, -1, -1, -1, -1, emit->srv, copy->srv, -1, -1, -1, -1 };
     for (int k = first; k < n && k < first + 5; ++k)
         c_in[1 + k - first] = g_el.lv[k].srv;
     if (u->llc2[3] > 0.0f)
         c_in[8] = g_el.ll[0].srv;
-    u->llc2[0] = 0.0f;
+    u->llc2[0] = u->ltuft[3] = 0.0f;
     if (u->llc2[3] > 0.0f && !onto && g_alb_serial == g_serial && g_alb.res && g_alb.srv >= 0 && g_alb.w == lit->w && g_alb.h == lit->h)
     {
         fx_state(&g_alb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         c_in[10] = g_alb.srv, u->llc2[0] = 1.0f;
+        tuft_u(u, depth, c_in); /* ... and VanaCore's grass, by its own (inputs 9 and 11; gfx_d3d12_lamp_layer.h) */
     }
     tex_state(lit, D3D12_RESOURCE_STATE_RENDER_TARGET);
     const float vp[4] = { u->vp[0], u->vp[1], u->vp[2], u->vp[3] };
-    fx_draw(target_view(lit, 0, 0), lit->w, lit->h, g_fx.by_fmt[g_el.fmt].elight, onto ? ovp : vp, u, c_in, 11, 0, 0);
+    fx_draw(target_view(lit, 0, 0), lit->w, lit->h, g_fx.by_fmt[g_el.fmt].elight, onto ? ovp : vp, u, c_in, 12, 0, 0);
     u->elight3[2] = 0.0f;
     if (!onto)
         color->scene = 0; /* its chain is behind (scene_mips) */

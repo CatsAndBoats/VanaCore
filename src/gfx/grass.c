@@ -3724,6 +3724,15 @@ static void light_ease(void)
         g.ground_shown[i] = isfinite(g.ground_shown[i]) ? g.ground_shown[i] + (g.ground_light[i] - g.ground_shown[i]) * k : g.ground_light[i];
 }
 
+/* the light in the tufts' colour this scene (c17 on flat ground, the flowers' aside), for grass_lit */
+static float g_tuft_lit[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+void grass_lit(float rgb[3])
+{
+    for (int k = 0; k < 3; ++k)
+        rgb[k] = gfx_finite(g_tuft_lit[k]) ? clampf(g_tuft_lit[k], 0.05f, 4.0f) : 1.0f;
+}
+
 void grass_scene(GfxTex* color, GfxTex* depth, const GfxScene* s)
 {
     const uint64_t t0 = g.log ? gfx_now_ns() : 0;
@@ -3745,6 +3754,9 @@ void grass_scene(GfxTex* color, GfxTex* depth, const GfxScene* s)
         g.nlit = 0, g.ground_known = 1;
     }
     light_ease(), snow_take();
+    float lit[4];
+    kind_light(0, lit); /* (whole, then kept: grass_lit reads it on the graphics thread) */
+    memcpy(g_tuft_lit, lit, 3 * sizeof *lit);
     scene_one(color, depth, s);
     if (g.tex_full) /* the scene drawn: nothing of this frame's still points at the table */
         tex_make_room();

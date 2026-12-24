@@ -62,6 +62,14 @@ static int snap_take(GfxTex* color, GfxTex** keep_color, GfxTex** keep_depth, Gf
     *colour_copy = *keep_color, *depth_copy = *keep_depth, *w = color->w, *h = color->h;
     return 1;
 }
+/* the depth as it was before VanaCore's water this frame, of a scene whose depth is `depth`; NULL with no water pass this frame */
+static GfxTex* snap_depth_of(const GfxTex* depth)
+{
+    return g_snap_depth && g_snap_serial == (uint32_t)g_serial && g_snap_depth->w == depth->w && g_snap_depth->h == depth->h &&
+            g_snap_depth->srv >= 0
+        ? g_snap_depth
+        : NULL;
+}
 int gfx_scene_snapshot(GfxTex* color, GfxTex** colour_copy, GfxTex** depth_copy, uint32_t* w, uint32_t* h)
 {
     if (!snap_take(color, &g_snap_color, &g_snap_depth, colour_copy, depth_copy, w, h))

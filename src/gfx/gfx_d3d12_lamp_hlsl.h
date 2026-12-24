@@ -17,8 +17,10 @@
  * averages whole blocks, so each texel has all 16: a penumbra that widens with the distance from what casts it, with no grain.
  * The grass casts nothing: VanaCore's is left out of the world the light's normals, rays and march read (input 9 is the depth
  * before it), the game's is passed by (g_nocut). Each blade in the wind took a shadow and threw one (Crawlers' Nest, 2026-12-01).
- * A texel VanaCore's grass covers (input 1, the depth with it, differs: lamp_grass) is lit where the blade is, facing every way:
- * taking what was behind it, a lamp-lit wall showed through the tall blades in front of it (2026-12-16).
+ * A texel VanaCore's grass covers (input 1, the depth with it, differs: lamp_grass) is lit where the blade is: taking what was
+ * behind it, a lamp-lit wall showed through the tall blades in front of it (2026-12-16). A tuft faces as the ground it stands in
+ * does (tuft_up), as it does for the sun's shadows (fx_ao): facing every way it stayed bright out where a lamp's light only grazes
+ * the ground, and stood out of it.
  *
  * fx_lampb: a 4 x 4 block's average along the surface, twice (fdir: -2..1, then -1..2, which centres it); with sharp shadows (no
  * disc) only over what is within a tenth of a unit, so a grate's bars stay bars. */
@@ -179,7 +181,7 @@
     "  float e = smoothstep(0.006, 0.015, m);\n" \
     "  c *= e;\n" \
     /* (turned from the light, by the smooth normal: in its own shade, eased in, and no ray - the polygons' own turning away from \
-      * it was a hard edge on each. Not what has none, the grass: a blade faces anywhere, and it went black) */ \
+      * it was a hard edge on each. The grass by its ground's: by its blades', which face anywhere, it went black) */ \
     "  if (eased) term = smoothstep(-0.15, 0.3, nl);\n" \
     "  return m * e;\n" \
     "}\n" \
@@ -203,9 +205,19 @@
     /* lamp_grass: whether VanaCore's grass covers the scene pixel px (input 1, the depth with it, isn't input 9, the depth before \
      * it; the two are the same one with no grass this scene) */ \
     "bool lamp_grass(float2 px) { return texel(1, int2(px)).r != texel(9, int2(px)).r && view_z(texel(1, int2(px)).r) != 0.0; }\n" \
+    /* tuft_up: which way the ground a tuft at P stands in faces: the ground's behind it at px (input 9), by its smooth normal, else \
+     * the depth's. Straight up where what is behind is the sky, a steep face or ground well beyond the blade */ \
+    "float3 tuft_up(float2 px, float3 P) {\n" \
+    "  float3 B = pos_at(9, px);\n" \
+    "  if (B.z == 0.0) return u.up.xyz;\n" \
+    "  float4 G = smooth_at(px, B);\n" \
+    "  if (G.w <= 0.0) G = lamp_normal(px, B);\n" \
+    "  if (G.w <= 0.0) return u.up.xyz;\n" \
+    "  return normalize(lerp(u.up.xyz, G.xyz, smoothstep(0.5, 0.7, dot(G.xyz, u.up.xyz)) * (1.0 - smoothstep(3.0, 8.0, length(B - P)))));\n" \
+    "}\n" \
     "float4 fx_lamp(FO i) : SV_Target {\n" \
     "  float2 px = ll_px(i.pos.xy);\n" \
-    /* (a blade is lit where it stands, facing every way (no normal: pl_lit's face 1) and its own shadow-free surface: its rays \
+    /* (a blade is lit where it stands, facing as its ground does (tuft_up), and its own shadow-free surface: its rays \
       * and march go through the world without the grass, so no blade shades another) */ \
     "  bool gr = lamp_grass(px);\n" \
     "  float z = view_z(gr ? texel(1, int2(px)).r : texel(9, int2(px)).r);\n" \
@@ -270,12 +282,17 @@
     "    smoothed = Ns.w > 0.0;\n" \
     "    if (smoothed) Nl = normalize(lerp(N.xyz, Ns.xyz, smoothstep(0.0, 0.3, dot(Ns.xyz, N.xyz))));\n" \
     "  }\n" \
+    /* (a tuft's facing is its ground's, for the light alone: its rays start from the blade itself, N. VanaCore's water, drawn \
+     * over the depth as the grass is, is lit from every side as before) */ \
+    "  float4 Nf = N;\n" \
+    "  bool tuft = gr && tuft_at(1, 9, 2, int2(px));\n" \
+    "  if (tuft) Nl = tuft_up(px, P), Nf = float4(Nl, 1.0);\n" \
     "  float3 m0 = asfloat(g_rtv.Load3(0u)), m1 = asfloat(g_rtv.Load3(16u)), m2 = asfloat(g_rtv.Load3(32u)), m3 = asfloat(g_rtv.Load3(48u));\n" \
     "  uint4 rti = g_rtv.Load4(64u);\n" \
     "  g_nocut = true;\n" \
     "  int2 b4 = int2(i.pos.xy) & 3;\n" \
     "  float by = float(BAYER[b4.y * 4 + b4.x]), br = sqrt((by + 0.5) / 16.0);\n" \
-    "  bool people = u.llc2.z > 0.0 && !chr, eased = smoothed && !chr;\n" \
+    "  bool people = u.llc2.z > 0.0 && !chr, eased = tuft || (smoothed && !chr);\n" \
     "  float3 c, L;\n" \
     "  float term, dd;\n" \
     "  uint2 cand = uint2(0u, 0u);\n" \
@@ -286,7 +303,7 @@
     "  [loop] for (uint it = 0; it < 32 && bits != 0u; ++it) {\n" \
     "    uint k = g * 32u + firstbitlow(bits);\n" \
     "    bits &= bits - 1u;\n" \
-    "    float lm = pl_lit(k, P, N, Nl, eased, c, L, term, dd);\n" \
+    "    float lm = pl_lit(k, P, Nf, Nl, eased, c, L, term, dd);\n" \
     "    if (!(lm > 0.0)) continue;\n" \
     "    float4 sk = u.lsha[k];\n" \
     "    float sh = saturate(sk.y), vis = sh > 0.0 ? term : 1.0;\n" \

@@ -19,6 +19,33 @@ static int lamp_sharp_size(void)
     return now < until;
 }
 
+static GfxTex* snap_depth_of(const GfxTex* depth); /* (gfx_d3d12_copies.h) */
+
+/* What tells VanaCore's grass from the rest (gfx_d3d12_slight_hlsl.h tuft_at): the scene's depth before the grass into *world and
+ * before VanaCore's water into *wet, readable; -1 where this scene has none. 1 with the first */
+static int tuft_inputs(const GfxTex* depth, int32_t* world, int32_t* wet)
+{
+    *world = *wet = -1;
+    if (!g_fx.wdepth || g_fx.wdepth_of != depth || g_fx.wdepth_serial != g_serial || g_fx.wdepth->srv < 0)
+        return 0;
+    GfxTex* snap = snap_depth_of(depth);
+    tex_state(g_fx.wdepth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    *world = g_fx.wdepth->srv;
+    if (snap)
+        tex_state(snap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE), *wet = snap->srv;
+    return 1;
+}
+
+/* fx_elc's own of the grass: what tells it from the rest (inputs 9 and 11), and the light already in its picture (u.ltuft, w 1 with it
+ * told). It isn't drawn into the surfaces' own colour (alb_replay), but its picture less that light is its own colour, and is lit by
+ * the lamps as the ground's is. Lit by its picture instead, it took as much more of a lamp than the ground under it as the day was
+ * bright, and stood out of the ground orange round every lamp (Northern San d'Oria in the morning, 2026-12-23) */
+static void tuft_u(FxU* u, const GfxTex* depth, int32_t* in)
+{
+    grass_lit(u->ltuft);
+    u->ltuft[3] = (float)tuft_inputs(depth, &in[9], &in[11]);
+}
+
 /* The light the lamps and the spells give, with its shadows (gfx_d3d12_lamp_hlsl.h), into g_el.ll[0], half the scene's size,
  * and no more than half the screen's each way: the scene is 3072x3072 by default, and at half its size the layer had more
  * texels than a 1920x1080 screen, each with up to 36 lights and 4 rays (Port Windurst, a laptop's GPU at 99%, 2026-12-09).
@@ -47,12 +74,13 @@ static int lamp_layer(FxU* u, GfxTex* depth, FxTex* cols, unsigned casts)
      * its blade is (fx_lamp). It took the light of what was behind it, and a lamp-lit wall showed through the tall blades in front
      * of it, in the shape of its light (Josh, 2026-12-16) */
     GfxTex* with = depth;
-    if (g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial && g_fx.wdepth->srv >= 0) /* (before the grass) */
+    int32_t world, wet;
+    if (tuft_inputs(depth, &world, &wet)) /* (before the grass; input 2 the depth before VanaCore's water: tuft_at) */
         depth = g_fx.wdepth;
     tex_state(depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     tex_state(with, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     lamp_maps(u);
-    int32_t in[12] = { -1, with->srv, -1, -1, -1, -1, -1, -1, cols->srv, depth->srv, u->llc2[2] > 0.0f ? g_fx.cmask.srv : -1,
+    int32_t in[12] = { -1, with->srv, wet, -1, -1, -1, -1, -1, cols->srv, depth->srv, u->llc2[2] > 0.0f ? g_fx.cmask.srv : -1,
         u->lsm[0][0] > 0.0f ? g_fx.lampm.srv : -1 };
     /* By how far from the camera the surface is ([graphics.effects] elight_lamp_sharp, in world units; 0: every texel worked
      * out, as before): as fine as the screen up to that far, and beyond laid between the texels of a step at half the size

@@ -84,6 +84,13 @@
     "  }\n" \
     "  return max(sum / max(ws, 1e-6), float3(0.0, 0.0, 0.0));\n" /* (one texel alone can be under 0, fx_lamp: the rays' share off it) */ \
     "}\n" \
+    /* tuft_at: whether VanaCore's grass is what shows at a scene pixel: its depth (input dk) isn't the depth before the grass (wk) and is \
+     * the depth before VanaCore's water (sk), which is drawn after the grass and writes its own (tuft_inputs; with no water that \
+     * one reads 0) */ \
+    "bool tuft_at(uint dk, uint wk, uint sk, int2 p) {\n" \
+    "  float d = texel(dk, p).r, s = texel(sk, p).r;\n" \
+    "  return d != texel(wk, p).r && view_z(d) != 0.0 && (s == 0.0 || s == d);\n" \
+    "}\n" \
     /* the layer's light `la` as fx_elc adds it to a surface that is `have` with what came before it: eased, in its own colour, \
      * so the surface's brightest channel ends at 0.8 at most. It had no ceiling and grows with the surface's brightness, so \
      * pale ground under a lamp - settled snow most of all - went past white to flat white, every channel (Lower Jeuno at \
