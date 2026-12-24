@@ -55,9 +55,11 @@ void __cdecl look(std::uintptr_t renderer)
         const float x = at[0] - eye[0], y = at[1] - eye[1], z = at[2] - eye[2];
         const float d_sq = x * x + y * y + z * z;
         const bool object = *reinterpret_cast<const std::uint8_t*>(chunk + kHasFar) != 0;
-        const float limit_sq = !object        ? zone_sq
-                               : g_objects_ours ? g_object_ring_sq
-                                                : reach * *reinterpret_cast<const float*>(chunk + kFarSq);
+        const float far_sq = *reinterpret_cast<const float*>(chunk + kFarSq);
+        const float limit_sq = !object                  ? zone_sq
+                               : !g_objects_ours        ? reach * far_sq
+                               : far_sq <= kUnseenFarSq ? far_sq
+                                                        : g_object_ring_sq;
         const RingView::Piece kind = d_sq > limit_sq                                                ? RingView::Outside
                                      : view_left_out(t, renderer, chunk, static_cast<std::size_t>(i)) ? RingView::LeftOut
                                      : object                                                        ? RingView::Object

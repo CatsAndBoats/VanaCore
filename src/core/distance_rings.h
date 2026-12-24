@@ -9,12 +9,17 @@
 //   - the pieces with a distance of their own (chunk+0x0B; trees, rocks and props: 11,154 of La Theine's 12,203 pieces, most
 //     50 or 200 out) against that, d² <= M * far² (far² at chunk+0xD0, M at renderer+0x39428: the scenery's multiplier, not
 //     squared). In five places, each `fld [renderer+39428h]; fmul [chunk+0D0h]`: Objects' ring goes in place of both
+// But not for a piece whose own distance is 1 yalm, or 0: a collision stand-in (casters.cpp's drawable), an untextured shape the
+// player walks on or runs into and never sees, a mark most zones use and Ru'Aun Gardens on 1,482 of its 3,283 pieces. Drawn to the
+// ring, they covered the islands' floors and walls in flat purple (0.9.88 to 0.9.90). Those keep their own distance
 
 // fld dword [r+39428h]; fmul dword [r+0D0h], and the one with mov edx,eax between them
 constexpr char kObjectTest[] = "D9 ?? 28 94 03 00 D8 ?? D0 00 00 00";
 constexpr char kObjectTestMove[] = "D9 ?? 28 94 03 00 8B D0 D8 ?? D0 00 00 00";
 constexpr int kObjectTests = 5;           // how many the game has, both kinds together
 constexpr std::size_t kObjectTestMax = 14; // the longer one's bytes
+constexpr std::size_t kObjectStub = 32;    // the room for each one's stub
+constexpr float kUnseenFarSq = 1.0f;       // a piece's own distance squared, at most: one never seen
 
 // In kCharDistance's function: mov ecx,esi; call <the zone's own distance>. The function gives the distance the game draws
 // to: a zone's with kind 0, as its draw works it out (0x1017D5F5), the characters' with 1
@@ -55,6 +60,39 @@ float ring_multiplier(float ring)
     return ring / (g_zone_own > 0.0f ? g_zone_own : kRingScenery);
 }
 
+// Ours for one of the tests: the limit from a stub, Objects' ring or, for a piece never seen, its own distance. False where the
+// game's isn't as expected
+bool object_test_ours(ObjectTest& test, std::uint8_t* stub)
+{
+    const std::uint8_t modrm = test.game[test.size - 5]; // the fmul's: [r+disp32], r the piece
+    const auto piece = static_cast<std::uint8_t>(modrm & 7);
+    if ((modrm & 0xF8) != 0x88 || piece == 4)
+        return false;
+    // cmp dword [r+0D0h],1.0 (neither is negative, so as whole numbers); jbe own; fld dword [g_object_ring_sq]; ret;
+    // own: fld dword [r+0D0h]; ret
+    std::uint8_t code[] = {0x81, static_cast<std::uint8_t>(0xB8 | piece), 0xD0, 0, 0, 0, 0, 0, 0, 0, 0x76, 0x07,
+                           0xD9, 0x05, 0, 0, 0, 0, 0xC3,
+                           0xD9, static_cast<std::uint8_t>(0x80 | piece), 0xD0, 0, 0, 0, 0xC3};
+    static_assert(sizeof code <= kObjectStub);
+    const auto ring = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_object_ring_sq));
+    std::memcpy(code + 6, &kUnseenFarSq, sizeof kUnseenFarSq);
+    std::memcpy(code + 14, &ring, sizeof ring);
+    std::memcpy(stub, code, sizeof code);
+    FlushInstructionCache(GetCurrentProcess(), stub, sizeof code);
+    // (mov edx,eax;) call stub; nop (7 bytes). The flags the stub changes aren't read after any of the five
+    const std::uint8_t move[] = {0x8B, 0xD0}, nop[] = {0x0F, 0x1F, 0x80, 0, 0, 0, 0};
+    std::size_t at = 0;
+    if (test.size == kObjectTestMax) {
+        std::memcpy(test.ours, move, sizeof move);
+        at = sizeof move;
+    }
+    const auto to_stub = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(stub) - (test.at + at + 5));
+    test.ours[at] = 0xE8;
+    std::memcpy(test.ours + at + 1, &to_stub, sizeof to_stub);
+    std::memcpy(test.ours + at + 5, nop, sizeof nop);
+    return true;
+}
+
 // The game's tests of the pieces with a distance of their own, found
 void find_object_tests()
 {
@@ -65,7 +103,6 @@ void find_object_tests()
     const auto base = reinterpret_cast<std::uintptr_t>(game);
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     const std::size_t image = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew)->OptionalHeader.SizeOfImage;
-    const auto ring = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_object_ring_sq));
     int found = 0;
     for (const auto& [pattern, size] : {std::pair{kObjectTest, std::size_t{12}}, std::pair{kObjectTestMove, std::size_t{14}}})
         for (unsigned n = 0; found <= kObjectTests; ++n) {
@@ -78,14 +115,14 @@ void find_object_tests()
             test.at = at;
             test.size = size;
             std::memcpy(test.game, reinterpret_cast<const void*>(at), size);
-            // fld dword [g_object_ring_sq]; (mov edx,eax;) nop (6 bytes)
-            const std::uint8_t load[] = {0xD9, 0x05}, move[] = {0x8B, 0xD0}, nop[] = {0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00};
-            std::memcpy(test.ours, load, sizeof load);
-            std::memcpy(test.ours + 2, &ring, sizeof ring);
-            if (size == kObjectTestMax)
-                std::memcpy(test.ours + 6, move, sizeof move);
-            std::memcpy(test.ours + size - sizeof nop, nop, sizeof nop);
         }
+    auto* stubs = found == kObjectTests
+                      ? static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kObjectTests * kObjectStub, MEM_COMMIT | MEM_RESERVE,
+                                                                PAGE_EXECUTE_READWRITE))
+                      : nullptr;
+    for (int i = 0; i < kObjectTests && found == kObjectTests; ++i)
+        if (stubs == nullptr || !object_test_ours(g_object_tests[i], stubs + i * kObjectStub))
+            found = 0;
     g_object_found = found;
     if (found != kObjectTests)
         log::write(L"Graphics: found %d of the %d places the game tests how far its objects are; they keep the game's reach "
