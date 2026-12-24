@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -83,7 +84,7 @@ constexpr std::size_t kViewListSize = 6;
 // (Ru'Aun Gardens' m_bri_* bridges, m_osid_* god islands and pip_*_n pillars over bri_*_h, osid_*_h and pip_*;
 // Eastern Adoulin's low* walls). The quadtree has no such choice, so past the view lists both draw, fighting
 // over the same pixels. Each zone's pairs are found when it loads (two pieces with different meshes whose boxes
-// mostly overlap, IoU >= 0.5, and that no list holds together, as the XI Model Viewer does); then, in the
+// mostly overlap, IoU >= 0.5, and that no list holds together, as the XI Model Viewer does; and distance_twins.h's); then, in the
 // quadtree's chunk loop, a piece the camera's list leaves out isn't drawn while its twin is listed, and with
 // neither listed (out past the game's own distance) only the far copy is. Its chunk test, in FUN_1017B370:
 //   mov edx,[ebx+60h]; mov eax,[edx+eax*4]; cmp byte [eax+8],1; jbe <next>; mov cl,[eax+0Fh]; test cl,cl
@@ -193,6 +194,7 @@ struct Twins {
     std::vector<int> first, twins;       // chunk i's twins: twins[first[i]] to twins[first[i + 1]]
     std::vector<std::uint8_t> rank_far;  // ... and what makes one the far copy: the placement says so,
     std::vector<int> rank_lists;         // or more of the lists hold it
+    std::vector<std::uint8_t> set_copy;  // a far copy of several pieces (distance_twins.h; empty: none)
     std::uintptr_t camera = 1;           // the camera's list the hidden ones are for (1: none worked out)
     bool camera_known = false;           // ... is one of this zone's (listed says what it holds)
     bool far_logged = false;             // the log has said the camera stood where this zone has no list (far_hidden)
@@ -512,6 +514,8 @@ bool drawn_whole(const Twins& t)
     return large;
 }
 
+#include "distance_twins.h"
+
 // The far copies of the zone in `slot` (kZoneSlots), its lists checked first: anything that isn't the game's
 // leaves the zone without (drawn as the quadtree has it).
 void find_twins(Twins& t, std::uintptr_t slot)
@@ -552,6 +556,7 @@ void find_twins(Twins& t, std::uintptr_t slot)
     find_far_pieces(t);
     // Pieces in a list and with a mesh, by the 64-unit squares (x, z) their boxes cover
     std::vector<Box> boxes(count);
+    std::vector<int> pieces;
     std::unordered_map<std::uint64_t, std::vector<int>> squares;
     const auto square = [](float v) { return static_cast<std::int32_t>(std::floor(v / 64.0f)); };
     for (int i = 0; i < count; ++i) {
@@ -563,11 +568,18 @@ void find_twins(Twins& t, std::uintptr_t slot)
         const std::int32_t z0 = square(boxes[i].lo[2]), z1 = square(boxes[i].hi[2]);
         if (x1 - x0 > 64 || z1 - z0 > 64) // the sky and such: nothing's twin
             continue;
+        pieces.push_back(i);
         for (std::int32_t x = x0; x <= x1; ++x)
             for (std::int32_t z = z0; z <= z1; ++z)
                 squares[(static_cast<std::uint64_t>(static_cast<std::uint32_t>(x)) << 32) | static_cast<std::uint32_t>(z)]
                     .push_back(i);
     }
+    const auto together = [&](int i, int j) {
+        for (int w = 0; w < words; ++w)
+            if ((in[static_cast<std::size_t>(i) * words + w] & in[static_cast<std::size_t>(j) * words + w]) != 0)
+                return true;
+        return false;
+    };
     std::vector<std::vector<int>> found(count);
     int pairs = 0;
     for (const auto& [key, in_square] : squares)
@@ -580,10 +592,7 @@ void find_twins(Twins& t, std::uintptr_t slot)
                 };
                 if (mesh(i) == mesh(j) || overlap(boxes[i], boxes[j]) < 0.5f)
                     continue;
-                bool together = false;
-                for (int w = 0; w < words && !together; ++w)
-                    together = (in[static_cast<std::size_t>(i) * words + w] & in[static_cast<std::size_t>(j) * words + w]) != 0;
-                if (together)
+                if (together(i, j))
                     continue;
                 bool known = false; // two boxes over the same squares meet in each
                 for (const int k : found[i])
@@ -594,6 +603,7 @@ void find_twins(Twins& t, std::uintptr_t slot)
                 found[j].push_back(i);
                 ++pairs;
             }
+    pairs += find_far_sets(t, pieces, boxes, together, found);
     t.listed.resize(count); // the lists are good: what the camera's holds can be known
     if (pairs == 0)
         return;
@@ -685,6 +695,8 @@ bool fill_hidden(const Twins& t, std::uintptr_t renderer, std::uintptr_t chunk, 
 {
     if (!t.camera_known || t.listed[i])
         return true; // drawn by the list (or what it drew can't be known)
+    if (far_set_shown(t, i))
+        return false;
     const auto [near_sq, size_sq] = extent(renderer, chunk);
     return size_sq < kFillMin * kFillMin || size_sq < kFillSize * kFillSize * near_sq;
 }

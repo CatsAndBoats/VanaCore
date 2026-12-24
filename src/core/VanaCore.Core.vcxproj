@@ -613,6 +613,7 @@ exit /b 0</Command>
     <ClInclude Include="tall_trees.hpp" />
     <ClInclude Include="distance.hpp" />
     <ClInclude Include="distance_rings.h" />
+    <ClInclude Include="distance_twins.h" />
     <ClInclude Include="distance_view.h" />
     <ClInclude Include="distance_water.h" />
     <ClInclude Include="gamesnow.hpp" />
