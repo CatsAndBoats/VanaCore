@@ -18,7 +18,9 @@ constexpr float kGap = 1.0f;        // a gap up to twice this wide between roofs
 constexpr float kWall = 2.5f;       // how far into a wall's inside (nothing over or under it) the roof beside it goes on
 constexpr float kPocket = 10.0f;    // square yalms: a hole in a roof smaller than this is one in its mesh, not a way out
 constexpr float kStep = 1.0f;       // how far a higher roof goes on over a ceiling's back: a door's lintel under the hall's
-constexpr float kRooms = 1.6f;      // a house's rooms: the shelter begins this far over their ceiling
+constexpr float kRooms = 0.3f;      // a house's rooms: the shelter begins this far over their ceiling, just enough to have the ceiling in it
+                                    // whole (snow_roofed fades it in over a quarter of a yalm). No further: Port Jeuno has a cellar
+                                    // under its road, and at 1.6 its vault kept the snow off a strip of the road (2026-12-24)
 constexpr int kBand = 256;          // rows laid at a time: the sums below are kept for these alone (the game has 32 bits of address)
 
 constexpr float kLid = 35.0f;       // with no meshes: a collision surface further than this over the next is the zone's invisible lid
@@ -393,7 +395,7 @@ void finish(const Work& w, bool rooms, std::vector<std::int16_t>& out)
             const bool edge = !w.roofed(k - 1) || !w.roofed(k + 1) || !w.roofed(k - step) || !w.roofed(k + step);
             if (edge && w.kind[k] != kFilled && !rooms)
                 continue;
-            if (w.kind[k] != kRoof) {
+            if (w.kind[k] != kRoof || rooms) { // (rooms: a sloping ceiling's upper side would stand out of the shelter)
                 out[k] = shut(highest(w, i, j, reach) + under);
                 continue;
             }
