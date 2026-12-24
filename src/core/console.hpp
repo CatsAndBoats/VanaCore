@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-// /console: a window of what addons and plugins say and the errors they raise, as Windower's console in the corner, with
+// /logs (/console till 2026-12-24): a window of what addons and plugins say and the errors they raise, as Windower's console in the corner, with
 // a line to type commands in. Every line has its time, its kind (colour coded: a crash, an error, a warning, VanaCore's
 // own notes, a print, a chat line, a command typed here) and where it came from (VanaCore, an addon or a plugin of each
 // kind), and the window filters by both and by text. Lines are kept from the start whether or not it's open (the last
@@ -21,6 +21,8 @@
 //   commands      typed in the window: run as typed into the chat line (/addon load x, //gs c toggle), and Windower's
 //                 console form too (gs c toggle, lua r gearswap, input /ma "Cure" <me>)
 //
+// Its Logging and Package Support Files buttons are console_logging.cpp's.
+//
 // The window's open or closed state is [client] console (written as it's opened or closed: it comes back at the next
 // start); where it is and its size, ImGui's config\imgui.ini.
 namespace vanacore::console {
@@ -29,7 +31,7 @@ enum class Kind : unsigned char { Crash, Error, Warning, Info, Print, Chat, Comm
 enum class Origin : unsigned char { VanaCore, VanaCoreAddon, AshitaAddon, WindowerAddon, AshitaPlugin, WindowerPlugin, Other };
 
 // From VanaCoreInstall: the settings file ([client] console: open at the start)
-void install(const wchar_t* settings_ini);
+void install(const wchar_t* install_dir, const wchar_t* settings_ini);
 // [client] console read again (the settings file changed)
 void reload(const wchar_t* ini);
 
@@ -79,15 +81,16 @@ public:
 // Between gui::begin_frame and gui::end_frame: the window, while it's open.
 void draw();
 
-// Windower's "/console <command>" and "/con <command>" with [client] console.windower on: the command runs as Windower's
-// console runs it, as //<command> does (Hook.dll takes //, /con and /console for the one thing), so old macros' "/console
-// exec blu/ws.txt" and "/console send @others follow Egen" work. True if `line` is one, `out` the lines to run instead:
-// several when it's split at ;. False for /console alone and with a word of the window's own (on, off, clear, all, help),
-// and for //console, which stay the window's. chat.cpp asks for each line before anything else has it.
+// Windower's "/console <command>" and "/con <command>": the command runs as Windower's console runs it, as //<command> does
+// (Hook.dll takes //, /con and /console for the one thing), so macros' "/console exec blu/ws.txt" and "/console send
+// @others follow Egen" work. True if `line` is one, `out` the lines to run instead: several when it's split at ;, none for
+// /console alone (Windower runs nothing; it says where the window went). False for /console help, cmdhelp.cpp's. chat.cpp
+// asks for each line before anything else has it.
 bool windower_line(std::string_view line, std::vector<std::string>& out);
 
-// "/console [on|off|clear|<addon or plugin>]", "/vana console" (the same as /console alone, and never switched off) and Windower's "//lua load|unload|reload|list <addon>" (its l, u, r: as
-// /addon's; lua invoke and lua command are the Windower addons' own). True: handled. `typed`: into the chat line.
+// "/logs [on|off|clear|all|<addon or plugin>]", "/vana console" (the same as /logs alone, and never switched off) and
+// Windower's "//lua load|unload|reload|list <addon>" (its l, u, r: as /addon's; lua invoke and lua command are the Windower
+// addons' own). True: handled. `typed`: into the chat line.
 bool command(const std::vector<std::string>& parts, bool typed);
 
 } // namespace vanacore::console

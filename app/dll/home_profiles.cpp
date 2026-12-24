@@ -1,6 +1,6 @@
 // What's wrong (the server's Errors tab) and VanaCore's Logs tab.
 #include "home.h"
-#include "support.h"
+#include "../../src/core/support.hpp"
 
 #include <shellapi.h>
 
@@ -192,7 +192,7 @@ bool Home::press_logs(int hit)
         SetCursor(LoadCursorW(nullptr, IDC_WAIT));
         const std::wstring zip = dir_ + L"\\support\\support-files.zip";
         std::wstring error;
-        logs_ok_ = support::package(dir_, settings_files(false), zip, error);
+        logs_ok_ = vanacore::support::package(dir_, settings_files(false), zip, error);
         logs_note_ = logs_ok_ ? L"Made support\\support-files.zip: send it to whoever's helping you on Discord" : error;
         if (logs_ok_)
             ShellExecuteW(window_, nullptr, L"explorer.exe", (L"/select,\"" + zip + L"\"").c_str(), nullptr, SW_SHOWNORMAL);

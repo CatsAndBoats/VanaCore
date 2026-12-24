@@ -8,6 +8,8 @@ Follow the part for how you start the game:
 - [VanaCore App](#vanacore-app): Retail, or any private server you've added to the App
 - [CatsEyeXI Launcher](#catseyexi-launcher)
 
+Or make it [in the game](#in-the-game), however you start it.
+
 ## Before you start
 
 - **Make the problem happen first, then make the zip soon after.** Some files only go in if they're from the last 3 days.
@@ -39,6 +41,14 @@ To find it again later, look in the `support` folder where the launcher is insta
 
 The same button is in VanaCore's settings: click the **VanaCore logo** beside the account selector on Home, and it's on the
 **Bugs & Support** tab. Use that one if you've been asked for [crash dumps](#crash-dumps).
+
+## In the game
+
+1. Type `/logs`.
+2. Click **Package Support Files**.
+3. A folder opens with `support-files.zip` selected. [Send that file](#sending-it).
+
+It has what the VanaCore App's zip has, and goes in the `support` folder where VanaCore is installed.
 
 ## Sending it
 

@@ -87,6 +87,7 @@ exit /b 0</Command>
     <ClCompile Include="addonpkg_win.cpp" />
     <ClCompile Include="relief_pack.cpp" />
     <ClCompile Include="zipread.cpp" />
+    <ClCompile Include="support.cpp" />
     <ClCompile Include="aliases.cpp" />
     <ClCompile Include="alliancelist.cpp" />
     <ClCompile Include="castbar.cpp" />
@@ -309,6 +310,7 @@ exit /b 0</Command>
     <ClCompile Include="debugrec.cpp" />
     <ClCompile Include="perf.cpp" />
     <ClCompile Include="console.cpp" />
+    <ClCompile Include="console_logging.cpp" />
     <ClCompile Include="phraselist.cpp" />
     <ClCompile Include="raise.cpp" />
     <ClCompile Include="hwmon.cpp" />
@@ -431,6 +433,7 @@ exit /b 0</Command>
     <ClInclude Include="addonpkg_lua.hpp" />
     <ClInclude Include="relief_pack.hpp" />
     <ClInclude Include="zipread.hpp" />
+    <ClInclude Include="support.hpp" />
     <ClInclude Include="asm_text.hpp" />
     <ClInclude Include="abtest.hpp" />
     <ClInclude Include="zoneload.hpp" />
@@ -438,6 +441,7 @@ exit /b 0</Command>
     <ClInclude Include="debugrec.hpp" />
     <ClInclude Include="perf.hpp" />
     <ClInclude Include="console.hpp" />
+    <ClInclude Include="console_logging.hpp" />
     <ClInclude Include="phraselist.hpp" />
     <ClInclude Include="raise.hpp" />
     <ClInclude Include="hwmon.hpp" />

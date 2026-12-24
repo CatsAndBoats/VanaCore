@@ -290,7 +290,7 @@ void report(Addon& addon, std::string_view what, std::string_view message, std::
         }
     }
     const std::string first_line = console::error_text(message); // its lines to the traceback: GearSwap's is the third
-    console::error(addon.context.name, addon.crashed, message, details); // every error, whole, in /console
+    console::error(addon.context.name, addon.crashed, message, details); // every error, whole, in /logs
     const ULONGLONG now = GetTickCount64();
     write_held_errors(addon, now); // a window that's over, before this error opens the next
     const ErrorWrite write = note_error(addon.error_log, first_line, now);
@@ -946,7 +946,7 @@ bool load(const std::string& name, const Source* only = nullptr)
     g_addons.push_back(std::move(created));
     // free to change the game's interface (vana.gameui) from its first line; remove() puts back what it changed
     gameui::attach(gameui::key(source->word, name), display);
-    console::addon(name, display, static_cast<int>(addon.context.flavour)); // /console: its lines are its
+    console::addon(name, display, static_cast<int>(addon.context.flavour)); // /logs: its lines are its
     const console::As as(name); // and VanaCore's about it (Loaded, Couldn't load)
     const std::string label = std::string("(") + kind(addon.context.flavour) + " Addon) ";
     log::write(L"Addons: loading %hs (%hs addon)", file.c_str(), kind(addon.context.flavour));
@@ -2060,7 +2060,7 @@ bool vanacore_command(std::string_view line)
     if (parts.empty() || !commands::on(parts[0])) // switched off in Client > Commands: the addons', plugins' and game's
         return false;
     const std::string command = lower(parts[0]);
-    if (console::command(parts, !g_command_injected)) // /console, and Windower's //lua load|unload|reload|list
+    if (console::command(parts, !g_command_injected)) // /logs, and Windower's //lua load|unload|reload|list
         return true;
     if (command == "//addon" || command == "/addon") {
         addon_command(parts, !g_command_injected);
@@ -2654,7 +2654,7 @@ void install(const wchar_t* install_dir, const wchar_t* settings_ini)
     g_install = ansi(install_dir) + "\\";
     g_settings_ini = settings_ini != nullptr ? settings_ini : L"";
     addon_trace::install(install_dir, g_settings_ini.c_str());
-    console::install(g_settings_ini.c_str()); // /console, open at the start if it was left open
+    console::install(install_dir, g_settings_ini.c_str()); // /logs, open at the start if it was left open
     chat::set_command_handler(&on_command);
     chat::set_text_handler(&on_text);
     log::write(L"Addons: from %ls\\addons (vanacore, ashita, windower), with %hs; scripts\\boot.txt runs at start",

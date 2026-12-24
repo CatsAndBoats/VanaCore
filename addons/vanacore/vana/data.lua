@@ -3878,9 +3878,9 @@ local COMMANDS = {
     { 'abtest', "Compare two settings' FPS", '/abtest <setting>=<a>,<b>: flips a graphics setting back and forth and compares the frame rate of each.\n'
                                             .. '/vana abtest does the same and stays on.' },
     { 'camtrace', 'Camera trace to the log', "Writes the camera's recent walls and lock to vanacore.log, for camera bug reports." },
-    { 'console', 'The console window', '/console opens or closes the console: what addons and plugins print and their errors, '
-                                       .. 'colour coded, with a line to type commands in.\n/console <addon> shows only its lines; '
-                                       .. '/console clear empties it.' },
+    { 'logs', 'The Logs window', '/logs opens or closes the Logs window: what addons and plugins print and their errors, '
+                                 .. 'colour coded, with a line to type commands in.\n/logs <addon> shows only its lines; '
+                                 .. '/logs clear empties it.' },
     { 'lua', "Windower's //lua", "//lua load, unload, reload or list (l, u, r) runs /addon's, as Windower's console command does.\n"
                                   .."lua invoke and lua command stay the Windower addons' own." },
     { sub = 'The /vana window' },
@@ -3906,6 +3906,8 @@ local COMMANDS = {
     { 'bind', 'Bind a key', '/bind <key> <command>. The keybinds window (/keybinds) does it with the mouse.', kept = true },
     { 'unbind', 'Unbind a key', '/unbind <key>.', kept = true },
     { 'unbindall', 'Unbind every key', 'Takes every key bind off.', kept = true },
+    { 'console', 'Run a Windower command', '/console <command> runs the command, as in Windower: /console exec blu/ws.txt, '
+                                           .. '/console send @others follow Name.\n/con does the same.', kept = true },
     { 'alias', 'Name a command yourself', '/alias <name> <command>: a name of your own for a command.\n'
                                           .. 'For /ss: /alias /ss /screenshot (a line in scripts\\boot.txt keeps it).', kept = true },
     { 'raw', 'Send a line past addons', "/raw <command> sends the command to the game as it is, past every plugin and addon (Ashita's /raw).", kept = true },
@@ -3935,15 +3937,6 @@ local function commands_rows()
                 row.tip = row.tip .. '\nOff: /' .. c[1] .. ' and //' .. c[1] .. ' go to your own addons and plugins, and the game.'
             end
             rows[#rows + 1] = row
-            if c[1] == 'console' then
-                -- [client] console.windower (console.cpp's windower_line): "/console <command>" in old macros
-                local run = resets(toggle('Run /console commands directly (aka Windower)', 'client', 'console.windower', false))
-                run.tip = 'For macros written for Windower: /console exec blu/ws.txt and /console send @others follow Name run the command.\n'
-                          .. '/con does the same. /console alone still opens the console.\n'
-                          .. "Off: they don't run, and /console <addon> shows that addon's lines."
-                run.sub = true -- (set in under /console, never locked: it runs them with /console off too)
-                rows[#rows + 1] = run
-            end
         end
     end
     return rows
@@ -4882,7 +4875,7 @@ local TABS = {
                     return row
                 end)(toggle('Close it when the game ends', 'client', 'autoclose', false, true)),
                 -- (the shadows' redraw speed rows are Graphics > Shadows > GPU Redraw Options now)
-                subheader('Logging'),
+                subheader('Logging'), -- (the /logs window's Logging has these switches too: src/core/console_logging.cpp)
                 toggle('Enable logs', 'logging', 'enabled', true),
                 logged(choice('Crash dumps', 'logging', 'crashdumps', '1', { { '0', 'Off' }, { '1', 'Normal' }, { '2', 'Full memory' } }, true)),
                 note('What a crash leaves. Off: one line in the log. Normal: a full report in the log and a .dmp file (15-40 MB). '

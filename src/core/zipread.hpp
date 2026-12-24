@@ -40,7 +40,7 @@ bool parse(std::string data, std::size_t max_entries, Archive& out, std::string&
 // An entry's bytes, unpacked and checked against its CRC-32. False with `error`.
 bool extract(const Archive& archive, const Entry& entry, std::string& out, std::string& error);
 
-// CRC-32 (the zip's: polynomial 0xEDB88320)
-std::uint32_t crc32(const void* data, std::size_t size);
+// CRC-32 (the zip's: polynomial 0xEDB88320); `before`: that of the bytes these follow on from
+std::uint32_t crc32(const void* data, std::size_t size, std::uint32_t before = 0);
 
 } // namespace vanacore::zipread

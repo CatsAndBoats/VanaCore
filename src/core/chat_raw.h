@@ -81,9 +81,9 @@ bool expand_alias(const char*& line, std::string& expanded)
     return false;
 }
 
-// Windower's "/console <command>" ([client] console.windower): `line` is then "//<command>", kept in `expanded`, in the same
+// Windower's "/console <command>" (console::windower_line): `line` is then "//<command>", kept in `expanded`, in the same
 // place (a macro's next line comes after it) and typed or injected as it was. Its first word can be an alias, as Windower's
-// aliases are console commands. True when there's nothing left to do here (several commands, run as a bind's are).
+// aliases are console commands. True when there's nothing left to do here (several commands, run as a bind's are, or none).
 bool console_line(const char*& line, std::string& expanded)
 {
     std::vector<std::string> lines;

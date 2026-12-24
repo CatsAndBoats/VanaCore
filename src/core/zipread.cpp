@@ -78,7 +78,7 @@ bool read_entry(const std::string& d, std::size_t& at, std::size_t end, Entry& e
 
 } // namespace
 
-std::uint32_t crc32(const void* data, std::size_t size)
+std::uint32_t crc32(const void* data, std::size_t size, std::uint32_t before)
 {
     static const std::array<std::uint32_t, 256> table = [] {
         std::array<std::uint32_t, 256> t{};
@@ -90,7 +90,7 @@ std::uint32_t crc32(const void* data, std::size_t size)
         }
         return t;
     }();
-    std::uint32_t c = 0xFFFFFFFFu;
+    std::uint32_t c = before ^ 0xFFFFFFFFu;
     const auto* p = static_cast<const unsigned char*>(data);
     for (std::size_t i = 0; i < size; ++i)
         c = table[(c ^ p[i]) & 0xFF] ^ (c >> 8);

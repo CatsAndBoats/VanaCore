@@ -93,7 +93,7 @@ private:
         kSetting = 5300,    // the Settings tab's rows: + the row
         kDirRow = 5400,     // the Directory's Add buttons: + the listing
         kLogsFolder = 5900,
-        kPackage, // the Logs tab's Package Support Files (support.h)
+        kPackage, // the Logs tab's Package Support Files (src\core\support.hpp)
         kFromAshita = 5910, // the Addons tab's: From Ashita, From Windower, Open boot.txt, Open the addons folder
         kFromWindower,
         kOpenBoot,
