@@ -15,49 +15,25 @@ constexpr float kWeaponScale = 3.0f;
 // A weapon's mesh hangs on bones of its own, not on the hand's: the game lays the grip bone over the hand (or the hip, the
 // back), and the mesh is modelled round it, the grip at 0,0,0. So a grip bone made bigger where it is leaves the grip in the
 // hand. In a player's skeleton (NPCs in players' gear have it too) the attachment table names the grips, 112 to 125; the
-// shield's bone and the ranged weapon's aren't in it, so they're here, by the bone count and the hands' bones (126, 127).
-struct Skeleton {
-    int bones, left, right, shield, ranged;
-};
-constexpr Skeleton kPlayers[] = {
-    {94, 85, 68, 87, 89},  // Hume male
-    {97, 52, 67, 54, 78},  // Hume female
-    {99, 66, 52, 68, 72},  // Elvaan male
-    {99, 93, 79, 94, 26},  // Elvaan female
-    {93, 27, 41, 28, 45},  // Tarutaru
-    {108, 63, 78, 65, 89}, // Mithra
-    {107, 72, 59, 74, 102} // Galka
-};
-constexpr int kFirstGrip = 112, kLastGrip = 125, kLeftHand = 126, kRightHand = 127;
+// shield's bone and the ranged weapon's aren't in it: bonescale.hpp has them.
+constexpr int kFirstGrip = 112, kLastGrip = 125;
 
 struct Weapons {
-    const Skeleton* player = nullptr;
+    const bonescale::Player* player = nullptr;
     bool grip[kMostBones]{};   // a player's skeleton: the weapons' bones
     bool weapon[kMostBones]{}; // a weapon's mesh is on it
     bool body[kMostBones]{};   // so is the body's
     const Byte* shield = nullptr; // the shield's mesh
 };
 
-// The attachment table comes after the bones: its count, then 0x1A bytes each, the bone first
-int attachment(const Pose& pose, int index)
-{
-    const Byte* table = pose.skeleton + 0x34 + pose.bones * 0x1e;
-    if (index >= *reinterpret_cast<const std::uint16_t*>(table))
-        return -1;
-    return *reinterpret_cast<const std::uint16_t*>(table + 4 + index * 0x1a);
-}
-
 void find_grips(const Pose& pose, Weapons& found)
 {
-    const int left = attachment(pose, kLeftHand), right = attachment(pose, kRightHand);
-    for (const Skeleton& s : kPlayers)
-        if (s.bones == pose.bones && s.left == left && s.right == right)
-            found.player = &s;
+    found.player = bonescale::player(pose);
     if (!found.player)
         return;
     found.grip[found.player->shield] = found.grip[found.player->ranged] = true;
     for (int i = kFirstGrip; i <= kLastGrip; ++i)
-        if (const int bone = attachment(pose, i); bone > 0 && bone < pose.bones)
+        if (const int bone = bonescale::attachment(pose, i); bone > 0 && bone < pose.bones)
             found.grip[bone] = true;
     // and what hangs on them (a bow's string and limbs): a parent comes before its children
     for (int i = 1; i < pose.bones; ++i)

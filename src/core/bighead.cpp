@@ -4,6 +4,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
+#include "shieldback.hpp"
 #include <cstdint>
 
 namespace vanacore::bighead {
@@ -13,7 +14,7 @@ using BuildPose = char(__thiscall*)(Byte*, Byte*, unsigned, unsigned, unsigned, 
 using Bone = int(__thiscall*)(Byte*, int);
 BuildPose original;
 Bone bone;
-bool enabled, weapons, tried; // [client] bighead, bigweapons; the game's code was looked for
+bool enabled, weapons, shields, tried; // [client] bighead, bigweapons, shieldback; the game's code was looked for
 constexpr float kHeadScale = 2.2f;
 
 // The completed KzObject pose has one row-vector 4x4 matrix per bone. Use
@@ -43,6 +44,8 @@ char __fastcall pose(Byte* object, void*, Byte* actor, unsigned a, unsigned b, u
     const char built = original(object, actor, a, b, c, d);
     if (enabled && built && actor)
         enlarge(object, actor);
+    if (shields && built)
+        shieldback::carry(object, actor); // first: Big Weapons makes the shield big where it is
     if (weapons && built)
         bigweapons::enlarge(object);
     return built;
@@ -53,6 +56,7 @@ void reload(const wchar_t* ini)
 {
     enabled = GetPrivateProfileIntW(L"client", L"bighead", 0, ini) != 0;
     weapons = GetPrivateProfileIntW(L"client", L"bigweapons", 0, ini) != 0;
+    shields = GetPrivateProfileIntW(L"client", L"shieldback", 0, ini) != 0;
 }
 
 void on_frame(const wchar_t* ini)
@@ -62,7 +66,7 @@ void on_frame(const wchar_t* ini)
         reload(ini);
         initialized = true;
     }
-    if ((!enabled && !weapons) || tried)
+    if ((!enabled && !weapons && !shields) || tried)
         return;
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
     if (!game)
@@ -75,6 +79,6 @@ void on_frame(const wchar_t* ini)
         original = reinterpret_cast<BuildPose>(imports::detour(reinterpret_cast<void*>(at), 5, reinterpret_cast<void*>(&pose)));
     }
     if (!original)
-        log::write(L"Big Head, Big Weapons: this client's skeleton pose wasn't found");
+        log::write(L"Big Head, Big Weapons, Shields on Back: this client's skeleton pose wasn't found");
 }
 }

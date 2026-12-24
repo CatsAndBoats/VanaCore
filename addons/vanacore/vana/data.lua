@@ -6399,6 +6399,7 @@ local TABS = {
                 header('???'),
                 toggle('Big Head', 'client', 'bighead', false),
                 toggle('Big Weapons', 'client', 'bigweapons', false),
+                toggle('Shields on Back', 'client', 'shieldback', false),
                 header('Sparkles'),
                 warning("By default: the Nyzul Isle portal, the four classic Burning Circles, the Shimmering Circle, the Moon Spiral and Qe'Iov Gate.", 'grey'),
                 needs_dx(toggle('Show sparkles', 'graphics', 'sparkles', true)),
