@@ -4685,7 +4685,7 @@ static int screen_effect(void)
 #include "d3d8_casters.h" /* late_world, late_mesh, late_count, late_watch, seek_note: the late draws' and the caster pass's casters */
 
 /* Whether the world's scene is far enough along for a draw to end it for the effects: an effect's own model (scene_note's
- * own_model), or the interface's first screen-space draw and not one laid over the world partway through it. It went by the
+ * scene_effect_ends), or the interface's first screen-space draw and not one laid over the world partway through it. It went by the
  * draws alone, 60% of what the frame before took, and the zone's count isn't steady: as the camera moved it doubled or more for
  * a frame or two, about once a second (The Sanctuary of Zi'Tah with [graphics] occl and batch on, 2026-11-12: 1,410, 3,035,
  * 2,942, then 1,320). The frame after such a burst had under 60% of it, so nothing ended its scene before the game's own copy
@@ -4740,22 +4740,26 @@ static int game_shadow_laid(const GfxDraw* d)
            !d->vs.lighting && !d->fs.prog;
 }
 
+#include "d3d8_scene_early.h" /* early_sheet, early_effect: a new effect, drawn ahead of the sky's sheets for a frame */
 /* A 3D draw into the world's scene, blended and writing no depth (scene_note): the first effect over the world, which ends the
- * scene. Not the game's own character shadow (game_shadow_laid) */
+ * scene. Not the game's own character shadow (game_shadow_laid), nor one drawn ahead of its order (early_effect) */
 static int scene_effect_ends(const GfxDraw* d, uint32_t nverts)
 {
     if (game_shadow_laid(d))
         return 0;
     const int round_camera = g_dev.cur.xf[2][12] == 0.0f && g_dev.cur.xf[2][13] == 0.0f && g_dev.cur.xf[2][14] == 0.0f;
-    /* ... or an effect's own model near the camera, added (Hu'Xzoi's door glow), once most of the world is drawn (a character,
-     * or 60% of the draws the last frames took: scene_far_along): the game's effect order put it before the first particle
-     * some frames and after it others, and the height fog went over it only when it came before - it flickered */
-    int own_model = 0;
+    if (!effects_after_sky() || !round_camera)
+        return !d->fs.fog && !d->vs.fog_vertex;
+    early_sheet(d, nverts);
+    /* an effect near the camera, or an effect's own model there, added (Hu'Xzoi's door glow), once most of the world is drawn (a
+     * character, or 60% of the draws the last frames took: scene_far_along): the game's effect order put it before the first
+     * particle some frames and after it others, and the height fog went over it only when it came before - it flickered */
+    int ends = camera_effect(d);
 #ifdef VANACORE
     uint32_t before;
-    own_model = round_camera && d->pipe.dst == 2 && d->pipe.op == 1 && camera_near() && scene_far_along(&before);
+    ends = ends || (d->pipe.dst == 2 && d->pipe.op == 1 && camera_near() && scene_far_along(&before));
 #endif
-    return effects_after_sky() && round_camera ? (camera_effect(d) || own_model) && !sky_sheet(d, nverts) : !d->fs.fog && !d->vs.fog_vertex;
+    return ends && !sky_sheet(d, nverts) && !early_effect();
 }
 
 static void scene_note(GfxDraw* d, uint32_t nverts)

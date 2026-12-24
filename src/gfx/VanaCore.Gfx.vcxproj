@@ -100,6 +100,7 @@
     <ClInclude Include="d3d8_fethread.h" />
     <ClInclude Include="d3d8_parts.h" />
     <ClInclude Include="d3d8_casters.h" />
+    <ClInclude Include="d3d8_scene_early.h" />
     <ClInclude Include="d3d8_env.h" />
     <ClInclude Include="d3d8_water.h" />
     <ClInclude Include="d3d8_water_fill.h" />
