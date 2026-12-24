@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.89
+
+### Fixed
+- **Windower Addon: GearSwap:** Your Geo- spells should no longer land on you instead of where you aimed them.
+
 ## 0.9.88
 
 ### Changed
