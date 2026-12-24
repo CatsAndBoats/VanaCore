@@ -4,6 +4,10 @@
 #pragma once
 #include <stdint.h>
 
+/* triangles: no tree is built of a zone's meshes with more (Sanctuary of Zi'Tah's 2 million would want hundreds of MB in a 32-bit
+ * game), and what only the tree wants of them isn't read (core/zonemesh.cpp) */
+#define RTBVH_ZONE_MAX 700000u
+
 /* The tree of `ntris` triangles, their corners three to a triangle `stride_floats` floats apart (x, y, z first), in the world.
  * One malloc'd blob (free it): the nodes, 32 bytes each (bounds min xyz, a; bounds max xyz, count: a leaf has count > 0 and its
  * triangles from a, an inner node's children are a and a + 1), root first, then the triangles in the leaves' order, 36 bytes

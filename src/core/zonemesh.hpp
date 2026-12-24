@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -53,9 +54,11 @@ struct Mesh {
 };
 
 // The DAT's meshes where its ZoneDef places them. `table1` and `table2`: FFXiMain.dll's key tables (null: read as they are,
-// for a zone that isn't encrypted). False, and `why` said, when it has no ZoneDef or nothing placed.
+// for a zone that isn't encrypted). False, and `why` said, when it has no ZoneDef or nothing placed. `shade`: with what the
+// ray-traced reflections want (Mesh::uv on, the solid textures, what moves) - in a zone of `shade_most` triangles or fewer, those
+// that move apart: no tree is built of a bigger one (rtbvh.h RTBVH_ZONE_MAX), and it's 35 MB of North Gustaberg's
 bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, const std::uint8_t* table2, Mesh& out, std::string& why,
-          bool shade = false);
+          bool shade = false, std::size_t shade_most = SIZE_MAX);
 
 // The triangles (9 floats each, in the world) the zone draws with a texture whose name has one of `textures` in it: of what stands
 // still and isn't blended (bare_ground.cpp). False when it has no ZoneDef, or that can't be read.

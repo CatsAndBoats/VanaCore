@@ -94,8 +94,9 @@ constexpr std::uintptr_t kRenderMode = 0x3949C, kCameraEye = 0x390F0;
 // them), and while the pass left them to the game their shadows came and went with the camera's turn (2026-11-02 18:40). Its +0xC0
 // is its id in the zone's map (its MZB entry's): a door's starts '_' (Lower Jeuno's "_6tb", the id the server opens it by), a
 // lift's '@'; the rest have none
+// (+0xD0: the square of the distance it's drawn within, its MZB entry's +0x40)
 constexpr std::uintptr_t kChunkSize = 0x16C, kChunkType = 0x08, kChunkMeshes = 0x10, kChunkHigh = 0x18, kChunkId = 0xC0,
-                         kChunkCorners = 0xF4;
+                         kChunkFarSq = 0xD0, kChunkCorners = 0xF4;
 
 // How many pieces a slot's walk draws for the shadows: its round's (every piece within reach) share of kRoundWalks, within kLeast
 // and kMost. Each draw is kept by its piece (vanacore_gfx_seek's id: the piece's address), once - the sun's maps draw what's kept,
@@ -190,9 +191,16 @@ float box_distance_sq(const Box& b, const float* at)
 // the light's stretch (the world's up is y, one way or the other: both taken)
 float box_rise(const Box& b, const float* at) { return std::max(std::fabs(b.lo[1] - at[1]), std::fabs(b.hi[1] - at[1])); }
 
-// the game draws piece i of the slot: it has a mesh (kinds 0 and 1 their high one, through the UAS lists); a far copy too
+// The game draws piece i of the slot: it has a mesh (kinds 0 and 1 their high one, through the UAS lists); a far copy too. Not a
+// collision stand-in, an invisible wall the player runs into: it has a mesh, but is drawn only within a yalm of its place, where no
+// camera gets. The pass puts the renderer's eye inside each piece (seek_piece), so it drew them, and they cast shadows of nothing
+// wherever the pass casts for the zone: North Gustaberg has 492 (hitwall_*), laid along its cliffs and slopes, some 400 of them
+// drawn at a far draw distance (a player short of memory for the zone's own meshes, 2026-12-23). Those meshes leave them out too
+// (zonemesh.cpp left_out)
 bool drawable(std::uintptr_t chunk)
 {
+    if (read<float>(chunk + kChunkFarSq) == 1.0f)
+        return false;
     if (read<std::uint8_t>(chunk + kChunkType) <= 1)
         return g_render_uas != nullptr && read<std::uintptr_t>(chunk + kChunkHigh) != 0;
     const auto* meshes = reinterpret_cast<const std::uintptr_t*>(chunk + kChunkMeshes);

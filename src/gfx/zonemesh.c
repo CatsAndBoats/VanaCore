@@ -183,7 +183,6 @@ static void zm_curved(const VanaZoneMesh* m)
  * camera sees. Each triangle carries 10 words beside it for the hit's colour: its corners' uv (6), their vertex colours (3), and its
  * texture (the index + 1 in zm.tex, which the back end keeps a list of, bits 0 to 15; bit 16 for a cut-out). Built here, once a
  * zone, with the meshes; turned on later, it's built at the next zone. */
-#define ZM_RT_MAX 700000u /* triangles: a zone with more (Sanctuary of Zi'Tah's 2 million) would want hundreds of MB in a 32-bit game */
 #define ZM_RT_WORDS 10u
 
 static void zm_rt_tree(const VanaZoneMesh* m)
@@ -191,9 +190,9 @@ static void zm_rt_tree(const VanaZoneMesh* m)
     if (!(gfx_scene_floors_wanted() & 4))
         return;
     const uint32_t ns = m->pos ? m->npos / 3u : 0, nc = m->cut ? m->ncut / 3u : 0, nt = ns + nc;
-    if (nt > ZM_RT_MAX)
+    if (nt > RTBVH_ZONE_MAX)
     {
-        rt_log("[recomp] gfx: ray tracing: the zone's meshes have %u triangles, over the %u a tree is built for: not built\n", nt, ZM_RT_MAX);
+        rt_log("[recomp] gfx: ray tracing: the zone's meshes have %u triangles, over the %u a tree is built for: not built\n", nt, RTBVH_ZONE_MAX);
         return;
     }
     float* v = nt ? (float*)malloc((size_t)nt * 36u) : NULL;

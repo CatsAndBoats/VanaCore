@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../gfx/rtbvh.h"
 #include "../gfx/vanacore_gfx.h"
 #include "dats.hpp"
 #include "log.hpp"
@@ -165,7 +166,8 @@ void read(std::shared_ptr<Job> job)
     std::vector<std::uint8_t> dat;
     try {
         if (dats::read(model_file(job->zone), dat)) {
-            job->ok = zonemesh::read(dat, zonefloor::game_key_table(), game_key_table2(), job->mesh, job->why, job->shade);
+            job->ok = zonemesh::read(dat, zonefloor::game_key_table(), game_key_table2(), job->mesh, job->why, job->shade,
+                                     RTBVH_ZONE_MAX);
             job->subs = zonemesh::sub_areas(dat);
         } else
             job->why = "its model DAT couldn't be read";

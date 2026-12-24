@@ -375,12 +375,10 @@ const MeshDef* resolve(const std::unordered_map<std::string, MeshDef>& meshes, c
     return it != meshes.end() ? &it->second : nullptr;
 }
 
-// The triangles of a cell: solid, or one cut-out texture's
+// The triangles of a cell, solid or one cut-out texture's: their place in Mesh::pos or Mesh::cut, and how many of its corners are
+// laid there so far
 struct Bucket {
-    std::vector<float> v; // 5 floats a corner: x, y, z, u, v
-    std::vector<float> n; // 4 floats a corner, solid buckets: its normal in the world and its curve
-    std::vector<std::uint32_t> c; // a corner's vertex colour (shade)
-    std::vector<std::int32_t> t;  // a corner's texture, solid buckets (shade): the triangle's, in Mesh::textures
+    std::uint32_t first = 0, corners = 0, laid = 0;
     float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
 };
 
@@ -445,11 +443,32 @@ int left_out(const Buf& b, std::size_t r)
     return block == '_' || block == '@' ? 2 : 0;
 }
 
-void lay(const MeshDef& m, const Place& pl, const std::vector<std::uint8_t>& dat, Mesh& out,
-         std::unordered_map<std::uint64_t, Bucket>& buckets, std::unordered_map<std::string, std::int32_t>& textures, bool shade,
-         bool moving)
+// A placement drawn: its mesh, its record in the ZoneDef, and whether it moves (for the reflections alone)
+struct Placed {
+    const MeshDef* m;
+    std::size_t record;
+    bool moving;
+};
+
+// A part of a placement and the textures it takes: the cut-out's (-1: solid), and with `shade` a solid one's own
+struct Piece {
+    const Part* part;
+    std::int32_t texture, own;
+    Bucket* to;
+};
+
+using Buckets = std::unordered_map<std::uint64_t, Bucket>;
+
+// Why: laid cell by cell in vectors of their own that grew as they filled, then copied into the Mesh's, North Gustaberg's 1.17
+// million triangles were held twice over, some 230 MB at the most for the 92 that are kept, and a player's 32-bit game, short of
+// memory after hours of play, had no room for them: its shadows came from what the game draws instead (2026-12-23). So the
+// corners are counted first, the Mesh's arrays taken once at their size, and each corner written straight to its place.
+
+// a placement's parts, each with its bucket, its corners counted there
+void count(const Placed& p, const Place& pl, const std::vector<std::uint8_t>& dat, Mesh& out, Buckets& buckets,
+           std::unordered_map<std::string, std::int32_t>& textures, bool shade, std::vector<Piece>& pieces)
 {
-    for (const Part& part : m.parts) {
+    for (const Part& part : p.m->parts) {
         // (a blended part is left out of the reflections' tree too: the water's sheets, light shafts and the like laid as surfaces
         // came out as panes of glass across the floor, 2026-11-25. A mover is in it where it stands at the start, for the
         // reflections alone: the sun's shadows would keep it where it first stood)
@@ -457,76 +476,90 @@ void lay(const MeshDef& m, const Place& pl, const std::vector<std::uint8_t>& dat
             out.blended++;
             continue;
         }
-        const bool rt_only = moving;
-        const std::int32_t texture = m.cutout ? texture_of(dat, part.texture, out, textures) : -1;
+        const std::int32_t texture = p.m->cutout ? texture_of(dat, part.texture, out, textures) : -1;
         const std::int32_t own = shade && texture < 0 ? texture_of(dat, part.texture, out, textures) : -1;
-        Bucket& bk = buckets[bucket_key(pl.o, texture, rt_only)];
-        for (std::size_t i = 0; i + 5 <= part.tris.size(); i += 5) {
-            float w[3];
-            pl.at(&part.tris[i], w);
-            for (int k = 0; k < 3; ++k)
-                bk.lo[k] = std::min(bk.lo[k], w[k]), bk.hi[k] = std::max(bk.hi[k], w[k]);
-            bk.v.insert(bk.v.end(), {w[0], w[1], w[2], part.tris[i + 3], part.tris[i + 4]});
-            if (shade) {
-                bk.c.push_back(i / 5 < part.col.size() ? part.col[i / 5] : 0xFF808080u);
-                if (texture < 0)
-                    bk.t.push_back(own);
-            }
-            if (texture < 0) { // (the solid ones': Mesh::nrm goes beside Mesh::pos)
-                const std::size_t c = i / 5 * 4;
-                float n[3] = {0, 0, 0};
-                if (c + 4 <= part.nrm.size())
-                    pl.normal(&part.nrm[c], n);
-                bk.n.insert(bk.n.end(), {n[0], n[1], n[2], c + 4 <= part.nrm.size() ? part.nrm[c + 3] : 0.0f});
-            }
-        }
+        Bucket& bk = buckets[bucket_key(pl.o, texture, p.moving)]; // (a map's values stay where they are as it grows)
+        bk.corners += static_cast<std::uint32_t>(part.tris.size() / 5);
         out.triangles += part.tris.size() / 15;
+        pieces.push_back({&part, texture, own, &bk});
     }
 }
 
-void flatten(std::unordered_map<std::uint64_t, Bucket>& buckets, Mesh& out)
+// the buckets one after the other in the Mesh's arrays, by their keys, and the arrays' room
+void make_room(Buckets& buckets, Mesh& out, bool shade)
 {
     std::vector<std::pair<std::uint64_t, Bucket*>> order;
     for (auto& [key, bk] : buckets)
         order.emplace_back(key, &bk);
     std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    // (each one's room taken once: grown as it filled, Zi'Tah's 90 MB of cut-outs wanted a block half as big again beside it)
-    std::size_t solid = 0, cut = 0;
-    for (const auto& [key, bk] : order)
-        (texture_of_key(key) < 0 ? solid : cut) += bk->v.size() / 5;
-    out.pos.reserve(solid * 3), out.nrm.reserve(solid * 4), out.cut.reserve(cut * 5);
+    std::uint32_t solid = 0, cut = 0;
     for (const auto& [key, bk] : order) {
-        if (bk->v.empty())
+        std::uint32_t& at = texture_of_key(key) < 0 ? solid : cut;
+        bk->first = at, at += bk->corners;
+    }
+    out.pos.resize(std::size_t{solid} * 3), out.nrm.resize(std::size_t{solid} * 4), out.cut.resize(std::size_t{cut} * 5);
+    if (shade)
+        out.uv.resize(std::size_t{solid} * 2), out.col.resize(solid), out.tex.resize(solid / 3), out.cut_col.resize(cut);
+}
+
+// a piece's corners in the world, into its bucket's next places
+void lay(const Piece& pc, const Place& pl, Mesh& out, bool shade)
+{
+    const Part& part = *pc.part;
+    Bucket& bk = *pc.to;
+    for (std::size_t i = 0; i + 5 <= part.tris.size(); i += 5) {
+        const std::size_t c = i / 5, at = std::size_t{bk.first} + bk.laid++;
+        const std::uint32_t colour = c < part.col.size() ? part.col[c] : 0xFF808080u;
+        const float* uv = &part.tris[i + 3];
+        float w[3];
+        pl.at(&part.tris[i], w);
+        for (int k = 0; k < 3; ++k)
+            bk.lo[k] = std::min(bk.lo[k], w[k]), bk.hi[k] = std::max(bk.hi[k], w[k]);
+        if (pc.texture >= 0) {
+            float* to = &out.cut[at * 5];
+            std::copy(w, w + 3, to), std::copy(uv, uv + 2, to + 3);
+            if (shade)
+                out.cut_col[at] = colour;
             continue;
+        }
+        std::copy(w, w + 3, &out.pos[at * 3]);
+        if (c * 4 + 4 <= part.nrm.size()) { // (none: left 0)
+            pl.normal(&part.nrm[c * 4], &out.nrm[at * 4]);
+            out.nrm[at * 4 + 3] = part.nrm[c * 4 + 3];
+        }
+        if (shade) {
+            std::copy(uv, uv + 2, &out.uv[at * 2]);
+            out.col[at] = colour, out.tex[at / 3] = pc.own;
+        }
+    }
+}
+
+// the buckets as the Mesh's ranges, in the order they lie in
+void list_ranges(const Buckets& buckets, Mesh& out)
+{
+    std::vector<std::pair<std::uint64_t, const Bucket*>> order;
+    for (const auto& [key, bk] : buckets)
+        if (bk.corners != 0)
+            order.emplace_back(key, &bk);
+    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [key, bk] : order) {
         Range r;
+        r.first = bk->first, r.count = bk->corners;
         r.texture = texture_of_key(key);
         r.rt_only = (key & kRtOnly) != 0;
         std::memcpy(r.lo, bk->lo, sizeof r.lo), std::memcpy(r.hi, bk->hi, sizeof r.hi);
-        const auto corners = static_cast<std::uint32_t>(bk->v.size() / 5);
-        r.count = corners;
-        if (r.texture < 0) {
-            r.first = static_cast<std::uint32_t>(out.pos.size() / 3);
-            for (std::size_t i = 0; i < bk->v.size(); i += 5)
-                out.pos.insert(out.pos.end(), {bk->v[i], bk->v[i + 1], bk->v[i + 2]});
-            if (bk->c.size() == corners && bk->t.size() == corners) { // (shade: the solid corners' uv, colour and texture)
-                for (std::size_t i = 0; i < bk->v.size(); i += 5)
-                    out.uv.insert(out.uv.end(), {bk->v[i + 3], bk->v[i + 4]});
-                out.col.insert(out.col.end(), bk->c.begin(), bk->c.end());
-                for (std::size_t i = 0; i < corners; i += 3)
-                    out.tex.push_back(bk->t[i]);
-            }
-            bk->n.resize(bk->v.size() / 5 * 4, 0.0f);
-            out.nrm.insert(out.nrm.end(), bk->n.begin(), bk->n.end());
-        } else {
-            r.first = static_cast<std::uint32_t>(out.cut.size() / 5);
-            out.cut.insert(out.cut.end(), bk->v.begin(), bk->v.end());
-            if (bk->c.size() == corners)
-                out.cut_col.insert(out.cut_col.end(), bk->c.begin(), bk->c.end());
-        }
         out.ranges.push_back(r);
-        std::vector<float>().swap(bk->v), std::vector<float>().swap(bk->n);
-        std::vector<std::uint32_t>().swap(bk->c), std::vector<std::int32_t>().swap(bk->t);
     }
+}
+
+// the triangles of what stands still, blended parts apart
+std::size_t still_triangles(const std::vector<Placed>& placed)
+{
+    std::size_t n = 0;
+    for (const Placed& p : placed)
+        for (const Part& part : p.m->parts)
+            n += p.moving || part.blended ? 0 : part.tris.size() / 15;
+    return n;
 }
 
 } // namespace
@@ -569,7 +602,7 @@ bool drawn_with(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1
 }
 
 bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, const std::uint8_t* table2, Mesh& out, std::string& why,
-          bool shade)
+          bool shade, std::size_t shade_most)
 {
     out = Mesh{};
     const std::vector<Section> all = sections(dat);
@@ -588,8 +621,7 @@ bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, cons
     out.meshes = static_cast<unsigned>(meshes.size());
     const Buf b{zd.data(), zd.size()};
     const std::size_t nodes = b.u32(16 + 4) & 0xFFFFFF;
-    std::unordered_map<std::uint64_t, Bucket> buckets;
-    std::unordered_map<std::string, std::int32_t> textures;
+    std::vector<Placed> placed;
     for (std::size_t i = 0; i < nodes; ++i) {
         const std::size_t r = 16 + 0x20 + i * kRecord;
         if (!b.in(r, kRecord))
@@ -607,9 +639,23 @@ bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, cons
             continue;
         }
         out.placed++;
-        lay(*m, place_of(b, r), dat, out, buckets, textures, shade, why_out == 2);
+        placed.push_back({m, r, why_out == 2});
     }
-    flatten(buckets, out);
+    shade = shade && still_triangles(placed) <= shade_most;
+    Buckets buckets;
+    std::unordered_map<std::string, std::int32_t> textures;
+    std::vector<Piece> pieces;
+    std::vector<std::size_t> ends; // (each placement's pieces end here)
+    for (const Placed& p : placed) {
+        if (shade || !p.moving)
+            count(p, place_of(b, p.record), dat, out, buckets, textures, shade, pieces);
+        ends.push_back(pieces.size());
+    }
+    make_room(buckets, out, shade);
+    for (std::size_t i = 0, k = 0; i < placed.size(); ++i)
+        for (const Place pl = place_of(b, placed[i].record); k < ends[i]; ++k)
+            lay(pieces[k], pl, out, shade);
+    list_ranges(buckets, out);
     if (out.ranges.empty()) {
         why = "nothing placed";
         return false;
