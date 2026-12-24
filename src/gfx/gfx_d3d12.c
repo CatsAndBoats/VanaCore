@@ -13869,14 +13869,15 @@ static void dlss_let_go(void)
     g_dlss.ran_ns = 0;
 }
 
-/* DLSS (or FSR) turned on again after it gave up: tried again - with the helper as it is, or started again if it ended or
- * was lost (helper_lost: one that stopped answering may still be stuck, and its fence is left behind with it)
- * (dlss_helper_ready lets go of one started for the other upscaler) */
+/* DLSS (or FSR) turned on again after it gave up: tried again - with the helper as it is, or started again if it ended,
+ * said it failed (its device reset, say: it serves nothing more) or was lost (helper_lost: one that stopped answering may
+ * still be stuck, and its fence is left behind with it) (dlss_helper_ready lets go of one started for the other upscaler) */
 static void dlss_retry(void)
 {
     g_dlss.failed = 0, g_dlss.said = 0, g_dlss.why[0] = 0;
     g_dlss.fsr1_failed = 0, g_dlss.fsr1_said = 0;
-    if (g_dlss.proc && (g_dlss.lost || WaitForSingleObject(g_dlss.proc, 0) == WAIT_OBJECT_0))
+    if (g_dlss.proc && (g_dlss.lost || (g_dlss.sh && g_dlss.sh->state == VANA_DLSS_FAILED) ||
+                        WaitForSingleObject(g_dlss.proc, 0) == WAIT_OBJECT_0))
         dlss_let_go();
     else
         helpers_let_through(1);
@@ -14213,96 +14214,7 @@ static void helpers_let_through(int dlss_too)
     fprintf(stderr, "[recomp] gfx: the queue didn't reach the helper's frame within 2 s; let through regardless\n");
 }
 
-/* how the helper ended, by its exit code: a crash's exception named, or the code */
-static const char* helper_exit_text(char* out, size_t size)
-{
-    DWORD code = 0;
-    if (!g_dlss.proc || !GetExitCodeProcess(g_dlss.proc, &code) || code == STILL_ACTIVE)
-    {
-        snprintf(out, size, "the helper ended");
-        return out;
-    }
-    const char* what = code == 0xC0000005u ? "an access violation"
-                       : code == 0xC0000409u ? "a fail-fast or stack buffer overrun"
-                       : code == 0xC0000374u ? "heap corruption"
-                       : code == 0xC00000FDu ? "a stack overflow"
-                       : code == 0xC000001Du ? "an illegal instruction"
-                       : code == 0xC0000135u ? "a DLL it needs is missing"
-                       : code == 0xC0000142u ? "a DLL failed to start"
-                       : code == 0xE06D7363u ? "an unhandled C++ exception"
-                                             : NULL;
-    if (what)
-        snprintf(out, size, "the helper crashed (0x%08lX, %s)", (unsigned long)code, what);
-    else if (code >= 0xC0000000u)
-        snprintf(out, size, "the helper crashed (0x%08lX)", (unsigned long)code);
-    else
-        snprintf(out, size, "the helper ended (exit code %lu%s)", (unsigned long)code,
-            gfx_dlss_custom() ? ", the custom .exe: is it built for this VanaCore version?" : code == 2 ? ", it couldn't use what the game shares with it: usually a dlss\\VanaCore.Dlss.exe from another update than VanaCore.Core.dll, see logs\\dlss.log" : "");
-    return out;
-}
-
-/* The helper crashed, ended unasked or stopped answering (why; NULL: how it ended, from what it said or its exit code):
- * the queue let through, DLSS (or FSR) and frame generation off till they're turned on again (dlss_retry starts another
- * helper then), and the player told once */
-static void helper_lost(const char* why)
-{
-    if (g_dlss.lost)
-    {
-        helpers_let_through(1);
-        return;
-    }
-    char ended[256];
-    const VanaDlssShared* sh = g_dlss.sh;
-    if (!why)
-    {
-        if (sh && (sh->state == VANA_DLSS_FAILED || sh->state == VANA_DLSS_UNAVAILABLE) && sh->message[0])
-        {
-            snprintf(ended, sizeof ended, "%s", sh->message);
-            why = ended;
-        }
-        else
-            why = helper_exit_text(ended, sizeof ended);
-    }
-    /* ... and what it was doing then, from the shared memory (the helper's doing: there whether or not it lived to write its
-     * crash report into vanacore.log, which comes just before this) */
-    char full[400];
-    if (sh && sh->doing[0])
-    {
-        char was[sizeof sh->doing + 1];
-        memcpy(was, sh->doing, sizeof sh->doing), was[sizeof sh->doing] = 0;
-        fprintf(stderr, "[recomp] gfx: %s: the helper was %s (the game's frame %llu) when it was lost; its crash report, if it "
-            "wrote one, is just before this (and logs\\dlss-crash-*.dmp)\n", upscaler_name(), was,
-            (unsigned long long)sh->doing_frame);
-        snprintf(full, sizeof full, "%s while %s", why, was);
-        why = full;
-    }
-    helpers_let_through(1);
-    const int fg_was = g_fg.count > 0 && !g_fg.failed;
-    char off[300];
-    snprintf(off, sizeof off, "%s; off", why);
-    dlss_say(4, off);
-    g_dlss.failed = 1, g_dlss.lost = 1;
-    if (fg_was)
-        fg_fail(0, why);
-    snprintf(g_helper_lost_why, sizeof g_helper_lost_why, "%s%s stopped: %s%s", upscaler_name(),
-        fg_was ? " and frame generation" : "", why, fsr1_wanted() ? "; FSR 1 runs in its place" : "");
-    g_helper_lost++;
-}
-
-/* wait_fence's, between its steps: a frame handed to a helper that's ended, or that it hasn't taken in HELPER_STUCK_MS
- * (it's stuck, and the game with it), let through and the helper given up */
-static void helpers_check(void)
-{
-    const VanaDlssShared* sh = g_dlss.sh;
-    if (!sh || (!g_dlss.last && !g_fg.last))
-        return;
-    const ULONGLONG now = GetTickCount64();
-    if (g_dlss.proc && WaitForSingleObject(g_dlss.proc, 0) == WAIT_OBJECT_0)
-        helper_lost(NULL);
-    else if ((g_dlss.last && sh->done < g_dlss.last && now - g_dlss.last_at >= HELPER_STUCK_MS) ||
-             (g_fg.last && sh->fg_done < g_fg.last && now - g_fg.last_at >= HELPER_STUCK_MS))
-        helper_lost("the helper stopped answering");
-}
+#include "gfx_d3d12_helper_lost.h" /* helper_lost, helpers_check: the helper ended, failed or stuck, and given up */
 
 /* --- the watchdog ------------------------------------------------------------------------------------------------
  * The checks above run on the game's thread and judge the helper by its `done`, the frame it took. They don't see the

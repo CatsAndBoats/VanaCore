@@ -1861,6 +1861,7 @@ void nr_gone(VanaDlssShared* sh, const std::string& why)
 }
 
 #include "dlss_notes.h"
+#include "dlss_stopped.h"
 
 // One of the game's handles (duplicated into this process): opened, then closed (the object stays while it's open)
 template <typename T>
@@ -2188,16 +2189,7 @@ void run_frame(VanaDlssShared* sh)
             rb->Release();
         }
     }
-    static bool said = false;
-    if (NVSDK_NGX_FAILED(r) && !said) {
-        said = true;
-        say("DLSS helper: DLSS failed on a frame (0x%08X)", r);
-    }
-    static bool fsr_said = false;
-    if (fsr != FFX_API_RETURN_OK && !fsr_said) {
-        fsr_said = true;
-        say("FSR helper: FSR failed on a frame (FSR API error %u)", static_cast<unsigned>(fsr));
-    }
+    stopped::scene(r, fsr);
     if (NVSDK_NGX_FAILED(nr)) {
         nr_drop();
         nr_gone(sh, nr_said);
@@ -2501,16 +2493,7 @@ void run_fg(VanaDlssShared* sh)
     if (sh->cpu_sync)
         SetEvent(g_game_done_fg);
     note_frame("frame generation", frame, posted, woke, evaluate, submit);
-    static bool said = false;
-    if (NVSDK_NGX_FAILED(r) && !said) {
-        said = true;
-        say("DLSS helper: frame generation failed on a frame (0x%08X)", r);
-    }
-    static bool amd_said = false;
-    if (amd != FFX_API_RETURN_OK && !amd_said) {
-        amd_said = true;
-        say("%s: AMD's frame generation failed on a frame (FSR API error %u)", g_who, static_cast<unsigned>(amd));
-    }
+    stopped::made(r, amd);
 }
 
 void set_state(VanaDlssShared* sh, HANDLE ready, int32_t state, const std::string& message)
@@ -2519,6 +2502,19 @@ void set_state(VanaDlssShared* sh, HANDLE ready, int32_t state, const std::strin
     sh->state = state;
     SetEvent(ready);
     say("%s: %s", g_who, message.c_str());
+}
+
+// Frame generation alone gives up: the game lets go of it (why, in /vana), the upscaler goes on
+void fg_gone(VanaDlssShared* sh, bool amd, const std::string& why)
+{
+    if (amd) {
+        snprintf(sh->fg_fsr_message, sizeof sh->fg_fsr_message, "%s", why.c_str());
+        sh->fg_fsr_available = 0, g_ffg_available = false;
+    } else {
+        snprintf(sh->fg_message, sizeof sh->fg_message, "%s", why.c_str());
+        sh->fg_available = 0, g_fg_available = false;
+    }
+    say("%s: %s", g_who, why.c_str());
 }
 
 // Frame generation's turn (its event, or its frame handed over before the scene's being served): frame generation
@@ -2532,15 +2528,7 @@ void serve_fg(VanaDlssShared* sh, std::string& why)
         return;
     if (sh->fg_generation != g_fg_in.generation) {
         if (!take_fg(sh, why)) {
-            // frame generation alone gives up: the game's let go of it, the upscaler goes on
-            if (amd) {
-                snprintf(sh->fg_fsr_message, sizeof sh->fg_fsr_message, "%s", why.c_str());
-                sh->fg_fsr_available = 0, g_ffg_available = false;
-            } else {
-                snprintf(sh->fg_message, sizeof sh->fg_message, "%s", why.c_str());
-                sh->fg_available = 0, g_fg_available = false;
-            }
-            say("%s: %s", g_who, why.c_str());
+            fg_gone(sh, amd, why);
             return;
         }
         sh->fg_made = g_fg_in.generation;
@@ -2548,6 +2536,8 @@ void serve_fg(VanaDlssShared* sh, std::string& why)
     if ((amd ? g_ffg != nullptr : g_fg != nullptr) && sh->fg_frame > g_fg_ran) {
         g_fg_ran = sh->fg_frame;
         run_fg(sh);
+        if (stopped::framegen(why))
+            fg_gone(sh, amd, why);
     }
 }
 
@@ -2662,6 +2652,12 @@ int serve(DWORD pid, const wchar_t* log_path)
         }
         if (sh->state != VANA_DLSS_READY)
             continue;
+        // its device reset, or frame after frame failing: the game's told, not left with the last good picture. A frame in
+        // hand isn't answered (nothing would be drawn): the game lets its queue through as it reads the state
+        if (stopped::upscaler(why)) {
+            set_state(sh, ready, VANA_DLSS_FAILED, why);
+            continue;
+        }
         if (r == WAIT_OBJECT_0) {
             // A frame generation handed over before this scene goes first. The game's queue waits on it before it
             // hands the next scene over; this scene's DLSS, queued first, would wait on that hand-over for good: both
