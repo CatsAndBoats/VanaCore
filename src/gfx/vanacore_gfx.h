@@ -539,6 +539,7 @@ typedef struct VanaWeather
     int snow_force;                    /* 1: snow falls whatever the weather, outdoors (weather.snow.force) */
     float relief_soft, relief_detail;  /* relief's stretches: how gradually one blends into the next (weather.snow.relief.soft), how much fine noise breaks up their line (weather.snow.relief.detail), each 0 to 3, 1 as made */
     int snow_now;                      /* the settled snow (weather.snow.now, /vana's Demo Showcase): 1 whole at once while it lies, gone at once when it stops; -1 from bare ground as it's set, building as it falls; 0 as the settings have it */
+    float patches;                     /* the settled snow: how thin it lies in patches on open ground, 0 an even sheet to 1 nearly bare in them (weather.snow.patches) */
 } VanaWeather;
 void vanacore_gfx_set_weather_fx(const VanaWeather* settings);
 /* [logging] extra: the settling snow's comings and goings in the log, and the rule behind each (d3d8_snowfall.h); off at first */

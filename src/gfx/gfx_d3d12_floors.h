@@ -25,7 +25,7 @@ int gfx_scene_rain_mask_wanted(void)
 static struct
 {
     GfxTex *leaves, *roofs[2];
-    float world, chars, at[GFX_SNOW_AT]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade; 11,12 relief fade; 13 opacity; 14,15 relief softness, detail; 16-21 the zone's roofs' corner and cell, the rooms' */
+    float world, chars, at[GFX_SNOW_AT]; /* 4,5 lighting; 6,7 paving relief; 8 brightness; 9,10 canopy fade; 11,12 relief fade; 13 opacity; 14,15 relief softness, detail; 16-21 the zone's roofs' corner and cell, the rooms'; 22 thin patches */
     float ents[GFX_SNOW_ENTS][4];
     uint64_t serial;
 } g_snow_in;
@@ -82,7 +82,7 @@ static void snow_coat_u(FxU* u, const GfxScene* s)
     u->snowb[0] = g_snow_in.at[8], u->snowb[1] = g_snow_in.at[7];
     u->snowb[2] = g_snow_in.at[9], u->snowb[3] = g_snow_in.at[10];
     u->snowfade[0] = g_snow_in.at[11], u->snowfade[1] = g_snow_in.at[12], u->snowfade[2] = fminf(g_snow_in.at[13], 1.0f), u->snowfade[3] = fmaxf(g_snow_in.at[13] - 1.0f, 0.0f);
-    u->snowmix[0] = g_snow_in.at[14], u->snowmix[1] = g_snow_in.at[15];
+    u->snowmix[0] = g_snow_in.at[14], u->snowmix[1] = g_snow_in.at[15], u->snowmix[3] = g_snow_in.at[22];
     u->snowmix[2] = snow_tops(s, vinv, g_snow_in.ents); /* (what a body keeps the snow off of itself) */
     GfxTex* m = g_snow_in.leaves;
     if (m && m->srv >= 0 && g_snow_in.at[3] > 0.0f)

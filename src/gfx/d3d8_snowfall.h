@@ -414,7 +414,7 @@ static void snowfall_pass(const GfxScene* s)
     const float at[GFX_SNOW_AT] = { g_cover.ox, g_cover.oy, g_cover.oz, COVER_N * COVER_CELL, ka * na, kd * nd, saturate_f(g_wx_set.relief),
                            fminf(fmaxf(g_wx_set.relief_scale, 0.25f), 4.0f), sf_bright(s->vana_minute), g_wx_set.canopy_start, g_wx_set.canopy_end, g_wx_set.relief_start, g_wx_set.relief_end, solid,
                            fminf(fmaxf(g_wx_set.relief_soft, 0.0f), 3.0f), fminf(fmaxf(g_wx_set.relief_detail, 0.0f), 3.0f),
-                           g_roofs[0].lo[0], g_roofs[0].lo[1], g_roofs[0].cell, g_roofs[1].lo[0], g_roofs[1].lo[1], g_roofs[1].cell };
+                           g_roofs[0].lo[0], g_roofs[0].lo[1], g_roofs[0].cell, g_roofs[1].lo[0], g_roofs[1].lo[1], g_roofs[1].cell, saturate_f(g_wx_set.patches) };
     float ents[GFX_SNOW_ENTS][4];
     sf_chars_near(inv[12], inv[14], saturate_f(g_wx_set.chars), ents);
     if (g_sf_title) /* title models have no zone entity; snow_on uses the title's common amount */

@@ -62,6 +62,9 @@ static void read_weather(When when)
     // weather.snow.opacity (0 unseen to 2, 2 as made): how solid the settled snow is. Under 1 what it lies on shows through, the
     // world's and the players'; over 1 less and less of the ground does where it lies thick, none at 2 (thin stretches stay thin)
     wx.snow_opacity = number(L"weather.snow.opacity", 2.0f, 0.0f, 2.0f);
+    // weather.snow.patches (0 an even sheet to 1, 0.5 as made): how thin the snow lies in patches on open ground, the ground seen
+    // through it there. Not on Stone Relief's paving, which has its own bare stretches (weather.snow.relief)
+    wx.patches = number(L"weather.snow.patches", 0.5f, 0.0f, 1.0f);
     wx.canopy_start = number(L"weather.snow.canopy.min", 55.0f, 0.0f, 100.0f);
     wx.canopy_end = std::max(wx.canopy_start, number(L"weather.snow.canopy.max", 100.0f, 0.0f, 100.0f));
     wx.relief_start = number(L"weather.snow.relief.fade.min", 25.0f, 0.0f, 200.0f);

@@ -503,6 +503,7 @@
 #define RT_FX_HLSL \
     "#ifdef ZL_LATE\n" \
     "  float mk = saturate(tap(4, i.uv).a) * min(length(u.rtx.xyz), 1.0);\n" \
+    SNOW_BARE_FX_HLSL /* (gfx_d3d12_snow_hlsl.h: none on the snow; the layer's own weight is too coarse for its edges) */ \
     "  if (mk > 0.001) {\n" \
     "    float4 mf = mfx_lay(i.pos.xy);\n" \
     "    r += mf.rgb * mk;\n" \

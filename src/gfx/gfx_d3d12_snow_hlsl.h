@@ -29,15 +29,19 @@
  *     through where it is brighter than the snow. The world's keeps a share of what it lies on, so ground that is snow already
  *     shows its own texture and the prints pressed into it;
  *   - on Stone Relief's paving (snow_relief, weather.snow.relief): it lies on the stones and thins out down the joints, by the
- *     relief's own depth as the reflections read it, further down in some stretches than others (a noise in the world);
+ *     relief's own depth as the reflections read it, further down in some stretches than others (a noise in the world), and
+ *     beside ground with no relief of its own the snow of that drifts over the paving (snow_drift);
+ *   - on all other ground it lies thinner in patches some yalms wide (weather.snow.patches, snow_patches), the ground through it;
  *   - VanaCore's grass (u.snowq.w: input 8 is the depth before it, and a pixel whose depth differs is a tuft's): a blade has
  *     no facing to go by, so it wears what a level top holds at its own place in the world - the same pattern and shelter
  *     as the ground it stands in, white in the snow and green on a bare patch or under a roof - nine tenths at most, so a
  *     blade still tells from the snow round it. The tufts stand lower too as it builds (grass_vs.h);
  *   - what the composite does with it (snowk, how much of the pixel is snow): the occlusion leaves it (dark blotches round a
  *     character's feet on white), and the player's light, a gain made for dark ground, is held back on it (snow_pl);
- *   - no reflection where it lies (SNOW_REFL_HLSL, in the reflections' layer): the floor under it is not seen. Once most
- *     of the open ground is under it the layer itself is made at its smallest (rt_layer_size, gfx_d3d12_rt.h). */
+ *   - no reflection where it lies: the floor under it is not seen. What the reflections lay over a pixel is held back by the
+ *     snow at that very pixel (snow_bare), and where half a cover lies no ray is sent (SNOW_REFL_HLSL, in the reflections'
+ *     layer). Once most of the open ground is under it the layer itself is made at its smallest (rt_layer_size,
+ *     gfx_d3d12_rt.h). */
 #pragma once
 
 /* weather.snow.relief while the world's snow lies (gfx_scene_snow, gfx_d3d12_floors.h), 0 none: the paving's draw in the detail
@@ -58,7 +62,7 @@ static float g_snow_relief;
     SNOWP_U_HLSL \
     "  float4 snowb;  // ... x weather.snow.brightness, y weather.snow.relief.scale\n" \
     "  float4 snowfade; // xy: snow relief fade start and end in yalms; z weather.snow.opacity to 1, w what it has over 1 (1: no ground seen through)\n" \
-    "  float4 snowmix;  // x weather.snow.relief.soft, y weather.snow.relief.detail; z the heap slot + 1 of the characters from above (0 none)\n" \
+    "  float4 snowmix;  // x weather.snow.relief.soft, y weather.snow.relief.detail; z the heap slot + 1 of the characters from above (0 none); w weather.snow.patches\n" \
     "  float4 snowf;  // the zone's roofs (snow_roofed): the grid's corner in the world (x, z), 1 over its cell's side, its heap slot + 1 (0 none)\n" \
     "  float4 snowg;  // ... and the roofs of the rooms the player is in\n"
 
@@ -81,7 +85,21 @@ static float g_snow_relief;
     "  return 1.0;\n" \
     "}\n" \
     "#define SNOW_TOPS(c) snow_tops(c)\n" \
+    /* (the surfaces' own colour, fx_elc's: by its slot + 1 in u.llc2.x, its input 10 being the mask the snow asks for) */ \
+    "float4 alb_at(int2 p) {\n" \
+    "  [branch] if (u.llc2.x > 0.5) return tx2[(uint)u.llc2.x - 1].Load(int3(p, 0));\n" \
+    "  return float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "}\n" \
+    "#define ALB_AT(p) alb_at(p)\n" \
     SNOWP_SLOT_HLSL
+
+/* how much of a reflection the snow at a pixel leaves (snow_bare), for fx_refl and, ahead of the rest, fx_zlate */
+#define SNOW_BARE_PROTO_HLSL "float snow_bare(uint dk, float2 fpx, float3 P);\n"
+
+/* fx_elc, the lamps' light on a surface by its own colour (al): where the snow lies the surface is the snow. By the ground's, the snow
+ * round a lamp took the grass's green under it, and looked like bare ground (Northern San d'Oria, 2026-12-23) */
+#define SNOW_ALB_PROTO_HLSL "float3 snow_alb(float3 a, float2 fpx, float z);\n"
+#define SNOW_ALB_HLSL "    [branch] if (u.snow.x > 0.001 && al.a > 0.5 && any(lw > 0.002)) al.rgb = snow_alb(al.rgb, rp, z);\n"
 
 /* what fx_comp calls, declared ahead of it: the functions themselves are in FX_HLSL's last part (SNOW_FUNCS_HLSL), the part
  * the composite is in having no room for them (a literal holds 65535 bytes) */
@@ -89,24 +107,32 @@ static float g_snow_relief;
     "float4 snow_coat(float3 c, float2 fpx, float z);\n" \
     "float snow_pl(float3 c, float3 pl, float k);\n" \
     "float snow_lies2(uint dk, float2 fpx, float3 P, out float3 N, out float lump, out float rel, out float fg);\n" \
+    SNOW_BARE_PROTO_HLSL \
     SNOWP_PROTO_HLSL
 
 /* fx_ssr (the reflections' layer), once the pixel is known for a floor that reflects and before its ray: snow reflects
- * nothing, so where the coat lies whole no ray is sent - nor the effects' (mfx_half sends its own by this layer's weight) nor
- * the sun's glint - and where it is thin the floor reflects by what shows through it. The same answer as the composite's
- * coat, asked at the layer's pixel (its depth is input 0 here). A plaza under snow was 9 ms of reflections nobody saw
- * (Lower Jeuno, 2026-12-04: 35 fps, 53 with the reflections off).
- * By the cover before the relief (snow_lies2's own answer, not what weather.snow.relief leaves of it down the joints), and none
- * from half a cover up: by the whole coat's, a paved plaza's joints and its thinner stretches were under 0.97 nearly everywhere,
- * so every pixel of it still sent its ray for a reflection a tenth as strong, in the gaps between snowed stones - the layer 3.4
- * ms with the snow at 0.7 (Lower Jeuno's home point at night, 2560x1600, 2026-12-11). Under a dusting the floor reflects by what
- * shows through, gone by half */
+ * nothing, so from half a cover up no ray is sent - nor the effects' (mfx_half sends its own by this layer's weight) nor
+ * the sun's glint. The same answer as the composite's coat, asked at the layer's pixel (its depth is input 0 here). A plaza
+ * under snow was 9 ms of reflections nobody saw (Lower Jeuno, 2026-12-04: 35 fps, 53 with the reflections off).
+ * By the cover before the relief (snow_lies2's own answer, not what weather.snow.relief leaves of it down the joints): by the
+ * whole coat's, a paved plaza's joints and its thinner stretches were under 0.97 nearly everywhere, so every pixel of it still
+ * sent its ray for a reflection a tenth as strong, in the gaps between snowed stones - the layer 3.4 ms with the snow at 0.7
+ * (Lower Jeuno's home point at night, 2560x1600, 2026-12-11).
+ * How a dusting thins the reflection is not here but where it is laid over (SNOW_BARE_HLSL): the layer is as small as a quarter
+ * of the picture each way under snow, and laid over it by distance alone, so what a bare patch, a joint or a floor's roofed edge
+ * reflects came out over the snow round it. And taken off the weight here, ahead of its own limit of 1, it left a wet floor a
+ * whole mirror until the snow was nearly half built, and then cut it off (2026-12-23) */
 #define SNOW_REFL_HLSL \
     "  if (!chr && !wat && u.snow.x > 0.001) {\n" \
-    "    float3 sn_; float sl_, sr_, sg_; float sk = snow_lies2(0, px, P, sn_, sl_, sr_, sg_) * u.snowfade.z;\n" \
-    "    if (sk >= 0.5) return float4(0.0, 0.0, 0.0, 0.0);\n" \
-    "    flat_ *= 1.0 - saturate(sk * 2.0);\n" \
+    "    float3 sn_; float sl_, sr_, sg_;\n" \
+    "    if (snow_lies2(0, px, P, sn_, sl_, sr_, sg_) * u.snowfade.z >= 0.5) return float4(0.0, 0.0, 0.0, 0.0);\n" \
     "  }\n"
+
+/* fx_refl, once all that is laid over the pixel is known (L: the layer, or the rain's wet gloss on a wall or the floor), and
+ * fx_zlate (mk: the weight of the game's effects mirrored in it): less by the snow that lies at the pixel itself, gone by half a
+ * cover, as it builds and as it thaws. Asked only where there is something to lay */
+#define SNOW_BARE_HLSL "    [branch] if (u.snow.x > 0.001 && any(L != 0.0)) L *= snow_bare(0, i.pos.xy, Pz);\n"
+#define SNOW_BARE_FX_HLSL "  [branch] if (u.snow.x > 0.001 && mk > 0.001) mk *= snow_bare(2, i.pos.xy, view_pos(i.pos.xy, z));\n"
 
 #define SNOW_FUNCS_HLSL \
     "float snow_hash(float2 p) { float3 q = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); }\n" \
@@ -226,19 +252,60 @@ static float g_snow_relief;
     "  G *= rsqrt(max(dot(G, G), 1e-12));\n" \
     "  return dot(G, P) > 0.0 ? -G : G;\n" \
     "}\n" \
-    /* how level the surface round the pixel is (G its triangle's facing, z its depth): the triangles' own over some six \
-     * tenths of a yalm, those turned far from this one (a tread beside its riser, a wall's ledge) and other things left out. \
-     * A statue's triangles are smaller than that, each turned its own way, and one by one they cut its snow in shards */ \
-    "float snow_round(uint dk, float2 fpx, float3 G, float z) {\n" \
-    "  float r = clamp(0.3 * abs(u.proj.x) * u.vp.z / max(abs(z), 0.1), 3.0, 110.0), s = dot(G, -u.snowy.xyz), n = 1.0;\n" \
-    "  [loop] for (int k = 0; k < 10; ++k) {\n" \
-    "    float a = 2.3999632 * k, ft; float2 q = floor(fpx + float2(cos(a), sin(a)) * (r * sqrt((k + 0.5) / 10.0))) + 0.5;\n" \
-    "    float3 Q = pos_at(dk, q);\n" \
-    "    if (abs(Q.z - z) > 0.6 + 0.02 * abs(z) || any(q < u.vp.xy + 2.0) || any(q > u.vp.xy + u.vp.zw - 2.0)) continue;\n" \
-    "    float3 T = snow_face(dk, q, Q, ft); float w = smoothstep(0.35, 0.65, dot(T, G));\n" \
+    /* how level the surface round the pixel is (G its triangle's facing, P its place): the triangles' own over a yalm and a \
+     * fifth, less the further off, those turned far from this one (a tread beside its riser, the ground at a spire's foot) and \
+     * other things left out. A statue's triangles are smaller than that, each turned its own way, and one by one they cut its \
+     * snow in shards; a canyon's rock and banks are some yalms each, the slopes beside them counted, so what goes by this fades \
+     * from one to the next. The taps are turned at each pixel: the same sixteen everywhere drew the edges as steps beside them */ \
+    "float snow_round(uint dk, float2 fpx, float3 G, float3 P) {\n" \
+    "  float r = clamp(0.6 * abs(u.proj.x) * u.vp.z / max(abs(P.z), 0.1), 3.0, 400.0), s = 0.5 * dot(G, -u.snowy.xyz), n = 0.5;\n" \
+    "  float t0 = 6.2831853 * frac(52.9829189 * frac(dot(floor(fpx), float2(0.06711056, 0.00583715))));\n" \
+    "  [loop] for (int k = 0; k < 16; ++k) {\n" \
+    "    float a = 2.3999632 * k + t0, t2 = (k + 0.5) / 16.0, ft; float2 q = floor(fpx + float2(cos(a), sin(a)) * (r * sqrt(t2))) + 0.5;\n" \
+    "    if (any(q < u.vp.xy + 2.0) || any(q > u.vp.xy + u.vp.zw - 2.0)) continue;\n" \
+    "    float3 Q = pos_at(dk, q); float far_ = length(Q - P);\n" \
+    "    if (abs(Q.z) < 1e-6 || far_ > 2.16) continue;\n" \
+    "    float3 T = snow_face(dk, q, Q, ft); float w = smoothstep(0.15, 0.4, dot(T, G)) * (1.0 - 0.85 * t2) * (1.0 - smoothstep(1.44, 2.16, far_));\n" \
     "    s += w * dot(T, -u.snowy.xyz); n += w;\n" \
     "  }\n" \
     "  return s / n;\n" \
+    "}\n" \
+    /* how much of the snow the thin patches leave (u.snowmix.w, weather.snow.patches, 0 none): by noises some thirty and nine \
+     * yalms wide and the snow's own finer one (p, snow_pat), a drift here and the ground through it there. Open country, level \
+     * and with no relief, was one flat white sheet (Tahrongi Canyon, 2026-12-23). A cover over 1 fills them in, as the relief's */ \
+    "float snow_patches(float3 W, float amt, float p) {\n" \
+    "  [branch] if (u.snowmix.w <= 0.0) return 1.0;\n" \
+    "  float2 q = W.xz + W.y * float2(0.37, -0.29);\n" \
+    "  float n = 0.4 * snow_noise(q * 0.035 + 71.0) + 0.35 * snow_noise(q * 0.11 + 83.0) + 0.25 * p;\n" \
+    "  return 1.0 - 0.9 * u.snowmix.w * (1.0 - smoothstep(0.36, 0.59, n)) * saturate(2.0 - amt);\n" \
+    "}\n" \
+    /* the pixel the view-space point Q shows at */ \
+    "float2 snow_px(float3 Q) {\n" \
+    "  float2 nd = float2(Q.x * u.proj.x + Q.z * u.proj.z, Q.y * u.proj.y + Q.z * u.proj.w) / max(Q.z * u.hand.x, 1e-4);\n" \
+    "  return floor(u.vp.xy + float2(nd.x * 0.5 + 0.5, 0.5 - nd.y * 0.5) * u.vp.zw) + 0.5;\n" \
+    "}\n" \
+    /* (a piece of the zone drawn by the game's Bump Mapping, the mask's blue, gfx_d3d12_cmask.h stencil_mark. Where its normal isn't in \
+     * the detail target the snow goes by the depth's slope: its paving and stairs stayed bare beside snowed ground, issue 98) */ \
+    "bool snow_bump(float2 fpx) { return u.aoc.w > 0.0 && texel(10, int2(fpx)).b > 0.5; }\n" \
+    /* how near the paving at the pixel (P, W in the world) is to level ground with no relief of its own, 0 to 1 at its edge: the \
+     * share of such ground among sixteen taps on the level through P, 0.8 to 2 yalms round it. Paving lies bare in whole \
+     * stretches (snow_relief) that a plain road beside it doesn't have, and the road's snow ended in a line along the kerb (Port \
+     * Jeuno, 2026-12-23): with this it drifts over the stones and thins out. The taps' turn and reach go by noises in the world, \
+     * so its rim is a drift's and stays where it is; one hidden, or on another level, counts for nothing */ \
+    "float snow_drift(uint dk, float2 fpx, float3 P, float3 W) {\n" \
+    "  float R = lerp(0.8, 2.0, snow_noise(W.xz * 0.9 + 3.0)), t = 6.2831853 * snow_noise(W.xz * 0.35 + 19.0), s = 0.0, m = 0.0;\n" \
+    "  [loop] for (int k = 0; k < 16; ++k) {\n" \
+    "    float a = 2.3999632 * k + t, r = R * sqrt((k + 0.5) / 16.0), w = 1.0 - 0.6 * r / R;\n" \
+    "    float3 X = P + (u.snowx.xyz * cos(a) + u.snowz.xyz * sin(a)) * r;\n" \
+    "    float2 x = snow_px(X);\n" \
+    "    if (any(x < u.vp.xy) || any(x > u.vp.xy + u.vp.zw) || X.z * P.z <= 0.0) continue;\n" \
+    "    float3 Q = pos_at(dk, x), D = Q - X;\n" \
+    "    if (abs(Q.z) < 1e-6 || abs(dot(D, u.snowy.xyz)) > 0.35 || length(D) > 0.6 + 0.02 * abs(P.z)) continue;\n" \
+    "    float4 n = smooth_at(x, Q); bool plain = n.w > 0.0 && abs(dot(n.xyz, u.snowy.xyz)) > 0.8;\n" \
+    "    if (n.w <= 0.0) plain = snow_bump(x) && normal_det(1.0, x, Q).w <= 0.0;\n" \
+    "    m += w; if (plain) s += w;\n" \
+    "  }\n" \
+    "  return m > 0.0 ? smoothstep(0.0, 0.42, s / m) : 0.0;\n" \
     "}\n" \
     /* how much of the world's snow lies at the pixel fpx, 0 none to 1, or -1 where nothing tells its facing; N the normal it \
      * is lit by, lump the mottle of its surface; dk the pass's input that is the depth. By the vertex normals where they agree with the slope and no more than the \
@@ -254,8 +321,9 @@ static float g_snow_relief;
      * (weather.snow.relief.scale), its line broken up by finer ones near by (u.snowmix.y, weather.snow.relief.detail: 0 the \
      * big shapes alone, over 1 a finer one still). One stretch blends into the next, and the stones into the joints, over \
      * `band`, about the same middle (u.snowmix.x, weather.snow.relief.soft). The joints fade out over the chosen distance \
-     * from the camera; the thin and the bare stretches are there at any */ \
-    "float snow_relief(float dep, float3 W, float amt, float foot) {\n" \
+     * from the camera; the thin and the bare stretches are there at any. drift: how much of the \
+     * snow beside it has come over it (snow_drift), 1 all of its joints filled */ \
+    "float snow_relief(float dep, float3 W, float amt, float foot, float drift) {\n" \
     "  float dist = length(W.xz - float2(u.snowx.w, u.snowz.w));\n" \
     "  float fade = smoothstep(0.0, max(0.001, u.snowfade.y - u.snowfade.x), dist - u.snowfade.x);\n" \
     "  float2 q = float2(W.x * 0.8 - W.z * 0.6, W.x * 0.6 + W.z * 0.8) / max(u.snowb.y, 0.25);\n" \
@@ -264,16 +332,13 @@ static float g_snow_relief;
     "  n += (snow_noise(q * 1.7 + 11.0) - 0.5) * 0.18 * det * (1.0 - smoothstep(0.1, 0.3, foot));\n" \
     "  [branch] if (det > 1.0) n += (snow_noise(q * 4.6 + 23.0) - 0.5) * 0.16 * (det - 1.0) * (1.0 - smoothstep(0.04, 0.12, foot));\n" \
     "  float reach = lerp(-0.45, 1.05, saturate((n - 0.32) / 0.32)) + (amt > 1.0 ? 1.2 : 1.5) * (amt - 1.0);\n" \
-    "  reach += 0.21 - 0.5 * band;\n" \
+    "  reach += 0.21 - 0.5 * band; reach = lerp(reach, max(reach, 1.05), drift);\n" \
     "  return 1.0 - lerp(smoothstep(reach, reach + band, dep), smoothstep(reach, reach + band, 0.0), fade)\n" \
     "    * lerp(saturate(u.snowm.w * 4.0), u.snowm.w, min(amt, 1.0));\n" /* (the drifts alone while it builds, at any depth) */ \
     "}\n" \
     /* (how far the coat before the relief has built there: the relief's stretches are what it spreads by on paving, not both \
      * patterns at once) */ \
     "float snow_paved(float amt) { return lerp(amt, max(amt, min(amt * 4.0, 1.0)), saturate(u.snowm.w * 4.0)); }\n" \
-    /* (a piece of the zone drawn by the game's Bump Mapping, the mask's blue, gfx_d3d12_cmask.h stencil_mark. Where its normal isn't in \
-     * the detail target the snow goes by the depth's slope: its paving and stairs stayed bare beside snowed ground, issue 98) */ \
-    "bool snow_bump(float2 fpx) { return u.aoc.w > 0.0 && texel(10, int2(fpx)).b > 0.5; }\n" \
     /* (snow_lies2: the cover before the relief, what the relief leaves of it apart in rel, and fg how level the triangle is - \
      * the lip is looked for by those, snow_coat) */ \
     "float snow_lies2(uint dk, float2 fpx, float3 P, out float3 N, out float lump, out float rel, out float fg) {\n" \
@@ -292,36 +357,40 @@ static float g_snow_relief;
      * sky alone: the depth's slope is the face the camera sees, and through the gaps in the leaves no slope at all. fg 1 \
      * leaves it no lip, whose search runs up the face through those gaps) */ \
     "  if (cut) fg = 1.0;\n" \
-    /* (a level face whose vertex normals lean far off it - a stair's tread shares them with its riser - is level: by the \
-     * normals it stayed bare beside a landing that was white, 2026-12-19. Paving's are its stones' bumps: further off. Its snow \
-     * is lit as level too: a deck's, its boards' normals leaning out at the rim, had its triangles in two shades) */ \
-    "  else {\n" \
-    "    float lev = smoothstep(0.9, 0.97, fg) * (paved ? smoothstep(0.25, 0.4, fg - fs) : smoothstep(0.08, 0.2, fg - fs));\n" \
-    "    fs = lerp(fs, max(fs, fg), lev);\n" \
-    "    if (!paved) N = normalize(lerp(N, G, lev));\n" \
-    "  }\n" \
     "  if (max(fs, cut ? fs : fg) <= 0.2) return 0.0;\n" \
     "  float3 W = snow_world(P);\n" \
     "  float amt = u.snow.x * snow_open(W, foot, false);\n" \
     "  if (amt <= 0.001) return 0.0;\n" \
-    /* (no more than the slope allows, the triangle's or the surface's round it: a spire's side is as steep all round) */ \
-    "  float fu = fs, far_ = smoothstep(70.0, 120.0, length(P));\n" \
-    "  [branch] if (!cut && fs > fg + 0.25 && far_ < 1.0) fu = lerp(min(fs, max(fg, snow_round(dk, fpx, G, P.z)) + 0.25), fs, far_);\n" \
+    /* (a level face whose vertex normals lean far off it - a stair's tread shares them with its riser - is level: by the \
+     * normals it stayed bare beside a landing that was white, 2026-12-19. Paving's are its stones' bumps: further off. Its snow \
+     * is lit as level too: a deck's, its boards' normals leaning out at the rim, had its triangles in two shades. Not where rock \
+     * slopes away beside it (snow_round): there the normals are the rock's own curve, and a triangle whitened whole against them \
+     * ended the snow in straight lines and points along a canyon's walls and ledges, Tahrongi Canyon, 2026-12-23) */ \
+    "  float lev = cut ? 0.0 : smoothstep(0.9, 0.97, fg) * (paved ? smoothstep(0.25, 0.4, fg - fs) : smoothstep(0.08, 0.2, fg - fs));\n" \
+    "  [branch] if (lev > 0.0) {\n" \
+    "    lev *= smoothstep(0.86, 0.97, snow_round(dk, fpx, G, P));\n" \
+    "    fs = lerp(fs, max(fs, fg), lev);\n" \
+    "    if (!paved) N = normalize(lerp(N, G, lev));\n" \
+    "  }\n" \
     "  float2 pat = snow_pat(W.xz + W.y * float2(0.37, -0.29), foot);\n" \
     "  lump = pat.y;\n" \
+    /* (no more than the slope round the pixel allows, whatever its normals say: a spire's side is as steep all round. Not asked \
+     * where it is bare by the normals already, most of a cliff) */ \
+    "  float fu = fs, far_ = smoothstep(70.0, 120.0, length(P));\n" \
+    "  [branch] if (!cut && fs > fg + 0.05 && far_ < 1.0 && snow_cut(paved ? snow_paved(amt) : amt, fs, pat.x) > 0.0)\n" \
+    "    fu = lerp(fs, min(fs, snow_round(dk, fpx, G, P) + 0.25), smoothstep(0.05, 0.15, fs - fg) * (1.0 - far_));\n" \
     "  if (paved && u.snowm.w > 0.0) {\n" \
     "    float4 nd = detail_at(fpx);\n" \
-    "    rel = snow_relief(saturate(2.0 * (1.0 - sqrt(dot(nd.xyz, nd.xyz)))), W, amt, foot);\n" \
+    "    float dep = saturate(2.0 * (1.0 - sqrt(dot(nd.xyz, nd.xyz)))), dr = 0.0;\n" \
+    "    rel = snow_relief(dep, W, amt, foot, 0.0);\n" \
+    "    [branch] if (rel < 0.98) dr = snow_drift(dk, fpx, P, W);\n" \
+    "    [branch] if (dr > 0.0) rel = snow_relief(dep, W, amt, foot, dr);\n" \
     "    amt = snow_paved(amt);\n" \
     "  }\n" \
+    "  if (!paved && !cut) rel = snow_patches(W, amt, pat.x);\n" \
     /* (weather.snow.opacity over 1: where it lies whole the stones' bumps are filled in, lit by the surface's own plane) */ \
     "  if (paved && u.snowfade.w > 0.0) N = normalize(lerp(N, G, u.snowfade.w * smoothstep(0.4, 0.9, rel)));\n" \
     "  return snow_cut(amt, fu, pat.x);\n" \
-    "}\n" \
-    /* the pixel the view-space point Q shows at */ \
-    "float2 snow_px(float3 Q) {\n" \
-    "  float2 nd = float2(Q.x * u.proj.x + Q.z * u.proj.z, Q.y * u.proj.y + Q.z * u.proj.w) / max(Q.z * u.hand.x, 1e-4);\n" \
-    "  return floor(u.vp.xy + float2(nd.x * 0.5 + 0.5, 0.5 - nd.y * 0.5) * u.vp.zw) + 0.5;\n" \
     "}\n" \
     /* what shows where the point X of the plane through P facing G would: S it, x its pixel; how far S is in front of the \
      * plane (toward the camera), under 0 behind it; the sky is behind everything */ \
@@ -334,8 +403,24 @@ static float g_snow_relief;
     "float snow_top(float3 W, float foot, float f, bool thin) {\n" \
     "  float amt = u.snow.x * snow_open(W, foot, false), rel = 1.0;\n" \
     "  if (amt <= 0.001) return 0.0;\n" \
-    "  if (thin && u.snowm.w > 0.0) rel = snow_relief(0.0, W, amt, foot);\n" \
-    "  return rel * snow_cut(amt, f, snow_pat(W.xz + W.y * float2(0.37, -0.29), foot).x);\n" \
+    "  if (thin && u.snowm.w > 0.0) rel = snow_relief(0.0, W, amt, foot, 0.0);\n" \
+    "  float p = snow_pat(W.xz + W.y * float2(0.37, -0.29), foot).x;\n" \
+    "  if (!thin) rel = snow_patches(W, amt, p);\n" \
+    "  return rel * snow_cut(amt, f, p);\n" \
+    "}\n" \
+    /* how much of a reflection shows at the pixel (P its place, dk the input that is the depth): all of it with no snow there, none \
+     * from half a cover up (by the cover before the relief, as SNOW_REFL_HLSL has it). A character's, and the water's, are as they were */ \
+    "float snow_bare(uint dk, float2 fpx, float3 P) {\n" \
+    "  if (u.aoc.w > 0.0 && any(texel(10, int2(fpx)).rg > 0.5)) return 1.0;\n" \
+    "  float3 N; float lump, rel, fg;\n" \
+    "  return 1.0 - saturate(2.0 * snow_lies2(dk, fpx, P, N, lump, rel, fg) * u.snowfade.z);\n" \
+    "}\n" \
+    /* the colour of the surface a lamp lights at the pixel, a its own (SNOW_ALB_HLSL): the snow's by as much as lies there. Not on a \
+     * character or the water */ \
+    "float3 snow_alb(float3 a, float2 fpx, float z) {\n" \
+    "  if (u.aoc.w > 0.0 && any(texel(10, int2(fpx)).rg > 0.5)) return a;\n" \
+    "  float3 N; float lump, rel, fg, k = snow_lies2(0, fpx, view_pos(fpx, z), N, lump, rel, fg);\n" \
+    "  return lerp(a, max(a, float3(0.68, 0.69, 0.7)), saturate(k * rel * u.snowfade.z));\n" \
     "}\n" \
     /* the lip at a pixel the snow doesn't lie on (P): what lies on the top over it, hung a little over the edge. The wall's \
      * own top edge is found, so the lip is the same from every camera: the wall is followed up its own face (U) for a \

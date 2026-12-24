@@ -26,6 +26,13 @@ static int cmask_in_comp(const FxU* u)
     return (int)g_fxs.debug == 19 || u->rays[3] > 0.0f || u->snow[0] + u->snow[1] > 0.0f;
 }
 
+/* The mask (made: this frame's was) as input 10 of the passes that lay a reflection over the scene, fx_refl and fx_zlate, while
+ * snow lies on the world: the snow holds it back but on the characters and the water (gfx_d3d12_snow_hlsl.h snow_bare). -1 none */
+static int32_t cmask_for_snow(int made, const FxU* u)
+{
+    return made && u->snow[0] > 0.0f ? g_fx.cmask.srv : -1;
+}
+
 /* Whether the characters are told from the world by the stencil (CHAR_STENCIL, written by their draws): something asks for it
  * (the rain's wet sheen on them, the occlusion's share on characters, ao_chars, its smoothing on them, ao_soft_chars, an aura's glow, the bounce light,
  * which is left off them, the sun's shadows, whose casters within half a unit a character leaves out (fx_ao g_minc), or Render
