@@ -798,32 +798,7 @@ void place(Window& w, char* window)
 
 Window* window_named(const char* id);
 
-// A menu the main menu opens (Search, Map, Linkshell, ...): the game puts it where the main menu was, its right edge and
-// top at the main menu's own, in the main menu's area. With mainmenu.move on, one there is moved by as much as the main
-// menu is (once: moved, it's no longer at the game's place). A bigger window the game puts elsewhere is left alone.
-// (The Status sub-menu is the table's, kFollow: place puts it with the main menu every frame instead.)
-void follow_menu(char* window)
-{
-    Window* menu = window_named("mainmenu");
-    if (menu == nullptr || !menu->move || !menu->seen_game || at<std::uint16_t>(window, kWinArea) != kMenuArea)
-        return;
-    const int left = at<short>(window, kWinFrame), top = at<short>(window, kWinFrame + 2);
-    const int right = at<short>(window, kWinFrame + 4), bottom = at<short>(window, kWinFrame + 6);
-    if (right - left <= 0 || bottom - top <= 0 || right != std::lround(menu->game_x) || top != std::lround(menu->game_y))
-        return;
-    if (!found() || g_manager == nullptr)
-        return;
-    int menu_left = 0, menu_top = 0;
-    if (!wanted(*menu, true, menu->seen_w, menu->seen_h, menu_left, menu_top))
-        return;
-    // its right edge and top where the main menu's are
-    int want_x = 0, want_y = 0;
-    corner(*menu, menu_left + menu->seen_w, menu_top, right - left, bottom - top, want_x, want_y);
-    if (want_x == left && want_y == top)
-        return;
-    g_set_locate(window, want_x, want_y);
-    link_moved(window);
-}
+#include "hudwin_follow.h" // follow_menu: the menus the main menu opens, moved with it
 
 Window* window_named(const char* id)
 {
