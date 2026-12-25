@@ -2,6 +2,12 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.92
+
+### Fixed
+- Releases take less time. A new VanaCore App is built beside VanaCore in the same run (release.yaml's app box) and both are published together, and if either build fails neither goes out. The installer is made once, from the signed package, before anything is released, by a script release.yaml and installer.yaml share. AsmJit and LuaJIT are compiled on every core instead of a file at a time. The lint runs its checks at the same time and, away from GitHub, keeps cppcheck's results and the shaders that compiled, so only what changed is checked again (.github\workflows\app.yaml, .github\workflows\installer.yaml, .github\workflows\release.yaml, .github\scripts\build_installer.ps1, src\core\VanaCore.Core.vcxproj, third_party\build-luajit.cmd, tools\lint\lint.py, tools\lint\d3d11_fx.py, CLAUDE.md, README.md, app\README.md, docs\reference.md)
+- The water in Port San d'Oria should no longer turn black and see-through while an item such as a creel of moat carp is used. The sea's level was taken from the tiles on the harbour's bed, 4.5 yalms under the surface, so our sea lay on the bed's black sheet and faded out there, and only the game's own surface sheets hid it. Those are drawn after any effect near the player. A see-through water sheet that covers the tile the level came from, 2 to 8 yalms over it, is now taken as the surface and the tiles as what lies under it, so the sea is drawn at the surface every frame (src\gfx\d3d8_water_level.h, src\gfx\d3d8_water.h)
+
 ## 0.9.91
 
 ### New
