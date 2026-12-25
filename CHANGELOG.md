@@ -2,6 +2,13 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.94
+
+### Fixed
+- Addons can now move the sub-target cursor and change its arrow. vana.game.set_sub_target(index) puts the cursor <st>, <stpc> or <stnpc> has up on that entity and leaves the main target as it is, so a nameplate can be clicked to pick its own monster among several of one name; vana.game.set_target always changed the main one, as the game's call was only ever made for that. vana.game.target() has sub_cursor, what the cursor is on with or without a main target. sub_target_arrow is an element of its own for vana.gameui.hide and vana.gameui.image, apart from target_arrow. The Target window's size should no longer move or resize the sub target's arrow: the check for the game's draw of it never matched, so it was drawn at the window's scale. The addon docs say how to cast on an entity by its server id (vana.chat.run's mode 0), and /api has a snippet for each (src\core\compat\ashita\memory.cpp, src\core\compat\ashita\host.hpp, src\core\game.cpp, src\core\game.hpp, src\core\gameui.cpp, src\core\targetwin.cpp, src\core\targetwin.hpp, src\core\lua_api.cpp, src\core\lua_api_target.h, src\core\lua\vana.lua, addons\vanacore\apiexplorer, docs\addons, docs\plugins\README.md, docs\reference.md, docs\ffximain-offsets.md, docs\html\index.html)
+- Windower Addon: TrustSupport: its invisible pictures should no longer block clicks on the game or on other addons' windows. Once a Windower addon handles the mouse, every picture it draws took the mouse over it, wholly see-through ones too, and TrustSupport keeps its window's pictures on screen at no opacity from its load until that window is first closed. A picture that can't be seen no longer takes a click, for any Windower addon (src\core\lua\compat\windower.lua)
+- The main menu's second page, and the other menus it opens, should no longer appear in the game's own place when the main menu has been moved. They were moved only when they opened exactly where the main menu was last seen before its move, and that was the old place once the interface's size had changed. The place is now worked out from the screen as it is. With the main menu near the top left, Menu Content no longer moves such a menu a second time (src\core\hudwin.cpp, src\core\hudwin_follow.h, src\core\VanaCore.Core.vcxproj)
+
 ## 0.9.93
 
 ### Fixed
