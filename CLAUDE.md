@@ -64,8 +64,9 @@ document a new setting or feature there, not in the README.
 
 Lint C++ runs on pull requests that touch `src\` (`.github\workflows\lint.yaml`); nothing checks a direct push. It fails
 for a function or file grown past its allowance over `tools\lint\baseline.json`, or a new finding. Before committing a
-change to `src\`, run `lint.bat lizard filelen` (seconds), and the whole `lint.bat` (about 4 minutes, cppcheck most of
-it) when the change is more than a small one. Something worse than the baseline: split the function or move code out to
+change to `src\`, run `lint.bat lizard filelen` (seconds), and the whole `lint.bat` (about 20 seconds after
+the first runs: it keeps its results in `build\lint\cache` and checks again only what changed; 2 to 3 minutes when an
+effect's HLSL changed or nothing is kept) when the change is more than a small one. Something worse than the baseline: split the function or move code out to
 an include unit (`grass_keep.h`, `d3d8_casters.h`) in the same commit, not a "lint ratchet paid" commit after. Don't run
 `--update-baseline --accept-growth` to make a failure pass without a maintainer agreeing.
 

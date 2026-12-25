@@ -385,20 +385,26 @@ exit /b 0</Command>
   </ItemGroup>
   <!-- AsmJit (third_party\asmjit, its x86 assembler only) and AsmTK (third_party\asmtk, AsmJit's text parser), as they
        are, for Ashita addons' ashita.memory.assembler (asm_text.cpp): their own warning level, objects in a folder of
-       their own (AsmJit's assembler.cpp, string.cpp, ... aren't VanaCore's) -->
+       their own (AsmJit's assembler.cpp, string.cpp, ... aren't VanaCore's). The folder alone, not a name for each:
+       with %(Filename) in it every file has options of its own, so MSBuild compiles them one at a time instead of
+       together (a minute of a release's build) -->
   <ItemGroup>
     <ClCompile Include="..\..\third_party\asmjit\asmjit\core\*.cpp;..\..\third_party\asmjit\asmjit\support\*.cpp;..\..\third_party\asmjit\asmjit\x86\*.cpp;..\..\third_party\asmtk\asmtk\*.cpp">
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\..\third_party\asmjit;$(MSBuildThisFileDirectory)..\..\third_party\asmtk;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>ASMJIT_STATIC;ASMTK_STATIC;ASMJIT_NO_AARCH64;ASMJIT_NO_UJIT;ASMJIT_NO_COMPILER;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ObjectFileName>$(IntDir)asmjit\%(Filename).obj</ObjectFileName>
+      <ObjectFileName>$(IntDir)asmjit\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="asm_text.cpp">
       <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\..\third_party\asmjit;$(MSBuildThisFileDirectory)..\..\third_party\asmtk;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>ASMJIT_STATIC;ASMTK_STATIC;ASMJIT_NO_AARCH64;ASMJIT_NO_UJIT;ASMJIT_NO_COMPILER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemGroup>
+  <!-- (MSBuild makes the folder of a named object file, not of a folder alone) -->
+  <Target Name="AsmJitObjects" BeforeTargets="ClCompile">
+    <MakeDir Directories="$(IntDir)asmjit" />
+  </Target>
   <!-- stb_image's zlib decoder alone (third_party\stb\stb_zlib.c), as it is: addon packages' zips (zipread.cpp) -->
   <ItemGroup>
     <ClCompile Include="..\..\third_party\stb\stb_zlib.c">

@@ -257,7 +257,7 @@ in [tools/vcaddon/README.md](tools/vcaddon/README.md).
 
 ### Before sending changes
 
-Run `lint.bat lizard filelen` (seconds) or the whole `lint.bat` (a few minutes). It fails for a function or file
+Run `lint.bat lizard filelen` (seconds) or the whole `lint.bat` (a few minutes the first time, seconds after). It fails for a function or file
 grown past its allowance in `tools\lint\baseline.json`.
 
 ## Repository layout

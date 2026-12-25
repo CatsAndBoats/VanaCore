@@ -85,7 +85,8 @@ latest), no VanaCore build or release. One run does it all:
   and the latest VanaCore release's zip (its notes then say "Includes VanaCore App x.y.z") and installer, then the release is published.
 
 VanaCore always carries the newest published App (`.github/scripts/bundle_app.ps1`): `release.yaml` puts it in every
-package, and again when a VanaCore release is published.
+package. When VanaCore is released too, run `release.yaml` alone with its **app** box ticked (`-f app=true`): it builds
+the App beside VanaCore, with app.yaml's own build, and publishes both together.
 
 The exe stays the same signed file while `VCAPP_EXE_VERSION` is the last published App's: the workflow uses that release's
 exe again and only the DLL is new. Raise `VCAPP_EXE_VERSION` when the exe has to change, and always with

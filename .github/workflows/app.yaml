@@ -13,6 +13,9 @@ run-name: VanaCore App release
 #             build on R2 and the latest VanaCore release's zip, the release is published (not latest), older App
 #             pre-releases are deleted, and the latest VanaCore release's installer is made again
 #
+# A VanaCore release that takes a new App with it (release.yaml with its app box ticked) calls this for the build alone
+# (with_vanacore): that run puts the App in the VanaCore it is building, and publishes both.
+#
 # The exe is changed rarely on purpose: a new signed file starts its reputation (SmartScreen) over. While
 # VCAPP_EXE_VERSION (app/shared/version.h) is the last published App's, its exe is used again as it was released and only
 # the DLL is new; raise it when the exe has to change (and with VANACOREAPP_API, which the exe checks the DLL against).
@@ -20,6 +23,12 @@ run-name: VanaCore App release
 # Secrets: release.yaml's (signing: AZURE_*; R2: R2_*, CLOUDFLARE_*).
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      with_vanacore:
+        description: Only build it and make its pre-release (release.yaml publishes it with its VanaCore)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -202,6 +211,7 @@ jobs:
   publish:
     name: VanaCore App ${{ needs.build.outputs.version }} to players
     needs: build
+    if: ${{ !inputs.with_vanacore }}
     runs-on: windows-latest # push_build.py compares the build's paths as Windows ones
     timeout-minutes: 30
     # one writer of R2's builds at a time, with release.yaml's publish

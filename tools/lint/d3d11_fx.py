@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import re
 import subprocess
 import sys
@@ -169,9 +170,22 @@ def entries(d11: str) -> list[tuple[str, str]]:
     return out
 
 
-def compile_all(src: str, wanted: list[tuple[str, str]]) -> list[str]:
-    """D3DCompile each entry as gfx_d3d11.c's compile() does: what failed, with the compiler's errors."""
+def compiler_stamp(d3dc: ctypes.WinDLL) -> str:
+    """Which d3dcompiler_47.dll this is: its file's SHA-256 (Windows updates it)."""
+    path = ctypes.create_unicode_buffer(1024)
+    name = ctypes.windll.kernel32.GetModuleFileNameW
+    name.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint]
+    name(d3dc._handle, path, len(path))
+    return hashlib.sha256(Path(path.value).read_bytes()).hexdigest()
+
+
+def compile_all(src: str, wanted: list[tuple[str, str]], cache: Path | None = None) -> list[str]:
+    """D3DCompile each entry as gfx_d3d11.c's compile() does: what failed, with the compiler's errors. cache: a folder
+    with an empty file for each one that compiled, named by all that decides it (the source, the entry, the flags and
+    the compiler), so the same source isn't compiled again: fx_comp alone takes over a minute and a half."""
     d3dc = ctypes.WinDLL("d3dcompiler_47.dll")
+    stamp = compiler_stamp(d3dc) if cache else ""
+    kept = set()
     D3DCompile = d3dc.D3DCompile
     D3DCompile.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p,
                            ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p),
@@ -191,6 +205,12 @@ def compile_all(src: str, wanted: list[tuple[str, str]]) -> list[str]:
     data = src.encode("utf-8")
     failed = []
     for entry, target in wanted:
+        if cache:
+            said = "\0".join([stamp, str(D3DCOMPILE_OPTIMIZATION_LEVEL3), entry, target, src])
+            mark = cache / hashlib.sha256(said.encode("utf-8")).hexdigest()
+            kept.add(mark.name)
+            if mark.exists():
+                continue
         code, err = ctypes.c_void_p(), ctypes.c_void_p()
         hr = D3DCompile(data, len(data), b"hlsl", None, None, entry.encode(), target.encode(), D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
                         ctypes.byref(code), ctypes.byref(err))
@@ -200,6 +220,13 @@ def compile_all(src: str, wanted: list[tuple[str, str]]) -> list[str]:
         if hr < 0:
             errors = [ln.strip() for ln in said.splitlines() if "error" in ln][:4]
             failed.append(f"{entry} ({target}) doesn't compile: " + ("; ".join(errors) or f"HRESULT 0x{hr & 0xFFFFFFFF:08X}"))
+        elif cache:
+            cache.mkdir(parents=True, exist_ok=True)
+            mark.touch()
+    if cache and cache.is_dir():  # an older source's
+        for old in cache.iterdir():
+            if old.name not in kept:
+                old.unlink(missing_ok=True)
     return failed
 
 
@@ -210,8 +237,8 @@ def read(path: str, rev: str | None) -> str:
     return proc.stdout.decode("utf-8")
 
 
-def check(rev: str | None = None) -> tuple[str, list[str]]:
-    """(a one-line summary, the problems: none when Direct3D 11's effects build)."""
+def check(rev: str | None = None, cache: Path | None = None) -> tuple[str, list[str]]:
+    """(a one-line summary, the problems: none when Direct3D 11's effects build). cache: compile_all's."""
     d11, d12 = read(D3D11, rev), read(D3D12, rev)
     try:
         src, why = fx_source(fx_hlsl(d12), d11)
@@ -220,7 +247,7 @@ def check(rev: str | None = None) -> tuple[str, list[str]]:
         wanted = entries(d11)
     except Unfit as e:
         return "can't read the sources", [str(e)]
-    failed = compile_all(src, wanted)
+    failed = compile_all(src, wanted, cache)
     if failed:
         return f"{len(failed)} of {len(wanted)} functions don't compile (one of fx_build's turns every effect off)", failed
     return f"all {len(wanted)} functions compile", []

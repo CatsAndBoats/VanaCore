@@ -57,7 +57,7 @@ type ..\.relver > luajit_relver.txt
 .\buildvm.exe -m recdef -o lj_recdef.h %ALL_LIB% || goto :bad
 .\buildvm.exe -m vmdef -o jit\vmdef.lua %ALL_LIB% || goto :bad
 .\buildvm.exe -m folddef -o lj_folddef.h lj_opt_fold.c || goto :bad
-%LJCOMPILE% lj_*.c lib_*.c || goto :bad
+%LJCOMPILE% /MP lj_*.c lib_*.c || goto :bad
 lib /nologo /nodefaultlib /OUT:..\lua51.lib lj_*.obj lib_*.obj || goto :bad
 del *.obj minilua.exe buildvm.exe
 popd

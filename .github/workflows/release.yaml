@@ -10,13 +10,16 @@ run-name: VanaCore release (${{ inputs.deploy }})
 #             alone. A version already on GitHub (released or pre-released) isn't built again: a release run takes the
 #             next patch number (0.9.9 -> 0.9.10), commits it with a CHANGELOG.md section made from the commits, then
 #             builds. Minor and major are set by hand in version.hpp
-#   build     build-release.bat, the newest published VanaCore App, then signing
-#   deploy    "release" zips the package onto a GitHub pre-release (never latest) with its installer, then
+#   app       with the app box ticked, a new VanaCore App too (app.yaml's build), at the same time as VanaCore's build.
+#             If it fails, nothing is released
+#   build     build-release.bat, the App (this run's, else the newest published), signing, then the installer
+#   deploy    "release" puts the package's zip and installer on a GitHub pre-release (never latest), then
 #             publishes it. "dry run" lists what the package would change on the vanacore build and releases nothing.
 #             "build" only builds and signs
 #   publish   the pre-release's own zip, the exact files released, to the vanacore build on R2 (what
 #             other repositories publish there, CatsEyeXI's plugins and addons, left alone: push_build.py's EXTERNAL),
-#             then the release marked latest, then the newest published App into both, then the installer made again.
+#             then this run's App published, then the release marked latest. Only when a newer App was published while
+#             this ran, that one goes into both and the installer is made again.
 #             Older VanaCore pre-releases, never published, are deleted (their tags are kept)
 #
 # A release never has an unsigned build: without the signing secrets it stops.
@@ -39,6 +42,10 @@ on:
         type: choice
         options: [release, dry run, build]
         default: release
+      app:
+        description: Release a new VanaCore App with it (tick it when app/ changed since the last App release)
+        type: boolean
+        default: false
       deletes:
         description: When published, also remove files from the vanacore build that the package no longer has
         type: boolean
@@ -46,58 +53,21 @@ on:
 
 permissions:
   contents: write
+  actions: read # the build waits for the App's job in its own run
 
 jobs:
-  # The version, ahead of the build, so the job is named with it in the run's job list and the run's summary says
-  # it. (A run's own title can't: it's set before anything is read from the repository.)
-  version:
-    name: Version
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      bumped: ${{ steps.version.outputs.bumped }}
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout version.hpp
-        uses: actions/checkout@v7
-        with:
-          sparse-checkout: src/shared/vanacore/version.hpp
-          sparse-checkout-cone-mode: false
-
-      - name: Read the version
-        id: version
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $source = Get-Content src/shared/vanacore/version.hpp -Raw
-          $base = [regex]::Match($source, 'kVersion\[\] = L"([^"]+)"').Groups[1].Value
-          if (-not $base) { throw 'No kVersion in src/shared/vanacore/version.hpp' }
-          $version = $base
-          $bumped = 'false'
-          # A version already on GitHub, released or pre-released, may be on a player's or a tester's machine: a build
-          # of it again would be a different build under the same name, so the patch number goes up (0.9.9 -> 0.9.10)
-          # until it's one nobody has. (Minor and major are set by hand in version.hpp.) A draft of it is replaced.
-          if ('${{ inputs.deploy }}' -eq 'release') {
-            $tags = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
-              Where-Object { -not $_.draft } | ForEach-Object tag_name)
-            $parts = $version -split '\.'
-            while ($tags -contains "v$version") {
-              $parts[-1] = [string]([int]$parts[-1] + 1)
-              $version = $parts -join '.'
-              $bumped = 'true'
-            }
-          }
-          "bumped=$bumped" >> $env:GITHUB_OUTPUT
-          "version=$version" >> $env:GITHUB_OUTPUT
-          "## VanaCore $version" >> $env:GITHUB_STEP_SUMMARY
+  # The new VanaCore App (app.yaml's build job: its own version, signed, on a pre-release of its own). Nothing needs this
+  # job, so VanaCore builds beside it; the build job waits for it before it puts the App in
+  app:
+    name: VanaCore App
+    if: inputs.app && inputs.deploy == 'release'
+    uses: ./.github/workflows/app.yaml
+    with:
+      with_vanacore: true
+    secrets: inherit
 
   build:
-    name: VanaCore ${{ needs.version.outputs.version }}
-    needs: version
+    name: Build VanaCore
     # push_build.py (the dry run) compares the build's paths as Windows ones, as the Manager and the launcher do
     runs-on: windows-latest
     timeout-minutes: 90
@@ -105,8 +75,9 @@ jobs:
     concurrency:
       group: vanacore-release-build
       cancel-in-progress: false
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      app: ${{ steps.app.outputs.tag }}
 
     steps:
       # Line ends as on the machine the builds on R2 were first pushed from (CRLF): the push compares file hashes with
@@ -119,13 +90,42 @@ jobs:
         with:
           fetch-depth: 0 # the release notes read the history back to the last release's tag
 
-      # ---- Version bump
+      # ---- Version
 
-      # The version job found version.hpp's already on GitHub: set the next patch number, add its CHANGELOG.md section
+      - name: Read the version
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $source = Get-Content src/shared/vanacore/version.hpp -Raw
+          $version = [regex]::Match($source, 'kVersion\[\] = L"([^"]+)"').Groups[1].Value
+          if (-not $version) { throw 'No kVersion in src/shared/vanacore/version.hpp' }
+          $bumped = 'false'
+          # A version already on GitHub, released or pre-released, may be on a player's or a tester's machine: a build
+          # of it again would be a different build under the same name, so the patch number goes up (0.9.9 -> 0.9.10)
+          # until it's one nobody has. (Minor and major are set by hand in version.hpp.) A draft of it is replaced.
+          if ('${{ inputs.deploy }}' -eq 'release') {
+            $tags = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
+              Where-Object { -not $_.draft } | ForEach-Object tag_name)
+            if ($LASTEXITCODE) { throw "Couldn't list the releases" }
+            $parts = $version -split '\.'
+            while ($tags -contains "v$version") {
+              $parts[-1] = [string]([int]$parts[-1] + 1)
+              $version = $parts -join '.'
+              $bumped = 'true'
+            }
+          }
+          "bumped=$bumped" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "## VanaCore $version" >> $env:GITHUB_STEP_SUMMARY
+
+      # version.hpp's is already on GitHub: set the next patch number, add its CHANGELOG.md section
       # made from the commits since the last release, and commit both to the branch (before the build, so the release
       # is of the commit that has them).
       - name: Bump the version
-        if: needs.version.outputs.bumped == 'true'
+        if: steps.version.outputs.bumped == 'true'
         shell: pwsh
         run: |
           $path = 'src/shared/vanacore/version.hpp'
@@ -158,14 +158,46 @@ jobs:
         shell: cmd
         run: build-release.bat
 
-      # VanaCore App (app.yaml releases it on its own): its newest published VanaCoreApp.exe and .dll, signed as they
-      # were released, into the package. Never a draft or a pre-release (an App players don't have yet); publish puts
-      # in a newer one if one is published by then.
+      # Which VanaCore App goes in: the one this run's app job makes (long done by now, usually: waited for, and if it
+      # failed the release stops here), else the newest published one, never a draft or a pre-release (an App players
+      # don't have yet). publish puts in a newer one if one is published by then.
+      - name: Pick the VanaCore App
+        id: app
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW: ${{ inputs.app && inputs.deploy == 'release' }}
+        run: |
+          if ($env:NEW -eq 'true') {
+            $until = (Get-Date).AddMinutes(20)
+            while ($true) {
+              $jobs = (gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100" | ConvertFrom-Json).jobs
+              $job = @($jobs | Where-Object name -eq 'VanaCore App / VanaCore App')[0]
+              if ($job.status -eq 'completed') { break }
+              if ((Get-Date) -gt $until) { throw "The new VanaCore App wasn't built in time: nothing released" }
+              Start-Sleep 5
+            }
+            if ($job.conclusion -ne 'success') { throw "The new VanaCore App failed ($($job.conclusion)): nothing released" }
+          }
+          $apps = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
+            Where-Object { $_.tag_name -like 'app-v*' -and -not $_.draft })
+          if ($LASTEXITCODE) { throw "Couldn't list the releases" }
+          $app = if ($env:NEW -eq 'true') {
+            @($apps | Where-Object prerelease | Sort-Object { [version]($_.tag_name -replace '^app-v', '') } -Descending)[0]
+          } else {
+            @($apps | Where-Object { -not $_.prerelease } | Sort-Object { [datetime]$_.published_at } -Descending)[0]
+          }
+          if ($env:NEW -eq 'true' -and -not $app) { throw "The new VanaCore App's pre-release isn't there: nothing released" }
+          $global:LASTEXITCODE = 0
+          "tag=$($app.tag_name)" >> $env:GITHUB_OUTPUT
+          "VanaCore App: $($app.tag_name)"
+
+      # Its VanaCoreApp.exe and .dll, signed as they were released, into the package
       - name: Bundle VanaCore App
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/bundle_app.ps1 -Repo '${{ github.repository }}' -Folder build/package/VanaCore
+        run: .github/scripts/bundle_app.ps1 -Repo '${{ github.repository }}' -App '${{ steps.app.outputs.tag }}' -Folder build/package/VanaCore
 
       - name: Sign
         shell: pwsh
@@ -239,6 +271,19 @@ jobs:
           if (Test-Path build/package/VanaCore/dlss/nvngx_dlssnr.dll) { throw 'The package has DLSS 5 in it: it must never be released here' }
           Compress-Archive -Path build/package/VanaCore -DestinationPath "build/package/VanaCore-$env:VERSION.zip"
 
+      # Its VanaCoreInstaller.exe (build_installer.ps1), from the same signed package, before anything is released: made
+      # here, nothing is downloaded and unzipped again for it on another machine
+      - name: Installer
+        if: inputs.deploy == 'release'
+        shell: pwsh
+        env:
+          KVU: ${{ secrets.AZURE_KEY_VAULT_URL }}
+          KVI: ${{ secrets.AZURE_CLIENT_ID }}
+          KVT: ${{ secrets.AZURE_TENANT_ID }}
+          KVS: ${{ secrets.AZURE_CLIENT_SECRET }}
+          KVC: ${{ secrets.AZURE_CERT_NAME }}
+        run: .github/scripts/build_installer.ps1 -Version $env:VERSION -Source build/package/VanaCore -Out build/package/installer
+
       - name: Pre-release
         if: inputs.deploy == 'release'
         shell: pwsh
@@ -260,29 +305,23 @@ jobs:
             $notes += @(& .github/scripts/release_notes.ps1)
             "No CHANGELOG.md section for $version, so the release lists the commits, sorted by their wording." >> $env:GITHUB_STEP_SUMMARY
           }
+          # which App it has (bundle_app.ps1 replaces this line when it puts a newer one in)
+          $app = '${{ steps.app.outputs.tag }}' -replace '^app-v', ''
+          if ($app) { $notes += @('', "Includes VanaCore App $app.") }
           $notes | Set-Content -Path build/package/notes.md -Encoding utf8
           # a draft of this version (the old flow's, never released) gives way to this one
           gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
             Where-Object { $_.draft -and $_.name -eq "VanaCore $version" } |
             ForEach-Object { gh api -X DELETE "repos/${{ github.repository }}/releases/$($_.id)"; "Replaced the draft of VanaCore $version" }
-          gh release create $tag "build/package/VanaCore-$version.zip" --prerelease --latest=false `
+          gh release create $tag "build/package/VanaCore-$version.zip" build/package/installer/VanaCoreInstaller.exe `
+            build/package/installer/VanaCore-core-sha256.json --prerelease --latest=false `
             --target (git rev-parse HEAD) --title "VanaCore $version" --notes-file build/package/notes.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "Pre-release VanaCore $version made: it goes to players next." >> $env:GITHUB_STEP_SUMMARY
 
-  # The pre-release's VanaCoreInstaller.exe (installer.yaml), made from the zip just put on it, so testers can install it
-  installer:
-    name: Installer
-    needs: [version, build]
-    if: inputs.deploy == 'release'
-    uses: ./.github/workflows/installer.yaml
-    with:
-      tag: v${{ needs.version.outputs.version }}
-    secrets: inherit
-
   publish:
-    name: VanaCore ${{ needs.version.outputs.version }} to players
-    needs: [version, build, installer]
+    name: VanaCore ${{ needs.build.outputs.version }} to players
+    needs: build
     if: inputs.deploy == 'release'
     # push_build.py compares the build's paths as Windows ones
     runs-on: windows-latest
@@ -296,8 +335,10 @@ jobs:
       cancel-in-progress: false
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      newer_app: ${{ steps.newer.outputs.newer_app }}
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      VERSION: ${{ needs.build.outputs.version }}
+      APP: ${{ needs.build.outputs.app }}
 
     steps:
       - name: Checkout the scripts
@@ -335,6 +376,7 @@ jobs:
           }
           $asset = @($release.assets | Where-Object name -like 'VanaCore-*.zip')[0]
           if (-not $asset) { throw "$($release.name) has no zip" }
+          if ($release.assets.name -notcontains 'VanaCoreInstaller.exe') { throw "$($release.name) has no installer" }
           $zip = Join-Path $env:RUNNER_TEMP $asset.name
           Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream' } `
             -Uri "https://api.github.com/repos/${{ github.repository }}/releases/assets/$($asset.id)" -OutFile $zip
@@ -369,6 +411,23 @@ jobs:
           python .github/scripts/push_build.py vanacore/vanacore --folder '${{ steps.release.outputs.folder }}' @flags
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      # The App this run made, in the vanacore build now: its release published (never latest), its older pre-releases,
+      # never published, deleted. Nothing to do when the App was out already
+      - name: Publish VanaCore App
+        if: inputs.app
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit $env:APP --prerelease=false --latest=false --repo '${{ github.repository }}'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = [version]($env:APP -replace '^app-v', '')
+          foreach ($old in gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
+              Where-Object { $_.tag_name -like 'app-v*' -and $_.prerelease -and -not $_.draft -and [version]($_.tag_name -replace '^app-v', '') -lt $version }) {
+            gh api -X DELETE "repos/${{ github.repository }}/releases/$($old.id)"
+          }
+          "## VanaCore App $version released with it" >> $env:GITHUB_STEP_SUMMARY
+
       - name: Mark it latest
         shell: pwsh
         env:
@@ -381,9 +440,24 @@ jobs:
           }
           "## ${{ steps.release.outputs.name }} released to players (vanacore build and latest release)" >> $env:GITHUB_STEP_SUMMARY
 
-      # VanaCore App: the newest published one into the vanacore build and the release just published. The build's
-      # copy is the App published when it was built, and app.yaml may have published a newer one since.
-      - name: Bundle VanaCore App
+      # VanaCore App: app.yaml may have published a newer one since the build took its copy. Only then is that one put
+      # into the vanacore build and the release just published, and the installer made again
+      - name: Look for a newer VanaCore App
+        id: newer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $newest = @(gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json |
+            Where-Object { $_.tag_name -like 'app-v*' -and -not $_.draft -and -not $_.prerelease } |
+            Sort-Object { [datetime]$_.published_at } -Descending)[0]
+          if ($LASTEXITCODE) { throw "Couldn't list the releases" }
+          $newer = [bool]$newest -and $newest.tag_name -ne $env:APP
+          "newer_app=$("$newer".ToLower())" >> $env:GITHUB_OUTPUT
+          "In the release: $env:APP. Newest published: $($newest.tag_name)"
+
+      - name: Bundle the newer VanaCore App
+        if: steps.newer.outputs.newer_app == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -397,10 +471,11 @@ jobs:
         run: |
           & .github/scripts/bundle_app.ps1 -Repo '${{ github.repository }}' -Build vanacore/vanacore -Release '${{ steps.release.outputs.tag }}'
 
-  # The published release's VanaCoreInstaller.exe made again (installer.yaml): its zip may have a newer App now
+  # The published release's VanaCoreInstaller.exe made again (installer.yaml), when its zip has a newer App now
   installer-published:
     name: Installer (published)
     needs: publish
+    if: needs.publish.outputs.newer_app == 'true'
     uses: ./.github/workflows/installer.yaml
     with:
       tag: ${{ needs.publish.outputs.tag }}
