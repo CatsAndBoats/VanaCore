@@ -61,7 +61,7 @@ constexpr std::ptrdiff_t kSetLocatePrologue = 8, kResizeAt = 0x6C;
 //          the x, y given) is drawn by the shape draw with a scale (FUN_1011F880, thiscall shape: x, y, scale x 1.0,
 //          scale y 1.0, colour 0xE0808080, 0, 0, 0, ret 20h) at +0xBC, +0xBE: the call at +0x3B5, after
 //          push 1.0; push 1.0; push edx; push eax. Then the sub-target's cursor the same way at +0xC0, +0xC2 while
-//          byte +0xB8 is set, in the colour FUN_1014F2F0 picks (the call at +0x3F1): left as the game's
+//          byte +0xB8 is set, in the colour FUN_1014F2F0 picks (the call at +0x3F1)
 constexpr char kDraw[] = "83 EC 08 56 8B F1 57 C6 44 24 0C 01 8A 46 65 84 C0 74 63 66 8B 56 4E 8A 4E 66";
 constexpr std::ptrdiff_t kBarCallA = 0x2D, kBarCallB = 0xE1, kLockFlagAt = 0x2BA, kLockCall = 0x2DC;
 constexpr std::ptrdiff_t kArrowCall = 0x3B5;
@@ -222,17 +222,19 @@ struct Pending {
 };
 Pending g_pending;
 Pending g_bar_pending; // the HP bar's outline
-// The picture in the arrow's place, as the game's draw of the arrow left it this frame: the arrow's point (the
-// owner's +0xBC, +0xBE, in the interface's units) and whose picture (an addon's, else target.arrow.image)
-struct ArrowPending {
+// The picture in an arrow's place, as the game's draw of that arrow left it this frame: the arrow's point (the owner's
+// +0xBC, +0xBE, the sub-target's +0xC0, +0xC2, in the interface's units) and whose picture (an addon's, else
+// target.arrow.image)
+struct ArrowPicture {
+    const char* element = nullptr; // vana.gameui's name for it
     bool set = false;
     int x = 0, y = 0;
     gameui::Picture picture;
+    image::Texture texture; // the picture last asked for, decoded
+    std::wstring loaded;    // its file
+    bool failed = false;    // it couldn't be read (said once)
 };
-ArrowPending g_arrow_pending;
-image::Texture g_arrow_texture; // the picture last asked for, decoded
-std::wstring g_arrow_loaded;    // its file
-bool g_arrow_failed = false;    // it couldn't be read (said once)
+ArrowPicture g_arrow_picture{"target_arrow"}, g_cursor_picture{"sub_target_arrow"};
 text::Sprite g_bar_outline;
 int g_bar_outline_w = 0, g_bar_outline_h = 0, g_bar_outline_margin = 0;
 text::Sprite g_glow;
@@ -592,32 +594,28 @@ std::uint8_t g_cursor = 0; // cursor_stub set it: this draw is the sub-target's 
 // The arrow over the target: left out ([client] target.arrow=0, an addon's vana.gameui.hide('target_arrow')), or kept
 // for a picture in its place (an addon's vana.gameui.image('target_arrow', ...), else the player's target.arrow.image),
 // which draw() puts at its point in VanaCore's interface pass. Otherwise the game's own. The sub-target's cursor comes here
-// too (cursor_stub), only to be drawn as the game does at its own place: target.arrow and target.arrow.image are the arrow's.
+// too (cursor_stub): an addon's 'sub_target_arrow'. target.arrow and target.arrow.image are the arrow's alone.
 void __fastcall arrow_hook(void* shape, void*, int x, int y, float sx, float sy, std::uint32_t colour, int centred, int blend,
                            int skip)
 {
     const bool cursor = g_cursor != 0;
     g_cursor = 0;
-    if (cursor) {
-        const Unscaled plain;
-        g_arrow_game(shape, x, y, sx, sy, colour, centred, blend, skip);
-        return;
-    }
-    if (!g_arrow || gameui::hidden("target_arrow"))
+    ArrowPicture& own = cursor ? g_cursor_picture : g_arrow_picture;
+    if ((!cursor && !g_arrow) || gameui::hidden(own.element))
         return;
     gameui::Picture picture;
-    if (!gameui::pictured("target_arrow", picture)) {
-        if (g_arrow_image.empty()) {
+    if (!gameui::pictured(own.element, picture)) {
+        if (cursor || g_arrow_image.empty()) {
             const Unscaled plain;
             g_arrow_game(shape, x, y, sx, sy, colour, centred, blend, skip);
             return;
         }
         picture.file = g_arrow_image;
     }
-    g_arrow_pending.set = true;
-    g_arrow_pending.x = x;
-    g_arrow_pending.y = y;
-    g_arrow_pending.picture = picture;
+    own.set = true;
+    own.x = x;
+    own.y = y;
+    own.picture = picture;
 }
 
 // The target's status mark: a staff member's GM mark as their picture ([graphics] nameplates.gm, gmicons.hpp), drawn in
@@ -654,11 +652,14 @@ void install_mark()
     log::write(L"Target window: a GM's mark is their staff picture ([graphics] nameplates.gm)");
 }
 
-// Whether the arrow is to be hidden or drawn as a picture, by the player or an addon
+// Whether the arrow or the sub-target's cursor is to be hidden or drawn as a picture, by the player or an addon
 bool arrow_wanted()
 {
-    gameui::Picture picture;
-    return !g_arrow || !g_arrow_image.empty() || gameui::hidden("target_arrow") || gameui::pictured("target_arrow", picture);
+    const auto asked = [](const ArrowPicture& own) {
+        gameui::Picture picture;
+        return gameui::hidden(own.element) || gameui::pictured(own.element, picture);
+    };
+    return !g_arrow || !g_arrow_image.empty() || asked(g_arrow_picture) || asked(g_cursor_picture);
 }
 
 // In place of the sub-target cursor's call: the arrow's hook told which draw this is, then the hook as the game called it
@@ -671,22 +672,21 @@ __declspec(naked) void cursor_stub()
     }
 }
 
-// The draws of the arrow's shape draw after the arrow's own call (the sub-target's cursor): each call of that function within
-// `kCursorSearch` of it whose two 1.0 scales are pushed before it as the arrow's are, the two before them a register each
-// (the arrow's push edx; push eax, the cursor's its own colour's). The count patched; 0 leaves the cursor as the game draws
-// it, which target.scale moves.
+// The draws of the arrow's shape draw after the arrow's own call (the sub-target's cursor, +0x3F1): each call of that
+// function within `kCursorSearch` of it with kCursorBefore before it, the arrow's own pushes but for the shape's load
+// among them (the same in CatsEyeXI's build and retail's). The count patched; 0 leaves the cursor as the game draws it,
+// which target.scale moves and no addon can hide.
+//   push 1.0; push 1.0; mov ecx,[esi+ecx*4+78h]; push edx; push eax
 constexpr std::ptrdiff_t kCursorSearch = 0x80;
+constexpr std::uint8_t kCursorBefore[] = {0x68, 0x00, 0x00, 0x80, 0x3F, 0x68, 0x00, 0x00, 0x80, 0x3F, 0x8B, 0x4C, 0x8E, 0x78, 0x52, 0x50};
 int patch_cursor(std::uintptr_t arrow)
 {
-    constexpr size_t kScales = 10; // (the two push 1.0s, the rest of kArrowBefore being the two registers)
     int done = 0;
     for (std::ptrdiff_t at = 5; at < kCursorSearch; ++at) {
         const std::uintptr_t call = arrow + at;
         if (!is_call(call) || call_target(call) != reinterpret_cast<std::uintptr_t>(g_arrow_game))
             continue;
-        const std::uint8_t* before = reinterpret_cast<const std::uint8_t*>(call - sizeof kArrowBefore);
-        const auto pushes = [](std::uint8_t byte) { return byte >= 0x50 && byte <= 0x57; }; // push r32
-        if (std::memcmp(before, kArrowBefore, kScales) != 0 || !pushes(before[kScales]) || !pushes(before[kScales + 1]))
+        if (std::memcmp(reinterpret_cast<const void*>(call - sizeof kCursorBefore), kCursorBefore, sizeof kCursorBefore) != 0)
             continue;
         if (write_offset(call, reinterpret_cast<std::uintptr_t>(&cursor_stub)))
             ++done;
@@ -705,7 +705,7 @@ void install_hooks()
         write_offset(arrow, reinterpret_cast<std::uintptr_t>(&arrow_hook));
         if (patch_cursor(arrow) == 0)
             log::write(L"Target window: the sub-target's cursor isn't drawn as expected: with target.scale it is drawn at the "
-                       L"window's scale");
+                       L"window's scale, and an addon's sub_target_arrow does nothing");
     } else {
         log::write(L"Target window: the arrow's drawing isn't as expected: target.arrow and target.arrow.image do nothing");
     }
@@ -1213,38 +1213,38 @@ void on_frame()
 
 namespace {
 
-// The picture in the arrow's place: its bottom middle at the arrow's point, its width and height in the interface's
+// The picture in an arrow's place: its bottom middle at the arrow's point, its width and height in the interface's
 // units (its own pixels as units when none are given), moved by the picture's x and y, tinted. The arrow isn't squeezed
 // for [ui] aspect (the renderer leaves it where the game put it, over the world), so nor is this.
-void draw_arrow(void* device, unsigned width, unsigned height)
+void draw_arrow(ArrowPicture& own, void* device, unsigned width, unsigned height)
 {
-    const gameui::Picture& picture = g_arrow_pending.picture;
-    if (picture.file != g_arrow_loaded) {
-        g_arrow_loaded = picture.file;
-        g_arrow_failed = false;
+    const gameui::Picture& picture = own.picture;
+    if (picture.file != own.loaded) {
+        own.loaded = picture.file;
+        own.failed = false;
         image::Pixels pixels;
         if (image::decode_file(picture.file, pixels) && pixels.width > 0 && pixels.height > 0) {
-            g_arrow_texture.set(std::move(pixels));
-            log::write(L"Target window: the arrow's picture is %s (%d x %d)", picture.file.c_str(), g_arrow_texture.width(),
-                       g_arrow_texture.height());
+            own.texture.set(std::move(pixels));
+            log::write(L"Target window: the picture for %hs is %s (%d x %d)", own.element, picture.file.c_str(),
+                       own.texture.width(), own.texture.height());
         } else {
-            g_arrow_texture.set(image::Pixels{});
-            g_arrow_failed = true;
-            log::write(L"Target window: the arrow's picture %s couldn't be read: nothing is drawn in the arrow's place",
+            own.texture.set(image::Pixels{});
+            own.failed = true;
+            log::write(L"Target window: the picture for %hs, %s, couldn't be read: nothing is drawn in its place", own.element,
                        picture.file.c_str());
         }
     }
-    if (g_arrow_failed || g_arrow_texture.empty())
+    if (own.failed || own.texture.empty())
         return;
-    const float wide = picture.width > 0 ? picture.width : static_cast<float>(g_arrow_texture.width());
-    const float tall = picture.height > 0 ? picture.height : static_cast<float>(g_arrow_texture.height());
-    const float left_units = static_cast<float>(g_arrow_pending.x) - wide * 0.5f + picture.x;
-    const float top_units = static_cast<float>(g_arrow_pending.y) - tall + picture.y;
+    const float wide = picture.width > 0 ? picture.width : static_cast<float>(own.texture.width());
+    const float tall = picture.height > 0 ? picture.height : static_cast<float>(own.texture.height());
+    const float left_units = static_cast<float>(own.x) - wide * 0.5f + picture.x;
+    const float top_units = static_cast<float>(own.y) - tall + picture.y;
     float left = 0, top = 0, right = 0, bottom = 0, scale = 0;
     if (!uispace::to_pixels_plain(left_units, top_units, width, height, left, top, scale) ||
         !uispace::to_pixels_plain(left_units + wide, top_units + tall, width, height, right, bottom, scale))
         return;
-    g_arrow_texture.draw(device, left, top, right - left, bottom - top, picture.argb);
+    own.texture.draw(device, left, top, right - left, bottom - top, picture.argb);
 }
 
 } // namespace
@@ -1253,20 +1253,23 @@ void draw(void* device, unsigned width, unsigned height)
 {
     gmicons::draw_mark(device, width, height); // a GM's mark as their staff picture
     draw_name(device, width, height);          // target.font: the name whole in its True Font
-    const bool lock = g_pending.set, bar = g_bar_pending.set, arrow = g_arrow_pending.set;
-    g_pending.set = g_bar_pending.set = g_arrow_pending.set = false;
-    if (!lock && !bar && !arrow)
+    const bool lock = g_pending.set, bar = g_bar_pending.set, arrow = g_arrow_picture.set, cursor = g_cursor_picture.set;
+    g_pending.set = g_bar_pending.set = g_arrow_picture.set = g_cursor_picture.set = false;
+    if (!lock && !bar && !arrow && !cursor)
         return;
     if (device != g_device) {
         g_glow.release();
         g_bar_outline.release();
-        g_arrow_texture.release();
+        g_arrow_picture.texture.release();
+        g_cursor_picture.texture.release();
         g_glow_w = g_glow_h = 0;
         g_bar_outline_w = g_bar_outline_h = 0;
         g_device = device;
     }
     if (arrow)
-        draw_arrow(device, width, height);
+        draw_arrow(g_arrow_picture, device, width, height);
+    if (cursor)
+        draw_arrow(g_cursor_picture, device, width, height);
     float left = 0, top = 0, right = 0, bottom = 0, scale = 0, unused = 0;
     if (lock && uispace::to_pixels(g_pending.left, g_pending.top, width, height, left, top, scale) &&
         uispace::to_pixels(g_pending.right, g_pending.bottom, width, height, right, bottom, unused)) {

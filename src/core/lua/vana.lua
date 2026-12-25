@@ -381,7 +381,8 @@ if vana.gameui ~= nil then
     end
 
     -- gameui.image(element, file[, options]): this addon's picture in place of one of the game's ('target_arrow': the
-    -- arrow over the target). `file` is a PNG (or BMP, JPEG) relative to the addon's folder, or a full path. options:
+    -- arrow over the target; 'sub_target_arrow': the one <st> moves). `file` is a PNG (or BMP, JPEG) relative to the
+    -- addon's folder, or a full path. options:
     -- width and height in the interface's units (left out: the picture's pixels as units; the game's arrow is 20 x 32),
     -- x and y to move it from the game's anchor (the arrow's point, at the picture's bottom middle) in units, color
     -- '#RRGGBB' to tint it, opacity 0 to 1. gameui.image(element) gives the game its own picture back.

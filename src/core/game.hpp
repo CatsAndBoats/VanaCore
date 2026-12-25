@@ -277,7 +277,8 @@ struct Target {
     unsigned sub_index = 0;   // sub target (<st>), when is_sub_target is set
     std::uint32_t sub_id = 0;
     bool sub_active = false;
-    bool is_sub_target = false; // a sub target is being chosen
+    bool is_sub_target = false; // a sub target is being chosen, with a main target to go back to
+    unsigned sub_cursor = 0;    // what the sub-target cursor is on, main target or not; 0 with none being chosen
     bool locked = false;        // locked on
     bool menu_open = false;     // a game menu is open
     // The spot on the ground being aimed at (a Geo- spell's circle, moved off its target): up until the line it was

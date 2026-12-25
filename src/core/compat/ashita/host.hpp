@@ -29,6 +29,10 @@ const char* resource_string(const char* table, uint32_t index, uint32_t language
 // ITarget::SetTarget: entity `index` targeted as the game's own call sites do it. False for one with no actor (out of
 // render range) or when the game's target isn't found. Game thread.
 bool set_target(uint32_t index);
+// The sub-target's cursor put on entity `index` while one is being chosen (<st>, <stpc>, <stnpc>), the main target left as it
+// is: the player still confirms or cancels it. False with none being chosen, while the party list's cursor has the choice
+// (<stpt>, <stal>), or as set_target. Game thread.
+bool set_sub_target(uint32_t index);
 int32_t resource_string_index(const char* table, const char* text, uint32_t language);
 // An item's name in the game's language (IResourceManager::GetItemById's Name[0]), null for none. The item DATs are
 // read the first time (about 0.4 s). Any thread.

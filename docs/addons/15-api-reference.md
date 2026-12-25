@@ -73,8 +73,9 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | `vana.game.entity_by_name(name) → table \| nil` | The same table for the entity with that name, any case; the first by index when two share it |
 | `vana.game.entity(index) → table` | `index`, `id`, `name`, `x`, `y`, `z`, `heading`, `distance` (squared), `speed`, `hpp`, `type`, `race`, `status`, `spawn_flags`, `model_size`, `hitbox_size`, `claim`, `target_index`, `pet_index`, `render_flags`, `name_flags`, `valid_target`, `name_x`, `name_top`, `name_bottom` (its name on the screen, nil while it isn't drawn), `models[9]`; also `distance_yalms`, `is_pc`, `is_npc`, `is_monster`, `is_self`, `claim_id`, `claimed`, `anim_speed`, `door_id`, `render[9]`, `status_server`, `status_event`, `costume_id`, `zone_id`, `animations[10]`, `animation_time`, `animation_step`, `animation_play`, `emote_target_index`, `emote_id`, `linkshell_color`, `name_color`, `campaign_name_flag`, `mount_id`, `last_action_id`, `interaction_target_index`, `ballista_flags`, `fellow_index`, `trust_owner_index`, and for a party or alliance member `party_slot`, `hp`, `mp`, `tp`, `mpp`, `hp_max`, `hp_max_low`, `hp_max_high`, `hp_max_source`, `mp_max`, ... (`hp_max_source` is `'none'` for anyone else) |
 | `vana.game.entity_count() → n` | Entity slots (2304) |
-| `vana.game.target() → table` | `index`, `id`, `active`, `sub_index`, `sub_id`, `sub_active`, `is_sub_target`, `locked`, `menu_open`, `arrow`, `raw[2]` |
+| `vana.game.target() → table` | `index`, `id`, `active`, `sub_index`, `sub_id`, `sub_active`, `is_sub_target`, `sub_cursor` (what the sub-target cursor is on, main target or not; nil: none), `locked`, `menu_open`, `arrow`, `raw[2]` |
 | `vana.game.set_target(index) → bool` | Target that entity |
+| `vana.game.set_sub_target(index) → bool` | Move the sub-target cursor to that entity while one is being chosen (`<st>`, `<stpc>`, `<stnpc>`), the main target left as it is; false with none being chosen |
 | `vana.game.world() → table` | `server_time`, `weather`, `chat_open` |
 | `vana.game.zoning() → bool` | Between zones |
 | `vana.game.server() → table` | `name` (the server's own name, from its lobby's world list: `'CatsEyeXI'`; `nil` until it has come), `host` (the address VanaCore was given for it, lower case; `nil` for PlayOnline as installed), `retail` (`true` for PlayOnline as installed) |
@@ -95,7 +96,7 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | | |
 |---|---|
 | `vana.chat.write(text[, mode])` | A line in the chat log (mode 1 white, 2 green, 68 red, 104 yellow, 106 cream) |
-| `vana.chat.run(line[, mode[, from_addon]])` | Run as typed, next frame; `from_addon`: a line the addon hands the game on its own account (an alias whose command runs its own trigger doesn't run again for it) |
+| `vana.chat.run(line[, mode[, from_addon]])` | Run as typed, next frame; `mode` 1 typed (left out), 2 a macro's, 0 a menu's, which takes a server id as the target (`'/ma "Stone" ' .. id`); `from_addon`: a line the addon hands the game on its own account (an alias whose command runs its own trigger doesn't run again for it) |
 | `vana.chat.game_command(name) → bool` | Whether the game has the command (`'assist'`, `'/p'`), from its own list of them |
 | `vana.chat.preview(key, value)` | VanaCore's own: a chat window's place previewed as /vana's slider drags |
 | `vana.encoding.to_shift_jis(utf8) → sjis` | |
@@ -183,7 +184,7 @@ numbers out). `vana.imgui.types.<Struct>.new()` makes ImGui structures.
 | `vana.gameui.watch(window, fn) → id` | `fn(e)` in the frame the window is drawn: `e.what` `'open'`, `'change'` (anything it shows changed), `'close'`; `e.name`; `e.window` (`window()`'s table, whole; nil at close). `window` a name, `'main_menu'`, `'party_menu'`, `'config_menu'`, `'*'` or a list |
 | `vana.gameui.unwatch(id)` | The watch ended |
 
-Elements: `chat_log`, `chat_input`, `party_list`, `alliance_lists`, `target_window`, `target_arrow` (hide, image),
+Elements: `chat_log`, `chat_input`, `party_list`, `alliance_lists`, `target_window`, `target_arrow`, `sub_target_arrow` (hide, image),
 `status_icons`, `macro_bar`, `network_window`, `nameplates` (hide), `config_menu`, `party_menu.find_member`.
 
 ## `vana.sort` ([Sorting the game's lists](19-sorting.md))

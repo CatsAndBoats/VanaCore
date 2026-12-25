@@ -46,7 +46,7 @@ void before_draw(const void* ctrl);
 void on_frame();
 
 // In VanaCore's interface pass (`width` x `height` the drawn pixels): the glowing border of target.lock=glow, and the
-// picture in the arrow's place (target.arrow.image, an addon's vana.gameui.image('target_arrow')).
+// pictures in the arrows' places (target.arrow.image, an addon's vana.gameui.image('target_arrow' or 'sub_target_arrow')).
 void draw(void* device, unsigned width, unsigned height);
 
 // In ImGui's frame (vana.layout.outline('target')): the window's place drawn as a box (outline.hpp), where target.x and

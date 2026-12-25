@@ -43,6 +43,7 @@ constexpr Known kKnown[] = {
     {{"alliance_lists", "Alliance lists", kHide}, {"menu    raid1   ", "menu    raid2   "}},
     {{"target_window", "Target window", kHide | kMove}, {"menu    targetwi"}},
     {{"target_arrow", "Target arrow", kHide | kImage}, {}}, // the arrow over the target: targetwin.cpp asks hidden() and pictured()
+    {{"sub_target_arrow", "Sub-target arrow", kHide | kImage}, {}}, // the one <st> moves: targetwin.cpp's too
     {{"status_icons", "Status icons", kHide}, {"menu    buff    "}},
     {{"macro_bar", "Macro bar", kHide}, {"menu    mcr1pall", "menu    mcr2pall", "menu    mcr1long", "menu    mcr2long"}},
     {{"network_window", "Network window", kHide}, {"menu    netstat "}},

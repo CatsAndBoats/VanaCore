@@ -100,11 +100,12 @@ constexpr size_t kHpMax = 0x00, kMpMax = 0x04, kMainJob = 0x08, kMainJobLevel = 
                  kMeritBits = 0x1F0, kMeritPointsMax = 0x1F2, kJobPoints = 0x1F8, kJobPointsEntry = 6, kHomepoints = 0x28C,
                  kStatusIcons = 0x2CC, kStatusTimers = 0x30C, kZoning = 0x3AC, kSubMap = 0x3F0, kBuffs = 0x3F8;
 }
-// Target fields (two 0x28-byte entries, then flags).
-constexpr size_t kTargetSize = 0x78;
+// Target fields (two 0x28-byte entries, then flags; kChoosing what the game calls when a sub target is confirmed, 0 while
+// none is being chosen).
+constexpr size_t kTargetSize = 0xC8;
 namespace target_field {
 constexpr size_t kEntry = 0x28, kIndex = 0x00, kServerId = 0x04, kArrowX = 0x10, kArrowZ = 0x14, kArrowY = 0x18, kActive = 0x20,
-                 kArrowActive = 0x22, kIsSubTarget = 0x52, kLocked = 0x5C, kMenuOpen = 0x74;
+                 kArrowActive = 0x22, kIsSubTarget = 0x52, kLocked = 0x5C, kMenuOpen = 0x74, kChoosing = 0xC4;
 }
 
 bool g_resolved = false;
@@ -775,6 +776,9 @@ bool target(Target& out)
     out.sub_index = out.is_sub_target ? get<std::uint32_t>(sub, kIndex) : 0;
     out.sub_id = out.is_sub_target ? get<std::uint32_t>(sub, kServerId) : 0;
     out.sub_active = out.is_sub_target && sub[kActive] != 0;
+    // kIsSubTarget is set only when there was a main target to go back to; with none, the first entry is still the sub target
+    const bool choosing = out.is_sub_target || get<std::uint32_t>(raw, kChoosing) != 0;
+    out.sub_cursor = choosing && raw[kActive] != 0 ? get<std::uint32_t>(raw, kIndex) : 0;
     out.locked = (get<std::uint32_t>(raw, kLocked) & 1) != 0;
     out.menu_open = raw[kMenuOpen] != 0;
     // The first entry's, as the game's own /ma reads it. The place stays in memory after the byte is cleared: not then.

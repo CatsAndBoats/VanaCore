@@ -43,7 +43,7 @@ callbacks already use. Strings are UTF-8.
 | `gameui_hide(element, 1 \| 0)` | `vana.gameui.hide` / `show`: an element, or any of the game's windows by its name (`"configwi"`) |
 | `gameui_move(element, x, y, holder, size)` | `vana.gameui.move`: percents of the interface. `VANACORE_HELD` while another holds it |
 | `gameui_unmove(element)` | back to the player's own setting |
-| `gameui_image(element, &image, holder, size)` | `vana.gameui.image` (`"target_arrow"`): a `VanaCoreImage` (full path, size, offset, tint) |
+| `gameui_image(element, &image, holder, size)` | `vana.gameui.image` (`"target_arrow"`, `"sub_target_arrow"`): a `VanaCoreImage` (full path, size, offset, tint) |
 | `gameui_unimage(element)` | the game's own picture again |
 | `gameui_hidden_by(element, out, size)` | who has it hidden (`"FancyChat, yunaui"`); returns the length |
 | `game_on_top(1 \| 0, flags)` | `vana.ui.game_on_top`: the game's windows drawn over your ImGui windows where they meet |

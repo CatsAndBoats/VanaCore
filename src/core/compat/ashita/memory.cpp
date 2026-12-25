@@ -1152,15 +1152,19 @@ bool actor_of(std::uintptr_t actor, const FFXI::entity_t* e)
     }
 }
 
-} // namespace
+// The target manager while a sub-target is being chosen: +0xC4 what's called when it's confirmed (0 while none is), +0x59
+// set while the choice is the party list's cursor's (<stpt>, <stal>)
+constexpr std::ptrdiff_t kSubChosen = 0xC4, kSubParty = 0x59;
 
 // The game's own call sites target an entity with the target manager's SetTarget(actor, 1, 0), thiscall, ret 0xC (the
 // pointer manager's target.settarget: mov ecx,[manager]; add esp,8; test ecx,ecx; je; test eax,eax; je; push 0; push 1;
 // push eax; call). It takes the entity's actor, not the entity - it reads the entity back from the actor's +0x70 - and given
-// the entity it faulted (from XI on Anything, rubymatrix/xi-on-anything 79ceb05).
-bool set_target(uint32_t index)
+// the entity it faulted (from XI on Anything, rubymatrix/xi-on-anything 79ceb05). The 1 is which target: while a sub-target
+// is being chosen, the main one (the manager's second entry); 0 is the first entry, the sub-target then, as Tab and the
+// mouse call it. With none being chosen both are the main target.
+bool target_entity(uint32_t index, bool sub)
 {
-    using SetTargetFn = bool(__thiscall*)(void* manager, void* actor, int a, int b);
+    using SetTargetFn = bool(__thiscall*)(void* manager, void* actor, int main, int in_event);
     static SetTargetFn fn = nullptr;
     static void** manager = nullptr;
     static bool searched = false;
@@ -1177,14 +1181,23 @@ bool set_target(uint32_t index)
     }
     if (fn == nullptr || manager == nullptr || *manager == nullptr)
         return false;
+    const char* target = static_cast<const char*>(*manager);
+    if (sub && (*reinterpret_cast<const std::uint32_t*>(target + kSubChosen) == 0 || target[kSubParty] != 0))
+        return false;
     FFXI::entity_t* e = entity(index);
     const std::uintptr_t actor = e != nullptr ? e->ActorPointer : 0;
     // no actor (out of render range), or one that isn't this entity's (or is already gone)
     if (actor == 0 || !actor_of(actor, e))
         return false;
-    fn(*manager, reinterpret_cast<void*>(actor), 1, 0);
-    return true;
+    const bool taken = fn(*manager, reinterpret_cast<void*>(actor), sub ? 0 : 1, 0);
+    return taken || !sub;
 }
+
+} // namespace
+
+bool set_target(uint32_t index) { return target_entity(index, false); }
+
+bool set_sub_target(uint32_t index) { return target_entity(index, true); }
 
 const uint8_t* ability_bits()
 {

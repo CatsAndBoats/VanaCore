@@ -2132,14 +2132,6 @@ int game_zone_weathers(lua_State* L)
     return 1;
 }
 
-// vana.game.set_target(index): entity `index` targeted as the game's own call sites do it (Ashita's ITarget::SetTarget); false
-// for one with no actor (out of render range)
-int game_set_target(lua_State* L)
-{
-    lua_pushboolean(L, ashita::set_target(static_cast<std::uint32_t>(luaL_checkinteger(L, 1))));
-    return 1;
-}
-
 // vana.game.world(): { server_time (Unix seconds, from the server's last packets; 0 before any), weather (the zone's,
 // Windower's weather id), chat_open (the chat line is open) }
 int game_world(lua_State* L)
@@ -2637,7 +2629,7 @@ int game_self(lua_State* L)
     return static_cast<int>(std::size(values));
 }
 
-#include "lua_api_target.h" // game.target()
+#include "lua_api_target.h" // game.target(), set_target(), set_sub_target()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // vana.gamepad: the controllers Windows lists, for /vana > Client > Gamepads.
@@ -2801,6 +2793,7 @@ void open_game(lua_State* L)
     set_function(L, "player_zone", &game_player_zone);
     set_function(L, "zone_weathers", &game_zone_weathers);
     set_function(L, "set_target", &game_set_target);
+    set_function(L, "set_sub_target", &game_set_sub_target);
     set_function(L, "world", &game_world);
     set_function(L, "target", &game_target);
     set_function(L, "self", &game_self);

@@ -428,14 +428,30 @@ local t = vana.game.target()
 |-------|------|
 | `index`, `id`, `active` | The main target (`index` 0 and `active` false: none) |
 | `sub_index`, `sub_id`, `sub_active` | The sub target, while one is being chosen (`<st>`) |
-| `is_sub_target` | A sub target is being chosen |
+| `is_sub_target` | A sub target is being chosen with a main target selected. With no main target this stays false, and `index` is the sub target |
+| `sub_cursor` | The index the sub-target cursor is on, with or without a main target; nil while none is being chosen |
 | `locked` | Locked on |
 | `menu_open` | A game menu is open |
 | `arrow` | `{ x, y, z }`: the spot on the ground being aimed at (a Geo- spell's circle, moved off its target), nil while none is. Still there as the aimed line runs (`text_out`) |
 | `raw` | `[1..2]` `{ index, id, active }`: the game's two entries as they are |
 
 ```lua
-vana.game.set_target(index)   -- targets that entity as the game's own code does; false if it has no actor (out of range)
+vana.game.set_target(index)       -- targets that entity as the game's own code does; false if it has no actor (out of range)
+vana.game.set_sub_target(index)   -- moves the sub-target cursor to it, while one is being chosen; the main target stays
+```
+
+`set_target` always changes the main target, even while a sub target is being chosen. `set_sub_target` moves the cursor
+`<st>`, `<stpc>` or `<stnpc>` has up, whether or not there's a main target, and the player still confirms or cancels it as
+usual. It returns false when none is being chosen, while the choice is the party list's (`<stpt>`, `<stal>`), or when the
+entity has no actor. It doesn't check that the action suits the target: the game says so itself when it's confirmed.
+
+To cast on an entity straight away, with no cursor, give its server id in the target's place and run the line in mode 0,
+as one of the game's own menus does. The game takes an id only from its menus, not from a typed line (mode 1, what `run`
+uses when it's left out) or a macro (2), which answer with a command error:
+
+```lua
+local mob = vana.game.entity(index)
+vana.chat.run('/ma "Stone" ' .. mob.id, 0)
 ```
 
 The `target_change` event fires when the main target changes, with the old and new indexes.

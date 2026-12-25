@@ -90,6 +90,61 @@ return vana.game.target()   -- index, id, active, sub target, locked, menu_open]
 local t = vana.game.target()
 if t == nil or not t.active then return 'no target' end
 return vana.game.entity(t.index)   -- position, heading, hpp, status, flags, models ...]=] },
+        { name = 'Where the sub-target cursor is', code = [=[
+-- target().sub_cursor: the index the sub-target cursor (<st>, <stpc>, <stnpc>) is on, with or without a main target; nil
+-- while none is being chosen. Try "Run every second", then use /ma "Cure" <st> or type /target <st>.
+local t = vana.game.target()
+if t == nil or t.sub_cursor == nil then return 'no sub target is being chosen' end
+local e = vana.game.entity(t.sub_cursor)
+return { sub_cursor = t.sub_cursor, name = e and e.name, main_target = t.active and t.index or 'none' }]=] },
+        { name = 'Move the sub-target cursor to a monster', code = [=[
+-- vana.game.set_sub_target(index): moves the cursor of a sub target being chosen (<st>, <stpc>, <stnpc>) to that entity and
+-- leaves the main target as it is; the player still confirms or cancels it. An index tells monsters of the same name apart,
+-- so a nameplate can be clicked to pick its own. false: none is being chosen, the party list has the choice (<stpt>,
+-- <stal>) or the entity is out of range. vana.game.set_target(index) changes the main target instead.
+-- Run, then start a spell with <stnpc> within 20 seconds: the cursor goes to the nearest monster it isn't already on.
+if vana.game.set_sub_target == nil then return 'this VanaCore has no vana.game.set_sub_target' end
+local function nearest_monster(besides)
+    local best
+    for index = 0, 0x3FF do
+        local e = index ~= besides and vana.game.entity(index)
+        if e and bit.band(e.spawn_flags, 0x10) ~= 0 and e.hpp > 0 and e.valid_target and e.distance < 400
+            and (best == nil or e.distance < best.distance) then
+            best = e
+        end
+    end
+    return best
+end
+local stop_at = vana.time.clock() + 20
+vana.on('present', function ()
+    local t = vana.game.target()
+    local on = t and t.sub_cursor
+    if on == nil and vana.time.clock() < stop_at then return end
+    vana.off('present', 'apiexplorer_sub_target')   -- once
+    if on == nil then return apiexplorer_report('No sub target was chosen in 20 seconds.') end
+    local e = nearest_monster(on)
+    if e == nil then return apiexplorer_report('No other monster within 20 yalms.') end
+    local moved = vana.game.set_sub_target(e.index)
+    apiexplorer_report(('set_sub_target(%d) -> %s   (%s, %.1f yalms)'):format(e.index, tostring(moved), e.name, math.sqrt(e.distance)))
+end, 'apiexplorer_sub_target')
+return 'Now start a spell or ability with <stnpc>.']=] },
+        { name = 'Cast on an entity by its server id (no cursor)', code = [=[
+-- vana.chat.run(line, 0): mode 0 runs the line as one of the game's own menus does, and only then does the game take a server
+-- id as the target. A typed line (mode 1, what run uses when it's left out) or a macro's (2) answers with a command error.
+-- No cursor and no change of target. This really casts: on your target, or on yourself with none. Change the spell to suit.
+local spell = 'Cure'
+local t = vana.game.target()
+local index = t and t.active and t.index
+if not index then
+    local party = vana.game.party()
+    local me = party and party.members[1]
+    index = me and me.active and me.target_index
+end
+local e = index and index ~= 0 and vana.game.entity(index)
+if not e then return 'not in the world' end
+local line = ('/ma "%s" %d'):format(spell, e.id)
+vana.chat.run(line, 0)
+return { line = line, on = e.name }]=] },
         { name = 'The target\'s HP and max HP (asks the server)', code = [=[
 -- The game tells you a monster's HP only as a percent. CatsEyeXI's server will say the numbers. This shows the answers
 -- exactly as your callback gets them: a list with one struct for each id asked (up to 8), in the order asked:
@@ -868,6 +923,23 @@ return next(out) ~= nil and out or 'nothing is hidden by an addon or plugin']=] 
 vana.gameui.hide('menuwind')
 vana.tasks.once(5, function () vana.gameui.show('menuwind') end)
 return 'menuwind hidden: it comes back in 5 seconds.']=] },
+        { name = 'My own picture for the sub-target arrow', code = [=[
+-- vana.gameui.image(element, file[, options]): your picture in place of the arrow <st> moves ('sub_target_arrow'), or of the
+-- one over the main target ('target_arrow'): each on its own. file: a PNG in your addon's folder, or a full path. options:
+-- width and height (the game's arrow is 20 x 32), x and y to move it, color '#RRGGBB', opacity. Only the picture changes:
+-- targeting works as before. Run, then start a spell with <st>.
+vana.gameui.show('sub_target_arrow')
+vana.gameui.image('sub_target_arrow', vana.paths.install .. '\\addons\\vanacore\\vana\\logo.png',
+    { width = 32, height = 32, color = '#80C0FF' })
+return 'The sub-target arrow is a picture now. "Give the sub-target arrow back" undoes it.']=] },
+        { name = 'Hide the sub-target arrow', code = [=[
+-- Not drawn while this addon holds it, for an addon that marks the sub target itself: vana.game.target().sub_cursor says which
+-- entity it's on. The main target's arrow stays; vana.gameui.hide('target_arrow') is that one.
+return vana.gameui.hide('sub_target_arrow')]=] },
+        { name = 'Give the sub-target arrow back', code = [=[
+-- VanaCore does this too when your addon unloads.
+vana.gameui.image('sub_target_arrow')
+return vana.gameui.show('sub_target_arrow')]=] },
     } },
     -- Each of these is a one-shot test: Run sets the trigger and says what to do; when it fires, the trigger reports
     -- here (apiexplorer_report, below) and removes itself. One test waits at a time: a new Run replaces it.

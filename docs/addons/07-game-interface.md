@@ -73,6 +73,7 @@ of names (or `nil`); fancychat counts for `chat_log` and `chat_input`, and the X
 | `alliance_lists` | Alliance lists (both) | yes | | | |
 | `target_window` | Target window | yes | yes | | |
 | `target_arrow` | The arrow over the target | yes | | | | yes |
+| `sub_target_arrow` | The arrow `<st>` moves, over the sub target | yes | | | | yes |
 | `status_icons` | Status icons | yes | | | |
 | `macro_bar` | Macro bar (all four palettes) | yes | | | |
 | `network_window` | Network window | yes | | | |
@@ -115,7 +116,8 @@ Usually hidden together.
 
 The arrow the game draws over the targeted character's head, 20 x 32 interface units with its point at the target.
 
-- **`hide`**: not drawn. Targeting is unchanged, and the sub-target cursor (the one `<st>` moves) stays the game's.
+- **`hide`**: not drawn. Targeting is unchanged, and the sub-target's arrow (the one `<st>` moves) stays: that's
+  `sub_target_arrow`.
 - **`image`**: your own picture in its place:
 
 ```lua
@@ -132,6 +134,18 @@ vana.gameui.image('target_arrow')                               -- the game's ar
   player's own `[client] target.arrow.image`. The picture is drawn in VanaCore's interface pass, over the game's
   windows, where the game had the arrow; a picture that can't be read is said in vanacore.log and nothing is drawn.
   The player's **Show the arrow over the target** off hides it, picture or not.
+
+### `sub_target_arrow`
+
+The arrow over the sub target while one is being chosen (`<st>`, `<stpc>`, `<stnpc>`), with or without a main target. It
+takes `hide` and `image` just as `target_arrow` does, apart from it: changing one leaves the other alone, and the player's
+own arrow settings don't touch this one. The game tints its own arrow by whether the action suits the target; your
+picture keeps the `color` you give it.
+
+```lua
+vana.gameui.image('sub_target_arrow', 'sub.png', { color = '#80C0FF' })
+vana.gameui.hide('sub_target_arrow')
+```
 
 ### `status_icons`, `macro_bar`, `network_window`
 
