@@ -375,10 +375,12 @@ bool mouse(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
     const int delta = wheel ? GET_WHEEL_DELTA_WPARAM(wparam) : 0;
     const bool press = message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN;
     const bool release = message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP;
-    // ImGui's windows, under VanaCore's own (a press or wheel over one of those is theirs): a press or
-    // wheel over one is ImGui's alone, as is the release of a press it took
-    const bool by_gui = !((press || wheel) && ui::boxes_block_mouse(in_ui.x, in_ui.y)) &&
-                        gui::on_mouse(type, in_ui.x, in_ui.y, delta);
+    // ImGui's windows, under addons' boxes that take the mouse (a press or wheel over one of those is theirs): a press or
+    // wheel over one is ImGui's alone, as is the release of a press it took. VanaCore's own windows come before the boxes: a
+    // Windower addon with a mouse handler has every picture it draws take the mouse, see-through ones too, and /vana's
+    // buttons under one did nothing
+    const bool by_box = (press || wheel) && ui::boxes_block_mouse(in_ui.x, in_ui.y) && !gui::own_at(in_ui.x, in_ui.y);
+    const bool by_gui = !by_box && gui::on_mouse(type, in_ui.x, in_ui.y, delta);
     if (wheel && !by_gui && mapwin::on_wheel(in_ui.x, in_ui.y, delta)) // [client] map.wheel: the map zooms
         return true;
     const bool by_plugins = !by_gui && plugins::on_mouse(type, in_game.x, in_game.y, delta, wparam);

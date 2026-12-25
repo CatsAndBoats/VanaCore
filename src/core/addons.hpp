@@ -52,7 +52,7 @@ void on_frame();
 // "ashita/fancychat"); null when none did. Ashita addons don't hear that, unless it's their own window: their handlers
 // don't look at e.blocked (Ashita's own fonts and primitives libraries, equipmon), so they'd act on a click or wheel turn
 // meant for the window over them, but fancychat scrolls its own chat window by its 'mouse' event's wheel, not ImGui's.
-// Windower's and VanaCore's hear it as blocked.
+// Windower's and VanaCore's hear it as blocked, but for Windower's when it's VanaCore's own window (gui::taken_by_own).
 bool on_mouse(int type, int x, int y, int game_x, int game_y, int delta, bool blocked, const std::string* by_gui);
 
 // A key message (WM_KEYDOWN, WM_KEYUP and the SYS ones): each addon's 'key' event, (wparam, lparam,

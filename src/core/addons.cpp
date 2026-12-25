@@ -3090,6 +3090,9 @@ bool on_mouse(int type, int x, int y, int game_x, int game_y, int delta, bool bl
         if (addon.unload_requested || !addon.mouse ||
             (by_gui != nullptr && addon.context.flavour == Flavour::Ashita && *by_gui != "ashita/" + addon.context.name))
             continue;
+        // a press on VanaCore's own window isn't one on what a Windower addon has under it as well (most don't look at `blocked`)
+        if (by_gui != nullptr && addon.context.flavour == Flavour::Windower && gui::taken_by_own())
+            continue;
         lua_State* L = addon.L;
         push_hook(addon, "raise");
         lua_pushliteral(L, "mouse");

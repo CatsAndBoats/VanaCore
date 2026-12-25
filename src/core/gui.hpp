@@ -63,6 +63,12 @@ bool blocks_mouse(int x, int y);
 bool blocks_mouse(int x, int y, std::string* owner);
 // Whose window the last message on_mouse took (true) was over; for a release, the press it took. Game thread.
 const std::string& taken_by();
+// ... and it was over one of VanaCore's own (own_at).
+bool taken_by_own();
+// True when what's in front at (x, y), in interface pixels, of all that takes the mouse here is VanaCore's own: one of its
+// windows (/vana, the HUD Manager, their menus) or a box of take_mouse's (Addon View). A press there is its, whatever box of an
+// addon's lies there too (ui::boxes_block_mouse). Any thread.
+bool own_at(int x, int y);
 // Where the game's windows are drawn over ImGui's (raise.cpp: the auto-translate list, the windows over
 // fancychat's chat), in the game's pixels, set each frame: the mouse there is the game's. ImGui's
 // windows under them don't take a press there and aren't hovered, unless a popup is open or ImGui holds

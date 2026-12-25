@@ -77,7 +77,7 @@ void release();
 // True when (x, y), in back buffer pixels, is over a visible box marked block_mouse, or over an
 // ImGui window that takes the mouse (gui.hpp), as last drawn. Any thread.
 bool blocks_mouse(int x, int y);
-// ... the boxes alone (drawn over ImGui's windows, so the first to have a press there).
+// ... the boxes alone (drawn over ImGui's windows, so the first to have a press there, but for VanaCore's own: gui::own_at).
 bool boxes_block_mouse(int x, int y);
 
 // (x, y) in the interface's pixels (the mouse) put into the pixels of `group`'s boxes as their addon placed them, before

@@ -79,6 +79,8 @@ int g_cursor = ImGuiMouseCursor_Arrow; // the cursor shape last set
 // inside one frame still reads as a click).
 constexpr int kButtons = 5;
 unsigned g_taken = 0;           // presses ImGui took (over its windows), not yet let go
+unsigned g_taken_own = 0;       // ... those over VanaCore's own (own_at)
+bool g_last_own = false;        // the last message on_mouse took was over one of those (taken_by_own)
 std::string g_taken_owner[kButtons]; // ... whose window each was over (owner_at)
 std::string g_last_owner;       // whose window the last message on_mouse took was over (taken_by)
 bool g_keys_taken[256] = {};    // key presses ImGui took: their releases are its too
@@ -92,6 +94,7 @@ bool g_capture_all = false; // a popup is open: a click anywhere is ImGui's (it 
 std::string g_capture_owner; // ... whose
 std::vector<RECT> g_covered; // the game's windows drawn over ImGui's (set_covered): the mouse there is the game's
 std::vector<RECT> g_rects_own; // those of g_rects that are VanaCore's own windows', which are over the game's (draw_own_over)
+std::vector<bool> g_rects_front; // each of g_rects: VanaCore's own (its windows, take_mouse's), over addons' boxes for the mouse (own_at)
 std::vector<RECT> g_taken_rects; // take_mouse's this frame (game thread), published with the windows'
 std::atomic<bool> g_wants_keyboard{false};
 std::atomic<int> g_gamepad_frames{0}; // frames left of vana.gamepad.nav(true)
@@ -396,6 +399,7 @@ void publish()
 {
     std::vector<RECT> rects, own;
     std::vector<std::string> owners;
+    std::vector<bool> front;
     bool capture_all = false;
     std::string capture_owner;
     if (shown()) {
@@ -409,12 +413,14 @@ void publish()
             rects.push_back({static_cast<LONG>(r.Min.x - edge), static_cast<LONG>(r.Min.y - edge),
                              static_cast<LONG>(r.Max.x + edge + 1), static_cast<LONG>(r.Max.y + edge + 1)});
             owners.push_back(owner_of_window(window));
-            if (own_window(window->RootWindow))
+            front.push_back(own_window(window->RootWindow));
+            if (front.back())
                 own.push_back(rects.back());
         }
         for (const RECT& r : g_taken_rects) {
             rects.push_back(r);
             owners.emplace_back();
+            front.push_back(true);
         }
         capture_all = g.OpenPopupStack.Size > 0 && g.IO.WantCaptureMouse && !popup_hidden();
         if (capture_all && g.OpenPopupStack.back().Window != nullptr)
@@ -424,6 +430,7 @@ void publish()
     g_rects.swap(rects);
     g_rects_own.swap(own);
     g_rects_owner.swap(owners);
+    g_rects_front.swap(front);
     g_capture_all = capture_all;
     g_capture_owner.swap(capture_owner);
     ReleaseSRWLockExclusive(&g_rects_lock);
@@ -1047,6 +1054,7 @@ bool on_mouse(int type, int x, int y, int delta)
         if (!over)
             return false;
         g_last_owner = owner;
+        g_last_own = own_at(x, y);
         const float wheel = static_cast<float>(delta) / WHEEL_DELTA;
         if (message == WM_MOUSEWHEEL)
             io.AddMouseWheelEvent(0.0f, wheel);
@@ -1067,12 +1075,16 @@ bool on_mouse(int type, int x, int y, int delta)
             g_taken |= 1u << button;
             g_taken_owner[button] = owner;
             g_last_owner = owner;
+            g_last_own = own_at(x, y);
+            g_taken_own = g_last_own ? g_taken_own | 1u << button : g_taken_own & ~(1u << button);
         }
         return over;
     }
     const bool taken = (g_taken & (1u << button)) != 0;
-    if (taken)
+    if (taken) {
         g_last_owner = g_taken_owner[button];
+        g_last_own = (g_taken_own & (1u << button)) != 0;
+    }
     g_taken &= ~(1u << button);
     return taken;
 }
@@ -1186,6 +1198,22 @@ bool blocks_mouse(int ui_x, int ui_y, std::string* owner)
     return over;
 }
 
+bool own_at(int ui_x, int ui_y)
+{
+    const float x = static_cast<float>(ui_x) * g_game_per_ui_x, y = static_cast<float>(ui_y) * g_game_per_ui_y;
+    bool own = false;
+    AcquireSRWLockShared(&g_rects_lock);
+    for (size_t i = g_rects.size(); i-- > 0;) { // front first
+        const RECT& r = g_rects[i];
+        if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
+            own = g_rects_front[i];
+            break;
+        }
+    }
+    ReleaseSRWLockShared(&g_rects_lock);
+    return own;
+}
+
 void take_mouse(float x0, float y0, float x1, float y1)
 {
     if (g_in_frame)
@@ -1196,6 +1224,11 @@ void take_mouse(float x0, float y0, float x1, float y1)
 const std::string& taken_by()
 {
     return g_last_owner;
+}
+
+bool taken_by_own()
+{
+    return g_last_own;
 }
 
 void set_covered(const std::vector<RECT>& rects)
