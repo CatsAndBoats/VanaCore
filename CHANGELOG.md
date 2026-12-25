@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.93
+
+### Fixed
+- Buttons and tabs in the /vana window, the HUD Manager and /hud's Addon View should no longer ignore clicks while a Windower addon has something on screen in the same place. Once a Windower addon handles the mouse, every picture and text it draws takes the mouse, see-through ones too, and those boxes were asked before VanaCore's own windows, so a press over one never reached the window it was meant for. VanaCore's own windows now come first wherever they are in front, and a Windower addon doesn't hear a click one of them took, so one click doesn't act twice. Other addons' windows are as before (src\core\window.cpp, src\core\gui.cpp, src\core\gui.hpp, src\core\addons.cpp, src\core\addons.hpp, src\core\ui.hpp)
+
 ## 0.9.92
 
 ### Fixed
