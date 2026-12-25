@@ -3996,8 +3996,10 @@ local function show_prim(p)
         x = math.floor(ux(p.x)), y = math.floor(uy(p.y)), width = width, height = height,
         color = p.color, visible = p.visible and not empty,
         -- an addon whose windows take clicks (a mouse handler of its own): a press over its primitives is taken before the
-        -- game sees it (VanaCore's mouse hook), so dragging its window doesn't drag in the game too
-        block_mouse = own_mouse,
+        -- game sees it (VanaCore's mouse hook), so dragging its window doesn't drag in the game too. Not over one that's
+        -- wholly see-through: on Windower a primitive never takes the mouse by itself, and TrustSupport keeps its window's
+        -- pictures shown at alpha 0 from its load until that window is first closed, a big area where no click did anything
+        block_mouse = own_mouse and p.color >= 0x1000000,
         part = p.part,
     }
     if image then
