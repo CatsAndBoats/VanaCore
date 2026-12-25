@@ -139,8 +139,8 @@ static int sea_level(float* y)
     return 0;
 }
 
-/* own: the game's own water (a tile found by its shape, a water model's level sheet), which is water wherever it lies: only the
- * floors' box is needed to tell it reaches the rim. The zone's collision needn't have water floors for it (Lower Jeuno's harbour:
+/* own: the game's own water (1 a tile found by its shape or a water model's solid sheet, 2 a water model's see-through one), which is
+ * water wherever it lies: only the floors' box is needed to tell it reaches the rim. The zone's collision needn't have water floors for it (Lower Jeuno's harbour:
  * no one wades in it, so its collision has none at the rim, and with sea_zone() asked of every tile the sea's level was never set
  * and water.horizon drew nothing). 0: a chunk of the ground's water (water.detect=2), a sea's only in a zone with a sea (a
  * stream's end near the rim is none) */
@@ -228,6 +228,18 @@ static int sea_agrees(float y)
     return g_wfloor.zone == 50 && g_wfloor.rim_n && fabsf(y - g_wfloor.rim_y) <= 0.1f;
 }
 
+/* A see-through sheet of the game's own water (own 2) with the tile that set the sea's level (its box) all under it: the sea's surface,
+ * and the tiles its bed. Port San d'Oria's tiles lie at 6.0, a black sheet of the game's on them, and its surface is sheets at 1.5,
+ * wider than any of the tiles, so no one sheet drawn twice. Taken at the bed, VanaCore's sea lay on the black sheet with no depth of
+ * water and faded out there, and the surface was left to the sheets alone, which the game draws after any effect near the player
+ * (they're sorted 100 yalms nearer than they are): with one playing (an item used by the water) they came after the scene's end, and
+ * the harbour was black down to its bed (2026-12-25) */
+static int sea_covers(const float box[4], int own)
+{
+    return own == 2 && g_sea.n && box[0] <= g_sea.box[0] + 0.5f && box[1] <= g_sea.box[1] + 0.5f && box[2] >= g_sea.box[2] - 0.5f &&
+           box[3] >= g_sea.box[3] - 0.5f;
+}
+
 static void sea_note(const float lo[3], const float hi[3], int own)
 {
     const int agrees = !own && sea_agrees(hi[1]);
@@ -251,15 +263,16 @@ static void sea_note(const float lo[3], const float hi[3], int own)
      * 2026-11-23). So the sheet that set the level (its x and z box) drawn again more than SEA_PLANES (sheets nearer than that are
      * one sea: Lower Jeuno's harbour) and up to SEA_STACK over it is the sea's surface, and the level that was its under-sheet:
      * dropped with the sea's tiles (sea_own), never the level again. Another water higher up at the rim (a river's end) is another
-     * box and leaves the level as it was */
+     * box and leaves the level as it was, unless it covers the sheet that set the level (sea_covers) */
     const int same = g_sea.n && fabsf(box[0] - g_sea.box[0]) < 2.0f && fabsf(box[1] - g_sea.box[1]) < 2.0f &&
                      fabsf(box[2] - g_sea.box[2]) < 2.0f && fabsf(box[3] - g_sea.box[3]) < 2.0f;
     if (g_sea.has_under && fabsf(y - g_sea.under) <= 1.0f)
         return; /* the sea's under-sheet */
-    if (same && y < g_sea.y - SEA_PLANES && y >= g_sea.y - SEA_STACK)
+    if ((same || sea_covers(box, own)) && y < g_sea.y - SEA_PLANES && y >= g_sea.y - SEA_STACK)
     {
         if (g_water_set.log)
-            rt_log("[recomp] water: the sea's surface at %.2f, over its under-sheet at %.2f (one sheet drawn twice)\n", y, g_sea.y);
+            rt_log("[recomp] water: the sea's surface at %.2f, over its under-sheet at %.2f (%s)\n", y, g_sea.y,
+                same ? "one sheet drawn twice" : "a sheet over the bed's tiles");
         g_sea.under = g_sea.y, g_sea.has_under = 1;
         g_sea.y = y, g_sea.n = g_sea.n > SEA_LEAST ? g_sea.n : 1, g_sea.said = 0, ++g_sea.gen;
         return;

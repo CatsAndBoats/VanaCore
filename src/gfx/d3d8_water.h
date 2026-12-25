@@ -655,7 +655,7 @@ static int water_draw_surface(GfxDraw* d, uint32_t nverts, const float lo[3], co
     if (hi[0] - lo[0] < 16.0f || hi[2] - lo[2] < 16.0f)
         return 0;
     water_shade(d, lo, hi, W, V, 1);
-    sea_note(lo, hi, 1);
+    sea_note(lo, hi, 2);
     if (sea_own(lo, hi))
         return 1;
     const int keep = water_keepable(d);
