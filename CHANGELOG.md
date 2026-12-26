@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.95
+
+### Fixed
+- Windower Addon: Sage: the game should no longer crash with it on the Direct3D 8 renderer.
+
 ## 0.9.94
 
 ### Fixed
