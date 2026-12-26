@@ -17,7 +17,7 @@ namespace vanacore::pivot {
 // Reads [pivot] and [pivot.order] from `ini` (relative folders are from `base_dir`, VanaCore.exe's),
 // lists the overlays' files, hooks the file functions of every non-Windows DLL and of the C runtimes
 // (ucrtbase, msvcrt: fopen and std::ifstream go through them), and starts watching `ini` and the
-// root folder. [pivot] enabled and rootfolder are read here only. Call before plugins::install, so
+// root folder. Makes the default root folder first when it isn't there. [pivot] enabled and rootfolder are read here only. Call before plugins::install, so
 // that the Windower host's own file redirect runs on top of it.
 void install(const wchar_t* ini, const wchar_t* base_dir);
 

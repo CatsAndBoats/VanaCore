@@ -3,6 +3,7 @@
 // [pivot.order]): the Overview and Pivot pages, an account's Graphics, and the drop-downs.
 #include "directory.h"
 #include "home.h"
+#include "pivot_scan.h"
 
 #include <shellapi.h>
 #include <shobjidl.h>
@@ -13,6 +14,7 @@
 #include <cwchar>
 
 #include "version.h"
+#include "../../src/core/folders_make.h" // (the pivot folder, as VanaCore makes it at start)
 #include "../../src/shared/vanacore/log_file.hpp" // (logs\vanacore.log, as VanaCore.exe and the game write it)
 
 namespace vcapp {
@@ -280,10 +282,13 @@ void Home::open(const std::wstring& what, const wchar_t* args)
 
 // --- Pivot -------------------------------------------------------------------------------------------------------------
 
-// [pivot] enabled and rootfolder (relative: from the app's folder), [pivot.order]'s overlays in their order (on), then the
-// root's other folders (off)
+// [pivot] enabled and rootfolder (relative: from the app's folder; the default made when it isn't there), [pivot.order]'s
+// overlays in their order (on), then the root's others (off)
 void Home::load_pivot()
 {
+    pivot_check_ = {};
+    if (!game_.empty())
+        vanacore::folders::make_pivot(dir_, ini_);
     pivot_on_ = ini_get(L"pivot", L"enabled", L"0") == L"1";
     std::wstring root = trimmed(ini_get(L"pivot", L"rootfolder", L"pivot"));
     pivot_root_ = root.size() > 1 && (root[1] == L':' || root[0] == L'\\') ? root : dir_ + L"\\" + root;
@@ -299,22 +304,47 @@ void Home::load_pivot()
     std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& [index, name] : order)
         overlays_.push_back({name, true});
-    WIN32_FIND_DATAW found{};
-    const HANDLE find = FindFirstFileW((pivot_root_ + L"\\*").c_str(), &found);
-    if (find != INVALID_HANDLE_VALUE) {
-        std::vector<std::wstring> others;
-        do {
-            const std::wstring name = found.cFileName;
-            if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 || name == L"." || name == L"..")
-                continue;
-            if (std::none_of(overlays_.begin(), overlays_.end(), [&](const Overlay& o) { return same(o.name, name); }))
-                others.push_back(name);
-        } while (FindNextFileW(find, &found));
-        FindClose(find);
-        std::sort(others.begin(), others.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
-        for (const std::wstring& name : others)
+    for (const std::wstring& name : pivot_scan::find(pivot_root_)) {
+        if (std::none_of(overlays_.begin(), overlays_.end(), [&](const Overlay& o) { return same(o.name, name); }))
             overlays_.push_back({name, false});
     }
+}
+
+// Check: the root looked through again, and what was found or is wrong said over the list
+void Home::check_pivot()
+{
+    load_pivot();
+    std::vector<std::wstring> on, off;
+    for (const Overlay& o : overlays_)
+        (o.on ? on : off).push_back(o.name);
+    if (!is_folder(pivot_root_)) {
+        pivot_check_ = {L"Folder not found", pivot_root_ + L" isn't there. Choose the folder your overlays are in.", ui::pal::amber};
+        return;
+    }
+    const std::vector<std::wstring> wrong = pivot_scan::problems(pivot_root_, on, off);
+    if (!wrong.empty()) {
+        constexpr std::size_t kShown = 4; // (the list keeps its room)
+        std::wstring text;
+        for (std::size_t i = 0; i < wrong.size() && i < kShown; ++i)
+            text += (i > 0 ? L"\n" : L"") + wrong[i];
+        if (wrong.size() > kShown)
+            text += L"\nAnd " + std::to_wstring(wrong.size() - kShown) + L" more.";
+        pivot_check_ = {L"Needs fixing", text, ui::pal::amber};
+        return;
+    }
+    if (overlays_.empty()) {
+        pivot_check_ = {L"No overlays yet", L"Copy each mod into the pivot folder in a folder of its own, with its ROM folder in it, then press Check.",
+                        ui::pal::dim};
+        return;
+    }
+    const std::wstring counts = std::to_wstring(overlays_.size()) + (overlays_.size() == 1 ? L" overlay found, " : L" overlays found, ") +
+                                std::to_wstring(on.size()) + L" switched on.";
+    if (!pivot_on_)
+        pivot_check_ = {L"Pivot is off", counts + L" None is used until Pivot is switched on.", ui::pal::amber};
+    else if (on.empty())
+        pivot_check_ = {L"Nothing switched on", counts, ui::pal::dim};
+    else
+        pivot_check_ = {L"Pivot is set up", counts, ui::pal::teal};
 }
 
 // [pivot.order] as the list has it: its keys each taken out (the section's notes stay), then 0= on for the ones that are on
@@ -809,7 +839,7 @@ void Home::pick(int index)
 
 void Home::page_pivot(const D2D1_RECT_F& r)
 {
-    // the switch, the root folder, Choose and Open
+    // the switch, the root folder, Check, Choose and Open
     float y = r.top + 8;
     canvas_.toggle(r.left, y, pivot_on_, hover_ == kPivotOn);
     canvas_.text(L"Pivot", ui::Font::Body, r.left + 42, y - 1, ui::rgb(ui::pal::text));
@@ -818,19 +848,29 @@ void Home::page_pivot(const D2D1_RECT_F& r)
     const D2D1_RECT_F open = D2D1::RectF(r.right - ow, y - h, r.right, y + h), choose = D2D1::RectF(open.left - 6 - cw, y - h, open.left - 6, y + h);
     canvas_.button(choose, L"Choose\x2026", ui::Button::Secondary, t_of(kPivotRoot), true, ui::icon::folder);
     canvas_.button(open, L"", ui::Button::Ghost, t_of(kPivotOpen), is_folder(pivot_root_), ui::icon::open);
+    const float kw = canvas_.button_width(L"Check", ui::icon::sync);
+    const D2D1_RECT_F check = D2D1::RectF(choose.left - 6 - kw, y - h, choose.left - 6, y + h);
+    canvas_.button(check, L"Check", ui::Button::Secondary, t_of(kPivotCheck), true, ui::icon::sync);
+    hits_.add(kPivotCheck, check);
+    tip(kPivotCheck, L"Look for new overlays, and check the ones there are set up right");
     hits_.add(kPivotRoot, choose);
     if (is_folder(pivot_root_))
         hits_.add(kPivotOpen, open);
     tip(kPivotOpen, L"Open the overlays' folder");
     const float px = r.left + 42 + canvas_.text_width(L"Pivot", ui::Font::Body) + 14;
-    canvas_.text(canvas_.fit(pivot_root_, ui::Font::Small, choose.left - 10 - px, true), ui::Font::Small, px, y, ui::rgb(ui::pal::dim));
+    canvas_.text(canvas_.fit(pivot_root_, ui::Font::Small, check.left - 10 - px, true), ui::Font::Small, px, y, ui::rgb(ui::pal::dim));
     // the overlays: on ones in their order (looked in first at the top), then the rest
     y += 22;
     canvas_.line(r.left, y, r.right, y, ui::rgb(ui::pal::white, 0.08f));
-    const float row = 27, top = y + 4;
+    float top = y + 4;
+    if (!pivot_check_.title.empty())
+        top += 4 + canvas_.callout(r.left, top + 4, r.right - r.left, pivot_check_.title, pivot_check_.text, pivot_check_.tone) + 4;
+    const float row = 27;
     const int rows = static_cast<int>((r.bottom - top) / row);
     if (overlays_.empty()) {
-        canvas_.text(is_folder(pivot_root_) ? L"No overlays here yet: each mod goes in a folder of its own in it" : L"There's no such folder yet: Choose one",
+        if (!pivot_check_.title.empty())
+            return; // (Check's says it)
+        canvas_.text(is_folder(pivot_root_) ? L"No overlays here yet: each mod goes in a folder of its own, with its ROM folder in it" : L"There's no such folder: Choose one",
                      ui::Font::Small, r.left, top + row / 2, ui::rgb(ui::pal::dim));
         return;
     }
@@ -914,6 +954,7 @@ bool Home::press_page(int hit)
         return true;
     }
     if (hit == kPivotOn) {
+        pivot_check_ = {};
         pivot_on_ = !pivot_on_;
         const std::wstring value = pivot_on_ ? L"1" : L"0";
         ini_set(L"pivot", L"enabled", &value);
@@ -930,6 +971,10 @@ bool Home::press_page(int hit)
         load_pivot();
         return true;
     }
+    if (hit == kPivotCheck) {
+        check_pivot();
+        return true;
+    }
     if (hit == kPivotOpen) {
         open(pivot_root_);
         return false;
@@ -938,6 +983,7 @@ bool Home::press_page(int hit)
         const int i = (hit - kRow) / 4, part = (hit - kRow) % 4;
         if (i >= static_cast<int>(overlays_.size()))
             return false;
+        pivot_check_ = {};
         if (part == 0) { // on: to the end of the on ones; off: to the top of the off ones
             Overlay o = overlays_[i];
             o.on = !o.on;

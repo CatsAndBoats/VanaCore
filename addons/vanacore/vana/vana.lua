@@ -5481,7 +5481,7 @@ local function draw_page(x, y, w, h)
         local by, bx = y + title_h / 2, x + (st.content or w) - S(15) - S(RIGHT)
         for i = #hy_buttons, 1, -1 do
             local b = hy_buttons[i]
-            local icon = b[3] == 'refresh' and 'reload' or b[3] == 'show_chart' and 'chart' or b[3] == 'account_tree' and 'stats' or b[3] == 'eye' and 'eye' or b[3] == 'hud' and 'hud' or nil
+            local icon = b[3] == 'refresh' and 'reload' or b[3] == 'folder' and 'folder' or b[3] == 'show_chart' and 'chart' or b[3] == 'account_tree' and 'stats' or b[3] == 'eye' and 'eye' or b[3] == 'hud' and 'hud' or nil
             bx = bx - M.button_width(b[1], icon)
             local clicked = M.button('##hy.button.' .. page.id .. i, bx, by, b[1], icon, 'ghost')
             if imgui.IsItemHovered() and b[4] then
@@ -5490,7 +5490,8 @@ local function draw_page(x, y, w, h)
             if clicked then
                 if b[2] ~= nil then
                     pcall(b[2])
-                else
+                end
+                if b[2] == nil or b.rebuild then -- (b.rebuild: the page built again after what it runs, Pivot's Check)
                     M.rebuild()
                 end
             end

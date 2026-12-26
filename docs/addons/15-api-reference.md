@@ -341,6 +341,7 @@ frame, on the game's thread.
 | | |
 |---|---|
 | `vana.system.open_url(url) → bool` | |
+| `vana.system.open_folder(path) → bool` | In Explorer |
 | `vana.system.play_sound(path) → bool` | |
 | `vana.system.clipboard() → text`, `vana.system.set_clipboard(text) → bool` | Shift-JIS |
 | `vana.system.focused() → bool` | |

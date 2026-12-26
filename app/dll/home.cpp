@@ -652,6 +652,8 @@ void Home::press(int hit)
             open_config(), field_ = -1;
         if (tab_ == kAddons)
             load_addons();
+        if (tab_ == kPivot) // (overlays added since: found)
+            load_pivot();
     } else if (hit >= kAddTab && hit < kAddTab + 3) {
         add_tab_ = hit - kAddTab;
     } else if (hit >= kAppTab && hit < kAppTab + kAppTabs) {

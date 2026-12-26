@@ -20,6 +20,7 @@
 
 #include "addons.hpp"
 #include "client.hpp"
+#include "folders_make.h"
 #include "imports.hpp"
 #include "log.hpp"
 
@@ -698,6 +699,7 @@ DWORD WINAPI watch(void*)
 
 void install(const wchar_t* ini, const wchar_t* base_dir)
 {
+    folders::make_pivot(base_dir, ini); // the default folder, on or off: there for a player to put overlays in
     if (GetPrivateProfileIntW(L"pivot", L"enabled", 0, ini) == 0) {
         std::wstring order(64, L'\0'); // anything in it
         if (GetPrivateProfileSectionW(L"pivot.order", order.data(), static_cast<DWORD>(order.size()), ini) > 0)

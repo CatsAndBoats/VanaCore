@@ -1133,8 +1133,27 @@ local function pivot_root()
     return root
 end
 
+-- The Pivot page's: whose game it is, and what its Check button found
+M.pivot = {}
+
+-- PlayOnline as installed: catseyexi is never used there (src/core/pivot.cpp's server_first)
+function M.pivot.retail()
+    return vana.game ~= nil and vana.game.server ~= nil and (vana.game.server() or {}).retail == true
+end
+
+-- Whether CatsEyeXI's own overlay belongs in the pivot folder: not on retail, nor on a server known to be another
+function M.pivot.wants_catseyexi()
+    if M.pivot.retail() then
+        return false
+    end
+    local server = vana.game ~= nil and vana.game.server ~= nil and vana.game.server() or {}
+    local known = server.name or server.host
+    return known == nil or known:lower():find('catseye', 1, true) ~= nil
+end
+
 -- [pivot.order]'s overlays, lowest number first, without catseyexi: the server's own (the DATs for its custom
--- content), which VanaCore uses first whenever the pivot folder has it, listed or not (true as the second value).
+-- content), which VanaCore uses first whenever the pivot folder has it, listed or not (true as the second value; never on
+-- retail).
 local function pivot_order()
     local order = {}
     for n = 0, 99 do
@@ -1143,7 +1162,7 @@ local function pivot_order()
             order[#order + 1] = name
         end
     end
-    return order, vana.fs.is_dir(pivot_root() .. '\\catseyexi') == true
+    return order, not M.pivot.retail() and vana.fs.is_dir(pivot_root() .. '\\catseyexi') == true
 end
 
 -- A folder laid out like the FFXI folder: a ROM folder (ROM, ROM2 ...), a sound folder (sound,
@@ -1185,6 +1204,76 @@ local function pivot_overlays()
         end
     end
     return on, off, root, server
+end
+
+-- What's wrong with the overlays, a line each, for Check: `on` and `off` as pivot_overlays gives them
+function M.pivot.problems(root, on, off)
+    local lines, loose = {}, is_overlay(root)
+    if loose then
+        lines[#lines + 1] = 'The game files are straight in the pivot folder. Put them in a folder of their own in it, such as pivot\\maps.'
+    end
+    local used = { catseyexi = true } -- the pivot folder's own folders with an overlay in them, or their name if they are one
+    for _, name in ipairs(off) do
+        used[name:lower():match('^[^\\]+')] = true
+    end
+    for _, name in ipairs(on) do
+        local full = name:match('^%a:[\\/]') or name:match('^[\\/][\\/]')
+        local folder = full and name or root .. '\\' .. name
+        if not full then
+            used[name:lower():gsub('/', '\\'):match('^[^\\]+') or ''] = true
+        end
+        if not vana.fs.is_dir(folder) then
+            lines[#lines + 1] = name .. ': its folder is gone. Put it back, or switch it off.'
+        elseif not is_overlay(folder) then
+            local inside = find_overlays(folder, '', 1, {})[1]
+            lines[#lines + 1] = inside ~= nil and name .. ': its files are a folder further in. Switch on ' .. name .. '\\' .. inside .. ' instead.'
+                or name .. ': no ROM or sound folder in it, so it does nothing.'
+        end
+    end
+    for _, name in ipairs(vana.fs.list(root, '', 'folders') or {}) do
+        if not used[name:lower()] and not loose then
+            lines[#lines + 1] = name .. ": no ROM or sound folder in it, so it can't be used."
+        end
+    end
+    return lines
+end
+
+-- The page's two buttons
+function M.pivot.open()
+    local root = pivot_root()
+    if not vana.system.open_folder(root) then
+        print('VanaCore: the pivot folder is not there: ' .. root)
+    end
+end
+function M.pivot.check()
+    M.pivot.checked = vana.time.clock()
+end
+
+-- What Check found, as banners at the top of the page: until the page is built again for something else
+function M.pivot.checked_rows(root, on, off, server)
+    if M.pivot.checked == nil or vana.time.clock() - M.pivot.checked > 1 then
+        return {}
+    end
+    if not vana.fs.is_dir(root) then
+        return {} -- (its own banner says so)
+    end
+    local rows = {}
+    for _, line in ipairs(M.pivot.problems(root, on, off)) do
+        rows[#rows + 1] = callout('Needs fixing', line, 'warning')
+    end
+    local using = #on + (server and 1 or 0)
+    local found = using + #off
+    if found == 0 then
+        rows[#rows + 1] = callout('No overlays yet', 'Copy each mod into the pivot folder in a folder of its own, with its ROM folder in it, then press Check.', 'basic')
+    elseif #rows == 0 then
+        local enabled = ini_value('pivot', 'enabled')
+        if enabled ~= nil and enabled ~= '0' then
+            rows[#rows + 1] = callout(using > 0 and 'Pivot is set up' or 'Nothing switched on',
+                                      ('%d overlay%s found, %d switched on.'):format(found, found == 1 and '' or 's', using),
+                                      using > 0 and 'success' or 'basic')
+        end
+    end
+    return rows
 end
 
 -- [pivot.order] written afresh from `order` (0 first), catseyexi first when the pivot folder has it.
@@ -8019,19 +8108,27 @@ local TABS = {
     },
     {
         name = 'Pivot',
-        buttons = { { 'Refresh', nil, 'refresh', 'Refresh: look at the folder again' } }, -- the tab built again: the folder looked at afresh
+        buttons = {
+            { 'Open Folder', M.pivot.open, 'folder', 'Open the pivot folder in Explorer' },
+            -- (the tab built again: the folder looked at afresh)
+            { 'Check', M.pivot.check, 'refresh',
+              'Look for new overlays, and check the ones there are set up right', rebuild = true },
+        },
         rows = function ()
             local on, off, root, server = pivot_overlays()
             -- the folder at the top, and what keeps the overlays (catseyexi's above all) from being used
             local rows = { header('Folder'), info('Path', function () return root end) }
             local enabled = ini_value('pivot', 'enabled')
             if enabled == nil or enabled == '0' then
-                rows[#rows + 1] = alert('Pivot is off ([pivot] enabled): no overlay is used')
+                rows[#rows + 1] = alert('Pivot is off: no overlay is used. Turn it on in the launcher, then restart the game')
             end
             if not vana.fs.is_dir(root) then
                 rows[#rows + 1] = alert('Folder not found: no overlay is used')
-            elseif not server then
+            elseif not server and M.pivot.wants_catseyexi() then
                 rows[#rows + 1] = alert("No catseyexi folder in it: CatsEyeXI's own DATs (items, custom content) aren't used")
+            end
+            for _, row in ipairs(M.pivot.checked_rows(root, on, off, server)) do
+                rows[#rows + 1] = row
             end
             rows[#rows + 1] = header('Overlays')
             rows[#rows + 1] = note('Top to bottom: the first with a file serves it. Applies from the next zone.')

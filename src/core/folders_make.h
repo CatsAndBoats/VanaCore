@@ -1,8 +1,8 @@
 #pragma once
 
-// The addon and plugin folders (addons\ashita, addons\windower, plugins\ashita, plugins\windower) and their README.txt,
-// made where they aren't there: by VanaCore at start (folders.cpp) and by VanaCore App as it opens (app\dll\home.cpp), so
-// a new install shows where things go whichever runs first. Header only, Windows alone: the App builds it too.
+// The addon and plugin folders (addons\ashita, addons\windower, plugins\ashita, plugins\windower), the pivot folder
+// (make_pivot) and their README.txt, made where they aren't there: by VanaCore at start (folders.cpp, pivot.cpp) and by
+// VanaCore App as it opens (app\dll\home.cpp), so a new install shows where things go whichever runs first. Header only, Windows alone: the App builds it too.
 
 #include <windows.h>
 
@@ -92,6 +92,37 @@ template <typename Wrote> void make(const std::wstring& install_dir, Wrote&& wro
         if (write_readme(path, folder.readme))
             wrote(path + L"\\README.txt");
     }
+}
+
+inline constexpr char kPivotReadme[] =
+    "Overlays go here: mods for the game's files (maps, HD textures, music), kept apart from the game's own.\n"
+    "Each is a folder of its own, laid out like the FINAL FANTASY XI folder:\n"
+    "\n"
+    "    pivot\\<name>\\ROM\\...\n"
+    "\n"
+    "Overlays from Ashita work as they are: copy the folders in Ashita's polplugins\\DATs here.\n"
+    "\n"
+    "Then switch Pivot and the overlay on in VanaCore App's Pivot tab. In game, /vana pivot has the overlays too, and\n"
+    "its Check button says what was found and what's wrong.\n";
+
+// The pivot folder VanaCore uses when [pivot] rootfolder in `ini` isn't set (pivot, in `install_dir`), made with its README
+// where it isn't there. A rootfolder that's anywhere else (Ashita's polplugins\DATs, one the player picked) is left alone, and
+// no pivot folder is made then: it wouldn't be used. True when that folder is the one in use and it's there.
+inline bool make_pivot(const std::wstring& install_dir, const std::wstring& ini)
+{
+    wchar_t text[1024] = {};
+    GetPrivateProfileStringW(L"pivot", L"rootfolder", L"pivot", text, 1024, ini.c_str());
+    std::wstring root = text;
+    while (!root.empty() && (root.back() == L'\\' || root.back() == L'/' || root.back() == L' '))
+        root.pop_back();
+    const std::wstring own = install_dir + L"\\pivot";
+    if (!root.empty() && _wcsicmp(root.c_str(), L"pivot") != 0 && _wcsicmp(root.c_str(), L".\\pivot") != 0 &&
+        _wcsicmp(root.c_str(), own.c_str()) != 0)
+        return false;
+    CreateDirectoryW(own.c_str(), nullptr);
+    write_readme(own, kPivotReadme);
+    const DWORD attributes = GetFileAttributesW(own.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
 } // namespace vanacore::folders

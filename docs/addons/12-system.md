@@ -7,6 +7,7 @@ graphics information, plugins and other addons, and what's left.
 
 ```lua
 vana.system.open_url(url)         -- opens http:// or https:// in the default browser; true if it did
+vana.system.open_folder(path)     -- shows a folder in Explorer; false when it isn't there
 vana.system.play_sound(path)      -- plays a .wav without waiting; true if it started
 vana.system.clipboard()           -- the clipboard's text, Shift-JIS ('' when none)
 vana.system.set_clipboard(text)   -- Shift-JIS text onto the clipboard; true if it did

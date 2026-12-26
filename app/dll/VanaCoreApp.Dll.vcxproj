@@ -57,6 +57,7 @@
     <ClCompile Include="home_update.cpp" />
     <ClCompile Include="ini_file.cpp" />
     <ClCompile Include="migrate.cpp" />
+    <ClCompile Include="pivot_scan.cpp" />
     <ClCompile Include="steam_art.cpp" />
     <ClCompile Include="..\exe\json.cpp" />
     <ClCompile Include="..\shared\net.cpp" />
@@ -72,6 +73,7 @@
     <ClInclude Include="directory.h" />
     <ClInclude Include="ini_file.h" />
     <ClInclude Include="migrate.h" />
+    <ClInclude Include="pivot_scan.h" />
     <ClInclude Include="steam_art.h" />
     <ClInclude Include="..\exe\json.h" />
     <ClInclude Include="..\shared\app_api.h" />

@@ -2,6 +2,22 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.96
+
+### New
+- **Pivot:** Your pivot folder is now created for you next to VanaCore, ready for your maps and HD packs.
+- **Pivot:** You can now check your Pivot setup in game or in VanaCore App, and it tells you what needs fixing (Vana > Pivot).
+- **Pivot:** You can now open your pivot folder straight from the game (Vana > Pivot).
+- **Addons:** Addons can now open a folder on your PC for you.
+
+### Changed
+- **VanaCore App:** The Pivot tab now finds packs kept inside another folder, such as map packs that come in several sizes.
+
+### Fixed
+- **Pivot:** You should no longer be told a CatsEyeXI folder is missing when you play on retail or another server.
+- **Windower Addon: Sage:** It should no longer stop on some of your characters when several of them zone together.
+- **Windower Addon: Sage:** Your game should no longer crash when you use Sage with the DirectX 9, 11 or 12 renderers.
+
 ## 0.9.95
 
 ### Fixed

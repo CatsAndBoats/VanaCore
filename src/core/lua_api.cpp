@@ -1390,6 +1390,16 @@ int open_url(lua_State* L)
     return 1;
 }
 
+// system.open_folder(path): a folder shown in Explorer; false when it isn't one.
+int open_folder(lua_State* L)
+{
+    const std::wstring path = widen(luaL_checkstring(L, 1), CP_ACP); // (as vana.fs takes paths)
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    const bool there = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    lua_pushboolean(L, there && shellopen::open(path));
+    return 1;
+}
+
 // system.play_sound(path): plays a .wav file without waiting for it.
 int play_sound(lua_State* L)
 {
@@ -3905,6 +3915,7 @@ void open(lua_State* L, Context& context)
 
     lua_newtable(L);
     set_function(L, "open_url", &open_url);
+    set_function(L, "open_folder", &open_folder);
     set_function(L, "play_sound", &play_sound);
     set_function(L, "clipboard", &get_clipboard);
     set_function(L, "set_clipboard", &set_clipboard);

@@ -489,6 +489,7 @@ void Home::updated()
     if (fresh && exists(dir_ + L"\\VanaCore.exe")) {
         game_ = dir_ + L"\\VanaCore.exe";
         vanacore::folders::make(dir_, [](const std::wstring&) {});
+        vanacore::folders::make_pivot(dir_, ini_);
     }
 }
 
