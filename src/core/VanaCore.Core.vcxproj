@@ -106,6 +106,7 @@ exit /b 0</Command>
     <ClCompile Include="gamecursor.cpp" />
     <ClCompile Include="x87.cpp" />
     <ClCompile Include="dxvk.cpp" />
+    <ClCompile Include="d3d8_object.cpp" />
     <ClCompile Include="stray_d3d8.cpp" />
     <ClCompile Include="fishing.cpp" />
     <ClCompile Include="autologin.cpp" />
@@ -609,6 +610,7 @@ exit /b 0</Command>
     <ClInclude Include="crowd.hpp" />
     <ClInclude Include="resmem.hpp" />
     <ClInclude Include="d3d8.hpp" />
+    <ClInclude Include="d3d8_object.hpp" />
     <ClInclude Include="d3d9.hpp" />
     <ClInclude Include="ini.hpp" />
     <ClInclude Include="inicache.hpp" />

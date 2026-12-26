@@ -66,6 +66,7 @@
 #include "menulog.hpp"
 #include "partymenu.hpp"
 #include "d3d8.hpp"
+#include "d3d8_object.hpp"
 #include "damagetext.hpp"
 #include "discord.hpp"
 #include "entityhp.hpp"
@@ -1269,11 +1270,13 @@ void* WINAPI direct3d_create(UINT sdk_version)
     // [graphics] renderer=d3d12: VanaCore's own Direct3D 8, on Direct3D 12 (hooked below like the real one)
     texmips::install(GetModuleHandleW(L"FFXiMain.dll")); // the game's DXT mipmaps made by VanaCore, before any texture
     void* d3d = graphics::direct3d_create();
-    if (d3d == nullptr)
+    const bool windows = d3d == nullptr;
+    if (windows)
         d3d = g_direct3d_create(sdk_version);
-    if (d3d != nullptr)
-        imports::hook_vtable(d3d, slot::CreateDevice, &create_device, g_create_device);
-    return d3d;
+    if (d3d == nullptr)
+        return nullptr;
+    imports::hook_vtable(d3d, slot::CreateDevice, &create_device, g_create_device);
+    return windows ? d3d8::wrap_direct3d(d3d) : d3d;
 }
 
 void read_colour(const wchar_t* ini, const wchar_t* key, float (&colour)[4])
