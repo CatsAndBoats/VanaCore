@@ -6,6 +6,9 @@
 #include <atomic>
 #include <new>
 
+#include "graphics.hpp"
+#include "imports.hpp"
+
 namespace vanacore::d3d8 {
 namespace {
 
@@ -96,7 +99,47 @@ private:
     std::atomic<ULONG> references_{1};
 };
 
+// Whether `name` is d3d8.dll while the game's Direct3D 8 is VanaCore's own
+bool not_the_games(const wchar_t* name)
+{
+    return name != nullptr && (_wcsicmp(name, L"d3d8.dll") == 0 || _wcsicmp(name, L"d3d8") == 0) &&
+           (graphics::active() || graphics::d3d9_active());
+}
+
+HMODULE WINAPI get_module_handle_w(LPCWSTR name)
+{
+    if (not_the_games(name)) {
+        SetLastError(ERROR_MOD_NOT_FOUND);
+        return nullptr;
+    }
+    return GetModuleHandleW(name);
+}
+
+HMODULE WINAPI get_module_handle_a(LPCSTR name)
+{
+    wchar_t wide[16] = {}; // a longer name isn't d3d8.dll's: it doesn't fit, and stays empty
+    if (name != nullptr && MultiByteToWideChar(CP_ACP, 0, name, -1, wide, 16) != 0 && not_the_games(wide)) {
+        SetLastError(ERROR_MOD_NOT_FOUND);
+        return nullptr;
+    }
+    return GetModuleHandleA(name);
+}
+
 } // namespace
+
+void addon_library(HMODULE module)
+{
+    // Not Windows' own (ffi.load("user32")), nor one mapped as data
+    wchar_t path[MAX_PATH] = {}, windows[MAX_PATH] = {};
+    if (module == nullptr || (reinterpret_cast<ULONG_PTR>(module) & 3) != 0 || GetModuleFileNameW(module, path, MAX_PATH) == 0)
+        return;
+    const UINT length = GetSystemWindowsDirectoryW(windows, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH || _wcsnicmp(path, windows, length) == 0)
+        return;
+    void* was = nullptr; // always kernel32's: called by name above
+    imports::hook(module, "KERNEL32.dll", "GetModuleHandleA", reinterpret_cast<void*>(&get_module_handle_a), &was);
+    imports::hook(module, "KERNEL32.dll", "GetModuleHandleW", reinterpret_cast<void*>(&get_module_handle_w), &was);
+}
 
 void* wrap_direct3d(void* real)
 {

@@ -997,6 +997,11 @@ function windower.ffxi.get_player()
         jobs[job_names[stats.sub_job]] = stats.sub_job_level
     end
     local target = game.target()
+    -- Who the player is comes from the party's member 1, as LuaCore.dll has it from its own record (0x1007596E on): through
+    -- a zone line the player's entity slot is emptied, then filled for the new zone, and read id 0 (or another's) for a
+    -- moment. Sage names its lock file by this id: characters zoning within 5 s of each other all took the file of id 0,
+    -- and every one but the first stopped, as a second copy of the same character's.
+    local own = entity.id == member.id
     local buffs = {}
     for _, id in ipairs(stats.buffs) do
         if id >= 0 and id ~= 255 then
@@ -1040,8 +1045,8 @@ function windower.ffxi.get_player()
         linkshell2 = extras.linkshell2 and extras.linkshell2.name or nil,
         linkshell2_rank = extras.linkshell2 and extras.linkshell2.rank or nil,
         linkshell2_slot = extras.linkshell2 and extras.linkshell2.item or nil,
-        name = entity.name,
-        id = entity.id,
+        name = own and entity.name or member.name,
+        id = member.id,
         index = entity.index,
         main_job = job_names[stats.main_job],
         main_job_id = stats.main_job,

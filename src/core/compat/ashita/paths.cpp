@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 
+#include "../../d3d8_object.hpp"
 #include "../../imports.hpp"
 #include "../../log.hpp"
 #include "backend.hpp"
@@ -294,14 +295,18 @@ BOOL WINAPI set_file_attributes_w(LPCWSTR path, DWORD attributes)
 {
     return g_SetFileAttributesW(WidePath(path).get(), attributes);
 }
-// ffi.load and package.loadlib
+// ffi.load and package.loadlib, both LoadLibraryExA
 HMODULE WINAPI load_library_w(LPCWSTR path)
 {
     return g_LoadLibraryW(WidePath(path).get());
 }
 HMODULE WINAPI load_library_ex_a(LPCSTR path, HANDLE file, DWORD flags)
 {
-    return g_LoadLibraryExA(NarrowPath(path).get(), file, flags);
+    const HMODULE module = g_LoadLibraryExA(NarrowPath(path).get(), file, flags);
+    const DWORD error = GetLastError(); // what the addon is told, when it didn't load
+    d3d8::addon_library(module);
+    SetLastError(error);
+    return module;
 }
 HMODULE WINAPI load_library_ex_w(LPCWSTR path, HANDLE file, DWORD flags)
 {
