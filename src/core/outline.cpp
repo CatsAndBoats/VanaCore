@@ -51,6 +51,7 @@ ImVec2 g_grab_corner;     // its top-left corner then (pixels)
 ImVec2 g_grab_mouse;      // the mouse then
 // docked: the box the next drawn box goes with, and its name for the tooltip, or empty
 std::string g_docked, g_docked_name;
+Box g_reach;              // reach: as far as the next box can be taken; empty: the interface's area
 int g_frame = -1;         // ImGui's frame a box was last drawn in
 std::unordered_map<std::string, ImVec2> g_corner; // each box's top-left corner as last drawn (pixels)
 std::unordered_map<std::string, ImVec2> g_start;  // while a picked box is held: the picked boxes' corners as it was taken
@@ -93,6 +94,27 @@ void snap_corner(float& x0, float& y0, float bw, const ImVec2& display)
     const float cx = std::floor(display.x / 2), cy = std::floor(display.y / 2);
     x0 = g_snap_right ? grid_line(x0 + bw, cx, step) - bw : grid_line(x0, cx, step);
     y0 = grid_line(y0, cy, step);
+}
+
+// The next box's reach, taken: reach's, else the interface's area
+Box take_reach()
+{
+    Box limit = g_reach;
+    g_reach = {};
+    if (limit.right <= limit.left || limit.bottom <= limit.top)
+        uispace::area(limit.left, limit.top, limit.right, limit.bottom);
+    return limit;
+}
+
+// A box's corner `x0`, `y0`, `bw` x `bh` (pixels), kept in `limit` (units; at its left and top when the box is bigger)
+void keep_in(const Box& limit, float& x0, float& y0, float bw, float bh, unsigned w, unsigned h)
+{
+    float left = 0, top = 0, right = 0, bottom = 0, scale = 0;
+    if (!uispace::to_pixels(static_cast<float>(limit.left), static_cast<float>(limit.top), w, h, left, top, scale) ||
+        !uispace::to_pixels(static_cast<float>(limit.right), static_cast<float>(limit.bottom), w, h, right, bottom, scale))
+        return;
+    x0 = std::clamp(x0, left, std::max(left, right - bw));
+    y0 = std::clamp(y0, top, std::max(top, bottom - bh));
 }
 
 bool arrow_down()
@@ -196,6 +218,20 @@ void docked(const char* to, const char* name)
     g_docked_name = name != nullptr ? name : g_docked;
 }
 
+void reach(const Box& limit) { g_reach = limit; }
+
+void reach_scaled(int width, int height, double scale, double anchor_x, double anchor_y)
+{
+    Box area;
+    if (!uispace::area(area.left, area.top, area.right, area.bottom))
+        return;
+    // the window's own edge at the area's, and by how much its drawn edge is inside (scaled down) or past it (up)
+    const double dx = width * (1.0 - scale), dy = height * (1.0 - scale);
+    g_reach = {area.left + static_cast<int>(std::lround(anchor_x * dx)), area.top + static_cast<int>(std::lround(anchor_y * dy)),
+               area.right - static_cast<int>(std::lround((1.0 - anchor_x) * dx)),
+               area.bottom - static_cast<int>(std::lround((1.0 - anchor_y) * dy))};
+}
+
 void grid(int pixels, unsigned color, unsigned centre, unsigned fill)
 {
     if (ImGui::GetCurrentContext() == nullptr || pixels < 4)
@@ -224,10 +260,11 @@ bool draw(const char* id, const Box& box, int cells, Drag& drag)
     g_label.clear();
     const std::string to = std::move(g_docked), to_name = std::move(g_docked_name);
     g_docked.clear(), g_docked_name.clear();
-    if (ImGui::GetCurrentContext() == nullptr)
-        return false;
     if (!g_space)
         g_space = uispace::find(GetModuleHandleW(L"FFXiMain.dll"));
+    const Box limit = take_reach(); // (this box's only)
+    if (ImGui::GetCurrentContext() == nullptr)
+        return false;
     const ImGuiIO& io = ImGui::GetIO();
     const auto w = static_cast<unsigned>(io.DisplaySize.x), h = static_cast<unsigned>(io.DisplaySize.y);
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0, scale = 0;
@@ -282,6 +319,7 @@ bool draw(const char* id, const Box& box, int cells, Drag& drag)
         if (g_dragged) {
             const float bw = x1 - x0, bh = y1 - y0;
             x0 = start->second.x + g_shift.x, y0 = start->second.y + g_shift.y;
+            keep_in(limit, x0, y0, bw, bh, w, h);
             x1 = x0 + bw, y1 = y0 + bh;
             float ux = 0, uy = 0;
             if (uispace::to_units(x0, y0, w, h, ux, uy)) {
@@ -310,6 +348,7 @@ bool draw(const char* id, const Box& box, int cells, Drag& drag)
             x0 = mouse.x - g_grab.x, y0 = mouse.y - g_grab.y;
             if (g_snap > 0)
                 snap_corner(x0, y0, bw, io.DisplaySize);
+            keep_in(limit, x0, y0, bw, bh, w, h);
             x1 = x0 + bw, y1 = y0 + bh;
             if (const auto start = g_start.find(id); start != g_start.end())
                 g_shift = ImVec2(x0 - start->second.x, y0 - start->second.y);
@@ -358,8 +397,12 @@ bool draw(const char* id, const Box& box, int cells, Drag& drag)
             const float units = g_nudge_big ? 10.0f : 1.0f;
             at.x += g_nudge.x * units, at.y += g_nudge.y * units;
         }
-        if (known && nudge_step)
+        if (known && nudge_step) {
+            const auto edge = [](int low, int high, int size) { return static_cast<float>(std::max(low, high - size)); };
+            at.x = std::clamp(at.x, static_cast<float>(limit.left), edge(limit.left, limit.right, box.right - box.left));
+            at.y = std::clamp(at.y, static_cast<float>(limit.top), edge(limit.top, limit.bottom, box.bottom - box.top));
             g_nudged[id] = at;
+        }
         // drawn where it's been taken (its window follows a frame later, as its owner puts it)
         if (known && uispace::to_pixels(at.x, at.y, w, h, x0, y0, scale)) {
             x1 = x0 + bw, y1 = y0 + bh;

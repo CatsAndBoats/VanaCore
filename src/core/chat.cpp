@@ -2904,6 +2904,8 @@ bool outline_placed(int which, int ui_left, int ui_top, int ui_width, int ui_hei
         bottom = std::max(ui_top + high, std::min(bottom, ui_top + ui_height));
         box = {left, bottom - high, left + wide, bottom};
     }
+    if (which == 3) // (placed by its middle and bottom, so half of it can go past the area's sides)
+        outline::reach({ui_left - kCompassHalf, ui_top - (box.bottom - box.top), ui_left + ui_width + kCompassHalf, ui_top + ui_height});
     outline::Drag drag;
     if (!outline::draw(which == 3 ? "compass" : "menus", box, 0, drag))
         return false;
@@ -2950,11 +2952,14 @@ bool outline_clock(int ui_left, int ui_top, int ui_width, int ui_height, double*
     }
     const int wide = kClockIcon - kClockText + g_clock_text_w;
     const outline::Box box = {left, top, left + wide, top + kClockHigh};
+    // (placed by its left, middle or right, and its top, with nothing keeping the rest of it in the area)
+    const int before = g_clock_align == 2 ? wide : g_clock_align == 1 ? wide / 2 : 0;
+    outline::reach({ui_left - before, ui_top, ui_left + ui_width + wide - before, ui_top + ui_height + kClockHigh});
     outline::Drag drag;
     if (!outline::draw("clock", box, 0, drag))
         return false;
     if (drag.held) {
-        const int x = drag.left + (g_clock_align == 2 ? wide : g_clock_align == 1 ? wide / 2 : 0);
+        const int x = drag.left + before;
         g_clock_move = true;
         g_clock_px = std::max(0.0, std::min(100.0, std::round((x - ui_left) * 10000.0 / ui_width) / 100.0));
         g_clock_py = std::max(0.0, std::min(100.0, std::round((drag.top - ui_top) * 10000.0 / ui_height) / 100.0));

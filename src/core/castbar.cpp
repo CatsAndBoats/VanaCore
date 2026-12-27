@@ -197,6 +197,7 @@ bool outline(double* moved_x, double* moved_y)
     box.left += (g_seen_w - shown_w) / 2;
     box.right = box.left + shown_w;
     box.bottom = box.top + shown_h;
+    outline::reach_scaled(g_seen_w, g_seen_h, scale, 0.5, 0.0);
     outline::Drag drag;
     if (!outline::draw("castbar", box, 0, drag))
         return false;

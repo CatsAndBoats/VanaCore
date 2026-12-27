@@ -1350,10 +1350,11 @@ bool outline(double* moved_x, double* moved_y)
     }
     // target.scale (hudwin_scale.h): as big as the window is drawn, about its middle top
     const double scale = hudwin::scale("target");
-    const int laid_w = box.right - box.left, shown_w = static_cast<int>(std::lround(laid_w * scale));
+    const int laid_w = box.right - box.left, laid_h = box.bottom - box.top, shown_w = static_cast<int>(std::lround(laid_w * scale));
     box.left += (laid_w - shown_w) / 2;
     box.right = box.left + shown_w;
-    box.bottom = box.top + static_cast<int>(std::lround((box.bottom - box.top) * scale));
+    box.bottom = box.top + static_cast<int>(std::lround(laid_h * scale));
+    outline::reach_scaled(laid_w, laid_h, scale, 0.5, 0.0);
     outline::Drag drag;
     if (!outline::draw("target", box, 0, drag))
         return false;

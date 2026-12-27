@@ -55,6 +55,14 @@ void label(const char* text);
 // before draw; draw clears it.
 void docked(const char* to, const char* name);
 
+// As far as the next drawn box can be taken, by the mouse or the arrow keys (the interface's units): where its owner lets
+// its window go, so it doesn't jump back when it's let go. Without it, the interface's area, which with [ui] aspect can stop
+// short of the screen's edges. Set before draw; draw clears it.
+void reach(const Box& limit);
+// The same for a window its owner keeps in the area as `width` x `height` and draws at `scale` about its anchor point
+// (`anchor_x`, `anchor_y`: 0 its left or top, 1 its right or bottom).
+void reach_scaled(int width, int height, double scale, double anchor_x, double anchor_y);
+
 // The id of the box left-clicked without Shift since the last call (the smallest, of boxes over each other), or empty:
 // /vana's HUD Manager shows its window's section (vana.layout.clicked). Taken: the next call is empty.
 std::string clicked();

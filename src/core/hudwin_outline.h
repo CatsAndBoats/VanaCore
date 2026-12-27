@@ -28,6 +28,7 @@ bool outline(const char* id, double* moved_x, double* moved_y)
     // Menu's box ("menus", chat.cpp) until it's dragged off, which its box shows (a chain link; amber as that's dragged)
     if (!w->move && w->over_chat)
         outline::docked("menus", "the Interaction Menu");
+    outline::reach_scaled(width, height, w->scale, w->anchor_x, w->anchor_y);
     outline::Drag drag;
     if (!outline::draw(w->id, box, 0, drag))
         return false;
