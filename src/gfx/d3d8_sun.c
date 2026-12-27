@@ -20,9 +20,11 @@ static uint32_t g_frame; /* the frame d3d8_sun_pick is picking for (d3d8.c's g_s
  * scores fading over a second or two. The light most used is the sun; another takes over only once it's
  * clearly ahead (half as much again), and the sun moving through the day moves its light with it. */
 #define SUN_VOTES 8
+#define SUN_SHADES 6
 static struct
 {
-    float dir[3], color[4]; /* the world, toward the light; its diffuse */
+    float dir[3], color[4]; /* the world, toward the light; its diffuse (sun_shade_settle) */
+    float shade[SUN_SHADES][4], shade_votes[SUN_SHADES]; /* the colours this frame's draws had it in, and the votes for each */
     float score, frame;     /* votes, fading; this frame's so far */
     uint32_t draw;          /* this frame's first draw with it */
     uint32_t voted;         /* the last g_scene.frame it got a vote in (sun_pick) */
@@ -284,9 +286,53 @@ static int moon_hours(float indoors)
     return m > 0.0f && (m >= 1080.0f || m < 360.0f) && indoors < 0.99f;
 }
 
-/* The most a channel of a light can be and still be the sky's, well over any seen (Al'Taieu's own is 2.56 at its most): a light
- * the game makes something glow by can be thousands */
-#define SUN_COLOR_MAX 16.0f
+/* The most a channel of a light can be and still be the sky's, over any seen (Al'Taieu's own is 2.56 at its most): a light the
+ * game makes something glow by can be thousands, or the sun's own 13 to 20 times over */
+#define SUN_COLOR_MAX 4.0f
+
+/* A light's colour is the one most of the frame's votes for it had. The game lights some models by the sun at many times its
+ * strength (13, 16 and 20 times in Northern San d'Oria, 28 lights set of each to some 1,200 at its own), from the sun's own
+ * direction, and the last draw's colour was taken: the height fog's sun glow and the water's glint went white in the views that
+ * had such a model drawn last (2026-12-27). SUN_COLOR_MAX keeps those out where nothing else is lit; this, the ones under it (the
+ * moon's, 13 times over) */
+static void sun_shade_vote(int at, const float color[4], float weight)
+{
+    float* votes = g_sun_votes[at].shade_votes;
+    int to = 0;
+    for (int k = 0; k < SUN_SHADES; ++k)
+    {
+        const float* c = g_sun_votes[at].shade[k];
+        const float off = fmaxf(fmaxf(fabsf(c[0] - color[0]), fabsf(c[1] - color[1])), fabsf(c[2] - color[2]));
+        if (votes[k] > 0.0f && off < 0.01f)
+        {
+            votes[k] += weight;
+            return;
+        }
+        if (votes[k] < votes[to])
+            to = k;
+    }
+    memcpy(g_sun_votes[at].shade[to], color, sizeof g_sun_votes[at].shade[to]); /* an empty place, or the least voted for */
+    votes[to] = weight;
+}
+
+/* the frame's votes over: light `at` takes the colour with the most of them, one with no light in it only where all are (a dark
+ * light can stand where the sun does: sky_lit) */
+static void sun_shade_settle(int at)
+{
+    float* votes = g_sun_votes[at].shade_votes;
+    float most = 0.0f;
+    int best = -1, lit = 0;
+    for (int k = 0; k < SUN_SHADES; ++k)
+    {
+        const float* c = g_sun_votes[at].shade[k];
+        const int has = c[0] + c[1] + c[2] > 0.0f;
+        if (votes[k] > 0.0f && (has > lit || (has == lit && votes[k] > most)))
+            best = k, most = votes[k], lit = has;
+    }
+    if (best >= 0)
+        memcpy(g_sun_votes[at].color, g_sun_votes[at].shade[best], sizeof g_sun_votes[at].color);
+    memset(votes, 0, sizeof g_sun_votes[at].shade_votes);
+}
 
 /* one vote for the directional light w points toward (the world's, unit), its diffuse colour, from a lit draw (`draw`: g_scene.draws)
  * - the same light as one already counted within 2 degrees, else the weakest of the others. A glow's light gets none: Al'Taieu has
@@ -319,7 +365,7 @@ void d3d8_sun_vote(const float w[3], const float color[4], float weight, uint32_
     if (g_sun_votes[at].frame == 0.0f)
         g_sun_votes[at].draw = draw;
     memcpy(g_sun_votes[at].dir, w, 12); /* as it is now: the sun moves through the day */
-    memcpy(g_sun_votes[at].color, color, 16);
+    sun_shade_vote(at, color, weight);
     g_sun_votes[at].frame += weight;
 }
 
@@ -493,7 +539,7 @@ uint32_t d3d8_sun_pick(GfxScene* sc, uint32_t frame)
     for (int k = 0; k < SUN_VOTES; ++k)
     {
         if (g_sun_votes[k].frame > 0.0f)
-            fresh |= 1u << k, g_sun_votes[k].voted = g_frame;
+            fresh |= 1u << k, g_sun_votes[k].voted = g_frame, sun_shade_settle(k);
         g_sun_votes[k].score = new_place ? g_sun_votes[k].frame : g_sun_votes[k].score * 0.99f + g_sun_votes[k].frame;
         g_sun_votes[k].frame = 0.0f;
         if (best < 0 || g_sun_votes[k].score > g_sun_votes[best].score)
