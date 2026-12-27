@@ -72,8 +72,10 @@ constexpr std::ptrdiff_t kCameraSideways[2] = {0xFD8, 0xFE8};
 // (1/3 a walk; over 0.5 the run motion, played at that share). Your own character's comes from the keys, but on auto-run
 // (and for everyone else) it's the distance moved this frame over the tick's worth of a run. Your character moves by the
 // frame's 60ths uncut ([game+2Ch]), so below 60 FPS a walk on auto-run counted as more than a walk: at 31 FPS, 0.64, the
-// run motion at walk speed. With [client] autorun.walk, its two calls to the tick (call tick; fmul [esp+8]) get the uncut
-// 60ths for your character on auto-run; the others still move by the tick. The function: sub esp,8; push esi; mov esi,ecx; mov [esp+4],0;
+// run motion at walk speed. A run counted as more than a run (1.2 at 50 FPS), and with the motion kept to the clock too
+// (framepacing) the frame's time counted twice: the run motion faster on auto-run than with the key held. With [client]
+// autorun.walk (on by default), its two calls to the tick (call tick; fmul [esp+8]) get the uncut 60ths for your
+// character on auto-run, so both are the same; the others still move by the tick. The function: sub esp,8; push esi; mov esi,ecx; mov [esp+4],0;
 // mov eax,[esi]; call [eax+304h] (it's your character); test al,al; jz; mov al,[autorun]; test al,al; jnz
 constexpr char kRatio[] = "83 EC 08 56 8B F1 C7 44 24 04 00 00 00 00 8B 06 FF 90 04 03 00 00 84 C0 0F 84 ?? ?? ?? ?? A0 ?? ?? ?? ?? 84 C0 0F 85";
 constexpr std::ptrdiff_t kRatioAutorun = 0x1F;
@@ -103,7 +105,7 @@ struct Settings {
     bool motion = true; // framepacing
     bool ui = true;     // framepacing.ui
     bool camera = true; // framepacing.camera
-    bool walk = false;  // autorun.walk
+    bool walk = true;   // autorun.walk
 };
 
 // Only touched on the game's thread.
@@ -355,8 +357,8 @@ void find()
         for (int i = 0; i < 2; ++i)
             g_ratio_ticks[i] = {ticks + kRatioTickCalls[i], 5};
     } else {
-        log::write(L"Frame pacing: couldn't find how the game picks walk or run; a walk on auto-run can look like a run "
-                   L"below 60 FPS ([client] autorun.walk does nothing)");
+        log::write(L"Frame pacing: couldn't find how the game picks walk or run; the walk and run motions on auto-run can play "
+                   L"too fast below 60 FPS ([client] autorun.walk does nothing)");
     }
     log::write(L"Frame pacing: the game's timing found (motion +0x%X, step +0x%X, interface +0x%X, chat +0x%X, camera +0x%X, "
                L"walk or run +0x%X)",
@@ -379,14 +381,14 @@ void read_settings()
     g_settings.motion = GetPrivateProfileIntW(L"client", L"framepacing", 1, g_ini.c_str()) != 0;
     g_settings.ui = GetPrivateProfileIntW(L"client", L"framepacing.ui", 1, g_ini.c_str()) != 0;
     g_settings.camera = GetPrivateProfileIntW(L"client", L"framepacing.camera", 1, g_ini.c_str()) != 0;
-    g_settings.walk = GetPrivateProfileIntW(L"client", L"autorun.walk", 0, g_ini.c_str()) != 0;
+    g_settings.walk = GetPrivateProfileIntW(L"client", L"autorun.walk", 1, g_ini.c_str()) != 0;
     if (g_logged_once && g_settings.motion == g_logged.motion && g_settings.ui == g_logged.ui &&
         g_settings.camera == g_logged.camera && g_settings.walk == g_logged.walk)
         return;
     g_logged_once = true;
     g_logged = g_settings;
     log::write(L"Frame pacing: at 60 FPS, kept to the clock: motion %ls, interface %ls, camera %ls ([client] framepacing, "
-               L"framepacing.ui, framepacing.camera); a walk on auto-run kept a walk below 60 FPS: %ls ([client] autorun.walk)",
+               L"framepacing.ui, framepacing.camera); auto-run's motion as with the key held below 60 FPS: %ls ([client] autorun.walk)",
                g_settings.motion ? L"on" : L"off", g_settings.ui ? L"on" : L"off", g_settings.camera ? L"on" : L"off",
                g_settings.walk ? L"on" : L"off");
 }

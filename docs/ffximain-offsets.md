@@ -968,7 +968,7 @@ Character (actor) offsets: `+0x70` its state (status at `+0x170`), `+0xE8` the f
 
 #### Frame pacing (`src/core/framepacing.cpp`)
 
-**Setting:** `[client] framepacing`, `framepacing.ui`, `framepacing.camera`, `autorun.walk` (default off). Each group of patches goes in while its setting is on and is put back (`take_out`) when it is turned off. Also holds the FrameFix plugin off while any of motion/ui/camera is on.
+**Setting:** `[client] framepacing`, `framepacing.ui`, `framepacing.camera`, `autorun.walk` (all on by default). Each group of patches goes in while its setting is on and is put back (`take_out`) when it is turned off. Also holds the FrameFix plugin off while any of motion/ui/camera is on.
 **What it does:** Finds the game's tick function (`GameManager::CheckTick`) and the call sites that read it, then rewrites those calls to VanaCore's own (`E8 rel32` to ours plus NOPs) so that at 60 FPS motion, the frame step, the interface, the chat, and the camera's loops count by the frame's real time instead of the game's cut tick. Walk-or-run gets its own tick for the player on auto-run. All the patches are reversible: `Patch` keeps the game's original bytes.
 
 | Signature | Finds | Pattern | Then |
