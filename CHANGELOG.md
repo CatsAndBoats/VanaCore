@@ -2,6 +2,15 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.98
+
+### Changed
+- A box dragged in the HUD Manager stops where its window can really go, with the mouse and with the arrow keys, instead of jumping back when it's let go. The interface can stop short of the window's edges ([ui] aspect), and the box went on into the strip at the side where no game window goes. Each window says how far it reaches: the interface's area, less or more for one with a Scale, and past it for the compass and the clock, which are placed by their middle or edge (src\core\outline.cpp, src\core\outline.hpp, src\core\hudwin_outline.h, src\core\castbar.cpp, src\core\targetwin.cpp, src\core\chat.cpp)
+
+### Fixed
+- vana.gameui.window names the Action Menu's rows as the player sees them. An addon that looked for Trade on another player was given row 5, which opens Items; Trade was row 6, named Invite. The menu's layout has a fixed label on each row that the game never shows: its handler lists the commands that apply now (the target, the party, the zone) and draws the first one's label on row 1, the next on row 2, and the cursor and press go by those places. The rows' text now comes from that list, for the Action Menu and Monstrosity's, with buttons added to it included; a row past the last command has none. Buttons a menu draws itself (the main menu's Map, the Party menu's Find Member, the search menus' choices) have the label its last draw gave them. Row numbers mean what they did (src\core\rowlabels.cpp, src\core\rowlabels.hpp, src\core\gamewin.cpp, src\core\gamewin.hpp, src\core\menubuttons.cpp, src\core\menubuttons.hpp, src\core\VanaCore.Core.vcxproj, docs\addons\07-game-interface.md, docs\html\index.html)
+- UI aspect ratio has a new choice, Window's shape: the menus are laid out at the window's own shape, so they reach all four edges and aren't stretched. Game resolution stays the default. In a window of another shape than the game's resolution (a title bar and the taskbar taking some of its height is enough), the menus kept the resolution's shape in the middle, and no game window could be moved into the strips at the sides; Fill the window reached the edges but stretched them. With [ui] aspect=window the menus' size, whatever UI resolution is, is given the window's shape and follows it, and the renderer draws it at the screen's resolution (src\core\uiscale.cpp, src\core\uiscale.hpp, src\core\graphics.cpp, src\core\graphics.hpp, src\core\graphics_ui_shape.h, src\gfx\d3d8.c, src\gfx\native\native.c, src\gfx\native\user32.h, src\gfx\vanacore_gfx.h, addons\vanacore\vana\data.lua, docs\reference.md)
+
 ## 0.9.97
 
 ### Changed
