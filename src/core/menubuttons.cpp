@@ -1001,6 +1001,22 @@ bool dispatch(const void* window, int event, int item)
     return true; // a press left on ours: the game's would call its table's function for the id, which it hasn't
 }
 
+bool action_label(void* handler, int id, const char*& shape)
+{
+    static bool searched = false;
+    const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
+    if (g_game_label == nullptr && !searched && game != nullptr) { // (patch_in has it already once buttons went in)
+        searched = true;
+        const std::uintptr_t draw = scan::find(game, kDrawLabel);
+        if (draw != 0)
+            g_game_label = reinterpret_cast<GameLabel>(called_by(draw + kDrawLabelAt));
+    }
+    if (g_game_label == nullptr)
+        return false;
+    shape = static_cast<const char*>(label_sprite(static_cast<char*>(handler), 0, id));
+    return true;
+}
+
 bool wants_dispatch()
 {
     return g_action.added_at != nullptr || !g_buttons[index_of(Menu::action)].empty();

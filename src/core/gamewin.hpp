@@ -19,7 +19,9 @@
 //   is no text: the menu resource places a sprite of the "font    font" sheet for each letter in the button's shape (+4 the
 //   first of its quads, a node +0 the next, +0x10 the quad; a quad +0x32 its texture's name, +0x50 four corners 0x1C apart
 //   with u, v at +0x14, +0x18; +0xC0 and +0xC8 its corners' own x and y, shorts), each letter twice (a faint shadow 2 right
-//   and down first): chatfont's table of the sheet's sprites names each.
+//   and down first): chatfont's table of the sheet's sprites names each. A menu can put other labels on its rows than the
+//   layout has there (the Action Menu's commands, the main menu's Map, the Party menu's Find Member): those are read as the
+//   player sees them (gamewin.cpp's row_label, rowlabels.hpp).
 // - The text and pictures its last draw made, when an addon asked for it in the last few seconds or watches it: the game's letter
 //   printer's letters (chatfont.cpp's hook: lists, values, settings) and the quads of its menu pictures (itemslot.cpp's hook:
 //   the labels' letters, icons, on/off boxes), joined into runs of text. The printer's letters are the font sheet's cells,
@@ -35,7 +37,7 @@ struct Rect {
 struct Row {
     int id = 0;            // the game's number for it: the cursor's, gameui.on's e.item, press's row
     Rect rect;
-    std::string text;      // its label as the menu resource gives it ("Status"); "" for one with none (a list's rows)
+    std::string text;      // the label it shows ("Status"); "" for one with none (a list's rows, a place no command is in)
     int state = 0;         // the game's state for it (+0x10)
     bool cursor = false;   // the cursor is on it
     bool disabled = false; // greyed out (state 5)

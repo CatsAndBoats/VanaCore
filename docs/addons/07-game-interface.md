@@ -248,11 +248,15 @@ The first window of that name that's up, as it stands, or `nil`:
 | `pictures` | The pictures its last draw made that aren't letters or button bars: `{ name, x, y, w, h, color }` each |
 
 - **`rows`** are the window's buttons: the main menu's items, a Config page's, the Party menu's. `id` is the game's
-  number for the row, the one `cursor`, `press` and `on`'s `e.item` use. `text` is the button's label as the game's menu
-  data gives it (`'Status'`, `'Region Info'`), read whether the window is drawn or not; a button with no label (an item
-  list's rows, an arrow) has `''`. `disabled` is greyed out; `drawn` false is a row the window doesn't draw itself (the
+  number for the row, the one `cursor`, `press` and `on`'s `e.item` use. `text` is the label the player sees on
+  it (`'Status'`, `'Region Info'`), read whether the window is drawn or not; a button with no label (an item list's
+  rows, an arrow) has `''`. A few buttons change their label (the main menu's Map, the Party menu's Find Member, a search
+  menu's choices): theirs is read from the window's last draw, so ask when `drawn` is true, or `watch` the window. `disabled` is greyed out; `drawn` false is a row the window doesn't draw itself (the
   main menu's Map, which the menu draws on its own) or doesn't show. `state` is the game's own number for the row (5
   greyed out, 1 just chosen).
+- **The Action Menu's rows come and go.** `'playermo'` (and Monstrosity's `'mp_pmode'`) lists the commands that apply now,
+  from row 1 down: another player may have Trade on row 6, or on row 5 when Trust isn't there. Find the row by its `text`
+  each time, and don't keep its number. A row past the last command (`id` over `count`) has `''`.
 - **`lines`** are everything the window's last draw wrote, its labels included: the item names and counts of a list, a
   Config page's settings, an NPC's choices. Letters drawn next to each other in the same colour make one run; a gap of a
   few pixels is a space. The text is the game's own, Shift-JIS (`vana.encoding` converts it); ASCII is as it is. `color`

@@ -94,4 +94,9 @@ bool dispatch(const void* window, int event, int item);
 // The hook is wanted: the Action Menu has buttons
 bool wants_dispatch();
 
+// The label (a sprite: a button's shape) the Action Menu's handler draws for command `id` of its list, one of ours
+// included, into `shape` (nullptr: it has none), for rowlabels.cpp. False when the game's code for it isn't found. It reads
+// the handler: guard the call.
+bool action_label(void* handler, int id, const char*& shape);
+
 } // namespace vanacore::menubuttons

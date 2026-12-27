@@ -300,6 +300,7 @@ exit /b 0</Command>
     <ClCompile Include="pluginapi.cpp" />
     <ClCompile Include="registry.cpp" />
     <ClCompile Include="smoothfps.cpp" />
+    <ClCompile Include="rowlabels.cpp" />
     <ClCompile Include="scan.cpp" />
     <ClCompile Include="sigs.cpp" />
     <ClCompile Include="font_folder.cpp" />
@@ -716,6 +717,7 @@ exit /b 0</Command>
     <ClInclude Include="registry.hpp" />
     <ClInclude Include="registry_monitor.h" />
     <ClInclude Include="registry_stand_in.h" />
+    <ClInclude Include="rowlabels.hpp" />
     <ClInclude Include="scan.hpp" />
     <ClInclude Include="sigs.hpp" />
     <ClInclude Include="font_folder.hpp" />
