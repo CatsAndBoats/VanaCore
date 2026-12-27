@@ -2,6 +2,16 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.100
+
+### Changed
+- **True Font:** Your Japanese font now also applies to weapon skill names, other menu lists, chat and target names (Vana > Game Options > True Font).
+- **True Font:** You can now use .ttc fonts, such as Meiryo, from VanaCore's fonts folder.
+
+### Fixed
+- **Windower Addon: Sage:** Sage should no longer disconnect on some characters when several of them zone together.
+- **Windower Addons:** Addons should no longer lose track of your character while you change zones.
+
 ## 0.9.99
 
 ### Fixed
