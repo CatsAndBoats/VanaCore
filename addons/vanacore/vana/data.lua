@@ -1032,6 +1032,14 @@ local function needs_dx(row)
     return row
 end
 
+-- An option of My Weapons Glow (Mods > ???), under it and locked while it's off (its Colour while Match weapon colours is on too)
+function M.weaponglow_row(row)
+    local function on(key) return (tonumber(vana.config.get('client', key) or '') or 0) ~= 0 end
+    row.sub = true
+    row.lock_if = function () return not on('weaponglow') or row.kind == 'colour' and on('weaponglow.match') end
+    return needs_dx(row)
+end
+
 -- A row of VanaCore's own water (Water Shader's Water Style at Custom, [graphics] water.style 1): locked at Game, where the
 -- game's water is drawn and these do nothing
 local function custom_water(row)
@@ -6548,6 +6556,10 @@ local TABS = {
                 toggle('Big Weapons', 'client', 'bigweapons', false),
                 toggle('Shields on Back', 'client', 'shieldback', false),
                 needs_dx(toggle('My Weapons Glow', 'client', 'weaponglow', false)),
+                M.weaponglow_row(colour_pick('Colour', 'client', 'weaponglow.color', '#FF6B21')),
+                M.weaponglow_row(toggle('Match weapon colours', 'client', 'weaponglow.match', false)),
+                M.weaponglow_row(slider('Strength', 'client', 'weaponglow.strength', 1, 0, 2.5, 0.05, '%.2fx')),
+                M.weaponglow_row(slider('Size', 'client', 'weaponglow.size', 1, 0.25, 3, 0.05, '%.2fx')),
                 needs_dx(toggle('Party Weapons Glow', 'client', 'weaponglow.party', false)),
                 header('Sparkles'),
                 warning("By default: the Nyzul Isle portal, the four classic Burning Circles, the Shimmering Circle, the Moon Spiral and Qe'Iov Gate.", 'grey'),

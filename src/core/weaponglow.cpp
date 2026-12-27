@@ -5,8 +5,10 @@
 #include <lua.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <map>
 
 #include "../gfx/vanacore_gfx.h"
@@ -15,6 +17,7 @@
 #include "log.hpp"
 #include "lua_api.hpp"
 #include "scan.hpp"
+#include "text.hpp"
 
 namespace vanacore::weaponglow {
 namespace {
@@ -25,13 +28,15 @@ constexpr const char* kSlotNames[kSlots] = {"main", "sub", "shield", "ranged"};
 struct Glow {
     std::uint32_t id = 0; // whose: the server id the character had when it was asked for
     unsigned slots = 0;   // a bit each
-    float r = 1, g = 1, b = 1, strength = 1;
+    float r = 1, g = 1, b = 1, strength = 1, size = 1;
 };
 
 using Glows = std::map<unsigned, Glow>; // by target index
 std::map<std::string, Glows> g_addons;  // each addon's
 Glows g_own;                            // VanaCore's own ([client] weaponglow, weaponglow.party), made anew each frame
 bool g_self = false, g_party = false;
+constexpr Glow kOwn{0, 1u << kMain | 1u << kSub | 1u << kRanged, 1.0f, 0.42f, 0.13f, 1.5f, 1.0f}; // the look they have
+Glow g_self_look = kOwn;                // the player's own character's, by its settings
 const Glow* g_now[kSlots]{};                              // the model being drawn's, NULL none
 bool g_searched = false;
 
@@ -78,10 +83,10 @@ std::uint32_t __fastcall draw(std::uintptr_t mesh, void* edx, Args args)
     const int slot = g_now[kMain] || g_now[kSub] || g_now[kShield] || g_now[kRanged] ? slot_of(mesh) : kSlots;
     const Glow* const glow = slot < kSlots ? g_now[slot] : nullptr;
     if (glow != nullptr)
-        vanacore_gfx_weapon_glow(glow->r, glow->g, glow->b, glow->strength);
+        vanacore_gfx_weapon_glow(glow->r, glow->g, glow->b, glow->strength, glow->size);
     const std::uint32_t result = g_draw(mesh, edx, args);
     if (glow != nullptr)
-        vanacore_gfx_weapon_glow(0, 0, 0, 0);
+        vanacore_gfx_weapon_glow(0, 0, 0, 0, 1);
     return result;
 }
 
@@ -167,10 +172,8 @@ void own_glows()
         const game::PartyVital& member = members[slot];
         if (!member.active || member.target_index == 0 || !(slot == 0 ? g_self : g_party))
             continue;
-        Glow glow;
+        Glow glow = slot == 0 ? g_self_look : kOwn;
         glow.id = member.id; // (drawing() checks it: a member in another zone has an index of that zone's)
-        glow.slots = 1u << kMain | 1u << kSub | 1u << kRanged;
-        glow.r = 1.0f, glow.g = 0.42f, glow.b = 0.13f, glow.strength = 1.5f;
         g_own[member.target_index] = glow;
     }
     if (!g_own.empty())
@@ -256,6 +259,22 @@ void drawing(unsigned index, std::uint32_t id)
 
 void reload(const wchar_t* ini)
 {
+    wchar_t text[32] = {};
+    const auto times = [&](const wchar_t* key, float least, float most) { // 1 when it's not set, or not a number
+        GetPrivateProfileStringW(L"client", key, L"", text, 32, ini);
+        wchar_t* end = nullptr;
+        const float value = std::wcstof(text, &end);
+        return end != text && std::isfinite(value) ? std::clamp(value, least, most) : 1.0f;
+    };
+    g_self_look = kOwn;
+    g_self_look.strength *= times(L"weaponglow.strength", 0.0f, 2.5f);
+    g_self_look.size = times(L"weaponglow.size", 0.25f, 3.0f);
+    float colour[4] = {};
+    GetPrivateProfileStringW(L"client", L"weaponglow.color", L"", text, 32, ini);
+    if (text::parse_colour(text, colour))
+        g_self_look.r = colour[0] / 255.0f, g_self_look.g = colour[1] / 255.0f, g_self_look.b = colour[2] / 255.0f;
+    if (GetPrivateProfileIntW(L"client", L"weaponglow.match", 0, ini) != 0)
+        g_self_look.r = -1.0f; // (the weapon's texture's own: vanacore_gfx_weapon_glow)
     g_self = GetPrivateProfileIntW(L"client", L"weaponglow", 0, ini) != 0;
     g_party = GetPrivateProfileIntW(L"client", L"weaponglow.party", 0, ini) != 0;
 }

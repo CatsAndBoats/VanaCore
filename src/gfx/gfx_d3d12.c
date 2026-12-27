@@ -5777,7 +5777,7 @@ static const char FX_HLSL_1[] =
     "}\n"
     "float4 fx_glowc(FO i) : SV_Target {\n"
     "  float4 g = tap(0, i.uv);\n"
-    "  if (u.glow2.w < 0.0) { float4 o = tap(1, i.uv); return float4((1.0 - exp(-3.0 * u.glow.w * g.rgb)) * (1.0 - 0.6 * saturate(8.0 * max(o.r, max(o.g, o.b)))), 0.0); }\n" /* its added light: less over what glows (input 1) than round it */
+    "  if (u.glow2.w < 0.0) { float4 o = tap(1, i.uv); return float4((1.0 - exp(-3.0 * u.glow.w * g.rgb)) * (1.0 - 0.6 * saturate(8.0 * o.a)), 0.0); }\n" /* its added light: less over what glows (input 1, its alpha) than round it */
     "  float4 c = float4(saturate(g.rgb / max(g.a, 1e-4) * u.glow.rgb), saturate(g.a * u.glow.w));\n"
     "  if (u.glow2.z > 0.0) c.rgb = float3(u.glow.xy, 0.0);\n" /* (glow_keep's second layer: how far off the body is, for fx_glowg) */
     "  return u.glow2.w > 0.0 ? float4(c.rgb * c.a, c.a) : c;\n" /* premultiplied: into Direct3D 11's layer of the frame's glows */
@@ -8250,7 +8250,7 @@ static struct
     FxTex amask[2]; /* ... taken small and blurred for an aura's glow (zl_run), across then down */
     FxTex gi, gic; /* the bounce light's layer, at its own smaller size (fx_gi), and the scene at that size to read its colours from */
     FxTex lz[4]; /* the occlusion's depth and its smaller levels (fx_linz) */
-    FxTex glow[4]; /* VanaCore's glow's blur, across then down (gfx_glow), and the added light's */
+    FxTex glow[6]; /* VanaCore's glow's blur, across then down (gfx_glow), the added light's, and its of another reach */
     FxTex glow_kept; /* ... the frame's glows as laid, premultiplied, at its size: laid again over the grass (gfx_glow_over_grass) */
     FxTex glow_far;  /* ... and how far off each one's body starts and its middle is, laid the same way (fx_glowg) */
     uint64_t glow_kept_serial; /* the frame they hold */
@@ -17390,7 +17390,7 @@ int gfx_shutdown(void)
     g_dlss.pend_serial = g_dlss.noted = g_dlss.out_serial = g_dlss.ran_serial = g_dlss.prev_serial = 0;
     g_fgn.nheld = 0;
     FxTex* fx[] = { &g_fx.src, &g_fx.ao0, &g_fx.ao1, &g_fx.b1a, &g_fx.b1b, &g_fx.b2a, &g_fx.b2b, &g_fx.ra, &g_fx.rb, &g_fx.sm,
-        &g_fx.rl, &g_fx.rlb[0], &g_fx.rlb[1], &g_fx.cmask, &g_fx.amask[0], &g_fx.amask[1], &g_fx.gi, &g_fx.gic, &g_fx.lz[0], &g_fx.lz[1], &g_fx.lz[2], &g_fx.lz[3], &g_fx.glow[0], &g_fx.glow[1], &g_fx.glow[2], &g_fx.glow[3],
+        &g_fx.rl, &g_fx.rlb[0], &g_fx.rlb[1], &g_fx.cmask, &g_fx.amask[0], &g_fx.amask[1], &g_fx.gi, &g_fx.gic, &g_fx.lz[0], &g_fx.lz[1], &g_fx.lz[2], &g_fx.lz[3], &g_fx.glow[0], &g_fx.glow[1], &g_fx.glow[2], &g_fx.glow[3], &g_fx.glow[4], &g_fx.glow[5],
         &g_fx.glow_kept, &g_fx.glow_far, &g_fx.cl[0], &g_fx.cl[1], &g_fx.nrl[0], &g_fx.nrl[1], &g_fx.nrl[2], &g_fx.nrm[0], &g_fx.nrm[1], &g_fx.pp,
         &g_fx.up1[0], &g_fx.up1[1], &g_fx.sky[0], &g_fx.sky[1], &g_skymap[0], &g_skymap[1], &g_fx.meas, &g_fx.d0, &g_fx.d1,
         &g_fx.foc[0], &g_fx.foc[1], &g_fx.hist[0], &g_fx.hist[1], &g_fx.gih[0], &g_fx.gih[1], &g_nd, &g_nh, &g_alb, &g_gear_t, &g_gear_r[0], &g_gear_r[1],

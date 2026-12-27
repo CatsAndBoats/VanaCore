@@ -723,8 +723,9 @@ int gfx_sun_record(const char* path, uint32_t max_mb);
 /* VanaCore's glow round a character the game drew alone into src (a render target as large as the one being
  * drawn): src blurred, in the tint (rgb, and alpha times how strong), laid over the target being drawn. Nothing
  * without the scene effects' functions. away (NULL: not known): how far from the camera the character starts, and its middle is.
- * tint[3] under 0: added light instead (d3d8_weapon_glow.h) - src is black but for what glows, each in its own colour, and its blur,
- * -tint[3] times as strong, is added to the target, less over what glows itself than round it; the player's settings for the trusts'
+ * tint[3] under 0: added light instead (d3d8_weapon_glow.h) - src is black but for what glows, each in its own colour (its alpha 0 but there), and its blur,
+ * -tint[3] times as strong, is added to the target, less over what glows itself than round it, reaching tint[0] times as far as the
+ * usual (1; a thin thing's glow as bright at any reach); the player's settings for the trusts'
  * and avatars' glow are left out of it, but for its quality */
 void gfx_glow(GfxTex* src, const float tint[4], const float* away);
 /* VanaCore's grass drawn into color and depth this frame over what gfx_glow laid partway through the world (grass.c, after

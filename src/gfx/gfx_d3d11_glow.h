@@ -3,6 +3,8 @@
  * It is no file of its own. */
 #pragma once
 
+#include "gfx_glow_added.h" /* glow_added_level: the added light's blur */
+
 /* VanaCore's glow just blurred (glow[1], w x h; its uniforms u) into the frame's layer of them too, premultiplied (glow2.w) over
  * what's there (cleared at the frame's first), for the grass drawn over them once the world is done: the glow is laid partway
  * through it (gfx_glow_over_grass). away: how far off the body starts and its middle is, into a second layer beside it (NULL: not
@@ -41,7 +43,8 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
         return;
     }
     const int added = tint[3] < 0.0f; /* light added, each in its own colour (gfx.h), its blur in textures of its own */
-    FxTex* const blur = g_fx.glow + (added ? 2 : 0);
+    const float size = added ? tint[0] : 1.0f; /* the added light's reach, one other than 1 in textures of its own too */
+    FxTex* const blur = g_fx.glow + (added ? size != 1.0f ? 4 : 2 : 0);
     if (!src->scene) /* its chain, from the picture as it is now */
     {
         ID3D11DeviceContext_GenerateMips(g_ctx, src->srv_mips);
@@ -51,10 +54,12 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
      * qualities blur again (gfx_d3d12.c's) */
     static const float STEP_LIMIT[4] = { 2.5f, 1.5f, 1.0f, 0.75f };
     const int q = (int)fminf(fmaxf(g_fxs.glow_quality + 0.5f, 0.0f), 3.0f);
-    float step = 1.5f * (added ? (float)src->h / 1080.0f : fminf(fmaxf(g_fxs.glow_size, 0.1f), 4.0f)); /* (added: alike at any resolution) */
+    float step = 1.5f * fminf(fmaxf(g_fxs.glow_size, 0.1f), 4.0f);
     uint32_t lv = 2;
     while (step > STEP_LIMIT[q] && lv < 6 && lv + 1 < (uint32_t)src->mips)
         lv++, step *= 0.5f;
+    if (added)
+        lv = glow_added_level(src->h, (uint32_t)src->mips, q, size, &step);
     const uint32_t w = (src->w >> lv) ? (src->w >> lv) : 1, h = (src->h >> lv) ? (src->h >> lv) : 1;
     const DXGI_FORMAT RGBA = DXGI_FORMAT_R16G16B16A16_FLOAT;
     if (!fx_tex(&blur[0], RGBA, w, h) || !fx_tex(&blur[1], RGBA, w, h))
@@ -62,12 +67,12 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
     FxU u;
     memset(&u, 0, sizeof u);
     memcpy(u.glow, tint, sizeof u.glow);
-    u.glow[3] = added ? -tint[3] : tint[3] * fmaxf(g_fxs.glow_strength, 0.0f);
-    u.glow2[0] = (float)lv, u.glow2[1] = step, u.glow2[2] = 1.0f;
+    u.glow[3] = added ? -tint[3] * size : tint[3] * fmaxf(g_fxs.glow_strength, 0.0f);
+    u.glow2[0] = (float)lv, u.glow2[1] = step, u.glow2[2] = added ? 0.0f : 1.0f; /* (the added light's alpha is where its weapon is) */
     fx_pass(&blur[0], FX_GLOWB, &u, &src->srv_mips, 1, 1, 0);
     u.glow2[0] = 0.0f, u.glow2[2] = 0.0f;
     fx_pass(&blur[1], FX_GLOWB, &u, &blur[0].srv, 1, 0, 1);
-    for (int again = 1; again < (q == 0 ? 1 : q); ++again)
+    for (int again = 1; again < (added ? GLOW_ADDED_ROUNDS : q == 0 ? 1 : q); ++again)
     {
         fx_pass(&blur[0], FX_GLOWB, &u, &blur[1].srv, 1, 1, 0);
         fx_pass(&blur[1], FX_GLOWB, &u, &blur[0].srv, 1, 0, 1);
