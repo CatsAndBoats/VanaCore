@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.99
+
+### Fixed
+- Equipment Stats on retail counts bonuses it missed or got wrong (issue 74, reported by Tyverion, whose patch this is built on). Null Masque's Haste and Regen and Gishdubar Sash's "received" bonuses are counted, the bonuses for citizens of one nation count for that nation's players (all 15 items, 4 before), a "Right ear:" bonus or augment counts only in that ear, path gear's augments are read, and Gishdubar Sash and Arke Corazza no longer have another item's stats. The item data comes from the CatsEyeXI server, so on retail an item's own description now fills in what it lacks: a Haste or spell interruption rate written without a sign ran into the next label, labels wrapped over two lines weren't known, and conditions weren't read. The two items whose rows are another item's are told by their id and their description's fingerprint. Path gear is kind 2 with flag 0x20, three pairs of an id and a byte, by the ids Windower's extdata.lua has for the wearer's stats. An ordinary augment the game's item help can't read falls back to the table with its scale put right, and a charged item is one whose own record has charges, not one on the server's list. A weapon's own damage, delay and skill (Dagger skill +242) aren't bonuses and aren't counted, Magic Accuracy skill is the highest worn, and a pet's bonuses after "Domain Invasion:" or "Dynamis (D):" are left out, as those can't be told. CatsEyeXI is unchanged: all 18,401 weapons and armour pieces come out as before. Checked offline against both installs' items (src\core\equipstats_items.h, src\core\equipstats.cpp, src\core\equipstats_augments.h, src\core\equipstats_check.h, src\core\equipstats_dump.h, src\core\equipstats_lua.h, src\core\equipdesc.cpp, src\core\equipdesc.hpp, src\core\equipaug.cpp, src\core\equipaug.hpp, src\core\compat\ashita\resources.cpp, src\core\compat\ashita\host.hpp, src\core\VanaCore.Core.vcxproj, src\core\test\equipdesc_test.cpp, src\core\test\equipaug_test.cpp, docs\reference.md, docs\addons\04-game-data.md, docs\html\index.html, CONTRIBUTORS.md)
+
 ## 0.9.98
 
 ### Changed
