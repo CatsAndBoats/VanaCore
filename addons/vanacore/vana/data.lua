@@ -8165,6 +8165,11 @@ local TABS = {
             if #off == 0 then
                 rows[#rows + 1] = note(#on == 0 and 'No overlays in ' .. root or 'Every overlay is in use.')
             end
+            for _, row in ipairs(rows) do
+                if row.kind == 'overlay' then
+                    row.pivot_off = enabled == nil or enabled == '0' -- (its name in red: draw_overlay)
+                end
+            end
             return rows
         end,
     },

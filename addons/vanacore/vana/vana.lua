@@ -3072,13 +3072,14 @@ local function draw_extension(row, id, x, w, lx, right, cy, alpha)
     end
 end
 
--- a Pivot overlay: its name; in use, arrows to move it and a switch to take it out; the server's own locked on
+-- a Pivot overlay: its name; in use, arrows to move it and a switch to take it out; the server's own locked on. Its name is
+-- red while Pivot is off (row.pivot_off), as none is used then: a switched off one's fainter
 local function draw_overlay(row, id, lx, right, cy, alpha)
     local dl = imgui.GetWindowDrawList()
     if row.server then
         M.switch(id, right - S(M.SW_W), cy, true, false, alpha)
         M.icon_centred(dl, lx + S(6), cy, 'lock', P.server, 9)
-        M.text_mid(dl, lx + S(20), cy, row.label, P.server, fonts.text, BODY, alpha)
+        M.text_mid(dl, lx + S(20), cy, row.label, row.pivot_off and P.rose or P.server, fonts.text, BODY, alpha)
         if M.over(lx, cy - S(12), right - lx, S(24)) then
             M.tooltip(row.tip)
         end
@@ -3103,7 +3104,11 @@ local function draw_overlay(row, id, lx, right, cy, alpha)
         end
     end
     M.icon_centred(dl, lx + S(6), cy, 'folder', row.on and P.accent or P.faint, 9)
-    M.text_mid(dl, lx + S(20), cy, row.label, row.on and P.text or P.dim, fonts.text, BODY, alpha)
+    if row.pivot_off then
+        M.text_mid(dl, lx + S(20), cy, row.label, P.rose, fonts.text, BODY, row.on and alpha or (alpha or 1) * 0.5)
+    else
+        M.text_mid(dl, lx + S(20), cy, row.label, row.on and P.text or P.dim, fonts.text, BODY, alpha)
+    end
 end
 
 -- The banner at the top of Client > VanaCore, as the README's: banner.png (the logo and VANACORE) centred and the line

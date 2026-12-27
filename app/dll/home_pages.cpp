@@ -891,7 +891,7 @@ void Home::page_pivot(const D2D1_RECT_F& r)
         if (o.on)
             canvas_.text(std::to_wstring(i + 1), ui::Font::Small, r.left + 40, cy, ui::rgb(ui::pal::accent2));
         canvas_.text(canvas_.fit(o.name, ui::Font::Body, r.right - r.left - 130, true), ui::Font::Body, r.left + 58, cy - 1,
-                     ui::rgb(o.on ? ui::pal::text : ui::pal::dim));
+                     !pivot_on_ ? ui::rgb(ui::pal::rose, o.on ? 1.0f : 0.5f) : ui::rgb(o.on ? ui::pal::text : ui::pal::dim)); // (red: Pivot's off, none is used)
         if (!o.on)
             continue;
         const bool up = i > 0, down = i + 1 < on_count;
