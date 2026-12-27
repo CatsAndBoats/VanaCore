@@ -91,6 +91,12 @@ static float g_snow_relief;
     "  return float4(0.0, 0.0, 0.0, 0.0);\n" \
     "}\n" \
     "#define ALB_AT(p) alb_at(p)\n" \
+    /* (the depth at the size of DLSS's output, fx_elc's: by its slot + 2 in u.elight3.z) */ \
+    "float zup_at(int2 p) {\n" \
+    "  [branch] if (u.elight3.z > 1.5) return tx2[(uint)u.elight3.z - 2].Load(int3(p, 0)).r;\n" \
+    "  return 0.0;\n" \
+    "}\n" \
+    "#define ZUP_AT(p) zup_at(p)\n" \
     SNOWP_SLOT_HLSL
 
 /* how much of a reflection the snow at a pixel leaves (snow_bare), for fx_refl and, ahead of the rest, fx_zlate */
@@ -99,7 +105,7 @@ static float g_snow_relief;
 /* fx_elc, the lamps' light on a surface by its own colour (al): where the snow lies the surface is the snow. By the ground's, the snow
  * round a lamp took the grass's green under it, and looked like bare ground (Northern San d'Oria, 2026-12-23) */
 #define SNOW_ALB_PROTO_HLSL "float3 snow_alb(float3 a, float2 fpx, float z);\n"
-#define SNOW_ALB_HLSL "    [branch] if (u.snow.x > 0.001 && al.a > 0.5 && any(lw > 0.002)) al.rgb = snow_alb(al.rgb, rp, z);\n"
+#define SNOW_ALB_HLSL "    [branch] if (u.snow.x > 0.001 && al.a > 0.0 && any(lw > 0.002)) al.rgb = snow_alb(al.rgb, rp, z);\n"
 
 /* what fx_comp calls, declared ahead of it: the functions themselves are in FX_HLSL's last part (SNOW_FUNCS_HLSL), the part
  * the composite is in having no room for them (a literal holds 65535 bytes) */

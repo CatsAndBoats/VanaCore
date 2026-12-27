@@ -91,6 +91,29 @@
     "  float d = texel(dk, p).r, s = texel(sk, p).r;\n" \
     "  return d != texel(wk, p).r && view_z(d) != 0.0 && (s == 0.0 || s == d);\n" \
     "}\n" \
+    /* the surface's own colour at a scene pixel (fx_elc; s the picture there, for the grass's: tuft_u), w 1 with one known and 0 without */ \
+    "float4 alb_one(int2 p, float3 s) {\n" \
+    "  float4 a = u.llc2.x > 0.0 ? ALB_AT(p) : float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "  if (u.ltuft.w > 0.0 && a.a <= 0.5 && tuft_at(0, 9, 11, p)) return float4(saturate(s / u.ltuft.rgb), 1.0);\n" \
+    "  return a.a > 0.5 ? float4(a.rgb, 1.0) : float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "}\n" \
+    /* ... under a pixel of DLSS's output (dlss5_elight_post), whose place in the scene is rp: the nine scene pixels round it, each by \
+     * how near it is (a quadratic B-spline: one coming in or going out as the jitter moves the scene weighs nothing then, so a \
+     * fine pattern holds still), w the share of them with one known. \
+     * The lamps went by the output's own picture there, and a see-through wing over someone took the light meant for them at the \
+     * wing's brightness: their shape stood out on it, with DLSS 5 alone (a summon's wing over a player, 2026-12-27) */ \
+    "float4 alb_soft(float2 rp, float3 s) {\n" \
+    "  float4 sum = float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "  [branch] if (u.llc2.x > 0.0) {\n" \
+    "    [loop] for (int n = 0; n < 9; ++n) {\n" \
+    "      int2 p = int2(rp) + int2(n % 3, n / 3) - 1;\n" \
+    "      float2 d = abs(float2(p) + 0.5 - rp), f = max(1.5 - d, 0.0), w = d < 0.5 ? 0.75 - d * d : 0.5 * f * f;\n" \
+    "      float4 a = alb_one(p, s);\n" \
+    "      sum += float4(a.rgb * a.a, a.a) * (w.x * w.y);\n" \
+    "    }\n" \
+    "  }\n" \
+    "  return sum.a > 0.0 ? float4(sum.rgb / sum.a, saturate(sum.a)) : float4(0.0, 0.0, 0.0, 0.0);\n" \
+    "}\n" \
     /* the layer's light `la` as fx_elc adds it to a surface that is `have` with what came before it: eased, in its own colour, \
      * so the surface's brightest channel ends at 0.8 at most. It had no ceiling and grows with the surface's brightness, so \
      * pale ground under a lamp - settled snow most of all - went past white to flat white, every channel (Lower Jeuno at \

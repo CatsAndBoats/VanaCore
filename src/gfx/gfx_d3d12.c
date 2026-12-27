@@ -6609,9 +6609,9 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * the lights' picture (0, 6) stay the scene's, read at the scene pixel under each output pixel (u.vp the scene's
      * viewport, i.uv across the output's), where the frame's DLSS jitter moved the scene's draws to (u.hist.zw, render
      * pixels; as fx_depthup): the output holds still, the scene is jittered, so without it the light crawled along every
-     * edge of Hu'Xzoi's striped door, a render pixel a frame. elight3.z 2: the depth (input 0) is the output's own, at its
-     * size and held along edges (dlss_depth_up), read at the output pixel: the scene's flipped between a pillar and the wall
-     * behind it along the pillar's edge as the jitter moved it, and the light there flickered */
+     * edge of Hu'Xzoi's striped door, a render pixel a frame. elight3.z 2 on: the output's own depth, by its slot + 2 (ZUP_AT),
+     * at its size and held along edges (dlss_depth_up), read at the output pixel: the scene's flipped between a pillar and the
+     * wall behind it along the pillar's edge as the jitter moved it, and the light there flickered */
     /* debug view 36's orbs over the picture `o` at pixel rp (z: its view z, 0 the sky), each point light's (fx_elc) */
     "float4 lamp_places(float3 o, float2 rp, float z, float alpha) {\n"
     "  float ds = z != 0.0 ? z * u.hand.x : 1e5;\n"
@@ -6670,7 +6670,7 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
     "  float4 c = texel(7, p);\n"
     "  float3 e = tap(6, (float2(q) + 0.5) / u.size.xy).rgb;\n" /* (that pixel's, or between the half size's: el_small) */
     "  bool dbg = int(u.grade.w) == 9;\n"
-    "  float z = view_z(texel(0, u.elight3.z == 2.0 ? p : q).r);\n"
+    "  float z = view_z(u.elight3.z > 1.5 ? ZUP_AT(p) : texel(0, q).r);\n"
     /* (debug view 35, Lamp light: lamp_reach) */
     "  bool dbl = int(u.grade.w) == 35;\n"
     /* (debug view 36, Lamp places: the picture as it is, lamps' light and all (lamp_places, at the end: it drew over the picture
@@ -6728,9 +6728,8 @@ static const char FX_HLSL_2[] = "float3 ground_marks(float2 px, float z) {\n"
      * elsewhere (the sky, what's blended) as above */
     "  if (u.llc2.w > 0.0) {\n"
     "    float3 lw = light_layer(rp, dist);\n"
-    "    float4 al = u.llc2.x > 0.0 ? ALB_AT(int2(rp)) : float4(0.0, 0.0, 0.0, 0.0);\n" SNOW_ALB_HLSL
-    "    if (u.ltuft.w > 0.0 && al.a <= 0.5 && tuft_at(0, 9, 11, q)) al = float4(saturate(s / u.ltuft.rgb), 1.0);\n"
-    "    float3 la = al.a > 0.5 ? lw * al.rgb * 0.25 : lw * (s * pow(0.12 / clamp(b, 0.03, 1.0), 0.2) + u.llc2.y);\n"
+    "    float4 al = up ? alb_soft(rp, s) : alb_one(q, s);\n" SNOW_ALB_HLSL
+    "    float3 la = lw * lerp(s * pow(0.12 / clamp(b, 0.03, 1.0), 0.2) + u.llc2.y, al.rgb * 0.25, al.a);\n"
     "    add += light_ease(la, c.rgb + add);\n"
     "  }\n"
     "  if (dbg) return float4(saturate(e + add), c.a);\n"
@@ -11561,11 +11560,11 @@ static void el_run(GfxTex* onto, const float ovp[4])
     /* onto DLSS's output: the scene's inputs read where this frame's jitter moved the scene's draws to (fx_elc), and the
      * depth the output's (dlss_depth_up: held along edges from the frame before), where it can be made - the scene's own
      * at a pillar's edge is the pillar one frame and the wall behind the next, as the jitter moves it, and the light there
-     * flickered (elight3.z 2) */
+     * flickered (elight3.z its slot + 2) */
     GfxTex* zup = onto ? dlss_depth_up() : NULL;
     if (zup && zup->srv < 0)
         zup = NULL;
-    u->elight3[2] = onto ? (zup ? 2.0f : 1.0f) : 0.0f;
+    u->elight3[2] = onto ? (zup ? (float)(zup->srv + 2) : 1.0f) : 0.0f;
     if (onto)
         dlss_jitter_now(&u->hist[2]);
     else
@@ -11603,14 +11602,14 @@ static void el_run(GfxTex* onto, const float ovp[4])
     if (zup)
         tex_state(zup, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     /* ... and the light the lamps and the spells give (input 8, lamp_layer) */
-    /* ... and the surfaces' own colour the lamps light (alb_replay; u.llc2.x its slot + 1; input 10 the mask, for the snow): this scene's, not onto DLSS's output */
-    int32_t c_in[12] = { zup ? zup->srv : depth->srv, -1, -1, -1, -1, -1, emit->srv, copy->srv, -1, -1, -1, -1 };
+    /* ... and the surfaces' own colour the lamps light (alb_replay; u.llc2.x its slot + 1; input 10 the mask, for the snow), onto DLSS's output too (alb_soft) */
+    int32_t c_in[12] = { depth->srv, -1, -1, -1, -1, -1, emit->srv, copy->srv, -1, -1, -1, -1 };
     for (int k = first; k < n && k < first + 5; ++k)
         c_in[1 + k - first] = g_el.lv[k].srv;
     if (u->llc2[3] > 0.0f)
         c_in[8] = g_el.ll[0].srv;
     u->llc2[0] = u->ltuft[3] = 0.0f;
-    if (u->llc2[3] > 0.0f && !onto && g_alb_serial == g_serial && g_alb.res && g_alb.srv >= 0 && g_alb.w == lit->w && g_alb.h == lit->h)
+    if (u->llc2[3] > 0.0f && g_alb_serial == g_serial && g_alb.res && g_alb.srv >= 0 && g_alb.w == color->w && g_alb.h == color->h)
     {
         fx_state(&g_alb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         c_in[10] = cmask_for_snow(g_fx.cmask_serial == g_serial, u), u->llc2[0] = (float)(g_alb.srv + 1);

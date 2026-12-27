@@ -2917,6 +2917,7 @@ static char* fx_source(void)
         "#define SNOWQ_AT(c) float4(0.0, 0.0, 0.0, 0.0)\n" /* (... and of the paths worn in it) */
         "#define LAYER_AT(h, px) 0.0\n" /* (the sun maps' still layers, sun_look's: Direct3D 12's, u.smapl 0: no caster told a character's) */
         "#define ALB_AT(p) float4(0.0, 0.0, 0.0, 0.0)\n" /* (the surfaces' own colour for the lamps, fx_elc's: Direct3D 12's, u.llc2 0) */
+        "#define ZUP_AT(p) 0.0\n" /* (the depth at DLSS's output's size, fx_elc's: Direct3D 12's, u.elight3.z 0) */
         "SamplerState fsmp : register(s0);\n"
         "SamplerComparisonState fcmp : register(s1);\n";
     /* k is a literal wherever these are used: each folds to the one texture */
