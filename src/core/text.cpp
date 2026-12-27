@@ -40,10 +40,13 @@ HFONT create_font(const Style& style)
                        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, style.family.c_str());
 }
 
-// A stretch of one line in one colour: `colour` indexes Layout::colours, -1 is the style's colour.
+// A stretch of one line in one colour and font: `colour` indexes Layout::colours, -1 is the style's colour; `japanese`: in
+// Style::japanese (text_faces.h), `joined`: the next run goes on from it (only the font changes).
 struct Run {
     std::wstring text;
     int colour = -1;
+    bool japanese = false;
+    bool joined = false;
 };
 
 struct Layout {
@@ -60,7 +63,7 @@ Layout parse(const std::wstring& text, bool codes)
     std::wstring pending;
     const auto flush = [&] {
         if (!pending.empty())
-            layout.lines.back().push_back({pending, colour});
+            layout.lines.back().push_back({.text = pending, .colour = colour});
         pending.clear();
     };
     for (size_t at = 0; at < text.size();) {
@@ -285,85 +288,11 @@ void release(T*& object)
     object = nullptr;
 }
 
-// True when DirectWrite has the font family: one installed in Windows. The fonts VanaCore loads from
-// its fonts\ folder (the icons' Material Symbols) are GDI's alone (AddFontMemResourceEx), so GDI draws
-// those. Asked once a family.
-bool dwrite_has(IDWriteFactory* factory, const std::wstring& family)
-{
-    static std::mutex lock;
-    static std::unordered_map<std::wstring, bool> known;
-    const std::lock_guard guard(lock);
-    if (const auto found = known.find(family); found != known.end())
-        return found->second;
-    bool exists = false;
-    IDWriteFontCollection* fonts = nullptr;
-    if (SUCCEEDED(factory->GetSystemFontCollection(&fonts, FALSE))) {
-        UINT32 index = 0;
-        BOOL found = FALSE;
-        exists = SUCCEEDED(fonts->FindFamilyName(family.c_str(), &index, &found)) && found;
-        fonts->Release();
-    }
-    known.emplace(family, exists);
-    return exists;
-}
+#include "text_faces.h" // split_japanese, has_japanese, Face, face_for: which font each run is drawn in
 
 // DirectWrite's objects for drawing text, made once and kept (a new format and bitmap for every text cost a frame
 // its time when a window made a hundred labels at once). Only the game's render thread draws text; the lock is for safety.
 std::mutex g_dwrite_lock;
-
-// The font DirectWrite draws a style in: its family and the face in it
-struct Face {
-    std::wstring family;
-    DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
-    DWRITE_FONT_STYLE style = DWRITE_FONT_STYLE_NORMAL;
-    DWRITE_FONT_STRETCH stretch = DWRITE_FONT_STRETCH_NORMAL;
-};
-
-// A family DirectWrite hasn't by that name, named as GDI names its faces ("Segoe UI Semibold" is DirectWrite's "Segoe
-// UI" at weight 600): the face GDI would pick for the style, as DirectWrite has it. False if it hasn't it.
-bool gdi_face(IDWriteFactory* factory, const Style& style, Face& face)
-{
-    static std::mutex lock;
-    static std::unordered_map<std::wstring, std::pair<bool, Face>> known;
-    const std::wstring key = style.family + L'|' + std::to_wstring(style.weight) + (style.italic ? L"|i" : L"|n");
-    const std::lock_guard guard(lock);
-    if (const auto found = known.find(key); found != known.end()) {
-        face = found->second.second;
-        return found->second.first;
-    }
-    bool ok = false;
-    IDWriteGdiInterop* gdi = nullptr;
-    IDWriteFont* font = nullptr;
-    IDWriteFontFamily* family = nullptr;
-    IDWriteLocalizedStrings* names = nullptr;
-    LOGFONTW logfont{};
-    logfont.lfWeight = style.weight;
-    logfont.lfItalic = style.italic ? TRUE : FALSE;
-    logfont.lfCharSet = DEFAULT_CHARSET;
-    wcsncpy_s(logfont.lfFaceName, style.family.c_str(), _TRUNCATE);
-    if (SUCCEEDED(factory->GetGdiInterop(&gdi)) && SUCCEEDED(gdi->CreateFontFromLOGFONT(&logfont, &font)) &&
-        SUCCEEDED(font->GetFontFamily(&family)) && SUCCEEDED(family->GetFamilyNames(&names)) && names->GetCount() > 0) {
-        UINT32 index = 0;
-        BOOL exists = FALSE;
-        if (FAILED(names->FindLocaleName(L"en-us", &index, &exists)) || !exists)
-            index = 0;
-        UINT32 length = 0;
-        if (SUCCEEDED(names->GetStringLength(index, &length))) {
-            std::wstring name(length + 1, L'\0');
-            if (SUCCEEDED(names->GetString(index, name.data(), length + 1))) {
-                name.resize(length);
-                face = {name, font->GetWeight(), font->GetStyle(), font->GetStretch()};
-                ok = true;
-            }
-        }
-    }
-    for (IUnknown* object : {static_cast<IUnknown*>(names), static_cast<IUnknown*>(family), static_cast<IUnknown*>(font),
-                             static_cast<IUnknown*>(gdi)})
-        if (object != nullptr)
-            object->Release();
-    known.emplace(key, std::make_pair(ok, face));
-    return ok;
-}
 
 // A font's text format (no wrapping) and its line: the height (ascent, descent and gap) and baseline, whole pixels,
 // and its middle above its baseline, unrounded.
@@ -374,14 +303,15 @@ struct FontFormat {
     float middle = 0.0f;
 };
 
+std::unordered_map<std::wstring, FontFormat> g_formats; // each made once (font_format), under g_dwrite_lock
+
 // The format for the style's size in `face`, made the first time it's asked for. Null if DirectWrite can't make it.
 const FontFormat* font_format(IDWriteFactory* factory, const Style& style, const Face& face)
 {
-    static std::unordered_map<std::wstring, FontFormat> formats;
     const float size = style.exact_size > 0.0f ? style.exact_size : static_cast<float>(style.size);
     const std::wstring key = face.family + L'|' + std::to_wstring(size) + L'|' + std::to_wstring(face.weight) + L'|' +
                              std::to_wstring(face.style) + L'|' + std::to_wstring(face.stretch);
-    if (const auto found = formats.find(key); found != formats.end())
+    if (const auto found = g_formats.find(key); found != g_formats.end())
         return &found->second;
     FontFormat made;
     if (FAILED(factory->CreateTextFormat(face.family.c_str(), nullptr, face.weight, face.style, face.stretch, size, L"",
@@ -401,12 +331,7 @@ const FontFormat* font_format(IDWriteFactory* factory, const Style& style, const
     made.line_height = static_cast<int>(std::ceil(line.height));
     made.baseline = static_cast<int>(std::lround(line.baseline));
     made.middle = line.baseline - line.height * 0.5f;
-    if (formats.size() >= 256) { // a script making fonts of every size: start over rather than keep them all
-        for (auto& [name, kept] : formats)
-            release(kept.format);
-        formats.clear();
-    }
-    return &formats.emplace(key, made).first->second;
+    return &g_formats.emplace(key, made).first->second;
 }
 
 // The bitmap the text is drawn into, at least `width` x `height`: one kept and grown (a text clears and reads only its
@@ -455,18 +380,22 @@ bool cover_dwrite(const Layout& layout, const Style& style, Coverage& out)
                                                                                      : grey_rendering();
     if (factory == nullptr || params == nullptr)
         return false;
-    Face face{style.family, static_cast<DWRITE_FONT_WEIGHT>(style.weight),
-              style.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL};
-    // a face's GDI name only for scaled text, which GDI's whole-pixel letters don't scale smoothly: the rest as it was
-    if (!dwrite_has(factory, style.family) && !(style.scalable && gdi_face(factory, style, face)))
+    const bool mixed = has_japanese(layout);
+    Face face, japanese_face;
+    if (!face_for(factory, style, style.family, face) || (mixed && !face_for(factory, style, style.japanese, japanese_face)))
         return false;
     const std::lock_guard guard(g_dwrite_lock);
+    if (g_formats.size() >= 256) { // a script making fonts of every size: start over rather than keep them all
+        for (auto& [name, kept] : g_formats)
+            release(kept.format);
+        g_formats.clear();
+    }
     const FontFormat* font = font_format(factory, style, face);
-    if (font == nullptr)
+    const FontFormat* japanese = mixed ? font_format(factory, style, japanese_face) : font;
+    if (font == nullptr || japanese == nullptr)
         return false;
-    IDWriteTextFormat* format = font->format;
     bool spaced_runs = false; // the style's spacing applied (DirectWrite 1.1 there)
-    const auto lay_out = [&](const std::wstring& run, IDWriteTextLayout*& made) {
+    const auto lay_out = [&](const std::wstring& run, IDWriteTextFormat* format, IDWriteTextLayout*& made) {
         const UINT32 length = static_cast<UINT32>(run.size());
         const HRESULT laid = style.crisp // (whole-pixel widths, GDI's: Style::crisp)
                                  ? factory->CreateGdiCompatibleTextLayout(run.c_str(), length, format, 100000.0f, 100000.0f, 1.0f,
@@ -499,12 +428,12 @@ bool cover_dwrite(const Layout& layout, const Style& style, Coverage& out)
         for (const Run& run : layout.lines[l]) {
             IDWriteTextLayout* made = nullptr;
             DWRITE_TEXT_METRICS metrics{};
-            ok = lay_out(run.text, made) && SUCCEEDED(made->GetMetrics(&metrics));
+            ok = lay_out(run.text, run.japanese ? japanese->format : font->format, made) && SUCCEEDED(made->GetMetrics(&metrics));
             runs[l].push_back(made);
             if (!ok)
                 break;
-            // less the spacing after its last letter
-            const float trailing = spaced_runs && !run.text.empty() ? style.spacing : 0.0f;
+            // less the spacing after its last letter (not where the next run goes on from it)
+            const float trailing = spaced_runs && !run.text.empty() && !run.joined ? style.spacing : 0.0f;
             const float width = (std::max)(0.0f, metrics.widthIncludingTrailingWhitespace - trailing);
             out.placed[l].push_back({0.0f, width});
             line_width += width;
@@ -514,7 +443,7 @@ bool cover_dwrite(const Layout& layout, const Style& style, Coverage& out)
     if (ok && text_width == 0.0f && layout.lines.size() == 1) { // no text: a box one space wide
         IDWriteTextLayout* space = nullptr;
         DWRITE_TEXT_METRICS metrics{};
-        if (lay_out(L" ", space) && SUCCEEDED(space->GetMetrics(&metrics)))
+        if (lay_out(L" ", font->format, space) && SUCCEEDED(space->GetMetrics(&metrics)))
             text_width = metrics.widthIncludingTrailingWhitespace;
         release(space);
     }
@@ -539,9 +468,12 @@ bool cover_dwrite(const Layout& layout, const Style& style, Coverage& out)
         PatBlt(dc, 0, 0, canvas_width, canvas_height, BLACKNESS);
         CoverageRenderer renderer(target, params);
         for (size_t l = 0; ok && l < runs.size(); ++l)
-            for (size_t r = 0; ok && r < runs[l].size(); ++r)
+            for (size_t r = 0; ok && r < runs[l].size(); ++r) {
+                // (both fonts' letters on the line's one baseline)
+                const int drop = layout.lines[l][r].japanese ? font->baseline - japanese->baseline : 0;
                 ok = SUCCEEDED(runs[l][r]->Draw(nullptr, &renderer, out.placed[l][r].x + static_cast<float>(margin),
-                                                static_cast<float>(margin + pad_y + static_cast<int>(l) * out.line_height)));
+                                                static_cast<float>(margin + pad_y + drop + static_cast<int>(l) * out.line_height)));
+            }
         DIBSECTION dib{};
         ok = ok && GetObjectW(GetCurrentObject(dc, OBJ_BITMAP), sizeof dib, &dib) == sizeof dib && dib.dsBm.bmBits != nullptr &&
              dib.dsBm.bmBitsPixel == 32;
@@ -578,12 +510,26 @@ void cover_gdi(const Layout& layout, const Style& style, Coverage& out)
     out.line_height = metrics.tmHeight;
     out.baseline = metrics.tmAscent;
     out.middle = static_cast<float>(metrics.tmAscent) - static_cast<float>(metrics.tmHeight) * 0.5f;
+    // Style::japanese's font for its runs, and how far below the line's top theirs goes for the one baseline
+    HFONT japanese = nullptr;
+    int drop = 0;
+    if (has_japanese(layout)) {
+        Style other = style;
+        other.family = style.japanese;
+        japanese = create_font(other);
+        SelectObject(dc, japanese);
+        TEXTMETRICW its{};
+        GetTextMetricsW(dc, &its);
+        SelectObject(dc, font);
+        drop = metrics.tmAscent - its.tmAscent;
+    }
 
     // DrawText lays the runs out (as the single-colour renderer before it did, to the pixel).
     constexpr UINT kFormat = DT_SINGLELINE | DT_NOPREFIX | DT_LEFT | DT_TOP | DT_NOCLIP;
-    const auto measure = [&](const std::wstring& run) {
+    const auto measure = [&](const Run& run) {
         RECT bounds{};
-        DrawTextW(dc, run.c_str(), static_cast<int>(run.size()), &bounds, DT_CALCRECT | kFormat);
+        SelectObject(dc, run.japanese ? japanese : font);
+        DrawTextW(dc, run.text.c_str(), static_cast<int>(run.text.size()), &bounds, DT_CALCRECT | kFormat);
         return static_cast<float>(bounds.right);
     };
     out.placed.assign(layout.lines.size(), {});
@@ -591,13 +537,13 @@ void cover_gdi(const Layout& layout, const Style& style, Coverage& out)
     for (size_t l = 0; l < layout.lines.size(); ++l) {
         float line_width = 0.0f;
         for (const Run& run : layout.lines[l]) {
-            out.placed[l].push_back({0.0f, measure(run.text)});
+            out.placed[l].push_back({0.0f, measure(run)});
             line_width += out.placed[l].back().width;
         }
         text_width = (std::max)(text_width, line_width);
     }
     if (text_width == 0.0f && layout.lines.size() == 1) // no text: a box one space wide
-        text_width = measure(L" ");
+        text_width = measure(Run{.text = L" "});
     int pad_x = 0, pad_y = 0;
     box_size(style, text_width, layout.lines.size(), out.line_height, pad_x, pad_y, out.width, out.height);
     out.pad_y = pad_y;
@@ -618,12 +564,14 @@ void cover_gdi(const Layout& layout, const Style& style, Coverage& out)
         SetTextColor(dc, RGB(255, 255, 255));
         const int lean = style.italic ? (style.size + 3) / 4 : 0;
         for (size_t l = 0; l < layout.lines.size(); ++l) {
-            const int y = margin + pad_y + static_cast<int>(l) * out.line_height;
             for (size_t r = 0; r < layout.lines[l].size(); ++r) {
                 const Placed& at = out.placed[l][r];
+                const bool other = layout.lines[l][r].japanese;
+                const int y = margin + pad_y + static_cast<int>(l) * out.line_height + (other ? drop : 0);
                 const int x = margin + static_cast<int>(at.x);
                 RECT area{x, y, x + static_cast<int>(at.width) + lean, y + out.line_height};
                 const std::wstring& run = layout.lines[l][r].text;
+                SelectObject(dc, other ? japanese : font);
                 DrawTextW(dc, run.c_str(), static_cast<int>(run.size()), &area, kFormat);
             }
         }
@@ -640,6 +588,8 @@ void cover_gdi(const Layout& layout, const Style& style, Coverage& out)
         DeleteObject(bitmap);
     SelectObject(dc, old_font);
     DeleteObject(font);
+    if (japanese != nullptr)
+        DeleteObject(japanese);
     DeleteDC(dc);
 }
 
@@ -710,7 +660,7 @@ void draw_image(const std::wstring& text, const Style& style, int& width, int& h
     width = height = baseline = pen_left = advance = 0;
     exact = Exact{};
     pixels.clear();
-    const Layout layout = parse(text, style.color_codes);
+    const Layout layout = split_japanese(parse(text, style.color_codes), style);
     Coverage cover;
     if (g_gdi_only.load(std::memory_order_relaxed) || !cover_dwrite(layout, style, cover)) {
         cover = Coverage{};
@@ -921,6 +871,7 @@ size_t style_hash(const std::wstring& text, const Style& style)
     };
     mix(text.data(), text.size() * sizeof(wchar_t));
     mix(style.family.data(), style.family.size() * sizeof(wchar_t));
+    mix(style.japanese.data(), style.japanese.size() * sizeof(wchar_t));
     const int ints[] = {style.size, style.weight, style.stroke, style.padding,
                         (style.italic ? 1 : 0) | (style.align_right ? 2 : 0) | (style.color_codes ? 4 : 0) | (style.trim ? 8 : 0) |
                             (style.scalable ? 16 : 0)};

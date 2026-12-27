@@ -251,13 +251,13 @@ local function japanese_font_list(section, key)
     return list
 end
 
--- Font file: Browse, Windows' Open dialog for a .ttf or .otf from anywhere on the PC: copied into VanaCore's fonts folder (it
+-- Font file: Browse, Windows' Open dialog for a .ttf, .ttc or .otf from anywhere on the PC: copied into VanaCore's fonts folder (it
 -- loads at every start, and every font list has it) and set as section.key (no key: only added, True Font's Custom Fonts).
 -- The dialog opens once the click is let go (release).
 local function font_browse(section, key)
     return { kind = 'action', label = key ~= nil and 'Font file' or 'Add a font', text = 'Browse', icon = 'folder', release = true, rebuild = true,
              source = key ~= nil and (section .. '.' .. key) or 'fonts.add', -- (its ImGui id's: one page has more than one Font file row)
-             tip = 'A .ttf or .otf font from anywhere on your PC. It is copied into VanaCore\'s fonts folder, so every font list has it.',
+             tip = 'A .ttf, .ttc or .otf font from anywhere on your PC. It is copied into VanaCore\'s fonts folder, so every font list has it.',
              run = function ()
                  if vana.ui == nil or vana.ui.add_font == nil then
                      return
@@ -3265,7 +3265,7 @@ TIPS.rows = {
     ['client.chat.shadow'] = 'A dark shadow or outline behind the game font\'s chat text, so it reads over bright scenery. True Font has its own Outline.',
     ['client.chat.shadow.opacity'] = 'How dark the chat text shadow is.',
     ['client.truefont.disable'] = 'Every True Font area of the interface off at once: the game\'s own letters in the menus, buttons, lists, windows and chat, wherever each area\'s switch is (Menus and Equipment are on Game Options). A font switched on in Game Options > Buttons, and the nameplates and damage numbers, keep their own switches. Each area\'s settings are kept for when this is turned off.',
-    ['client.truefont.family'] = 'The font every True Font area uses unless it has its own. Custom Fonts adds any .ttf or .otf to the lists.',
+    ['client.truefont.family'] = 'The font every True Font area uses unless it has its own. Custom Fonts adds any .ttf, .ttc or .otf to the lists.',
     ['client.truefont.japanese'] = 'The font for kana, kanji and other full-width letters in every True Font area. Each area\'s font uses Windows\' Japanese font where it has none.',
     ['client.truefont.outline'] = 'A black outline round True Font\'s letters, this many pixels wide. 0 is none. Each area\'s own Outline (under its font) once that is moved.',
     ['client.truefont.outline.opacity'] = 'How dark the outline is (every area\'s).',

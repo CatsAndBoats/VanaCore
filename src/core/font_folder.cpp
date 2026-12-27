@@ -6,6 +6,7 @@
 
 #include <dwrite_3.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -19,10 +20,11 @@
 namespace vanacore::fonts {
 namespace {
 
-// A loaded font's bytes (OpenType, unpacked), its family, and its icons: name -> character.
+// A loaded font file's bytes (OpenType, unpacked), its families (a .ttc holds several fonts: meiryo.ttc's are Meiryo and
+// Meiryo UI; none: it names none), and its icons: name -> character.
 struct Font {
     std::vector<std::uint8_t> data;
-    std::wstring family;
+    std::vector<std::wstring> families;
     std::wstring file; // its file's name in the fonts folder
     HANDLE handle = nullptr; // what AddFontMemResourceEx gave, to unload it with
     std::unordered_map<std::string, char32_t> icons;
@@ -42,22 +44,35 @@ struct Reader {
     }
 };
 
-// A table's offset, 0 if the font hasn't it.
-std::size_t table(const Reader& r, const char (&tag)[5])
+// Where each font in the file starts: the file's start, or for a collection (.ttc: "ttcf", its version, how many fonts, each
+// one's offset) each of its fonts'
+std::vector<std::size_t> fonts_in(const Reader& r)
 {
-    const unsigned count = r.u16(4);
+    if (!r.ok(0, 12) || std::memcmp(r.d.data(), "ttcf", 4) != 0)
+        return {0};
+    std::vector<std::size_t> out;
+    const std::uint32_t count = r.u32(8);
+    for (std::uint32_t i = 0; i < count && r.ok(12 + i * 4, 4); ++i)
+        out.push_back(r.u32(12 + i * 4));
+    return out;
+}
+
+// A table's offset (in the file) for the font at `font`, 0 if it hasn't it.
+std::size_t table(const Reader& r, std::size_t font, const char (&tag)[5])
+{
+    const unsigned count = r.u16(font + 4);
     for (unsigned i = 0; i < count; ++i) {
-        const std::size_t record = 12 + i * 16;
+        const std::size_t record = font + 12 + i * 16;
         if (r.ok(record, 16) && std::memcmp(&r.d[record], tag, 4) == 0)
             return r.u32(record + 8);
     }
     return 0;
 }
 
-// The family (name 1, Windows, English), as GDI knows it.
-std::wstring family_name(const Reader& r)
+// The family of the font at `font` (name 1, Windows, English), as GDI knows it.
+std::wstring family_name(const Reader& r, std::size_t font)
 {
-    const std::size_t name = table(r, "name");
+    const std::size_t name = table(r, font, "name");
     if (name == 0)
         return {};
     const unsigned count = r.u16(name + 2), strings = r.u16(name + 4);
@@ -75,11 +90,23 @@ std::wstring family_name(const Reader& r)
     return {};
 }
 
+// Every family in the file, in its order, each once (a collection's italic is its upright's family)
+std::vector<std::wstring> family_names(const Reader& r)
+{
+    std::vector<std::wstring> out;
+    for (const std::size_t font : fonts_in(r)) {
+        std::wstring family = family_name(r, font);
+        if (!family.empty() && std::find(out.begin(), out.end(), family) == out.end())
+            out.push_back(std::move(family));
+    }
+    return out;
+}
+
 // Character -> glyph from the Unicode cmap (format 12, else 4), as glyph -> characters too.
-void characters(const Reader& r, std::unordered_map<unsigned, char32_t>& glyph_to_char,
+void characters(const Reader& r, std::size_t font, std::unordered_map<unsigned, char32_t>& glyph_to_char,
                 std::unordered_map<char32_t, unsigned>& char_to_glyph)
 {
-    const std::size_t cmap = table(r, "cmap");
+    const std::size_t cmap = table(r, font, "cmap");
     if (cmap == 0)
         return;
     std::size_t best = 0;
@@ -154,14 +181,17 @@ void coverage(const Reader& r, std::size_t at, std::vector<std::pair<unsigned, u
 }
 
 // Every ligature (GSUB lookup type 4, or 7 wrapping it) whose parts spell a name and whose glyph is a
-// character: an icon font's icons.
+// character: an icon font's icons (a collection's first font's).
 void ligatures(Font& font)
 {
     const Reader r{font.data};
+    const std::vector<std::size_t> starts = fonts_in(r);
+    if (starts.empty())
+        return;
     std::unordered_map<unsigned, char32_t> glyph_to_char;
     std::unordered_map<char32_t, unsigned> char_to_glyph;
-    characters(r, glyph_to_char, char_to_glyph);
-    const std::size_t gsub = table(r, "GSUB");
+    characters(r, starts.front(), glyph_to_char, char_to_glyph);
+    const std::size_t gsub = table(r, starts.front(), "GSUB");
     if (gsub == 0)
         return;
     const std::size_t lookups = gsub + r.u16(gsub + 8);
@@ -260,9 +290,23 @@ bool font_file(const std::wstring& name)
            ends_with(name, L".ttc");
 }
 
+// Its families as the log names them
+std::wstring named(const Font& font)
+{
+    std::wstring out;
+    for (const std::wstring& family : font.families)
+        out += (out.empty() ? L"" : L", ") + family;
+    return out;
+}
+
+bool has_family(const Font& font, const std::wstring& family)
+{
+    return std::find(font.families.begin(), font.families.end(), family) != font.families.end();
+}
+
 std::wstring g_folder; // <VanaCore>\fonts\
 
-// Font file `path` (`name` its file name) loaded into the process, its family read: false, and why, if it isn't a font
+// Font file `path` (`name` its file name) loaded into the process, its families read: false, and why, if it isn't a font
 bool load(const std::wstring& path, const std::wstring& name, std::wstring& why)
 {
     std::ifstream file(path, std::ios::binary);
@@ -284,8 +328,8 @@ bool load(const std::wstring& path, const std::wstring& name, std::wstring& why)
         return false;
     }
     font.file = name;
-    font.family = family_name(Reader{font.data});
-    log::write(L"Fonts: %ls loaded (\"%ls\")", name.c_str(), font.family.c_str());
+    font.families = family_names(Reader{font.data});
+    log::write(L"Fonts: %ls loaded (\"%ls\")", name.c_str(), named(font).c_str());
     g_fonts.push_back(std::move(font));
     return true;
 }
@@ -300,7 +344,7 @@ void read(Font& font)
     font.data.clear();
     font.data.shrink_to_fit();
     if (!font.icons.empty())
-        log::write(L"Fonts: %zu icons in \"%ls\"", font.icons.size(), font.family.c_str());
+        log::write(L"Fonts: %zu icons in \"%ls\"", font.icons.size(), named(font).c_str());
 }
 
 } // namespace
@@ -342,9 +386,10 @@ bool add(const std::wstring& path, std::wstring& family, std::wstring& why)
     const std::size_t before = g_fonts.size();
     if (!load(kept, name, why))
         return false;
-    family = g_fonts.back().family;
+    const std::vector<std::wstring>& added = g_fonts.back().families;
+    family = added.empty() ? std::wstring() : added.front();
     for (std::size_t i = 0; i < before; ++i)
-        if (g_fonts[i].family == family) { // loaded already: the one copy kept
+        if (g_fonts[i].families == added) { // loaded already: the one copy kept
             g_fonts.pop_back();
             break;
         }
@@ -358,8 +403,10 @@ std::vector<std::wstring> families()
     std::vector<std::wstring> out;
     for (Font& font : g_fonts) {
         read(font);
-        if (font.icons.empty() && !font.family.empty())
-            out.push_back(font.family);
+        if (font.icons.empty())
+            for (const std::wstring& family : font.families)
+                if (std::find(out.begin(), out.end(), family) == out.end())
+                    out.push_back(family);
     }
     return out;
 }
@@ -368,7 +415,7 @@ bool remove(const std::wstring& family, std::wstring& why)
 {
     for (auto font = g_fonts.begin(); font != g_fonts.end(); ++font) {
         read(*font);
-        if (font->family != family || !font->icons.empty()) // (the icon fonts aren't the user's to delete)
+        if (!has_family(*font, family) || !font->icons.empty()) // (the icon fonts aren't the user's to delete)
             continue;
         const std::wstring path = g_folder + font->file;
         if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -386,7 +433,7 @@ bool remove(const std::wstring& family, std::wstring& why)
         }
         if (font->handle != nullptr)
             RemoveFontMemResourceEx(font->handle);
-        log::write(L"Fonts: %ls removed (\"%ls\")", font->file.c_str(), font->family.c_str());
+        log::write(L"Fonts: %ls removed (\"%ls\")", font->file.c_str(), named(*font).c_str());
         g_fonts.erase(font);
         return true;
     }
@@ -402,7 +449,7 @@ char32_t icon(std::string_view name, std::wstring* family)
         const auto it = font.icons.find(key);
         if (it != font.icons.end()) {
             if (family != nullptr)
-                *family = font.family;
+                *family = font.families.empty() ? std::wstring() : font.families.front();
             return it->second;
         }
     }

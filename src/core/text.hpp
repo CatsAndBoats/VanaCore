@@ -16,6 +16,7 @@ namespace vanacore::text {
 // How text looks. Colours are red, green, blue (0-255) and opacity (0-1).
 struct Style {
     std::wstring family = L"Segoe UI";
+    std::wstring japanese; // the font of its Japanese letters (kana, kanji, full-width forms: text_faces.h); empty: `family`'s
     int size = 16; // pixels
     int weight = FW_SEMIBOLD;
     bool italic = false;

@@ -24,11 +24,11 @@ char32_t icon(std::string_view name, std::wstring* family = nullptr);
 // is), so it loads at every start, and loaded now. Its family into `family`; false, and why, when it can't be.
 bool add(const std::wstring& path, std::wstring& family, std::wstring& why);
 
-// The families of the fonts in <VanaCore>\fonts\ that are letters (not icon fonts), in the folder's order.
+// The families of the fonts in <VanaCore>\fonts\ that are letters (not icon fonts), in the folder's order: each of a .ttc's.
 std::vector<std::wstring> families();
 
 // A font added to <VanaCore>\fonts\ taken out (/vana's delete icon): unloaded now, its file moved to the Recycle Bin so it
-// doesn't load at the next start. Icon fonts stay. False, and why, when it can't be.
+// doesn't load at the next start (a .ttc's other families go with it: they're one file). Icon fonts stay. False, and why, when it can't be.
 bool remove(const std::wstring& family, std::wstring& why);
 
 } // namespace vanacore::fonts

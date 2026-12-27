@@ -884,6 +884,7 @@ text::Style style_of(const Want& want, float sy)
 {
     text::Style style;
     style.family = want.family;
+    style.japanese = want.japanese; // (the texts drawn whole have it by this: area_style, shadow_picture)
     style.weight = want.bold ? FW_BOLD : FW_NORMAL;
     style.italic = want.italic;
     style.color[0] = style.color[1] = style.color[2] = 255.0f, style.color[3] = 1.0f;
