@@ -402,13 +402,22 @@ local party_keys = { 'p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'a10', 'a11', 'a12', 'a
 -- so it can't have changed), and the local player's entity index in it. A read makes 18 members' tables, and an addon
 -- asks for the player many times a frame: it was 12% of Trust's time (issue #59). Not to be written to or handed out.
 local read_party, read_me, read_at = nil, nil, -1
+-- The player as last read: entity, member, stats (get_player's), and gone_at, when the game was first seen without one since
+local held = {}
 local function party_now()
     local now = native_entry()
     if now ~= read_at then
         read_party, read_me, read_at = game.party(), nil, now
         local me = read_party ~= nil and read_party.members[1] or nil
-        if me ~= nil and me.active and me.id ~= 0 and me.target_index ~= 0 and game.entity(me.target_index) ~= nil then
+        local entity = me ~= nil and me.active and me.id ~= 0 and me.target_index ~= 0 and game.entity(me.target_index) or nil
+        if entity ~= nil then
             read_me = me.target_index
+            if entity.id == me.id then
+                if held.member ~= nil and held.member.id ~= me.id then
+                    held.stats = nil -- another character's
+                end
+                held.entity, held.member, held.gone_at = entity, me, nil
+            end
         end
     end
     return read_party
@@ -417,6 +426,23 @@ end
 -- The party slots (1-18) and the local player's entity index, or nil when not logged in.
 local function party_and_me()
     return party_now(), read_me
+end
+
+-- Between zones the game has no player, for seconds, but Windower's is still there and logged in: Hook.dll sets its flag at
+-- the login's zone-in packet and clears it only at the zone-out that is a logout, and LuaCore.dll's get_player (0x10075939)
+-- and logged_in go by it. So: the player as last read (entity, party member), or nil once logged out. A gap of under a
+-- second counts too, as the entity goes a moment before the zone-out packet is in (as poll, below).
+local function player_between_zones()
+    if held.member == nil then
+        return nil
+    end
+    if not game.zoning() then
+        held.gone_at = held.gone_at or os.clock()
+        if os.clock() - held.gone_at >= 1 then
+            held.entity, held.member, held.stats = nil, nil, nil
+        end
+    end
+    return held.entity, held.member
 end
 
 local last_jobs = nil -- the jobs last read, for the moments the game reads none (zoning)
@@ -866,14 +892,14 @@ end
 
 -- The level of each job (by its short name: WAR, MNK ...), from the game's own function for it (uint8_t __cdecl (int job),
 -- the one Ashita's IPlayer.GetJobLevel calls), read again at most once a second: addons ask for the player many times a
--- frame. Empty while the game's function isn't found.
+-- frame. Empty while the game's function isn't found. `keep`: as last read, however long ago (between zones).
 local job_levels
 do
     local ffi = require('ffi')
     local getter, cached, cached_at = nil, {}, -1
-    job_levels = function ()
+    job_levels = function (keep)
         local now = vana.time.clock()
-        if now - cached_at < 1 then
+        if now - cached_at < 1 or keep and next(cached) ~= nil then
             return cached
         end
         cached_at = now
@@ -898,13 +924,14 @@ end
 
 -- The player's skills (combat, magic and crafts, by Windower's names), job points (by job, { jp_spent, jp, cp }), merits
 -- (by Windower's names, from its res/merit_points.lua: the resource's name in lower case with underscores) and linkshells,
--- read again at most once a second: they change rarely and get_player is asked for many times a frame.
+-- read again at most once a second: they change rarely and get_player is asked for many times a frame. `keep`: as last
+-- read, however long ago (between zones).
 local player_extras
 do
     local cached, cached_at, merit_names = nil, -1, nil
-    player_extras = function ()
+    player_extras = function (keep)
         local now = vana.time.clock()
-        if cached ~= nil and now - cached_at < 1 then
+        if cached ~= nil and (keep or now - cached_at < 1) then
             return cached
         end
         cached_at = now
@@ -956,20 +983,24 @@ end
 
 function windower.ffxi.get_player()
     local party, me = party_and_me()
-    local entity, member
+    local entity, member, between
     if me ~= nil then
         entity, member = game.entity(me), party.members[1]
     elseif arriving ~= nil then
         entity, member = arriving, arriving
     else
-        return nil
+        entity, member = player_between_zones()
+        if entity == nil then
+            return nil
+        end
+        between = true
     end
-    local stats = game.player() or { main_job = member.main_job, main_job_level = member.main_job_level,
-                                     sub_job = member.sub_job, sub_job_level = member.sub_job_level, buffs = {},
-                                     hp_max = 0, mp_max = 0 }
+    local stats = between and held.stats or game.player() or
+        { main_job = member.main_job, main_job_level = member.main_job_level, sub_job = member.sub_job,
+          sub_job_level = member.sub_job_level, buffs = {}, hp_max = 0, mp_max = 0 }
     -- Windower's player has a job while the game reads none (zoning), which addons key their settings by: the party's
     -- member 1 knows the job (it's what login is raised from) before the player structure does
-    if ((stats.main_job or 0) == 0 or me == nil) and (member.main_job or 0) ~= 0 then
+    if ((stats.main_job or 0) == 0 or member == arriving) and (member.main_job or 0) ~= 0 then
         stats = setmetatable({ main_job = member.main_job, main_job_level = member.main_job_level,
                                sub_job = member.sub_job or 0, sub_job_level = member.sub_job_level or 0 },
                              { __index = stats })
@@ -984,10 +1015,13 @@ function windower.ffxi.get_player()
         last_jobs = { main_job = stats.main_job, main_job_level = stats.main_job_level, sub_job = stats.sub_job,
                       sub_job_level = stats.sub_job_level }
     end
+    if me ~= nil then
+        held.stats = stats
+    end
     -- player.jobs always has the main and sub job (their levels are known here even while the game's own getter isn't
     -- found or reads 0), as addons index it by the job's short name unguarded (GearSwap's check_wearable)
     local jobs = { NON = 0 }
-    for name, level in pairs(me ~= nil and job_levels() or {}) do
+    for name, level in pairs(member ~= arriving and job_levels(between) or {}) do
         jobs[name] = level
     end
     if job_names[stats.main_job] ~= nil and (jobs[job_names[stats.main_job]] or 0) == 0 then
@@ -998,9 +1032,7 @@ function windower.ffxi.get_player()
     end
     local target = game.target()
     -- Who the player is comes from the party's member 1, as LuaCore.dll has it from its own record (0x1007596E on): through
-    -- a zone line the player's entity slot is emptied, then filled for the new zone, and read id 0 (or another's) for a
-    -- moment. Sage names its lock file by this id: characters zoning within 5 s of each other all took the file of id 0,
-    -- and every one but the first stopped, as a second copy of the same character's.
+    -- a zone line the player's entity slot is emptied, then filled for the new zone, and can read another's for a moment.
     local own = entity.id == member.id
     local buffs = {}
     for _, id in ipairs(stats.buffs) do
@@ -1008,7 +1040,7 @@ function windower.ffxi.get_player()
             buffs[#buffs + 1] = id
         end
     end
-    local extras = player_extras()
+    local extras = player_extras(between)
     -- autorun: the run direction while the game auto-runs (windower.ffxi.run, /follow, the auto-run key), false while
     -- it doesn't; follow_index: who it follows, when it follows someone
     local autorun, follow_index = false, nil
@@ -1182,7 +1214,7 @@ function windower.ffxi.get_info()
     local language = vana.config.get('language', 'playonline') == '1' and 'Japanese' or 'English'
     local time, day, moon, moon_phase, weather, chat_open = world()
     return {
-        logged_in = not login_hidden and logged_in(),
+        logged_in = not login_hidden and (logged_in() or player_between_zones() ~= nil),
         zone = arriving ~= nil and arriving.zone or party and party.members[1].zone or 0,
         language = language,
         server = 12, -- the server's id isn't known to VanaCore: one that the resources name
@@ -2604,6 +2636,7 @@ local function poll()
         if logged_in then
             raise('login', was.name)
         else
+            held.entity, held.member, held.stats = nil, nil, nil
             raise('logout', before)
         end
     elseif logged_in then
