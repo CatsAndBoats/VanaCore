@@ -328,10 +328,13 @@ int gfx_hlsl_vs1(Sb* b, const GfxVsKey* k, const uint32_t* t)
     gfx_hlsl_baked(b, "oD0");
     /* ... and the game's bump mapping (d3d8_night.h baked_light: mat_e.w -2), which gives its pixel shader the light's colour in oT2 and
      * what lies under it in oT3: scaled, by what Dark night leaves of each too (mat_s.x the light's, mat_s.y the ambient's), and the
-     * second raised */
+     * second raised. The raise is the ambient's (c7), so times the vertex colour (v5) as the game's own is (mul oT3, c7, v5) and as
+     * night_light's is without Bump Mapping: added after it, it lit what a zone paints black, and Movalpolos' rocks, painted to fade
+     * into the dark where they end, were cut off in mid air (2026-12-27) */
     sb_printf(b, "  if (u.mat_e.w < -1.5) {\n    oT2.rgb = saturate(oT2.rgb * u.mat_e.x * u.mat_s.x);\n"
                  "    oT3.rgb = saturate(oT3.rgb * u.mat_e.x * u.mat_s.y);\n"
-                 "    oT3.rgb = saturate(oT3.rgb + max(u.mat_e.y - max(oT3.r, max(oT3.g, oT3.b)), 0.0));\n  }\n");
+                 "    float amb = max(u.vsc[7].r, max(u.vsc[7].g, u.vsc[7].b)) * u.mat_e.x * u.mat_s.y;\n"
+                 "    oT3.rgb = saturate(oT3.rgb + max(u.mat_e.y - amb, 0.0) * v%d.rgb);\n  }\n", (int)GFX_R_DIFFUSE);
     sb_printf(b, "  o.d = oD0;\n  o.s = saturate(oD1);\n  o.fog = oFog.x;\n  o.ez = oPos.w;\n");
     if (k->cpos)
         sb_printf(b, "  o.cp = oPos;\n");
