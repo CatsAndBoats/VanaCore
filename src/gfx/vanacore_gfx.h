@@ -996,6 +996,8 @@ void vanacore_gfx_set_hidden_windows(const float* rects, unsigned count);
 
 /* The interface's shape (width / height) in a wider window; 0 is off. */
 void vanacore_gfx_set_ui_aspect(float aspect);
+/* [ui] aspect=window: a menu target of the window's shape is drawn at the screen's resolution (user32.h). */
+void vanacore_gfx_set_ui_window(int on);
 /* The size the window was made at, whose shape is the window's for the interface (what Windows took of it for the
  * title bar and borders left out); 0, 0 is its client area's (see user32.h). */
 void vanacore_gfx_set_window_size(uint32_t w, uint32_t h);

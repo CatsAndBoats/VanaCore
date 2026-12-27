@@ -1571,7 +1571,8 @@ static int native_size(uint32_t w, uint32_t h, uint32_t* pw, uint32_t* ph)
         return 0;
     /* under --ui-aspect the menu target is of the interface box's shape; it still covers the screen,
      * its draws squeezed toward the middle (ui_squeeze) */
-    if ((uint64_t)w * bh != (uint64_t)h * bw && !ui_box_shape(w, h))
+    /* (or, with [ui] aspect=window, of the window's own: nothing squeezed) */
+    if ((uint64_t)w * bh != (uint64_t)h * bw && !ui_box_shape(w, h) && !user32_window_shaped(g_dev.hwnd, w, h))
         return 0;
     drawn_size(pw, ph);
     return 1;

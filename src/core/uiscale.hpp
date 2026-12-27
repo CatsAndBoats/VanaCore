@@ -21,7 +21,8 @@ void refresh();
 
 // On the game's thread, right after the frame went to the screen: a changed resolution.ui applied. With resolution.ui=window
 // or window-<percent> (registry::window_share), the menus follow the game's window: made again when the size it comes to
-// changes (the window made at another size, [ui] aspect changed) and has held for a second.
+// changes (the window made at another size, [ui] aspect changed) and has held for a second. With [ui] aspect=window every
+// resolution.ui does, its size given the window's shape.
 void after_present();
 
 // The menus' size resolution.ui=window-<share> comes to now: that share of the game's resolution, fitted to [ui] aspect's

@@ -166,6 +166,7 @@ float g_aspect = -1.0f;      // aspect: < 0 off, 0 the window's shape, > 0 that 
 bool g_aspect_original = false; // aspect=original: the window's shape at the game's own width (g_aspect 0)
 float g_ui_aspect = 0.0f;    // [ui] aspect: the interface's shape, 0 off
 bool g_ui_game = false;      // [ui] aspect=game: the shape of the game's resolution, as it is
+bool g_ui_window = false;    // [ui] aspect=window: the menus laid out at the window's shape (uiscale.cpp), none squeezed
 FILETIME g_ini_time{};
 ULONGLONG g_next_check = 0;
 
@@ -480,19 +481,7 @@ float read_aspect(bool& original)
     return shape > 0.0f ? shape : 0.0f;
 }
 
-// [ui] aspect=game|off|<w:h>: -1 for game (the default), 0 off, else the shape
-float read_ui_aspect()
-{
-    const std::wstring text = read(L"ui", L"aspect", L"game");
-    if (_wcsicmp(text.c_str(), L"game") == 0 || _wcsicmp(text.c_str(), L"auto") == 0 || text.empty())
-        return -1.0f;
-    if (_wcsicmp(text.c_str(), L"off") == 0)
-        return 0.0f;
-    const float shape = parse_shape(text);
-    if (shape == 0.0f)
-        log::write(L"Graphics: [ui] aspect=%ls isn't game, off or a shape (16:9); game", text.c_str());
-    return shape > 0.0f ? shape : -1.0f;
-}
+#include "graphics_ui_shape.h"
 
 // The shape of the game's resolution (its back buffer), 0 before the game has one
 float game_shape()
@@ -739,8 +728,8 @@ void apply_live(When when)
 {
     const Snapshotted snapshot; // vanacore.ini read a section at a time while this runs
     const bool first = when != When::Reload;
-    bool original = false;
-    const float aspect = read_aspect(original), wanted_ui = read_ui_aspect();
+    bool original = false, ui_window = false;
+    const float aspect = read_aspect(original), wanted_ui = read_ui_aspect(ui_window);
     g_ui_game = wanted_ui < 0;
     const float ui_aspect = g_ui_game ? game_shape() : wanted_ui;
     if (when == When::Startup || (when == When::Reload && (aspect != g_aspect || original != g_aspect_original)))
@@ -971,13 +960,10 @@ void apply_live(When when)
         g_ui_aspect = ui_aspect;
         return;
     }
-    if (when != When::Quiet && (first || ui_aspect != g_ui_aspect))
-        log::write(g_ui_game ? L"Graphics: the interface keeps the game's shape, centered in a window of another shape "
-                               L"([ui] aspect=game)"
-                   : ui_aspect > 0 ? L"Graphics: the interface keeps the shape %.3f:1, centered ([ui] aspect)"
-                                   : L"Graphics: the interface fills the window ([ui] aspect=off)",
-                   ui_aspect);
-    g_ui_aspect = ui_aspect;
+    if (when != When::Quiet && (first || ui_aspect != g_ui_aspect || ui_window != g_ui_window))
+        log_ui_shape(ui_aspect, ui_window);
+    g_ui_aspect = ui_aspect, g_ui_window = ui_window;
+    vanacore_gfx_set_ui_window(ui_window ? 1 : 0);
     vanacore_gfx_set_ui_aspect(ui_aspect);
     vanacore_gfx_set_vsync(framerate::vsync(flag(L"vsync", false)) ? 1 : 0); // vsync.cutscene's in an event
     g_effects = flag(L"effects", true);
@@ -2091,6 +2077,8 @@ float ui_aspect()
 {
     return g_active && g_ui_aspect > 0 ? g_ui_aspect : 0.0f;
 }
+
+bool ui_window() { return g_active && g_ui_window; }
 
 bool ui_squeezed(unsigned ui_width, unsigned ui_height)
 {

@@ -2467,9 +2467,10 @@ TIPS.rows = {
         .. '% of the screen: a share of your monitor, whatever the window.',
     ['ui.aspect'] = 'The shape the menus and text keep when the window is another shape. Changes at once.\n'
         .. 'Game resolution: the game resolution\'s shape, centred.\n'
+        .. 'Window\'s shape: laid out to fit the window, edge to edge, not stretched.\n'
         .. 'Fill the window: stretched to the window\'s shape.\n'
         .. '5:4 to 48:9: always that shape, centred.\n'
-        .. 'Works with UI resolution on Fit the game window (or a size of that shape).',
+        .. 'A set shape works with UI resolution on Fit the game window (or a size of that shape).',
     ['window.resizable'] = 'Lets you drag the window edges to resize it, and maximize it.',
     ['window.position'] = 'Where the game window sits on your screen.\nDefault: where the game puts it.\nRemembered: where you last left it, for each character.\nCentered: the middle of the screen.',
     ['window.monitor'] = 'Moves the game window to another monitor.\nScreen-sized resolutions change to fit it.',
@@ -4273,7 +4274,7 @@ function M.display_rows()
                    -- the picture's shape and smoothing (under Picture till asked for here, 2026-11-10)
                    as_dropdown(choice('Aspect ratio', 'graphics', 'aspect', 'auto', aspects({ { 'auto', 'Fit the window' }, { 'original', 'Original FFXI' }, { 'off', 'Off' } }))),
                    typed(dropdown('UI resolution', 'ffxi', 'resolution.ui', '', resolutions('resolution.ui', 'Same as Resolution')), 64, 16384),
-                   needs_dx(as_dropdown(choice('UI aspect ratio', 'ui', 'aspect', 'game', aspects({ { 'game', 'Game resolution' }, { 'off', 'Fill the window' } })))),
+                   needs_dx(as_dropdown(choice('UI aspect ratio', 'ui', 'aspect', 'game', aspects({ { 'game', 'Game resolution' }, { 'window', 'Window\'s shape' }, { 'off', 'Fill the window' } })))),
                    needs_dx(choice('Anti-aliasing', 'graphics', 'antialias', 'off', { { 'off', 'Off' }, { 'fxaa', 'FXAA' } })),
                    -- drag the edges / maximize, in a window (on by default, 2026-11-29; the Resolution sub-panel's last, under Anti-aliasing, 2026-12-06)
                    (function (row) row.show_if = function () return not full end return row end)(

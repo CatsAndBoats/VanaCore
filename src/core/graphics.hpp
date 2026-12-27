@@ -178,6 +178,10 @@ bool ui_size(unsigned& width, unsigned& height);
 // 0 when it doesn't.
 float ui_aspect();
 
+// [ui] aspect=window: the interface isn't squeezed, and the menus' size has the window's shape (uiscale.cpp), so it fills the
+// window unstretched. False without VanaCore's renderer.
+bool ui_window();
+
 // True when the renderer squeezed the game's interface, laid out `ui_width` x `ui_height` (its menu resolution), toward the
 // middle this frame for that shape. It doesn't when the interface's own target ([ffxi] resolution.ui) is of another shape
 // than the aspect's, whatever [ui] aspect says; text VanaCore puts over the game's windows (uispace::to_pixels) follows the

@@ -23,6 +23,10 @@ uint32_t user32_primary_monitor(void);
 /* [ui] aspect: the game's screen-space draws (its interface) keep width / height = aspect,
  * centered in a wider window, and the mouse is mapped to match. 0 (the default) is off. */
 void user32_set_ui_aspect(float aspect);
+/* [ui] aspect=window: the game's interface is laid out at the window's shape and not squeezed. */
+void user32_set_ui_window(int on);
+/* 1 while that's on and w x h has the shape of hwnd's client area (a pixel either way) */
+int user32_window_shaped(uint32_t hwnd, uint32_t w, uint32_t h);
 /* The size the window was made at (its client area as asked for), which the interface's shape is fitted to in place of
  * the client area's: a window whose title bar and borders didn't fit the screen has a shorter client area than it was
  * made with, and it's still the game's resolution. 0, 0: the client area's. */

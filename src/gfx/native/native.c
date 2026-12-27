@@ -532,6 +532,18 @@ uint32_t user32_primary_monitor(void)
 
 void user32_set_ui_aspect(float aspect) { g_ui_aspect = aspect; }
 
+static int g_ui_window;
+void user32_set_ui_window(int on) { g_ui_window = on; }
+
+int user32_window_shaped(uint32_t hwnd, uint32_t w, uint32_t h)
+{
+    int cw, ch;
+    if (!g_ui_window || !h || !client(hwnd, &cw, &ch) || cw <= 0 || ch <= 0)
+        return 0;
+    double off = (double)w - (double)h * cw / ch;
+    return off >= -1.0 && off <= 1.0;
+}
+
 void user32_set_window_size(uint32_t w, uint32_t h) { g_made_w = w, g_made_h = h; }
 
 /* The size the interface is fitted to: the window's as it was made (what Windows took of it for the title bar and
@@ -673,6 +685,8 @@ int vanacore_gfx_fx_rebuild(void)
 }
 
 void vanacore_gfx_set_ui_aspect(float aspect) { d3d8_fe_sync(); user32_set_ui_aspect(aspect); }
+
+void vanacore_gfx_set_ui_window(int on) { d3d8_fe_sync(); user32_set_ui_window(on); }
 
 void vanacore_gfx_set_window_size(uint32_t w, uint32_t h) { /* (the window's, not the front end's) */ user32_set_window_size(w, h); }
 

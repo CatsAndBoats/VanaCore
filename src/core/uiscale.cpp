@@ -92,6 +92,7 @@ bool g_retry = false;   // its menu target couldn't be made: the same text again
 bool g_pending = false; // another one to apply after the next Present
 ULONGLONG g_fit_checked = 0;             // window-<share>: when its size was last worked out (GetTickCount64)
 long g_fit_seen_w = 0, g_fit_seen_h = 0; // ... and what it came to
+bool g_window_shaped = false;            // the menus were last given the window's shape ([ui] aspect=window)
 bool g_resized_menus = false;            // unset: the menus were last made the resized window's size (unset_size)
 bool g_searched = false;
 char** g_gfx = nullptr;
@@ -398,12 +399,44 @@ void unset_size(long back_w, long back_h, long& width, long& height)
         width = w, height = h;
 }
 
-// The menus' size that follows the window: window-<share>'s, or unset's while the window is a size of its own (and once
+// [ui] aspect=window: width x height given the shape of the window's inside, the largest that fits in them (within the back
+// buffer, the renderer draws it at the screen's resolution: d3d8.c native_size)
+void window_shaped(long& width, long& height)
+{
+    RECT client{};
+    const HWND handle = window::handle();
+    if (!graphics::ui_window() || handle == nullptr || IsIconic(handle) || !GetClientRect(handle, &client) || client.right < 64 ||
+        client.bottom < 64)
+        return;
+    const long long w = client.right, h = client.bottom;
+    // the height first, rounded down, and the width from it: the shape to within half a pixel of the width
+    height = std::max(64L, static_cast<long>(std::min<long long>(height, width * h / w)));
+    width = std::clamp(std::lround(static_cast<double>(height) * static_cast<double>(w) / static_cast<double>(h)), 64L,
+                       std::max(64L, width));
+}
+
+// The menus' size as resolution.ui has it now (back_w x back_h the back buffer). Unset (or -1): unset_size. auto and
+// auto-<percent> on the monitor the window is on (the main one before it's there); window-<share>, that share of the game's
+// window (fitted). Then the window's shape, with [ui] aspect=window. False when it isn't a size, or there's none yet
+bool wanted_size(long back_w, long back_h, long& width, long& height)
+{
+    width = back_w, height = back_h;
+    if (unset())
+        unset_size(back_w, back_h, width, height);
+    else if (g_share > 0 ? !fitted(g_share, back_w, back_h, width, height)
+                         : !registry::parse_resolution(g_text, window::handle(), width, height))
+        return false;
+    window_shaped(width, height);
+    return true;
+}
+
+// The menus' size that follows the window: any resolution.ui's with [ui] aspect=window (and once more after, to put its own
+// back), window-<share>'s, or unset's while the window is a size of its own (and once
 // more after, to put the game's back)
 bool following(long back_w, long back_h, long& width, long& height)
 {
-    if (g_share > 0)
-        return fitted(g_share, back_w, back_h, width, height);
+    if (g_share > 0 || g_window_shaped || graphics::ui_window())
+        return wanted_size(back_w, back_h, width, height);
     unsigned w = 0, h = 0;
     if (!unset() || (!g_resized_menus && !window::resized_client(w, h)))
         return false;
@@ -465,12 +498,15 @@ bool fit_size(int share, long& width, long& height)
 {
     unsigned back_w = 0, back_h = 0;
     ui::game_screen(back_w, back_h);
-    return fitted(share, static_cast<long>(back_w), static_cast<long>(back_h), width, height);
+    if (!fitted(share, static_cast<long>(back_w), static_cast<long>(back_h), width, height))
+        return false;
+    window_shaped(width, height);
+    return true;
 }
 
 void after_present()
 {
-    if (!g_pending && (g_share > 0 || unset()))
+    if (!g_pending && (g_share > 0 || unset() || g_window_shaped || graphics::ui_window()))
         follow_window();
     if (!g_pending)
         return;
@@ -487,17 +523,13 @@ void after_present()
         log::write(L"Interface: [ffxi] resolution.ui is ignored: [ffxi.registry] 0037 sets the menus' size (registry.override=1)");
         return;
     }
-    // Unset (or -1): unset_size. auto and auto-<percent> on the monitor the window is on (the main one before it's there);
-    // window-<share>, that share of the game's window (fitted)
-    long width = at<std::uint16_t>(scene, kSceneBack), height = at<std::uint16_t>(scene, kSceneBack + 2);
+    long width = 0, height = 0;
     unsigned resized_w = 0, resized_h = 0;
     g_resized_menus = unset() && window::resized_client(resized_w, resized_h);
-    if (unset()) {
-        unset_size(width, height, width, height);
-    } else if (g_share > 0) {
-        if (!fitted(g_share, width, height, width, height))
+    g_window_shaped = graphics::ui_window();
+    if (!wanted_size(at<std::uint16_t>(scene, kSceneBack), at<std::uint16_t>(scene, kSceneBack + 2), width, height)) {
+        if (g_share > 0)
             return;
-    } else if (!registry::parse_resolution(g_text, window::handle(), width, height)) {
         log::write(L"Interface: [ffxi] resolution.ui=%ls isn't a size, auto, auto-<percent>, window or window-<percent>: the "
                    L"menus stay as they are",
                    g_text.c_str());
