@@ -354,9 +354,12 @@ void unbind(std::string_view line, size_t at, bool all)
 }
 
 // What a bind runs: a command as typed (/ma "Cure" <t>, /addon x), or Windower's console form (input /x, gs c y). A server
-// command (!mog) is typed as it is, as Ashita does: the game says it and the server takes it.
+// command (!mog) is typed as it is, as Ashita does: the game says it and the server takes it. Windower's @ before a command
+// (@input /x: run at once, not queued) is taken off.
 std::string line_for(const std::string& command)
 {
+    if (command.size() > 1 && command[0] == '@')
+        return line_for(rest(command, 1));
     if (!command.empty() && (command[0] == '/' || command[0] == '!'))
         return command;
     if (lower(command.substr(0, 6)) == "input ")
@@ -1089,7 +1092,7 @@ void run_pending()
 
 std::vector<std::string> script_lines(const std::string& line)
 {
-    const char first = line.empty() ? ' ' : line[0];
+    const char first = line.empty() ? ' ' : line[0] == '@' && line.size() > 1 ? line[1] : line[0]; // (@input /x: line_for)
     const char letter = static_cast<char>(first | 0x20);
     if (first != '/' && first != '!' && (letter < 'a' || letter > 'z'))
         return {line};

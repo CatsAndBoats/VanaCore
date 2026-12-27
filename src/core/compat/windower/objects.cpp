@@ -533,7 +533,7 @@ public:
         if (command == nullptr)
             return;
         std::string line(command);
-        while (!line.empty() && (line.front() == ' ' || line.front() == '\t'))
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t' || line.front() == '@')) // (@: at once)
             line.erase(line.begin());
         if (line.empty())
             return;

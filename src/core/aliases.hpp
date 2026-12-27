@@ -10,7 +10,9 @@
 // addons' commands are all expanded, before VanaCore, plugins, addons or the game see them, but for a line that is one of
 // the commands Ashita takes itself before its aliases (/bind, /alias, /exec...: own_command), which is never an alias's.
 // A command can be several,
-// split at each ; as a bind's are (/alias /x /echo a; /wait 3; /echo b), as Windower's aliases can. With [client]
+// split at each ; as a bind's are (/alias /x /echo a; /wait 3; /echo b), as Windower's aliases can. One added with
+// Windower's alias (//alias, an addon's send_command, a script's "alias attack input /attack") has its command in
+// Windower's console form: input /attack runs /attack, sage queue is //sage queue. With [client]
 // doubleslash on (the default; /vana > Client > Developer > Allow // commands), a trigger's slashes are part of it, as in
 // Windower and Ashita: /alias //dismount /dismount runs for //dismount only, and its /dismount is the game's. A trigger
 // added without a slash (dt) answers /dt and //dt, and //dt with no alias of its own runs /dt's. Off, /dt, //dt and dt
