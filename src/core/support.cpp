@@ -9,6 +9,7 @@
 #include <exception>
 #include <regex>
 
+#include "support_events.hpp"
 #include "zipread.hpp" // (crc32)
 
 namespace vanacore::support {
@@ -445,6 +446,15 @@ void add_settings(Zip& zip, const std::wstring& dir, const std::vector<std::wstr
     }
 }
 
+void add_events(Zip& zip)
+{
+    const std::string text = windows_events();
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    zip.begin(L"vanacore/windows-events.txt", now);
+    zip.put(text, true);
+}
+
 // The settings files in `folder`, after `out`'s
 void settings_of(const std::wstring& folder, std::vector<std::wstring>& out)
 {
@@ -466,7 +476,12 @@ std::vector<std::wstring> settings_in(const std::wstring& dir)
     return out;
 }
 
-bool package(const std::wstring& dir, const std::vector<std::wstring>& settings, const std::wstring& zip, std::wstring& error)
+bool events_wanted(const std::wstring& ini)
+{
+    return GetPrivateProfileIntW(L"logging", L"support.events", 1, ini.c_str()) != 0;
+}
+
+bool package(const std::wstring& dir, const std::vector<std::wstring>& settings, bool events, const std::wstring& zip, std::wstring& error)
 {
     CreateDirectoryW(zip.substr(0, zip.find_last_of(L'\\')).c_str(), nullptr);
     const std::wstring part = zip + L".part"; // (put in the last one's place when it's whole)
@@ -480,6 +495,8 @@ bool package(const std::wstring& dir, const std::vector<std::wstring>& settings,
         add_logs(out, dir);
         add_scripts(out, dir);
         add_settings(out, dir, settings);
+        if (events)
+            add_events(out);
         whole = out.finish();
         if (!whole)
             error = L"Couldn't write " + zip + L": is the disk full?";

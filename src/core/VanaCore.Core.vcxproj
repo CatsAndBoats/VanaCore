@@ -88,6 +88,7 @@ exit /b 0</Command>
     <ClCompile Include="relief_pack.cpp" />
     <ClCompile Include="zipread.cpp" />
     <ClCompile Include="support.cpp" />
+    <ClCompile Include="support_events.cpp" />
     <ClCompile Include="aliases.cpp" />
     <ClCompile Include="alliancelist.cpp" />
     <ClCompile Include="castbar.cpp" />
@@ -442,6 +443,7 @@ exit /b 0</Command>
     <ClInclude Include="relief_pack.hpp" />
     <ClInclude Include="zipread.hpp" />
     <ClInclude Include="support.hpp" />
+    <ClInclude Include="support_events.hpp" />
     <ClInclude Include="asm_text.hpp" />
     <ClInclude Include="abtest.hpp" />
     <ClInclude Include="zoneload.hpp" />

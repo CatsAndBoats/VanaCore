@@ -168,7 +168,9 @@ void make(const std::wstring& dir, const std::wstring& own)
     try {
         std::vector<std::wstring> settings = support::settings_in(dir);
         settings.push_back(own); // (the file this game started with, wherever it is)
-        made = support::package(dir, settings, zip, error);
+        // (vanacore.ini's too: the App's switch, for an account's file made since; both as saved, so it counts at once)
+        const bool events = support::events_wanted(own) && support::events_wanted(dir + L"\\vanacore.ini");
+        made = support::package(dir, settings, events, zip, error);
     } catch (const std::exception&) {
         error = L"Couldn't make the support files: there wasn't enough memory";
     }
@@ -222,7 +224,7 @@ void buttons(float gap)
                button_width(kPackage, kIconSave, 30.0f)))
         package();
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Your logs and settings in one zip to send for help.\nNo passwords, chat logs or crash dumps.");
+        ImGui::SetTooltip("Your logs, settings and recent Windows errors in one zip to send for help.\nNo passwords, chat logs or crash dumps.");
 }
 
 } // namespace vanacore::console::logging

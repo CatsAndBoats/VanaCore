@@ -63,6 +63,7 @@
     <ClCompile Include="..\shared\net.cpp" />
     <ClCompile Include="..\shared\ui.cpp" />
     <ClCompile Include="..\..\src\core\support.cpp" />
+    <ClCompile Include="..\..\src\core\support_events.cpp" />
     <ClCompile Include="..\..\src\core\zipread.cpp" />
     <ClCompile Include="..\..\third_party\stb\stb_zlib.c"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
   </ItemGroup>

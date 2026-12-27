@@ -42,6 +42,8 @@ constexpr Row kRows[] = {
     {Row::kSwitch, L"client", L"chatlog", L"0", L"Chat logs", L"Saves the chat to a text file, a new one each day"},
     {Row::kSwitch, L"logging", L"frametimes", L"0", L"Frame times", L"A line every 10 seconds on where the game's frames go (reduces FPS)", 6},
     {Row::kSwitch, L"logging", L"zoneload", L"0", L"Zone loading", L"Each zone change's timeline in a file of its own", 6},
+    // Package Support Files' windows-events.txt (src\core\support_events.hpp)
+    {Row::kSwitch, L"logging", L"support.events", L"1", L"Windows events", L"Adds a week of crashes, power losses and hardware errors from Windows to your support files"},
     // src\core\stray_d3d8.hpp; from the game's next start
     {Row::kHeading, nullptr, nullptr, nullptr, L"Graphics", nullptr},
     {Row::kSwitch, L"graphics", L"d3d8.ignore", L"1", L"Ignore other d3d8.dll files", L"Leaves out a d3d8.dll in the FINAL FANTASY XI folder, such as dgVoodoo's. Off: the game loads it"},
