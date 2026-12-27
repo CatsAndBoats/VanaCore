@@ -15,7 +15,7 @@ helped with.
 | [AssortedGoods](https://github.com/AssortedGoods) | [#95](https://github.com/CatsAndBoats/VanaCore/issues/95) Swing behind when moving curving the character off a straight line, with the loop behind it found in the source |
 | [xavierre](https://github.com/xavierre) | [#107](https://github.com/CatsAndBoats/VanaCore/issues/107) snow lying on the airship's deck, under its roof, and the snow flashing in Port Jeuno |
 | [skolprymal](https://github.com/skolprymal) | [#106](https://github.com/CatsAndBoats/VanaCore/issues/106) snow lying under rivers and water, and coming and going with the distance, with videos of both, and snow covering the Starlight Celebration's trees |
-| [Tyverion](https://github.com/Tyverion) | [#109](https://github.com/CatsAndBoats/VanaCore/issues/109) DirectX 12 not coming back after the graphics card resets: the texture that held on to the lost device, tracked down and written up, with the fix |
+| [Tyverion](https://github.com/Tyverion) | [#74](https://github.com/CatsAndBoats/VanaCore/issues/74) Equipment Stats on retail: ranked and ordinary augments misread, then nation, ear and path bonuses and misread descriptions, with the code for them, and [#109](https://github.com/CatsAndBoats/VanaCore/issues/109) DirectX 12 not coming back after the graphics card resets: the texture that held on to the lost device, tracked down and written up, with the fix |
 | Ender | retail: PlayOnline's desktop-wide mouse hook (PolHook.dll) that made Explorer and other programs' mouse lag, found and written up |
 
 To add yourself, open an issue or pull request; it's added here once it's in.

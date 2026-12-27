@@ -225,4 +225,54 @@ std::vector<Said> parse(const std::string& text)
     return out;
 }
 
+namespace {
+
+// Insert a sign only on a percentage with a known label. Otherwise Haste10% and
+// the following "Regen"+3 are read as a single unknown label.
+void sign_percent(std::string& text, std::string_view label)
+{
+    for (auto at = text.find(label); at != std::string::npos; at = text.find(label, at + label.size())) {
+        if (at != 0 && !space(text[at - 1]))
+            continue;
+        const auto start = at + label.size();
+        auto end = start;
+        while (end < text.size() && digit(text[end]))
+            ++end;
+        if (end > start && end < text.size() && text[end] == '%')
+            text.insert(start, "+");
+    }
+}
+
+void join_wrapped(std::string& text)
+{
+    for (auto at = text.find('\n'); at != std::string::npos; at = text.find('\n', at + 1)) {
+        const auto before = std::string_view(text).substr(0, at);
+        const auto after = std::string_view(text).substr(at + 1);
+        if (after.starts_with("effect received ") || after.starts_with("effects received ") ||
+            (before.ends_with(" effects") && after.starts_with("received ")) ||
+            (before.ends_with("MP recovered") && after.starts_with("while healing")))
+            text[at] = ' ';
+    }
+}
+
+} // namespace
+
+std::vector<Said> parse_retail(std::string text)
+{
+    sign_percent(text, "Haste");
+    sign_percent(text, "Spell interruption rate down ");
+    join_wrapped(text);
+    auto result = parse(text);
+    const auto body = cut(text);
+    const auto at = body.find("DEF:");
+    if (at != std::string_view::npos) {
+        const auto length = fixed_at(body, at);
+        if (length > 4) {
+            const auto token = body.substr(at + 4, length - 4);
+            result.push_back({"def", value_of(token.substr(token.find_first_of("+-0123456789")))});
+        }
+    }
+    return result;
+}
+
 } // namespace vanacore::equipdesc

@@ -49,16 +49,13 @@ void set_text(lua_State* L, const char* key, const std::string& value)
     lua_setfield(L, -2, key);
 }
 
-// Where an item's `mods` come from: "server" (its description as when the data was made), "description" (changed since,
-// or an item the data has no description of: its numbers over the server's), "unread" (the item DATs can't be read)
+// "description" includes retail additions even when the bundled fingerprint matched.
 const char* source_of(std::uint16_t id)
 {
-    const char* raw = ashita::resource_item_description(id);
-    if (raw == nullptr)
+    const auto* item = resolved_item(id);
+    if (item == nullptr)
         return "unread";
-    const auto described = g_described.find(id);
-    return described != g_described.end() && described->second == equipdesc::fingerprint(equipdesc::ascii(raw)) ? "server"
-                                                                                                                  : "description";
+    return item->from_description ? "description" : "server";
 }
 
 // `mods` as { NAME = value } at `key`, each stat noted in `named` (for "stats")
@@ -75,12 +72,12 @@ void push_mods(lua_State* L, const char* key, const std::vector<Mod>& mods, std:
 // "latents": { { mod, value, condition, param }, ... } (the server's LATENT and its parameter); none: left out
 void push_latents(lua_State* L, std::uint16_t id, std::vector<bool>& named)
 {
-    const auto found = g_latents.find(id);
-    if (found == g_latents.end())
+    const auto& latents = item_latents(id);
+    if (latents.empty())
         return;
-    lua_createtable(L, static_cast<int>(found->second.size()), 0);
+    lua_createtable(L, static_cast<int>(latents.size()), 0);
     int n = 0;
-    for (const Latent& latent : found->second) {
+    for (const Latent& latent : latents) {
         lua_createtable(L, 0, 4);
         set_text(L, "mod", g_stats[latent.stat].name);
         set_int(L, "value", latent.value);
@@ -140,8 +137,7 @@ void push_sets(lua_State* L, std::uint16_t id, std::vector<bool>& named)
     lua_setfield(L, -2, "sets");
 }
 
-// "augments": the extdata's augments' modifiers (augment_sums: ordinary ones as the CatsEyeXI server works them out, or on
-// retail as the game's help shows them; ranked gear's from the game's own table), { NAME = value }
+// "augments" lists the item's potential modifiers. No equipped slot is supplied to item_stats.
 void push_augments(lua_State* L, std::uint16_t id, const std::uint8_t* extra, std::vector<bool>& named)
 {
     std::vector<int> sums(g_stats.size(), 0);

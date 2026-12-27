@@ -145,6 +145,28 @@ void issue_items(const std::vector<std::uint8_t>& table, const char* whose)
            "path A earring at rank 11");
 }
 
+void layouts()
+{
+    std::uint8_t extra[24] = {2, 3};
+    extra[10] = 0x8C;
+    extra[11] = 0x06;
+    check(aug::required_slot(extra) == 12, "right ear qualifier in word five");
+    extra[1] |= 0x40;
+    check(aug::required_slot(extra) == -1, "trial number is not a slot header");
+    extra[2] = 0x8B;
+    extra[3] = 0xFE;
+    check(aug::required_slot(extra) == 11, "ignore the five value bits on a header");
+    extra[1] = 0x23;
+    check(aug::system_two(extra) && aug::required_slot(extra) == -1, "path layout has no ordinary header");
+    for (const int flag : {0x08, 0x10, 0x80}) {
+        extra[1] = static_cast<std::uint8_t>(0x23 | flag);
+        check(!aug::system_two(extra), "mixed layout");
+    }
+    extra[0] = 1;
+    extra[1] = 0x23;
+    check(!aug::system_two(extra) && aug::required_slot(extra) == -1, "charges are not flags");
+}
+
 void formats()
 {
     const auto format = [](std::uint8_t kind, std::uint8_t flags) {
@@ -281,6 +303,7 @@ int main(int argc, char** argv)
 {
     const std::vector<std::uint8_t> table = made_table();
     formats();
+    layouts();
     issue_items(table, "the records copied here");
     made_up(table);
     ordinary_help();

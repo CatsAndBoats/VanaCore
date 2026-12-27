@@ -128,6 +128,23 @@ Format format(const std::uint8_t* extra)
 
 int ordinary_slots(const std::uint8_t* extra) { return (extra[1] & 0x40) != 0 ? 4 : 5; }
 
+bool slot_header(std::uint16_t word) { return (word & 0x7F0) == 0x680; }
+
+int required_slot(const std::uint8_t* extra)
+{
+    if (format(extra) != Format::kOrdinary)
+        return -1;
+    for (int i = 0; i < ordinary_slots(extra); ++i) {
+        const auto word = u16(extra + 2 + 2 * i);
+        if (slot_header(word))
+            return word & 0xF;
+    }
+    return -1;
+}
+
+// Path gear's three byte pairs at +6. Leave unknown and mixed layouts alone.
+bool system_two(const std::uint8_t* extra) { return extra[0] == 2 && (extra[1] & 0xB8) == 0x20; }
+
 bool help_input(const std::uint8_t* extra, std::uint16_t item, int slot, std::uint8_t (&in)[kHelpInput])
 {
     std::memset(in, 0, sizeof in);

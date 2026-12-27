@@ -50,6 +50,11 @@ int ranked_lines(const std::vector<std::uint8_t>& mnc2, const std::uint8_t* extr
 // server's table): the help is called for one augment at a time, so each line is known to be that augment's. How many
 // words an ordinary item has: 5 (+2 to +10), or 4 with flag 0x40, whose +10 is something else.
 int ordinary_slots(const std::uint8_t* extra);
+
+// Ordinary header 0x680 + equipment slot qualifies the other words. -1 if unrestricted.
+int required_slot(const std::uint8_t* extra);
+bool slot_header(std::uint16_t word);
+bool system_two(const std::uint8_t* extra);
 // The help's input for `slot`'s augment alone: the extdata's kind and flags, that word at +2, the item id at +12, zeros
 // elsewhere (the help's other inputs, the wearer's, aren't read for these). False for a slot with no augment.
 constexpr int kHelpInput = 20;

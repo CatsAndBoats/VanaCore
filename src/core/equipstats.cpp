@@ -15,6 +15,7 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -394,6 +395,7 @@ void read_descriptions(const json::Value& v, const StatIndex& index)
 std::size_t read_sets(const json::Value& v, const StatIndex& index); // how many (equipstats_sets.h)
 void add_unshown(const json::Value& v, StatIndex& index);             // (equipstats_lua.h)
 void read_ranked(const StatIndex& index);                            // (equipstats_augments.h)
+void retail_words(StatIndex& index);                                 // (equipstats_items.h)
 
 void read_data()
 {
@@ -421,6 +423,8 @@ void read_data()
         for (const json::Value& id : charged->array)
             g_charged.insert(static_cast<std::uint16_t>(id.number));
     read_descriptions(v, index);
+    if (client::retail())
+        retail_words(index);
     read_ranked(index);
     const std::size_t sets = read_sets(v, index);
     read_families(v, index);
@@ -630,55 +634,7 @@ void add_mod(std::vector<int>& sums, int stat, int value)
 std::int16_t to_16(int value) { return static_cast<std::int16_t>(std::clamp(value, -32768, 32767)); }
 
 #include "equipstats_sets.h"
-
-// `mods` with what description `text` says over them: each stat it gives a number for (its label one of "words"), the
-// description's, except the same number with the other sign (the server's way round kept); a stat it doesn't give stays
-// the server's (one a description words without a number: Enhances "Double Attack" effect)
-void apply_description(std::vector<Mod>& mods, const std::string& text)
-{
-    std::vector<Mod> said;
-    for (const equipdesc::Said& s : equipdesc::parse(text)) {
-        const auto word = g_words.find(s.label);
-        if (word == g_words.end())
-            continue;
-        const int value = s.value * word->second.scale;
-        const auto at = std::find_if(said.begin(), said.end(), [&](const Mod& m) { return m.stat == word->second.stat; });
-        if (at != said.end())
-            at->value = to_16(at->value + value);
-        else
-            said.push_back({word->second.stat, to_16(value)});
-    }
-    for (const Mod& m : said) {
-        const auto at = std::find_if(mods.begin(), mods.end(), [&](const Mod& o) { return o.stat == m.stat; });
-        if (at == mods.end())
-            mods.push_back(m);
-        else if (std::abs(at->value) != std::abs(m.value))
-            at->value = m.value;
-    }
-}
-
-// An item's modifiers (game thread): the server's while the item's description is the one the data was made with, else
-// (CatsEyeXI has changed the item since, or it's new) the server's with what its description says over them. Worked out
-// once an item (its description read through VanaCore's item resources: Pivot's DATs); the server's alone while the
-// item DATs can't be read.
-const std::vector<Mod>& item_mods(std::uint16_t id)
-{
-    static std::unordered_map<std::uint16_t, std::vector<Mod>> resolved;
-    static const std::vector<Mod> none;
-    if (const auto found = resolved.find(id); found != resolved.end())
-        return found->second;
-    const auto sql = g_items.find(id);
-    const char* raw = ashita::resource_item_description(id);
-    if (raw == nullptr)
-        return sql != g_items.end() ? sql->second : none;
-    std::vector<Mod> mods = sql != g_items.end() ? sql->second : std::vector<Mod>{};
-    const std::string text = equipdesc::ascii(raw);
-    const auto described = g_described.find(id);
-    if (described == g_described.end() || described->second != equipdesc::fingerprint(text))
-        apply_description(mods, text);
-    return resolved[id] = std::move(mods);
-}
-
+#include "equipstats_items.h"
 #include "equipstats_augments.h"
 
 // An item's modifiers (item_mods), its latent ones that are on, and its augments'
@@ -686,11 +642,10 @@ void item_sums(std::vector<int>& sums, const ashita::ItemSlot& item, int slot, c
 {
     for (const Mod& mod : item_mods(item.id))
         add_mod(sums, mod.stat, mod.value);
-    if (const auto found = g_latents.find(item.id); found != g_latents.end())
-        for (const Latent& latent : found->second)
-            if (active(latent, slot, world))
-                add_mod(sums, latent.stat, latent.value);
-    augment_sums(sums, item.id, item.extra);
+    for (const Latent& latent : item_latents(item.id))
+        if (active(latent, slot, world))
+            add_mod(sums, latent.stat, latent.value);
+    augment_sums(sums, item.id, item.extra, slot);
 }
 
 // What the equipped gear adds to each stat (g_stats' order), its sets' bonuses with it

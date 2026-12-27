@@ -142,7 +142,12 @@ void checked_cells(char* self, std::vector<Cell>& rows)
             continue;
         for (const Mod& mod : item_mods(id))
             add_mod(sums, mod.stat, mod.value);
-        augment_sums(sums, id, inspected_extra(seen, slot, id));
+        // The slot is known on inspection. The other player's nation and buffs aren't.
+        if (client::retail())
+            for (const Latent& latent : item_latents(id))
+                if (latent.condition == kEquippedInSlot && latent.param == slot)
+                    add_mod(sums, latent.stat, latent.value);
+        augment_sums(sums, id, inspected_extra(seen, slot, id), slot);
         worn[slot] = id;
     }
     set_sums(sums, worn, kSlots);

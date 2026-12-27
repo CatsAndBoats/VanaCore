@@ -1268,6 +1268,12 @@ const char* resource_item_description(uint32_t id)
     return item != nullptr ? item->Description[2] : nullptr;
 }
 
+int resource_item_max_charges(uint32_t id)
+{
+    const sdk::IItem* item = item_by_id(id, false);
+    return item != nullptr ? static_cast<int>(item->MaxCharges) : -1;
+}
+
 const void* resource_addon_item(uint32_t id)
 {
     return addon_lookup(

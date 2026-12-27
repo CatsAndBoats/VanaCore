@@ -39,23 +39,21 @@ void dump_mods(const char* what, const std::vector<Mod>& mods)
 
 const char* dump_source(std::uint16_t id)
 {
-    const char* raw = ashita::resource_item_description(id);
-    if (raw == nullptr)
+    const auto* item = resolved_item(id);
+    if (item == nullptr)
         return "the server's data (its description can't be read)";
-    const auto described = g_described.find(id);
-    if (described == g_described.end())
+    if (client::retail())
+        return item->from_description ? "retail description" : "the server's data";
+    if (!g_described.count(id))
         return "its description over the server's data (an item the data has no description of: new since)";
-    if (described->second != equipdesc::fingerprint(equipdesc::ascii(raw)))
+    if (item->from_description)
         return "its description over the server's data (its description has changed since the data was made)";
     return "the server's data (its description as when the data was made)";
 }
 
 void dump_latents(const ashita::ItemSlot& item, int slot, const World& world, std::vector<int>& sums)
 {
-    const auto found = g_latents.find(item.id);
-    if (found == g_latents.end())
-        return;
-    for (const Latent& latent : found->second) {
+    for (const Latent& latent : item_latents(item.id)) {
         const bool on = active(latent, slot, world);
         dump_line("    latent (condition %d, parameter %d) %s: %s", latent.condition, latent.param, on ? "on" : "off",
                   dump_value(latent.stat, latent.value).c_str());
@@ -91,10 +89,18 @@ void dump_ranked(const ashita::ItemSlot& item, std::vector<int>& sums)
 }
 
 // augment_sums, each step said
-void dump_augments(const ashita::ItemSlot& item, std::vector<int>& sums)
+void dump_augments(const ashita::ItemSlot& item, int slot, std::vector<int>& sums)
 {
-    if (g_charged.count(item.id) != 0) {
+    if (charged_item(item.id, item.extra)) {
         dump_line("    a charged item: its extdata isn't augments");
+        return;
+    }
+    const bool retail = client::retail();
+    if (retail && equipaug::system_two(item.extra)) {
+        path_mods(item.extra, [&](int stat, int value) {
+            dump_line("    path augment: %s", dump_value(stat, value).c_str());
+            add_mod(sums, stat, value);
+        });
         return;
     }
     const equipaug::Format format = equipaug::format(item.extra);
@@ -104,10 +110,15 @@ void dump_augments(const ashita::ItemSlot& item, std::vector<int>& sums)
         dump_line("    extdata kind %d, flags %02X: augments of a layout the window doesn't read", item.extra[0], item.extra[1]);
     if (format != equipaug::Format::kOrdinary)
         return;
-    const int slots = g_help.load() != nullptr ? equipaug::ordinary_slots(item.extra) : 4;
+    const int required = retail ? equipaug::required_slot(item.extra) : -1;
+    if (required >= 0 && required != slot) {
+        dump_line("    augments require %s", kSlotNames[required]);
+        return;
+    }
+    const int slots = retail ? equipaug::ordinary_slots(item.extra) : 4;
     for (int i = 0; i < slots; ++i) {
         const auto word = value_at<std::uint16_t>(item.extra + 2 + i * 2);
-        if (word == 0)
+        if (word == 0 || (retail && equipaug::slot_header(word)))
             continue;
         const int id = word & 0x7FF;
         equipaug::Line lines[equipaug::kMaxLines];
@@ -149,11 +160,11 @@ void dump_item(const ashita::ItemSlot& item, int slot, const World& world, std::
                                                             [](const Mod& a, const Mod& b) { return a.stat == b.stat && a.value == b.value; })
                                            : used.empty();
     if (!same)
-        dump_mods("used (the description's over the server's)", used);
+        dump_mods("used", used);
     for (const Mod& mod : used)
         add_mod(sums, mod.stat, mod.value);
     dump_latents(item, slot, world, sums);
-    dump_augments(item, sums);
+    dump_augments(item, slot, sums);
 }
 
 // set_sums, each step said

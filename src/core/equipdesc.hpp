@@ -27,4 +27,7 @@ struct Said {
 };
 std::vector<Said> parse(const std::string& text);
 
+// Retail descriptions also give DEF and omit the sign on some percentages.
+std::vector<Said> parse_retail(std::string text);
+
 } // namespace vanacore::equipdesc

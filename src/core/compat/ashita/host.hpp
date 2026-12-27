@@ -40,6 +40,7 @@ const char* resource_item_name(uint32_t id);
 // An item's English description as its DAT has it (through Pivot: CatsEyeXI's own), raw bytes (cp932, element icons),
 // null for none. As resource_item_name. Any thread.
 const char* resource_item_description(uint32_t id);
+int resource_item_max_charges(uint32_t id); // -1 when the item can't be read
 // IResourceManager's GetItemById and GetItemByName (language 0 the default) for addons (compat/ashita.lua): an IItem
 // without its Bitmap (ImageSize is there), or the whole one a plugin had made; null for none. resource_item_icon is an
 // item's Bitmap, ImageSize bytes ('' for none), read from its DAT. resource_item_is_stub: whether an address one of those

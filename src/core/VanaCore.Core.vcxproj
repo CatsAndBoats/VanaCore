@@ -569,6 +569,7 @@ exit /b 0</Command>
     <ClInclude Include="equipstats_augments.h" />
     <ClInclude Include="equipstats_check.h" />
     <ClInclude Include="equipstats_dump.h" />
+    <ClInclude Include="equipstats_items.h" />
     <ClInclude Include="equipstats_sets.h" />
     <ClInclude Include="chat.hpp" />
     <ClInclude Include="chat_place.h" />
