@@ -2,6 +2,17 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.97
+
+### Changed
+- **Pivot:** Your overlays' names now show in red while Pivot is off, so you can tell they aren't being used (Vana > Pivot).
+- **VanaCore App:** The Pivot tab now shows your overlays' names in red while Pivot is off, too.
+
+### Fixed
+- **Shadows:** Shadows from trees and NPCs, like the holiday trees in the cities, should no longer vanish when you turn away from them.
+- **Sun:** The sun's glare should no longer turn walls and water white as you turn the camera.
+- **DirectX 12:** Your game should now recover after a graphics driver reset when Lamp Lights or Shiny Gear is on.
+
 ## 0.9.96
 
 ### New
