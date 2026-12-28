@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cwchar>
 #include <map>
 #include <string>
@@ -156,8 +157,13 @@ bool same(ImVec2 a, ImVec2 b)
     return std::fabs(a.x - b.x) < 0.5f && std::fabs(a.y - b.y) < 0.5f;
 }
 
-void touch()
+#include "layout_shared.h"
+
+// Window `name` changed here (owner: only whose it is), for layout.json
+void touch(const std::string& name, bool owner = false)
 {
+    const auto [at, added] = g_touched.emplace(name, owner);
+    at->second = at->second && owner;
     g_dirty = true;
     g_changed = GetTickCount64();
 }
@@ -427,26 +433,20 @@ ImVec2 from_file(ImVec2 p)
 
 void load()
 {
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, g_file.c_str(), L"rb") != 0 || f == nullptr)
+    g_touched.clear();
+    const SharedLock lock;
+    std::string text, error;
+    const Read read = read_shared(g_file, text);
+    if (read == Read::Refused)
+        log::write(L"Layout: config\\layout.json couldn't be read: windows are where their addons put them");
+    if (read != Read::Ok)
         return;
-    std::string text;
-    char buffer[4096];
-    for (size_t n; (n = fread(buffer, 1, sizeof buffer, f)) > 0;)
-        text.append(buffer, n);
-    fclose(f);
-    json::Value root;
-    std::string error;
-    if (!json::parse(text, root, error)) {
+    Lines lines;
+    if (!layout_lines(text, lines, error)) {
         log::write(L"Layout: config\\layout.json isn't JSON (%hs): nothing in it used", error.c_str());
         return;
     }
-    const json::Value* windows = root.find("windows");
-    if (windows == nullptr || !windows->is_object())
-        return;
-    for (const auto& [name, value] : windows->object) {
-        if (!value.is_object() || name.empty())
-            continue;
+    for (const auto& [name, value] : lines) {
         Entry e;
         e.owner = value.get_string("owner");
         e.x = static_cast<float>(value.get_number("x"));
@@ -463,14 +463,10 @@ void load()
     log::write(L"Layout: %u window(s) from config\\layout.json", static_cast<unsigned>(g_entries.size()));
 }
 
-// A window to a line, so it reads (and diffs) as a list.
-void save()
+// This game's windows as layout.json has them
+Lines own_lines()
 {
-    g_dirty = false;
-    if (g_file.empty() || g_account)
-        return;
-    std::string text = "{\n  \"windows\": {";
-    bool first = true;
+    Lines lines;
     for (const auto& [name, e] : g_entries) {
         json::Value v = json::Value::make_object();
         v["owner"] = e.owner;
@@ -490,6 +486,34 @@ void save()
             v["locked"] = true;
         if (e.no_pointer)
             v["no_pointer"] = true;
+        lines[name] = std::move(v);
+    }
+    return lines;
+}
+
+// What changed here, into the file as it is now (layout_shared.h). A window to a line, so it reads (and diffs) as a list.
+void save()
+{
+    g_dirty = false;
+    const std::map<std::string, bool> touched = std::exchange(g_touched, {});
+    if (g_file.empty() || g_account)
+        return;
+    const SharedLock lock;
+    std::string text, error;
+    const Read read = read_shared(g_file, text);
+    if (read == Read::Refused) { // not written over unread: tried again
+        for (const auto& [name, owner] : touched)
+            touch(name, owner);
+        return;
+    }
+    Lines lines;
+    if (read == Read::Ok && layout_lines(text, lines, error))
+        merge_lines(lines, own_lines(), touched);
+    else
+        lines = own_lines();
+    text = "{\n  \"windows\": {";
+    bool first = true;
+    for (const auto& [name, v] : lines) {
         text += first ? "\n    " : ",\n    ";
         text += json::dump(json::Value(name)) + ": " + json::dump(v);
         first = false;
@@ -528,7 +552,7 @@ ImVec2 addon_places(const std::string& name, Seen& s, Entry* e, ImVec2 top_left,
         s.dragged_frame = frame;
         if (!e->placed && (e->dx != 0 || e->dy != 0)) {
             e->dx = e->dy = 0;
-            touch();
+            touch(name);
         }
         s.gave_valid = s.echo = false;
         return ImVec2(0, 0);
@@ -539,7 +563,7 @@ ImVec2 addon_places(const std::string& name, Seen& s, Entry* e, ImVec2 top_left,
         e->dx = e->x - top_left.x;
         e->dy = e->y - top_left.y;
         s.gave_valid = s.echo = false;
-        touch();
+        touch(name);
     }
     if (e->placed || (e->dx == 0 && e->dy == 0)) {
         s.gave_valid = false;
@@ -553,7 +577,7 @@ ImVec2 addon_places(const std::string& name, Seen& s, Entry* e, ImVec2 top_left,
             log::write(L"Layout: %hs keeps \"%hs\" where it was moved to: its offset is taken off", s.owner.c_str(), name.c_str());
             e->dx = e->dy = 0;
             s.gave_valid = false;
-            touch();
+            touch(name);
             return ImVec2(0, 0);
         }
     } else if (s.gave_valid && same(raw, s.gave) && !same(raw, s.asked)) {
@@ -607,6 +631,7 @@ void install(const wchar_t* install_dir)
         dir += L'\\';
     CreateDirectoryW((dir + L"config").c_str(), nullptr);
     g_file = dir + L"config\\layout.json";
+    g_ini = dir + L"config\\imgui.ini";
     load();
 }
 
@@ -734,9 +759,17 @@ void save_ini(ImGuiContext* context, ImGuiSettingsHandler* handler, ImGuiTextBuf
                 was.emplace_back(s.window, s.window->Pos);
                 s.window->Pos = to_file(s.window->Pos);
             }
-    g_write_windows(context, handler, out);
+    ImGuiTextBuffer mine;
+    const bool to_disk = !context->WithinFrameScope; // ImGui's own save, in NewFrame; not the text an addon asked for
+    g_write_windows(context, handler, to_disk ? &mine : out);
     for (const auto& [window, pos] : was)
         window->Pos = pos;
+    if (!to_disk)
+        return;
+    const SharedLock lock;
+    std::string file;
+    read_shared(g_ini, file);
+    out->append(merge_blocks(file, mine.c_str(), g_ini_base).c_str());
 }
 
 // One way across or down: a place as a share of the screen's room for a window `size` long (0 at its left or top edge, 1
@@ -770,8 +803,12 @@ void own_screen(float w, float h, float game_w, float game_h)
         return;
     g_kept_view = {game_w / w, game_h / h};
     if (g_write_windows == nullptr)
-        if (ImGuiSettingsHandler* handler = ImGui::FindSettingsHandler("Window"))
+        if (ImGuiSettingsHandler* handler = ImGui::FindSettingsHandler("Window")) {
+            std::string text;
+            read_shared(g_ini, text);
+            g_ini_base = window_blocks(text);
             g_write_windows = std::exchange(handler->WriteAllFn, &save_ini);
+        }
     if (g_own_screen.x == 0)
         g_own_screen = ImVec2(game_w, game_h); // (layout.json's are in the game's pixels)
     if (!was_small && g_own_screen.x == w && g_own_screen.y == h)
@@ -894,7 +931,7 @@ int before_begin(const char* name, const std::string& owner)
             e->x = window->Pos.x;
             e->y = window->Pos.y;
             e->dx = e->dy = 0;
-            touch();
+            touch(name);
         }
     }
     if (e != nullptr && e->placed && (appearing || move) && !(addon_placed && s.pinned))
@@ -992,18 +1029,18 @@ bool drawn_now(const Seen& s, int frame)
 }
 
 // A window's entry as this frame has it: where it is, and whose
-void keep_seen(Entry& e, const Seen& s, int frame)
+void keep_seen(const std::string& name, Entry& e, const Seen& s, int frame)
 {
     if (!same(ImVec2(e.x, e.y), s.pos)) {
         e.x = s.pos.x;
         e.y = s.pos.y;
         // a placed one dragged (not where its addon put it this frame, unless it drags it itself): kept there
         if (e.placed && (s.placed_frame != frame || s.dragged_frame == frame))
-            touch();
+            touch(name);
     }
     if (e.owner != s.owner && !s.owner.empty()) {
         e.owner = s.owner;
-        touch();
+        touch(name, true);
     }
 }
 
@@ -1069,7 +1106,7 @@ void end_frame()
         if (own && !g_own_small)
             note_anchor(s, scale);
         if (e != nullptr && !s.move && !(own && g_own_small)) // (a move set after its Begin this frame happens at the next)
-            keep_seen(*e, s, frame);
+            keep_seen(name, *e, s, frame);
         const ImVec2 shift = s.shift;
         const ImVec2 drawn(s.pos.x + shift.x, s.pos.y + shift.y);
         if (scale != 1 || shift.x != 0 || shift.y != 0 || g_held == s.window) // (held: the mouse keeps its shift, mouse_in)
@@ -1199,7 +1236,7 @@ std::vector<objectscale::Placed> objects(std::vector<ObjectGroup> groups, int so
             e->y = y + e->dy;
             if (e->owner != g.owner) {
                 e->owner = g.owner;
-                touch();
+                touch(g.name, true);
             }
         }
         const bool addon = GImGui != nullptr && !g.rest && takes_addon_scale(g.owner);
@@ -1287,7 +1324,7 @@ void set(const std::string& name, const float* x, const float* y, const float* s
         if (scale != nullptr && std::isfinite(*scale))
             e.scale = std::clamp(*scale, 0.25f, 4.0f);
         forget_objects(name);
-        touch();
+        touch(name);
         account_set(name);
         return;
     }
@@ -1319,7 +1356,7 @@ void set(const std::string& name, const float* x, const float* y, const float* s
     }
     if (scale != nullptr && std::isfinite(*scale))
         e.scale = std::clamp(*scale, 0.25f, 4.0f);
-    touch();
+    touch(name);
     account_set(name);
 }
 
@@ -1348,7 +1385,7 @@ void set_flags(const std::string& name, const bool* locked, const bool* no_point
         e.locked = *locked;
     if (no_pointer != nullptr)
         e.no_pointer = *no_pointer;
-    touch();
+    touch(name);
     account_set(name);
 }
 
@@ -1373,7 +1410,7 @@ void reset(const std::string& name)
     } else {
         g_entries.erase(found);
     }
-    touch();
+    touch(name);
 }
 
 void highlight(const std::string& name)
