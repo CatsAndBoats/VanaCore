@@ -516,8 +516,11 @@ static const char SKY_HLSL[] =
     // the game's sun and moon, drawn alone into a layer of the scene's size (input 0), onto the scene: each pixel less what
     // the clouds before it keep (input 1's alpha: the clouds' layer, evened over 3 x 3 as sky_ps lays it, or a disc's face had
     // the march's grain on it). What adds light has no alpha and is added; the sun's disc covers the sky behind it by its own
-    // (blended ONE, 1 - alpha), so none of it is left where the cloud is thick
+    // (blended ONE, 1 - alpha), so none of it is left where the cloud is thick. Nor where something solid stands (input 2, the
+    // scene's depth): the layer was tested against the depth as it was when the game drew the sun, and what came after it and
+    // before the layer is laid had the sun's glow over it, the sky and its clouds showing through (a moving train's sides)
     "float4 skyobj_ps(FO i) : SV_Target {\n"
+    "  if (sun.w > 0.5 && tx2[ti[0].z].Load(int3(i.pos.xy, 0)).r < 1.0) discard;\n"
     "  float4 o = tx2[ti[0].x].Load(int3(i.pos.xy, 0));\n"
     "  if (!any(o)) discard;\n"
     "  uint cw, ch;\n"
@@ -855,18 +858,24 @@ static int32_t sky_obj_lay(GfxTex* color)
     const int fmt = layer >= 0 ? fx_by_fmt(color->dxfmt) : -1;
     if (fmt < 0 || !g_fx.by_fmt[fmt].skyobj)
         return layer;
-    const Alloc a = ring(sizeof(SkyU), D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT); /* (the pass reads none of it) */
+    const Alloc a = ring(sizeof(SkyU), D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT); /* (the pass reads sun.w alone) */
     if (!a.cpu)
         return layer;
     memset(a.cpu, 0, sizeof(SkyU));
+    GfxTex* z = color->depth_world ? color->depth_world : color->depth_seen; /* what's solid by now, whenever it was drawn */
+    if (z && (z->srv < 0 || z->w != color->w || z->h != color->h))
+        z = NULL;
+    ((SkyU*)a.cpu)->sun[3] = z ? 1.0f : 0.0f;
     const int part_was = gpu_part_cur();
     gpu_part(GP_TRUESKY);
     tex_state(g_sk.obj, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     fx_state(&g_sk.hist[g_sk.at], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     tex_state(color, D3D12_RESOURCE_STATE_RENDER_TARGET);
     ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(list(), ROOT_U, a.gpu);
-    const int32_t in[2] = { g_sk.obj->srv, layer };
-    fx_draw(target_view(color, 0, 0), color->w, color->h, g_fx.by_fmt[fmt].skyobj, g_sk.vp, NULL, in, 2, 0, 0);
+    if (z)
+        tex_state(z, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    const int32_t in[3] = { g_sk.obj->srv, layer, z ? z->srv : -1 };
+    fx_draw(target_view(color, 0, 0), color->w, color->h, g_fx.by_fmt[fmt].skyobj, g_sk.vp, NULL, in, 3, 0, 0);
     gpu_part(part_was);
     return layer;
 }
