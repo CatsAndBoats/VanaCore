@@ -15,6 +15,7 @@
 
 #include "addon_trace.hpp"
 #include "addons.hpp"
+#include "castweapons.hpp"
 #include "damagetext.hpp"
 #include "decorations.hpp"
 #include "equipstats.hpp"
@@ -324,6 +325,7 @@ void remember(bool incoming, const std::uint8_t* packet, size_t length)
     mcp::on_packet(incoming, packet, length); // the MCP server's packets tool
     game::on_packet(incoming, packet, length); // linkshells and merits, which the game keeps no readable copy of
     maxhp::on_packet(incoming, packet, length); // the server's answers to an addon's or plugin's max HP request
+    castweapons::on_packet(incoming, packet, length); // whether the player's last action was a spell
     zoneload::on_packet(incoming, packet, length); // a zone change's timeline (logs\zoneload-*.log)
     keep_last(incoming, packet, length);
 }

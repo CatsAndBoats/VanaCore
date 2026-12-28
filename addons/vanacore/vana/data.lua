@@ -6556,6 +6556,7 @@ local TABS = {
                 toggle('Big Head', 'client', 'bighead', false),
                 toggle('Big Weapons', 'client', 'bigweapons', false),
                 toggle('Shields on Back', 'client', 'shieldback', false),
+                toggle('Show Weapons While Casting', 'client', 'castweapons', false),
                 needs_dx(toggle('My Weapons Glow', 'client', 'weaponglow', false)),
                 M.weaponglow_row(colour_pick('Colour', 'client', 'weaponglow.color', '#FF6B21')),
                 M.weaponglow_row(toggle('Match weapon colours', 'client', 'weaponglow.match', false)),

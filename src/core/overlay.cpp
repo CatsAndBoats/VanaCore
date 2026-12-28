@@ -85,6 +85,7 @@
 #include "geobubbles.hpp"
 #include "resmem.hpp"
 #include "bighead.hpp"
+#include "castweapons.hpp"
 #include "weaponglow.hpp"
 #include "createload.hpp"
 #include "freezewatch.hpp"
@@ -1018,6 +1019,7 @@ void game_features()
     gearload::on_frame(); // gear parts that don't load, logged with [logging] extra=1
     resmem::on_frame(); // the game's memory for models and textures grows when it's full
     bighead::on_frame(g_ini.c_str());
+    castweapons::on_frame(g_ini.c_str());
     weaponglow::on_frame(g_ini.c_str()); // vana.world.glow's, and [client] weaponglow, weaponglow.party
     createload::on_frame(); // character creation's file loading: its allocator locked between its threads
     itemlist::on_frame();
@@ -1342,6 +1344,7 @@ void check_settings()
     dxvk::reload(g_ini.c_str());
     texplain::reload(g_ini.c_str());
     bighead::reload(g_ini.c_str());
+    castweapons::reload(g_ini.c_str());
     weaponglow::reload(g_ini.c_str());
     fishing::reload(g_ini.c_str());
     autologin::reload(g_ini.c_str());
