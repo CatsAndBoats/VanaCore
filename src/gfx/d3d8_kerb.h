@@ -121,6 +121,78 @@ static uint32_t kerb_drop_stones(float* v, uint32_t n, float width)
     return kept;
 }
 
+/* The kerbs' sides. The file has their tops alone, each laid half over the line where the paving changes: on level paving that is
+ * all there is to see, but along a raised slab (0.2 yalms over the street, all round Upper Jeuno) the outer half hung in the air
+ * past the slab's own side with nothing under it, the floor there a sheet of paper (2026-12-28). So each kerb is a stone: its
+ * open edges (no neighbour in the file has them: a kerb is two triangles one after the other) go down KERB_SIDE yalms, past a
+ * slab's height; on level paving that is under the ground. in: n vertices of 9 floats; out: room for 7 n, the tops and then
+ * the sides, each as its top's edge has it but facing out, the kerb's texture carried on down from past its worn edge.
+ * How many vertices out has */
+#define KERB_SIDE 0.25f
+
+static int kerb_has(const float* tri, const float* p)
+{
+    for (int i = 0; i < 3; ++i)
+        if (!memcmp(tri + i * 9, p, 3 * sizeof *p))
+            return 1;
+    return 0;
+}
+
+static uint32_t kerb_sides(float* out, const float* in, uint32_t n, float width)
+{
+    memcpy(out, in, (size_t)n * 36);
+    uint32_t made = n;
+    const float down = width > 0.0f ? KERB_SIDE / width : 0.5f; /* the texture is the kerb's width across */
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        const uint32_t t = i - i % 3;
+        const float *a = in + i * 9, *b = in + (t + (i + 1) % 3) * 9, *c = in + (t + (i + 2) % 3) * 9;
+        if ((t >= 3 && kerb_has(in + (t - 3) * 9, a) && kerb_has(in + (t - 3) * 9, b)) ||
+            (t + 3 < n && kerb_has(in + (t + 3) * 9, a) && kerb_has(in + (t + 3) * 9, b)))
+            continue; /* the line between a kerb's two triangles */
+        float nx = b[2] - a[2], nz = a[0] - b[0];
+        const float l = sqrtf(nx * nx + nz * nz);
+        if (l < 1e-4f)
+            continue;
+        const float out_of = nx * (c[0] - a[0]) + nz * (c[2] - a[2]) > 0.0f ? -1.0f / l : 1.0f / l; /* away from its third corner */
+        nx *= out_of, nz *= out_of;
+        float q[4][9]; /* the edge's two ends, then those lowered (y counts down) */
+        for (int k = 0; k < 4; ++k)
+        {
+            const float* e = k & 1 ? b : a;
+            memcpy(q[k], e, sizeof q[k]);
+            q[k][1] += k > 1 ? KERB_SIDE : 0.0f;
+            q[k][3] = nx, q[k][4] = 0.0f, q[k][5] = nz;
+            q[k][7] = e[7] + e[8] * 0.125f; /* (the texture is 8 kerb widths long: an end runs along it as a side does) */
+            q[k][8] = 0.06f + (k > 1 ? down : 0.0f);
+        }
+        static const int corner[6] = { 0, 1, 2, 2, 1, 3 };
+        for (int k = 0; k < 6; ++k)
+            memcpy(out + made++ * 9, q[corner[k]], sizeof q[0]);
+    }
+    return made;
+}
+
+/* The kerbs into guest memory for kerb_after's draws, with their sides (kerb_sides): how many vertices, 0 with no memory for them */
+static uint32_t kerb_store(const float* v, uint32_t n, float width)
+{
+    float* all = (float*)malloc((size_t)n * 7 * 36);
+    if (!all)
+        return 0;
+    n = kerb_sides(all, v, n, width);
+    if (n * 36 > g_kerb_cap)
+    {
+        if (g_kerb_mem)
+            gheap_free(g_kerb_mem);
+        g_kerb_mem = gheap_alloc(n * 36, 1);
+        g_kerb_cap = g_kerb_mem ? n * 36 : 0;
+    }
+    if (g_kerb_mem)
+        memcpy(GUEST_PTR(g_kerb_mem), all, (size_t)n * 36);
+    free(all);
+    return g_kerb_mem ? n : 0;
+}
+
 /* The zone's kerbs from the first pack that has them, or none */
 static void kerb_load(void)
 {
@@ -151,29 +223,21 @@ static void kerb_load(void)
             free(f);
             continue;
         }
-        if (n * 36 > g_kerb_cap)
-        {
-            if (g_kerb_mem)
-                gheap_free(g_kerb_mem);
-            g_kerb_mem = gheap_alloc(n * 36, 1);
-            g_kerb_cap = g_kerb_mem ? n * 36 : 0;
-            if (!g_kerb_mem) /* (none held: the next zone asks again) */
-            {
-                rt_log("[recomp] kerbs: no memory for %s's %u vertices\n", p, n);
-                free(f);
-                return;
-            }
-        }
-        memcpy(GUEST_PTR(g_kerb_mem), f + 16, (size_t)n * 36);
         float width = 0.0f;
         memcpy(&width, f + 12, sizeof width);
-        free(f);
         const uint32_t all = n;
-        n = kerb_drop_stones((float*)GUEST_PTR(g_kerb_mem), n, width);
+        n = kerb_drop_stones((float*)(f + 16), n, width);
         if (n != all)
             rt_log("[recomp] kerbs: zone %d, %u triangles of lone stones left out of %s\n", g_kerb_zone, (all - n) / 3, p);
+        const uint32_t kept = n;
+        n = n ? kerb_store((const float*)(f + 16), n, width) : 0;
+        free(f);
         if (!n)
+        {
+            if (kept) /* (none held: the next zone asks again) */
+                rt_log("[recomp] kerbs: no memory for %s's %u vertices\n", p, kept);
             return;
+        }
         snprintf(p, sizeof p, "%s%ckerbs_%d.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
         GfxTex* col = load_dds(p);
         if (!col)
