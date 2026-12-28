@@ -226,11 +226,12 @@ static void kerb_load(void)
         float width = 0.0f;
         memcpy(&width, f + 12, sizeof width);
         const uint32_t all = n;
-        n = kerb_drop_stones((float*)(f + 16), n, width);
+        void* verts = f + 16; /* (its vertices, 9 floats each) */
+        n = kerb_drop_stones(verts, n, width);
         if (n != all)
             rt_log("[recomp] kerbs: zone %d, %u triangles of lone stones left out of %s\n", g_kerb_zone, (all - n) / 3, p);
         const uint32_t kept = n;
-        n = n ? kerb_store((const float*)(f + 16), n, width) : 0;
+        n = n ? kerb_store(verts, n, width) : 0;
         free(f);
         if (!n)
         {
