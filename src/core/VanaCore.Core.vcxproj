@@ -353,7 +353,12 @@ exit /b 0</Command>
     <ClCompile Include="groundmarks.cpp" />
     <ClCompile Include="lights.cpp" />
     <ClCompile Include="weaponbody.cpp" />
+    <ClCompile Include="weaponelements.cpp" />
+    <ClCompile Include="footground.cpp" />
+    <ClCompile Include="footmotes.cpp" />
+    <ClCompile Include="footprints.cpp" />
     <ClCompile Include="weaponfx.cpp" />
+    <ClCompile Include="weaponshapes.cpp" />
     <ClCompile Include="weaponglow.cpp" />
     <ClCompile Include="weaponsparks.cpp" />
   </ItemGroup>
@@ -707,6 +712,7 @@ exit /b 0</Command>
     <None Include="lua_imgui.inc" />
     <None Include="addonpkg.manifest" />
     <ClInclude Include="overlay.hpp" />
+    <ClInclude Include="overlay_icons.h" />
     <ClInclude Include="overlay_label.h" />
     <ClInclude Include="others.hpp" />
     <ClInclude Include="dsound_follow.hpp" />
@@ -767,7 +773,13 @@ exit /b 0</Command>
     <ClInclude Include="groundmarks.hpp" />
     <ClInclude Include="lights.hpp" />
     <ClInclude Include="weaponbody.hpp" />
+    <ClInclude Include="weaponelements.hpp" />
+    <ClInclude Include="footground.hpp" />
+    <ClInclude Include="footmotes.hpp" />
+    <ClInclude Include="footprints.hpp" />
     <ClInclude Include="weaponfx.hpp" />
+    <ClInclude Include="weaponshapes.hpp" />
+    <ClInclude Include="weaponmotes.hpp" />
     <ClInclude Include="weaponglow.hpp" />
     <ClInclude Include="weaponparts.hpp" />
     <ClInclude Include="weaponsparks.hpp" />

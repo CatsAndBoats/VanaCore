@@ -112,18 +112,60 @@ int vanacore_gfx_models_wanted(void);
 void vanacore_gfx_weapon_glow(float r, float g, float b, float strength, float size);
 /* How finely those glows are blurred: levels finer than the usual (0), -1 to 2 */
 void vanacore_gfx_weapon_glow_finer(int finer);
-/* Beams of light and rods for the frame being drawn (core/weaponfx.cpp: light sabers and sparks), in the world as the game draws it,
+/* Beams of light for the frame being drawn (core/weaponfx.cpp: light sabers and sparks), in the world as the game draws it,
  * each VANACORE_GFX_BEAM_FLOATS: from (x, height, y), to, its radius at each end, its kind (below), how much of it from its middle
- * line out is whole before it fades (0 to 1; a rod's: unused), its colour at each end (0xAARRGGBB, its bits as a float's) and how
+ * line out is whole before it fades (0 to 1), its colour at each end (0xAARRGGBB, its bits as a float's) and how
  * strongly it glows (0 not at all). Copied. Game thread, before the scene ends; not kept for the next frame. */
 #define VANACORE_GFX_BEAM_FLOATS 13
-enum { VANACORE_GFX_BEAM_ROD, VANACORE_GFX_BEAM_OVER, VANACORE_GFX_BEAM_ADDED }; /* solid; laid over what's behind; light added to it */
+enum { VANACORE_GFX_BEAM_SOLID, VANACORE_GFX_BEAM_OVER, VANACORE_GFX_BEAM_ADDED }; /* solid (the renderer's own hilts alone); laid over what's behind; light added to it */
 void vanacore_gfx_beams(const float* beams, unsigned count);
+/* Light sabers' hilts for the frame being drawn (d3d8_weapon_hilts.h), each VANACORE_GFX_HILT_FLOATS: the hand (x, height, y); a yalm
+ * along it to the blade; the way its buttons face, across that and 1 long; how wide, times the usual; which hilt; and its blade's
+ * colour (0xAARRGGBB, its bits as a float's) and how far that's out, 0 to 1, for the light it throws on it. Copied, as
+ * vanacore_gfx_beams. */
+#define VANACORE_GFX_HILT_FLOATS 13
+enum { VANACORE_GFX_HILT_CLASSIC, VANACORE_GFX_HILT_CURVED, VANACORE_GFX_HILT_NECKED, VANACORE_GFX_HILT_DARK, VANACORE_GFX_HILT_ANCIENT, VANACORE_GFX_HILT_CROSS, VANACORE_GFX_HILTS,
+       /* what a weapon of energy has beside one (core/weaponshapes.cpp): a shaft, as long as that yalm; the mouth of a hilt alone; and what holds a head to a shaft */
+       VANACORE_GFX_HILT_SHAFT = VANACORE_GFX_HILTS, VANACORE_GFX_HILT_MOUTH, VANACORE_GFX_HILT_SLEEVE, VANACORE_GFX_HILT_MODELS };
+void vanacore_gfx_hilts(const float* hilts, unsigned count);
 /* A trail after a blade, for the frame being drawn: where the blade was, newest first, each VANACORE_GFX_TRAIL_FLOATS: its end by
- * the hand (x, height, y), its tip and the trail's colour there (0xAARRGGBB, its bits as a float's). strength: as a beam's glow.
- * Copied, as vanacore_gfx_beams. */
-#define VANACORE_GFX_TRAIL_FLOATS 7
-void vanacore_gfx_trail(const float* across, unsigned count, float strength);
+ * the hand (x, height, y), its tip, the trail's colour there (0xAARRGGBB, its bits as a float's; A how much of one there is), how
+ * far the tip had come by then, in yalms, and its age, 0 new to 1 gone. strength: as a beam's glow. style: VANACORE_GFX_TRAIL_*.
+ * own: 0, or the hand (vanacore_gfx_weapon_own) whose weapon's own colour it has instead, where that's known. Copied, as
+ * vanacore_gfx_beams. */
+#define VANACORE_GFX_TRAIL_FLOATS 9
+enum { VANACORE_GFX_TRAIL_SOFT, VANACORE_GFX_TRAIL_EDGE, VANACORE_GFX_TRAIL_FLAME, VANACORE_GFX_TRAIL_BRUSH, VANACORE_GFX_TRAIL_STARS, VANACORE_GFX_TRAIL_MIRROR,
+       VANACORE_GFX_TRAIL_ICE, VANACORE_GFX_TRAIL_WIND, VANACORE_GFX_TRAIL_STONE, VANACORE_GFX_TRAIL_LIGHTNING, VANACORE_GFX_TRAIL_WATER, VANACORE_GFX_TRAIL_LIGHT,
+       VANACORE_GFX_TRAIL_SHADOW, VANACORE_GFX_TRAIL_STREAM, VANACORE_GFX_TRAIL_BREEZE /* ribbons of water and wind round a weapon: core/weaponelements.cpp's */,
+       VANACORE_GFX_TRAIL_ENERGY /* no trail but a blade as it stands, from one end to the other: its back and its edge, and for the last two how thick it is and how far its light goes, yalms (core/weaponshapes.cpp) */,
+       VANACORE_GFX_TRAIL_STYLES };
+void vanacore_gfx_trail(const float* across, unsigned count, float strength, int own, int style);
+/* Motes for the frame being drawn, the small pictures an element on a weapon is made of (core/weaponelements.cpp), each
+ * VANACORE_GFX_MOTE_FLOATS: its middle (x, height, y); half its length, as the way it stands (0, 0, 0: it faces the camera); half its
+ * width; one that faces the camera: how many times as long as wide, and how far it's turned (radians); its picture; whether it's laid
+ * over what's behind it, lit as the world is, or added (VANACORE_GFX_BEAM_OVER, _ADDED); how far it's worn away, 0 to 1; its colour, as
+ * a beam's (its alpha unused); and how strongly it glows. A veil's differ (a flame, and those after _MOTES: d3d8_weapon_veils.h): its
+ * foot, not its middle; all its length; and in the turn's place how far its picture has run along it, in pictures (below 0: the other
+ * way round). Copied, as vanacore_gfx_beams. */
+#define VANACORE_GFX_MOTE_FLOATS 14
+enum { VANACORE_GFX_MOTE_FLAME, VANACORE_GFX_MOTE_PUFF, VANACORE_GFX_MOTE_SHARD, VANACORE_GFX_MOTE_DROP, VANACORE_GFX_MOTE_ROCK, VANACORE_GFX_MOTE_GLINT, VANACORE_GFX_MOTE_FLAKE,
+       VANACORE_GFX_MOTE_LEAF, VANACORE_GFX_MOTES, VANACORE_GFX_MOTE_MIST = VANACORE_GFX_MOTES, VANACORE_GFX_MOTE_FLOW, VANACORE_GFX_MOTE_RAY, VANACORE_GFX_MOTE_ARC };
+void vanacore_gfx_motes(const float* motes, unsigned count);
+/* Footprints for the frame being drawn (core/footprints.cpp; d3d8_prints.h), as triangles cut to the ground they lie on, each
+ * VANACORE_GFX_PRINT_FLOATS: its three corners, where each is (x, height, y) and its place on the picture (0 to 1, down from the
+ * toes, across from the big toe's side); its colour, as a beam's, and how much of it there is; its picture; and how strongly it glows, below 0 one of
+ * paint, lit as the world is. Copied, as vanacore_gfx_beams. */
+#define VANACORE_GFX_PRINT_FLOATS 18
+enum { VANACORE_GFX_PRINT_BOOT, VANACORE_GFX_PRINT_FOOT, VANACORE_GFX_PRINT_PAW, VANACORE_GFX_PRINT_BIRD, VANACORE_GFX_PRINT_CLAW, VANACORE_GFX_PRINT_HOOF, VANACORE_GFX_PRINT_HEART,
+       VANACORE_GFX_PRINT_STAR, VANACORE_GFX_PRINT_FLOWER, VANACORE_GFX_PRINT_SKULL, VANACORE_GFX_PRINT_FLAKE, VANACORE_GFX_PRINT_NOTE, VANACORE_GFX_PRINT_CRYSTAL, VANACORE_GFX_PRINT_MOON,
+       VANACORE_GFX_PRINT_RING /* water's, round a step */, VANACORE_GFX_PRINTS, VANACORE_GFX_PRINTS_OWN = 8 };
+void vanacore_gfx_prints(const float* prints, unsigned count);
+/* One of a player's own pictures, VANACORE_GFX_PRINT_SIZE square, 0xAARRGGBB: a print's picture as VANACORE_GFX_PRINTS + slot. Kept. */
+#define VANACORE_GFX_PRINT_SIZE 256
+void vanacore_gfx_print_picture(unsigned slot, const unsigned* argb);
+/* After a vanacore_gfx_weapon_glow, until its glow's end: the draws are of the weapon in this hand (1 or 2), whose textures' own
+ * colour, as light, is wanted for its trail. more: a further mesh of the same weapon, taken together with those before */
+void vanacore_gfx_weapon_own(int hand, int more);
 /* The game's 16x16 visibility probe, which it's answered "shows" for without a wait, read for real behind that (core/sight.cpp).
  * _sight: the next probe the game reads is this ticket's (1 to 0x7FFFFFFF; 0: nobody's); 1 when the last one given was taken by a
  * probe. _sight_answers: those the GPU has finished since, up to `most`, each its ticket * 2 + 1 if any of it showed. Game thread. */

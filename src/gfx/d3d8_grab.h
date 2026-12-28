@@ -206,6 +206,16 @@ static int grab_copy(const Obj* from)
     return 1;
 }
 
+/* a copy of it as it is now, whatever a particle's was, and none a later one is to use (the weapons' mirror trails, d3d8_weapon_fx.h);
+ * NULL when it can't be made */
+static GfxTex* grab_scene(const Obj* from)
+{
+    g_grab.fresh = 0;
+    const int ok = grab_copy(from);
+    g_grab.fresh = 0;
+    return ok ? g_grab.copy : NULL;
+}
+
 /* a fan's one stage: its colour the texture's alone or times the vertices' (or the texture factor's), its alpha none of the
  * texture's - the small target's alpha isn't the scene's */
 static int grab_stage(const GfxStage* st)

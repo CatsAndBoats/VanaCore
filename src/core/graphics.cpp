@@ -40,6 +40,7 @@
 #include "zonebatch.hpp"
 #include "dats.hpp"
 #include "distance.hpp"
+#include "footprints.hpp"
 #include "gamesnow.hpp"
 #include "framerate.hpp"
 #include "game.hpp"
@@ -2299,6 +2300,7 @@ void track_focus()
     // the Mog House's floor, which the water then took for a pond)
     const int floors_zone = packets::in_mog_house() ? 0 : static_cast<int>(zone);
     grass_floors::update(floors_zone, g_grass_floors || g_snow_floors || g_sand_floors || g_water_floors || g_rain_shelter || (vanacore_gfx_floors_wanted() & 1) != 0); // (the rain's drops land on the floors)
+    footprints::ground(floors_zone, g_ship_zone);
     grass_floors::update_sand(floors_zone, vanacore_gfx_sand_floors_wanted() != 0); // (Living Sand switched on mid-zone: its floors again)
     static bool s_rt_wanted = false;
     const bool rt_wanted = (vanacore_gfx_floors_wanted() & 2) != 0; // the ray-traced reflections' tree is built as the collision is read

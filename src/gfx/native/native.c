@@ -800,17 +800,48 @@ void vanacore_gfx_beams(const float* beams, unsigned count)
     if (g_start_ok && beams && count && !d3d8_fe_queue(q_beams, a, 1, beams, 4u * VANACORE_GFX_BEAM_FLOATS * count))
         d3d8_fe_sync(), d3d8_weapon_beams(beams, count);
 }
+static void q_hilts(const uint32_t* a, const void* b) { d3d8_weapon_hilts((const float*)b, a[0]); }
+void vanacore_gfx_hilts(const float* hilts, unsigned count)
+{
+    const uint32_t a[1] = { count };
+    if (g_start_ok && hilts && count && !d3d8_fe_queue(q_hilts, a, 1, hilts, 4u * VANACORE_GFX_HILT_FLOATS * count))
+        d3d8_fe_sync(), d3d8_weapon_hilts(hilts, count);
+}
+static void q_motes(const uint32_t* a, const void* b) { d3d8_weapon_motes((const float*)b, a[0]); }
+void vanacore_gfx_motes(const float* motes, unsigned count)
+{
+    const uint32_t a[1] = { count };
+    if (g_start_ok && motes && count && !d3d8_fe_queue(q_motes, a, 1, motes, 4u * VANACORE_GFX_MOTE_FLOATS * count))
+        d3d8_fe_sync(), d3d8_weapon_motes(motes, count);
+}
+static void q_prints(const uint32_t* a, const void* b) { d3d8_prints((const float*)b, a[0]); }
+void vanacore_gfx_prints(const float* prints, unsigned count)
+{
+    const uint32_t a[1] = { count };
+    if (g_start_ok && prints && count && !d3d8_fe_queue(q_prints, a, 1, prints, 4u * VANACORE_GFX_PRINT_FLOATS * count))
+        d3d8_fe_sync(), d3d8_prints(prints, count);
+}
+void vanacore_gfx_print_picture(unsigned slot, const unsigned* argb)
+{
+    if (g_start_ok && argb)
+        d3d8_fe_sync(), d3d8_print_picture(slot, argb);
+}
 static void q_trail(const uint32_t* a, const void* b)
 {
     float strength;
     memcpy(&strength, &a[1], sizeof strength);
-    d3d8_weapon_trail((const float*)b, a[0], strength);
+    d3d8_weapon_trail((const float*)b, a[0], strength, (int)a[2], (int)a[3]);
 }
-void vanacore_gfx_trail(const float* across, unsigned count, float strength)
+void vanacore_gfx_trail(const float* across, unsigned count, float strength, int own, int style)
 {
-    const uint32_t a[2] = { count, fbits(strength) };
-    if (g_start_ok && across && count && !d3d8_fe_queue(q_trail, a, 2, across, 4u * VANACORE_GFX_TRAIL_FLOATS * count))
-        d3d8_fe_sync(), d3d8_weapon_trail(across, count, strength);
+    const uint32_t a[4] = { count, fbits(strength), (uint32_t)own, (uint32_t)style };
+    if (g_start_ok && across && count && !d3d8_fe_queue(q_trail, a, 4, across, 4u * VANACORE_GFX_TRAIL_FLOATS * count))
+        d3d8_fe_sync(), d3d8_weapon_trail(across, count, strength, own, style);
+}
+void vanacore_gfx_weapon_own(int hand, int more)
+{
+    if (g_start_ok)
+        IN_TURN(d3d8_weapon_own, (uint32_t)hand, (uint32_t)more);
 }
 int vanacore_gfx_models_wanted(void) { return g_start_ok && (snow_models_wanted() || d3d8_settle_wanted()); } /* (numbers the settings set: no wait) */
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces)

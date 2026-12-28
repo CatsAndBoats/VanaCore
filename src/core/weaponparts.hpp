@@ -35,6 +35,8 @@ inline Vec operator+(const Vec& a, const Vec& b) { return {a.x + b.x, a.y + b.y,
 inline Vec operator-(const Vec& a, const Vec& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline Vec operator*(const Vec& a, float k) { return {a.x * k, a.y * k, a.z * k}; }
 inline float length(const Vec& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
+inline float dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline Vec cross(const Vec& a, const Vec& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 inline Vec unit(const Vec& a)
 {
     const float l = length(a);
@@ -147,6 +149,27 @@ inline unsigned read_slots(lua_State* L, int options, const char*& wrong)
     }
     lua_pop(L, 1);
     return slots;
+}
+
+// The options table's `pieces`, a table of its own for each piece: read(its place on the stack, slot) says what's wrong with one, or
+// NULL. False without any
+template <typename Read>
+bool read_pieces(lua_State* L, int options, unsigned& slots, const char*& wrong, const Read& read)
+{
+    lua_getfield(L, options, "pieces");
+    const bool given = !lua_isnil(L, -1);
+    if (given && lua_type(L, -1) != LUA_TTABLE)
+        wrong = "pieces isn't a table";
+    for (int slot = 0; given && wrong == nullptr && slot < kSlots; ++slot) {
+        lua_getfield(L, -1, kSlotNames[slot]);
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            slots |= 1u << slot;
+            wrong = read(lua_gettop(L), slot);
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    return given;
 }
 
 } // namespace vanacore::weaponparts

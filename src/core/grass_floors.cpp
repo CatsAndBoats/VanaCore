@@ -44,6 +44,16 @@ std::uint32_t model_file(int zone)
     return zone < 0x100 ? 100u + static_cast<std::uint32_t>(zone) : 0x147B3u + static_cast<std::uint32_t>(zone - 0x100);
 }
 
+} // namespace
+
+bool read_plain(int zone, zonefloor::Floors& out)
+{
+    std::vector<std::uint8_t> dat;
+    return dats::read(model_file(zone), dat) && zonefloor::read_floors(dat, zonefloor::game_key_table(), out);
+}
+
+namespace {
+
 // (an exception left out of a thread ends the game at once: short of memory, no floors, as zone_casters.cpp's read)
 void read(std::shared_ptr<Job> job)
 {

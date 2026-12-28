@@ -85,7 +85,7 @@ bool stand(const Mesh& mesh, const float (*matrices)[16], bool image, Vec* out)
 // triangles, and theirs: each three vertices, or a strip; with a place on the texture for each vertex, or one colour
 unsigned corners(const Mesh& mesh, std::uint16_t* out, unsigned most)
 {
-    constexpr unsigned kEnd = 0xFFFF, kMaterial = 0x8010, kTexture = 0x8000, kStrip = 0x5453, kThrees = 0x0054, kThreesPlain = 0x0043, kStripPlain = 0x4353;
+    constexpr unsigned kEnd = 0xFFFF, kState = 0x8000, kStrip = 0x5453, kThrees = 0x0054, kThreesPlain = 0x0043, kStripPlain = 0x4353;
     constexpr unsigned kPlace = 4, kColour = 2; // in words
     __try {
         unsigned n = 0;
@@ -94,8 +94,11 @@ unsigned corners(const Mesh& mesh, std::uint16_t* out, unsigned most)
             const unsigned kind = *at++;
             if (kind == kEnd)
                 return n;
-            if (kind == kMaterial || kind == kTexture) {
-                at += kind == kMaterial ? 22 : 8;
+            if ((kind & kState) != 0) { // a texture (0x8000 in the DAT, 0x8001 once it's loaded: its name made a pointer) or a material (0x8010)
+                const unsigned which = kind >> 4 & 0xF;
+                if (which > 1)
+                    return 0;
+                at += which == 1 ? 22 : 8;
                 continue;
             }
             const bool strip = kind == kStrip || kind == kStripPlain, plain = kind == kThreesPlain || kind == kStripPlain;
@@ -119,15 +122,6 @@ unsigned corners(const Mesh& mesh, std::uint16_t* out, unsigned most)
     return 0;
 }
 
-float dot(const Vec& a, const Vec& b)
-{
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-Vec cross(const Vec& a, const Vec& b)
-{
-    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-
 } // namespace
 
 void Body::clear()
@@ -136,15 +130,28 @@ void Body::clear()
     corners_.clear();
 }
 
-void Body::add(std::uintptr_t at, const float (*matrices)[16])
+void Body::add(std::uintptr_t mesh, const float (*matrices)[16])
+{
+    add_from(mesh, matrices, 0, 1);
+}
+
+void Body::add_side(std::uintptr_t mesh, const float (*matrices)[16], bool image)
+{
+    add_from(mesh, matrices, image ? 1 : 0, image ? 1 : -1);
+}
+
+// Its images from `first` to `last`, 0 the mesh and 1 its mirror's; last -1: the mesh alone, if it has a mirror's
+void Body::add_from(std::uintptr_t at, const float (*matrices)[16], int from, int to)
 {
     Mesh mesh;
     if (matrices == nullptr || !read(at, mesh))
         return;
+    if (to < 0 && !mesh.mirrored)
+        return;
     const unsigned count = mesh.one + mesh.two;
     static std::vector<std::uint16_t> drawn(kMostCorners);
     const unsigned n = corners(mesh, drawn.data(), kMostCorners);
-    for (int image = 0; image < (mesh.mirrored ? 2 : 1); ++image) {
+    for (int image = from; image <= std::max(from, to) && image < (mesh.mirrored ? 2 : 1); ++image) {
         const auto first = static_cast<unsigned>(points_.size());
         if (n == 0 || first + count > kMostPoints || corners_.size() + n > kMostCorners)
             return;
@@ -153,11 +160,28 @@ void Body::add(std::uintptr_t at, const float (*matrices)[16])
             points_.resize(first);
             return;
         }
+        if (first == 0)
+            root_ = share(mesh, matrices, mesh.references[0], {}, 1, false);
         for (unsigned i = 0; i + 2 < n; i += 3)
             if (drawn[i] < count && drawn[i + 1] < count && drawn[i + 2] < count)
                 for (unsigned k = 0; k < 3; ++k)
                     corners_.push_back(static_cast<std::uint16_t>(first + drawn[i + k]));
     }
+}
+
+void Body::rod(const Vec& from, const Vec& to, float radius)
+{
+    if (points_.size() + 8 > kMostPoints)
+        return;
+    const Vec way = unit(to - from), x = unit(cross(way, std::fabs(way.y) < 0.8f ? Vec{0, 1, 0} : Vec{1, 0, 0})) * radius, y = cross(way, x);
+    const auto first = static_cast<std::uint16_t>(points_.size());
+    if (first == 0)
+        root_ = from;
+    for (const Vec& side : {x, y, x * -1.0f, y * -1.0f})
+        points_.push_back(from + side), points_.push_back(to + side);
+    for (unsigned i = 0; i < 4; ++i)
+        for (const unsigned corner : {i * 2, i * 2 + 1, (i * 2 + 2) % 8, (i * 2 + 2) % 8, i * 2 + 1, (i * 2 + 3) % 8})
+            corners_.push_back(static_cast<std::uint16_t>(first + corner));
 }
 
 void Body::done()

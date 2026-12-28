@@ -908,6 +908,11 @@ static int write_png(FILE* f, const uint8_t* rgba, uint32_t w, uint32_t h)
     return ok;
 }
 
+int grass_texel(uint32_t fmt, const void* mem, uint32_t pitch, uint32_t w, uint32_t h, uint32_t x, uint32_t y, uint8_t rgb[3])
+{
+    return texel_rgb(fmt, (const uint8_t*)mem, pitch, w, h, x, y, rgb);
+}
+
 /* a level the game uploaded, decoded: 0xAARRGGBB rows (malloc'd), or NULL */
 static uint32_t* decode_level(uint32_t fmt, const uint8_t* mem, uint32_t pitch, uint32_t w, uint32_t h)
 {

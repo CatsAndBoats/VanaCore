@@ -17,6 +17,7 @@
 #include "../gfx/vanacore_gfx.h"
 #include "camera.hpp"
 #include "d3d8.hpp"
+#include "footprints.hpp"
 #include "game.hpp"
 #include "groundmarks.hpp"
 #include "lights.hpp"
@@ -26,6 +27,7 @@
 #include "lua_api.hpp"
 #include "text.hpp"
 #include "ui.hpp"
+#include "weaponelements.hpp"
 #include "weaponfx.hpp"
 #include "weaponglow.hpp"
 #include "weaponsparks.hpp"
@@ -876,7 +878,8 @@ constexpr luaL_Reg kFunctions[] = {{"attach", world_attach},       {"place", wor
                                    {"visible", world_visible},     {"marks", world_marks},     {"name_at", world_name_at},
                                    {"pick", world_pick},           {"camera", world_camera},   {"lights", lights::lua_set},
                                    {"glow", weaponglow::lua_glow}, {"trail", weaponfx::lua_trail}, {"saber", weaponfx::lua_saber},
-                                   {"sparks", weaponsparks::lua_sparks}, {nullptr, nullptr}};
+                                   {"sparks", weaponsparks::lua_sparks}, {"element", weaponelements::lua_element},
+                                   {"footprints", footprints::lua_footprints}, {nullptr, nullptr}};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Drawing

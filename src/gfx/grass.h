@@ -180,6 +180,9 @@ int grass_write_png(const wchar_t* path, const uint32_t* argb, unsigned w, unsig
 /* A texture the game drew with (its first level, as the game wrote it): the grass reads its colours. 0 if the hash is new. */
 void grass_texture(uint64_t hash, uint32_t d3dfmt, uint32_t w, uint32_t h, const void* mem, uint32_t pitch);
 
+/* One texel of a texture's level as the game wrote it: R, G, B. 0 outside it, or in a format that isn't read */
+int grass_texel(uint32_t d3dfmt, const void* mem, uint32_t pitch, uint32_t w, uint32_t h, uint32_t x, uint32_t y, uint8_t rgb[3]);
+
 /* What d3d8.c knows about a draw beyond the GfxDraw: where its vertices came from. */
 typedef struct GrassSrc
 {

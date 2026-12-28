@@ -43,19 +43,98 @@ static struct
     int finer; /* how many levels finer than the usual the blurs are made (vana.world.glow's resolution): -1 to 2 */
 } g_wglow;
 
+/* A weapon's own colour as light, for its trail (vana.world.trail's follow, on a glow in its textures' own colours) */
+static struct
+{
+    int hand;        /* whose weapon the draws are of now (1 or 2), 0 when it isn't wanted */
+    float sum[2][4]; /* each hand's: its textures' colours times the triangles drawn with them, and how many of those */
+    struct { uint64_t hash; float rgb[3]; } known[32]; /* by texture (its hash), the oldest overwritten */
+    uint32_t next;
+} g_wown;
+
 static float weapon_fx_glow_most(void); /* d3d8_weapon_fx.h */
 static void weapon_fx_glow(const GfxScene* s, float most);
-static void weapon_fx_present(void);
+static int weapon_fx_present(void);
+static void weapon_trails_lost(void); /* d3d8_weapon_trails.h */
 
 /* From the game's thread, in turn: the draws from here on are of a weapon glowing in this colour (r under 0: its texture's own; strength 0 to 4), 0 of none; size: how far
  * the glow reaches, times the usual */
 void d3d8_weapon_glow(float r, float g, float b, float strength, float size)
 {
+    g_wown.hand = 0;
     g_wglow.size = size;
     g_wglow.rgb[0] = r, g_wglow.rgb[1] = g, g_wglow.rgb[2] = b, g_wglow.strength = strength;
 }
 
 void d3d8_weapon_glow_finer(int finer) { g_wglow.finer = finer < -1 ? -1 : finer > 2 ? 2 : finer; }
+
+void d3d8_weapon_own(int hand, int more)
+{
+    g_wown.hand = hand == 1 || hand == 2 ? hand : 0;
+    if (g_wown.hand && !more)
+        memset(g_wown.sum[hand - 1], 0, sizeof g_wown.sum[0]);
+}
+
+/* A texture's colour as the light it gives off: the average of its texels, the bright and the coloured ones counting the most (the dark
+ * between them gives none), as bright as it goes. 0 when it can't be read, or is black */
+static int weapon_own_read(const Obj* t, float rgb[3])
+{
+    enum { ACROSS = 32 };
+    const Obj* s = t->nsubs && t->subs ? obj(t->subs[0]) : NULL;
+    float sum[3] = { 0.0f, 0.0f, 0.0f };
+    for (uint32_t i = 0; s && s->mem && i < ACROSS * ACROSS; ++i)
+    {
+        uint8_t c[3];
+        if (!grass_texel(s->format, GUEST_PTR(s->mem), fmt_pitch(s->format, s->width), s->width, s->height, (i % ACROSS * 2 + 1) * s->width / (2 * ACROSS), (i / ACROSS * 2 + 1) * s->height / (2 * ACROSS), c))
+            return 0;
+        const float most = (float)(c[0] > c[1] ? c[0] > c[2] ? c[0] : c[2] : c[1] > c[2] ? c[1] : c[2]);
+        const float least = (float)(c[0] < c[1] ? c[0] < c[2] ? c[0] : c[2] : c[1] < c[2] ? c[1] : c[2]);
+        for (int k = 0; k < 3; ++k)
+            sum[k] += (float)c[k] * (0.25f * most + (most - least));
+    }
+    const float top = gfx_maxf(sum[0], gfx_maxf(sum[1], sum[2]));
+    for (int k = 0; top > 0.0f && k < 3; ++k)
+        rgb[k] = sum[k] / top;
+    return top > 0.0f;
+}
+
+/* After each draw: one of a weapon whose own colour is wanted counted in it */
+static void weapon_own_note(const GfxDraw* d)
+{
+    if (!g_wown.hand || d->vs.rhw || d->fs.prog || !d->depth.zenable || !d->depth.zwrite)
+        return;
+    Obj* t = obj(g_dev.cur.tex[0]);
+    const uint64_t hash = t ? texture_hash(t) : 0;
+    uint32_t i = 0;
+    while (hash && i < 32 && g_wown.known[i].hash != hash)
+        ++i;
+    if (hash && i == 32)
+    {
+        i = g_wown.next++ % 32;
+        g_wown.known[i].hash = hash;
+        if (!weapon_own_read(t, g_wown.known[i].rgb))
+            g_wown.known[i].rgb[0] = -1.0f;
+    }
+    if (!hash || g_wown.known[i].rgb[0] < 0.0f)
+        return;
+    float* sum = g_wown.sum[g_wown.hand - 1];
+    for (int k = 0; k < 3; ++k)
+        sum[k] += g_wown.known[i].rgb[k] * (float)d->count;
+    sum[3] += (float)d->count;
+}
+
+/* That hand's weapon's own colour, 0xRRGGBB; `usual` when none of its textures could be read */
+static uint32_t weapon_own_ink(int hand, uint32_t usual)
+{
+    const float* sum = hand == 1 || hand == 2 ? g_wown.sum[hand - 1] : NULL;
+    const float top = sum && sum[3] > 0.0f ? gfx_maxf(sum[0], gfx_maxf(sum[1], sum[2])) : 0.0f;
+    if (top <= 0.0f)
+        return usual;
+    uint32_t ink = 0;
+    for (int k = 0; k < 3; ++k)
+        ink = ink << 8 | (uint32_t)(sum[k] / top * 255.0f + 0.5f);
+    return ink;
+}
 
 /* The picture for a glow of this size: the one of its size, a new one, or once all are taken the nearest */
 static int weapon_glow_pic(float size)
@@ -150,6 +229,7 @@ static int weapon_glow_into(void)
 /* After each draw (draw_packet): a glowing weapon's kept */
 static void weapon_glow_keep(const GfxDraw* d)
 {
+    weapon_own_note(d);
     if (g_wglow.strength <= 0.0f || d->vs.rhw || d->fs.prog || !d->depth.zenable || !d->depth.zwrite || g_wglow.n >= WGLOW_MOST)
         return;
     const int into = weapon_glow_into();
@@ -179,6 +259,7 @@ static void weapon_glow_drop(const GfxTex* t)
 /* The device lost, or none glowing for a while: the pictures let go */
 static void weapon_glow_lost(void)
 {
+    weapon_trails_lost();
     for (int p = 0; p < WGLOW_SIZES; ++p)
         gfx_tex_destroy(g_wglow.pic[p].tex), g_wglow.pic[p].tex = NULL, g_wglow.pic[p].most = 0.0f;
     g_wglow.n = 0, g_wglow.npic = 0;
@@ -258,9 +339,8 @@ static void weapon_glow_lay(GfxTex* color, GfxTex* depth)
 /* At Present: the frame's are done with, and after a while without any, their memory and the pictures */
 static void weapon_glow_present(void)
 {
-    g_wglow.idle = g_wglow.n || weapon_fx_glow_most() > 0.0f ? 0 : g_wglow.idle + 1;
+    g_wglow.idle = weapon_fx_present() || g_wglow.n ? 0 : g_wglow.idle + 1;
     g_wglow.n = 0, g_wglow.npic = 0;
-    weapon_fx_present();
     if (g_wglow.idle != WGLOW_IDLE)
         return;
     weapon_glow_lost();

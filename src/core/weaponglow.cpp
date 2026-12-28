@@ -95,13 +95,16 @@ std::uint32_t undrawn(const Args& args)
 std::uint32_t __fastcall draw(std::uintptr_t mesh, void* edx, Args args)
 {
     const int slot = g_glows || weaponfx::any() ? slot_of(mesh) : kSlots;
-    if (slot < kHeld && weaponfx::held(mesh, slot))
-        return undrawn(args); // (a light saber's in its place)
-    if (slot >= kHeld)
-        weaponfx::flesh(mesh);
     const Look* const look = slot < kSlots ? g_now[slot] : nullptr;
     if (look != nullptr)
         vanacore_gfx_weapon_glow(look->colour.r, look->colour.g, look->colour.b, look->strength, look->size);
+    if (slot < kHeld && weaponfx::held(mesh, slot, look != nullptr ? &look->colour : nullptr)) {
+        if (look != nullptr)
+            vanacore_gfx_weapon_glow(0, 0, 0, 0, 1);
+        return undrawn(args); // (a light saber's in its place)
+    }
+    if (slot >= kHeld)
+        weaponfx::flesh(mesh, slot);
     const std::uint32_t result = g_draw(mesh, edx, args);
     if (look != nullptr)
         vanacore_gfx_weapon_glow(0, 0, 0, 0, 1);
@@ -143,32 +146,13 @@ bool read_look(lua_State* L, int options, Look& look)
     return ok;
 }
 
-// The options table's `pieces`, a look of its own for each piece it names; what's wrong in `wrong`. False without any
-bool read_pieces(lua_State* L, int options, Glow& glow, const char*& wrong)
-{
-    lua_getfield(L, options, "pieces");
-    const bool given = lua_type(L, -1) == LUA_TTABLE;
-    if (!given && !lua_isnil(L, -1))
-        wrong = "pieces isn't a table";
-    for (int slot = 0; given && slot < kSlots; ++slot) {
-        lua_getfield(L, -1, kSlotNames[slot]);
-        if (lua_type(L, -1) == LUA_TTABLE) {
-            glow.slots |= 1u << slot;
-            if (!read_look(L, lua_gettop(L), glow.looks[slot]))
-                wrong = "color isn't '#RRGGBB'";
-        }
-        lua_pop(L, 1);
-    }
-    lua_pop(L, 1);
-    return given;
-}
-
 // The whole options table: a look for each of its pieces, or one for its slots
 const char* read_glow(lua_State* L, int options, Glow& glow)
 {
     const char* wrong = nullptr;
     read_number(L, options, "resolution", 1.0f, 4.0f, glow.resolution);
-    if (read_pieces(L, options, glow, wrong) || wrong != nullptr)
+    const auto each = [&](int its, int slot) { return read_look(L, its, glow.looks[slot]) ? nullptr : "color isn't '#RRGGBB'"; };
+    if (read_pieces(L, options, glow.slots, wrong, each))
         return wrong;
     glow.slots = read_slots(L, options, wrong);
     Look look;
