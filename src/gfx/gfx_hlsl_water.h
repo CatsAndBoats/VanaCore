@@ -268,6 +268,49 @@ static void emit_water_caustics(Sb* b, int ground)
         ground ? "Dv" : "max(hs * (1.0 - r1), 0.0)");
 }
 
+/* emit_water_shore's look for what stands in the water and is thin, a pier's post or a lamp's pole, into fdist. The eight ways, at two
+ * distances each, find a bank, but a post only where one of the sixteen lands on it: the foam round it was sixteen copies of the
+ * post, square patches in a star. What stands up is tall on the screen, so: 40 looks in five rows, from half as far again as the
+ * foam reaches behind the pixel to a little before it, a quarter of the reach apart along a row, each row between the others' along
+ * the way things stand on the screen there. What a look lands on is followed straight down to the water, and counts only if it's
+ * still there to be seen at its foot (a deck or a rope over the water isn't). The nearest is closed in on by halves. dt and ds as
+ * emit_water_shore's */
+static void emit_water_posts(Sb* b, const char* dt, const char* ds)
+{
+    sb_printf(b,
+        "    float2 pr = fr / max(float2(length(ddx(p.xz)), length(ddy(p.xz))), 1e-4);\n" /* the reach in pixels, across and up the screen */
+        "    [branch] if (hs < 0.0 && pr.x > 2.0 && fdist > 0.1) {\n"
+        "      float pn = 1000.0;\n"
+        "      float2 pt = 0.0, pv = float2((up.x - rd.x * up.z) / rdx.x, (up.y - rd.y * up.z) / rdy.y);\n" /* (pv: up, on the screen) */
+        "      pv.x = clamp(pv.x / (abs(pv.y) > 1e-3 ? pv.y : 1e-3), -2.0, 2.0);\n"
+        "      const float2 pw[5] = { float2(0.1, -1.5), float2(0.6, -1.0), float2(0.35, -0.6), float2(0.85, -0.2), float2(0.475, 0.3) };\n"
+        "      [loop] for (uint n = 0; n < 40; ++n) {\n"
+        "        float2 pk = pw[n / 8], po = pr * float2((float(n %% 8) + pk.x) * 0.25 - 1.0, pk.y);\n"
+        "        po.x += po.y * pv.x;\n"
+        "        po = round(po);\n"
+        "        float2 uq = uv0 + po / wsz;\n"
+        "        float3 q = (rd + rdx * po.x + rdy * po.y) * water_viewz(%s.SampleLevel(%s, clamp(uq, uvlo, uvhi), 0).r, zp, ws.x, pe.z);\n"
+        "        float qh = dot(up, q) - hs;\n"
+        "        float3 f = q - up * qh;\n" /* its foot */
+        "        float fl = length(f - pe);\n"
+        "        if (qh > 0.03 && fl < pn && f.z > 0.0 && all(uq == clamp(uq, uvlo, uvhi))) {\n"
+        "          float2 uf = uv0 + round(float2((f.x / f.z - rd.x) / rdx.x, (f.y / f.z - rd.y) / rdy.y)) / wsz;\n"
+        "          float zf = water_viewz(%s.SampleLevel(%s, clamp(uf, uvlo, uvhi), 0).r, zp, ws.x, pe.z);\n"
+        "          if (abs(hs * (1.0 - zf / f.z)) < 0.05 + fp) { pn = fl; pt = po; } } }\n"
+        "      if (pn < fdist) {\n"
+        "        float pf = pn, lo = 0.0, hi = 1.0;\n"
+        "        [loop] for (int h = 0; h < 6; ++h) {\n"
+        "          float fk = (lo + hi) * 0.5;\n"
+        "          float2 po = round(pt * fk);\n"
+        "          float3 q = (rd + rdx * po.x + rdy * po.y) * water_viewz(%s.SampleLevel(%s, uv0 + po / wsz, 0).r, zp, ws.x, pe.z);\n"
+        "          float qh = dot(up, q) - hs, fl = length(q - up * qh - pe);\n"
+        "          if (qh > 0.03 && fl < pn + 0.3) { hi = fk; pf = fl; } else lo = fk; }\n" /* (not a deck on the way there) */
+        "        pf /= max(1.0 - smoothstep(0.6, 0.95, pf / fr), 1e-3);\n" /* (out before the looks come too thin to find it from every side) */
+        /* (a bank is the eight ways' as it was: only what they missed, or put well off, is taken from here) */
+        "        fdist = lerp(fdist, min(fdist, pf), smoothstep(0.03, 0.15, fdist - pf)); } }\n",
+        dt, ds, dt, ds, dt, ds);
+}
+
 /* how far over the water the shore is from the pixel, for the foam: fdist in yalms (1000 past the foam's reach); dt and ds the
  * depth copy and its sampler. The nearer of two:
  *   - what stands out of the water beside the pixel (a wall, a rock, a pier), eight ways round the pixel: how far
@@ -281,10 +324,11 @@ static void emit_water_caustics(Sb* b, int ground)
 static void emit_water_shore(Sb* b, int ground, const char* dt, const char* ds)
 {
     sb_printf(b,
-        "  float fdist = 1000.0, Db;\n" /* (Db: how deep the bed is right under the pixel; 0 with the ground at the surface or over it) */
+        "  float fdist = 1000.0, Db, Dw;\n" /* (Db: how deep the bed is right under the pixel; 0 with the ground at the surface or over it.
+                                              * Dw: the view's way through the water to it) */
         "  { float zc = water_viewz(%s.SampleLevel(%s, uv0, 0).r, zp, ws.x, pe.z);\n"
         "    float Df = max(hs * (1.0 - zc / pe.z), 0.0);\n"
-        "    Db = Df;\n"
+        "    Db = Df; Dw = max(zc / pe.z - 1.0, 0.0) * dist;\n"
         "%s"
         /* out from the pixel eight ways to what stands out of the water, as far as foam goes: a look at a third of the way and one
          * at the whole, and what's found closed in on by halves. (Taken where it was first seen, the way there jumped, and the foam
@@ -317,7 +361,12 @@ static void emit_water_shore(Sb* b, int ground, const char* dt, const char* ds)
         "          float2 uf = uv0 + round(float2((hf.x / hf.z - rd.x) / rdx.x, (hf.y / hf.z - rd.y) / rdy.y)) / wsz;\n"
         "          float zf = water_viewz(%s.SampleLevel(%s, clamp(uf, uvlo, uvhi), 0).r, zp, ws.x, pe.z);\n"
         "          if (all(uf == clamp(uf, uvlo, uvhi))) hang = smoothstep(0.04, 0.12, hh) * smoothstep(0.03, 0.15, hs * (1.0 - zf / hf.z)); }\n"
-        "        fdist = min(fdist, length(hf - pe) + max(hh - 0.35, 0.0) * 4.0 + 4.0 * fw * max(smoothstep(0.7, 1.0, hi), hang)); } }\n"
+        "        fdist = min(fdist, length(hf - pe) + max(hh - 0.35, 0.0) * 4.0 + 4.0 * fw * max(smoothstep(0.7, 1.0, hi), hang)); } }\n",
+        dt, ds,
+        /* (the ground's water: the vertex's depth where the scene has no bed under it, as D) */
+        ground ? "    if (zc / pe.z <= 1.0 || Df >= 24.0) Df = Dv;\n" : "", dt, ds, dt, ds);
+    emit_water_posts(b, dt, ds);
+    sb_printf(b,
         /* its slope from the bed under the pixel to each side, mostly the side that's flatter: over a ledge in the bed the two sides
          * taken together gave a slope that isn't there, and the foam a ruled edge along it */
         "    float3 bc = rd * ((hs - Df) / (abs(hs) > 1e-4 ? hs / pe.z : 1e-4)), ba[2];\n"
@@ -338,9 +387,7 @@ static void emit_water_shore(Sb* b, int ground, const char* dt, const char* ds)
         "      float sz = water_viewz(%s.SampleLevel(%s, clamp(uq, uvlo, uvhi), 0).r, zp, ws.x, pe.z);\n"
         "      float sd = any(uq != clamp(uq, uvlo, uvhi)) ? 0.0 : hs * (1.0 - sz / sq.z);\n" /* how deep it is there: the shore is dry */
         "      fdist = min(fdist, bd + 4.0 * fw * smoothstep(0.005, 0.05, sd)); } }\n",
-        dt, ds,
-        /* (the ground's water: the vertex's depth where the scene has no bed under it, as D) */
-        ground ? "    if (zc / pe.z <= 1.0 || Df >= 24.0) Df = Dv;\n" : "", dt, ds, dt, ds, dt, ds);
+        dt, ds);
 }
 
 /* the shore's foam and the froth at a fall's foot, over col, and the water's edge eased into what it meets; ct and cs, dt and ds the
@@ -358,6 +405,8 @@ static void emit_water_foam(Sb* b, int ground, int fogged, const char* ct, const
         /* the water thins to nothing where it meets a wall or a bank, over some 0.6 yalms: what goes on under it there is the same
          * rock, so the two run into each other, where the water stopped at a ruled line */
         "  float fmeet = lerp(1.0, smoothstep(0.0, 0.4 + 0.4 * fbreak, fdist), fsea);\n"
+        /* (only where that rock is what's seen: beside a post it's the bed far under it, which shone out of the water bare) */
+        "  fmeet = max(fmeet, smoothstep(0.8, 2.4, Dw));\n"
         "  if (fmeet < 0.999) {\n"
         "    float3 fs0 = %s.SampleLevel(%s, uv0, 0).rgb;\n"
         "%s"
