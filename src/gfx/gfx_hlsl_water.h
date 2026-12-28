@@ -308,7 +308,16 @@ static void emit_water_shore(Sb* b, int ground, const char* dt, const char* ds)
         "          bp[k] = q; }\n"
         "        if (hi > 1.5) { if (fk > 0.9) break; fk = 1.0; }\n"
         "        else fk = (lo + hi) * 0.5; }\n"
-        "      if (hi < 1.5) fdist = min(fdist, length(hq - pe - up * hh) + max(hh - 0.35, 0.0) * 4.0 + 4.0 * fw * smoothstep(0.7, 1.0, hi)); }\n"
+        "      if (hi < 1.5) {\n"
+        "        float3 hf = hq - up * hh;\n" /* the surface straight under what was found: its foot, if it goes down that far */
+        "        float hang = 0.0;\n"
+        /* a rock whose underside ends a hand or two over the water, with the bed to be seen under its lip, has no foot there: the
+         * water goes on beneath it (Giddeus' river had a strip with no water, foam round it, along under the wall's lip) */
+        "        if (hh > 0.04) {\n"
+        "          float2 uf = uv0 + round(float2((hf.x / hf.z - rd.x) / rdx.x, (hf.y / hf.z - rd.y) / rdy.y)) / wsz;\n"
+        "          float zf = water_viewz(%s.SampleLevel(%s, clamp(uf, uvlo, uvhi), 0).r, zp, ws.x, pe.z);\n"
+        "          if (all(uf == clamp(uf, uvlo, uvhi))) hang = smoothstep(0.04, 0.12, hh) * smoothstep(0.03, 0.15, hs * (1.0 - zf / hf.z)); }\n"
+        "        fdist = min(fdist, length(hf - pe) + max(hh - 0.35, 0.0) * 4.0 + 4.0 * fw * max(smoothstep(0.7, 1.0, hi), hang)); } }\n"
         /* its slope from the bed under the pixel to each side, mostly the side that's flatter: over a ledge in the bed the two sides
          * taken together gave a slope that isn't there, and the foam a ruled edge along it */
         "    float3 bc = rd * ((hs - Df) / (abs(hs) > 1e-4 ? hs / pe.z : 1e-4)), ba[2];\n"
@@ -331,7 +340,7 @@ static void emit_water_shore(Sb* b, int ground, const char* dt, const char* ds)
         "      fdist = min(fdist, bd + 4.0 * fw * smoothstep(0.005, 0.05, sd)); } }\n",
         dt, ds,
         /* (the ground's water: the vertex's depth where the scene has no bed under it, as D) */
-        ground ? "    if (zc / pe.z <= 1.0 || Df >= 24.0) Df = Dv;\n" : "", dt, ds, dt, ds);
+        ground ? "    if (zc / pe.z <= 1.0 || Df >= 24.0) Df = Dv;\n" : "", dt, ds, dt, ds, dt, ds);
 }
 
 /* the shore's foam and the froth at a fall's foot, over col, and the water's edge eased into what it meets; ct and cs, dt and ds the

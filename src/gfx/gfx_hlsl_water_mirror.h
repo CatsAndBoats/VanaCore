@@ -14,6 +14,55 @@ enum
     WATER_HAS_RAYS = 4   /* the rays' picture, in stage 0 (gfx_hlsl_water_rays.h) */
 };
 
+/* The mirrored world's edge against the sky, after the mirror and the rays are in `sky`: it ended on a line, and where a cliff's
+ * top met the sky in the water (brown against blue) the water looked cut out along it (Giddeus' river). Round the pixel, how
+ * much is the zone (ek_w, 24 taps in a disc turned pixel by pixel) and its colour there; the zone is laid over the sky by
+ * that, whole at its edge and gone a little over half the disc out. Outward alone, and nothing under a sixth of the disc: a
+ * character or a tree stands as clear as before, with no glow round it. The disc is 12% of the screen's height near the camera,
+ * smaller further off, none with water.shine at 1. ek_sky is the sky with no zone in it. From the rays' picture where there is one (it has the mirror's in it, and
+ * every level's water), else from the mirror */
+static void emit_water_mirror_edge(Sb* b, int has)
+{
+    char t[32], s[32];
+    const int rays = has & WATER_HAS_RAYS;
+    water_tex(t, s, sizeof t, rays ? 0 : 3);
+    sb_printf(b,
+        "      float ek_r = 0.12 * (1.0 - qsh) * clamp(9.0 / dist, 0.15, 1.0);\n"
+        "      float ek_k = %s;\n"
+        "      [branch] if (ek_r > 0.0005 && ek_k > 0.004 && zcov < 0.996) {\n"
+        "        float2 ek_uv = (vin.pos.xy - u.vp.xy) / u.vp.zw + mo;\n"
+        "        float2 ek_d = ek_r * float2(u.vp.w / u.vp.z, 1.0);\n"
+        "        float ek_t = 6.2831853 * frac(52.9829189 * frac(dot(floor(vin.pos.xy), float2(0.06711056, 0.00583715))));\n"
+        "        float4 ek_s = float4(0.0, 0.0, 0.0, 0.0), ek_o = ek_s;\n"
+        "        float ek_n = 0.0;\n",
+        rays ? "rval" : "mk");
+    if (rays)
+        sb_printf(b, "        uint ek_x, ek_y;\n        %s.GetDimensions(ek_x, ek_y);\n", t);
+    sb_printf(b,
+        "        [unroll] for (int ek = 0; ek < 24; ++ek) {\n"
+        "          float ek_a = ek * 2.399963 + ek_t;\n"
+        "          float2 ek_q = clamp(ek_uv + ek_d * float2(cos(ek_a), sin(ek_a)) * sqrt((ek + 0.5) / 24.0), 0.002, 0.998);\n");
+    if (rays) /* its alpha: 0 no water there (not counted), a half the sky, 1 the zone; read as they are, not mixed */
+        sb_printf(b,
+            "          float4 ek_c = %s.Load(int3(ek_q * float2(ek_x, ek_y), 0));\n"
+            "          float ek_v = ek_c.a > 0.25 ? 1.0 : 0.0, ek_z = saturate(ek_c.a * 2.0 - 1.0) * ek_v;\n"
+            "          ek_s += float4(ek_c.rgb * ek_z, ek_z); ek_n += ek_v;\n"
+            "          ek_z = ek_v - ek_z; ek_o += float4(ek_c.rgb * ek_z, ek_z); }\n"
+            "        ek_sky = lerp(ek_o.a > 0.5 ? ek_o.rgb / ek_o.a : sky, hsky, hsk);\n",
+            t);
+    else /* its colours have its cover in them already (0 where nothing was drawn) */
+        sb_printf(b,
+            "          float4 ek_c = %s.SampleLevel(%s, ek_q, 0);\n"
+            "          ek_s += float4(ek_c.rgb, 1.0 - ek_c.a); ek_n += 1.0; }\n",
+            t, s);
+    sb_printf(b,
+        /* what the zone gains here it takes from the sky's share alone: over the two mixed, the old edge showed through as a line */
+        "        float ek_w = max(smoothstep(0.17, 0.45, ek_s.a / max(ek_n, 1.0)) * ek_k, zcov);\n"
+        "        sky = max(sky + (ek_w - zcov) * (ek_s.rgb / max(ek_s.a, 1e-3) - ek_sky), 0.0);\n"
+        "        zcov = ek_w;\n"
+        "      }\n");
+}
+
 /* Into `sky` (what the surface mirrors) and `F` (how much of it shows), before the pixel's colour is put together.
  *   The sky first: the surface's sky was two colours by the mirrored ray's height (emit_water_light), so under a pink dusk
  * the lake mirrored navy. The sky is as good as endlessly far, so what a level surface mirrors of it is the sky in the
@@ -114,6 +163,7 @@ static void emit_water_mirror(Sb* b, int has)
         /* ... and the rays' sky where the screen's fades out */
         "      float rsk = rval * (1.0 - rcov);\n"
         "      if (rsk > hsk) { hsky = lerp(rc, hsky, hsk / rsk); hsk = rsk; }\n");
+    sb_printf(b, "      float3 ek_sky = sky;\n"); /* (emit_water_mirror_edge) */
     if (has & WATER_HAS_WORLD)
         sb_printf(b,
         "      float mw, mh;\n"
@@ -130,6 +180,7 @@ static void emit_water_mirror(Sb* b, int has)
         "      sky = lerp(sky, sky * (1.0 - mcov) + mc.rgb, mk);\n"
         "      zcov = max(zcov, mcov * mk);\n",
         mt, mt, ms, mt, ms);
+    emit_water_mirror_edge(b, has);
     sb_printf(b,
         "      F = lerp(F, max(F, saturate(lerp(0.28, 0.55, fgz) * frf * mq.x) * edge * (1.0 - foot)), zcov);\n"
         "    } }\n");

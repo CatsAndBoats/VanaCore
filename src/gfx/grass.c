@@ -2385,7 +2385,7 @@ static int floor_terrain(const float p[3], int* below, float* over)
 /* grass.h: the terrain of the nearest of the zone's floors to p (the world, y down) within reach above or below it, and into *dy
  * how far below p it is (under 0: above it); -1 with none within reach, or the zone's floors not known. For the water
  * (d3d8_water.h water_sheet): the footsteps' deep water is a floor at the surface, their shallow water a floor on the bed */
-int grass_floor_near(const float p[3], float reach, float* dy)
+static int floor_near(const float p[3], float reach, float* dy, int wet)
 {
     *dy = 0.0f;
     if (!gf.zone || gf.zone != g.zone)
@@ -2403,6 +2403,8 @@ int grass_floor_near(const float p[3], float reach, float* dy)
     for (uint32_t k = t->cell[c]; k < t->cell[c + 1]; ++k)
     {
         const FTri* o = &t->tri[t->list[k]];
+        if (wet && o->terrain != 8 && o->terrain != 9)
+            continue;
         const float qx = p[0] - o->ax, qz = p[2] - o->az;
         const float u = (qx * o->e2z - o->e2x * qz) * o->inv, w = (o->e1x * qz - qx * o->e1z) * o->inv;
         if (u < -1e-4f || w < -1e-4f || u + w > 1.0001f)
@@ -2413,6 +2415,9 @@ int grass_floor_near(const float p[3], float reach, float* dy)
     }
     return terrain;
 }
+
+int grass_floor_near(const float p[3], float reach, float* dy) { return floor_near(p, reach, dy, 0); }
+int grass_floor_near_wet(const float p[3], float reach, float* dy) { return floor_near(p, reach, dy, 1); }
 
 /* grass.h */
 int grass_floor_water(unsigned* set, const float lo[3], const float hi[3])

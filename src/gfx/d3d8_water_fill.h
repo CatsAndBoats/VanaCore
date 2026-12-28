@@ -16,6 +16,8 @@
 #define FILL_SURFACE 1.0f /* the deep water's own floor (terrain 9) is the pond's surface only within this under its level: one
                            * farther under is another water's, below a fall (East Sarutabaruta's upper river flooded the whole
                            * river below its fall at its own height, 4 to 5 yalms over the game's water, the banks under it) */
+#define FILL_BED 1.25f /* a pond flooded from a layer: its own floor (terrain 9) is its bed, not its surface, and may lie this far
+                        * under the level (FILL_SURFACE left square holes along the middle of Giddeus' rivers, a yalm and a hand deep) */
 #define FILL_STEP 2.5f /* a cell is made water from a neighbour only if its floor lies no more than this under the neighbour's:
                         * a fall's lip ends the flood (a shallow river's bed lies a fall's height under the bed above it) */
 #define FILL_SHELF_DOWN 1.25f /* a bank's shelf (fill_wet, not strict) lies no deeper than this under the level: beside a fall the
@@ -143,7 +145,17 @@ static float fill_floor(const FillGrid* g, uint32_t ix, uint32_t iz)
         for (int k = 0; k < 5; ++k)
         {
             float p[3] = { g->x0 + (float)ix + FILL_PT[k][0], g->y, g->z0 + (float)iz + FILL_PT[k][1] }, d;
-            const int tk = grass_floor_near(p, g->pond ? FILL_POND_DOWN : 12.0f, &d);
+            int tk = grass_floor_near(p, g->pond ? FILL_POND_DOWN : 12.0f, &d);
+            /* A rock leaning out over a layer's pond, nearer to the level than the bed under it, was taken for the pond's floor
+             * there, and the cell for dry: a square hole in the water at the foot of the wall (Giddeus' river, F-5). The water's
+             * own floor under it is what counts */
+            if (g->tag == BAKE_POND_TAG && tk >= 0 && tk < 8 && d < 0.0f)
+            {
+                float under;
+                const int wet = grass_floor_near_wet(p, FILL_BED, &under);
+                if (wet >= 0 && under >= 0.0f)
+                    tk = wet, d = under;
+            }
             g->pt[i * 5 + (size_t)k] = (int8_t)tk, g->pd[i * 5 + (size_t)k] = d;
             if (tk >= 0)
                 least = fminf(least, d);
@@ -208,7 +220,7 @@ static float fill_wet(const FillGrid* g, uint32_t ix, uint32_t iz, int strict)
         if (g->flood && tk >= 0 && tk != 8 && d > (tk == 9 ? FILL_STEP : FILL_SHELF_DOWN))
             return 0.0f;
         const int w = g->pond  ? (tk == 8 && d >= -BAKE_LEVEL) || (tk == 9 && d >= -BAKE_LEVEL && d <= FILL_SURFACE)
-                      : strict ? (tk == 9 && d >= -1.0f && d <= FILL_SURFACE) || (tk == 8 && d >= 0.1f)
+                      : strict ? (tk == 9 && d >= -1.0f && d <= FILL_BED) || (tk == 8 && d >= 0.1f)
                                : (tk == 9 && fabsf(d) <= 1.0f) || (tk >= 0 && tk != 9 && d >= 0.1f && d <= FILL_SHELF_DOWN);
         if (w)
             ++wet, deep = fmaxf(deep, tk == 9 ? fmaxf(d, 1.0f) : d);

@@ -124,6 +124,8 @@ void grass_set_floors(const GrassFloors* floors);
  * far below p it lies (under 0: above); -1 with none within reach, or the floors not known. For VanaCore's water (d3d8_water.h),
  * which asks for the zone's floors as the grass does (graphics.cpp g_water_floors). */
 int grass_floor_near(const float p[3], float reach, float* dy);
+/* ... the nearest of the water's floors alone (terrain 8 or 9), whatever lies over it */
+int grass_floor_near_wet(const float p[3], float reach, float* dy);
 /* Whether the zone's floors have any of the footsteps' water (terrain 8 or 9) in the squares the box lo..hi (the world) reaches:
  * 1 maybe, 0 none, -1 the floors not known; *set changes each time a zone's floors are handed over, so what was worked out from
  * them can be kept until then (water_sheet) */
