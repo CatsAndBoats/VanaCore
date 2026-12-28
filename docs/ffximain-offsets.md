@@ -406,6 +406,7 @@ under each.
 | [Craft Skills brackets (`src/core/profilewin.cpp`)](#craft-skills-brackets-srccoreprofilewincpp) | 1 |
 | [Item details pictures and type row (`src/core/tipicons.cpp`)](#item-details-pictures-and-type-row-srccoretipiconscpp) | 2 |
 | [Game window reading (`src/core/gamewin.cpp`)](#game-window-reading-srccoregamewincpp) | 4 |
+| [Jobs in the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)](#jobs-in-the-player-lists-srccoregamewin_playersh-included-by-gamewincpp) | 4 |
 | [Game UI input dispatch hook (`src/core/gameui.cpp`)](#game-ui-input-dispatch-hook-srccoregameuicpp) | 1 |
 
 **[Party, buttons, network, login and compat](#party-buttons-network-login-and-compat)**
@@ -2281,6 +2282,22 @@ Hard-coded mouse object fields: `+0x4D` state (5 camera drag, 3/6 scroll bars), 
 
 **CatsEyeXI address:** `FFXiMain.dll+0x11CA80` (kToCell), `+0x1189B0` (kSetCursor), `+0x117E60` (kKeyInput); kManager not recorded. (Comment says "each one place in the 2025-12-26 FFXiMain.dll".)
 **Retail:** no `??` in the last three: their stack sizes and field offsets (`[esi+10h]`, `[ebp+58h]`, `[esi+4Ch]`) are baked in and would not match if those moved. Hard-coded window fields: layout `+4`, state `+0x10`, pieces `+0x14`, rect `+0x3A`, cursor `+0x4C`, count `+0x58`, down `+0xB8`, wait `+0x56`, takes-keys `+0x5C`; layout name `+0x46`; piece shape `+4`, state `+0x10`, place `+0x2A`, id `+0x3A`, shown `+0x3C`; quad name `+0x32`, blend `+0x2E`, corners `+0x50` (stride `0x1C`), alpha `+0x13`, own x/y `+0xC0/+0xC8`; the font sheet's cell count `0x2200`.
+
+#### Jobs in the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)
+
+**Setting:** Lua API `vana.gameui.window(...).players` (and `vana.gameui.watch`).
+**What it does:** Hooks the two functions the game draws a listed player's jobs and levels with (`imports::detour`), the first time a window's draw is kept for an addon, and keeps the job ids and levels each is given while such a window draws; both then run as before. Not undone. It logs `Game windows: the player lists' jobs hooked` or `NOT found` once.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kJobs` (`gamewin_players.h:12`) | the jobs' draw (0x101C8E20, `__cdecl` x, y, player, colour, parts; parts 1 the jobs, 2 race, 4 nation, 8 rank) | `51 53 55 56 57 6A 03 E8 ?? ?? ?? ?? 83 C4 04 89 44 24 10 85 C0 75 0B 0F BF 44 24 18 5F 5E 5D 5B 59 C3 8B 7C 24 28 66 8B 5C 24 1C 8B 74 24 18 83 E7 01` | detoured, 5 bytes of prologue |
+| `kJobsOther` (`gamewin_players.h:14`) | the other view's draw (0x101C9170, `__cdecl` x, y, player, colour) | `53 55 56 57 6A 03 E8 ?? ?? ?? ?? 8B D8 83 C4 04 85 DB 75 0A 0F BF 44 24 14 5F 5E 5D 5B C3 8B 03 66 8B 6C 24 18 8B 74 24 14 8B 88 B4 00 00 00` | detoured, 6 bytes of prologue |
+| `kJobsTests` (`gamewin_players.h:17`) | the first one's tests for jobs given and `/anon`, and its read of the main job | `8B 6C 24 20 F6 45 00 40 0F 84 ?? ?? ?? ?? 8B 45 30 F6 C4 40 0F 85 ?? ?? ?? ?? 85 FF 0F 84 ?? ?? ?? ?? 8A 45 20` | must be at `kJobs + 0x52` |
+| `kJobsOtherTests` (`gamewin_players.h:18`) | the same in the second | `8B 7C 24 1C F6 07 40 0F 84 ?? ?? ?? ?? 8B 47 30 F6 C4 40 0F 85 ?? ?? ?? ?? 8A 47 20` | must be at `kJobsOther + 0x49` |
+
+**CatsEyeXI address:** `FFXiMain.dll+0x1C8E20` (kJobs), `+0x1C9170` (kJobsOther).
+**Retail:** each matches once in the two retail builds checked (2026-12-28), the tests at the same distances. If any of the four is missing or elsewhere, neither function is hooked and `players` stays empty.
+**Hard-coded structure offsets:** the player: `+0` bit `0x40` jobs given, `+4` name, `+0x20` main job, `+0x21` sub job, `+0x22` main level, `+0x23` sub level, `+0x30` search flags (`0x4000` = `/anon`). Ids from 23 (Monstrosity) on have no picture.
 
 #### Game UI input dispatch hook (`src/core/gameui.cpp`)
 

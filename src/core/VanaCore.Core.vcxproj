@@ -646,6 +646,7 @@ exit /b 0</Command>
     <ClInclude Include="gameui.hpp" />
     <ClInclude Include="gmicons.hpp" />
     <ClInclude Include="gamewin.hpp" />
+    <ClInclude Include="gamewin_players.h" />
     <ClInclude Include="graphics.hpp" />
     <ClInclude Include="grass_assets.hpp" />
     <ClInclude Include="birds_assets.hpp" />
