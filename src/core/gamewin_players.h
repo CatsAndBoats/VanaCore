@@ -24,6 +24,10 @@ Jobs g_jobs = nullptr;
 JobsOther g_jobs_other = nullptr;
 bool g_jobs_searched = false;
 
+constexpr int kEveryPart = 1 | 2 | 4 | 8;
+constexpr int kFlagPart = 4;                      // the first draw's part that's the nation's flag alone, 8 right of its x
+constexpr std::uint32_t kFlagColour = 0x80808080; // (it draws the flag in this whatever it's given)
+
 constexpr std::ptrdiff_t kPlayerName = 4, kMainJob = 0x20, kSubJob = 0x21, kMainLevel = 0x22, kSubLevel = 0x23, kSearchFlags = 0x30;
 constexpr std::uint8_t kJobsGiven = 0x40;
 constexpr std::uint32_t kAnonymous = 0x4000;
@@ -77,16 +81,21 @@ int __cdecl jobs_hook(int x, int y, const char* player, std::uint32_t colour, in
 {
     if ((parts & 1) != 0)
         keep_player(x, y, player, kJobsWide);
+    if (int end = 0; (parts & kEveryPart) == kEveryPart && searchtext::jobs({x, y, player, colour, false}, end))
+        return end; // (the search results' line, VanaCore's own text: searchtext.cpp)
     return g_jobs(x, y, player, colour, parts);
 }
 
 int __cdecl jobs_other_hook(int x, int y, const char* player, std::uint32_t colour)
 {
     keep_player(x, y, player, kJobsOtherWide);
+    if (int end = 0; searchtext::jobs({x, y, player, colour, true}, end))
+        return end;
     return g_jobs_other(x, y, player, colour);
 }
 
-// The two draws hooked, the first time a window's draw is kept (the game's own thread, neither of them running)
+// The two draws hooked, the first time a window's draw is kept or the search results' is in True Font (the game's own thread,
+// neither of them running)
 void hook_jobs()
 {
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");

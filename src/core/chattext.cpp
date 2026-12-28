@@ -133,8 +133,8 @@ void hand_on(int from, int to, const std::wstring& text)
     const Letter& first = g_letters[from];
     const Letter& last = g_letters[to];
     listtext::Run run = {};
-    run.area = first.area, run.index = first.index, run.x = first.x, run.y = first.y, run.colour = first.colour, run.s = first.s;
-    run.end = last.x + static_cast<int>(std::lround(last.advance));
+    run.area = first.area, run.index = first.index, run.x = static_cast<float>(first.x), run.y = first.y, run.colour = first.colour, run.s = first.s;
+    run.end = static_cast<float>(last.x + static_cast<int>(std::lround(last.advance)));
     // (a number in the menus lined up by its end, as the game's columns of them are; the chat's from their pens)
     run.align = first.align != Align::Left || typed(first.area) || !numeric(text) ? first.align : Align::Right;
     run.clipped = first.clipped;

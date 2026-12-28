@@ -23,6 +23,7 @@
 #include "log.hpp"
 #include "rowlabels.hpp"
 #include "scan.hpp"
+#include "searchtext.hpp"
 
 namespace vanacore::gamewin {
 namespace {
@@ -860,6 +861,17 @@ void label(int x, int y, const char* text, std::uint32_t colour, bool right)
     for (int i = 0; i < count && g_now->glyphs.size() < kMostGlyphs; ++i, pen += kStep)
         if (text[i] != ' ')
             g_now->glyphs.push_back({static_cast<float>(pen), static_cast<float>(y), kWide, kTall, std::string(1, text[i]), colour});
+}
+
+void hook_players()
+{
+    hook_jobs();
+}
+
+void draw_flag(int x, int y, const char* player)
+{
+    if (g_jobs != nullptr)
+        g_jobs(x, y, player, kFlagColour, kFlagPart);
 }
 
 bool wants_quads()

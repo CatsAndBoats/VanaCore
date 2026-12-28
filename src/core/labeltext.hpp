@@ -27,6 +27,7 @@
 // on (unset), drawn at the font's full size, its gaps of 2 units spaces.
 // The Action Menu's windows the same way (chatfont::action_menu_window: Attack, Magic ... and its Magic and Abilities lists), in
 // action.font, its squeezed labels always taken ("Switch Target", narrow among the rest one letter at a time: 2026-12-13).
+// The search results' window (chatfont::search_window): its title and "more", in search.font as its rows are (searchtext.cpp).
 // A label is drawn at its window's scale (hudwin's <id>.scale, mainmenu.scale) about the window's point, sized for the layer
 // (listtext::layer_scale: [ffxi] resolution.ui), and cut where a window drawn after its own starts (listtext::uncovered), as
 // the item lists' names are.

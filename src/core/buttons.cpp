@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+#include <iterator>
 
 #include "../gfx/vanacore_gfx.h"
 #include "buttonfit.hpp"
@@ -21,6 +22,7 @@
 #include "log.hpp"
 #include "macrotext.hpp"
 #include "scan.hpp"
+#include "searchtext.hpp"
 #include "sliders.hpp"
 #include "text.hpp"
 
@@ -312,6 +314,8 @@ void __fastcall shape_hook(void* shape, void* edx, ShapeArgs args)
 
 void __fastcall plain_hook(void* shape, void* edx, PlainArgs args)
 {
+    if (searchtext::icon(shape, args.at))
+        return; // (a picture in the search results' rows: drawn where VanaCore's own row has it)
     if (g_now.shape == shape) { // the scaled draw's own at a scale of 1: the button as it found it
         g_plain_game(shape, edx, args);
         return;
@@ -734,6 +738,14 @@ void on_frame()
         g_patch_dirty = false;
         apply_patches(*g_style);
     }
+}
+
+void draw_plain(void* shape, const std::uint32_t (&at)[5])
+{
+    PlainArgs args = {};
+    std::copy(std::begin(at), std::end(at), args.at);
+    if (g_plain_game != nullptr)
+        plain_hook(shape, nullptr, args);
 }
 
 bool active()

@@ -27,6 +27,9 @@ void reload(const wchar_t* ini);
 // font, the rest the titles'), and the nudge and flash written into the game's drawing of a window as the settings say.
 void on_frame();
 
+// The game's plain shape draw as hooked, for a picture searchtext.cpp kept from it (x, y, colour, blending, quads to skip).
+void draw_plain(void* shape, const std::uint32_t (&at)[5]);
+
 // Whether the menu picture drawing (itemslot.cpp's hook) is wanted for the buttons.
 bool active();
 

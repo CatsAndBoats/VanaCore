@@ -308,6 +308,7 @@ exit /b 0</Command>
     <ClCompile Include="font_folder.cpp" />
     <ClCompile Include="game_config.cpp" />
     <ClCompile Include="screenshot.cpp" />
+    <ClCompile Include="searchtext.cpp" />
     <ClCompile Include="abtest.cpp" />
     <ClCompile Include="zoneload.cpp" />
     <ClCompile Include="logclean.cpp" />
@@ -739,6 +740,7 @@ exit /b 0</Command>
     <ClInclude Include="font_folder.hpp" />
     <ClInclude Include="game_config.hpp" />
     <ClInclude Include="screenshot.hpp" />
+    <ClInclude Include="searchtext.hpp" />
     <ClInclude Include="resource.hpp" />
     <ClInclude Include="session.hpp" />
     <ClInclude Include="client.hpp" />

@@ -66,6 +66,8 @@ constexpr std::size_t kRunLetters = 160;
 // A run longer than the game's letters (not the chat's: its rows are laid by the font's widths) is made smaller to fit them, to
 // at most this much smaller (past that it runs on: a font far wider than the game's)
 constexpr float kFitLeast = 0.8f;
+// ... and one of the search results' (searchtext.cpp), whose columns stand close: a large font's name stays out of the area
+constexpr float kFitSearch = 0.5f;
 // A chat run longer than the game laid it has its letters this many pixels closer at most (draw_run)
 constexpr float kSqueezeMost = -1.5f;
 
@@ -90,10 +92,10 @@ struct Text {
 // A run the game printed (keep_run)
 struct KeptRun {
     Run run;
-    bool own;         // in no window noted: not cut to one's rectangle
-    float ws, ox, oy; // its window's scale about ox, oy (hudwin's <id>.scale); 1 none
-    std::size_t n;
-    wchar_t text[kRunLetters];
+    bool own = false; // in no window noted: not cut to one's rectangle
+    float ws = 1.0f, ox = 0.0f, oy = 0.0f; // its window's scale about ox, oy (hudwin's <id>.scale); 1 none
+    std::size_t n = 0;
+    wchar_t text[kRunLetters] = {};
 };
 // A square or an icon the Equipment window or the Check window drew: its window (and its place in the frame's windows) and top left
 struct Spot {
@@ -330,7 +332,7 @@ void fit_look(Look& look, float ratio) { fit_style(look.style, ratio); }
 // The Looks of the areas this frame's texts are in (the items', the stats'), each built once a frame at `ratio` (layer_ratio); none
 // for an area that's off
 struct Looks {
-    static constexpr int kMost = 8;
+    static constexpr int kMost = 12;
     int area[kMost] = {};
     bool ok[kMost] = {};
     Look look[kMost];
@@ -406,7 +408,7 @@ bool row_limit(const KeptRun& k, float left, float right, unsigned width, unsign
     int ys[4] = {};
     for (int i = 0; i < 4; ++i) {
         float px = 0.0f, py = 0.0f, scale = 0.0f;
-        if (!uispace::to_pixels(k.ox + (static_cast<float>(r.x) - k.ox) * k.ws, k.oy + (at[i] - k.oy) * k.ws, width, height, px, py,
+        if (!uispace::to_pixels(k.ox + (r.x - k.ox) * k.ws, k.oy + (at[i] - k.oy) * k.ws, width, height, px, py,
                                 scale))
             return true;
         ys[i] = static_cast<int>(std::lround(py));
@@ -508,7 +510,7 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
     const Run& r = k.run;
     if (!frame.known[r.index])
         return;
-    const float s = r.s * k.ws;
+    const float s = r.s * r.size * k.ws;
     text::Style style = look.style;
     if (s > 0.0f && s != 1.0f)
         fit_style(style, s);
@@ -521,13 +523,13 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
     const bool fit = !chat && r.area != VANA_FONT_INPUT; // (a comment's row as long as the font makes it, as the caret's is)
     const float base = static_cast<float>(r.y) + static_cast<float>(kCellBaseline) * r.s, ty = k.oy + (base - k.oy) * k.ws;
     float left = 0.0f, right = 0.0f, py = 0.0f, scale = 0.0f;
-    if (!uispace::to_pixels(k.ox + (static_cast<float>(r.x) - k.ox) * k.ws, ty, width, height, left, py, scale) ||
-        !uispace::to_pixels(k.ox + (static_cast<float>(r.end) - k.ox) * k.ws, ty, width, height, right, py, scale))
+    if (!uispace::to_pixels(k.ox + (r.x - k.ox) * k.ws, ty, width, height, left, py, scale) ||
+        !uispace::to_pixels(k.ox + (r.end - k.ox) * k.ws, ty, width, height, right, py, scale))
         return;
     text::Sprite* sprite = chat ? &g_chat_sprites.get(shown, style) : &g_menu_sprites.get(shown, style);
     const float room = right - left;
     if (fit && room > 0.0f && static_cast<float>(sprite->advance()) > room + 1.0f) {
-        fit_style(style, std::max(kFitLeast, room / static_cast<float>(sprite->advance())));
+        fit_style(style, std::max(r.area == VANA_FONT_SEARCH ? kFitSearch : kFitLeast, room / static_cast<float>(sprite->advance())));
         sprite = &g_menu_sprites.get(shown, style);
     }
     // (a chat run longer than the game laid it: its letters closer, to its length. The game lays a row by the font's widths

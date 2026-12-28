@@ -419,6 +419,7 @@ under each.
 | [Button spacing (`src/core/buttonspace.cpp`)](#button-spacing-srccorebuttonspacecpp) | 1 |
 | [Alliance lists and the macro bar; party list hide and background (`src/core/alliancelist.cpp`)](#alliance-lists-and-the-macro-bar-party-list-hide-and-background-srccorealliancelistcpp) | 1 |
 | [Party list names and numbers: colours and upper case (`src/core/partylist.cpp`)](#party-list-names-and-numbers-colours-and-upper-case-srccorepartylistcpp) | 13 |
+| [Search results' text (`src/core/searchtext.cpp`)](#search-results-text-srccoresearchtextcpp) | 1 |
 | [Party member TP bar (`src/core/tpbar.cpp`)](#party-member-tp-bar-srccoretpbarcpp) | 5 |
 | [Party menu: Find Member opens Party Finder (`src/core/partymenu.cpp`)](#party-menu-find-member-opens-party-finder-srccorepartymenucpp) | 1 |
 | [Magic list A-Z order (`src/core/spelllist.cpp`)](#magic-list-a-z-order-srccorespelllistcpp) | 3 |
@@ -2301,7 +2302,7 @@ Hard-coded mouse object fields: `+0x4D` state (5 camera drag, 3/6 scroll bars), 
 #### Jobs in the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)
 
 **Setting:** Lua API `vana.gameui.window(...).players` (and `vana.gameui.watch`).
-**What it does:** Hooks the two functions the game draws a listed player's jobs and levels with (`imports::detour`), the first time a window's draw is kept for an addon, and keeps the job ids and levels each is given while such a window draws; both then run as before. Not undone. It logs `Game windows: the player lists' jobs hooked` or `NOT found` once.
+**What it does:** Hooks the two functions the game draws a listed player's jobs and levels with (`imports::detour`), the first time a window's draw is kept for an addon or the search results are drawn in True Font, and keeps the job ids and levels each is given while a window kept for an addon draws; both then run as before, but for the search results' lines in True Font (`searchtext.cpp`), which VanaCore writes itself, asking the first draw for the flag alone (parts 4). Not undone. It logs `Game windows: the player lists' jobs hooked` or `NOT found` once.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
@@ -2413,6 +2414,18 @@ Hard-coded mouse object fields: `+0x4D` state (5 camera drag, 3/6 scroll bars), 
 
 **CatsEyeXI address:** party row draw `FFXiMain.dll+0x200C50`, alliance row `+0x200E40`, HP colour `+0x200AD0`, name `+0x200AA0`, MP string draw `+0x1C82B0`, TP number `+0x201020`, pet name `+0x1C84B0`. Individual call sites: not recorded.
 **Retail:** all calls found by short unique byte runs, with `??` only where a colour or displacement is. Nothing found: that call is skipped; a log line gives how many of the 4+1 name, 2 HP, 2 MP, 2+1 TP sites were found. The 16 call/push offsets are fixed from each match; the colours (`0x80606060`, `0x802060D0`) are read back with `operand()`. Hard-coded: member HP percent at member+0x30, member zone word at +0x34 (in the pattern), member name at +6, in the 0x7C-byte member record.
+
+#### Search results' text (`src/core/searchtext.cpp`)
+
+**Setting:** `[client] search.font`.
+**What it does:** Detours the text draw that cuts to a room, the first time the search results' window (`menu    scresult`) is drawn with its True Font on. While that window is drawn a name is kept as VanaCore's own text and the game draws nothing; anywhere else the draw runs as before. Not undone. It logs `True Font: the search results' names' draw hooked` or `NOT found` once. The window's areas and its count come through `kCentredText` (`chatfont.cpp`), its jobs, races, flags and ranks through `kJobs` and `kJobsOther` (`gamewin_players.h`), and the small pictures after a name through the plain shape draw (`buttons.cpp`). All are kept until the window is drawn, then laid out a row at a time.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kRoomText` (`searchtext.cpp`) | the text draw that cuts to a room (cdecl: room, x, y, text, colour; its end back) | `8B 54 24 10 83 EC 10 85 D2 75 09 0F BF 44 24 18 83 C4 10 C3 53 55 56 57 6A 00 E8` | `detour(at, 7, room_text_hook)` |
+
+**CatsEyeXI address:** `FFXiMain.dll+0x1C84B0` (kRoomText); its call for the results' names is at `+0x1F41E5`.
+**Hard-coded:** the listed player's nation `+0x1C`, race `+0x1D`, rank `+0x1E`, main job `+0x20`, sub job `+0x21`, their levels `+0x22` and `+0x23`, the master level `+0x24` (bit 0 of `+0x25`: known), the search's flags `+0x30`; the window's columns (names 150, the small pictures 238 and 6 apart, areas 270 from its rows' left).
 
 #### Party member TP bar (`src/core/tpbar.cpp`)
 

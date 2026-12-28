@@ -900,6 +900,9 @@ enum
     VANA_FONT_MACRO_NAMES,  /* the macro bar's macros' names ("DLSS5", the book's name), never the graphics layer's letters,
                              * VanaCore draws each name whole in it (macrotext.cpp; macrobar.name.font, menu.font's keys until
                              * set: they were the menus' until 2026-11-13, when the key labels' font got a name's beside it) */
+    VANA_FONT_SEARCH,       /* the search results' window ("menu    scresult"): VanaCore draws its words whole (searchtext.cpp,
+                             * labeltext.cpp), and any letter left to the game in it is this font's too (d3d8_chatfont.h
+                             * cf_whole); search.font, titles.font's keys until set, as its letters were */
     VANA_FONT_TIPS,
     VANA_FONT_TIPS_TITLE,
     VANA_FONT_TIPS_TYPE,

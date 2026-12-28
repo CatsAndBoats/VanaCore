@@ -144,6 +144,11 @@ void quad(const char* quad, int x, int y, float sx, float sy, std::uint32_t colo
 // units, the next 8 on), so the window reads the same to an addon
 void label(int x, int y, const char* text, std::uint32_t colour, bool right);
 
+// searchtext.cpp: the draws of a listed player's jobs (gamewin_players.h) hooked, once: each hands the search results' lines to
+// searchtext::jobs. And one of them asked for a player's flag alone, its picture 8 right of x
+void hook_players();
+void draw_flag(int x, int y, const char* player);
+
 // itemslot.cpp: the quad hook is wanted (an addon has read a window)
 bool wants_quads();
 

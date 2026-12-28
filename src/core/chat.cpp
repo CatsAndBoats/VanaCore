@@ -59,6 +59,7 @@
 #include "profilewin.hpp"
 #include "raise.hpp"
 #include "scan.hpp"
+#include "searchtext.hpp"
 #include "targetwin.hpp"
 #include "ui.hpp"
 #include "uispace.hpp"
@@ -1463,6 +1464,7 @@ void __fastcall ctrl_draw_hook(void* ctrl, void* edx)
     const macrotext::Window macro_bar(gameui::veiled(ctrl) ? nullptr : layout);
     const labeltext::Window whole_labels(ctrl, layout); // ... and the Config and main menu windows' labels
     const listtext::Window whole_names(ctrl, layout);   // ... and the item lists' names (windows noted as they're drawn)
+    const searchtext::Window whole_results(ctrl, layout); // ... and the search results' words
     const itemrarity::Details details(chatfont::details_window(layout) ? ctrl : nullptr); // tips.rarity: its item's colour
     // [client] window.corners: what the window draws inside its background (text, rows, item squares) kept inside its cut or
     // round corners (reported in game 2026-11-06: letters and item squares stood out past them)
@@ -1477,6 +1479,7 @@ void __fastcall ctrl_draw_hook(void* ctrl, void* edx)
     {
         const xiuiplus::HoldMask holds(ctrl); // XIUI+ asks whether a menu is open in this draw: the hold windows aren't one
         g_ctrl_draw(ctrl, edx);
+        whole_results.finish();
     }
     buffwin::leave_window(buff_outer);
     itemslot::leave_window(outer);

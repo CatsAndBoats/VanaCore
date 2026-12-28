@@ -28,6 +28,7 @@
 #include "log.hpp"
 #include "macrotext.hpp"
 #include "scan.hpp"
+#include "searchtext.hpp"
 #include "text.hpp"
 #include "tipicons.hpp"
 #include "uiscale.hpp"
@@ -223,6 +224,8 @@ void __fastcall letter_hook(void* quad, void* edx, int code, const int* pos, std
 int __cdecl centred_text_hook(int x, int y, const char* text, std::uint32_t colour, float sx, float sy, int centred)
 {
     const bool mark = (centred & 0xFF) != 0; // (the game reads the byte alone)
+    if (int end = 0; !mark && sx == 1.0f && sy == 1.0f && searchtext::text(x, y, text, colour, end))
+        return end; // (the search results' areas and count: VanaCore's own whole text)
     if (mark)
         vanacore_gfx_text_centred(1, static_cast<float>(static_cast<short>(x))); // (the game reads x as a short)
     const chattext::Aligned aligned(mark ? listtext::Align::Centre : listtext::Align::Left); // (the menus' text drawn whole)
@@ -342,6 +345,7 @@ enum Which {
     kLists = VANA_FONT_LISTS, // Menu Lists: the font sheet text of the windows in kListWindows (the Merit Points menu's), the
                               // menus' keys until its own are set (key_for)
     kMacroNames = VANA_FONT_MACRO_NAMES, // the macro bar's macros' names, drawn whole by macrotext.cpp: the menus' keys until set (key_for)
+    kSearch = VANA_FONT_SEARCH, // the search results' window, drawn whole by searchtext.cpp: the titles' keys until set (key_for)
     kTips = VANA_FONT_TIPS,
     kTipsTitle = VANA_FONT_TIPS_TITLE, // the tooltips' parts (VANA_TIP_*) in their font at their own sizes: read_part, not read_want
     kTipsType = VANA_FONT_TIPS_TYPE,
@@ -381,6 +385,7 @@ constexpr AreaInfo kArea[kAreas] = {{L"chat.font", 16.0f, L"Chat"},       {L"men
                                     {L"status.name.font", 16.0f, L"Status name"}, // (about the menu font's name it replaced)
                                     {L"lists.font", 15.0f, L"Menu lists"},
                                     {L"macrobar.name.font", 15.0f, L"Macro names"}, // (the menus' size, as their names were)
+                                    {L"search.font", 11.0f, L"Search results"},
                                     {L"tips.font", 15.0f, L"Tooltips"},   {L"tips.font.title", 15.0f, L"Tooltip titles"},
                                     {L"tips.font.type", 15.0f, L"Tooltip types"}, {L"tips.font.stats", 15.0f, L"Tooltip stats"},
                                     {L"tips.font.jobs", 15.0f, L"Tooltip jobs"},
@@ -394,7 +399,7 @@ bool centred(int which)
 {
     return which == kMenus || which == kLists || which == kItems || which == kHelp || which == kInput || which == kPhrases || which == kTrade ||
            which == kGil || which == kProfile || which == kProfileTitle || which == kEquip || which == kEquipStats || which == kBuffs ||
-           which == kTarget ||
+           which == kTarget || which == kSearch ||
            (which >= kTips && which <= kTipsTimer);
 }
 bool windowed(int which)
@@ -436,7 +441,7 @@ constexpr Named kWindows[] = {{"inventor", kItems}, {"mnstorag", kItems}, {"itms
                               {"comment", kHelp},   {"inline", kInput},   {"partywin", kParty}, {"raid1", kAlliance},
                               {"raid2", kAlliance}, {"fep ", kPhrases},   {"menuwind", kMainMenu}, {"socialme", kMainMenu},
                               {"mcr1pall", kMacroBar}, {"mcr2pall", kMacroBar}, {"mcr1long", kMacroBar}, {"mcr2long", kMacroBar},
-                              {"buff    ", kBuffs},
+                              {"buff    ", kBuffs}, {"scresult", kSearch},
                               // the Target window: the target's name its big letters (the game draws it as the name plates'
                               // at about half, read live 2026-11-07), "Target" its title's letters (d3d8_chatfont.h cf_what;
                               // asked for apart from Status & Numbers' and the titles' 2026-11-07)
@@ -971,6 +976,7 @@ Want read_default(const wchar_t* ini)
 // area's: it followed the menus' keys at first, which it had never been drawn in)
 // The Profile panel's titles the panel's own (profile.font) while theirs (profile.title.font) aren't set (2026-11-08)
 // The chat log's tabs the titles' while theirs (chattabs.font) aren't: their letters were the titles' until 2026-11-08
+// The search results the titles' while theirs (search.font) aren't: their letters were the titles' until 2026-12-28
 // Menu Lists the menus' while its own (lists.font) aren't: the Merit Points menu's text was General's until 2026-11-08
 // The macro bar's macros' names the menus' while theirs (macrobar.name.font) aren't: they were the menus' until 2026-11-13
 std::wstring key_for(const wchar_t* ini, int which, const wchar_t* suffix)
@@ -981,7 +987,7 @@ std::wstring key_for(const wchar_t* ini, int which, const wchar_t* suffix)
                      : which == kLists || which == kMacroNames                      ? kMenus
                      : which == kParty || which == kAlliance                        ? kStatus
                      : which == kTarget                                             ? kStatus
-                     : which == kTargetTitle || which == kChatTabs                  ? kTitles
+                     : which == kTargetTitle || which == kChatTabs || which == kSearch ? kTitles
                      : which == kProfileTitle                                       ? kProfile
                                                                                     : which;
     // the main menu's and the Action Menu's by their Buttons tab's Enable ([client] mainmenu.buttons, action.buttons, as
@@ -1313,7 +1319,7 @@ void on_frame()
                              std::fabs(sy - g_built_sy[which]) < 0.002f)) {
             if (which == kButtons || which == kTitles || which == kStatus || which == kClock || which == kParty || which == kAlliance ||
                 which == kTrade || which == kGil || which == kProfile || which == kProfileTitle || which == kMainMenu || which == kEquip ||
-                which == kEquipStats ||
+                which == kEquipStats || which == kSearch ||
                 which == kMacroBar || which == kBuffs || which == kActionMenu || which == kTarget || which == kTargetTitle) // (the timers are the labels' sheet's letters)
                 send_labels();
             build(which, sx, sy);
@@ -1376,21 +1382,6 @@ Area::~Area()
 bool details_window(const char* layout)
 {
     return layout != nullptr && area_of(layout) == kTips;
-}
-
-bool main_menu_window(const char* layout)
-{
-    return layout != nullptr && area_of(layout) == kMainMenu;
-}
-
-bool action_menu_window(const char* layout)
-{
-    return layout != nullptr && area_of(layout) == kActionMenu;
-}
-
-bool labels_on()
-{
-    return g_want[kButtons].on || g_want[kTitles].on || g_want[kMainMenu].on || g_want[kActionMenu].on;
 }
 
 // (a cell past the widths table, a kanji: the game steps on by the full cell for it, kFullWidth. -1 for it made each kanji a

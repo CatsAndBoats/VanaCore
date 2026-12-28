@@ -42,6 +42,8 @@
 // them taken (chattext.cpp) and each run of one colour one whole text in its area's True Font, placed by the game's letters: from
 // its first letter's pen, a number ending where the game's ends, made smaller where it's longer than the game's (the game lays
 // them by its own widths, so the font's text may be wider than the room it left).
+//
+// The search results' window the same way (searchtext.cpp, search.font), its words as runs in columns of their own.
 namespace vanacore::listtext {
 
 // The items' True Font is on: itemrarity.cpp puts its text hook in for it
@@ -139,15 +141,17 @@ enum class Align { Left, Right, Centre };
 
 // A run of letters the game printed (chattext.cpp): one colour, one row
 struct Run {
-    int area;             // the True Font area it's in (VANA_FONT_*)
-    int index;            // run_window's as its letters were printed
-    int x, y;             // its first letter's cell's top left (the interface's units)
-    int end;              // where the game's last letter ends (its pen and its step)
-    std::uint32_t colour; // the game's (A R G B, 80h full)
-    float s;              // its letters' scale (their cells 16 x s units)
-    Align align;
-    bool clipped;         // a chat row's: clip is the game's as it printed the row (its viewport: left, top, right, bottom)
-    int clip[4];
+    int area = 0;         // the True Font area it's in (VANA_FONT_*)
+    int index = -1;       // run_window's as its letters were printed
+    float x = 0.0f;       // its first letter's cell's left (the interface's units)
+    int y = 0;            // ... and its top
+    float end = 0.0f;     // where the game's last letter ends (its pen and its step); x: it has no end to keep to
+    std::uint32_t colour = 0; // the game's (A R G B, 80h full)
+    float s = 1.0f;       // its letters' scale (their cells 16 x s units)
+    Align align = Align::Left;
+    bool clipped = false; // a chat row's: clip is the game's as it printed the row (its viewport: left, top, right, bottom)
+    int clip[4] = {};
+    float size = 1.0f;    // its text times its area's size, on the same baseline (searchtext.cpp's columns)
 };
 
 // `run` with its `text`: kept to be drawn whole. False with no room for it this frame.

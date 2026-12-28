@@ -330,8 +330,12 @@ static void cf_say(int* left, const char* what, const GfxDraw* d)
 
 /* A font every letter of its window is (its font sheet text, its labels' letters and its big letters: cf_what), laid as the Status
  * area's (cf_big_words): the trade windows', Current Gil's, the Profile panel's and its titles' (GIL to PROFILE_TITLE, in a row),
- * the Equipment window's stats' (VANA_FONT_EQUIP_STATS: equipstats.cpp's area round the stats; in the window, cf_equip_font) */
-static int cf_whole(int f) { return f == VANA_FONT_TRADE || (f >= VANA_FONT_GIL && f <= VANA_FONT_PROFILE_TITLE) || f == VANA_FONT_EQUIP_STATS; }
+ * the Equipment window's stats' (VANA_FONT_EQUIP_STATS: equipstats.cpp's area round the stats; in the window, cf_equip_font), the
+ * search results' (what VanaCore's own text there leaves to the game: searchtext.cpp) */
+static int cf_whole(int f)
+{
+    return f == VANA_FONT_TRADE || (f >= VANA_FONT_GIL && f <= VANA_FONT_PROFILE_TITLE) || f == VANA_FONT_EQUIP_STATS || f == VANA_FONT_SEARCH;
+}
 
 /* The font for the font sheet's text drawn now outside the chat rows: its window's area, the menus' if none (cf_whole's their
  * own: every letter in them, their amounts' big letters and their labels' too, cf_what). The Equipment window's text is its

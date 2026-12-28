@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <cwctype>
 #include <string>
@@ -31,6 +32,8 @@ namespace {
 // pixel different from one label to the next, "Bazaar" not quite like the rest (reported 2026-12-08: "is this glyph replacement
 // or true text replacement?"). The Action Menu's (chatfont::action_menu_window: "playermo", its Magic and Abilities lists) too,
 // in action.font: its "Switch Target", squeezed by the game, stood narrow among the rest (reported 2026-12-13).
+// The search results' (chatfont::search_window: "scresult") too: its title and "more", in search.font with the rest of its words
+// (searchtext.cpp).
 constexpr const char* kWindows[] = {"conf", "cfilter ", "fxfilter", "textcol"};
 constexpr std::ptrdiff_t kLayoutName = 0x46; // a layout's name, 16 letters
 constexpr std::ptrdiff_t kRect = 0x3A;       // a window's left, top, right and bottom (shorts, the interface's units)
@@ -51,6 +54,11 @@ constexpr std::ptrdiff_t kSize = 0x08, kPlace = 0x0C, kBlendA = 0x2E, kName = 0x
 // hand and the mouse's pointer over one gave that letter back to the game's font (reported 2026-12-06).
 constexpr char kLetterSheet[] = "font    font    ", kCaptionSheet[] = "menu    menu2fon", kBar[] = "menu    button";
 constexpr int kTakenAway = 2;
+// The three dots after the search results' "more", one sprite of the labels' sheet: its place there, how far below its top it
+// stands (its row's 36), and the character it's kept as in a label (an ellipsis as it's drawn)
+constexpr int kDotsU = 117, kDotsV = 33, kDotsBase = 3;
+constexpr char kDots = '\x01';
+constexpr wchar_t kEllipsis = L'\x2026';
 constexpr int kQuadsMost = 2048, kLettersMost = 768, kLabelsMost = 128, kDepthMost = 4;
 constexpr std::size_t kTextSize = 48; // a label's letters kept ("Furniture Camera Collision" is 26)
 constexpr int kSpace = 3;             // a gap this wide between a label's letters is a space (gamewin.cpp's)
@@ -112,7 +120,8 @@ int g_depth = 0;
 struct Now {
     const void* window;
     short rect[4];
-    int buttons;    // its buttons' labels' area: VANA_FONT_MAINMENU, VANA_FONT_ACTIONMENU, or VANA_FONT_BUTTONS (a Config window)
+    int buttons;    // its buttons' labels' area: VANA_FONT_MAINMENU, VANA_FONT_ACTIONMENU, VANA_FONT_BUTTONS (a Config window), or
+                    // VANA_FONT_SEARCH (the search results', every label's)
     float scale[3]; // its scale (hudwin's <id>.scale, mainmenu.scale; 1 none) and the point it's about
 };
 Now g_now = {};
@@ -121,7 +130,7 @@ struct Text {
     const void* window;
     int index;            // its window's place in the frame's windows (listtext::window_now; -1 none): what's drawn after it
     float scale[3];       // its window's scale and the point it's about (Frame's)
-    int area;             // VANA_FONT_BUTTONS, _MAINMENU, _ACTIONMENU or _TITLES
+    int area;             // VANA_FONT_BUTTONS, _MAINMENU, _ACTIONMENU, _SEARCH or _TITLES
     int x, base;          // its pen's start and its baseline, the interface's units
     std::uint32_t colour; // as drawn: A R G B, FFh full
     short under_x, under_y;
@@ -193,6 +202,14 @@ void read_letter(const char* quad, bool caption, bool squeeze, Letter& l)
     l.base = static_cast<short>(l.top + base);
 }
 
+// The search results' three dots (kDots), a texel to a unit as its letters are
+void read_dots(Letter& l)
+{
+    const int u = at<std::uint16_t>(l.quad, kPlace), v = at<std::uint16_t>(l.quad, kPlace + 2);
+    if (l.c == 0 && std::abs(u - kDotsU) <= 1 && std::abs(v - kDotsV) <= 1 && l.right - l.left == at<std::uint16_t>(l.quad, kSize))
+        l.c = kDots, l.base = static_cast<short>(l.top + kDotsBase);
+}
+
 // `shape`'s letters (the label sheet's quads) and whether it has a button's bars; false: it couldn't be read, or it's past
 // what's kept (nothing of it is taken then)
 bool collect(Frame& f, const char* shape)
@@ -213,7 +230,10 @@ bool collect(Frame& f, const char* shape)
                 continue;
             if (f.count == kLettersMost)
                 return false;
-            read_letter(quad, caption, f.squeeze, f.letters[f.count++]);
+            read_letter(quad, caption, f.squeeze, f.letters[f.count]);
+            if (f.buttons == VANA_FONT_SEARCH && !caption)
+                read_dots(f.letters[f.count]);
+            ++f.count;
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -358,7 +378,7 @@ int area_of(const Frame& f)
 {
     // (as d3d8_chatfont.h cf_what takes a label's letter: a button's in a main menu window the main menu's, in the Action Menu's
     // its own, any other the buttons', the rest the titles')
-    return f.button ? f.buttons : VANA_FONT_TITLES;
+    return f.button || f.buttons == VANA_FONT_SEARCH ? f.buttons : VANA_FONT_TITLES;
 }
 
 // Whether `label`, its shape drawn at x, y at a scale, is drawn whole: at the game's own size, its font True Font's, all of it
@@ -512,6 +532,7 @@ void draw_text(void* device, unsigned width, unsigned height, float ratio, const
     const text::Style own = style;
     fit(style, ratio * s);
     std::wstring shown(t.text, t.text + std::strlen(t.text));
+    std::replace(shown.begin(), shown.end(), static_cast<wchar_t>(kDots), kEllipsis);
     if (upper)
         for (wchar_t& c : shown)
             c = static_cast<wchar_t>(std::towupper(c));
@@ -553,6 +574,7 @@ Window::Window(const void* window, const char* layout) : was_(g_now.window), was
         return;
     const int buttons = chatfont::main_menu_window(layout)     ? VANA_FONT_MAINMENU
                         : chatfont::action_menu_window(layout) ? VANA_FONT_ACTIONMENU
+                        : chatfont::search_window(layout)      ? VANA_FONT_SEARCH
                                                                : VANA_FONT_BUTTONS;
     if ((buttons == VANA_FONT_BUTTONS && !config_window(layout)) || gameui::veiled(window) || !read_rect(window, g_now.rect))
         return;

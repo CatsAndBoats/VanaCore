@@ -75,7 +75,10 @@ bool main_menu_window(const char* layout);
 // buttons.cpp's action.buttons.* go by them too)
 bool action_menu_window(const char* layout);
 
-// True Font draws the menus' labels (buttons.font or titles.font on): buttons.cpp then tells the graphics layer when a button's
+// The layout (a window's +4; null none) is the search results' (search.font's window: searchtext.cpp)
+bool search_window(const char* layout);
+
+// True Font draws the menus' labels (buttons.font or titles.font on, or an area's own whose labels they are): buttons.cpp then tells the graphics layer when a button's
 // shape is drawn, so its letters are the buttons' and the rest the titles'
 bool labels_on();
 

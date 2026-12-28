@@ -1,7 +1,27 @@
 // chatfont.cpp's, at its end inside namespace vanacore::chatfont: what the texts True Font draws whole (labeltext.cpp) take from
 // an area's font as built. Whether a main menu label the game squeezes is drawn at the font's full size, and the area's soft
 // shadow (<area>.font.shadow) as a picture of its own, made as each letter's is for the letters laid one by one
-// (chatfont_wide.h add_glyph: shadow_cut), to go under the text.
+// (chatfont_wide.h add_glyph: shadow_cut), to go under the text. And whose window each is.
+
+bool main_menu_window(const char* layout)
+{
+    return layout != nullptr && area_of(layout) == kMainMenu;
+}
+
+bool action_menu_window(const char* layout)
+{
+    return layout != nullptr && area_of(layout) == kActionMenu;
+}
+
+bool search_window(const char* layout)
+{
+    return layout != nullptr && area_of(layout) == kSearch;
+}
+
+bool labels_on()
+{
+    return g_want[kButtons].on || g_want[kTitles].on || g_want[kMainMenu].on || g_want[kActionMenu].on || g_want[kSearch].on;
+}
 
 bool label_fixed()
 {
