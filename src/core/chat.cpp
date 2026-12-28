@@ -1353,6 +1353,9 @@ void hold_slide(bool on)
 // shut over the frames after, and a hide that holds them shut can't show a line in them. The frame of one of those, laid
 // over the addon's window, was a dark empty box with an outline stuck above YunaUI (its support log, 2026-10-31: both logs
 // at 126 high 0.3 s after a zone-in, chat.hide=1 on).
+// A window an addon hides by its layout's name (gameui::veiled) is no more than that: it's up and drawn into nothing, so its
+// copy was a patch of the scene over the other addons' windows (the hidden main menu over VanaMaps' minimap, reported
+// 2026-12-28).
 constexpr int kMinRaised = 16;
 constexpr std::ptrdiff_t kCtrlState = 0x10;
 constexpr std::uint32_t kCtrlClosed = 0xE;
@@ -1360,7 +1363,7 @@ bool over_rect(const void* ctrl, short* rect, bool& chat)
 {
     __try {
         if (*reinterpret_cast<const std::uint32_t*>(static_cast<const char*>(ctrl) + kCtrlState) == kCtrlClosed ||
-            helpbar::idle(ctrl))
+            helpbar::idle(ctrl) || gameui::veiled(ctrl))
             return false;
         const char* object = *reinterpret_cast<const char* const*>(static_cast<const char*>(ctrl) + 0xc);
         chat = is_chat_window(object);
@@ -1456,7 +1459,8 @@ void __fastcall ctrl_draw_hook(void* ctrl, void* edx)
     const void* buff_outer = buffwin::enter_window(ctrl); // [client] buffs.scale: the status icons' square and arrow
     const char* layout = layout_of(ctrl);
     const chatfont::Area area(layout); // True Font: the text in it in its area's font (items.font, help.font, input.font)
-    const macrotext::Window macro_bar(layout); // ... the macro bar's names and keys' labels VanaCore's own text, drawn whole
+    // ... the macro bar's names and keys' labels VanaCore's own text, drawn whole (none for a palette drawn into nothing)
+    const macrotext::Window macro_bar(gameui::veiled(ctrl) ? nullptr : layout);
     const labeltext::Window whole_labels(ctrl, layout); // ... and the Config and main menu windows' labels
     const listtext::Window whole_names(ctrl, layout);   // ... and the item lists' names (windows noted as they're drawn)
     const itemrarity::Details details(chatfont::details_window(layout) ? ctrl : nullptr); // tips.rarity: its item's colour
@@ -1476,7 +1480,8 @@ void __fastcall ctrl_draw_hook(void* ctrl, void* edx)
     }
     buffwin::leave_window(buff_outer);
     itemslot::leave_window(outer);
-    phraselist::on_draw(ctrl); // the auto-translate list: where it was drawn, to lay it over addons' drawing
+    if (!gameui::veiled(ctrl))
+        phraselist::on_draw(ctrl); // the auto-translate list: where it was drawn, to lay it over addons' drawing
     if (gameontop::any())
         raise_over(ctrl); // a game window over fancychat's chat or an addon's that asks (menus.ontop, vana.ui.game_on_top)
 }

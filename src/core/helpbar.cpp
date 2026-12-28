@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "chatfont.hpp"
+#include "gameui.hpp"
 #include "hudwin.hpp"
 #include "log.hpp"
 #include "netstat.hpp"
@@ -201,6 +202,11 @@ void on_frame()
 bool skip(void* ctrl)
 {
     if (all_on() && !netstat::panel_hidden() && !netstat::background_hidden())
+        return false;
+    // One an addon hides (vana.gameui.hide) is left to the window draw after this, which hides it whole: with
+    // helpbar.background=0 the help line's text was drawn from here and stayed (reported 2026-12-28), as the Network
+    // window's numbers would
+    if (gameui::veiled(ctrl) || gameui::skip(ctrl))
         return false;
     __try {
         const auto* window = static_cast<const char*>(ctrl);
