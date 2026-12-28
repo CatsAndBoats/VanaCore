@@ -52,6 +52,7 @@
 #include "gfx_bytes.h"
 #include "gfx_hlsl.h"
 #include "gfx_shared.h"
+#include "gfx_glow_added.h" /* GLOW_TEXTURES: the glow's blurs (gfx_glow) */
 #include "gfx_d3d12_rt_hlsl.h" /* the ray-traced reflections' HLSL (FX_HLSL: RT_TRACE_HLSL, RT_SSR_HLSL, RT_BLUR_HLSL) */
 #include "gfx_d3d12_rays_hlsl.h" /* the god rays' (FX_RAYS_HLSL) */
 #include "gfx_d3d12_slight_hlsl.h" /* the spell lights' (FX_SLIGHT_HLSL) */
@@ -8249,7 +8250,7 @@ static struct
     FxTex amask[2]; /* ... taken small and blurred for an aura's glow (zl_run), across then down */
     FxTex gi, gic; /* the bounce light's layer, at its own smaller size (fx_gi), and the scene at that size to read its colours from */
     FxTex lz[4]; /* the occlusion's depth and its smaller levels (fx_linz) */
-    FxTex glow[6]; /* VanaCore's glow's blur, across then down (gfx_glow), the added light's, and its of another reach */
+    FxTex glow[GLOW_TEXTURES]; /* VanaCore's glow's blur, across then down (gfx_glow), and the added light's, a pair to a level */
     FxTex glow_kept; /* ... the frame's glows as laid, premultiplied, at its size: laid again over the grass (gfx_glow_over_grass) */
     FxTex glow_far;  /* ... and how far off each one's body starts and its middle is, laid the same way (fx_glowg) */
     uint64_t glow_kept_serial; /* the frame they hold */
@@ -17389,13 +17390,15 @@ int gfx_shutdown(void)
     g_dlss.pend_serial = g_dlss.noted = g_dlss.out_serial = g_dlss.ran_serial = g_dlss.prev_serial = 0;
     g_fgn.nheld = 0;
     FxTex* fx[] = { &g_fx.src, &g_fx.ao0, &g_fx.ao1, &g_fx.b1a, &g_fx.b1b, &g_fx.b2a, &g_fx.b2b, &g_fx.ra, &g_fx.rb, &g_fx.sm,
-        &g_fx.rl, &g_fx.rlb[0], &g_fx.rlb[1], &g_fx.cmask, &g_fx.amask[0], &g_fx.amask[1], &g_fx.gi, &g_fx.gic, &g_fx.lz[0], &g_fx.lz[1], &g_fx.lz[2], &g_fx.lz[3], &g_fx.glow[0], &g_fx.glow[1], &g_fx.glow[2], &g_fx.glow[3], &g_fx.glow[4], &g_fx.glow[5],
+        &g_fx.rl, &g_fx.rlb[0], &g_fx.rlb[1], &g_fx.cmask, &g_fx.amask[0], &g_fx.amask[1], &g_fx.gi, &g_fx.gic, &g_fx.lz[0], &g_fx.lz[1], &g_fx.lz[2], &g_fx.lz[3],
         &g_fx.glow_kept, &g_fx.glow_far, &g_fx.cl[0], &g_fx.cl[1], &g_fx.nrl[0], &g_fx.nrl[1], &g_fx.nrl[2], &g_fx.nrm[0], &g_fx.nrm[1], &g_fx.pp,
         &g_fx.up1[0], &g_fx.up1[1], &g_fx.sky[0], &g_fx.sky[1], &g_skymap[0], &g_skymap[1], &g_fx.meas, &g_fx.d0, &g_fx.d1,
         &g_fx.foc[0], &g_fx.foc[1], &g_fx.hist[0], &g_fx.hist[1], &g_fx.gih[0], &g_fx.gih[1], &g_nd, &g_nh, &g_alb, &g_gear_t, &g_gear_r[0], &g_gear_r[1],
         &g_mo.t, &g_mo.m, &g_mfx.w, &g_mfx.c, &g_mfx.r, &g_bd.t[0], &g_bd.t[1], &g_bd.t[2], &g_bd.t[3], &g_bd.t[4] };
     for (size_t i = 0; i < sizeof fx / sizeof fx[0]; ++i)
         fx_tex_drop(fx[i]);
+    for (int i = 0; i < GLOW_TEXTURES; ++i)
+        fx_tex_drop(&g_fx.glow[i]);
     for (int s = 0; s < 2; ++s)
         for (int k = 0; k <= FG_MAX; ++k)
             fx_tex_drop(&g_fg.shown[s][k]);

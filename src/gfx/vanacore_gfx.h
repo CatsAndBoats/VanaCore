@@ -108,8 +108,22 @@ void vanacore_gfx_set_model(unsigned id);
 void vanacore_gfx_set_model_bare(void);
 int vanacore_gfx_models_wanted(void);
 /* The game's draws from here on are of a character's weapon an addon has glowing (vana.world.glow), in this colour (0 to 1 each; r under 0: each part in its texture's own) and this
- * strong (0 to 4); strength 0: of none. size: how far it reaches, times the usual (1; one other size a frame). Round the game's draw of the weapon's mesh (core/weaponglow.cpp), on its thread */
+ * strong (0 to 4); strength 0: of none. size: how far it reaches, times the usual (1; four sizes a frame). Round the game's draw of the weapon's mesh (core/weaponglow.cpp), on its thread */
 void vanacore_gfx_weapon_glow(float r, float g, float b, float strength, float size);
+/* How finely those glows are blurred: levels finer than the usual (0), -1 to 2 */
+void vanacore_gfx_weapon_glow_finer(int finer);
+/* Beams of light and rods for the frame being drawn (core/weaponfx.cpp: light sabers and sparks), in the world as the game draws it,
+ * each VANACORE_GFX_BEAM_FLOATS: from (x, height, y), to, its radius at each end, its kind (below), how much of it from its middle
+ * line out is whole before it fades (0 to 1; a rod's: unused), its colour at each end (0xAARRGGBB, its bits as a float's) and how
+ * strongly it glows (0 not at all). Copied. Game thread, before the scene ends; not kept for the next frame. */
+#define VANACORE_GFX_BEAM_FLOATS 13
+enum { VANACORE_GFX_BEAM_ROD, VANACORE_GFX_BEAM_OVER, VANACORE_GFX_BEAM_ADDED }; /* solid; laid over what's behind; light added to it */
+void vanacore_gfx_beams(const float* beams, unsigned count);
+/* A trail after a blade, for the frame being drawn: where the blade was, newest first, each VANACORE_GFX_TRAIL_FLOATS: its end by
+ * the hand (x, height, y), its tip and the trail's colour there (0xAARRGGBB, its bits as a float's). strength: as a beam's glow.
+ * Copied, as vanacore_gfx_beams. */
+#define VANACORE_GFX_TRAIL_FLOATS 7
+void vanacore_gfx_trail(const float* across, unsigned count, float strength);
 /* The game's 16x16 visibility probe, which it's answered "shows" for without a wait, read for real behind that (core/sight.cpp).
  * _sight: the next probe the game reads is this ticket's (1 to 0x7FFFFFFF; 0: nobody's); 1 when the last one given was taken by a
  * probe. _sight_answers: those the GPU has finished since, up to `most`, each its ticket * 2 + 1 if any of it showed. Game thread. */

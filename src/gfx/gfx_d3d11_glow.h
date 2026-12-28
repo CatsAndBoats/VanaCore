@@ -43,8 +43,7 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
         return;
     }
     const int added = tint[3] < 0.0f; /* light added, each in its own colour (gfx.h), its blur in textures of its own */
-    const float size = added ? tint[0] : 1.0f; /* the added light's reach, one other than 1 in textures of its own too */
-    FxTex* const blur = g_fx.glow + (added ? size != 1.0f ? 4 : 2 : 0);
+    const float size = added ? tint[0] : 1.0f; /* the added light's reach */
     if (!src->scene) /* its chain, from the picture as it is now */
     {
         ID3D11DeviceContext_GenerateMips(g_ctx, src->srv_mips);
@@ -58,8 +57,10 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
     uint32_t lv = 2;
     while (step > STEP_LIMIT[q] && lv < 6 && lv + 1 < (uint32_t)src->mips)
         lv++, step *= 0.5f;
+    GlowAdded way = { lv, q == 0 ? 1 : q, { step, step, step, step } };
     if (added)
-        lv = glow_added_level(src->h, (uint32_t)src->mips, q, size, &step);
+        way = glow_added_blur(src->h, (uint32_t)src->mips, q, size, (int)tint[1]), lv = way.level;
+    FxTex* const blur = g_fx.glow + (added ? glow_added_pair(lv) : 0);
     const uint32_t w = (src->w >> lv) ? (src->w >> lv) : 1, h = (src->h >> lv) ? (src->h >> lv) : 1;
     const DXGI_FORMAT RGBA = DXGI_FORMAT_R16G16B16A16_FLOAT;
     if (!fx_tex(&blur[0], RGBA, w, h) || !fx_tex(&blur[1], RGBA, w, h))
@@ -68,12 +69,13 @@ void gfx_glow(GfxTex* src, const float tint[4], const float* away)
     memset(&u, 0, sizeof u);
     memcpy(u.glow, tint, sizeof u.glow);
     u.glow[3] = added ? -tint[3] * size : tint[3] * fmaxf(g_fxs.glow_strength, 0.0f);
-    u.glow2[0] = (float)lv, u.glow2[1] = step, u.glow2[2] = added ? 0.0f : 1.0f; /* (the added light's alpha is where its weapon is) */
+    u.glow2[0] = (float)lv, u.glow2[1] = way.step[0], u.glow2[2] = added ? 0.0f : 1.0f; /* (the added light's alpha is where its weapon is) */
     fx_pass(&blur[0], FX_GLOWB, &u, &src->srv_mips, 1, 1, 0);
     u.glow2[0] = 0.0f, u.glow2[2] = 0.0f;
     fx_pass(&blur[1], FX_GLOWB, &u, &blur[0].srv, 1, 0, 1);
-    for (int again = 1; again < (added ? GLOW_ADDED_ROUNDS : q == 0 ? 1 : q); ++again)
+    for (int again = 1; again < way.rounds; ++again)
     {
+        u.glow2[1] = way.step[again];
         fx_pass(&blur[0], FX_GLOWB, &u, &blur[1].srv, 1, 1, 0);
         fx_pass(&blur[1], FX_GLOWB, &u, &blur[0].srv, 1, 0, 1);
     }

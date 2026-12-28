@@ -53,6 +53,7 @@
 #include "gfx_backend.h"
 #include "gfx_hlsl.h"
 #include "gfx_shared.h"
+#include "gfx_glow_added.h" /* GLOW_TEXTURES: the glow's blurs (gfx_glow) */
 #include "../dlss/dlss_ipc.h"
 
 #define GFX_PROBES 8 /* reads of one surface per frame that keep their own history (gfx_tex_read_async) */
@@ -2623,7 +2624,7 @@ static struct
     ID3D11SamplerState* cmp;  /* the shadow lookups': 1 where the point is no deeper than the map, filtered across texels */
     FxTex src, ao0, ao1, b1a, b1b, b2a, b2b, ra, rb, sm;
     FxTex lz[4]; /* the occlusion's depth and its smaller levels (fx_linz) */
-    FxTex glow[6]; /* VanaCore's glow's blur, across then down (gfx_glow), the added light's, and its of another reach */
+    FxTex glow[GLOW_TEXTURES]; /* VanaCore's glow's blur, across then down (gfx_glow), and the added light's, a pair to a level */
     FxTex glow_kept; /* ... the frame's glows as laid, premultiplied, at its size (gfx_glow_over_grass), and its frame */
     FxTex glow_far; /* ... and how far off each one's body starts and its middle is, laid the same way (fx_glowg) */
     uint64_t glow_kept_serial;

@@ -290,7 +290,7 @@ under each.
 | [Frame pacing (`src/core/framepacing.cpp`)](#frame-pacing-srccoreframepacingcpp) | 10 |
 | [SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)](#sse-skinning-on-amd-cpus-srccoreskinssecpp) | 1 |
 | [Skinning in ordinary memory (`src/core/skinbuf.cpp`)](#skinning-in-ordinary-memory-srccoreskinbufcpp) | 8 |
-| [A glow on weapons (`src/core/weaponglow.cpp`)](#a-glow-on-weapons-srccoreweaponglowcpp) | 1 |
+| [A glow on weapons and armour, trails and light sabers (`src/core/weaponglow.cpp`, `weaponfx.cpp`)](#a-glow-on-weapons-and-armour-trails-and-light-sabers-srccoreweaponglowcpp-weaponfxcpp) | 1 |
 | [Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)](#waits-on-dxvks-direct3d-8-srccoredxvkcpp) | 4 |
 | [Palette textures made uncompressed (`src/core/texplain.cpp`)](#palette-textures-made-uncompressed-srccoretexplaincpp) | 2 |
 | [Frame timing log and recording (`src/core/frametime.cpp`)](#frame-timing-log-and-recording-srccoreframetimecpp) | none |
@@ -941,17 +941,19 @@ Character (actor) offsets: `+0x70` its state (status at `+0x170`), `+0xE8` the f
 **CatsEyeXI address:** the call at `+0x2DC04`, in the function at `+0x2DA20`; the dispatcher at `+0x2EFE0`, with no other caller.
 **Retail:** the call at `+0x2DDF4`, the dispatcher at `+0x2F1D0` (VanaCore issue #64). Checked offline on 2026-12-12 against the unpacked builds in `build\sigverify` (stamps `694e5965` CatsEyeXI, `6ae818b4` and `6b113b4b` retail): every pattern there. Hard-coded, and checked by `kExpected`: the object's model at `+0x5E` and two-bone bit at `+0x34`; the model's vertex count at `+0x58` and locked pointers at `+0x8E`, `+0x92`, `+0x96`, `+0x9A`. Missing: `Skinning: the game's skinning call wasn't found in FFXiMain.dll` (or `isn't as expected`); the game's own way stays.
 
-#### A glow on weapons (`src/core/weaponglow.cpp`)
+#### A glow on weapons and armour, trails and light sabers (`src/core/weaponglow.cpp`, `weaponfx.cpp`)
 
-**Setting:** none: hooked the first time an addon calls `vana.world.glow` for a character who's there, and left hooked.
-**What it does:** The game draws each piece a character wears with one function, a thiscall on the piece's mesh. The mesh's name (4 letters at `+0x20`) says what it is: `wep0` and `2hs ` the main hand's, `wep1` the other hand's weapon, `wep2` a ranged weapon, `wep3` and `weps` a shield. Where the character has a glow on that slot, the renderer is told round the call, and the game's draw runs as ever.
+**Setting:** none: hooked the first time an addon calls `vana.world.glow`, `trail` or `saber` for a character who's there, and left hooked.
+**What it does:** The game draws each piece a character wears with one function, a thiscall on the piece's mesh. The mesh's name (4 letters at `+0x20`) says what it is: `wep0` and `2hs ` the main hand's, `wep1` the other hand's weapon, `wep2` a ranged weapon, `wep3` and `weps` a shield. A piece of armour is told by the first character of its directory's name (the handle at `+0x28`, its name at `+0x20`): 0 body, 1 head, 2 hands, 3 legs, 4 feet, 5 the face with its hair. Where the character has a glow on that slot, the renderer is told round the call, and the game's draw runs as ever.
+
+For a trail or a light saber the held weapon's place is read before the call: the pose's matrices (one to a bone, 4x4 row vectors, the bone's place in the last row) from the global the function loads at `+0x14` (`mov eax,[imm32]`, checked), the mesh's bone from its first vertex's reference (`+0x48`, low 7 bits) through its bone list (`+0x3C`, when `+0x32` has `0x80`), and which way it points from its one-bone vertices (`+0x42` the count; `+0x5E` the geometry, whose `+0x6E` has them, 0x18 bytes each). A weapon with a light saber in its place isn't drawn: the call is left out and the two counts its last arguments point at are set to 0, as the function's own early way out does.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
 | `kDraw` (`weaponglow.cpp`) | the mesh draw, matched at its start | `83 EC 50 53 55 56 57 8B D9 6A 00 89 5C 24 20 E8` | detour (5-byte prologue) |
 
 **CatsEyeXI address:** `+0x2DA20`, the function [Skinning in ordinary memory](#skinning-in-ordinary-memory-srccoreskinbufcpp) has a call of.
-**Retail:** `+0x2DC10`. Checked offline on 2026-12-24 against the three unpacked builds in `build\sigverify`: one match in each. Hard-coded: the mesh's name at `+0x20`; the entity's target index at `+0x74` and server id at `+0x78` (`src/core/modelcasters.cpp`). Missing: a log line, and no glow.
+**Retail:** `+0x2DC10`. Checked offline on 2026-12-24 against the three unpacked builds in `build\sigverify`: one match in each, and the load at `+0x14` in each (2026-12-28). Hard-coded: the mesh's name at `+0x20` and what's named above; the entity's target index at `+0x74` and server id at `+0x78` (`src/core/modelcasters.cpp`). Missing: a log line, and no glow, trails or light sabers.
 
 #### Palette textures made uncompressed (`src/core/texplain.cpp`)
 

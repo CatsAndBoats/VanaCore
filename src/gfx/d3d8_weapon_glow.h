@@ -1,4 +1,4 @@
-/* d3d8.c's glow on a character's weapons, in a colour an addon gives (vana.world.glow; core\weaponglow.cpp): an include unit of
+/* d3d8.c's glow on a character's weapons and armour, in colours an addon gives (vana.world.glow; core\weaponglow.cpp): an include unit of
  * d3d8.c, before draw_packet. It uses that file's statics and is no file of its own.
  *
  * The game's thread says which draws are a glowing weapon's (d3d8_weapon_glow, round the game's draw of its mesh). Each that writes
@@ -6,20 +6,22 @@
  * glow's colour into a picture of VanaCore's own, black else, against the scene's finished depth: what hides a weapon hides its
  * glow, whenever it was drawn. That picture blurred is then added to the scene (weapon_glow_lay, gfx_glow's added light), so the
  * glow follows the weapon's shape: after the scene's effects, since the settled snow they lay covers what is on the ground, and a
- * glow laid before them was cut off wherever snow was behind it (2026-12-24). The glows of another size than the usual have a
- * picture of their own, blurred that much wider or tighter: one picture has one blur. A see-through character's weapons (drawn into the glow's picture, g_glow_src: d3d8_glow_depth.h) are kept too.
+ * glow laid before them was cut off wherever snow was behind it (2026-12-24). Each size of glow has a picture of its own, blurred
+ * that much wider or tighter: one picture has one blur. The light sabers, trails and sparks (d3d8_weapon_fx.h) go into the usual size's. A see-through character's weapons (drawn into the glow's picture, g_glow_src: d3d8_glow_depth.h) are kept too.
  *
  * Nothing is kept, made or drawn while no addon has a glow on. */
 #pragma once
 
-#define WGLOW_MOST 512        /* draws kept a frame: a weapon is a few to some twenty */
+#define WGLOW_MOST 1536       /* draws kept a frame: a weapon or a piece of armour is a few to some twenty */
+#define WGLOW_SIZES 4         /* sizes of glow a frame: any more go with the nearest */
 #define WGLOW_BYTES (1u << 20) /* the most bytes copied of one of a draw's streams */
 #define WGLOW_IDLE 600        /* frames without one after which the memory and the picture are let go */
 
 typedef struct WeaponGlowDraw
 {
     GfxDraw d;
-    float strength, size;
+    float strength;
+    int pic; /* the picture its glow goes into */
     void* copy[GFX_NSTREAMS]; /* its vertices, the slot's own memory (kept from frame to frame) */
     uint32_t copy_cap[GFX_NSTREAMS];
     void* icopy;
@@ -36,8 +38,14 @@ static struct
         float most, size; /* the strongest in it, 0 none this frame; how far its glow reaches */
         GfxTex* tex;      /* w x h */
         uint32_t w, h;
-    } pic[2]; /* the usual size's, and any other's (one size a frame: only the player's own glow has one) */
+    } pic[WGLOW_SIZES]; /* the usual size's, and the others' */
+    int npic;  /* how many sizes the frame has, the usual always the first */
+    int finer; /* how many levels finer than the usual the blurs are made (vana.world.glow's resolution): -1 to 2 */
 } g_wglow;
+
+static float weapon_fx_glow_most(void); /* d3d8_weapon_fx.h */
+static void weapon_fx_glow(const GfxScene* s, float most);
+static void weapon_fx_present(void);
 
 /* From the game's thread, in turn: the draws from here on are of a weapon glowing in this colour (r under 0: its texture's own; strength 0 to 4), 0 of none; size: how far
  * the glow reaches, times the usual */
@@ -45,6 +53,27 @@ void d3d8_weapon_glow(float r, float g, float b, float strength, float size)
 {
     g_wglow.size = size;
     g_wglow.rgb[0] = r, g_wglow.rgb[1] = g, g_wglow.rgb[2] = b, g_wglow.strength = strength;
+}
+
+void d3d8_weapon_glow_finer(int finer) { g_wglow.finer = finer < -1 ? -1 : finer > 2 ? 2 : finer; }
+
+/* The picture for a glow of this size: the one of its size, a new one, or once all are taken the nearest */
+static int weapon_glow_pic(float size)
+{
+    int near_ = 0;
+    if (!g_wglow.npic)
+        g_wglow.npic = 1, g_wglow.pic[0].size = 1.0f;
+    for (int p = 0; p < g_wglow.npic; ++p)
+    {
+        if (fabsf(g_wglow.pic[p].size - size) < 0.01f)
+            return p;
+        if (fabsf(g_wglow.pic[p].size - size) < fabsf(g_wglow.pic[near_].size - size))
+            near_ = p;
+    }
+    if (g_wglow.npic >= WGLOW_SIZES)
+        return near_;
+    g_wglow.pic[g_wglow.npic].size = size;
+    return g_wglow.npic++;
 }
 
 /* The draw's vertices and indices copied into the slot: the game writes its own over before the scene ends. 0 when they can't be */
@@ -128,7 +157,7 @@ static void weapon_glow_keep(const GfxDraw* d)
     if (!into || (!*slot && !(*slot = (WeaponGlowDraw*)calloc(1, sizeof **slot))))
         return;
     WeaponGlowDraw* k = *slot;
-    k->d = *d, k->strength = g_wglow.strength, k->size = g_wglow.size;
+    k->d = *d, k->strength = g_wglow.strength, k->pic = weapon_glow_pic(g_wglow.size);
     if (!weapon_glow_copy(k, d))
         return;
     weapon_glow_flat(&k->d, g_wglow.rgb);
@@ -150,9 +179,9 @@ static void weapon_glow_drop(const GfxTex* t)
 /* The device lost, or none glowing for a while: the pictures let go */
 static void weapon_glow_lost(void)
 {
-    for (int p = 0; p < 2; ++p)
+    for (int p = 0; p < WGLOW_SIZES; ++p)
         gfx_tex_destroy(g_wglow.pic[p].tex), g_wglow.pic[p].tex = NULL, g_wglow.pic[p].most = 0.0f;
-    g_wglow.n = 0;
+    g_wglow.n = 0, g_wglow.npic = 0;
 }
 
 /* Picture p, the scene's size (w x h) */
@@ -166,17 +195,14 @@ static GfxTex* weapon_glow_picture(int p, uint32_t w, uint32_t h)
     return *tex;
 }
 
-/* Which picture a kept draw's glow is in */
-static int weapon_glow_pic(const WeaponGlowDraw* k) { return k->size != 1.0f; }
-
 /* The frame's glowing weapons of picture p into it. Each one's colour goes in as its share of the strongest, whose strength the whole
  * is then added at: a faint glow keeps all its shades */
 static void weapon_glow_fill(int p, GfxTex* depth, uint32_t w, uint32_t h)
 {
-    float most = 0.0f;
+    float most = p == 0 ? weapon_fx_glow_most() : 0.0f;
     for (uint32_t i = 0; i < g_wglow.n; ++i)
-        if (weapon_glow_pic(g_wglow.kept[i]) == p)
-            most = gfx_maxf(most, g_wglow.kept[i]->strength), g_wglow.pic[p].size = g_wglow.kept[i]->size;
+        if (g_wglow.kept[i]->pic == p)
+            most = gfx_maxf(most, g_wglow.kept[i]->strength);
     if (most <= 0.0f || !weapon_glow_picture(p, w, h))
         return;
     const uint32_t vp[6] = { 0, 0, w, h, 0, 0x3F800000u };
@@ -185,12 +211,14 @@ static void weapon_glow_fill(int p, GfxTex* depth, uint32_t w, uint32_t h)
     for (uint32_t i = 0; i < g_wglow.n; ++i)
     {
         WeaponGlowDraw* k = g_wglow.kept[i];
-        if (weapon_glow_pic(k) != p)
+        if (k->pic != p)
             continue;
         for (int c = 0; c < 3; ++c)
             k->d.u.tfactor[c] *= k->strength / most;
         gfx_draw(&k->d);
     }
+    if (p == 0)
+        weapon_fx_glow(&g_scene.s, most);
     g_wglow.pic[p].most = most;
 }
 
@@ -199,13 +227,15 @@ static void weapon_glow_scene(GfxTex* color, GfxTex* depth)
 {
     uint32_t w = 0, h = 0, face = 0, level = 0;
     const Obj* scene = obj(g_scene_obj);
-    g_wglow.pic[0].most = g_wglow.pic[1].most = 0.0f;
-    if (!g_wglow.n || !color || !depth || !scene || surface_gpu(scene, &face, &level) != color)
+    for (int p = 0; p < WGLOW_SIZES; ++p)
+        g_wglow.pic[p].most = 0.0f;
+    if ((!g_wglow.n && weapon_fx_glow_most() <= 0.0f) || !color || !depth || !scene || surface_gpu(scene, &face, &level) != color)
         return;
     d3d8_scene_size(&w, &h);
     if (!w || !h)
         return;
-    for (int p = 0; p < 2; ++p)
+    weapon_glow_pic(1.0f); /* (the first is the usual size's, whatever is kept) */
+    for (int p = 0; p < g_wglow.npic; ++p)
         weapon_glow_fill(p, depth, w, h);
     gfx_set_targets(color, 0, 0, depth);
 }
@@ -213,14 +243,14 @@ static void weapon_glow_scene(GfxTex* color, GfxTex* depth)
 /* ... and after them, before the game's own effects are drawn over the scene: the pictures' glow added to it */
 static void weapon_glow_lay(GfxTex* color, GfxTex* depth)
 {
-    for (int p = 0; p < 2; ++p)
+    for (int p = 0; p < WGLOW_SIZES; ++p)
     {
         const float most = g_wglow.pic[p].most;
         if (most <= 0.0f || !g_wglow.pic[p].tex)
             continue;
         g_wglow.pic[p].most = 0.0f;
         gfx_set_targets(color, 0, 0, depth);
-        const float tint[4] = { g_wglow.pic[p].size, 0.0f, 0.0f, -most }; /* (under 0: added light, gfx.h gfx_glow) */
+        const float tint[4] = { g_wglow.pic[p].size, (float)g_wglow.finer, 0.0f, -most }; /* (under 0: added light, gfx.h gfx_glow) */
         gfx_glow(g_wglow.pic[p].tex, tint, NULL);
     }
 }
@@ -228,8 +258,9 @@ static void weapon_glow_lay(GfxTex* color, GfxTex* depth)
 /* At Present: the frame's are done with, and after a while without any, their memory and the pictures */
 static void weapon_glow_present(void)
 {
-    g_wglow.idle = g_wglow.n ? 0 : g_wglow.idle + 1;
-    g_wglow.n = 0;
+    g_wglow.idle = g_wglow.n || weapon_fx_glow_most() > 0.0f ? 0 : g_wglow.idle + 1;
+    g_wglow.n = 0, g_wglow.npic = 0;
+    weapon_fx_present();
     if (g_wglow.idle != WGLOW_IDLE)
         return;
     weapon_glow_lost();

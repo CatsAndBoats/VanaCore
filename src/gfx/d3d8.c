@@ -124,6 +124,7 @@ static uint32_t g_water_tiles; /* VanaCore's water drawn since the last Present 
 static void water_feet_turn(void); /* d3d8_water.h: the waterfalls' feet seen this frame are the next frame's */
 static void water_kept_drop(const GfxTex* t, const GfxBuf* b); /* d3d8_water.h: a draw kept for the water pass that reads them is dropped */
 static void weapon_glow_drop(const GfxTex* t), weapon_glow_lost(void), weapon_glow_present(void), weapon_glow_scene(GfxTex* color, GfxTex* depth), weapon_glow_lay(GfxTex* color, GfxTex* depth); /* d3d8_weapon_glow.h */
+static void weapon_fx_solid(GfxTex* color, GfxTex* depth, const GfxScene* s), weapon_fx_lay(GfxTex* color, GfxTex* depth, const GfxScene* s); /* d3d8_weapon_fx.h */
 static uint32_t g_water_shape_tiles; /* of them, tiles found by their shape: the game's layers over them go (water_layer) */
 static uint32_t g_water_kept_n; /* of them, kept for the water pass (d3d8_water.h water_keep), drawn at the scene's end (water_pass) */
 static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s);
@@ -4420,6 +4421,7 @@ static void scene_finish(const char* why)
         water_pass(g_scene.rt, g_grass_depth, &g_scene.s); /* VanaCore's water over the world, the grass under it (d3d8_water.h) */
         gfx_work(GFX_WORK_BIRDS);
         birds_scene(g_scene.rt, g_grass_depth, &g_scene.s); /* MassBirds over the water, under the rain (birds.c) */
+        weapon_fx_solid(g_scene.rt, g_grass_depth, &g_scene.s); /* light sabers' hilts (d3d8_weapon_fx.h) */
         weapon_glow_scene(g_scene.rt, g_grass_depth); /* the glow on characters' weapons, made ready (d3d8_weapon_glow.h) */
         gfx_work(GFX_WORK_RAIN);
         rain_pass(g_scene.rt, g_grass_depth, &g_scene.s);  /* VanaCore's rain over it all (d3d8_rain.h) */
@@ -4437,6 +4439,7 @@ static void scene_finish(const char* why)
         gfx_work(-1);
         gfx_scene_done(g_scene.rt, &g_scene.s);
         weapon_glow_lay(g_scene.rt, g_grass_depth); /* (after the snow the effects lay) */
+        weapon_fx_lay(g_scene.rt, g_grass_depth, &g_scene.s); /* light sabers, trails and sparks */
         if (wx_late)
         {
             gfx_work(GFX_WORK_WEATHER); /* (its GPU time is in the interface held for DLSS: it's drawn there) */
@@ -6113,7 +6116,8 @@ static void window_look(GfxDraw* d, int window_scaled, int window_tinted)
 #include "d3d8_kerb.h"     /* kerb_after: VanaCore's kerbs where the paving changes, drawn after the frame's first relief paving */
 #include "d3d8_sundisc.h"  /* sundisc_after: [graphics.effects] sun_disc, a disc drawn after the game's sun glow */
 #include "d3d8_glow_depth.h" /* glow_depth: a solid glowing or see-through body's depth into the world's */
-#include "d3d8_weapon_glow.h" /* weapon_glow_keep, _scene: an addon's glow on characters' weapons (vana.world.glow) */
+#include "d3d8_weapon_glow.h" /* weapon_glow_keep, _scene: an addon's glow on characters' weapons and armour (vana.world.glow) */
+#include "d3d8_weapon_fx.h" /* weapon_fx_solid, _lay: light sabers, trails and sparks (vana.world.saber, trail, sparks) */
 
 /* d3d8_drop_draws: how deep in windows drawn into nothing (gamewin.cpp) the game is */
 static int g_drop_draws;

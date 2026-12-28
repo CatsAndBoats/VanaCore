@@ -788,6 +788,30 @@ void vanacore_gfx_weapon_glow(float r, float g, float b, float strength, float s
     if (g_start_ok)
         IN_TURN(d3d8_weapon_glow, fbits(r), fbits(g), fbits(b), fbits(strength), fbits(size));
 }
+void vanacore_gfx_weapon_glow_finer(int finer)
+{
+    if (g_start_ok)
+        IN_TURN(d3d8_weapon_glow_finer, (uint32_t)finer);
+}
+static void q_beams(const uint32_t* a, const void* b) { d3d8_weapon_beams((const float*)b, a[0]); }
+void vanacore_gfx_beams(const float* beams, unsigned count)
+{
+    const uint32_t a[1] = { count };
+    if (g_start_ok && beams && count && !d3d8_fe_queue(q_beams, a, 1, beams, 4u * VANACORE_GFX_BEAM_FLOATS * count))
+        d3d8_fe_sync(), d3d8_weapon_beams(beams, count);
+}
+static void q_trail(const uint32_t* a, const void* b)
+{
+    float strength;
+    memcpy(&strength, &a[1], sizeof strength);
+    d3d8_weapon_trail((const float*)b, a[0], strength);
+}
+void vanacore_gfx_trail(const float* across, unsigned count, float strength)
+{
+    const uint32_t a[2] = { count, fbits(strength) };
+    if (g_start_ok && across && count && !d3d8_fe_queue(q_trail, a, 2, across, 4u * VANACORE_GFX_TRAIL_FLOATS * count))
+        d3d8_fe_sync(), d3d8_weapon_trail(across, count, strength);
+}
 int vanacore_gfx_models_wanted(void) { return g_start_ok && (snow_models_wanted() || d3d8_settle_wanted()); } /* (numbers the settings set: no wait) */
 void vanacore_gfx_set_zone_lights(const float* lights, unsigned count, const float* places, unsigned nplaces)
 {

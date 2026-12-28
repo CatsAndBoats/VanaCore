@@ -5,10 +5,10 @@
 
 struct lua_State;
 
-// A glow in a colour of an addon's on a character's weapons alone (vana.world.glow, docs\addons\18-widgets.md). The game draws
-// each piece a character wears with a function of its own, given the piece's mesh, and the mesh's name says which hand it's for:
-// the draws made in it are told to the renderer as glowing (vanacore_gfx_weapon_glow, src\gfx\d3d8_weapon_glow.h). Direct3D 12 and
-// 11; only this player's game shows it. Nothing is hooked until a glow is first asked for. Only used from the game's thread.
+// A glow in an addon's colours on a character's weapons and armour (vana.world.glow, docs\addons\18-widgets.md). The game draws
+// each piece a character wears with a function of its own, given the piece's mesh, whose name or directory says which piece it is
+// (weaponparts.hpp's slots): the draws made in it are told to the renderer as glowing (vanacore_gfx_weapon_glow, src\gfx\d3d8_weapon_glow.h). Direct3D 12 and
+// 11; only this player's game shows it. Light sabers and weapon trails (weaponfx.cpp) go by the same hook. Nothing is hooked until one is first asked for. Only used from the game's thread.
 //
 // VanaCore's own (/vana > Mods > ???), an orange on the main, sub and ranged weapons, where no addon has that weapon glowing:
 //   [client] weaponglow=0         1: on the player's own character's, and its look alone:

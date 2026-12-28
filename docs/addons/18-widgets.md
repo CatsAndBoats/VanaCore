@@ -14,7 +14,7 @@ waymarks](#rings-of-light-on-the-ground-vanaworldmarks) drawn on the ground by t
 ground under a pixel](#where-is-a-point-vanaworldto_screen-vanaworldvisible-and-vanaworldpick) for putting one down with the
 mouse (`vana.world.pick`), [where a name is](#where-a-name-is-vanaworldname_at) on the screen (`vana.world.name_at`),
 [lights of your own](#lights-of-your-own-vanaworldlights) lighting the world round them (`vana.world.lights`), and [a glow on
-a character's weapons](#a-glow-on-weapons-vanaworldglow) (`vana.world.glow`).
+a character's weapons and armour](#a-glow-on-weapons-and-armour-vanaworldglow) (`vana.world.glow`), [weapon trails](#weapon-trails-vanaworldtrail), [light sabers](#light-sabers-vanaworldsaber) and [sparks](#sparks-vanaworldsparks).
 
 ```lua
 local star = vana.ui.text({ text = '*', size = 18, color = '#FFD040', background = '#00000000' })
@@ -284,7 +284,7 @@ Your lights, VanaCore's own (`addons\vanacore\vana\data\lights.json`) and every 
 24 places, the nearest the camera lit. They need the renderer `d3d12` with the lamps on (/vana > Graphics > Lighting, Indoor &
 Dungeon Lighting); elsewhere nothing is lit. **VanaCore 0.9.48 or later** (`vana.world.lights` is `nil` before).
 
-## A glow on weapons: `vana.world.glow`
+## A glow on weapons and armour: `vana.world.glow`
 
 ```lua
 local me = vana.game.party().members[1].target_index
@@ -293,13 +293,26 @@ vana.world.glow(me)   -- off that character
 vana.world.glow()     -- off everyone this addon has glowing
 ```
 
-A glow in a colour of yours round a character's weapons alone, following each weapon's own shape as it moves. Only the player's
-own game shows it. `index` is the character's target index: the player's own, or anyone else's.
+A glow in a colour of yours round a character's weapons, or any piece of what they wear, following its own shape as it moves. Only
+the player's own game shows it. `index` is the character's target index: the player's own, or anyone else's.
 
-- `slots`: which weapons, a list of `'main'`, `'sub'` (the other hand's weapon), `'shield'` and `'ranged'`. Left out: main and
-  sub. A slot with nothing in it, or whose weapon the game isn't showing, has no glow.
+- `slots`: which pieces, a list of `'main'`, `'sub'` (the other hand's weapon), `'shield'`, `'ranged'`, `'head'`, `'body'`, `'hands'`,
+  `'legs'`, `'feet'` and `'face'` (the face with its hair). Left out: main and sub. A slot with nothing in it, or whose weapon the
+  game isn't showing, has no glow.
 - `color`: `'#RRGGBB'` (white).
+- `match`: `true` for each part in its own texture's colours in place of `color`.
 - `strength`: 0 to 4 (1). 0 shows nothing.
+- `size`: how far it reaches, 0.25 to 3 times the usual (1). Up to four sizes show at once; any more go with the nearest of them.
+- `resolution`: how finely the glow is drawn, 1 to 4 (2). Finer keeps closer to the shape and costs the graphics card more. It's
+  one for the whole screen: the finest asked for.
+- `pieces`: a look for each piece in place of `slots`, by its name:
+
+```lua
+vana.world.glow(me, { resolution = 3, pieces = {
+    main = { color = '#FF6A20', strength = 1.5 },
+    body = { match = true, strength = 0.6, size = 0.8 },
+} })
+```
 
 It returns `true` when that character is there, else `false`, and nothing is kept for one who isn't. Each call replaces this addon's
 glow on that character. It costs next to nothing to call every frame, so breathing and flares are a new `strength` each time:
@@ -320,4 +333,56 @@ the addon takes all of its glows off. Where two addons have the same weapon glow
 What hides a weapon hides its glow. The look is VanaCore's own and doesn't follow the player's trust and avatar glow
 settings. An option that's wrong (a slot not in the list above, a `color` that isn't `'#RRGGBB'`) is an error, and the glow set before
 stays. It needs the renderer `d3d12` or `d3d11`; with any other nothing shows. **VanaCore 0.9.90 or later**
-(`vana.world.glow` is `nil` before).
+(`vana.world.glow` is `nil` before). `match`, `size`, `resolution`, `pieces` and the armour's slots are newer: they're there when
+`vana.world.trail` is.
+
+## Weapon trails: `vana.world.trail`
+
+```lua
+vana.world.trail(me, { color = '#FFB060', color2 = '#FF3A10', time = 0.3 })
+vana.world.trail(me)   -- off that character
+vana.world.trail()     -- off everyone this addon has one on
+```
+
+A trail of light after a character's weapon as it swings; one that's carried, or held still, leaves none. It starts at the hand and
+goes the way the weapon points.
+
+- `slots`: `'main'`, `'sub'` or both (both).
+- `color`, `color2`: as it starts, and as it fades (`color`). `'#RRGGBB'`.
+- `length`: how long the weapon is, 0.1 to 5 yalms from the hand (1.1). On a light saber it's the saber's.
+- `time`: seconds until it's gone, 0.05 to 2 (0.3).
+- `strength`: 0 to 4 (1).
+
+Like a glow it's kept until it's taken off, the character leaves or the addon unloads, and it returns whether they're there.
+
+## Light sabers: `vana.world.saber`
+
+```lua
+vana.world.saber(me, { color = '#2F80FF', color2 = '#FF2020', lit = fighting })
+```
+
+A light saber in place of a character's weapon, which isn't drawn while it's on. Called and kept as a trail is.
+
+- `slots`: `'main'`, `'sub'` or both (both). A hand with no weapon in it has none.
+- `color`, `color2`: the main hand's (blue), and the other hand's (`color`).
+- `length`: the blade's, 0.2 to 5 yalms (1.1). `width`: 0.25 to 4 times the usual (1).
+- `strength`: how strongly it glows, 0 to 4 (1.5). `resolution`: as the glow's.
+- `hilt`: `false` for the blade alone (`true`).
+- `lit`: `false` draws the blade in, and `true` out again; its hilt stays (`true`).
+
+## Sparks: `vana.world.sparks`
+
+```lua
+vana.world.sparks(target, { from = me, color = '#FFC060', amount = 28 })
+```
+
+Sparks where a blow lands on the character or monster at target index `target`, once for each call. The server says a blow has hit
+before its swing is seen, so they wait for the weapon in `hand` of the attacker, `from`, to come nearest the target.
+
+- `from`: the attacker's target index. The sparks fly from the target's side nearest them.
+- `hand`: `'main'` (the default), `'sub'` or `'ranged'`, which waits for no weapon.
+- `wait`: seconds after which they fly anyway, 0 to 3 (0.6).
+- `color`: `'#RRGGBB'` (a warm yellow). `amount`: 1 to 160 (28). `size`: 0.25 to 4 times the usual (1).
+
+It returns whether the target is there. Trails, light sabers and sparks need the renderer `d3d12` or `d3d11`, as the glow does, and a
+**VanaCore newer than 0.9.102** (each is `nil` before).

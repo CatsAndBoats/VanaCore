@@ -73,6 +73,10 @@ void d3d8_set_label(uint32_t id);
 /* the draws from here on are of a character's weapon glowing in this colour, strength 0 to 4, 0 of none, its reach times
  * size (vanacore_gfx_weapon_glow) */
 void d3d8_weapon_glow(float r, float g, float b, float strength, float size);
+void d3d8_weapon_glow_finer(int finer);
+/* ... light sabers, sparks and trails, for the frame being drawn (vanacore_gfx_beams, vanacore_gfx_trail) */
+void d3d8_weapon_beams(const float* beams, uint32_t count);
+void d3d8_weapon_trail(const float* across, uint32_t count, float strength);
 /* the light on the characters (players, NPCs, monsters) times k ([graphics] characters.brightness); 1 as the game has it */
 void d3d8_set_character_light(float k);
 /* the least ambient light on the characters, 0 to 1 ([graphics] characters.ambient); 0 off */
