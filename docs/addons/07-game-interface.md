@@ -242,10 +242,11 @@ The first window of that name that's up, as it stands, or `nil`:
 | `focused` | It's the window the keys go to |
 | `closing` | It's closing (its last frames) |
 | `hidden` | An addon hides it (`hide(window)`) |
-| `drawn` | `lines` and `pictures` are from a draw of it: `false` the first time you ask for a window (see below) |
+| `drawn` | `lines`, `pictures` and `players` are from a draw of it: `false` the first time you ask for a window (see below) |
 | `rows` | Its buttons, a list in order of id: `{ id, text, x, y, w, h, cursor, disabled, drawn, state }` each (`rows[1]` is the lowest id, not id 1: find a row by `row.id`) |
 | `lines` | The text its last draw made, in runs: `{ text, x, y, w, h, color }` each |
 | `pictures` | The pictures its last draw made that aren't letters or button bars: `{ name, x, y, w, h, color }` each |
+| `players` | The players its last draw listed with their jobs: `{ name, main_job, main_job_level, sub_job, sub_job_level, x, y, w, h }` each |
 
 - **`rows`** are the window's buttons: the main menu's items, a Config page's, the Party menu's. `id` is the game's
   number for the row, the one `cursor`, `press` and `on`'s `e.item` use. `text` is the label the player sees on
@@ -264,7 +265,13 @@ The first window of that name that's up, as it stands, or `nil`:
 - **`pictures`** are the rest of what it drew, by the game's name for the picture (`'menu    keytop'`): icons, on/off
   boxes, arrows, its frame's pieces. What a picture means depends on the window: look at a window's once with
   `vana.gameui.window` and you'll see which names to look for.
-- **Reading starts the keeping.** `lines` and `pictures` come from the window's draws, which VanaCore keeps only for the
+- **`players`** are the lines of a list that shows jobs (`/sea`'s results, the linkshell list), which the game draws as
+  pictures, so they aren't in `lines`. One for each line on screen now, top to bottom; scrolling is a new draw with other
+  players. `main_job` and `sub_job` are job ids ([the table](04-game-data.md)), `x, y, w, h` the jobs' place on the line.
+  You get what the game shows the player: with `/anon` on, or no sub job, the ids and levels are 0. `name` is `''` in the
+  few lists that don't have it there: match the line by `y`. Empty for every other window. VanaCore 0.9.102 and older
+  have no `players` (`nil`).
+- **Reading starts the keeping.** `lines`, `pictures` and `players` come from the window's draws, which VanaCore keeps only for the
   windows addons watch (`watch`, below) or have asked about in the last 3 seconds. So the first `window()` of a window
   nobody watches has `drawn = false` and no lines. Use `watch` instead: its `e.window` is always whole.
 - Places are the screen's pixels. A window that isn't drawn still has its place, where the game would draw it.
@@ -295,6 +302,18 @@ addon unloads too.
 local menus = {}   -- name -> the window as last drawn
 vana.gameui.watch({ 'main_menu', 'config_menu', 'prty1' }, function (e)
     menus[e.name] = e.window
+end)
+```
+
+The jobs in a player list, `'scresult'` (`/sea`'s results) here:
+
+```lua
+vana.gameui.watch('scresult', function (e)
+    for _, p in ipairs(e.window and e.window.players or {}) do
+        if p.main_job > 0 then
+            print(('%s: job %d level %d, sub job %d level %d'):format(p.name, p.main_job, p.main_job_level, p.sub_job, p.sub_job_level))
+        end
+    end
 end)
 ```
 

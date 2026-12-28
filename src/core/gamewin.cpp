@@ -19,6 +19,7 @@
 #include "chatfont.hpp"
 #include "gameui.hpp"
 #include "gametext.hpp"
+#include "imports.hpp"
 #include "log.hpp"
 #include "rowlabels.hpp"
 #include "scan.hpp"
@@ -95,6 +96,7 @@ struct Capture {
     ULONGLONG at = 0;
     std::vector<Glyph> glyphs;
     std::vector<Picture> pictures;
+    std::vector<Player> players;
 };
 
 struct Watch {
@@ -122,6 +124,8 @@ std::vector<Seen> g_seen;
 std::vector<Capture> g_captures;
 Capture* g_now = nullptr; // the window being drawn's, while it's kept
 bool g_ever = false;      // a window was read or watched: the quad hook is wanted
+
+#include "gamewin_players.h" // hook_jobs: the player lists' jobs, kept in g_now
 
 void search()
 {
@@ -600,6 +604,10 @@ std::uint64_t signature(const void* window, const Capture& c)
     }
     for (const Picture& p : c.pictures)
         h = fnv(fnv(fnv(h, p.name.data(), p.name.size()), &p.rect, sizeof p.rect), &p.colour, sizeof p.colour);
+    for (const Player& p : c.players) {
+        const int jobs[] = {p.main_job, p.main_job_level, p.sub_job, p.sub_job_level};
+        h = fnv(fnv(fnv(h, p.name.data(), p.name.size()), &p.rect, sizeof p.rect), jobs, sizeof jobs);
+    }
     return h;
 }
 
@@ -684,6 +692,7 @@ bool read(const std::string& name, Window& out)
     if (out.drawn) {
         out.lines = lines_of(drawn->glyphs);
         out.pictures = drawn->pictures;
+        out.players = drawn->players;
     }
     read_rows_into(window, w, out.drawn ? &*drawn : nullptr, out.rows);
     return true;
@@ -782,6 +791,8 @@ Drawing::Drawing(const void* ctrl) : ctrl_(ctrl)
     c.at = GetTickCount64();
     c.glyphs.clear();
     c.pictures.clear();
+    c.players.clear();
+    hook_jobs();
     g_now = &c;
     kept_ = true;
 }

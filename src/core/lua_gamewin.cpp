@@ -116,6 +116,23 @@ void push_pictures(lua_State* L, const Screen& s, const std::vector<gamewin::Pic
     lua_setfield(L, -2, "pictures");
 }
 
+void push_players(lua_State* L, const Screen& s, const std::vector<gamewin::Player>& players)
+{
+    lua_createtable(L, static_cast<int>(players.size()), 0);
+    int i = 0;
+    for (const gamewin::Player& player : players) {
+        lua_createtable(L, 0, 9);
+        set_string(L, "name", player.name);
+        set_rect(L, s, player.rect);
+        set_number(L, "main_job", player.main_job);
+        set_number(L, "main_job_level", player.main_job_level);
+        set_number(L, "sub_job", player.sub_job);
+        set_number(L, "sub_job_level", player.sub_job_level);
+        lua_rawseti(L, -2, ++i);
+    }
+    lua_setfield(L, -2, "players");
+}
+
 // gameui.window(name): one of the game's windows as it stands ('menuwind', as menu_open names it), nil when it isn't up
 int window(lua_State* L)
 {
@@ -126,7 +143,7 @@ int window(lua_State* L)
         return 1;
     }
     const Screen s = screen();
-    lua_createtable(L, 0, 16);
+    lua_createtable(L, 0, 17);
     set_string(L, "name", w.name);
     set_number(L, "scale", set_rect(L, s, w.rect));
     set_number(L, "cursor", w.cursor);
@@ -138,6 +155,7 @@ int window(lua_State* L)
     push_rows(L, s, w.rows);
     push_lines(L, s, w.lines);
     push_pictures(L, s, w.pictures);
+    push_players(L, s, w.players);
     return 1;
 }
 
