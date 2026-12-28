@@ -7108,6 +7108,11 @@ local TABS = {
                 place('Position', 'party', 'X: its right edge. Y: its bottom edge.', 99.4, 99, 'party'),
                 anchor('party', true),
                 scaled('party'),
+                element('Password Box', 'Windows'), -- (where an NPC's password is typed: Castle Oztroja's Brass Statues)
+                subheader('Position'),
+                place('Position', 'passinput', 'X: its left edge. Y: its bottom edge. Where you type a password, as at Castle Oztroja\'s Brass Statues.', 0.8, 98.5, 'passinput'),
+                scaled('passinput'),
+                anchor('passinput'),
                 element('Region Map', 'Maps'),
                 subheader('Layout'),
                 (function (row) row.rebuild = true return row end)( -- the rows below lock and unlock by it

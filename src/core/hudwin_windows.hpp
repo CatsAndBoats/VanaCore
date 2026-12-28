@@ -202,6 +202,11 @@ Window g_windows[] = {
     // left edge, Y its bottom. Its text goes with its window (SetLocate from Lua, seen live), and the game doesn't put it
     // back. Its bottom anchor keeps it out of the top-left 512 x 448, so Menu Content never took it
     {"commentwin", L"Comment window", kMove | kHide | kFrame, {"menu    comment "}, 0, 1, 0.8, 87.3, 366, 56},
+    // the box a password is typed into (the Brass Statues' in Castle Oztroja: "menu    passinpu", opened at 0x10204C60, laid
+    // out at 16, 410 - 382, 432 of the 512 x 448 and anchored to the bottom, read live 2026-12-28), X its left edge, Y its
+    // bottom. Its draw (0x10204D60) puts the prompt and the text by the window's own place each frame, so they go with it.
+    // No Hide: it would still be taking the keys. (Not "password": a setting named so is left out of a report, stats_shadows.hpp)
+    {"passinput", L"Password box", kMove, {"menu    passinpu"}, 0, 1, 0.8, 98.5, 366, 22},
     // the gauge of your HP, MP and TP the Commands menu puts up while you fight ("menu    gaugewin", laid out at 16, 48
     // with the top-left windows: 139, 135 with Menu Content moved, seen 2026-10-22), X and Y its top left; hpgauge.hide
     // leaves it out. Off, Menu Content moves it as it did (kContent)

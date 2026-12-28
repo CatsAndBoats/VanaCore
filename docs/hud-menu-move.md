@@ -119,7 +119,7 @@ Watch for (seen with other windows):
   sit under Main Menu as a subheader, so `missions = 'Main Menu'`).
 - `data.lua` has CRLF line endings (since 2026-10-22); a scripted edit has to match `\r\n`.
 
-Done so far: `expwin` (the Level / EXP box under the Status window, `level`; `kStatus`), `commentwin` (the comment box at the bottom left, `comment`: a checked player's bazaar message under the Check window and a search result's comment, one layout made from several places, 0x1013347A, 0x1020BFE6...; anchored to the bottom edge, so X its left and Y its bottom, anchor 0, 1; never Menu Content's), `auction` (Auction menu, own section), `missions` (Mission menu, under Main Menu), `statusmenu` (with
+Done so far: `expwin` (the Level / EXP box under the Status window, `level`; `kStatus`), `commentwin` (the comment box at the bottom left, `comment`: a checked player's bazaar message under the Check window and a search result's comment, one layout made from several places, 0x1013347A, 0x1020BFE6...; anchored to the bottom edge, so X its left and Y its bottom, anchor 0, 1; never Menu Content's), `passinput` (the password box, `passinpu`, anchored the same way), `auction` (Auction menu, own section), `missions` (Mission menu, under Main Menu), `statusmenu` (with
 Unity's `ut_menu` and Merit Points' `merit1/2/3`), `magicmenu` (`mgcmenu`), `abilitymenu` (`abimenu`, `mp_mnabi`),
 `synthmenu` (`cmbmenu`, `cmbhwin`), `partymenu` (`prty1`...`prty8`, `prty5us/fr/de`; not the invite's `prtyjoin`),
 `sortmenu` (the lists' Options boxes, `mgcsortw`, `abisortw`, `itmsortw`, ...), `sortconfirm` (their Auto's Yes/No, `sortyn`, laid out at 384, 124 on the right; not a follower), `fulllog` (the chat maximized; `kHeight`),

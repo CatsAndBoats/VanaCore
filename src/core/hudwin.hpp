@@ -71,6 +71,8 @@
 //                          a search result's comment: "menu    comment "): X its left edge, Y its bottom;
 //                          commentwin.hide leaves it out; commentwin.keep=1 keeps it up while the Check window's cursor
 //                          is on an item (the game closes it for the item's details: hudwin_comment.h)
+//   passinput.move/.x/.y   the box a password is typed into (Castle Oztroja's Brass Statues: "menu    passinpu"): X its left
+//                          edge, Y its bottom. No hide
 //   itemdetails.move/.x/.y every item description ("iteminfo", "item4inf"... "itemx12i"): X and Y its top left; off, it
 //                          goes with its list as before
 //   <id>.scale             a percent (50 to 200, 100 the game's): the window drawn that many times its size about its

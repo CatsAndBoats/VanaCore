@@ -6166,7 +6166,7 @@ hud.NAMES = { action = 'Action Menu', actionmagic = 'Action Menu: Magic Sub-Menu
               conqbalance = 'Conquest: Balance', conqpoints = 'Conquest: Points', conqcontrol = 'Conquest: Regional Control',
               besorders = 'Besieged: Orders', besstanding = 'Besieged: Standing', colorank = 'Colonization: Rank',
               colobayld = 'Colonization: Bayld', mapcontrols = 'Map: Controls', ['equip.stats'] = 'Equipment Stats',
-              ['equip.stats.check'] = 'Check Window Stats', battletimer = 'Battle Timer', shopconfirm = 'Shop Confirm' }
+              ['equip.stats.check'] = 'Check Window Stats', battletimer = 'Battle Timer', shopconfirm = 'Shop Confirm', passinput = 'Password Box' }
 -- which side of a box snaps to the grid ([vana] hud.anchor.<id>, data.lua's Anchor rows): each its own; the windows at the
 -- right of the screen snap their right edges unless set. A box can go by another's instead (its id -> the other's): none do
 hud.ANCHOR_OF = {}
