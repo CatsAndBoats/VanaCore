@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.102
+
+### Fixed
+- The game should no longer crash as it starts when Windows briefly refuses to open one of its data files. The game doesn't check its first one, ROM\0\0.DAT: refused with "access denied" for a moment, it was used as if it had loaded, and the game crashed at FFXiMain.dll+0x6B41D. A DAT under the FFXI folder that Windows refuses to open for reading (access denied, or in use) is now tried again every 50 ms for up to 2 seconds, and for 6 seconds over a whole game, after which a refusal is taken as it comes. Files that are missing, opened to write, or not the game's are left as they were. Each refusal is written to the log with how long it took (src\core\pivot.cpp)
+
 ## 0.9.101
 
 ### Changed
