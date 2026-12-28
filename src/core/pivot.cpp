@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -32,6 +33,9 @@ constexpr size_t kLogged = 20; // files logged as they're served, unless [pivot]
 constexpr const wchar_t* kServer = L"catseyexi"; // the server's own overlay (server_first())
 constexpr DWORD kPoll = 500;       // ms between watch()'s looks at the ini
 constexpr ULONGLONG kQuiet = 1500; // ms the root folder is left alone before its overlays are listed again
+constexpr DWORD kRetry = 50;       // ms between tries at a DAT Windows refuses to open (open_dat())
+constexpr ULONGLONG kPatience = 2000;    // ms one DAT is tried for
+constexpr ULONGLONG kPatienceAll = 6000; // and all of them, in a game: past it a refusal is taken as it comes
 constexpr ULONGLONG kSettle = 300; // ms after the ini changes: the /vana Pivot tab writes [pivot.order] a key at a time
 
 struct Overlay {
@@ -286,22 +290,75 @@ ORIGINAL(FindFirstFileW);
 ORIGINAL(FindFirstFileExA);
 ORIGINAL(FindFirstFileExW);
 
+// True for a DAT under the FFXI folder
+bool game_dat(const std::wstring& path)
+{
+    const std::wstring* ffxi = g_ffxi.load(std::memory_order_acquire);
+    wchar_t full[MAX_PATH * 2];
+    const DWORD length = GetFullPathNameW(path.c_str(), static_cast<DWORD>(std::size(full)), full, nullptr);
+    if (ffxi == nullptr || length <= ffxi->size() + 4 || length >= std::size(full))
+        return false;
+    const std::wstring key = lower(std::wstring_view(full, length));
+    return key.compare(0, ffxi->size(), *ffxi) == 0 && key.compare(key.size() - 4, 4, L".dat") == 0;
+}
+
+// Opens a file with `open`. A DAT of the game's that Windows refuses to open for reading (denied, or in use) is tried
+// again for a moment: the game doesn't check its first one, ROM\0\0.DAT, and crashed at FFXiMain.dll+0x6B41D when it was
+// denied, in the first game after a restart of the PC, where the game started a second later opened it.
+template <typename Char, typename Open>
+HANDLE open_dat(const Char* asked, Use use, const Open& open)
+{
+    static std::atomic<ULONGLONG> waited{0}; // ms, by every DAT so far
+    const HANDLE first = open();
+    if (first != INVALID_HANDLE_VALUE || use != Use::Read)
+        return first;
+    const DWORD refused = GetLastError();
+    if (refused != ERROR_ACCESS_DENIED && refused != ERROR_SHARING_VIOLATION)
+        return first;
+    std::wstring path;
+    if constexpr (std::is_same_v<Char, char>)
+        path = wide(asked);
+    else
+        path = asked;
+    if (waited.load() >= kPatienceAll || !game_dat(path)) {
+        SetLastError(refused);
+        return first;
+    }
+    const ULONGLONG start = GetTickCount64();
+    HANDLE file = first;
+    DWORD error = refused;
+    ULONGLONG took = 0;
+    while (file == INVALID_HANDLE_VALUE && (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION) && took < kPatience) {
+        Sleep(kRetry);
+        file = open();
+        error = GetLastError();
+        took = GetTickCount64() - start;
+    }
+    waited += took;
+    log::write(L"Pivot: Windows refused to open %ls (error %lu): %ls after %llu ms", path.c_str(), refused,
+               file != INVALID_HANDLE_VALUE ? L"opened" : L"still refused", took);
+    SetLastError(error);
+    return file;
+}
+
 // The ANSI functions open an overlay's file through the wide ones, so any folder name works; the
 // FindFirstFile ones can't (the found file comes back in the caller's form).
 HANDLE WINAPI create_file_a(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition,
                             DWORD flags, HANDLE templ)
 {
     std::wstring overlay;
-    if (find(path, overlay, opening(access, disposition), true))
+    const Use use = opening(access, disposition);
+    if (find(path, overlay, use, true))
         return g_CreateFileW(overlay.c_str(), access, share, security, disposition, flags, templ);
-    return g_CreateFileA(path, access, share, security, disposition, flags, templ);
+    return open_dat(path, use, [&] { return g_CreateFileA(path, access, share, security, disposition, flags, templ); });
 }
 HANDLE WINAPI create_file_w(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition,
                             DWORD flags, HANDLE templ)
 {
     std::wstring overlay;
-    return g_CreateFileW(find(path, overlay, opening(access, disposition), true) ? overlay.c_str() : path, access, share,
-                         security, disposition, flags, templ);
+    const Use use = opening(access, disposition);
+    const wchar_t* const file = find(path, overlay, use, true) ? overlay.c_str() : path;
+    return open_dat(file, use, [&] { return g_CreateFileW(file, access, share, security, disposition, flags, templ); });
 }
 DWORD WINAPI get_file_attributes_a(LPCSTR path)
 {
