@@ -97,6 +97,8 @@ std::uint32_t __fastcall draw(std::uintptr_t mesh, void* edx, Args args)
     const int slot = g_glows || weaponfx::any() ? slot_of(mesh) : kSlots;
     if (slot < kHeld && weaponfx::held(mesh, slot))
         return undrawn(args); // (a light saber's in its place)
+    if (slot >= kHeld)
+        weaponfx::flesh(mesh);
     const Look* const look = slot < kSlots ? g_now[slot] : nullptr;
     if (look != nullptr)
         vanacore_gfx_weapon_glow(look->colour.r, look->colour.g, look->colour.b, look->strength, look->size);

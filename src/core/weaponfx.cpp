@@ -152,7 +152,7 @@ struct Blade {
     std::uint32_t id = 0;
     unsigned frame = 0;
     double at = 0;
-    Vec along;               // its tip from the hand, the last time
+    Vec grip, along;         // the hand, and its tip from there, the last time
     float light = 0;         // how far a light saber is out, 0 to 1
     float bright = 0;
     std::deque<Across> path; // newest first
@@ -168,6 +168,7 @@ double g_measured = 0; // when the shapes were last forgotten
 unsigned g_index = 0;
 std::uint32_t g_id = 0; // whose model is being drawn, 0 nobody's
 Held g_held[kHeld];     // what it has in its hands
+bool g_struck = false;  // whether a blow is on its way to it
 Beams g_beams;
 
 double seconds()
@@ -281,7 +282,7 @@ void hold(int slot)
         const Vec velocity = (tip - blade.along) * (1.0f / dt);
         const float bright = std::clamp((length(velocity) - kCarried) / (kSwung - kCarried), 0.0f, 1.0f);
         blade.bright += (bright - blade.bright) * std::min(1.0f, dt * 40.0f);
-        weaponsparks::blade(g_index, slot, held.grip + tip, velocity, g_now);
+        weaponsparks::blade(g_index, slot, {blade.grip, blade.grip + blade.along, blade.at}, {held.grip, held.grip + tip, g_now}, dt);
     }
     if (saber != nullptr)
         light(blade, held, *saber, slot, fresh ? 0.0f : dt);
@@ -291,7 +292,7 @@ void hold(int slot)
         follow(blade, held, *trail, saber != nullptr ? kBladeFrom + saber->length : trail->length, fresh);
     else
         blade.path.clear();
-    blade.id = g_id, blade.frame = g_frame, blade.at = g_now, blade.along = tip;
+    blade.id = g_id, blade.frame = g_frame, blade.at = g_now, blade.grip = held.grip, blade.along = tip;
 }
 
 // ---- asked for ----
@@ -425,6 +426,13 @@ void drawing(unsigned index, std::uint32_t id)
         g_sparked = g_frame;
         weaponsparks::draw(g_now);
     }
+    g_struck = g_matrices != nullptr && weaponsparks::struck(index);
+}
+
+void flesh(std::uintptr_t mesh)
+{
+    if (g_struck && g_id != 0)
+        weaponsparks::flesh(g_index, mesh, *g_matrices);
 }
 
 void drawn()
@@ -433,7 +441,9 @@ void drawn()
         if (g_held[slot].reach > 0.0f)
             hold(slot);
     g_beams.send();
-    g_id = 0;
+    if (g_struck)
+        weaponsparks::standing(g_index, g_now);
+    g_id = 0, g_struck = false;
 }
 
 bool held(std::uintptr_t mesh, int slot)

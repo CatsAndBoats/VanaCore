@@ -291,6 +291,7 @@ under each.
 | [SSE skinning on AMD CPUs (`src/core/skinsse.cpp`)](#sse-skinning-on-amd-cpus-srccoreskinssecpp) | 1 |
 | [Skinning in ordinary memory (`src/core/skinbuf.cpp`)](#skinning-in-ordinary-memory-srccoreskinbufcpp) | 8 |
 | [A glow on weapons and armour, trails and light sabers (`src/core/weaponglow.cpp`, `weaponfx.cpp`)](#a-glow-on-weapons-and-armour-trails-and-light-sabers-srccoreweaponglowcpp-weaponfxcpp) | 1 |
+| [Sparks where a blow lands (`src/core/weaponsparks.cpp`, `weaponbody.cpp`)](#sparks-where-a-blow-lands-srccoreweaponsparkscpp-weaponbodycpp) | 1 |
 | [Waits on DXVK's Direct3D 8 (`src/core/dxvk.cpp`)](#waits-on-dxvks-direct3d-8-srccoredxvkcpp) | 4 |
 | [Palette textures made uncompressed (`src/core/texplain.cpp`)](#palette-textures-made-uncompressed-srccoretexplaincpp) | 2 |
 | [Frame timing log and recording (`src/core/frametime.cpp`)](#frame-timing-log-and-recording-srccoreframetimecpp) | none |
@@ -955,6 +956,20 @@ For a trail or a light saber the held weapon's place is read before the call: th
 
 **CatsEyeXI address:** `+0x2DA20`, the function [Skinning in ordinary memory](#skinning-in-ordinary-memory-srccoreskinbufcpp) has a call of.
 **Retail:** `+0x2DC10`. Checked offline on 2026-12-24 against the three unpacked builds in `build\sigverify`: one match in each, and the load at `+0x14` in each (2026-12-28). Hard-coded: the mesh's name at `+0x20` and what's named above; the entity's target index at `+0x74` and server id at `+0x78` (`src/core/modelcasters.cpp`). Missing: a log line, and no glow, trails or light sabers.
+
+#### Sparks where a blow lands (`src/core/weaponsparks.cpp`, `weaponbody.cpp`)
+
+**Setting:** none: hooked the first time an addon calls `vana.world.sparks`, and left hooked.
+**What it does:** An attack's motion says itself when its blow lands: step `0x2B` of its routine (tag `0x2B` of a 0x07 resource; for an ordinary attack in the `dada` of `ROM\0\0.DAT`, 4/60 s after the attack's own routine starts it) has the game put out the attack's next result, its damage and its chat line, as the target flinches (`CXiSchStatus::PutMessage`). The hook reads which result it is, whose attack and on whom, then runs the original. In the game's own swings the blade goes by the target 4 to 11/60 s before this moment, so the sparks fly from the trace of the blade, and at this moment when it touches nothing.
+
+The blade is traced against the target's triangles, read as the game's mesh draw (`kDraw`, above) is called for each piece: the vertices on one bone (`+0x42` the two counts; 0x18 bytes each at `+0x5E`'s `+0x6E`, or 0xC when `+0x32` has bit 0), then those on two (each number twice, then the two weights: 0x38 bytes, or 0x20), their bones (`+0x48`, two words each: 7 bits the bone, 7 its mirror image's, 2 which number that has the other way round), whether it has a mirror image (`+0x34` bit 0), and the list of what's drawn (`+0x36`: `0x8010` a material, `0x8000` a texture, `0x5453`/`0x4353` a strip, `0x0054`/`0x0043` separate triangles, `0xFFFF` the end).
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kPut` (`weaponsparks.cpp`) | `PutMessage`, matched at its start | `56 57 8B F9 8B 4F 0C 85 C9 75 05 5F 32 C0 5E C3 33 F6 8D 41 24 80 38 00 74 07 46 40 83 FE 40 72 F4` | detour (7-byte prologue) |
+
+**CatsEyeXI address:** `+0x18B2D0`.
+**Retail:** `+0x18DDE0` and `+0x18DED0` in the two builds in `build\sigverify`, one match in each of the three (2026-12-28). Hard-coded: the status' attack at `+0xC`; in the attack, the caster's slot at `+4`, how many results at `+0x1C`, the results at `+0x20` (0x34 bytes each, the target's slot first), a byte for each already put out at `+0x24` (64); the entity's target index at `+0x74`. Missing: a log line, and the sparks fly as the blade touches or after `wait`.
 
 #### Palette textures made uncompressed (`src/core/texplain.cpp`)
 

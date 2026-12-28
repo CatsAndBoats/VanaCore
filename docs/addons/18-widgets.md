@@ -373,15 +373,21 @@ A light saber in place of a character's weapon, which isn't drawn while it's on.
 ## Sparks: `vana.world.sparks`
 
 ```lua
-vana.world.sparks(target, { from = me, color = '#FFC060', amount = 28 })
+vana.world.sparks(target, { from = me, blow = 1, color = '#FFC060', amount = 28 })
 ```
 
 Sparks where a blow lands on the character or monster at target index `target`, once for each call. The server says a blow has hit
-before its swing is seen, so they wait for the weapon in `hand` of the attacker, `from`, to come nearest the target.
+before its swing is seen, so they wait for the weapon in `hand` of the attacker, `from`. Its line is traced against the target's model as
+it swings, every triangle of it as it stands that frame, and the sparks fly from where it touches. Many swings of the game's stop short
+of the monster, so the line goes on 2.5 yalms past the tip. When it touches nothing, they fly at the moment the attack's motion says its
+blow lands, when the game shows the damage and the target flinches.
 
-- `from`: the attacker's target index. The sparks fly from the target's side nearest them.
-- `hand`: `'main'` (the default), `'sub'` or `'ranged'`, which waits for no weapon.
-- `wait`: seconds after which they fly anyway, 0 to 3 (0.6).
+- `from`: the attacker's target index.
+- `blow`: which result of the server's action (packet `0x028`) it is, from 1, counted on through all its targets, the misses too. It
+  tells the blows of a double or triple attack apart, and which moment is whose. Call once for each that landed. Without it there's no
+  such moment to go by, only `wait`.
+- `hand`: `'main'` (the default), `'sub'` or `'ranged'`, which waits for no weapon: a shot, a kick, a throw.
+- `wait`: without `blow`, seconds after which they fly anyway, 0 to 3 (0.6).
 - `color`: `'#RRGGBB'` (a warm yellow). `amount`: 1 to 160 (28). `size`: 0.25 to 4 times the usual (1).
 
 It returns whether the target is there. Trails, light sabers and sparks need the renderer `d3d12` or `d3d11`, as the glow does, and a

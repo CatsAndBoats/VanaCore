@@ -352,6 +352,7 @@ exit /b 0</Command>
     <ClCompile Include="sparkles.cpp" />
     <ClCompile Include="groundmarks.cpp" />
     <ClCompile Include="lights.cpp" />
+    <ClCompile Include="weaponbody.cpp" />
     <ClCompile Include="weaponfx.cpp" />
     <ClCompile Include="weaponglow.cpp" />
     <ClCompile Include="weaponsparks.cpp" />
@@ -765,6 +766,7 @@ exit /b 0</Command>
     <ClInclude Include="sparkles.hpp" />
     <ClInclude Include="groundmarks.hpp" />
     <ClInclude Include="lights.hpp" />
+    <ClInclude Include="weaponbody.hpp" />
     <ClInclude Include="weaponfx.hpp" />
     <ClInclude Include="weaponglow.hpp" />
     <ClInclude Include="weaponparts.hpp" />

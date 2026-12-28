@@ -28,6 +28,8 @@ void drawing(unsigned index, std::uint32_t id);
 void drawn();
 // A piece held in a hand (weaponparts::kMain, kSub) is about to be drawn: true when it's not to be, a light saber in its place
 bool held(std::uintptr_t mesh, int slot);
+// A piece that isn't held is about to be drawn: kept for the sparks when a blow is on its way to whose it is
+void flesh(std::uintptr_t mesh);
 // The finest resolution a light saber asks for (vana.world.glow's), 0 none
 int resolution();
 // Each frame: those of characters who have gone are dropped
