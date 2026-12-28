@@ -300,6 +300,9 @@ static void wfx_draw(const GfxScene* s, int kind, int late)
         d.pipe.blend = 1, d.pipe.src = 5, d.pipe.dst = kind == VANACORE_GFX_BEAM_ADDED ? 2 : 6, d.pipe.op = 1;
     d.depth.zenable = 1, d.depth.zwrite = kind == VANACORE_GFX_BEAM_ROD, d.depth.zfunc = 4;
     d.cull = 1, d.fill = 3;
+    /* a hilt is a piece of whoever holds it, and marked as one: as the world's, the settled snow lay white on it, and its own wearer's
+     * shadow made it black */
+    d.model = kind == VANACORE_GFX_BEAM_ROD ? 2 : 0;
     d.prim = GFX_TRIANGLELIST;
     d.fg_late = (uint8_t)late;
     for (uint32_t at = 0; at < o->n; at += WFX_PART)
