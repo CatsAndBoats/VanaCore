@@ -2,6 +2,16 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.108
+
+### Changed
+- The monorail's test ride now has sun shadows, VanaCore's water and a sky that turns with it. The train stands still there and the land, track, tunnels and trees slide past it as effects, which cast no shadow, had the water's waves standing still beside the train and drawn over the trees and glass, and left the clouds and sun going round with the train on a curve or a climb. In the zones of sun.moving.zones that scenery now casts as it moves (Enable Monorail Shadows, sun.moving), the sea's waves go past with it and lie under what's in front, and the sky, sun, moon, stars and shadows turn and tilt with the land. No other zone changes (src\gfx\d3d8_ride_sky.h, src\gfx\d3d8_water_ride.h, src\gfx\d3d8_casters.h, src\gfx\d3d8_sun.c, src\gfx\d3d8_water*.h, src\gfx\sky.c, src\gfx\gfx_d3d12.c, src\gfx\gfx_d3d11.c, src\core\graphics_rides.h, src\core\graphics.cpp, addons\vanacore\vana\data.lua, vanacore.example.ini, docs\reference.md, src\gfx\test)
+- Zone lines in Davoi should now be marked, the way out to Jugner Forest and the five into the Monastic Cavern. A zone's model DAT can have several sections of trigger boxes, and only the first was read: Davoi has five, with its zone lines in the second, so none was found. Every section is now read, in every zone (src\core\zonefloor.cpp, src\core\zonefloor.hpp, docs\reference.md)
+
+### Fixed
+- Retail started through Steam should no longer close as it starts on a Steam Deck or Linux. Proton answers for Steam's steamclient.dll with its own bridge to the Linux Steam, where the two functions VanaCore calls to connect (Steam_CreateSteamPipe, Steam_ConnectToGlobalUser) are only stubs, and calling one ends the game. VanaCore now leaves its Steam step out where that bridge is loaded, whatever retail.steam says, with a line in the log: Steam runs outside Proton there and follows the game itself. Windows, and a Windows Steam in other Wines, are as before. Reported in issue 112 (src\core\steam.cpp, src\core\steam.hpp, docs\reference.md)
+- Crowded places with HD textures should no longer close the game with error FFXI-2002. VanaCore gives the game more memory for models and textures when its 192 MB is full, but the game's allocator says the error itself as it fails, before VanaCore could add any. The error is now held back on the first try, and said only when there's nothing more to give (src\core\resmem.cpp, docs\ffximain-offsets.md)
+
 ## 0.9.107
 
 ### Fixed
