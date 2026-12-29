@@ -179,7 +179,8 @@ static int water_affine_inv(float r[16], const float* m)
  * identity: seen that way the sheets stood on end and off to one side, and none was level. The world is then the draw's world
  * through the inverse of the scene's view (the view the zone's own chunks were drawn with this frame), and the view the scene's.
  * Any other draw's are its own. g_water_folded: 1 for such a draw, -1 for one before the scene's view is known this frame (the
- * world can't be told: not judged), 0 for any other. */
+ * world can't be told: not judged), 0 for any other. A ride's moving scenery (g_ride_zone, d3d8_casters.h) comes with the view's
+ * turn alone and its place from the camera in its world matrix: its world is found the same way, through both. */
 static int g_water_folded;
 static const float* water_frames(float W[16])
 {
@@ -191,15 +192,19 @@ static const float* water_frames(float W[16])
     int folded = 1;
     for (int i = 0; i < 16 && folded; ++i)
         folded = fabsf(v[i] - I[i]) < 1e-4f;
-    if (!folded)
+    const int round = !folded && g_ride_zone && v[12] == 0.0f && v[13] == 0.0f && v[14] == 0.0f;
+    if (!folded && !round)
         return v;
-    float inv[16];
+    float inv[16], wv[16];
     if (!g_scene.cam || g_scene.s.view[15] == 0.0f || !water_affine_inv(inv, g_scene.s.view))
     {
         g_water_folded = -1;
         return v;
     }
-    mat_mul(W, w, inv);
+    if (round)
+        mat_mul(wv, w, v), mat_mul(W, wv, inv);
+    else
+        mat_mul(W, w, inv);
     g_water_folded = 1;
     return g_scene.s.view;
 }
@@ -324,6 +329,7 @@ static void water_view(GfxDraw* d, uint32_t rgb)
         d->pipe.src = 5, d->pipe.dst = 6, d->pipe.op = 1; /* SRCALPHA, INVSRCALPHA, ADD */
 }
 #include "d3d8_water_light.h" /* the sun, the moon and the ambient the water is shaded by (water_lights, water_sun, water_shade) */
+#include "d3d8_water_ride.h"  /* the sea a ride goes past (ride_sea_note, ride_sea_still, ride_sea_lay) */
 #include "d3d8_water_rays.h" /* what the water mirrors, ray traced (water_rays_begin, water_rays_draw) */
 #include "d3d8_water_shore.h" /* the scene's depth before its characters, for the shores (water_shore_take, water_shore_bind) */
 #include "d3d8_water_tris.h" /* the triangles debug view (water_tris_draw; debug=34) */
@@ -636,6 +642,7 @@ static int water_stretched(const GfxDraw* d, uint32_t nverts, const float* W, co
  * for its pass (2), or the game's (0) */
 static int water_draw_surface(GfxDraw* d, uint32_t nverts, const float lo[3], const float hi[3], const float W[16], const float* V)
 {
+    ride_sea_note(lo, hi, W); /* (the sea a ride goes past: the level sea_own goes by) */
     /* the sea's own sheet while VanaCore's sea plane is drawn is the plane's, whatever its world matrix does: Nashmau's sea is two
      * effect meshes a generator scales 10 times and turns, taken by water_stretched for ripples and left the game's, drawn under
      * the plane and showing through it as the camera turned (2026-12-17) */
@@ -655,6 +662,7 @@ static int water_draw_surface(GfxDraw* d, uint32_t nverts, const float lo[3], co
     if (hi[0] - lo[0] < 16.0f || hi[2] - lo[2] < 16.0f)
         return 0;
     water_shade(d, lo, hi, W, V, 1);
+    ride_sea_still(d);
     sea_note(lo, hi, 2);
     if (sea_own(lo, hi))
         return 1;
@@ -1429,9 +1437,11 @@ static void water_pass_draws(const WaterPass* p)
  * water (water_ground_pass). */
 static void water_pass(GfxTex* color, GfxTex* depth, const GfxScene* s)
 {
+    if (ride_sea_laid()) /* a ride's: it ran before the scene's see-through sheets (ride_sea_lay) */
+        return;
     const int floors = g_bake_nv && g_water_mode == 1 && g_water_set.detect == 2;
     float sea_y;
-    const int horizon = g_water_mode == 1 && (g_water_set.horizon || (g_water_set.sea && g_sea.n >= SEA_LEAST)) && sea_level(&sea_y);
+    const int horizon = g_water_mode == 1 && (g_water_set.horizon || (g_water_set.sea && sea_tiles())) && sea_level(&sea_y);
     g_scene.s.water_noshadow = 0;
     water_mirror_clock(s->vana_minute);
     if ((!g_water_kept_n && !floors && !horizon) || !color)

@@ -26,6 +26,24 @@ typedef struct GfxSunGlide
     uint64_t was_ns; /* the last frame's time (gfx_sun_glide_on) */
 } GfxSunGlide;
 
+/* A direction v (the world's) from the sky as the game has it to where a ride's turn has it now (GfxSkyTurn, gfx.h); back 1 the other
+ * way. As it is while there's no turn */
+static inline void gfx_sky_turn(const GfxSkyTurn* t, float v[3], int back)
+{
+    const float a[3] = { v[0], v[1], v[2] }, *m = t->m;
+    for (int j = 0; t->serial && j < 3; ++j)
+        v[j] = back ? a[0] * m[3 * j] + a[1] * m[3 * j + 1] + a[2] * m[3 * j + 2] : a[0] * m[j] + a[1] * m[3 + j] + a[2] * m[6 + j];
+}
+/* The sun, `at` as the game has it: into world with the scene's turn in it, and from there into its view */
+static inline void gfx_sun_placed(const GfxScene* s, const float at[3], float world[3], float view[3])
+{
+    for (int j = 0; j < 3; ++j)
+        world[j] = at[j];
+    gfx_sky_turn(&s->sky_turn, world, 0);
+    for (int j = 0; j < 3; ++j)
+        view[j] = world[0] * s->view[j] + world[1] * s->view[4 + j] + world[2] * s->view[8 + j];
+}
+
 /* The game's sun direction w taken: the glide toward it starts from `at`. At once (now, or a turn past about 6 degrees: the
  * game's light turning over to the moon at 06:00 and 18:00, a new place) `at` jumps there, as before the glide. */
 void gfx_sun_glide(GfxSunGlide* g, float at[3], const float* w, int now);

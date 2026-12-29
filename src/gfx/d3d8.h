@@ -92,6 +92,8 @@ void d3d8_set_moghouse(int in);
 /* 1 in a zone its DAT says is lit by a fixed light alone (vanacore_gfx_set_fixed_light): the sun's shadows scaled by moghouse
  * there too (GfxScene.indoors) */
 void d3d8_set_fixed_light(int on);
+/* 1 in a zone whose scenery is effects moving past a ride (vanacore_gfx_set_moving_scenery): it casts the sun's shadows; 2: it doesn't */
+void d3d8_set_moving_scenery(int on);
 /* 1 while a home point's teleport is under way (vanacore_gfx_set_warping): the glow effects lighting toned down (GfxScene.warping) */
 void d3d8_set_warping(int on);
 /* The Vana'diel minute of the day, 0 to 1440 (vanacore_gfx_set_vana_minute): GfxScene.vana_minute */

@@ -324,7 +324,9 @@ typedef struct GfxDraw
                      * (d3d8.c seek_note, VanaCore's caster pass): kept as a caster (gfx_d3d12.c caster_only), never drawn into
                      * the scene; 2 in world space (u.wvp its world matrix alone: a fixed-function draw), 1 through the camera */
     uint8_t mover;  /* ... of a door or a lift (d3d8_set_seek's moves): drawn into the maps each frame with the moving casters,
-                     * never kept, so its shadow goes with it as it opens or rides (gfx_d3d12.c live_left_out) */
+                     * never kept, so its shadow goes with it as it opens or rides (gfx_d3d12.c live_left_out). Without sought, a
+                     * ride's scenery moving past it (d3d8_casters.h moving_scenery): 1 solid, 2 a see-through sheet, a caster by its
+                     * alpha (u.params[1]) for the sun's maps and the water's mirror alone (caster 0: it's in no depth) */
     uint16_t piece_draw; /* ... its place among its piece's draws, and the piece (the game's own: its address; vanacore_gfx_seek),
                           * 0 not the pass's: the sun's cache keeps each by these, once (gfx_sun_cache.h piece_see) */
     uint32_t piece;
@@ -529,6 +531,15 @@ float gfx_fog_bottom(const float vinv[16]);
 #define GFX_GROUND_MARKS 16
 #define GFX_GROUND_MARK_FLOATS 16
 
+/* The sky's turn on a ride (d3d8_ride_sky.h): the world goes past a train that stands still, so where the train turns or climbs it is
+ * the world that does, and the sky with its sun and moon. m: three rows, a direction of the sky as the game has it times them is where
+ * it is now; serial 0 while there's no turn, else a number that changes with it (gfx_sky_turn, gfx_shared.h) */
+typedef struct GfxSkyTurn
+{
+    float m[9];
+    uint32_t serial;
+} GfxSkyTurn;
+
 typedef struct GfxScene
 {
     float proj[16];      /* D3DTS_PROJECTION: a perspective one */
@@ -600,6 +611,7 @@ typedef struct GfxScene
      * changed as lit, with no occlusion */
     uint32_t water_noshadow;
     float rain_sheen; /* the rain's wet sheen on the characters, laid by the effects (gfx_d3d12.c fx_comp): wetness x rain.sheen, 0 none */
+    GfxSkyTurn sky_turn; /* how far a ride's scenery has turned the sky: sun_dir has it in it */
 } GfxScene;
 
 /* VanaCore's DLSS (Direct3D 12; the other back ends say no): quality -1 off, else an NVSDK_NGX_PerfQuality_Value

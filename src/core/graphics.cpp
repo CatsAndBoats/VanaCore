@@ -12,6 +12,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -804,6 +805,7 @@ void apply_live(When when)
         zone_at(number(L"drawdistance.ship", 1.0f, 0.0f, 100.0f));
     if (g_throne_room)
         zone_at(1.0f);
+    read_moving_scenery_zones(); // sun.moving, sun.moving.zones (graphics_rides.h)
     // drawdistance.target=game|drawn: characters drawn past the game's own distance can't be targeted (distance.cpp
     // targetable), or can be as far as they're drawn
     const std::wstring target = read(L"graphics", L"drawdistance.target", L"game");
@@ -2294,6 +2296,7 @@ void track_focus()
         apply_grass(When::Quiet);
     }
     vanacore_gfx_set_grass_zone(static_cast<int>(zone));
+    vanacore_gfx_set_moving_scenery(packets::in_mog_house() ? 0 : moving_scenery(zone));
     grass_assets::set_zone(static_cast<int>(zone));
     birds_assets::apply(g_birds_on, g_dir); // the bird, once the game's folder is known
     // a Mog House keeps the city's zone id but not its ground: no floors or collision there (the city's put its canals' water under

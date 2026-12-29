@@ -50,10 +50,11 @@ static void water_lights(const GfxDraw* d, uint32_t up_data)
  * camera moved (a player's video, 17:53, 2026-11-22) */
 static void water_sun(GfxDraw* d, const float* V)
 {
-    float sun[3], col[4];
+    float sun[3] = { 0 }, col[4];
     const int pick = d3d8_sun_world(sun, col);
     if (!pick && !g_water_nsun)
         return;
+    d3d8_sky_turn(sun); /* (d3d8_ride_sky.h) */
     const uint32_t n = pick ? 1 : g_water_nsun;
     for (uint32_t i = 0; i < n; ++i)
     {

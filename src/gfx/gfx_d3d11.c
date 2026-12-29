@@ -1778,7 +1778,8 @@ typedef struct Caster
     uint8_t textured;              /* for the water's mirror, which draws it again in colour (gfx_d3d11_mirror.h) */
     float clip0[4];                /* its first vertex's clip-space position: where it stands (sun_cache_update) */
     float ball[4], ball_r;         /* a moving one's bounds (has_ball, draw_ball): its centre in clip space, its radius in world units */
-    uint8_t mover;                 /* a fixed one that's moving, a door or a lift: drawn with the moving casters (cache_moves) */
+    uint8_t mover;                 /* a fixed one that's moving, a door or a lift: drawn with the moving casters
+                                    * (cache_moves); a ride's scenery (GfxDraw.mover) */
     uint8_t has_ball, ball_map;    /* (ball_map: the innermost map that drew it, the Debug view's 38: gfx_sun_ball_show.h) */
 } Caster;
 #include "gfx_sun_ball.h" /* draw_ball: a moving caster's bounds, which the sun's maps cull it by (sun_ball_out) */
@@ -1825,7 +1826,11 @@ static Caster* caster_new(const GfxDraw* d)
     memset(c, 0, sizeof *c);
     c->lib.vs = d->vs, c->lib.fs = d->fs;
     c->vs = gfx_tokens_kept(d->vs.prog, 0, d->vs_tokens), c->ps = gfx_tokens_kept(d->fs.prog, 1, d->ps_tokens);
-    c->fixed = d->prim != GFX_TRIANGLEFAN && (!d->indices || d->ibuf);
+    /* (a ride's scenery moving past it, GfxDraw.mover: never the cache's, drawn as it stands each frame; 2 a tree's sheet, cut out) */
+    c->fixed = !d->mover && d->prim != GFX_TRIANGLEFAN && (!d->indices || d->ibuf);
+    c->mover = d->mover;
+    if (d->mover == 2)
+        c->lib.fs.alpha_func = 5; /* GREATER */
     c->cull = d->cull;
     c->dead = 1; /* until it is drawn */
     return c;
@@ -2040,7 +2045,7 @@ static void draw_main(const GfxDraw* d)
     if (d->caster && !g_rt_face && !g_rt_level && ds)
         g_rt->depth_world = ds;
     const int mirrored = mirror_wanted(); /* the water's mirror draws the casters again, in colour */
-    Caster* rec = d->caster && ((g_fxs.fx != 0.0f && g_fxs.sun > 0.0f) || mirrored) ? caster_new(d) : NULL;
+    Caster* rec = (d->caster || d->mover == 2) && ((g_fxs.fx != 0.0f && g_fxs.sun > 0.0f) || mirrored) ? caster_new(d) : NULL;
 
     /* the vertex streams: a static buffer's own view, or this draw's bytes in the ring's (all of them in
      * one write). A caster's from a buffer the game rewrites between draws go in that write too, as they are
@@ -2124,7 +2129,7 @@ static void draw_main(const GfxDraw* d)
         rec->uoff = uoff, rec->ugen = ncopy ? g_cring.gen - 1u : g_cring.gen, rec->need = (uint32_t)need;
         rec->topo = (uint8_t)topology(d->prim), rec->n = vertex_count(d->prim, d->count), rec->vstart = d->vertex_start;
         rec->ifmt = DXGI_FORMAT_UNKNOWN;
-        if (alpha_tested(&d->fs) || mirrored)
+        if (alpha_tested(&rec->lib.fs) || mirrored)
         {
             rec->textured = (uint8_t)mirrored;
             memcpy(rec->srv, tex, sizeof tex);
@@ -3984,7 +3989,7 @@ static int live_left_out(const Caster* cs, const SunCascade* k, const float* cli
 {
     /* sun_casters 1: characters alone cast - the zone's shadows are baked into its colours already, and the game tints them for
      * the hour and the weather; 2: the zone alone (the game's own shadows stay under characters) */
-    if (cs->dead || (g_fxs.sun_casters == 1.0f && (cs->fixed || cs->own)) /* (own: a tree the game sways by rewriting it) */ || (g_fxs.sun_casters == 2.0f && !cs->fixed))
+    if (cs->dead || (g_fxs.sun_casters == 1.0f && (cs->fixed || cs->own || cs->mover)) /* (own: a tree the game sways by rewriting it) */ || (g_fxs.sun_casters == 2.0f && !cs->fixed && !cs->mover))
         return 1;
     const int still = !cs->mover && (cs->fixed || cs->own);
     if ((part == SUN_STILL && !still) || (part == SUN_MOVING && still))
@@ -5853,6 +5858,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             for (int j = 0; j < 3; ++j)
                 w[j] = s->sun_dir[0] * vinv[j] + s->sun_dir[1] * vinv[4 + j] + s->sun_dir[2] * vinv[8 + j];
             normalize3(w);
+            gfx_sky_turn(&s->sky_turn, w, 1); /* (followed as the game has it: a ride's turn goes on after the glide) */
             /* the sun moves on in steps of a quarter degree: the shadows glide to each new one (gfx_sun_glide), and hold still
              * between them rather than crawl a little every frame (a move short of the step is the game's own noise) */
             float dot = w[0] * g_fx.glide.to[0] + w[1] * g_fx.glide.to[1] + w[2] * g_fx.glide.to[2];
@@ -5893,8 +5899,8 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         if (have_v && (own || (g_fx.sunw_seen && g_fx.sunw_seen + 3600 > g_serial)))
         {
             /* back into this frame's view */
-            for (int j = 0; j < 3; ++j)
-                g_fx.sun[j] = g_fx.sunw[0] * s->view[j] + g_fx.sunw[1] * s->view[4 + j] + g_fx.sunw[2] * s->view[8 + j];
+            float sunw[3];
+            gfx_sun_placed(s, g_fx.sunw, sunw, g_fx.sun);
             normalize3(g_fx.sun);
             memcpy(u.sun, g_fx.sun, 12);
             u.sun[3] = 1.0f;
@@ -5905,7 +5911,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             /* the light the shadows fall from, in the world, and their strength: the dusk clamp, the dawn, the cloud (sun_direct,
              * measured while the sun is the game's own and not held) and a room, or (sun_free) where the panel puts it (gfx_shared.c
              * gfx_sun_light, as gfx_d3d12.c's) */
-            const GfxSunLightIn in = { s, g_fx.sunw, g_fx.up, g_fxs.sun_free, g_fxs.sun_free_az, g_fxs.sun_free_el, g_fxs.sun_dusk,
+            const GfxSunLightIn in = { s, sunw, g_fx.up, g_fxs.sun_free, g_fxs.sun_free_az, g_fxs.sun_free_el, g_fxs.sun_dusk,
                 g_fxs.sun_direct, g_fxs.moghouse, own && !held, g_fx.eased, g_fxs.sun_tilt, g_fxs.sun_moon,
                 g_fxs.sun > 0.0f && g_fxs.sun_casters != 2.0f };
             GfxSunLight sl = { { 0 } };

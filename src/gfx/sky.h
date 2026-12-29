@@ -75,6 +75,10 @@ void sky_addon_draw(void);
  * opaque) cover the whole sky over them. 0 draw it */
 int sky_hides(const GfxDraw* d, uint32_t nverts, const float* view, const float* world);
 
+/* 1 for a draw that is a part of the game's sky, whatever draws it: a strip of its dome, its sun or its moon (with their glow),
+ * its stars or a layer of its clouds. view, world: its matrices. For a ride, where the sky turns (d3d8_ride_sky.h) */
+int sky_part(const GfxDraw* d, uint32_t prim, uint32_t nverts, const float* view, const float* world);
+
 /* 1 for the game's sun, moon or stars (d, with its view and world matrices and its vertex count) while VanaCore's clouds are
  * drawn: they dim it (GfxDraw.sky_obj) */
 int sky_object(const GfxDraw* d, const float* view, const float* world, uint32_t nverts);

@@ -457,5 +457,6 @@ static void water_walk_bind(GfxDraw* d)
     d->fs.st[at].tex = 1, d->fs.st[at].ncoord = (uint8_t)coord;
     d->samp[at] = (GfxSampler){ 3, 3, 3, 2, 2, 0, 1, 0, 0, 0, { 0, 0 }, 0 }; /* CLAMP, LINEAR, no mips */
     float* m = d->u.texm[1];
-    m[4] = (float)g_ww.ox * WW_CELL, m[5] = (float)g_ww.oz * WW_CELL, m[6] = 1.0f / (WW_N * WW_CELL), m[7] = g_ww.shown ? WW_SLOPE : 0.0f;
+    m[4] = (float)g_ww.ox * WW_CELL, m[5] = (float)g_ww.oz * WW_CELL, m[6] = 1.0f / (WW_N * WW_CELL);
+    m[7] = g_ww.shown && !ride_sea_now() ? WW_SLOPE : 0.0f; /* (no one wades in a ride's sea) */
 }

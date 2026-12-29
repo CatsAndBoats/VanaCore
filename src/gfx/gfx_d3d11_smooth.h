@@ -16,7 +16,7 @@ static FxTex g_nh;
 static int vn_caster(const Caster* c)
 {
     const GfxVsKey* vk = &c->lib.vs;
-    if (c->dead || vk->rhw || !vk->el[GFX_R_NORMAL].used)
+    if (c->dead || c->mover == 2 || vk->rhw || !vk->el[GFX_R_NORMAL].used)
         return 0;
     return vk->prog ? vk->el[GFX_R_NORMAL].type == GFX_FLOAT3 : g_fxs.light != 0.0f && vk->lighting && !vk->flat;
 }

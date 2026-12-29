@@ -736,3 +736,17 @@ int sky_object(const GfxDraw* d, const float* V, const float* W, uint32_t nverts
      * game's clouds are left out: laid on as the scene ends, they'd be over the game's clouds kept, which cover them */
     return !g.set.gameclouds && is_cloud_dish(d, nverts, V, W) != 0 && !cloud_glow(d);
 }
+
+int sky_part(const GfxDraw* d, uint32_t prim, uint32_t nverts, const float* V, const float* W)
+{
+    if (V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f)
+        return 0;
+    const float side = W[12] * W[12] + W[14] * W[14], far2 = side + W[13] * W[13];
+    if (is_dome(d, prim, nverts, far2 == 0.0f))
+        return 1;
+    if (d->vs.rhw || d->vs.prog || !d->pipe.blend || d->depth.zwrite)
+        return 0;
+    if (sky_additive(d) && !d->fs.fog && !d->vs.fog_vertex && far2 > SKY_OBJECT_FAR * SKY_OBJECT_FAR)
+        return 1;
+    return side < 1.0f && is_cloud_dish(d, nverts, V, W) != 0; /* (round the camera or straight over it: not a sheet of the scenery's) */
+}

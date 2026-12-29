@@ -2728,6 +2728,7 @@ TIPS.rows = {
     ['graphics.fog.end'] = 'How far away the fog is solid.',
     -- Shadows
     ['graphics.effects.sun'] = 'How dark the shadows are by day. 0 turns them off, night time too.',
+    ['graphics.sun.moving'] = 'The land, track and trees that move past the monorail cast shadows. No other zone changes.',
     ['graphics.effects.sun_casters'] = 'What throws shadows by day.\n'
         .. 'All: characters and scenery (buildings, trees, cliffs).\n'
         .. 'Characters: players, NPCs and monsters. Scenery already has shading painted on.\n'
@@ -5425,6 +5426,8 @@ local TABS = {
                 -- across it as you walk instead of popping
                 slider('Sharp shadow fade', FX, 'sun_handoff', 0.5, 0.05, 0.9, 0.05, '%.2f'),
                 needs_dx12(toggle('Shadows from things off screen', FX, 'sun_seek', true)),
+                -- the scenery that slides past a ride standing still (graphics_rides.h; its zones, sun.moving.zones, an ini edit)
+                toggle('Enable Monorail Shadows', 'graphics', 'sun.moving', true),
                 -- (out of the rows most players set on 2026-12-07: Josh)
                 slider('Underside Shadows', FX, 'sun_face', 1, 0, 1, 0.05),
                 -- on characters too: their own narrower blur (sun_soft_chars, ini alone, 0 by default) let a rocky monster's

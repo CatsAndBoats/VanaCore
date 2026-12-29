@@ -103,17 +103,60 @@ static void late_count(const GfxDraw* d, const GfxTex* c, const State* s, const 
     }
 }
 
+/* 1 in a zone whose scenery is effects that move past a ride standing still (d3d8_set_moving_scenery; graphics_rides.h): it casts
+ * the sun's shadows; and g_ride_zone, such a zone whether it casts or not, for its sea (d3d8_water_ride.h) */
+static volatile int g_moving_scenery, g_ride_zone;
+
+void d3d8_set_moving_scenery(int on)
+{
+    const int casts = on & 1, zone = on != 0;
+    if (casts != g_moving_scenery || zone != g_ride_zone)
+        rt_log("[recomp] d3d8: %s%s\n", zone ? "a zone whose scenery moves as effects do" : "no moving scenery here",
+            casts ? ": it casts the sun's shadows" : "");
+    g_moving_scenery = casts, g_ride_zone = zone;
+}
+
+#define SCENERY_CUT 128.0f /* the alpha a sheet's texel casts from: leaves are near 255, window glass under 92 */
+
+/* What a draw is of a ride's moving scenery (GfxDraw.mover): 1 solid (land, track, a tunnel, a carriage), 2 a see-through sheet
+ * (a tree), 0 neither. The game draws a map model an effect moves round the camera (no translation in its view, its place in its
+ * world matrix), from the buffer it keeps, blended and with no alpha test: a solid one with ONE and ZERO, which lays it down
+ * whole, its depth written; a tree by its alpha, lit, writing none. scene_caster takes nothing blended, so of the whole ride
+ * only the carriage you stand in, the zone's own, had a shadow (2026-12-29). Only where the zone says so: elsewhere such models
+ * are waterfalls, glows and glass. Its sea made VanaCore's water casts none */
+static uint8_t moving_scenery(const GfxDraw* d, const State* s)
+{
+    const float *V = s->xf[2], *W = s->xf[24];
+    const GfxElem* e = &d->vs.el[GFX_R_POSITION];
+    if (!g_moving_scenery || d->vs.rhw || d->vs.prog || d->fs.prog || d->fs.water || (d->pipe.blend && d->pipe.op != 1) ||
+        !(d->fs.fog || d->vs.fog_vertex) || V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f ||
+        (W[12] == 0.0f && W[13] == 0.0f && W[14] == 0.0f) || !e->used || e->stream >= GFX_NSTREAMS || !d->buf[e->stream])
+        return 0;
+    if (d->depth.zwrite)
+        return !d->pipe.blend || (d->pipe.src == 2 && d->pipe.dst == 1); /* D3DBLEND_ONE, D3DBLEND_ZERO */
+    return d->pipe.blend && d->vs.lighting && d->pipe.src == 5 && d->pipe.dst == 6 && d->tex[0] ? 2 : 0; /* SRCALPHA, INVSRCALPHA */
+}
+
 /* What casts the sun's shadow (the back end's shadow map), scene_note's: the scene's opaque, depth-writing draws - alpha-tested
  * ones too (leaves, fences) - of the world, which is fogged or drawn by the zone's shaders; not the sky, the sun and its flare
  * (unfogged, with views of their own), not one of the game's unlit water layers made VanaCore's water (water_layer_made). A late
  * draw (after the effects) is one when it's the world's own (late_world), the depth write on or not for the zone's own meshes
  * (late_mesh). Sets d->caster and, for a caster placed by a world matrix (trees, props), where it stands: the shadow cache keeps a
- * copy of one it can't draw again from the game's buffers. Characters' vertices are in the world already. */
+ * copy of one it can't draw again from the game's buffers. Characters' vertices are in the world already. A ride's moving scenery
+ * (moving_scenery) casts as it stands this frame, never kept: with no place given, as it's somewhere else the next. */
 static void scene_caster(GfxDraw* d, const GfxTex* c, const State* s, const GfxScene* sc, int late, int water_layer_made)
 {
     const int opaque = (d->depth.zwrite || (late && late_mesh(d))) && (!d->pipe.blend || (d->fs.alpha_func && d->fs.alpha_func != 8)) &&
         !water_layer_made;
     d->caster = opaque && (late ? late_world(d, c, s, sc) : (d->vs.prog || d->fs.fog || d->vs.fog_vertex) && !g_scene.world_done);
+    d->mover = !late && !g_scene.world_done ? moving_scenery(d, s) : 0;
+    if (d->mover)
+    {
+        d->caster = d->mover == 1; /* (a sheet isn't in the scene's depth: a caster for the shadows alone, by mover) */
+        if (d->mover == 2)
+            d->u.params[1] = SCENERY_CUT; /* (the game's draw has no alpha test to read it) */
+        return;
+    }
     if (!d->caster)
         return;
     const float* W = s->xf[24];

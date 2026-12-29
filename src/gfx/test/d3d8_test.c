@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "d3d8.h"
+#include "d3d8_sun.h"
 #include "gfx.h"
 #include "gthread.h"
 #include "gwin.h"
@@ -1325,6 +1326,7 @@ static void test_env_vote(void)
 #include "d3d8_test_sight.h"
 #include "d3d8_test_threads.h" /* test_second_thread */
 #include "d3d8_test_depth.h" /* test_far_layers */
+#include "d3d8_test_ride.h"  /* test_ride_sea, test_ride_sky */
 
 /* main.c: h is a monitor's handle in this process */
 int test_is_monitor(uint32_t h);
@@ -1381,6 +1383,10 @@ static int run_tests(uint32_t d3d, const char* name, int d3d12)
         test_character_light();
     if (d3d12)
         test_far_layers();
+    if (d3d12)
+        test_ride_sea();
+    if (d3d12)
+        test_ride_sky();
     if (d3d12)
         test_env_vote();
     if (d3d12)

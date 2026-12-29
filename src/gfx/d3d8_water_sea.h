@@ -95,7 +95,7 @@ static void water_horizon_pass(const GfxScene* s, int copies, GfxTex* colour_cop
     const float cam[3] = { inv[12], inv[13], inv[14] };
     if (cam[1] > level) /* under the sea: the world's y points down */
         return;
-    const int tiles = g_sea.n >= SEA_LEAST;
+    const int tiles = sea_tiles(), ride = ride_sea_now();
     /* water.sea with the game's sea tiles seen: one plane at their level over the whole zone and on to the horizon, the tiles
      * dropped (sea_own); its depth read from the scene where the bed is near (the shore's fade and foam), deep past it. In the
      * debug view too, in its cyan (water_ground_setup): left out, the view's sea stopped at the game's last tile (Norg's
@@ -114,7 +114,7 @@ static void water_horizon_pass(const GfxScene* s, int copies, GfxTex* colour_cop
     if (noclip)
         reach = SEA_FAR;
     float ilo[2] = { g_wfloor.zlo[0] + SEA_IN, g_wfloor.zlo[2] + SEA_IN }, ihi[2] = { g_wfloor.zhi[0] - SEA_IN, g_wfloor.zhi[2] - SEA_IN };
-    if (g_water_ship) /* a ferry has no floors' box (sea_note): the sea round the camera (left as it was, the last zone's box) */
+    if (g_water_ship || ride) /* a ferry has no floors' box (sea_note), a ride's isn't the sea's: the sea round the camera */
         ilo[0] = ihi[0] = cam[0], ilo[1] = ihi[1] = cam[2];
     for (int a = 0; a < 2; ++a)
         if (ilo[a] >= ihi[a])
@@ -183,6 +183,7 @@ static void water_horizon_pass(const GfxScene* s, int copies, GfxTex* colour_cop
     if (copies && !g_water_set.view)
         water_shore_bind(&d), water_walk_bind(&d); /* (again: the cascades have taken their stages) */
     d.pipe.blend = 1, d.pipe.src = 5, d.pipe.dst = 6, d.pipe.op = 1; /* SRCALPHA, INVSRCALPHA, ADD */
+    ride_sea_still(&d);
     water_tris_draw(&d);
     if (full)
         g_sea.full = g_scene.frame;
@@ -190,7 +191,7 @@ static void water_horizon_pass(const GfxScene* s, int copies, GfxTex* colour_cop
     {
         g_sea.said = 1;
         rt_log("[recomp] water: the sea at height %.1f (%s) drawn on to the horizon, %.0f out, from the floors' box x %.0f..%.0f z %.0f..%.0f\n",
-            level, g_sea.n >= SEA_LEAST ? "the tiles' or chunks' level at the zone's rim" : "the shore's level: the water floors at the rim", reach,
+            level, ride ? "the sheet the ride goes past" : tiles ? "the tiles' or chunks' level at the zone's rim" : "the shore's level: the water floors at the rim", reach,
             ilo[0], ihi[0], ilo[1], ihi[1]);
     }
 }

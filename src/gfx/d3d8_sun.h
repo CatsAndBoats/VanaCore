@@ -13,6 +13,12 @@ uint32_t d3d8_sun_pick(GfxScene* sc, uint32_t frame);
 /* The light the last d3d8_sun_pick put into the scene (the sun, or the moon by night): its world direction toward it (unit) and its
  * diffuse colour, held while the pick has none. 0 before the first pick (VanaCore's water: d3d8_water.h water_shade) */
 int d3d8_sun_world(float dir[3], float color[4]);
+/* The sky's turn on a ride, for the frame from here on (d3d8_ride_sky.h; GfxSkyTurn.m, gfx.h); NULL none. The sun goes into the scene
+ * turned with it (d3d8_sun_pick); d3d8_sun_world's is the game's own still. d3d8_sky_turned: GfxSkyTurn.serial. d3d8_sky_turn: a
+ * direction of the world's as the game has it to where it is now */
+void d3d8_sky_turn_set(const float turn[9]);
+uint32_t d3d8_sky_turned(void);
+void d3d8_sky_turn(float v[3]);
 /* How far into the Vana'diel night it is, outdoors, 0 by day to 1 ([graphics.effects] night: d3d8.c night_light), as the last
  * d3d8_sun_pick eased it */
 float d3d8_night(void);

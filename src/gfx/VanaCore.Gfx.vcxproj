@@ -118,6 +118,8 @@
     <ClInclude Include="gfx_hlsl_water_walk.h" />
     <ClInclude Include="d3d8_water_river.h" />
     <ClInclude Include="d3d8_water_sea.h" />
+    <ClInclude Include="d3d8_ride_sky.h" />
+    <ClInclude Include="d3d8_water_ride.h" />
     <ClInclude Include="d3d8_water_ocean.h" />
     <ClInclude Include="d3d8_water_tris.h" />
     <ClInclude Include="d3d8_chatfont.h" />

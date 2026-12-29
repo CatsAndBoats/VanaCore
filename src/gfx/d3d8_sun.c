@@ -504,6 +504,30 @@ static int clock_pick(const float* b, int new_place)
 static float g_pick_dir[3], g_pick_color[4];
 static int g_pick_have;
 
+/* the sky's turn on a ride (d3d8_ride_sky.h) */
+static GfxSkyTurn g_sky_turn;
+
+void d3d8_sky_turn_set(const float turn[9])
+{
+    static const float none[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    float off = 0.0f;
+    for (int i = 0; turn && i < 9; ++i)
+        off = fmaxf(off, fabsf(turn[i] - none[i]));
+    if (!(off > 1e-5f))
+        g_sky_turn.serial = 0;
+    else if (!g_sky_turn.serial || memcmp(g_sky_turn.m, turn, sizeof g_sky_turn.m))
+    {
+        static uint32_t made;
+        memcpy(g_sky_turn.m, turn, sizeof g_sky_turn.m);
+        made = made % 0xFFFFFFFFu + 1; /* (never 0) */
+        g_sky_turn.serial = made;
+    }
+}
+
+uint32_t d3d8_sky_turned(void) { return g_sky_turn.serial; }
+
+void d3d8_sky_turn(float v[3]) { gfx_sky_turn(&g_sky_turn, v, 0); }
+
 int d3d8_sun_world(float dir[3], float color[4])
 {
     if (!g_pick_have)
@@ -518,6 +542,7 @@ int d3d8_sun_world(float dir[3], float color[4])
 uint32_t d3d8_sun_pick(GfxScene* sc, uint32_t frame)
 {
     g_frame = frame;
+    sc->sky_turn = g_sky_turn;
     /* A new place (a zone change: 30 frames without the world, as sun_indoors takes it; or the camera 50 yalms from where it
      * was, a warp): the votes from before are another place's lights, scored over hundreds of frames, and the new sun took
      * seconds to outscore them. Only this scene's votes count, and the sun is picked again (from XI on Anything,
@@ -571,10 +596,11 @@ uint32_t d3d8_sun_pick(GfxScene* sc, uint32_t frame)
     sc->night_clock = g_night;
     if (g_sun_pick < 0 || !(kept || g_sun_votes[g_sun_pick].score > 1.0f))
         return slots; /* no lit draw for a while: the back end holds the last */
-    float v[3];
+    float v[3], at[3];
+    memcpy(at, g_sun_votes[g_sun_pick].dir, sizeof at);
+    d3d8_sky_turn(at);          /* (where a ride's turn has it: d3d8_ride_sky.h) */
     for (int k = 0; k < 3; ++k) /* the light's world direction through the view's rotation */
-        v[k] = g_sun_votes[g_sun_pick].dir[0] * sc->view[k] + g_sun_votes[g_sun_pick].dir[1] * sc->view[4 + k] +
-               g_sun_votes[g_sun_pick].dir[2] * sc->view[8 + k];
+        v[k] = at[0] * sc->view[k] + at[1] * sc->view[4 + k] + at[2] * sc->view[8 + k];
     float len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     if (!(len > 0.0f))
         return slots;

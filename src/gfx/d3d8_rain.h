@@ -290,7 +290,7 @@ static void rain_water_bind(GfxDraw* d)
     rain_tick();
     if (g_rain_fall <= 0.001f)
         return;
-    const int map = g_cover.tex && g_cover.ready && g_rain_set.shelter;
+    const int map = g_cover.tex && g_cover.ready && g_rain_set.shelter && !ride_sea_now(); /* (a ride's sea is by its own place, in the open) */
     d->tex[2] = map ? g_cover.tex : d->tex[6];
     d->fs.st[2].tex = 1, d->fs.st[2].ncoord = 2;
     d->samp[2] = (GfxSampler){ 3, 3, 3, 1, 1, 0, 1, 0, 0, 0, { 0, 0 }, 0 }; /* CLAMP, POINT */

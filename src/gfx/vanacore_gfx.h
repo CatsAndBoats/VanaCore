@@ -248,6 +248,10 @@ void vanacore_gfx_set_moghouse(int in);
  * bit 0 set: no sky, as in Palborough Mines), each frame: the sun's shadows there are scaled by [graphics.effects] moghouse,
  * as in a Mog House, without waiting to see whether the zone's light moves with the clock. 0 leaves that to the light. */
 void vanacore_gfx_set_fixed_light(int on);
+/* 1 in a zone whose scenery - land, track, trees - is effects the game moves past a ride that stands still (the monorail's:
+ * [graphics] sun.moving.zones, graphics_rides.h), each frame: those cast the sun's shadows there as they move, and VanaCore's water
+ * on its sea moves with it. 2: the same, casting nothing ([graphics] sun.moving=0). 0 in any other zone. */
+void vanacore_gfx_set_moving_scenery(int on);
 /* 1 while a home point's teleport is under way (the destination picked, the zone not yet left), each frame: its effect's
  * bright pillars round the character light everything near, so the glow effects lighting is toned down to [graphics.effects]
  * elight_warp times its strength meanwhile (GfxScene.warping). */

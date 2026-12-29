@@ -871,6 +871,7 @@ void vanacore_gfx_set_character_light(float k) { IN_TURN(d3d8_set_character_ligh
 void vanacore_gfx_set_character_floor(float least) { IN_TURN(d3d8_set_character_floor, fbits(least)); }
 void vanacore_gfx_set_moghouse(int in) { IN_TURN(d3d8_set_moghouse, (uint32_t)in); }
 void vanacore_gfx_set_fixed_light(int on) { IN_TURN(d3d8_set_fixed_light, (uint32_t)on); }
+void vanacore_gfx_set_moving_scenery(int on) { IN_TURN(d3d8_set_moving_scenery, (uint32_t)on); }
 void vanacore_gfx_set_warping(int on) { IN_TURN(d3d8_set_warping, (uint32_t)on); }
 void vanacore_gfx_set_vana_minute(float minute) { IN_TURN(d3d8_set_vana_minute, fbits(minute)); }
 void vanacore_gfx_set_in_sub_area(int in) { IN_TURN(d3d8_set_in_sub_area, (uint32_t)in); }

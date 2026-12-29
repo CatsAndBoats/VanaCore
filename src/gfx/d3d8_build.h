@@ -41,6 +41,18 @@ static void draw_transforms(GfxDraw* d, const State* s)
     gfx_bytes_copy(d->u.texm, s->xf[16], sizeof d->u.texm); /* D3DTS_TEXTURE0 to 7 */
 }
 
+/* On a ride, where the sky turns with the scenery (d3d8_ride_sky.h), the sun's or the moon's light turns with it: dir, a
+ * directional light's, is that one's when it shines from where the pick is (d3d8_sun_world), within 2 degrees as its votes are */
+static void light_turn(float dir[3])
+{
+    float sun[3], col[4];
+    if (!d3d8_sky_turned() || !d3d8_sun_world(sun, col))
+        return;
+    const float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (-(dir[0] * sun[0] + dir[1] * sun[1] + dir[2] * sun[2]) > 0.9995f * len)
+        d3d8_sky_turn(dir);
+}
+
 /* a light of the game's as the shaders read it, in the camera's space; type: its D3DLIGHTTYPE.
  * D3DLIGHT8: Type, Diffuse, Specular, Ambient, Position, Direction, Range, Falloff, Attenuation0..2, Theta, Phi */
 static void light_make(GfxLight* gl, const Light* l, uint32_t type, const float* view)
@@ -53,6 +65,8 @@ static void light_make(GfxLight* gl, const Light* l, uint32_t type, const float*
     xform(gl->pos, &v[13], 1.0f, view);
     gl->pos[3] = v[19];
     float dir[3];
+    if (type == 3)
+        light_turn(&v[16]);
     xform(dir, &v[16], 0.0f, view);
     float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     float k = len > 0 ? (type == 3 ? -1.0f : 1.0f) / len : 0.0f; /* directional: toward the light */
@@ -70,9 +84,9 @@ static void draw_lights(GfxDraw* d, const State* s)
         GfxLight made;
     } kept[MAX_LIGHTS];
     static float view[16]; /* the view last seen, and its number: 0 none */
-    static uint32_t nview;
-    if (!nview || !gfx_bytes_same(view, s->xf[2], sizeof view))
-        gfx_bytes_copy(view, s->xf[2], sizeof view), nview = nview % 0xFFFFFFFFu + 1; /* (never 0 again) */
+    static uint32_t nview, turned; /* (made again, too, as a ride's sky turns) */
+    if (!nview || turned != d3d8_sky_turned() || !gfx_bytes_same(view, s->xf[2], sizeof view))
+        turned = d3d8_sky_turned(), gfx_bytes_copy(view, s->xf[2], sizeof view), nview = nview % 0xFFFFFFFFu + 1; /* (never 0 again) */
     int n = 0;
     for (int i = 0; i < g_light_top && n < GFX_NLIGHTS; ++i)
     {

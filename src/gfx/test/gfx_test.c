@@ -1822,6 +1822,7 @@ static void test_scene_sun_instances(void)
  * point, are held to what this frame has there. The same with the temporal pass off. */
 static void test_scene_temporal(void);
 
+#include "gfx_test_ride.h" /* test_scene_ride */
 #include "gfx_test_glow.h" /* test_scene_glow, test_scene_glow_grass_front */
 
 static void test_scene_temporal(void)
@@ -2437,6 +2438,7 @@ static void test_scene_effects(void)
     test_scene_sun_hold();
     test_scene_sun_cache();
     test_scene_sun_layers();
+    test_scene_ride();
     test_scene_sun_rewritten();
     test_scene_sun_snapshot();
     test_scene_sun_snapshot_parts();

@@ -158,7 +158,7 @@ static void glow_depth(GfxDraw* d)
     scene_caster(d, g_scene.world, &g_dev.cur, &g_scene.s, 0, 0); /* (d3d8_casters.h) */
     gfx_set_targets(g_scene.world, 0, 0, g_grass_depth);
     gfx_draw(d);
-    d->pipe.write_mask = was_mask, d->caster = 0;
+    d->pipe.write_mask = was_mask, d->caster = 0, d->mover = 0;
     memcpy(d->u.pad0, was_jit, sizeof was_jit);
     apply_targets();
 }

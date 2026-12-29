@@ -25,5 +25,41 @@ bool ship_zone(unsigned zone)
     }
 }
 
+// The zones whose land, track and trees are effects that move past a train standing still (the monorail's test ride, in GM Home's
+// map: 210, and 49, which shares it), and those sun.moving.zones names in their place. The train is the zone's own there and
+// casts as any zone does; the scenery casts as it moves (vanacore_gfx_set_moving_scenery), and VanaCore's water on its sea goes
+// past with it. A map there without such effects draws as it did.
+std::bitset<1024> g_moving_scenery_zones;
+bool g_moving_scenery_casts = true;
+
+// sun.moving=0: it casts nothing (Enable Monorail Shadows on the panel). sun.moving.zones: zone ids, anything between them; none in
+// it, no zone's
+void read_moving_scenery_zones()
+{
+    g_moving_scenery_casts = flag(L"sun.moving", true);
+    const std::wstring list = read(L"graphics", L"sun.moving.zones", L"210, 49");
+    std::bitset<1024> zones;
+    for (const wchar_t* at = list.c_str(); *at;) {
+        if (*at < L'0' || *at > L'9') {
+            ++at;
+            continue;
+        }
+        wchar_t* end = nullptr;
+        const unsigned long zone = std::wcstoul(at, &end, 10);
+        if (zone < zones.size())
+            zones.set(zone);
+        at = end;
+    }
+    g_moving_scenery_zones = zones;
+}
+
+// What vanacore_gfx_set_moving_scenery is to have in a zone: 0 none of these, 1 one whose scenery casts, 2 one whose doesn't
+int moving_scenery(unsigned zone)
+{
+    if (zone >= g_moving_scenery_zones.size() || !g_moving_scenery_zones.test(zone))
+        return 0;
+    return g_moving_scenery_casts ? 1 : 2;
+}
+
 // The airships: San d'Oria, Bastok, Windurst and Kazham to Jeuno
 bool airship_zone(unsigned zone) { return zone >= 223 && zone <= 226; }

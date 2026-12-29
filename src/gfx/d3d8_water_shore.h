@@ -59,8 +59,8 @@ static void water_shore_bind(GfxDraw* d)
         return;
     g_wshore.pass = g_scene.frame;
     const int i = !d->fs.st[4].tex || d->fs.st[4].ncoord == WATER_SHORE_COORD ? 4 : !d->fs.st[0].tex ? 0 : !d->fs.st[2].tex ? 2 : 1;
-    /* (a late draw's frame may be the one after: water_keep) */
-    const int have = g_wshore.tex && (g_wshore.frame == g_scene.frame || g_wshore.frame + 1 == g_scene.frame) &&
+    /* (a late draw's frame may be the one after: water_keep. A ride's land is drawn after the characters, and isn't in it) */
+    const int have = g_wshore.tex && !ride_sea_now() && (g_wshore.frame == g_scene.frame || g_wshore.frame + 1 == g_scene.frame) &&
         g_wshore.w == (uint32_t)d->u.texm[6][9] && g_wshore.h == (uint32_t)d->u.texm[6][10];
     d->tex[i] = have ? g_wshore.tex : d->tex[7];
     d->fs.st[i].tex = 1, d->fs.st[i].ncoord = WATER_SHORE_COORD;

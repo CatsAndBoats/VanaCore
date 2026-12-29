@@ -6204,6 +6204,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         seek_note(d, prim, count, first, nverts, up_data, up_stride);
         return;
     }
+    ride_sky(d, prim, nverts); /* the sky turned as a ride's scenery is (d3d8_ride_sky.h) */
     float water_lo[3] = { 0 }, water_hi[3] = { 0 };
     d->water =(uint8_t)water_model(d, nverts, up_data, water_lo, water_hi);
     if (water_layer(d, prim, nverts, up_data))

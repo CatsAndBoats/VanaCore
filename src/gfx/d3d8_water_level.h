@@ -122,12 +122,16 @@ static int sea_dry_ok(float y)
 }
 
 static int g_water_ship; /* a ferry's zone (below, SEA_SHIP_LEAST) */
+/* 1: the game's sea tiles have given the sea its level, or a ride's sheet has this frame */
+static int sea_tiles(void) { return ride_sea_now() || g_sea.n >= SEA_LEAST; }
 
 /* The sea's level for the sheet drawn on to the horizon: the tiles' or chunks' at the rim once SEA_LEAST are seen (sea_note),
  * else the shore's, where the zone has water floors at its rim and no sea of its own (Valkurm Dunes: the sea is painted on the
  * sky's dome, the beach's wet sand is shallow water to the footsteps). 0: none */
 static int sea_level(float* y)
 {
+    if (ride_sea_now()) /* a ride's (d3d8_water_ride.h) */
+        return *y = g_ride_sea.y, 1;
     /* a zone lit by a fixed light alone (a cave, a dungeon: its DAT) has no sky and no horizon: Gusgen Mines' pools at its rim were
      * the shore's level, and the sheet flooded the mine's bottom floors under it (2026-12-15). A ferry's zone has its sea whatever */
     if (d3d8_fixed_light() && !g_water_ship)
@@ -242,6 +246,8 @@ static int sea_covers(const float box[4], int own)
 
 static void sea_note(const float lo[3], const float hi[3], int own)
 {
+    if (ride_sea_now()) /* (its level is this frame's alone) */
+        return;
     const int agrees = !own && sea_agrees(hi[1]);
     if (g_water_ship)
     {
@@ -296,8 +302,10 @@ static void sea_note(const float lo[3], const float hi[3], int own)
  * dropped, the plane is the sea */
 static int sea_own(const float lo[3], const float hi[3])
 {
-    if (!g_water_set.sea || !g_water_set.pass || g_sea.n < SEA_LEAST || g_scene.frame > g_sea.full + 1)
+    if (!g_water_set.sea || !g_water_set.pass || !sea_tiles() || g_scene.frame > g_sea.full + 1)
         return 0;
+    if (ride_sea_now()) /* (after the scene's end the plane has been, and the sheet is all there is) */
+        return !g_scene.done && !g_scene.world_done && fabsf(hi[1] - g_ride_sea.y) <= 0.5f;
     (void)lo;
     /* (the world's y points down: hi[1] the lowest point) */
     return (hi[1] <= g_sea.y + 0.5f && hi[1] >= g_sea.y - SEA_PLANES) || (g_sea.has_under && fabsf(hi[1] - g_sea.under) <= 0.5f);
