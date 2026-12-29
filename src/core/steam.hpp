@@ -14,6 +14,7 @@ namespace vanacore::steam {
 // (SteamGameId in the environment, which VanaCore.exe hands on, through its administrator start too); 1 always (a game
 // started outside Steam, counted as FINAL FANTASY XI's Steam edition, 230330, where Steam gave no id); 0 never. Anything
 // missing (Steam not installed, not running, nobody signed in) is one line in the log, and the game carries on.
+// Under Proton nothing is done, whatever the setting: the Linux Steam started the game and follows it already.
 void start(const wchar_t* ini);
 
 } // namespace vanacore::steam

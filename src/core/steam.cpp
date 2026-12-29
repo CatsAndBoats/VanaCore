@@ -47,13 +47,29 @@ std::wstring steam_folder()
 HMODULE g_client = nullptr;
 HMODULE g_overlay = nullptr;
 
+// Steam's own client, which stays loaded: LOAD_WITH_ALTERED_SEARCH_PATH, as the DLLs it needs are beside it
+HMODULE load_client(const std::wstring& folder)
+{
+    if (g_client == nullptr)
+        g_client = LoadLibraryExW((folder + L"\\steamclient.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    return g_client;
+}
+
+// Proton: its Wine answers for steamclient.dll with its bridge to the Linux Steam, lsteamclient.dll, which it loads with it.
+// Steam_CreateSteamPipe and Steam_ConnectToGlobalUser are only stubs there, and calling one ends the game (0x80000100).
+// Other Wines (a Windows Steam in the same prefix) have no bridge, and Steam's own client works in them as on Windows.
+bool proton_bridge(const std::wstring& folder)
+{
+    if (GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") == nullptr)
+        return false;
+    return load_client(folder) != nullptr && GetModuleHandleW(L"lsteamclient.dll") != nullptr;
+}
+
 // Steam's count: a pipe to the Steam client and its signed-in user, through steamclient.dll's own exports (cdecl). Steam
 // tracks the process from the connection until the process ends; there's nothing to close. "" when it's made, else why not.
 std::wstring connect(const std::wstring& folder)
 {
-    // LOAD_WITH_ALTERED_SEARCH_PATH: the DLLs it needs are beside it, in Steam's folder
-    g_client = LoadLibraryExW((folder + L"\\steamclient.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-    if (g_client == nullptr)
+    if (load_client(folder) == nullptr)
         return L"steamclient.dll didn't load (error " + std::to_wstring(GetLastError()) + L")";
     using CreatePipe = int(__cdecl*)();
     using ConnectUser = int(__cdecl*)(int);
@@ -86,6 +102,10 @@ void start(const wchar_t* ini)
     const std::wstring folder = steam_folder();
     if (folder.empty()) {
         log::write(L"Steam: not installed (no SteamPath under HKCU\\Software\\Valve\\Steam), so no overlay or playtime");
+        return;
+    }
+    if (proton_bridge(folder)) {
+        log::write(L"Steam: Proton, where Steam itself follows the game and brings its overlay; nothing to add");
         return;
     }
     // The game's id, which the overlay reads from here (not steam_appid.txt); and Steam's Vulkan layer, for DXVK's d3d8
