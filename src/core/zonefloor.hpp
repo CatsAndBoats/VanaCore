@@ -13,7 +13,7 @@ namespace vanacore::zonefloor {
 // bottom (the boxes the zones have start about a unit under the ground they're on).
 constexpr unsigned kStride = 8;
 
-// The DAT's lines (its RID section's 'z' entries with a destination, at most `max`; none without a RID section), the
+// The DAT's lines (its RID sections' 'z' entries with a destination, at most `max`; none without a RID section), the
 // ground not yet found: the last float is the guess from the box's bottom.
 void read_lines(const std::vector<std::uint8_t>& dat, unsigned max, std::vector<float>& lines);
 

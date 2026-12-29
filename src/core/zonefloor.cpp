@@ -17,10 +17,11 @@ namespace vanacore::zonefloor {
 namespace {
 
 // The zone's model DAT (xi-tools docs/zone/format.md, subareas.md, collision.md): sections with a 16-byte header each
-// (a name, then the type in the low 7 bits of a u32 and the size in 16-byte units in the next 19). The RID section
-// (0x36, "RID"): offsets to its tables, the first at +0x10, a count there, 12 bytes on, then that many 0x40-byte
-// boxes: the centre (3 floats, x, height, y as the game draws), the turn about the up axis at +0x10, the full size
-// (3 floats) at +0x18, its id at +0x24 (four letters, 'z' first for a zone line) and the line it leads to at +0x28
+// (a name, then the type in the low 7 bits of a u32 and the size in 16-byte units in the next 19). The RID sections
+// (0x36, "RID"; a zone can have several, its lines in any of them: Davoi's are in its second of five): offsets to its
+// tables, the first at +0x10, a count there, 12 bytes on, then that many 0x40-byte boxes: the centre (3 floats, x,
+// height, y as the game draws), the turn about the up axis at +0x10, the full size (3 floats) at +0x18, its id at
+// +0x24 (four letters, 'z' first for a zone line) and the line it leads to at +0x28
 // (0: an entrance, where one arrives).
 //
 // The ZoneDef section (0x1C), body XORed with 0xFF in a stream the key table of FFXiMain.dll drives (only when its
@@ -45,11 +46,12 @@ constexpr std::size_t kMatrix = 0xC0;                 // a placement's matrices,
 
 using Buf = vanacore::dat_buf::Buf;
 
-// The first section of `type`: where it starts and its length (the header's included).
-bool find_section(const std::vector<std::uint8_t>& dat, std::uint32_t type, std::size_t& at_out, std::size_t& length_out)
+// The first section of `type` from `from` on (a section's start): where it starts and its length (the header's included).
+bool find_section(const std::vector<std::uint8_t>& dat, std::uint32_t type, std::size_t& at_out, std::size_t& length_out,
+                  std::size_t from = 0)
 {
     const Buf b{dat.data(), dat.size()};
-    for (std::size_t at = 0; at + 16 <= dat.size();) {
+    for (std::size_t at = from; at + 16 <= dat.size();) {
         const std::uint32_t info = b.u32(at + 4);
         const std::size_t length = static_cast<std::size_t>(info >> 7 & 0x7FFFF) * 16;
         if (length < 16 || at + length > dat.size())
@@ -146,14 +148,9 @@ void world(const float* m, const float* p, float* out)
     out[2] = m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14];
 }
 
-} // namespace
-
-void read_lines(const std::vector<std::uint8_t>& dat, unsigned max, std::vector<float>& lines)
+// The lines of the RID section at `at`, added to `lines`.
+void read_rid(const std::vector<std::uint8_t>& dat, std::size_t at, std::size_t length, unsigned max, std::vector<float>& lines)
 {
-    lines.clear();
-    std::size_t at = 0, length = 0;
-    if (!find_section(dat, kRid, at, length))
-        return;
     const Buf b{dat.data(), dat.size()};
     const std::size_t ds = at + 16;
     if (length < 16 + 0x14 || std::memcmp(dat.data() + ds, "RID", 3) != 0)
@@ -178,6 +175,16 @@ void read_lines(const std::vector<std::uint8_t>& dat, unsigned max, std::vector<
         box[7] = -0.5f * box[5] + kUnder; // the ground a unit over the box's bottom
         lines.insert(lines.end(), box, box + kStride);
     }
+}
+
+} // namespace
+
+void read_lines(const std::vector<std::uint8_t>& dat, unsigned max, std::vector<float>& lines)
+{
+    lines.clear();
+    std::size_t at = 0, length = 0;
+    for (std::size_t from = 0; find_section(dat, kRid, at, length, from); from = at + length)
+        read_rid(dat, at, length, max, lines);
 }
 
 unsigned find_floors(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, std::vector<float>& lines)
