@@ -2,6 +2,23 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.104
+
+### New
+- **Addons:** Addons can now put fire, ice, water, lightning and other elements on your weapons and armour.
+- **Addons:** Addons can now leave glowing or painted footprints where your feet land, even on slopes and stairs.
+- **Addons:** Addons now have 13 weapon trail styles, six light saber hilts and twelve energy weapon shapes to choose from.
+- **Search:** Your /sea results can now use True Font, with a font, size and style of their own (Vana > Game Options > Windows).
+- **HUD Manager:** You can now move and resize the box you type passwords into, such as at Castle Oztroja's Brass Statues.
+
+### Fixed
+- **Addons:** Sparks from your hits should now fly from the spot where your weapon touches the target.
+- **Addons:** Addon windows should no longer jump back to an old place or size when you play with two or more games open.
+- **Addons:** Game windows hidden by an addon should no longer leave bits of themselves on screen, such as over the VanaMaps minimap.
+- **Stone Relief:** Raised kerbs, such as those around Upper Jeuno, should no longer look like paper hanging over the street.
+- **True Sky:** The sun's glow and clouds should no longer show through solid things, such as the sides of a moving train.
+- **Water:** Foam should now go all the way around dock posts and lamp poles instead of showing as square patches.
+
 ## 0.9.103
 
 ### New
