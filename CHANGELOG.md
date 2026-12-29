@@ -2,6 +2,14 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.105
+
+### Changed
+- Apollyon should now run much faster with the draw distance extended. The zone has no view lists and 15,556 pieces, twice Al'Taieu's, so every piece in view out to the draw distance was drawn: at the default 1250 yalms about 3,000 on average and up to 8,000, against about 150 at the game's own distance. Small pieces far off (pillars, low walls, rubble: narrower than 6% of how far off they are, past the game's own distance) are now left out there, about a fifth of what was in view staying, with the far floors, trees and big structures kept. Draw the whole zone in view (drawdistance.full=1) still draws all of it (src\core\distance.cpp, vanacore.example.ini, docs\reference.md)
+
+### Fixed
+- Logging out after a long session should no longer get stuck on a black title screen. The lobby's data link to the server is opened once at login and says nothing while you play, and the server only checks it every 5 minutes, so a router or firewall that forgets quiet connections by then cuts it. The server drops the session with it and refuses the title screen after the logout. The link now has a TCP keepalive after each quiet minute, plain or over TLS (src\core\loader_lobby.h, src\core\loader.cpp, docs\reference.md)
+
 ## 0.9.104
 
 ### New
