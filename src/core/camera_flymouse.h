@@ -72,10 +72,17 @@ void fly_drag(bool down)
     }
 }
 
-// The cursor's movement since it was last read, counted, and where it is now (`now`). It isn't put back here: that's fly_move's
+// The cursor's movement since it was last read, counted, and where it is now (`now`). It isn't put back here: that's fly_move's.
+// Under Wine (X11) the cursor's place is as old as the last look at the X server's events, and putting it back drops the movement
+// not looked at yet. Proton 9 hands over a waiting mouse message without looking, so all that came while the frame limit waited
+// was lost: about half the turn, more or less of it as the scene took longer to draw. Asking for a key makes Wine look first
+// (check_for_events); the key is one no keyboard has, as Windows forgets a press it has told of.
 bool fly_read(POINT& now)
 {
-    if (!g_fc_centered || !GetCursorPos(&now))
+    if (!g_fc_centered)
+        return false;
+    GetAsyncKeyState(VK_NONAME);
+    if (!GetCursorPos(&now))
         return false;
     fly_look(now.x - g_fc_read.x, now.y - g_fc_read.y);
     g_fc_read = now;
