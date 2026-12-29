@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.107
+
+### Fixed
+- Mouse Look and /freecam should no longer lose part of a turn on Linux with older Proton versions, by an amount that changed with the scene. Under Wine the cursor's place is as old as the last look at the X server's events, and putting the cursor back drops the movement not looked at yet. Proton 9's PeekMessage hands over a waiting mouse message without looking first, so the movement made while the frame limit waited was lost: about half the turn, more or less of it as the scene took longer to draw. Wine is now made to take in the waiting movement before the cursor is read (src\core\camera_flymouse.h)
+
 ## 0.9.106
 
 ### Fixed
