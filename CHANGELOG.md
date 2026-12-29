@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.106
+
+### Fixed
+- Mouse Look should no longer stutter as you turn the camera, or hold and jump back when it passes close to walls. Three times a second the game posts itself a message to run a frame at once, and that frame started before the mouse's messages were read: the camera stood still for it and turned twice as far in the next. The cursor is now read once every frame while Mouse Look turns the camera. Near a wall beside the camera, the game slides it aside, which Mouse Look took back the next frame: past a corner the camera held still, went back a little and then jumped on. The slide is left out while Mouse Look turns the camera (src\core\camera_mouselook.h, src\core\camera_flymouse.h, src\core\camera_walls.h, src\core\camera.cpp, docs\reference.md, docs\ffximain-offsets.md)
+
 ## 0.9.105
 
 ### Changed
