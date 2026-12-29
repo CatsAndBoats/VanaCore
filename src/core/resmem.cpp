@@ -4,7 +4,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
+#include "asm_text.hpp"
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
@@ -20,6 +22,10 @@ constexpr char kAllocate[] = "8B 44 24 04 8B 15 ?? ?? ?? ?? 03 D0 8B 44 24 08 83
 constexpr std::size_t kAllocatePrologue = 10; // mov eax,[esp+4]; mov edx,[extra]
 constexpr std::ptrdiff_t kLastAt = 0x28, kFirstAt = 0x2E;
 constexpr int kResourceHeaps = 2; // 0 and 1
+// Where it found no room, for every heap but 2 and 3: push 7D2h; call <error>. That's "FFXI-2002" on the screen, and the game
+// closes, whatever the caller does with no memory: not to be said while there's more to give.
+constexpr std::ptrdiff_t kFullAt = 0x14A, kFullCallAt = kFullAt + 5;
+constexpr std::uint8_t kFull[] = {0x68, 0xD2, 0x07, 0x00, 0x00, 0xE8};
 
 // A resource made from its part of a DAT (FUN_10071080). With little room left it frees 4 old ones, then allocates by kind;
 // no room: back to kRetry (push ebx; call <largest free block>; lea ecx,[edi*2]; add esp,4; cmp eax,ecx; jl), for every
@@ -52,9 +58,12 @@ constexpr int kMostSteps = 4;
 constexpr std::uint64_t kLeave = 256ull << 20; // address space left to everything else
 
 using Allocate = void*(__cdecl*)(std::uint32_t size, int heap, int zero);
+using Error = void(__cdecl*)(int code);
 
 bool g_tried = false;
 Allocate g_allocate = nullptr;
+Error g_error = nullptr;
+thread_local bool t_first_try = false; // VanaCore can still give more
 Block** g_first = nullptr; // the game's globals
 Block** g_last = nullptr;
 int g_steps = 0;
@@ -125,12 +134,37 @@ bool grow(std::uint32_t wanted)
     return true;
 }
 
+void __cdecl full_hook(int code)
+{
+    if (!t_first_try)
+        g_error(code);
+}
+
 void* __cdecl allocate_hook(std::uint32_t size, int heap, int zero)
 {
-    void* memory = g_allocate(size, heap, zero);
-    if (memory == nullptr && heap >= 0 && heap < kResourceHeaps && grow(size))
-        memory = g_allocate(size, heap, zero);
-    return memory;
+    if (heap < 0 || heap >= kResourceHeaps)
+        return g_allocate(size, heap, zero);
+    t_first_try = true;
+    void* const memory = g_allocate(size, heap, zero);
+    t_first_try = false;
+    if (memory != nullptr)
+        return memory;
+    grow(size);
+    return g_allocate(size, heap, zero); // with nothing more to give, the game's error is said now
+}
+
+// The error the allocator says when it's full goes by full_hook
+bool hold_error(std::uintptr_t allocate)
+{
+    const auto* const full = reinterpret_cast<const std::uint8_t*>(allocate + kFullAt);
+    if (std::memcmp(full, kFull, sizeof kFull) != 0)
+        return false;
+    const std::uintptr_t call = allocate + kFullCallAt;
+    std::int32_t distance = 0;
+    std::memcpy(&distance, reinterpret_cast<const void*>(call + 1), sizeof distance);
+    g_error = reinterpret_cast<Error>(call + 5 + distance);
+    asm_text::branch(call, 0xE8, reinterpret_cast<std::uintptr_t>(&full_hook), 0);
+    return true;
 }
 
 // The two kinds of texture sent back to free old resources and try again, where they'd write to the one they didn't get
@@ -156,6 +190,7 @@ void install(HMODULE game)
     g_last = reinterpret_cast<Block**>(scan::operand(allocate, kLastAt));
     g_first = reinterpret_cast<Block**>(scan::operand(allocate, kFirstAt));
     const bool hooked =
+        hold_error(allocate) &&
         imports::detour(reinterpret_cast<Allocate>(allocate), kAllocatePrologue, &allocate_hook, g_allocate);
     const bool retried = retry_textures(game);
     log::write(L"Resource memory: the game's own for models and textures %ls when it's full (allocator +0x%X); a texture with "

@@ -1834,11 +1834,11 @@ Values read back from code after `kPartLoaded`: from the actor getter at `+9` (`
 #### Resource memory grows when it's full (`src/core/resmem.cpp`)
 
 **Setting:** always (installed on the first frame, from `overlay.cpp`'s `resmem::on_frame`; no setting).
-**What it does:** The game's loaded models, textures and animations share one block made at start (heaps 0 and 1: 192 MB, from the PC's memory counted up to 256 MB). When an allocation there fails, 64 MB more is joined on after its last block (up to 4 times), and the allocation is made again. The two texture kinds, which wrote to a null resource when they got no memory, go back to the game's own "free 4 old ones and try again", as every other kind does.
+**What it does:** The game's loaded models, textures and animations share one block made at start (heaps 0 and 1: 192 MB, from the PC's memory counted up to 256 MB). When an allocation there fails, 64 MB more is joined on after its last block (up to 4 times), and the allocation is made again. The allocator says error 2002 itself as it fails (the game then shows FFXI-2002 and closes), so that call is held back on the first try, and said on the second when there was nothing more to give. The two texture kinds, which wrote to a null resource when they got no memory, go back to the game's own "free 4 old ones and try again", as every other kind does.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
-| `kAllocate` | the allocator (FUN_10028de0, cdecl: size, heap, 0) | `8B 44 24 04 8B 15 ?? ?? ?? ?? 03 D0 8B 44 24 08 83 F8 06 89 15 ?? ?? ?? ?? 0F 87 ?? ?? ?? ?? FF 24 85 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 6A 00 51 52 6A 20 E8` | `imports::detour(at, 10, ...)`; `site + 0x28` the global of the last block, `+ 0x2E` of the first |
+| `kAllocate` | the allocator (FUN_10028de0, cdecl: size, heap, 0) | `8B 44 24 04 8B 15 ?? ?? ?? ?? 03 D0 8B 44 24 08 83 F8 06 89 15 ?? ?? ?? ?? 0F 87 ?? ?? ?? ?? FF 24 85 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 6A 00 51 52 6A 20 E8` | `imports::detour(at, 10, ...)`; `site + 0x28` the global of the last block, `+ 0x2E` of the first; `+ 0x14A` must be `68 D2 07 00 00 E8` (push 2002, call), whose call goes to `full_hook` |
 | `kRetry` | in the resource loader (FUN_10071080), where it frees old ones and tries again | `53 E8 ?? ?? ?? ?? 8D 0C 3F 83 C4 04 3B C1 7C 1A` | the target of the two jumps |
 | `kTexture`, `kTexture2` | within 0x200 of it, the two kinds with no check | `33 F6 8B 46 24 24 80 83 F0 1B 89 46 24 E9`, `33 F6 8B 56 24 83 E2 80 83 F2 5D 89 56 24 E9` | 5 bytes overwritten with a jump to `kRetry` |
 
