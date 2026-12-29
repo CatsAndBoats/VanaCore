@@ -54,6 +54,20 @@ void lobby_key_check(const tls::Client& server, std::uint16_t port)
 
 // --- The data link -----------------------------------------------------------------------------
 
+constexpr DWORD kKeepAliveIdleMs = 60000;  // how long the data link is quiet before Windows asks if it's still there
+constexpr DWORD kKeepAliveRetryMs = 15000; // and between asking again with no answer (10 times, Windows' own count)
+
+// Keeps the data link in use while the player is in the world. It says nothing from login to logout, the server asks
+// after 5 quiet minutes, and a router or firewall that forgets a quiet connection by then cuts it: the server drops the
+// session with it, and the title screen after a logout is refused (a black screen, over the game's error).
+void keep_alive(SOCKET socket)
+{
+    tcp_keepalive asked{1, kKeepAliveIdleMs, kKeepAliveRetryMs};
+    DWORD returned = 0;
+    if (WSAIoctl(socket, SIO_KEEPALIVE_VALS, &asked, sizeof(asked), nullptr, 0, &returned, nullptr, nullptr) != 0)
+        log::write(L"Lobby: the data link isn't kept alive (winsock error %d)", WSAGetLastError());
+}
+
 // Connects the data link to the server, over TLS when the login was 3.0's; false (reported) if it can't
 bool data_connect(const in_addr& server)
 {
@@ -68,6 +82,7 @@ bool data_connect(const in_addr& server)
         }
         lobby_key_check(*g_data_tls, g_login.data_port);
         g_data_tls->set_timeout(0); // the server asks when the player picks a character: no time limit
+        keep_alive(g_data_tls->socket_handle());
         return true;
     }
     g_data = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -80,6 +95,7 @@ bool data_connect(const in_addr& server)
                WSAGetLastError());
         return false;
     }
+    keep_alive(g_data);
     return true;
 }
 
