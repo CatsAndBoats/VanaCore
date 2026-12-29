@@ -492,7 +492,7 @@ under each.
 
 #### The game's own camera wall checks follow the offset (`src/core/camera_walls.h`)
 
-**Setting:** `[camera] walls` / offset (same trigger as the previous section; `patch_walls(on)` runs inside `patch_offset`).
+**Setting:** `[camera] walls` / offset (same trigger as the previous section) or `mouse.look`; `patch_walls` runs each frame from `on_frame`. While mouse.look turns the camera `slide_drawn` leaves it where it is.
 **What it does:** Seven calls inside the camera function (FUN_1001EC70) that test the camera against the zone are each rewritten (`E8` rel32) to hooks that make the same test on the camera as drawn (offset applied): `camera_ray` (three ray calls), `floor_drawn`, `ceiling_drawn`, `slide_drawn` (two sites). Put back when the offset/walls patch is off. Each call's target is checked: ray sites must call the same function as `kWallRay`'s, the two slide sites the same `set eye` function; sites that fail are skipped and counted in the log ("N of the game's 7 checks on its camera weren't found").
 
 | Signature | Finds | Pattern | Then |

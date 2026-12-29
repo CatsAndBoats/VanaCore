@@ -6,6 +6,7 @@
 #pragma once
 
 float g_view_eye[3] = {}; // the game's camera when its view was last built (shift_view())
+bool looking();           // mouse.look turns the camera now (camera_mouselook.h)
 
 // The game's collision ray from `from` to `to`: true and `hit` where it first meets the zone (false if it faulted: the zone's
 // collision going away under it)
@@ -255,8 +256,12 @@ std::uint8_t __fastcall ceiling_drawn(void* collision, void*, float x, float y, 
 // The camera set where the near plane's check slid it (`eye`: the camera of the view built just before, the drawn one, moved
 // aside): the game's camera, as it was when that view was built (g_view_eye), moved by as much. Set straight, the game's camera
 // went to the drawn one's place and had the offset added again.
+// Not while mouse.look turns the camera: the slide aside is a turn round the character, which look_turn() takes back the next
+// frame, so turning past a wall's corner the camera held still or went back a little, then jumped on.
 void __fastcall slide_drawn(void* camera, void*, const float* eye)
 {
+    if (looking())
+        return;
     float* const game = offset_eye();
     float drawn[3];
     if (game == nullptr || camera != static_cast<void*>(reinterpret_cast<std::uint8_t*>(game) - kEye) ||

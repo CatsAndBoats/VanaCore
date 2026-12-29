@@ -79,6 +79,7 @@ LookPress g_look_press;
 Click g_look_click;                      // a click to give the game (its press 0: none)
 ULONGLONG g_look_up = 0;                 // since when no button of ours is down (0: one is)
 unsigned g_look_was = 0;                 // the buttons that turned the camera when the mouse was last taken
+bool g_look_read = false;                // the cursor's been read this frame (look_take)
 float g_look_yaw = 0.0f;                 // the way the camera looks, atan2(z, x), while a button's held
 float g_look_tilt = 0.0f;                // up or down, not yet given to the camera
 float g_look_turned = 0.0f;              // turned with the right button, not yet given to the character's drawn facing
@@ -196,9 +197,18 @@ bool look_reversed(int axis)
 }
 
 // The mouse's movement since it was last taken, into the angles we hold, and what the buttons held now mean for the character's
-// way. From the camera's turn and the character's step, whichever comes first in a frame
+// way. From the camera's turn and the character's step, whichever comes first in a frame.
+// The cursor is read here, once a frame, not only as its messages come: every 333 ms the game posts itself a "run a frame now"
+// (kGameTick, window.cpp), and its loop runs the next frame as soon as it takes that from the queue. Windows hands over posted
+// messages before the mouse's, so that frame had none of the mouse's movement and the next had both frames': the camera stood
+// still and then jumped, three times a second.
 void look_take()
 {
+    if (!g_look_read && looking() && !window::in_background()) {
+        POINT now{};
+        fly_read(now);
+        g_look_read = true;
+    }
     const std::uint8_t* const camera = offset_camera();
     const unsigned buttons = looking() && camera != nullptr ? g_fc_buttons.load() & 3u : 0u;
     const unsigned was = g_look_was;
@@ -483,6 +493,7 @@ void look_frame(bool world, ULONGLONG now)
 {
     look_apply(world);
     g_look_actor = nullptr;
+    g_look_read = false;
     if (!g_look_on)
         return;
     if (const std::uint8_t* const camera = offset_camera()) {

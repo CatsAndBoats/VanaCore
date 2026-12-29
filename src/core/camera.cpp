@@ -967,7 +967,8 @@ POINT g_fc_cursor{};                      // where the cursor was when it went d
 bool g_fc_cursor_ok = false;              // ... and was read: put back when the button's let go
 POINT g_fc_center{};                      // where the cursor is held while it drags: where it went down (fly_drag)
 POINT g_fc_rest{};                        // ... where it really is after it's put there (DPI scaling rounds it, the screen's edge
-                                          // stops it): the movement counts from here, else the gap was a turn every message
+                                          // stops it): a cursor that's here isn't put back again
+POINT g_fc_read{};                        // ... where it was when its movement was last counted (fly_read)
 bool g_fc_centered = false;               // ... and it's been put there
 bool g_fc_have = false;                   // the pose is taken
 bool g_fc_was = false;                    // it was on at the last frame
@@ -1120,7 +1121,7 @@ void fly_turn(float yaw, float tilt)
     }
 }
 
-#include "camera_flymouse.h" // fly_look, fly_wheel, fly_hold_point, fly_drag, fly_move, fly_held: the free camera's mouse
+#include "camera_flymouse.h" // fly_look, fly_wheel, fly_hold_point, fly_drag, fly_read, fly_move, fly_held: the free camera's mouse
 
 // The keys' answer to a press of the game's: typing in the chat line or an ImGui box, or the game in the background, leaves them
 // the game's
@@ -1365,7 +1366,6 @@ bool patch_offset(bool on)
     if (!write_code(g_view, call, sizeof call))
         return false;
     g_offset_patched = on;
-    patch_walls(on);
     // the shift's kept: back in the world (a zone, a login) the character's at its offset at once, not eased over from the middle
     g_shift_time.QuadPart = 0;
     g_wall_pull = 0.0f; // the last zone's wall
@@ -2285,6 +2285,7 @@ void on_frame()
     if (g_behind_patched)
         view_turn(now);
     look_frame(world, now);
+    patch_walls(g_offset_patched || g_look_on);
     apply_free();
     free_frame();
     // a frame the camera code didn't run (first person, an event's camera, a zone): the character's place since is no step of
