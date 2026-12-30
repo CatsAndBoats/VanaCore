@@ -8,10 +8,12 @@
 #include <vanacore/log_file.hpp>
 
 #include <atomic>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <utility>
 
 #include "../gfx/vanacore_gfx.h"
 #include "freezewatch.hpp"
@@ -35,6 +37,12 @@ std::wstring g_logs; // where dumps go
 // From dbghelp.dll, loaded up front: nothing should be loaded once the game has crashed.
 decltype(&MiniDumpWriteDump) g_write_dump = nullptr;
 decltype(&StackWalk64) g_stack_walk = nullptr;
+
+// Address space kept back for the dump and given up as it's written. A game that crashed because its 4 GB were used up had
+// none left for MiniDumpWriteDump, which failed at once and left an empty file (reported 2026-12-30; in a test program with
+// its memory used up it needs 12 MB).
+constexpr SIZE_T kDumpRoom = 32u << 20;
+void* g_dump_room = nullptr;
 
 // The report is written by a thread of its own: the crashed thread's stack may be nearly gone
 // (a stack overflow), and walking stacks and writing dumps want plenty.
@@ -148,6 +156,82 @@ void gpu_line(const char* line)
     log::write_from_crash(L"CRASH: %hs", line);
 }
 
+// One dump of `type` into `file`, from its start: false when it couldn't be written (`error` why).
+bool dump_as(HANDLE file, int type, const EXCEPTION_POINTERS& exception, DWORD thread_id, DWORD& error)
+{
+    LARGE_INTEGER start{};
+    SetFilePointerEx(file, start, nullptr, FILE_BEGIN);
+    SetEndOfFile(file);
+    MINIDUMP_EXCEPTION_INFORMATION info{thread_id, const_cast<EXCEPTION_POINTERS*>(&exception), FALSE};
+    const BOOL written = g_write_dump(GetCurrentProcess(), GetCurrentProcessId(), file, static_cast<MINIDUMP_TYPE>(type), &info,
+                                      nullptr, nullptr);
+    error = GetLastError();
+    return written != FALSE;
+}
+
+// The dump, into logs\ (smaller where the whole one can't be written; no empty file left where neither can).
+void write_dump(const EXCEPTION_POINTERS& exception, DWORD thread_id)
+{
+    if (g_write_dump == nullptr) {
+        log::write_from_crash(L"CRASH: no dump: dbghelp.dll didn't load");
+        return;
+    }
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t name[96];
+    swprintf_s(name, L"\\crash-%04u-%02u-%02u_%02u-%02u-%02u-pid%lu.dmp", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+               t.wSecond, GetCurrentProcessId());
+    const std::wstring path = g_logs + name;
+    CreateDirectoryW(g_logs.c_str(), nullptr);
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        log::write_from_crash(L"CRASH: couldn't create %ls (error %lu)", path.c_str(), GetLastError());
+        return;
+    }
+    constexpr int kSmall = MiniDumpWithDataSegs | MiniDumpWithUnloadedModules | MiniDumpWithProcessThreadData |
+                           MiniDumpWithFullMemoryInfo | MiniDumpWithThreadInfo | MiniDumpIgnoreInaccessibleMemory;
+    const int whole = g_dumps >= 2 ? MiniDumpWithFullMemory | MiniDumpWithHandleData | kSmall
+                                   : MiniDumpWithCodeSegs | MiniDumpWithHandleData | MiniDumpWithIndirectlyReferencedMemory | kSmall;
+    if (g_dump_room != nullptr)
+        VirtualFree(std::exchange(g_dump_room, nullptr), 0, MEM_RELEASE);
+    DWORD error = 0;
+    bool written = dump_as(file, whole, exception, thread_id, error);
+    if (!written) {
+        log::write_from_crash(L"CRASH: the whole dump failed (0x%08lX): a smaller one instead", error);
+        written = dump_as(file, kSmall, exception, thread_id, error);
+    }
+    LARGE_INTEGER size{};
+    GetFileSizeEx(file, &size);
+    CloseHandle(file);
+    if (written) {
+        log::write_from_crash(L"CRASH: dump written to %ls (%.1f MB)", path.c_str(),
+                              static_cast<double>(size.QuadPart) / (1024.0 * 1024.0));
+        return;
+    }
+    log::write_from_crash(L"CRASH: writing %ls failed (0x%08lX)", path.c_str(), error);
+    DeleteFileW(path.c_str());
+}
+
+// The process's memory at the crash: used up is the cause of many a crash that names something else.
+void log_memory()
+{
+    MEMORYSTATUSEX memory{sizeof(MEMORYSTATUSEX)};
+    if (!GlobalMemoryStatusEx(&memory))
+        return;
+    SIZE_T most = 0;
+    MEMORY_BASIC_INFORMATION info{};
+    for (std::uintptr_t at = 0x10000; VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof(info)) != 0;) {
+        if (info.State == MEM_FREE && info.RegionSize > most)
+            most = info.RegionSize;
+        const std::uintptr_t next = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
+        if (next <= at)
+            break;
+        at = next;
+    }
+    log::write_from_crash(L"CRASH: address space: %llu MB of %llu MB free, the largest free block %.1f MB",
+                          memory.ullAvailVirtual >> 20, memory.ullTotalVirtual >> 20, static_cast<double>(most) / (1024.0 * 1024.0));
+}
+
 // Everything after the first CRASH line; runs on the report thread.
 void report(const EXCEPTION_POINTERS& exception, DWORD thread_id)
 {
@@ -158,6 +242,7 @@ void report(const EXCEPTION_POINTERS& exception, DWORD thread_id)
     log::write_from_crash(L"CRASH: registers EIP=%08lX EAX=%08lX EBX=%08lX ECX=%08lX EDX=%08lX ESI=%08lX EDI=%08lX "
                           L"EBP=%08lX ESP=%08lX EFLAGS=%08lX",
                           c.Eip, c.Eax, c.Ebx, c.Ecx, c.Edx, c.Esi, c.Edi, c.Ebp, c.Esp, c.EFlags);
+    log_memory();
 
     // The call stack, walked from the crash's registers (EBP frames: FFXI ships no symbols).
     if (g_stack_walk != nullptr) {
@@ -211,41 +296,7 @@ void report(const EXCEPTION_POINTERS& exception, DWORD thread_id)
 
     log_modules();
 
-    if (g_write_dump == nullptr) {
-        log::write_from_crash(L"CRASH: no dump: dbghelp.dll didn't load");
-        return;
-    }
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    wchar_t name[96];
-    swprintf_s(name, L"\\crash-%04u-%02u-%02u_%02u-%02u-%02u-pid%lu.dmp", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
-               t.wSecond, GetCurrentProcessId());
-    const std::wstring path = g_logs + name;
-    CreateDirectoryW(g_logs.c_str(), nullptr);
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        log::write_from_crash(L"CRASH: couldn't create %ls (error %lu)", path.c_str(), GetLastError());
-        return;
-    }
-    const auto type = static_cast<MINIDUMP_TYPE>(
-        g_dumps >= 2 ? MiniDumpWithFullMemory | MiniDumpWithHandleData | MiniDumpWithUnloadedModules |
-                           MiniDumpWithProcessThreadData | MiniDumpWithFullMemoryInfo | MiniDumpWithThreadInfo |
-                           MiniDumpIgnoreInaccessibleMemory
-                     : MiniDumpWithDataSegs | MiniDumpWithCodeSegs | MiniDumpWithHandleData |
-                           MiniDumpWithUnloadedModules | MiniDumpWithIndirectlyReferencedMemory |
-                           MiniDumpWithProcessThreadData | MiniDumpWithFullMemoryInfo | MiniDumpWithThreadInfo |
-                           MiniDumpIgnoreInaccessibleMemory);
-    MINIDUMP_EXCEPTION_INFORMATION info{thread_id, const_cast<EXCEPTION_POINTERS*>(&exception), FALSE};
-    const BOOL written = g_write_dump(GetCurrentProcess(), GetCurrentProcessId(), file, type, &info, nullptr, nullptr);
-    const DWORD error = GetLastError();
-    LARGE_INTEGER size{};
-    GetFileSizeEx(file, &size);
-    CloseHandle(file);
-    if (written)
-        log::write_from_crash(L"CRASH: dump written to %ls (%.1f MB)", path.c_str(),
-                              static_cast<double>(size.QuadPart) / (1024.0 * 1024.0));
-    else
-        log::write_from_crash(L"CRASH: writing %ls failed (0x%08lX)", path.c_str(), error);
+    write_dump(exception, thread_id);
 }
 
 DWORD WINAPI report_thread(void*)
@@ -254,6 +305,36 @@ DWORD WINAPI report_thread(void*)
     report(*g_exception, g_thread_id);
     SetEvent(g_done);
     return 0;
+}
+
+// The full report once: another thread crashing meanwhile just gets its line in the log.
+void report_once(EXCEPTION_POINTERS* info)
+{
+    if (g_dumps <= 0 || g_crashing.exchange(true))
+        return;
+    g_exception = info;
+    g_thread_id = GetCurrentThreadId();
+    if (g_request != nullptr) {
+        SetEvent(g_request);
+        WaitForSingleObject(g_done, g_dumps >= 2 ? 300'000 : 60'000);
+    } else {
+        report(*info, GetCurrentThreadId());
+    }
+}
+
+// The C runtime ending the game (abort: an error thrown where nothing can catch it, no memory for one most often). Windows
+// ends the process on the spot after it, past every crash handler: the log just stopped (reported 2026-12-30).
+void on_abort(int)
+{
+    freezewatch::stop();
+    CONTEXT context{};
+    RtlCaptureContext(&context);
+    EXCEPTION_RECORD record{};
+    record.ExceptionCode = static_cast<DWORD>(STATUS_FATAL_APP_EXIT);
+    record.ExceptionAddress = reinterpret_cast<void*>(static_cast<ULONG_PTR>(context.Eip));
+    EXCEPTION_POINTERS info{&record, &context};
+    log::write_from_crash(L"CRASH: the game crashed: an error nothing could handle (abort) (thread %lu)", GetCurrentThreadId());
+    report_once(&info);
 }
 
 LONG WINAPI on_crash(EXCEPTION_POINTERS* info)
@@ -284,17 +365,7 @@ LONG WINAPI on_crash(EXCEPTION_POINTERS* info)
                               name != nullptr ? name : L"unhandled exception", record.ExceptionCode, where.c_str(),
                               GetCurrentThreadId());
     }
-    // The full report once: another thread crashing meanwhile just gets its line above.
-    if (g_dumps > 0 && !g_crashing.exchange(true)) {
-        g_exception = info;
-        g_thread_id = GetCurrentThreadId();
-        if (g_request != nullptr) {
-            SetEvent(g_request);
-            WaitForSingleObject(g_done, g_dumps >= 2 ? 300'000 : 60'000);
-        } else {
-            report(*info, GetCurrentThreadId());
-        }
-    }
+    report_once(info);
     return g_next != nullptr ? g_next(info) : EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -402,6 +473,7 @@ void install(const wchar_t* install_dir, int dumps)
             g_write_dump = reinterpret_cast<decltype(&MiniDumpWriteDump)>(GetProcAddress(dbghelp, "MiniDumpWriteDump"));
             g_stack_walk = reinterpret_cast<decltype(&StackWalk64)>(GetProcAddress(dbghelp, "StackWalk64"));
         }
+        g_dump_room = VirtualAlloc(nullptr, kDumpRoom, MEM_RESERVE, PAGE_NOACCESS);
         g_request = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         g_done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (g_request == nullptr || g_done == nullptr ||
@@ -409,6 +481,7 @@ void install(const wchar_t* install_dir, int dumps)
             g_request = nullptr; // report on the crashed thread instead
     }
     g_next = SetUnhandledExceptionFilter(&on_crash);
+    std::signal(SIGABRT, &on_abort);
     imports::for_each_module(&on_module);
     freezewatch::install(install_dir, dumps);
 }
