@@ -223,3 +223,65 @@ static void test_ride_sky(void)
     call(land_vb, D_Release, 0), call(sun_vb, D_Release, 0), call(car_vb, D_Release, 0);
     call(depth, S_Release, 0), call(surf, S_Release, 0), call(scene, D_Release, 0);
 }
+
+/* A ride's trees in the scene's depth (d3d8_ride_trees.h): the game draws a see-through sheet an effect moves before the land behind
+ * it when it is far, and with no depth of its own the land went over it. A solid sheet stays in front; one as faint as window glass
+ * doesn't hold anything back, and in any other zone nothing changes. */
+static void test_ride_trees(void)
+{
+    call(g_dev, D_CreateTexture, 7, W, H, 1, 1 /* RENDERTARGET */, 22, 0, g_out);
+    const uint32_t scene = rd32(g_out);
+    call(scene, T_GetSurfaceLevel, 2, 0, g_out);
+    const uint32_t surf = rd32(g_out);
+    call(g_dev, 26 /* CreateDepthStencilSurface */, 5, W, H, 75 /* D24S8 */, 0, g_out);
+    const uint32_t depth = rd32(g_out), m = galloc(64), lr = galloc(8);
+    call(g_dev, D_CreateTexture, 7, 4, 4, 1, 0, 21, 1, g_out);
+    const uint32_t tex = rd32(g_out);
+    const float n = 0.1f, f = 2000.0f;
+    const float proj[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, f / (n - f), -1, 0, 0, n * f / (n - f), 0 };
+    const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    const float wall[4][3] = { { -50, -50, 0 }, { 50, -50, 0 }, { -50, 50, 0 }, { 50, 50, 0 } };
+    const uint32_t land_vb = ride_buffer(wall, 0xFF00FF00u, 0), leaf_vb = ride_buffer(wall, 0xFFFF0000u, 0), pane_vb = ride_buffer(wall, 0x40FF0000u, 0);
+    memcpy(GUEST_PTR(m), proj, 64), call(g_dev, D_SetTransform, 2, 3, m);
+    call(g_dev, D_SetRenderState, 2, 22, 1), call(g_dev, D_SetRenderState, 2, 7, 1); /* CULL none, ZENABLE */
+    call(g_dev, D_SetRenderState, 2, 23, 4), call(g_dev, D_SetRenderState, 2, 171, 1); /* ZFUNC LESSEQUAL, BLENDOP ADD */
+    call(g_dev, D_SetTexture, 2, 0, tex);
+    call(g_dev, D_SetTextureStageState, 3, 0, 1, 2 /* SELECTARG1 */), call(g_dev, D_SetTextureStageState, 3, 0, 2, 0 /* DIFFUSE */);
+    call(g_dev, D_SetTextureStageState, 3, 0, 4, 2 /* ALPHAOP SELECTARG1 */), call(g_dev, D_SetTextureStageState, 3, 0, 5, 0);
+    call(g_dev, D_SetVertexShader, 1, 0x42);
+    const float fog[2] = { 1e5f, 1e6f }; /* past it all: the states' own 0 and 1 fog the land black */
+    memcpy(GUEST_PTR(m), fog, 8), call(g_dev, D_SetRenderState, 2, 36, rd32(m)), call(g_dev, D_SetRenderState, 2, 37, rd32(m + 4)); /* FOGSTART, FOGEND */
+    static const struct { int ride, pane, land; } cases[] = { { 2, 0, 0 }, { 1, 0, 0 }, { 2, 1, 1 }, { 0, 0, 1 } }; /* land: it goes over the sheet */
+    for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; ++k)
+    {
+        float at[16];
+        memcpy(at, id, sizeof at);
+        d3d8_set_moving_scenery(cases[k].ride);
+        call(g_dev, D_BeginScene, 0);
+        call(g_dev, D_SetRenderTarget, 2, surf, depth);
+        clear(0xFF000000u);
+        call(g_dev, D_SetRenderState, 2, 28, 1), call(g_dev, D_SetRenderState, 2, 35, 3); /* FOGENABLE, FOGTABLEMODE linear */
+        call(g_dev, D_SetRenderState, 2, 137, 1); /* LIGHTING: a tree is lit */
+        at[14] = -600.0f, ride_draw(land_vb, at, id, 1, 1, 0); /* (the scene's own first draw, far behind) */
+        at[14] = -10.0f, ride_draw(cases[k].pane ? pane_vb : leaf_vb, at, id, 1, 0, 1);
+        call(g_dev, D_SetRenderState, 2, 137, 0);
+        at[14] = -20.0f, ride_draw(land_vb, at, id, 1, 1, 0);
+        call(g_dev, D_SetRenderState, 2, 28, 0), call(g_dev, D_SetRenderState, 2, 35, 0);
+        call(g_dev, D_EndScene, 0);
+        call(g_dev, D_SetRenderTarget, 2, g_bb, 0);
+        call(g_dev, D_Present, 4, 0, 0, 0, 0);
+        call(surf, S_LockRect, 3, lr, 0, 0x10 /* READONLY */);
+        const uint32_t mid = rd32(rd32(lr + 4) + (H / 2) * rd32(lr) + 4 * (W / 2)) & 0xFFFFFF;
+        call(surf, S_UnlockRect, 0);
+        CHECK(((mid >> 8 & 0xFF) > 0x80) == cases[k].land, "ride's trees (case %u): %06x (want %s)", k, mid,
+            cases[k].land ? "the land drawn after" : "the tree before it");
+    }
+    d3d8_set_moving_scenery(0);
+    call(g_dev, D_SetRenderState, 2, 36, 0), call(g_dev, D_SetRenderState, 2, 37, 0x3F800000u);
+    memcpy(GUEST_PTR(m), id, 64);
+    call(g_dev, D_SetTransform, 2, 2, m), call(g_dev, D_SetTransform, 2, 3, m), call(g_dev, D_SetTransform, 2, 256, m);
+    call(g_dev, D_SetRenderState, 2, 27, 0), call(g_dev, D_SetRenderState, 2, 14, 1), call(g_dev, D_SetRenderState, 2, 7, 0);
+    call(g_dev, D_SetTexture, 2, 0, 0), call(g_dev, D_SetStreamSource, 3, 0, 0, 0);
+    call(land_vb, D_Release, 0), call(leaf_vb, D_Release, 0), call(pane_vb, D_Release, 0), call(tex, D_Release, 0);
+    call(depth, S_Release, 0), call(surf, S_Release, 0), call(scene, D_Release, 0);
+}

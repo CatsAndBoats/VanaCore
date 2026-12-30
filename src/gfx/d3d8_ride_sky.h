@@ -152,6 +152,6 @@ static void ride_sky(GfxDraw* d, uint32_t prim, uint32_t nverts)
             effect_world(d, nverts, at, &r) && r >= RIDE_LAND_LEAST)
             ride_sky_note(W, nverts);
     }
-    else if (d3d8_sky_turned() && (g_sundisc_busy || sky_part(d, prim, nverts, V, W)))
+    else if (d3d8_sky_turned() && (g_sundisc_busy || (ride_piece(d, &g_dev.cur) != 2 && sky_part(d, prim, nverts, V, W))))
         ride_sky_turn(d, C, g_dev.cur.xf[3]);
 }

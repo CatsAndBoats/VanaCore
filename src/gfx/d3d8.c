@@ -6119,6 +6119,7 @@ static void window_look(GfxDraw* d, int window_scaled, int window_tinted)
 #include "d3d8_kerb.h"     /* kerb_after: VanaCore's kerbs where the paving changes, drawn after the frame's first relief paving */
 #include "d3d8_sundisc.h"  /* sundisc_after: [graphics.effects] sun_disc, a disc drawn after the game's sun glow */
 #include "d3d8_glow_depth.h" /* glow_depth: a solid glowing or see-through body's depth into the world's */
+#include "d3d8_ride_trees.h" /* ride_tree_depth: a ride's trees into the scene's depth */
 #include "d3d8_weapon_glow.h" /* weapon_glow_keep, _scene: an addon's glow on characters' weapons and armour (vana.world.glow) */
 #include "d3d8_weapon_fx.h" /* weapon_fx_solid, _lay: light sabers, trails and sparks (vana.world.saber, trail, sparks) */
 
@@ -6308,6 +6309,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         run_draw(d, up_data);
     weapon_glow_keep(d); /* (d3d8_weapon_glow.h) */
     glow_depth(d); /* a solid summon's or trust's depth into the world's: the game draws it only into the glow's picture */
+    ride_tree_depth(d);
     chatfont_laid(d);
     tips_gradient(d, prim, n, up_data, up_stride); /* [client] tips.rarity.gradient: over an item's details' background */
     kerb_after(d); /* last: it draws again, through g_draw */

@@ -119,17 +119,17 @@ void d3d8_set_moving_scenery(int on)
 
 #define SCENERY_CUT 128.0f /* the alpha a sheet's texel casts from: leaves are near 255, window glass under 92 */
 
-/* What a draw is of a ride's moving scenery (GfxDraw.mover): 1 solid (land, track, a tunnel, a carriage), 2 a see-through sheet
+/* What a draw is of a ride's scenery, in a zone that has one: 1 solid (land, track, a tunnel, a carriage), 2 a see-through sheet
  * (a tree), 0 neither. The game draws a map model an effect moves round the camera (no translation in its view, its place in its
  * world matrix), from the buffer it keeps, blended and with no alpha test: a solid one with ONE and ZERO, which lays it down
  * whole, its depth written; a tree by its alpha, lit, writing none. scene_caster takes nothing blended, so of the whole ride
  * only the carriage you stand in, the zone's own, had a shadow (2026-12-29). Only where the zone says so: elsewhere such models
- * are waterfalls, glows and glass. Its sea made VanaCore's water casts none */
-static uint8_t moving_scenery(const GfxDraw* d, const State* s)
+ * are waterfalls, glows and glass. Its sea made VanaCore's water is none of it */
+static uint8_t ride_piece(const GfxDraw* d, const State* s)
 {
     const float *V = s->xf[2], *W = s->xf[24];
     const GfxElem* e = &d->vs.el[GFX_R_POSITION];
-    if (!g_moving_scenery || d->vs.rhw || d->vs.prog || d->fs.prog || d->fs.water || (d->pipe.blend && d->pipe.op != 1) ||
+    if (!g_ride_zone || d->vs.rhw || d->vs.prog || d->fs.prog || d->fs.water || (d->pipe.blend && d->pipe.op != 1) ||
         !(d->fs.fog || d->vs.fog_vertex) || V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f ||
         (W[12] == 0.0f && W[13] == 0.0f && W[14] == 0.0f) || !e->used || e->stream >= GFX_NSTREAMS || !d->buf[e->stream])
         return 0;
@@ -137,6 +137,9 @@ static uint8_t moving_scenery(const GfxDraw* d, const State* s)
         return !d->pipe.blend || (d->pipe.src == 2 && d->pipe.dst == 1); /* D3DBLEND_ONE, D3DBLEND_ZERO */
     return d->pipe.blend && d->vs.lighting && d->pipe.src == 5 && d->pipe.dst == 6 && d->tex[0] ? 2 : 0; /* SRCALPHA, INVSRCALPHA */
 }
+
+/* ... and what of it casts (GfxDraw.mover) */
+static uint8_t moving_scenery(const GfxDraw* d, const State* s) { return g_moving_scenery ? ride_piece(d, s) : 0; }
 
 /* What casts the sun's shadow (the back end's shadow map), scene_note's: the scene's opaque, depth-writing draws - alpha-tested
  * ones too (leaves, fences) - of the world, which is fogged or drawn by the zone's shaders; not the sky, the sun and its flare

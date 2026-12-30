@@ -10,7 +10,9 @@
 static int sky_hook(const GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t was, const GfxTex* rt_was)
 {
     const float *V = g_dev.cur.xf[2], *W = g_dev.cur.xf[24];
-    if (sky_hides(d, nverts, V, W)) /* the game's clouds, over the sky's pictures */
+    /* the game's clouds, over the sky's pictures. Not a ride's trees: a stretch of them is as wide and as flat as a cloud layer, all
+     * of it over its middle, and was taken for one - bare trunks, and trees one saw the sky through (2026-12-30) */
+    if (ride_piece(d, &g_dev.cur) != 2 && sky_hides(d, nverts, V, W))
         return 1;
     if (g_scene.done || !(g_scene.draws == was + 1 || (g_scene.draws == 1 && g_scene.rt != rt_was)))
         return 0;
