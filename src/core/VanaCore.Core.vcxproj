@@ -671,6 +671,9 @@ exit /b 0</Command>
     <ClInclude Include="layout_clip.h" />
     <ClInclude Include="layout_pad.h" />
     <ClInclude Include="layout_drag.h" />
+    <ClInclude Include="layout_ini.h" />
+    <ClInclude Include="layout_keep.h" />
+    <ClInclude Include="layout_own.h" />
     <ClInclude Include="layout_saved.hpp" />
     <ClInclude Include="layout_shared.h" />
     <ClInclude Include="objectscale.hpp" />

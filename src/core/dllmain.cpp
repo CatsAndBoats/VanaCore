@@ -269,8 +269,8 @@ extern "C" DWORD WINAPI VanaCoreInstall(LPVOID param)
 
     const std::wstring name = std::wstring(L"VanaCore v") + vanacore::kVersion;
     vanacore::fonts::install(g_boot.install_dir); // before anything draws text
+    vanacore::layout::install(g_boot.install_dir, vanacore::settings::file().c_str()); // where addons' windows were moved to, and ImGui's file: the account's own
     vanacore::gui::install(g_boot.install_dir, g_boot.settings_ini); // ImGui, before plugins and addons can use it ([client] imgui.font)
-    vanacore::layout::install(g_boot.install_dir); // where their windows were moved to (config\layout.json)
     vanacore::layout::reload(g_boot.settings_ini); // [addons] windows.scale: how big they all are
     vanacore::graphics::install(g_boot.settings_ini, g_boot.install_dir); // before overlay: Direct3DCreate8
     vanacore::overlay::install(g_boot.settings_ini, name, std::wstring(g_boot.install_dir) + L"\\addons\\vanacore\\vana\\logo.png");

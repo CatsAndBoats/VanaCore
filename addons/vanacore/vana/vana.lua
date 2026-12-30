@@ -1745,8 +1745,8 @@ local function store_preset(data)
     return entry
 end
 
--- A parsed preset's windows placed on this screen (share.fit: the same places in proportion to the screen). config\layout.json is
--- copied to config\layout-before-import-<date>-<time>.json first, for the layout before to have back. Returns how many were
+-- A parsed preset's windows placed on this screen (share.fit: the same places in proportion to the screen). The layout file
+-- (vana.paths.layout) is copied to config\layout-before-import-<date>-<time>.json first, for the layout before to have back. Returns how many were
 -- placed, the factor their scales were multiplied by and the copy's name; or nil and why.
 local function place_windows(data)
     if vana.layout == nil then
@@ -1758,7 +1758,7 @@ local function place_windows(data)
     end
     local dir = vana.paths.install .. '\\config\\'
     local kept = nil
-    local from = io.open(dir .. 'layout.json', 'rb')
+    local from = io.open(vana.paths.layout or dir .. 'layout.json', 'rb')
     if from ~= nil then
         local text = from:read('*a')
         from:close()

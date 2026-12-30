@@ -79,6 +79,8 @@ struct Seen {
     std::vector<Segment> drawn;    // what it drew on the foreground and background lists, between its Begin and End
     ImVec2 want{};                 // where its addon last asked for it, as it appeared or every frame (layout_account.h)
     bool wanted = false;
+    bool brought = false;          // ImGui brought it onto the screen, to `brought_to`, from where it's kept (layout_keep.h)
+    ImVec2 brought_to{}, kept_at{};
     Attached attached;
 };
 
@@ -158,12 +160,12 @@ bool same(ImVec2 a, ImVec2 b)
 }
 
 #include "layout_shared.h"
+#include "layout_own.h"
 
-// Window `name` changed here (owner: only whose it is), for layout.json
-void touch(const std::string& name, bool owner = false)
+// `parts` of window `name` changed here, for layout.json
+void touch(const std::string& name, unsigned parts)
 {
-    const auto [at, added] = g_touched.emplace(name, owner);
-    at->second = at->second && owner;
+    g_touched[name] |= parts;
     g_dirty = true;
     g_changed = GetTickCount64();
 }
@@ -175,6 +177,7 @@ Entry* entry_of(const std::string& name)
 }
 
 #include "layout_drag.h"
+#include "layout_keep.h"
 
 // What a window's entry adds to its addon's flags at its Begin (set_flags): locked, NoMove and NoResize; no pointer
 // events, NoInputs (no mouse, no keyboard or gamepad navigation, never focused by it)
@@ -429,6 +432,13 @@ ImVec2 from_file(ImVec2 p)
     return ImVec2(p.x / g_kept_view.x, p.y / g_kept_view.y);
 }
 
+// To the nearest pixel. ImGui cuts a place down to a whole one, which moved an own addon's window up and left by a pixel or
+// more at every start with a game bigger than the interface.
+ImVec2 whole(ImVec2 p)
+{
+    return ImVec2(std::round(p.x), std::round(p.y));
+}
+
 // ---- config\layout.json -------------------------------------------------------------------------
 
 void load()
@@ -438,12 +448,12 @@ void load()
     std::string text, error;
     const Read read = read_shared(g_file, text);
     if (read == Read::Refused)
-        log::write(L"Layout: config\\layout.json couldn't be read: windows are where their addons put them");
+        log::write(L"Layout: %ls couldn't be read: windows are where their addons put them", g_file.c_str());
     if (read != Read::Ok)
         return;
     Lines lines;
     if (!layout_lines(text, lines, error)) {
-        log::write(L"Layout: config\\layout.json isn't JSON (%hs): nothing in it used", error.c_str());
+        log::write(L"Layout: %ls isn't JSON (%hs): nothing in it used", g_file.c_str(), error.c_str());
         return;
     }
     for (const auto& [name, value] : lines) {
@@ -460,7 +470,7 @@ void load()
         e.no_pointer = value.get_bool("no_pointer");
         g_entries[name] = e;
     }
-    log::write(L"Layout: %u window(s) from config\\layout.json", static_cast<unsigned>(g_entries.size()));
+    log::write(L"Layout: %u window(s) from %ls", static_cast<unsigned>(g_entries.size()), g_file.c_str());
 }
 
 // This game's windows as layout.json has them
@@ -495,15 +505,15 @@ Lines own_lines()
 void save()
 {
     g_dirty = false;
-    const std::map<std::string, bool> touched = std::exchange(g_touched, {});
+    const std::map<std::string, unsigned> touched = std::exchange(g_touched, {});
     if (g_file.empty() || g_account)
         return;
     const SharedLock lock;
     std::string text, error;
     const Read read = read_shared(g_file, text);
     if (read == Read::Refused) { // not written over unread: tried again
-        for (const auto& [name, owner] : touched)
-            touch(name, owner);
+        for (const auto& [name, parts] : touched)
+            touch(name, parts);
         return;
     }
     Lines lines;
@@ -522,14 +532,14 @@ void save()
     const std::wstring temporary = g_file + L".writing";
     FILE* f = nullptr;
     if (_wfopen_s(&f, temporary.c_str(), L"wb") != 0 || f == nullptr) {
-        log::write(L"Layout: config\\layout.json couldn't be written");
+        log::write(L"Layout: %ls couldn't be written", g_file.c_str());
         return;
     }
     const bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
     fclose(f);
     if (!ok || !MoveFileExW(temporary.c_str(), g_file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         DeleteFileW(temporary.c_str());
-        log::write(L"Layout: config\\layout.json couldn't be written");
+        log::write(L"Layout: %ls couldn't be written", g_file.c_str());
     }
 }
 
@@ -552,7 +562,7 @@ ImVec2 addon_places(const std::string& name, Seen& s, Entry* e, ImVec2 top_left,
         s.dragged_frame = frame;
         if (!e->placed && (e->dx != 0 || e->dy != 0)) {
             e->dx = e->dy = 0;
-            touch(name);
+            touch(name, kPlace);
         }
         s.gave_valid = s.echo = false;
         return ImVec2(0, 0);
@@ -563,7 +573,7 @@ ImVec2 addon_places(const std::string& name, Seen& s, Entry* e, ImVec2 top_left,
         e->dx = e->x - top_left.x;
         e->dy = e->y - top_left.y;
         s.gave_valid = s.echo = false;
-        touch(name);
+        touch(name, kPlace);
     }
     if (e->placed || (e->dx == 0 && e->dy == 0)) {
         s.gave_valid = false;
@@ -577,7 +587,7 @@ ImVec2 addon_places(const std::string& name, Seen& s, Entry* e, ImVec2 top_left,
             log::write(L"Layout: %hs keeps \"%hs\" where it was moved to: its offset is taken off", s.owner.c_str(), name.c_str());
             e->dx = e->dy = 0;
             s.gave_valid = false;
-            touch(name);
+            touch(name, kPlace);
             return ImVec2(0, 0);
         }
     } else if (s.gave_valid && same(raw, s.gave) && !same(raw, s.asked)) {
@@ -622,7 +632,7 @@ ImGuiWindow* window_under(ImVec2 mouse, Place& in)
 
 } // namespace
 
-void install(const wchar_t* install_dir)
+void install(const wchar_t* install_dir, const wchar_t* settings)
 {
     std::wstring dir = install_dir != nullptr ? install_dir : L"";
     if (dir.empty())
@@ -630,10 +640,12 @@ void install(const wchar_t* install_dir)
     if (dir.back() != L'\\')
         dir += L'\\';
     CreateDirectoryW((dir + L"config").c_str(), nullptr);
-    g_file = dir + L"config\\layout.json";
-    g_ini = dir + L"config\\imgui.ini";
+    choose_files(dir, settings != nullptr ? settings : L"");
     load();
 }
+
+const std::wstring& file() { return g_file; }
+const std::wstring& imgui_file() { return g_ini; }
 
 void before_new_frame(float& x, float& y)
 {
@@ -736,41 +748,7 @@ namespace {
 } // namespace
 
 namespace {
-// An own addon's window ImGui is about to make: where config\imgui.ini has it, which is in the game's pixels (save_ini), in
-// the interface's
-void settings_to_own(const char* name)
-{
-    ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(name));
-    if (settings == nullptr)
-        return;
-    const ImVec2 at = from_file(ImVec2(settings->Pos.x, settings->Pos.y));
-    settings->Pos = ImVec2ih(at);
-}
-
-// config\imgui.ini's windows as ImGui writes them, the own addons' in the game's pixels like the others: the same place
-// whatever size the game's window is when it's read again
-void (*g_write_windows)(ImGuiContext*, ImGuiSettingsHandler*, ImGuiTextBuffer*) = nullptr;
-void save_ini(ImGuiContext* context, ImGuiSettingsHandler* handler, ImGuiTextBuffer* out)
-{
-    std::vector<std::pair<ImGuiWindow*, ImVec2>> was;
-    if (ownspace::on())
-        for (const auto& [name, s] : g_seen)
-            if (s.window != nullptr && own_owner(s.owner)) {
-                was.emplace_back(s.window, s.window->Pos);
-                s.window->Pos = to_file(s.window->Pos);
-            }
-    ImGuiTextBuffer mine;
-    const bool to_disk = !context->WithinFrameScope; // ImGui's own save, in NewFrame; not the text an addon asked for
-    g_write_windows(context, handler, to_disk ? &mine : out);
-    for (const auto& [window, pos] : was)
-        window->Pos = pos;
-    if (!to_disk)
-        return;
-    const SharedLock lock;
-    std::string file;
-    read_shared(g_ini, file);
-    out->append(merge_blocks(file, mine.c_str(), g_ini_base).c_str());
-}
+#include "layout_ini.h"
 
 // One way across or down: a place as a share of the screen's room for a window `size` long (0 at its left or top edge, 1
 // at its right or bottom one), and back. A window about as big as the screen: a share of the screen.
@@ -826,6 +804,11 @@ void own_screen(float w, float h, float game_w, float game_h)
         if (s.window == nullptr || !own_owner(s.owner) || s.anchor_size.x <= 0)
             continue;
         s.gave_valid = s.echo = false;
+        if (std::exchange(s.brought, false)) { // (back to its own place, to be brought in from there if this screen is too small too)
+            ImGui::SetWindowPos(s.window, whole(ImVec2(s.kept_at.x * by.x, s.kept_at.y * by.y)));
+            s.pos = s.window->Pos;
+            continue;
+        }
         ImGui::SetWindowPos(s.window, ImVec2(s.anchor.x * room(s.anchor_size.x, w), s.anchor.y * room(s.anchor_size.y, h)));
         s.pos = s.anchor_pos = s.window->Pos;
         if (Entry* e = entry_of(name); e != nullptr && !s.move) {
@@ -931,11 +914,14 @@ int before_begin(const char* name, const std::string& owner)
             e->x = window->Pos.x;
             e->y = window->Pos.y;
             e->dx = e->dy = 0;
-            touch(name);
+            touch(name, kPlace);
         }
     }
+    g_begin_free = false;
     if (e != nullptr && e->placed && (appearing || move) && !(addon_placed && s.pinned))
-        ImGui::SetNextWindowPos(ImVec2(e->x, e->y), ImGuiCond_Always);
+        ImGui::SetNextWindowPos(whole(ImVec2(e->x, e->y)), ImGuiCond_Always);
+    else
+        note_free(name, window, appearing);
     const float scale = scale_of(s, e, window);
     const ImVec2 moved = e != nullptr ? ImVec2(e->dx, e->dy) : ImVec2(0, 0);
     widen_clip(name, scale, shown_from(s, ImVec2(top_left.x + moved.x, top_left.y + moved.y), scale));
@@ -977,7 +963,8 @@ void after_begin()
     }
     Seen& s = found->second;
     s.window = window;
-    if (s.drawn_frame != GImGui->FrameCount) {
+    if (s.drawn_frame != GImGui->FrameCount) { // (its first Begin this frame)
+        note_brought(s, window->Pos);
         s.drawn_frame = GImGui->FrameCount;
         s.drawn.clear();
     }
@@ -1031,16 +1018,16 @@ bool drawn_now(const Seen& s, int frame)
 // A window's entry as this frame has it: where it is, and whose
 void keep_seen(const std::string& name, Entry& e, const Seen& s, int frame)
 {
-    if (!same(ImVec2(e.x, e.y), s.pos)) {
+    if (!(e.placed && s.brought) && !same(ImVec2(e.x, e.y), s.pos)) {
         e.x = s.pos.x;
         e.y = s.pos.y;
         // a placed one dragged (not where its addon put it this frame, unless it drags it itself): kept there
         if (e.placed && (s.placed_frame != frame || s.dragged_frame == frame))
-            touch(name);
+            touch(name, kPlace);
     }
     if (e.owner != s.owner && !s.owner.empty()) {
         e.owner = s.owner;
-        touch(name, true);
+        touch(name, kOwner);
     }
 }
 
@@ -1236,7 +1223,7 @@ std::vector<objectscale::Placed> objects(std::vector<ObjectGroup> groups, int so
             e->y = y + e->dy;
             if (e->owner != g.owner) {
                 e->owner = g.owner;
-                touch(g.name, true);
+                touch(g.name, kOwner);
             }
         }
         const bool addon = GImGui != nullptr && !g.rest && takes_addon_scale(g.owner);
@@ -1300,6 +1287,8 @@ void set(const std::string& name, const float* x, const float* y, const float* s
 {
     if (name.empty())
         return;
+    const unsigned changed = g_entries.find(name) == g_entries.end() ? static_cast<unsigned>(kWhole)
+                                                                     : (x != nullptr || y != nullptr ? kPlace : 0u) | (scale != nullptr ? kScale : 0u);
     // An owner's fonts and primitives: moved by an offset from where they're drawn (x, y there are where they are now)
     const auto drawn = std::find_if(g_objects_shown.begin(), g_objects_shown.end(), [&](const Window& w) { return w.name == name; });
     const bool objects = drawn != g_objects_shown.end() || (entry_of(name) != nullptr && entry_of(name)->objects);
@@ -1324,7 +1313,7 @@ void set(const std::string& name, const float* x, const float* y, const float* s
         if (scale != nullptr && std::isfinite(*scale))
             e.scale = std::clamp(*scale, 0.25f, 4.0f);
         forget_objects(name);
-        touch(name);
+        touch(name, changed);
         account_set(name);
         return;
     }
@@ -1351,12 +1340,13 @@ void set(const std::string& name, const float* x, const float* y, const float* s
         e.dx = e.dy = 0;
         if (s != nullptr) {
             s->move = true;
+            s->brought = false;
             s->shift = ImVec2(0, 0); // (dragged by its box: drawn where the box is)
         }
     }
     if (scale != nullptr && std::isfinite(*scale))
         e.scale = std::clamp(*scale, 0.25f, 4.0f);
-    touch(name);
+    touch(name, changed);
     account_set(name);
 }
 
@@ -1373,8 +1363,9 @@ void set_flags(const std::string& name, const bool* locked, const bool* no_point
     if (had == nullptr && s == nullptr)
         return; // not seen since the game started, nor in layout.json
     const bool shown = s != nullptr && GImGui != nullptr && s->frame >= GImGui->FrameCount - 1;
+    const bool created = had == nullptr;
     Entry& e = g_entries[name];
-    if (had == nullptr && shown) { // made as set() makes one: where it is now
+    if (created && shown) { // made as set() makes one: where it is now
         e.x = s->pos.x;
         e.y = s->pos.y;
         e.placed = true;
@@ -1385,7 +1376,7 @@ void set_flags(const std::string& name, const bool* locked, const bool* no_point
         e.locked = *locked;
     if (no_pointer != nullptr)
         e.no_pointer = *no_pointer;
-    touch(name);
+    touch(name, created ? kWhole : kFlags);
     account_set(name);
 }
 
@@ -1410,7 +1401,7 @@ void reset(const std::string& name)
     } else {
         g_entries.erase(found);
     }
-    touch(name);
+    touch(name, kWhole);
 }
 
 void highlight(const std::string& name)

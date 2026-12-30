@@ -216,6 +216,7 @@ Paths are in the ANSI code page, as Lua's `io` library uses. The folders you'll 
 | `vana.paths.install` | VanaCore's folder (where `VanaCore.exe` is) |
 | `vana.paths.addons` | `<install>\addons` |
 | `vana.paths.addon` | Your addon's folder |
+| `vana.paths.layout` | The file VanaCore keeps addons' window places in: `<install>\config\layout.json`, or the account's own copy, `layout.<id>.json` |
 | `vana.paths.game` | The game's own folder (`FFXiMain.dll`, `FTABLE.DAT` and the ROMs), `''` before the game is loaded |
 
 None ends in a backslash.

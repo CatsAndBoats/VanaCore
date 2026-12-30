@@ -26,8 +26,12 @@ struct ImGuiWindow;
 // Game thread.
 namespace vanacore::layout {
 
-// Once, from VanaCoreInstall: config\layout.json read.
-void install(const wchar_t* install_dir);
+// Once, from VanaCoreInstall, before gui::install: the layout file read, config\layout.json or, for a game started with an
+// account's `settings` file (vanacore.<id>.ini), the account's own copy of it, config\layout.<id>.json (layout_own.h).
+void install(const wchar_t* install_dir, const wchar_t* settings);
+// That file, and ImGui's (config\imgui.ini or config\imgui.<id>.ini), full paths; "" before install.
+const std::wstring& file();
+const std::wstring& imgui_file();
 
 // [addons] windows.scale, 0.25 to 4 (the HUD Manager's Addon Scale): every addon's and plugin's windows and on-screen
 // objects drawn that much bigger or smaller, on top of each one's own scale (Window::scale stays its own). Not the vana

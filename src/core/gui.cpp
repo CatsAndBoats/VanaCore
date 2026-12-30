@@ -54,7 +54,7 @@ namespace slot = d3d8::slot;
 
 std::wstring g_install;     // VanaCore's folder, trailing backslash
 std::wstring g_settings;    // the settings file the game reads ([client] imgui.font)
-std::string g_ini_file;     // config\imgui.ini, UTF-8 (ImGui keeps the pointer)
+std::string g_ini_file;     // config\imgui.ini or the account's own (layout_own.h), UTF-8 (ImGui keeps the pointer)
 ImGuiContext* g_context = nullptr;
 bool g_visible = true;
 bool g_in_frame = false;
@@ -834,7 +834,7 @@ void install(const wchar_t* install_dir, const wchar_t* settings_ini)
     io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors | ImGuiBackendFlags_HasSetMousePos |
                        ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures |
                        ImGuiBackendFlags_HasGamepad;
-    g_ini_file = utf8(g_install + L"config\\imgui.ini");
+    g_ini_file = utf8(layout::imgui_file().empty() ? g_install + L"config\\imgui.ini" : layout::imgui_file());
     CreateDirectoryW((g_install + L"config").c_str(), nullptr);
     io.IniFilename = g_ini_file.c_str();
     // what goes wrong is logged (recovery_log), not drawn over the game or asserted
@@ -850,7 +850,7 @@ void install(const wchar_t* install_dir, const wchar_t* settings_ini)
         platform.Platform_SetImeDataFn = &set_ime_data;
     }
     QueryPerformanceFrequency(&g_frequency);
-    log::write(L"ImGui %hs: for Ashita plugins and addons (settings in config\\imgui.ini)", ImGui::GetVersion());
+    log::write(L"ImGui %hs: for Ashita plugins and addons (settings in %hs)", ImGui::GetVersion(), g_ini_file.c_str());
 }
 
 void begin_frame(void* device, HWND window, unsigned width, unsigned height, unsigned game_width, unsigned game_height)

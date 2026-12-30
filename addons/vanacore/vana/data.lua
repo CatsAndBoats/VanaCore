@@ -1719,8 +1719,9 @@ end
 
 -- /vana reset ui: every window on the Layout page (addons' and plugins' ImGui windows, and their text and shapes) moved to
 -- the screen's top-left corner, 0,0, to find one gone off the screen (put there on a bigger screen or resolution, or moved by
--- its addon). Those not shown now go there when they next show; scales stay. config\layout.json is copied first, to
--- config\layout-before-reset-<date>-<time>.json, for a layout to have back (with the game closed, rename it layout.json);
+-- its addon). Those not shown now go there when they next show; scales stay. The layout file (vana.paths.layout:
+-- config\layout.json, or the account's own copy, config\layout.<id>.json) is copied first, to
+-- config\layout-before-reset-<date>-<time>.json, for a layout to have back (with the game closed, give it that file's name);
 -- with the account's own places ([addons] layout.account), its settings file is, to config\settings-before-reset-<...>.ini.
 function layout.reset_command(what)
     if what == nil or what:lower() ~= 'ui' then
@@ -1735,7 +1736,7 @@ function layout.reset_command(what)
     local kept = nil
     -- (the account's own places are in its settings file: that is copied then)
     local own = (tonumber(vana.config.get('addons', 'layout.account') or '') or 0) ~= 0
-    local source = own and vana.config.info().file or dir .. 'layout.json'
+    local source = own and vana.config.info().file or vana.paths.layout or dir .. 'layout.json'
     local from = io.open(source, 'rb')
     if from ~= nil then
         local text = from:read('*a')
@@ -3763,7 +3764,7 @@ TIPS.rows = {
     -- Other
     ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you /addon load, /addon unload or /plugin unload, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
     ['addons.hide.cutscenes'] = 'Hides addon and plugin windows while a cutscene has the camera, and brings them back as it ends. Talking to an NPC hides nothing.\nRight-click an addon or plugin, or click its name, for Keep visible during cutscene. It starts on for FancyChat and Balloon, which show what is being said.',
-    ['addons.layout.account'] = 'Saves where every addon and plugin is, and its scale, in this account\'s settings, a few seconds after you move one. Each account or profile then has its own places, even for the same character.\nOff: every account shares one set of places.',
+    ['addons.layout.account'] = 'Keeps every addon and plugin where this account has it, whichever character you play and whatever the addon\'s own settings say. Saved a few seconds after you move one.\nOff: each account still keeps what you move here, but an addon\'s own saved place for each character comes first.',
     ['addons.windows.scale'] = 'How big every addon and plugin is drawn. Each one\'s own Scale works on top of it.',
     ['addons.close.escape'] = 'Escape closes the VanaMaps, VanaRadio, VanaSort, VanaStore and Auction House windows, and tucks Party Finder into its beacon.\nOff: only their X, key or command does. Escape still goes back from a settings page.',
     ['addons.delay.login'] ='Waits until a character is in the world before loading addons. Plugins always load at start.',

@@ -246,7 +246,9 @@ vana.layout.reset(name)             -- forget what's set for it
 vana.layout.highlight(name)         -- outline it this frame and the next
 ```
 
-Window positions ImGui itself keeps are in `config\imgui.ini`.
+Window positions ImGui itself keeps are in `config\imgui.ini`. A game started with an account's settings file
+(`vanacore.<id>.ini`) has its own copy of both, `config\layout.<id>.json` and `config\imgui.<id>.ini`, made from these the
+first time; `vana.paths.layout` is the layout file in use.
 
 ### Frosted glass behind a window: `vana.ui.backdrop`
 

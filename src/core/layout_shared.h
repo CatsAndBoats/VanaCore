@@ -63,8 +63,12 @@ Read read_shared(const std::wstring& path, std::string& text)
 
 using Lines = std::map<std::string, json::Value>; // by window name
 
-// The names changed here; true: only whose window it is, which leaves what the file says of its place
-std::map<std::string, bool> g_touched;
+// What of a window changed: whose it is, its place, its scale, its lock and pointer. Only that is written: another game may
+// have changed the rest since this one read it (a window scaled there, then moved here, went back to its old scale).
+enum Part : unsigned { kOwner = 1, kPlace = 2, kScale = 4, kFlags = 8, kWhole = 15 };
+
+// The names changed here, and the parts of each
+std::map<std::string, unsigned> g_touched;
 
 // layout.json's windows. False: it isn't JSON.
 bool layout_lines(const std::string& text, Lines& lines, std::string& error)
@@ -79,16 +83,35 @@ bool layout_lines(const std::string& text, Lines& lines, std::string& error)
     return true;
 }
 
-// What this game changed (`touched`) put into the file's windows (`lines`), from its own (`mine`)
-void merge_lines(Lines& lines, const Lines& mine, const std::map<std::string, bool>& touched)
+// `part` of a window's line `from` put in `to` (what isn't in `from`: a flag that's off, taken out)
+void merge_part(json::Value& to, const json::Value& from, unsigned part)
 {
-    for (const auto& [name, owner_only] : touched) {
+    struct Key {
+        const char* name;
+        unsigned part;
+    };
+    constexpr Key kKeys[] = {{"owner", kOwner}, {"x", kPlace},     {"y", kPlace},     {"placed", kPlace}, {"dx", kPlace},
+                             {"dy", kPlace},    {"objects", kPlace}, {"scale", kScale}, {"locked", kFlags}, {"no_pointer", kFlags}};
+    for (const Key& key : kKeys) {
+        if ((key.part & part) == 0)
+            continue;
+        if (const json::Value* value = from.find(key.name); value != nullptr)
+            to[key.name] = *value;
+        else
+            std::erase_if(to.object, [&](const auto& has) { return has.first == key.name; });
+    }
+}
+
+// What this game changed (`touched`) put into the file's windows (`lines`), from its own (`mine`)
+void merge_lines(Lines& lines, const Lines& mine, const std::map<std::string, unsigned>& touched)
+{
+    for (const auto& [name, parts] : touched) {
         const auto own = mine.find(name);
         const auto there = lines.find(name);
         if (own == mine.end())
             lines.erase(name); // reset here
-        else if (owner_only && there != lines.end())
-            there->second["owner"] = own->second.get_string("owner");
+        else if (there != lines.end())
+            merge_part(there->second, own->second, parts);
         else
             lines[name] = own->second;
     }
