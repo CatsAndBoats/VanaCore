@@ -2,6 +2,17 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.109
+
+### Changed
+- The sky on the monorail's test ride should turn with the land, not with the camera. The game draws an effect with no view, the camera's turn in its world matrix, and the land's turn was read off that matrix as it was, so True Sky went round as the camera did and was often under the ground. The camera's turn is now taken out first, from the view the game sets each frame, and only pieces as big as the land's have a say. No other zone changes (src\gfx\d3d8_ride_sky.h, src\gfx\d3d8_ride_view.h, src\gfx\d3d8_casters.h, src\gfx\d3d8_skyhook.h, src\gfx\d3d8.c, src\gfx\sky.c, src\gfx\test\d3d8_test_ride.h)
+- The CatsEyeXI title screen's picture now moves: it floats and turns a little with the mouse, its crystal, cracks and eyes glow, and a shine crosses the letters. It's drawn by VanaCore in place of the game's own, in its true shape. Any other title picture is left as it is, and the game's own shows wherever VanaCore's can't be drawn (Client > Characters > Animated Title Art, [client] title.art).
+- Addons and plugins made for VanaCore now install into VanaCore's folders, from a .vcaddon file or from VanaStore, whatever the site lists them as. An addon the site listed for Ashita went to addons\ashita even with an addon.json that says it's VanaCore's, and players had to move it by hand. The package's own manifest is asked first: an addon.json puts it in addons\vanacore, a plugin.json with "kind": "vanacore" puts the plugin in plugins\vanacore, and only without either is it worked out from the files, as before.
+
+### Fixed
+- VanaCore's water should no longer come and go over the snow valley on the monorail's test ride. A place out of its turn waits far off to the side, and the game still draws its sea there when the camera looks that way: that sheet was taken for the ride's sea. Only a sheet the camera is over or near counts now (src\gfx\d3d8_water_ride.h, src\gfx\test\d3d8_test_ride.h)
+- Each account now keeps its own addon and plugin positions, so moving or scaling one on one account no longer moves it on another. A game started with an account's settings file (vanacore.<id>.ini) has its own copy of the two files positions are kept in, config\layout.<id>.json and config\imgui.<id>.ini, made from the shared layout.json and imgui.ini the first time it starts, so every account begins with what it had. A game started with vanacore.ini keeps the shared files. Keep Addon Positions for this Account stays off by default, and now also holds an addon to one place whichever of the account's characters is played.
+
 ## 0.9.108
 
 ### Changed
