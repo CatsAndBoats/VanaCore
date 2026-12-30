@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <type_traits>
 #include <utility>
 
@@ -14,6 +15,7 @@
 #include "../../scan.hpp"
 #include "backend.hpp"
 #include "host.hpp"
+#include "preboot.hpp"
 
 namespace vanacore::ashita {
 namespace {
@@ -200,6 +202,24 @@ FFXI::inventory_t* inventory()
     const Places& at = places();
     const std::uintptr_t character = deref(at.character);
     return character != 0 && at.inventory != 0 ? reinterpret_cast<FFXI::inventory_t*>(character + at.inventory) : nullptr;
+}
+
+// A container's rows and how many it can have: the game's own table (81: row 0, then 80 slots), or a bigger one a preboot
+// plugin moved the items to. `items` null before the game's data is there or for no such container.
+struct Rows {
+    FFXI::item_t* items = nullptr;
+    uint32_t count = 0;
+};
+
+Rows container_rows(uint32_t container)
+{
+    FFXI::inventory_t* v = inventory();
+    if (v == nullptr || container >= static_cast<uint32_t>(FFXI::Enums::Container::Max))
+        return {};
+    uint32_t rows = 0;
+    if (void* moved = preboot::item_table(rows))
+        return {static_cast<FFXI::item_t*>(moved) + container * rows, rows};
+    return {v->Containers[container].Items, static_cast<uint32_t>(std::size(v->Containers[container].Items))};
 }
 
 FFXI::autofollow_t* autofollow()
@@ -990,9 +1010,9 @@ struct InventoryImpl {
     static FFXI::item_t* GetContainerItem(void*, uint32_t container, uint32_t index)
     {
         static FFXI::item_t empty{};
-        FFXI::inventory_t* v = inventory();
-        if (v != nullptr && container < kContainers && index < 81)
-            return &v->Containers[container].Items[index];
+        const Rows rows = container_rows(container);
+        if (index < rows.count)
+            return &rows.items[index];
         empty = FFXI::item_t{};
         return &empty;
     }
@@ -1007,13 +1027,11 @@ struct InventoryImpl {
     // The slots holding an item (the inventory's slot 0 isn't one)
     static uint32_t GetContainerCount(void*, uint32_t container)
     {
-        const FFXI::inventory_t* v = inventory();
-        if (v == nullptr || container >= kContainers)
-            return 0;
-        const uint32_t capacity = std::min<uint32_t>(v->ContainerMaxCapacity[container], 81);
+        const Rows rows = container_rows(container);
+        const uint32_t capacity = std::min<uint32_t>(container_capacity(container), rows.count);
         uint32_t count = 0;
         for (uint32_t index = 1; index < capacity; ++index)
-            if (v->Containers[container].Items[index].Id != 0)
+            if (rows.items[index].Id != 0)
                 ++count;
         return count;
     }
@@ -1235,10 +1253,10 @@ uint32_t container_capacity(uint32_t container)
 
 bool container_item(uint32_t container, uint32_t index, ItemSlot& out)
 {
-    const FFXI::inventory_t* v = inventory();
-    if (v == nullptr || container >= kContainers || index >= 81)
+    const Rows rows = container_rows(container);
+    if (index >= rows.count)
         return false;
-    const FFXI::item_t& item = v->Containers[container].Items[index];
+    const FFXI::item_t& item = rows.items[index];
     out.id = item.Id;
     out.index = item.Index;
     out.count = item.Count;

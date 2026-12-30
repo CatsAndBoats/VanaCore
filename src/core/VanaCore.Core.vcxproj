@@ -191,6 +191,7 @@ exit /b 0</Command>
     <ClCompile Include="compat\ashita\item_lua.cpp" />
     <ClCompile Include="compat\ashita\memory.cpp" />
     <ClCompile Include="compat\ashita\paths.cpp" />
+    <ClCompile Include="compat\ashita\preboot.cpp" />
     <ClCompile Include="compat\ashita\resources.cpp" />
     <ClCompile Include="compat\ashita\xiuiplus.cpp" />
     <ClCompile Include="compat\windower\host.cpp">

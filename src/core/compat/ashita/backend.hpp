@@ -83,6 +83,8 @@ void destroy(void* object)
 
 // Each backend file's objects, for both versions.
 void build_core(Links& v416, Links& v430);
+// The offsets read from the game's code, once it has loaded (preboot plugins have the objects made before it has).
+void seed_game_offsets();
 void build_memory(Links& v416, Links& v430);
 void build_resources(Links& v416, Links& v430);
 void build_fonts(Links& v416, Links& v430);
@@ -110,6 +112,10 @@ void* load_texture(void* device, const std::wstring& path, const void* data, UIN
 // The plugin VanaCore is calling into on the game's thread, if any: what it creates is its own.
 // Empty when a plugin calls from a thread of its own.
 std::string_view calling();
+// Says `plugin` (which outlives the call) is the one being called, for calling(); returns the one before (preboot.cpp).
+std::string_view set_calling(std::string_view plugin);
+// The objects plugins of this interface version get, made if they aren't yet; null for a version VanaCore hasn't.
+const Links* links_for(double interface_version);
 
 // The plugins, as the plugin manager interface sees them (host.cpp).
 bool plugin_load(const char* name, const char* args);

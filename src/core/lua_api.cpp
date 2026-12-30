@@ -2430,7 +2430,7 @@ int game_linkshell(lua_State* L)
     };
     std::vector<Pearl> pearls;
     ashita::ItemSlot item{};
-    for (uint32_t index = 0; index < 81 && ashita::container_item(0, index, item); ++index) {
+    for (uint32_t index = 0; ashita::container_item(0, index, item); ++index) {
         if (item.id >= 513 && item.id <= 515 && item.flags == 0x13)
             pearls.push_back({item, game::linkshell_name(item.extra + 9, sizeof(item.extra) - 9)});
     }
@@ -2556,10 +2556,10 @@ int game_container(lua_State* L)
         return 1;
     }
     const uint32_t capacity = ashita::container_capacity(container);
-    lua_createtable(L, capacity < 81 ? static_cast<int>(capacity) : 81, 1);
+    lua_createtable(L, static_cast<int>(capacity), 1);
     lua_pushinteger(L, capacity);
     lua_setfield(L, -2, "capacity");
-    for (uint32_t index = 0; index < capacity && index < 81; ++index) {
+    for (uint32_t index = 0; index < capacity; ++index) {
         if (!ashita::container_item(container, index, item))
             break;
         lua_createtable(L, 0, 6);

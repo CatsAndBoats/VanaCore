@@ -847,8 +847,21 @@ void seed_offsets()
     const std::lock_guard lock(g_offsets_lock);
     for (const KnownOffset& known : kKnownOffsets)
         g_offsets.try_emplace({known.section, known.key}, known.offset);
+}
+
+} // namespace
+
+void seed_game_offsets()
+{
+    static bool done = false;
+    if (done || GetModuleHandleW(L"FFXiMain.dll") == nullptr)
+        return;
+    done = true;
+    const std::lock_guard lock(g_offsets_lock);
     g_offsets.try_emplace({"inventory.selecteditem", "name.offset4"}, sigs::item_name_offset());
 }
+
+namespace {
 
 struct OffsetImpl {
     static void Add(void*, const char* section, const char* key, int32_t offset)

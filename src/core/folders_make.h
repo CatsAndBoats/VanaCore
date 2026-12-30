@@ -48,6 +48,18 @@ inline constexpr Folder kFolders[] = {
      "\n"
      "Load one in game with /plugin load <name> (or /plugin load <name> ashita). To load it at every start, put that\n"
      "line in scripts\\boot.txt. Ashita addons (.lua) go in addons\\ashita, not here.\n"},
+    {L"plugins\\preboot",
+     "Plugins that have to be in before the game's own code go here: the .dll itself, not in a folder of its own.\n"
+     "They're Ashita's POL plugins (its polplugins folder).\n"
+     "\n"
+     "    plugins\\preboot\\<name>.dll\n"
+     "\n"
+     "Switch one on in your settings file (vanacore.ini, or the account's own), then start the game again:\n"
+     "\n"
+     "    [preboot]\n"
+     "    <name>=1\n"
+     "\n"
+     "Ordinary Ashita plugins go in plugins\\ashita, not here.\n"},
     {L"plugins\\windower",
      "Windower plugins go here: the .dll itself, not in a folder of its own.\n"
      "\n"

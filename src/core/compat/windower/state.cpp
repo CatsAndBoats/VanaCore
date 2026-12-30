@@ -299,8 +299,13 @@ void on_packet(const std::uint8_t* p, std::size_t size)
     }
     case 0x050: { // equip
         const std::size_t slot = p[5], bag = p[6], index = p[4];
-        if (slot >= 16 || bag >= kBags || index >= kSlots)
+        if (slot >= 16 || bag >= kBags)
             break;
+        if (index >= kSlots) { // past the 80 Hook's layout has room for (a [preboot] plugin's bigger bag): nothing there
+            *at(kEquipIndex + slot) = 0;
+            put<std::uint32_t>(kEquipBag + slot * 4, 0);
+            break;
+        }
         *at(kEquipIndex + slot) = p[4];
         put<std::uint32_t>(kEquipBag + slot * 4, p[6]);
         item(bag, index)[0xC] = kEquipped;

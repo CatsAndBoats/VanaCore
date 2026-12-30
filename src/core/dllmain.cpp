@@ -80,6 +80,7 @@
 #include "inicache.hpp"
 #include "stats.hpp"
 #include "plugins.hpp"
+#include "compat/ashita/preboot.hpp"
 #include "registry.hpp"
 #include "screenshot.hpp"
 #include "session.hpp"
@@ -277,6 +278,8 @@ extern "C" DWORD WINAPI VanaCoreInstall(LPVOID param)
     vanacore::folders::install(g_boot.install_dir); // where addons and plugins go: addons\ashita, addons\windower, plugins\...
     vanacore::addons::install(g_boot.install_dir, g_boot.settings_ini);
     vanacore::plugins::install(g_boot.install_dir, g_boot.settings_ini);
+    if (g_boot.settings_ini[0] != L'\0')
+        vanacore::ashita::preboot::load_all(g_boot.install_dir, g_boot.settings_ini); // [preboot]: plugins that need to be in before the game's own code
     vanacore::shutdown::install(); // ExitProcess: addons and plugins unloaded first
     vanacore::screenshot::install(g_boot.install_dir, g_boot.settings_ini);
     vanacore::game_config::install(g_boot.settings_ini);

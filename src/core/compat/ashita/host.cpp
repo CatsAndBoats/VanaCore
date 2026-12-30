@@ -14,6 +14,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "../../chat.hpp"
 #include "../../console.hpp"
@@ -29,6 +30,7 @@
 #include "../../window.hpp"
 #include "../plugin_move.hpp"
 #include "backend.hpp"
+#include "preboot.hpp"
 #include "xiuiplus.hpp"
 
 namespace vanacore::ashita {
@@ -47,7 +49,7 @@ struct Plugin {
     HMODULE module = nullptr;
     PluginObject* object = nullptr;
     sdk::v430::export_DestroyPlugin_f destroy = nullptr;
-    Links* links = nullptr;
+    const Links* links = nullptr;
     double interface_version = 0;
     std::string name;
     std::string author;
@@ -299,8 +301,10 @@ bool initialize_device(Plugin& plugin)
 
 void build()
 {
-    if (g_built)
+    if (g_built) {
+        seed_game_offsets(); // (built for a preboot plugin, before the game had loaded)
         return;
+    }
     g_built = true;
     g_v416.version = 416;
     g_v416.interface_version = 4.16;
@@ -311,15 +315,7 @@ void build()
     build_resources(g_v416, g_v430);
     build_fonts(g_v416, g_v430);
     build_gui(g_v416, g_v430);
-}
-
-Links* links_for(double interface_version)
-{
-    if (std::fabs(interface_version - 4.16) < 0.0001)
-        return &g_v416;
-    if (std::fabs(interface_version - 4.30) < 0.0001)
-        return &g_v430;
-    return nullptr;
+    seed_game_offsets();
 }
 
 std::string text_of(const char* text)
@@ -328,6 +324,21 @@ std::string text_of(const char* text)
 }
 
 } // namespace
+
+const Links* links_for(double interface_version)
+{
+    build();
+    if (std::fabs(interface_version - 4.16) < 0.0001)
+        return &g_v416;
+    if (std::fabs(interface_version - 4.30) < 0.0001)
+        return &g_v430;
+    return nullptr;
+}
+
+std::string_view set_calling(std::string_view plugin)
+{
+    return std::exchange(g_calling, plugin);
+}
 
 namespace sdk {
 
@@ -552,6 +563,7 @@ void shutdown()
         remove(*g_plugins[i]);
         log::write(L"Ashita plugins: unloaded %hs", display.c_str());
     }
+    preboot::shutdown();
 }
 
 bool is_loaded(const std::string& name)
@@ -593,13 +605,16 @@ bool on_command(const std::string& line, int mode, bool injected, plugins::Comma
         }
     }
     process_unloads();
-    return handled;
+    // [preboot]'s after the ordinary plugins that see it at all
+    return handled || (which != Commands::BeforeAddons && preboot::on_command(line, mode, injected, by));
 }
 
 void on_device(void* device)
 {
     if (g_thread == 0)
         g_thread = GetCurrentThreadId();
+    if (g_built)
+        seed_game_offsets();
     g_device = device;
     for (Plugin* plugin : snapshot()) {
         if (!uses(*plugin, PluginFlags::UseDirect3D) || initialize_device(*plugin) || plugin->crashed)
@@ -615,6 +630,7 @@ void on_present(const RECT* source, const RECT* dest, HWND window, const RGNDATA
 {
     if (g_built)
         gui_frame();
+    preboot::on_present(source, dest, window, dirty);
     const xiuiplus::HoldMask holds; // XIUI+ asks whether a game menu is open here: the hold windows aren't one
     for (Plugin* plugin : snapshot())
         if (uses(*plugin, PluginFlags::UseDirect3D)) {
@@ -635,7 +651,7 @@ void on_scene(void* device, bool begin)
     for (Plugin* plugin : snapshot())
         if (uses(*plugin, PluginFlags::UseDirect3D))
             listening.push_back(plugin);
-    if (listening.empty())
+    if (listening.empty() && !preboot::wants_scenes())
         return;
     // Ashita tells them whether the scene is on the back buffer (the game's own scene), not a shadow map's or the like
     void* target = nullptr;
@@ -648,6 +664,7 @@ void on_scene(void* device, bool begin)
         }
         d3d8::call<ULONG>(target, d3d8::slot::Release);
     }
+    preboot::on_scene(begin, on_back_buffer);
     for (Plugin* plugin : listening) {
         if (plugin->unloading)
             continue;
@@ -1109,6 +1126,7 @@ void plugin_raise(const char* event, const void* data, uint32_t size)
     for (Plugin* plugin : snapshot())
         if (uses(*plugin, PluginFlags::UsePluginEvents))
             call_plugin(*plugin, "HandleEvent", [&] { plugin->object->HandleEvent(event, data, size); });
+    preboot::on_event(event, data, size);
     process_unloads();
 }
 
