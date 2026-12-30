@@ -35,6 +35,30 @@ def make(path: str, entries: list[tuple], method: int = zipfile.ZIP_DEFLATED) ->
     return path
 
 
+def dll(*exports: str) -> bytes:
+    """The least of a 32-bit DLL that exports these names: one section, its place in the file its place in memory."""
+    d = bytearray(0x800)
+
+    def put(at: int, value: int, size: int = 4) -> None:
+        d[at:at + size] = value.to_bytes(size, "little")
+    d[:2], d[0x80:0x84] = b"MZ", b"PE\0\0"
+    put(0x3C, 0x80)
+    put(0x84, 0x14C, 2), put(0x86, 1, 2), put(0x94, 0xE0, 2), put(0x96, 0x2102, 2)
+    put(0x98, 0x10B, 2), put(0x98 + 92, 16), put(0x98 + 96, 0x400)
+    put(0x178 + 8, 0x400), put(0x178 + 12, 0x400), put(0x178 + 16, 0x400), put(0x178 + 20, 0x400)
+    put(0x400 + 24, len(exports)), put(0x400 + 32, 0x440)
+    at = 0x500
+    for i, name in enumerate(exports):
+        put(0x440 + i * 4, at)
+        d[at:at + len(name)] = name.encode()
+        at += len(name) + 1
+    return bytes(d)
+
+
+ASHITA = dll("expCreatePlugin", "expGetInterfaceVersion")
+WINDOWER = dll("CreateInstance", "GetInterfaceVersion")
+
+
 class Pack(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = tempfile.TemporaryDirectory()
@@ -77,6 +101,16 @@ class Pack(unittest.TestCase):
                     self.root = d
                     with self.assertRaises(pack.Problem):
                         pack.pack(self.folder(files), d)
+
+    def test_a_plugin_is_its_manifests_kind_then_its_dlls(self) -> None:
+        for data, kind, holds in ((ASHITA, None, "Ashita plugin"), (WINDOWER, None, "Windower plugin"),
+                                  (ASHITA, "plugin", "Ashita plugin"), (ASHITA, "vanacore", "VanaCore plugin")):
+            details = {"version": "1.0", **({"kind": kind} if kind else {})}
+            top = self.folder({"demo.dll": data, "plugin.json": json.dumps(details).encode()})
+            self.assertEqual(pack.check(pack.pack(top, os.path.join(self.root, "p")))["holds"], holds)
+        self.folder({"demo.dll": WINDOWER, "plugin.json": b'{"version": "1.0", "kind": "vanacore"}'})
+        with self.assertRaises(pack.Problem):
+            pack.pack(top, None)
 
     def test_check_refuses_hostile_packages(self) -> None:
         base = [("addon.json", MANIFEST), ("demo/demo.lua", LUA)]

@@ -12,7 +12,8 @@ file types addons ship, 32 MB a file, 256 MB in all, 5000 files, no symlinks, na
 README.md beside this script.
 
 A folder with <name>.dll and no <name>.lua is a plugin: an Ashita or a Windower one, told by what the DLL exports. Its
-manifest is plugin.json (addon.json's fields, "kind": "plugin"); its version, author and description come from a
+manifest is plugin.json (addon.json's fields, "kind": "plugin", or "vanacore" for a plugin made for VanaCore: an Ashita
+one that VanaCore keeps in plugins/vanacore); its version, author and description come from a
 plugin.json (or addon.json) in the folder, which stays out of the package's folder, or --version, a DLL having no header
 to read them from. .dll files may be in it.
 
@@ -50,6 +51,9 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,63}$")
 FIXED_DATE = (2020, 1, 1, 0, 0, 0)
 MANIFESTS = ("addon.json", "plugin.json")  # at a package's root: an addon's or a plugin's, and a plugin's alone
 MANIFEST_FIELDS = ("format", "name", "version", "title", "author", "description", "homepage", "min_vanacore", "kind")
+
+
+WINDOWER_IN_VANACORE = 'its plugin.json says "kind": "vanacore" and its DLL is a Windower plugin: VanaCore\'s are built as Ashita\'s'
 
 
 class Problem(Exception):
@@ -200,7 +204,7 @@ def manifest_for(folder: str, name: str, title: str | None = None, version: str 
         if not os.path.isfile(main):
             raise Problem(f"there's no {name}/{name}.dll, the plugin itself")
         with open(main, "rb") as f:
-            plugin_host(name, f.read())  # (raises when it's neither's)
+            host = plugin_host(name, f.read())  # (raises when it's neither's)
     else:
         main = os.path.join(folder, name + ".lua")
         if not os.path.isfile(main):
@@ -234,8 +238,11 @@ def manifest_for(folder: str, name: str, title: str | None = None, version: str 
         manifest["title"] = title
     if version:
         manifest["version"] = version
-    if manifest.get("kind", "vanacore") != ("plugin" if plugin else "vanacore"):
+    kinds = ("plugin", "vanacore") if plugin and file == "plugin.json" else ("plugin",) if plugin else ("vanacore",)
+    if manifest.get("kind", "vanacore") not in kinds:
         raise Problem(f"its {file} says kind {manifest['kind']!r}: a package holds a VanaCore addon (\"vanacore\") or a plugin (\"plugin\")")
+    if plugin and manifest["kind"] == "vanacore" and host != "ashita":
+        raise Problem(WINDOWER_IN_VANACORE)
     if not manifest["version"]:
         raise Problem(f"no version: pass --version, or set \"version\" in {name}/plugin.json" if plugin else
                       f"no version: set addon.version in {name}.lua (or \"version\" in addon.json)")
@@ -284,13 +291,15 @@ def check(path: str) -> dict:
             raise Problem(f"{len(infos)} files, over the {MAX_FILES} a package may hold")
         names = {i.filename for i in infos}
         own = [m for m in MANIFESTS if m in names]
+        for_vanacore = False
         if len(own) > 1:
             raise Problem("it has an addon.json and a plugin.json: a package holds an addon or a plugin, not both")
         if own:
             manifest = json.loads(z.read(own[0]).decode("utf-8-sig"))
             if own[0] == "plugin.json":
-                if manifest.get("kind") not in (None, "", "plugin"):
+                if manifest.get("kind") not in (None, "", "plugin", "vanacore"):
                     raise Problem(f"its plugin.json says kind {manifest['kind']!r}: a plugin.json is a plugin's")
+                for_vanacore = manifest.get("kind") == "vanacore"
                 manifest["kind"] = "plugin"
         else:
             tops = {i.filename.split("/")[0] for i in infos}
@@ -339,7 +348,10 @@ def check(path: str) -> dict:
         if bad:
             raise Problem(f"{bad} is damaged")
         manifest["files"], manifest["bytes"] = len(seen), total
-        manifest["holds"] = f"{plugin_host(name, z.read(main)).capitalize()} plugin" if plugin else "addon"
+        host = plugin_host(name, z.read(main)) if plugin else ""
+        if for_vanacore and host != "ashita":
+            raise Problem(WINDOWER_IN_VANACORE)
+        manifest["holds"] = "addon" if not plugin else "VanaCore plugin" if for_vanacore else f"{host.capitalize()} plugin"
         return manifest
 
 

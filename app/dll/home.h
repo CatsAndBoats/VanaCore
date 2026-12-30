@@ -208,10 +208,11 @@ private:
         std::wstring fix_label;
     };
     // An addon or plugin of VanaCore's collection: its name (its folder's, its .dll's), its kind (ashita, windower, vanacore),
-    // and whether the server's boot script loads it
+    // and whether the server's boot script loads it. A plugin a package put in plugins\vanacore is Ashita's kind, which it
+    // loads as, and `vanacore`
     struct Addon {
         std::wstring name, kind;
-        bool plugin = false, on = false;
+        bool plugin = false, on = false, vanacore = false;
         int rank = 0;          // VanaCore comes with it: its place at the list's top, 1 on; 0 any other
         int bundled = -1;      // its place in bundled::list() (the App keeps it up to date), -1: not there
         bool at_start = false; // it loads by itself, unless [addons] <name>=0 (not a boot script's line)

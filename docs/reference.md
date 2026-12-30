@@ -16,7 +16,7 @@ Everything VanaCore does, setting by setting. For what VanaCore is and how to bu
 | `fonts/` | — | Fonts loaded into the game, copied to `build/<Configuration>/fonts/` by the build: Material Symbols (VanaCore's icons), and `imgui/` (ImGui's: Agave and Font Awesome, as Ashita has them) |
 | `third_party/` | — | LuaJIT's source (`luajit/`, with the changes in `luajit-vanacore.patch`) and `build-luajit.cmd`, which builds it for VanaCore.Core; Dear ImGui (`imgui/`, 1.81 WIP, VanaCore's settings in `imconfig.h`), built into VanaCore.Core; x87sse (`x87sse/`), which turns the game's x87 code into SSE2, built into VanaCore.Core; NVIDIA's DLSS SDK (`dlss/`, fetched) and AMD's FSR SDK's headers (`fsr/`, its DLLs fetched), for the helper |
 | `build-release.bat` | — | Builds Release and puts together a player's VanaCore folder (see Build) |
-| `plugins/vanacore/` | — | Empty in the repository: Ashita plugins a distribution ships with VanaCore go here before `build-release.bat` |
+| `plugins/vanacore/` | — | Empty in the repository: Ashita plugins a distribution ships with VanaCore go here before `build-release.bat`. A player's also holds the plugins made for VanaCore that packages installed |
 | `LICENSE`, `LICENSING.md` | — | VanaCore's licence (GPL-3.0-or-later with additional permissions), and which licence covers which file |
 
 ## Build
@@ -969,14 +969,14 @@ How it hooks in: on the first frame VanaCore finds FFXI's command line (FFXiMain
 ### Plugins
 VanaCore runs native plugins too, with commands like the addons':
 ```
-/plugin load <name>            plugins\ashita\<name>.dll (or plugins\windower\), the first that has it
+/plugin load <name>            plugins\vanacore\<name>.dll (or plugins\ashita\, plugins\windower\), the first that has it
 //<name> args                   a Windower plugin's command (//ffxidb, //st; /<name> too unless the game has /<name>)
 /plugin load <name> windower   from one kind's folder only (ashita or windower)
 /plugin unload <name>
 /plugin reload <name>
 /plugin list
 ```
-`//plugin ...` works the same, and so do the lines in `scripts\boot.txt` (`/plugin load findall`). Answers name the kind: `(Ashita Plugin) Loaded: FindAll 1.16 by Thorny`. Plugins live in `plugins\ashita\` and `plugins\windower\` next to `VanaCore.exe` (VanaCore makes both folders, each with a `README.txt`); when both have a plugin of the same name, Ashita's is loaded unless the command names the kind. A plugin can be installed from a `.vcaddon` package too ([below](#addon-and-plugin-packages-vcaddon)).
+`//plugin ...` works the same, and so do the lines in `scripts\boot.txt` (`/plugin load findall`). Answers name the kind: `(Ashita Plugin) Loaded: FindAll 1.16 by Thorny`. Plugins live in `plugins\ashita\` and `plugins\windower\` next to `VanaCore.exe` (VanaCore makes both folders, each with a `README.txt`); when both have a plugin of the same name, Ashita's is loaded unless the command names the kind. `plugins\vanacore\` holds those that ship with VanaCore and those made for it, which are Ashita plugins too and load before a copy in `plugins\ashita\`. A plugin can be installed from a `.vcaddon` package too ([below](#addon-and-plugin-packages-vcaddon)).
 
 **Ashita plugins** (Ashita v4's `plugins\*.dll`, built against its SDK at interface version **4.16** or **4.30**) run as they do in Ashita: VanaCore loads the DLL, reads the interface version it was built for (`expGetInterfaceVersion`), and hands it VanaCore's own implementation of that version's `IAshitaCore` and managers. The two versions lay their objects out differently (4.30 adds and removes methods in the entity, party, player and target objects, changes key binds and packet queueing, and wraps a newer ImGui), so VanaCore has both, built from the SDK's headers by `tools/gen_ashita_abi.py` into `src/core/compat/ashita/abi.hpp`; `tools/gen_ashita_abi.py --test` makes a test plugin, built against the SDK itself, that calls every one of the 1,275 (4.16) and 1,328 (4.30) methods and checks each lands in the right place with the stack intact. A plugin's `GetInstallPath()` is VanaCore's folder, so plugins keep their files where Ashita keeps them: `config\plugins\<name>\`, `resources\<name>\`. Plugins run in priority order (as Ashita does), before addons: they see every command line (`HandleCommand`; those with priority 0 or more after the addons, where Ashita's Addons plugin sits), each frame (`Direct3DInitialize`, `Direct3DPresent`), every packet the game receives or sends (`HandleIncomingPacket`/`HandleOutgoingPacket`, which can change or block it), and each other's events (`RaiseEvent`/`HandleEvent`). A plugin that crashes in a call is disabled and its DLL left loaded, and the game carries on.
 
@@ -1129,11 +1129,21 @@ the format and the checks are in [tools/vcaddon/README.md](../tools/vcaddon/READ
 and `GetInterfaceVersion`: Windower), and refuses a DLL that is neither or isn't 32-bit. The prompt is the same (Plugins >
 **Install from file** opens it too), saying Ashita plugin or Windower plugin. The DLL is installed as
 `plugins\<ashita|windower>\<name>.dll` and the rest of the folder as `plugins\<ashita|windower>\<name>\`; loading is
-`/plugin load <name> <kind>`, the line **Load at every start** adds. A package never replaces a plugin VanaCore ships
-(`plugins\vanacore\`); any other is replaced, whatever put it there. An update keeps the old DLL and folder in
+`/plugin load <name> <kind>`, the line **Load at every start** adds. A plugin made for VanaCore says `"kind": "vanacore"` in
+its `plugin.json` and goes in `plugins\vanacore\` instead: it's built as an Ashita plugin and loads as one, before a copy in
+`plugins\ashita\`, and the prompt and the Plugins page say VanaCore. A package never replaces a plugin VanaCore ships
+(one in `plugins\vanacore\` that no package put there); any other is replaced, whatever put it there. An update keeps the old DLL and folder in
 `backups\plugins\` and copies into the new folder what the old one had that the package hasn't (the settings the plugin
 wrote there). For an addon that installs packages itself: `vana.addons.package_info(path).plugin` is the plugin's kind (nil for an addon), and
 `vana.addons.plugin_at_start(name, kind)` adds its `boot.txt` line.
+
+**The manifest decides where it goes.** VanaCore asks `addon.json`, then `plugin.json`, and only then goes by what it finds: an
+`addon.json` makes it a VanaCore addon, in `addons\vanacore\`, even when VanaStore's site lists it for Ashita or Windower; a
+`plugin.json` of kind `vanacore` makes it a VanaCore plugin; anything else goes by its DLL, or by the framework the site
+lists. A copy in the wrong folder moves to `backups\` as the new one is installed: a plugin's in the other of
+`plugins\vanacore\` and `plugins\ashita\`, and an addon's in `addons\ashita\` or `addons\windower\` that a package by the
+same author put there, whose boot script lines then load it from `addons\vanacore\`. `package_info` says so in `place` (the
+plugins folder) and `moves_from` (the old copy's folder), and `vana.addons.package_moves` is true.
 
 **Ashita and Windower addons, and plain zips.** An addon that installs packages itself (VanaStore) can install an
 Ashita or Windower addon into `addons\ashita\<name>\` or `addons\windower\<name>\`, and a zip as its author published

@@ -42,11 +42,12 @@ bool loaded(const std::string& name, const std::string& dir = "vanacore")
     return false;
 }
 
-// Whether what the package holds is loaded now: its addon (from its framework's folder), or its plugin (its host's)
+// Whether what the package holds is loaded now: its addon (from its framework's folder, or the one it moves out of), or its
+// plugin (its host's)
 bool loaded(const Package& p)
 {
     if (!p.plugin)
-        return loaded(p.name, p.dir);
+        return loaded(p.name, p.dir) || (!p.moves_from.empty() && loaded(p.name, p.moves_from));
     for (const auto& [name, host] : plugins::loaded_list())
         if (host == p.host && _stricmp(name.c_str(), p.name.c_str()) == 0)
             return true;
@@ -86,7 +87,8 @@ int package_waiting(lua_State* L)
 // vana.addons.package_info(path): what the package holds, read and checked (nothing written): { path, name, title, version,
 // author, description, homepage, from, files, bytes, installed_version (nil when it isn't installed), loaded, problem (nil
 // when it can be installed), plugin (nil for an addon; a plugin's kind, "ashita" or "windower", '' when its DLL is
-// neither's), dir (the addons folder it goes in) }; nil and why when it isn't a package. `options` (VanaStore's): a
+// neither's), place (the plugins folder a plugin goes in: "vanacore", "ashita" or "windower"), dir (the addons folder an
+// addon goes in), moves_from (the folder a copy of it moves out of, to the backups; nil for none) }; nil and why when it isn't a package. `options` (VanaStore's): a
 // table of framework, name, root and sha256, as addonpkg.hpp's Options says.
 int package_info(lua_State* L)
 {
@@ -115,6 +117,10 @@ int package_info(lua_State* L)
         field(L, "problem", p.problem);
     if (p.plugin)
         field(L, "plugin", p.host);
+    if (p.plugin && !p.place.empty())
+        field(L, "place", p.place);
+    if (!p.moves_from.empty())
+        field(L, "moves_from", p.moves_from);
     field(L, "dir", p.dir);
     lua_pushboolean(L, loaded(p));
     lua_setfield(L, -2, "loaded");
@@ -303,6 +309,8 @@ void open_lua(lua_State* L)
     lua_setfield(L, -2, "package_frameworks");
     lua_pushboolean(L, 1);
     lua_setfield(L, -2, "package_sha256");
+    lua_pushboolean(L, 1); // a copy in another folder is moved out of it (package_info's moves_from)
+    lua_setfield(L, -2, "package_moves");
 }
 
 } // namespace vanacore::addonpkg

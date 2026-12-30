@@ -144,10 +144,19 @@ local function loaded_entry(row)
 end
 
 -- Every addon (a folder with <name>\<name>.lua in it, under addons\vanacore, addons\ashita or addons\windower) or plugin
--- (a .dll in plugins\ashita or plugins\windower): { name, source }
+-- (a .dll in plugins\ashita or plugins\windower, or one a package put in plugins\vanacore, which loads as Ashita's and
+-- before a copy in plugins\ashita): { name, source, place (its folder, where that isn't source) }
 local function installed(what)
     local found = {}
     local root = vana.paths.install .. '\\' .. (what == 'addon' and 'addons' or 'plugins') .. '\\'
+    local own = {}
+    for _, file in ipairs(what == 'plugin' and vana.fs.list(root .. 'vanacore', '.+\\.dll', 'files') or {}) do
+        local name = file:sub(1, -5)
+        if vana.fs.exists(root .. 'vanacore\\' .. name .. '\\.vcaddon.json') then -- (not one VanaCore ships)
+            own[name:lower()] = true
+            found[#found + 1] = { name = name, source = 'ashita', place = 'vanacore' }
+        end
+    end
     for _, source in ipairs(what == 'addon' and { 'vanacore', 'ashita', 'windower' } or { 'ashita', 'windower' }) do
         local folder = root .. source
         if what == 'addon' then
@@ -159,7 +168,7 @@ local function installed(what)
         else
             for _, file in ipairs(vana.fs.list(folder, '.+\\.dll', 'files') or {}) do
                 local name = file:sub(1, -5)
-                if not HIDDEN_PLUGINS[name:lower()] then
+                if not HIDDEN_PLUGINS[name:lower()] and not (source == 'ashita' and own[name:lower()]) then
                     found[#found + 1] = { name = name, source = source }
                 end
             end
@@ -203,7 +212,7 @@ local function passes(row)
     if filter.active and not row.on then
         return false
     end
-    return next(filter.kinds) == nil or filter.kinds[row.source] == true
+    return next(filter.kinds) == nil or filter.kinds[row.place or row.source] == true
 end
 
 -- The page's rows: a heading saying how many are loaded, then every one by name (CatsEyeXI's own first). `filtered`:
@@ -221,7 +230,7 @@ local function list_rows(what, filtered)
     local list = {}
     for _, entry in ipairs(installed(what)) do
         local lower = entry.name:lower()
-        list[#list + 1] = { kind = 'extension', label = entry.name, name = entry.name, source = entry.source, what = what,
+        list[#list + 1] = { kind = 'extension', label = entry.name, name = entry.name, source = entry.source, place = entry.place, what = what,
                             on = loaded[entry.source .. '\0' .. lower] ~= nil, rank = FIRST[what][lower] or 99,
                             fixed = FIXED[what][lower] == true, fav = what == 'addon' and fav.key(entry.source, lower) or nil }
     end
@@ -324,14 +333,14 @@ do
 end
 
 -- The filter row (vana.lua's draw_row): the search box, then the switches on the right: Active (Plugins alone), and the kinds (plugins
--- are Ashita's or Windower's; VanaCore has none of its own)
+-- are Windower's, Ashita's or VanaCore's)
 local FILTER_KINDS = {
     addon = { { 'windower', 'Windower' }, { 'ashita', 'Ashita' }, { 'vanacore', 'VanaCore' } },
-    plugin = { { 'windower', 'Windower' }, { 'ashita', 'Ashita' } },
+    plugin = { { 'windower', 'Windower' }, { 'ashita', 'Ashita' }, { 'vanacore', 'VanaCore' } },
 }
 local FILTER_LABELS = {
     addon = { 'Windower', 'Ashita', 'VanaCore' },
-    plugin = { 'Windower', 'Ashita' },
+    plugin = { 'Windower', 'Ashita', 'VanaCore' },
 }
 
 -- toggles drawn as one set of segments, each on or off by itself: `items` { label, on } each; the one clicked, or nil
@@ -428,14 +437,14 @@ local function main_file(row)
     if row.what == 'addon' then
         return vana.paths.install .. '\\addons\\' .. row.source .. '\\' .. row.name .. '\\' .. row.name .. '.lua'
     end
-    return vana.paths.install .. '\\plugins\\' .. row.source .. '\\' .. row.name .. '.dll'
+    return vana.paths.install .. '\\plugins\\' .. (row.place or row.source) .. '\\' .. row.name .. '.dll'
 end
 
 local function folder_of(row)
     if row.what == 'addon' then
         return vana.paths.install .. '\\addons\\' .. row.source .. '\\' .. row.name
     end
-    return vana.paths.install .. '\\plugins\\' .. row.source
+    return vana.paths.install .. '\\plugins\\' .. (row.place or row.source)
 end
 
 -- An addon's text (the first 512 KB); '' for a plugin
@@ -671,7 +680,7 @@ local function details_of(row, text, entry)
         add('Author', field('author'))
         add('Link', field('link'))
     end
-    add('Kind', (KIND_WORDS[row.source] or row.source) .. (row.what == 'addon' and ' addon' or ' plugin'))
+    add('Kind', (KIND_WORDS[row.place or row.source] or row.source) .. (row.what == 'addon' and ' addon' or ' plugin'))
     add(row.what == 'addon' and 'Folder' or 'File', row.what == 'addon' and folder_of(row) or main_file(row))
     return description, list
 end
@@ -1103,8 +1112,8 @@ function M.draw_help(wx, wy, ww, wh, screen_w, screen_h)
         local name = M.fit(row.label, (right - tx) * 0.55, fonts.semi, BODY + 2)
         M.text_mid(dl, tx, cy, name, P.white, fonts.semi, BODY + 2)
         tx = tx + M.measure(name, fonts.semi, BODY + 2) + S(10)
-        local kind = KIND_WORDS[row.source] or row.source
-        M.text_mid(dl, tx, cy + S(1), kind, P[KIND_COLOURS[row.source] or 'dim'], fonts.text, SMALL)
+        local kind = KIND_WORDS[row.place or row.source] or row.source
+        M.text_mid(dl, tx, cy + S(1), kind, P[KIND_COLOURS[row.place or row.source] or 'dim'], fonts.text, SMALL)
         tx = tx + M.measure(kind, fonts.text, SMALL) + S(10)
         M.circle(dl, tx + S(2), cy + S(1), S(2.5), open.on and P.teal or P.faint)
         M.text_mid(dl, tx + S(9), cy + S(1), open.on and 'loaded' or 'not loaded', open.on and P.teal or P.faint, fonts.text, SMALL)

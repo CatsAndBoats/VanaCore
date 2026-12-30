@@ -450,6 +450,7 @@ exit /b 0</Command>
     <ClInclude Include="addonpkg.hpp" />
     <ClInclude Include="addonpkg_link.hpp" />
     <ClInclude Include="addonpkg_lua.hpp" />
+    <ClInclude Include="addonpkg_moves.h" />
     <ClInclude Include="relief_pack.hpp" />
     <ClInclude Include="zipread.hpp" />
     <ClInclude Include="support.hpp" />

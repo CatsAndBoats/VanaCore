@@ -9,6 +9,10 @@
 // <VanaCore>\addons\install\) and is asked, with what the manifest says and where the file came from, whether to install
 // it; only then is anything written, into <VanaCore>\addons\vanacore\<name>\ and nowhere else.
 //
+// Where it goes, in this order: an addon.json makes it a VanaCore addon, in addons\vanacore, whatever a catalog lists it as;
+// a plugin.json of kind "vanacore" makes it a VanaCore plugin, in plugins\vanacore; a package that says neither goes by what
+// it holds (a plugin's DLL) or by the framework the catalog gives (Options).
+//
 // What a package may do: install an addon, over the one of its name if that's there, whatever put it there (a package,
 // the launcher, a copy by hand): the old folder is kept in <VanaCore>\backups\addons\, and what it had that the package
 // hasn't is copied into the new one. Never VanaCore's own addons or CatsEyeXI's required one. Every entry is checked
@@ -20,8 +24,10 @@
 // Whose plugin it is comes from the DLL itself, by what it exports (what the plugin hosts ask a DLL for: Ashita's
 // expCreatePlugin and expGetInterfaceVersion, Windower's CreateInstance and GetInterfaceVersion), read from the file's
 // bytes: nothing is loaded. <name>.dll goes to <VanaCore>\plugins\<ashita|windower>\<name>.dll and the rest of the folder
-// to plugins\<ashita|windower>\<name>\ (where .vcaddon.json says a package put it there). The same rules hold, with .dll
-// files allowed; never a plugin in plugins\vanacore (VanaCore's own). An update keeps the old DLL and folder in
+// to plugins\<ashita|windower>\<name>\ (where .vcaddon.json says a package put it there); plugins\vanacore\ for one whose
+// plugin.json says "kind": "vanacore", which is built as an Ashita plugin and loaded as one. The same rules hold, with .dll
+// files allowed; never over a plugin VanaCore ships (one in plugins\vanacore with no .vcaddon.json). A copy of it in
+// the other of plugins\vanacore and plugins\ashita goes to the backups. An update keeps the old DLL and folder in
 // backups\plugins\, and copies into the new folder what the old one had that the package hasn't (the settings the plugin
 // wrote there).
 namespace vanacore::addonpkg {
@@ -33,6 +39,9 @@ struct Package {
     std::string dir = "vanacore";   // the addons folder it goes in: vanacore, ashita or windower (Options::framework)
     bool plugin = false;            // a plugin, not an addon: plugins\<host>\<name>.dll, and the folder of its name there
     std::string host;               // a plugin's kind, by its DLL's exports: "ashita" or "windower" (empty when neither)
+    std::string place;              // the plugins folder a plugin goes in: "vanacore" when its manifest says so, else host
+    std::string moves_from;         // the folder a copy of it is moved out of (to the backups) as it's installed, empty for none:
+                                    // "ashita" or "windower" of addons\, "ashita" or "vanacore" of plugins\ (a plugin's)
     std::string title, version, author, description, homepage, min_vanacore;
     std::string from;               // where it came from: the URL it was downloaded from, else the file's path
     std::uint32_t files = 0;
@@ -43,7 +52,8 @@ struct Package {
 
 // How a package is to be read, from VanaStore (vana.addons.package_info / package_install's second argument):
 //   framework  whose addon it is, the site's word: "vanacore" (the default), "ashita-addon" or "windower": the addon
-//              goes in addons\vanacore, addons\ashita or addons\windower. Never a plugin's.
+//              goes in addons\vanacore, addons\ashita or addons\windower. Never a plugin's, and not asked when the
+//              package has an addon.json: that's a VanaCore addon's.
 //   name, root a plain zip, as its author published it (no addon.json): its files are those under the folder `root`
 //              in it ("" for the zip's top), installed as the folder `name`, whose <name>.lua is the main file. Entries
 //              outside `root` are left out. Empty name: a package as above (addon.json, or the zip of one folder).

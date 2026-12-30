@@ -3019,8 +3019,8 @@ local function draw_extension(row, id, x, w, lx, right, cy, alpha)
         row.on = on
         M.set_extension(row, on)
     end
-    local kind = M.KIND_NAMES[row.source] or row.source
-    local kind_color = ({ windower = P.teal, ashita = P.amber, vanacore = P.accent })[row.source] or P.dim
+    local kind = M.KIND_NAMES[row.place or row.source] or row.source
+    local kind_color = ({ windower = P.teal, ashita = P.amber, vanacore = P.accent })[row.place or row.source] or P.dim
     M.text_right_mid(dl, sx - S(12), cy, kind, row.on and kind_color or P.faint, fonts.text, SMALL, alpha)
     local rx = sx - S(12) - kind_width() - S(18)
     if row.on and not row.fixed then

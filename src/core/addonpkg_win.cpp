@@ -171,7 +171,7 @@ std::wstring sub_line(const Package& p, bool from_to)
     else if (!version.empty())
         first = L"Version " + version;
     const std::wstring by = p.author.empty() ? L"" : L"by " + wide(p.author);
-    const std::wstring kind = !p.plugin ? L"" : p.host == "ashita" ? L"Ashita plugin" : p.host == "windower" ? L"Windower plugin" : L"Plugin";
+    const std::wstring kind = !p.plugin ? L"" : p.place == "vanacore" ? L"VanaCore plugin" : p.host == "ashita" ? L"Ashita plugin" : p.host == "windower" ? L"Windower plugin" : L"Plugin";
     std::wstring line;
     for (const std::wstring& part : {kind, first, by})
         if (!part.empty())
@@ -381,8 +381,8 @@ void Card::common_facts(const Package& p, bool keeps)
 {
     facts_.clear();
     facts_.push_back({L"From", wide(p.from), true});
-    // a plugin: its DLL in its kind's folder (the rest of its files go in the folder of its name beside it)
-    const std::wstring plugin = L"\\plugins\\" + (p.host.empty() ? L"" : wide(p.host) + L"\\") + wide(p.name) + L".dll";
+    // a plugin: its DLL in the plugins folder it goes in (the rest of its files go in the folder of its name beside it)
+    const std::wstring plugin = L"\\plugins\\" + (p.place.empty() ? L"" : wide(p.place) + L"\\") + wide(p.name) + L".dll";
     facts_.push_back({L"Into", dir_ + (p.plugin ? plugin : L"\\addons\\vanacore\\" + wide(p.name)), true});
     facts_.push_back({L"Holds", std::to_wstring(p.files) + (p.files == 1 ? L" file, " : L" files, ") + size_text(p.bytes)});
     if (keeps)

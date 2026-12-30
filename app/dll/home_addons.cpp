@@ -236,8 +236,9 @@ void Home::load_addons()
         const wchar_t *folder, *kind;
         bool plugin;
     } kPlaces[] = {{L"addons\\ashita", L"ashita", false}, {L"addons\\windower", L"windower", false}, {L"addons\\vanacore", L"vanacore", false},
-                   {L"plugins\\ashita", L"ashita", true}, {L"plugins\\windower", L"windower", true}};
+                   {L"plugins\\vanacore", L"ashita", true}, {L"plugins\\ashita", L"ashita", true}, {L"plugins\\windower", L"windower", true}};
     for (const auto& place : kPlaces) {
+        const bool own = &place == &kPlaces[3]; // plugins\vanacore: those a package put there (VanaCore's own aren't listed)
         WIN32_FIND_DATAW found{};
         const HANDLE find = FindFirstFileW((dir_ + L"\\" + place.folder + L"\\*").c_str(), &found);
         if (find == INVALID_HANDLE_VALUE)
@@ -251,10 +252,17 @@ void Home::load_addons()
                 if (name.size() < 5 || _wcsicmp(name.c_str() + name.size() - 4, L".dll") != 0)
                     continue;
                 name.resize(name.size() - 4);
+                const std::wstring marker = dir_ + L"\\" + place.folder + L"\\" + name + L"\\.vcaddon.json";
+                if (own && GetFileAttributesW(marker.c_str()) == INVALID_FILE_ATTRIBUTES)
+                    continue;
+                if (std::any_of(addons_.begin(), addons_.end(), [&](const Addon& a) {
+                        return a.vanacore && a.kind == place.kind && _wcsicmp(a.name.c_str(), name.c_str()) == 0;
+                    }))
+                    continue; // (its copy in plugins\ashita: the one in plugins\vanacore loads)
             } else if (!listed(place.kind, name)) {
                 continue;
             }
-            addons_.push_back({name, place.kind, place.plugin, false});
+            addons_.push_back({name, place.kind, place.plugin, false, own});
         } while (FindNextFileW(find, &found));
         FindClose(find);
     }
@@ -541,7 +549,7 @@ void Home::page_addons(const D2D1_RECT_F& r)
                 canvas_.outline(wx, cy - 9, ww, 18, 9, ui::rgb(ui::pal::amber, 0.6f));
                 canvas_.text_centred(kNotForRetail, ui::Font::Label, wx + ww / 2, cy, ui::rgb(ui::pal::amber));
             }
-            const std::wstring kind = a.rank > 0 ? L"Bundled" : std::wstring(a.kind == L"ashita" ? L"Ashita" : a.kind == L"windower" ? L"Windower" : L"VanaCore") +
+            const std::wstring kind = a.rank > 0 ? L"Bundled" : std::wstring(a.vanacore ? L"VanaCore" : a.kind == L"ashita" ? L"Ashita" : a.kind == L"windower" ? L"Windower" : L"VanaCore") +
                                       (a.plugin ? L" plugin" : L" addon");
             const float kw = canvas_.text_width(kind, ui::Font::Small) + 14, kx = a.rank > 0 ? r.left + 150 : r.left + 272;
             canvas_.outline(kx, cy - 9, kw, 18, 9, ui::rgb(ui::pal::white, 0.14f));

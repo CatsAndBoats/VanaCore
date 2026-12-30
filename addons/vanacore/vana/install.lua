@@ -29,7 +29,7 @@ local LINE = 1.42      -- a wrapped line's height, in its text's size
 local MAX_DESC_LINES = 7
 local WARNING = ' is a program: it runs inside the game and can do anything you can on this PC. '
     .. 'Install it only if you trust where it came from.'
-local HOSTS = { ashita = 'Ashita plugin', windower = 'Windower plugin' }
+local HOSTS = { vanacore = 'VanaCore plugin', ashita = 'Ashita plugin', windower = 'Windower plugin' }
 
 local api = vana.addons
 local install = { prompt = nil, next_look = 0, boot = true }
@@ -164,23 +164,25 @@ end
 -- Installing
 -------------------------------------------------------------------------------
 
+-- where what the package holds is loaded from (its old copy's folder too, when that moves: moves_from), or nil
 local function is_loaded(info)
     local list = info.plugin ~= nil and vana.plugins.loaded() or api.loaded()
     local source = info.plugin or 'vanacore'
     for _, entry in ipairs(list) do
-        if entry.source == source and entry.name:lower() == info.name:lower() then
-            return true
+        if (entry.source == source or (info.plugin == nil and entry.source == info.moves_from)) and entry.name:lower() == info.name:lower() then
+            return entry.source
         end
     end
-    return false
+    return nil
 end
 
 -- '/addon load <name> vanacore', '/plugin unload <name>': the command that loads or unloads what the package holds
-local function command(info, verb)
+-- (`from`: the addons folder to load it from, when it isn't VanaCore's: the old copy of one that didn't move out of there)
+local function command(info, verb, from)
     if info.plugin ~= nil then
         return '/plugin ' .. verb .. ' ' .. info.name .. (verb == 'load' and (' ' .. info.plugin) or '')
     end
-    return '/addon ' .. verb .. ' ' .. info.name .. (verb == 'load' and ' vanacore' or '')
+    return '/addon ' .. verb .. ' ' .. info.name .. (verb == 'load' and (' ' .. (from or 'vanacore')) or '')
 end
 
 -- the choice made: unload the old one if it's loaded, then install (next frame on: the unload is a command)
@@ -189,6 +191,7 @@ local function choose(p, load)
     p.reload = p.info.loaded
     p.state = 'working'
     p.since = clock()
+    p.loaded_from = is_loaded(p.info)
     if p.info.loaded then
         vana.chat.run(command(p.info, 'unload'))
     end
@@ -209,7 +212,7 @@ local function step(p)
     if not ok then
         p.state, p.error = 'failed', why or 'it couldn\'t be installed'
         if p.reload then
-            vana.chat.run(command(info, 'load')) -- the old one back as it was
+            vana.chat.run(command(info, 'load', p.loaded_from)) -- the old one back as it was
         end
         return
     end
@@ -246,7 +249,7 @@ local function content(p, room)
     local name = display_name(info)
     local by = info.author ~= '' and ('by ' .. info.author) or nil
     local plugin = info.plugin ~= nil
-    local kind = plugin and (HOSTS[info.plugin] or 'Plugin') or nil -- a plugin's sub line starts with whose it is
+    local kind = plugin and (HOSTS[info.place or info.plugin] or 'Plugin') or nil -- a plugin's sub line starts with whose it is
     local function sub_of(first)
         local parts = {}
         for _, part in ipairs({ kind or false, first or false, by or false }) do
@@ -291,7 +294,7 @@ local function content(p, room)
         end
     end
     c.facts[#c.facts + 1] = { 'From', info.from, true }
-    c.facts[#c.facts + 1] = { 'Into', plugin and ('plugins\\' .. (info.plugin ~= '' and (info.plugin .. '\\') or '') .. info.name .. '.dll')
+    c.facts[#c.facts + 1] = { 'Into', plugin and ('plugins\\' .. (info.place ~= nil and (info.place .. '\\') or '') .. info.name .. '.dll')
                                       or ('addons\\vanacore\\' .. info.name), false }
     c.facts[#c.facts + 1] = { 'Holds', info.files .. (info.files == 1 and ' file, ' or ' files, ') .. size_text(info.bytes), false }
     if update and p.state ~= 'done' and info.problem == nil then

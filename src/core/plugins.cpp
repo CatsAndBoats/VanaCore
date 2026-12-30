@@ -85,6 +85,8 @@ const Source* source_named(std::string_view word)
     for (const Source& source : kSources)
         if (word == source.word)
             return &source;
+    if (word == "vanacore") // plugins\vanacore: Ashita's too, and looked in before plugins\ashita (locate)
+        return &kSources[0];
     return nullptr;
 }
 
@@ -98,10 +100,11 @@ bool valid_name(std::string_view name)
     return name.find("..") == std::string_view::npos;
 }
 
-// Ashita plugins that ship with VanaCore, in its own folder: the build replaces them on every update, and the launcher's
-// mirror of Ashita's plugins (plugins\ashita) never touches them. One here is loaded instead of a same-named one in
-// plugins\ashita (CatsEyeXI's cexidats, whose Ashita copy a player may not have updated), as an Ashita plugin.
-constexpr const char* kShippedFolder = "plugins\\vanacore\\";
+// VanaCore's own plugins folder: the Ashita plugins that ship with it (the build replaces those on every update), and
+// those made for it (a package whose plugin.json says "kind": "vanacore", addonpkg.hpp). The launcher's mirror of Ashita's
+// plugins (plugins\ashita) never touches them. One here is loaded instead of a same-named one in plugins\ashita
+// (CatsEyeXI's cexidats, whose Ashita copy a player may not have updated), as an Ashita plugin.
+constexpr const char* kOwnFolder = "plugins\\vanacore\\";
 
 // The source with <name>.dll (only `only`, if given), and the name as its file spells it
 // ("FindAll" for /plugin load findall), and the folder it's in (under VanaCore's). Nullptr if none has it.
@@ -120,7 +123,7 @@ const Source* locate(const std::string& name, const Source* only, std::string& d
         folder = where;
         return true;
     };
-    if ((only == nullptr || only == &kSources[0]) && find(kShippedFolder))
+    if ((only == nullptr || only == &kSources[0]) && find(kOwnFolder))
         return &kSources[0];
     for (const Source& source : kSources) {
         if (only != nullptr && &source != only)
@@ -264,7 +267,7 @@ bool load(const std::string& name_in, const std::string& kind, const std::string
         if (only != nullptr)
             say_error(std::string("No ") + only->label + " plugin " + name + ": " + only->folder + name + ".dll isn't there");
         else
-            say_error("No plugin " + name + " in plugins\\ashita or plugins\\windower");
+            say_error("No plugin " + name + " in plugins\\vanacore, plugins\\ashita or plugins\\windower");
         log::write(L"Plugins: %hs not found under %hsplugins", name.c_str(), g_install.c_str());
         return false;
     }
@@ -279,7 +282,7 @@ bool load(const std::string& name_in, const std::string& kind, const std::string
         }
     }
     log::write(L"Plugins: loading %hs (%hs plugin%hs)", path.c_str(), source->label,
-               folder == kShippedFolder ? ", shipped with VanaCore" : "");
+               folder == kOwnFolder ? ", from plugins\\vanacore" : "");
     // The game's timing as the game had it before TrueFPS looks at it (it finds its call sites by the game's own code)
     if (!is_windower && name == kTrueFps) {
         framepacing::step_aside();

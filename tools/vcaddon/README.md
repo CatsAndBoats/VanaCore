@@ -3,8 +3,8 @@
 One file that installs a VanaCore addon, or an Ashita or Windower plugin: a player double-clicks it (Windows), drops it
 in `addons\install\`, or picks it with /vana > Addons (or Plugins) > **Install from file**. VanaCore shows what's in it
 and where it came from before anything is written, then installs it and, if asked, loads it now and at every start. An
-addon goes into `addons\vanacore\<name>\`; a plugin's DLL into `plugins\ashita\` or `plugins\windower\`, with the
-rest of its files in a folder of its name beside it.
+addon goes into `addons\vanacore\<name>\`; a plugin's DLL into `plugins\vanacore\`, `plugins\ashita\` or
+`plugins\windower\` ([which](#where-it-goes)), with the rest of its files in a folder of its name beside it.
 
 ## Making one
 
@@ -28,7 +28,8 @@ MyPlugin\
 
 A DLL has no header to read, so the version comes from that `plugin.json` or `--version` (the file may be named
 `addon.json` too; a folder with a `plugin.json` is a plugin's whatever else is in it). Nobody says whether it's an
-Ashita or a Windower plugin: `pack.py` and VanaCore both read it from the DLL (below).
+Ashita or a Windower plugin: `pack.py` and VanaCore both read it from the DLL (below). For a plugin made for VanaCore, say
+`"kind": "vanacore"` in its `plugin.json`: it's installed in `plugins\vanacore\` instead.
 
 The same files always make the same bytes. `--check` says whether VanaCore would install a package and what its prompt
 would show. Python 3.8 or later, no packages.
@@ -47,8 +48,8 @@ or, for a plugin:
 
 ```
 plugin.json           the manifest (or addon.json with "kind": "plugin")
-<name>/<name>.dll     the plugin; installed as plugins\<ashita|windower>\<name>.dll
-<name>/...            the rest of its files; installed in plugins\<ashita|windower>\<name>\
+<name>/<name>.dll     the plugin; installed as plugins\<vanacore|ashita|windower>\<name>.dll
+<name>/...            the rest of its files; installed in plugins\<vanacore|ashita|windower>\<name>\
 ```
 
 Nothing else, except what Finder or Explorer adds to a zip (`__MACOSX/`, `._*`, `.DS_Store`, `Thumbs.db`,
@@ -70,7 +71,26 @@ Whose plugin it is comes from the DLL alone, by the functions it exports, the on
 Windower one. VanaCore reads them from the file's bytes inside the zip (nothing is loaded or run before the player says
 yes). A DLL with neither pair, or one that isn't a 32-bit DLL, is refused.
 
-`addon.json`, and `plugin.json` (the same fields, its `kind` always `plugin`):
+### Where it goes
+
+The manifest is asked first, and what the package holds only when the manifest doesn't say:
+
+1. An `addon.json` makes it a VanaCore addon: `addons\vanacore\<name>\`, even when VanaStore's site lists it as an Ashita
+   or Windower addon.
+2. A `plugin.json` that says `"kind": "vanacore"` makes it a VanaCore plugin: `plugins\vanacore\`.
+3. Otherwise a plugin goes by its DLL, to `plugins\ashita\` or `plugins\windower\`; and an addon with no manifest, from a
+   store, by the framework the site lists it for.
+
+A VanaCore plugin is built as an Ashita one (the DLL exports Ashita's two functions, and `/plugin load <name>` loads it as
+Ashita's); a Windower DLL that says `"vanacore"` is refused. **It must look for its own files in `plugins\vanacore\<name>\`**
+(the folder its DLL was loaded from, by `GetModuleFileName`, is right wherever it's installed): one that has
+`plugins\ashita\<name>\` written into it won't find them. VanaCore 0.9.108 and older refuse a `plugin.json` of this kind.
+
+A copy already in the other folder (`plugins\ashita\` for a VanaCore plugin, or `addons\ashita\` for an addon of the same
+author's that a package put there) moves to the backups, what it had that the package hasn't is copied into the new folder,
+and an addon's `/addon load <name> ashita` line in the boot scripts says `vanacore`.
+
+`addon.json`, and `plugin.json` (the same fields, its `kind` `plugin` or `vanacore`):
 
 | Field | | |
 |-------|-|-|
@@ -81,7 +101,7 @@ yes). A DLL with neither pair, or one that isn't a 32-bit DLL, is refused.
 | `author`, `description` | | shown in the prompt |
 | `homepage` | `http(s)://` only | a link in the prompt |
 | `min_vanacore` | e.g. `0.8.254` | refused on an older VanaCore |
-| `kind` | `vanacore` or `plugin` | what it holds; left out, the folder's main file says ([above](#addon-or-plugin)) |
+| `kind` | `vanacore` or `plugin` | what it holds; left out, the folder's main file says ([above](#addon-or-plugin)). In a `plugin.json`, `vanacore` is a plugin made for VanaCore ([where it goes](#where-it-goes)) |
 
 ## What VanaCore refuses
 
@@ -98,7 +118,7 @@ Before writing anything (`src/core/addonpkg.cpp`, `zipread.cpp`):
 - VanaCore's own addons (`vana`, `keybinds`, `freecam`, `mcp`, `hello`, `libs`, ...), `vanastore` (VanaStore ships
   with VanaCore's build) and CatsEyeXI's `customcolors`;
 - a plugin whose DLL isn't a 32-bit Ashita or Windower plugin; one VanaCore ships (a `<name>.dll` in
-  `plugins\vanacore\`).
+  `plugins\vanacore\` that no package put there).
 
 An addon or plugin of that name that's there already is replaced, whatever put it there: a package, the launcher, or a
 copy by hand. (One the launcher keeps up to date, it may update again.)

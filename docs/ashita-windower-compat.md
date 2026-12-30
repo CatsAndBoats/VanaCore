@@ -924,7 +924,8 @@ Plugins expect Ashita's folders to exist:
 The CatsEyeXI launcher mirrors Ashita's `plugins`, `addons`, `resources` and `config` into
 VanaCore's folder.
 
-Plugins that ship with VanaCore itself (CatsEyeXI's cexidats and cexislots) are in `plugins\vanacore\`: the build
+Plugins made for VanaCore (a package whose `plugin.json` says `"kind": "vanacore"`) and those that ship with it
+(CatsEyeXI's cexidats and cexislots) are in `plugins\vanacore\`: the build
 replaces them on every update, the mirror never touches that folder, and `/plugin load <name>` finds
 a plugin there before `plugins\ashita`. `release-vanacore.bat` signs them with VanaCore's own files, so Smart App
 Control loads them (it refuses an unsigned DLL it hasn't seen widely: "Bad Image", 0xc0e90002). cexidats and cexislots are told the install path is the folder
