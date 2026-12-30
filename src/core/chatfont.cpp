@@ -1150,6 +1150,8 @@ bool buttons_set(const wchar_t* ini, int which)
     return which != kButtons && GetPrivateProfileStringW(L"client", kArea[kButtons].prefix, L"", text, 16, ini) > 0;
 }
 
+#include "chatfont_title.h" // read_title: the title screen's buttons' own font
+
 // The area of the window of `layout`, by its name (16 letters at +0x46: "menu    " and its own 8). One kWindows doesn't
 // name is the main menu's if it's a list the main menu opens in its place, or one those open in theirs, however deep
 // (hudwin's main_menu_list: laid out where the main menu is, as mainmenu.background takes them): Config's Windows and
@@ -1252,6 +1254,7 @@ void reload(const wchar_t* ini)
     // Equipment window's among them, whose switches are on Interface (reported in game 2026-11-08). Buttons' fonts switched
     // there stay (buttons_set); xihdui's yield takes every area
     const bool disable = GetPrivateProfileIntW(L"client", L"truefont.disable", 0, ini) != 0;
+    read_title(ini, look, xihdui::yielding || disable);
     if (xihdui::yielding || disable)
         for (int which = 0; which < kAreas; ++which)
             if (xihdui::yielding || !buttons_set(ini, which))

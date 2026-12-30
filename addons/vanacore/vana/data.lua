@@ -3770,6 +3770,11 @@ TIPS.rows = {
     ['addons.delay.login'] ='Waits until a character is in the world before loading addons. Plugins always load at start.',
     ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character picked here (1 is the first in the list) and Yes. Once per game start. Hold Shift at the title screen to stop it.',
     ['client.title.snow'] = 'Snow falling over the title screen and the character select, behind the menus, and lying on the ground (DirectX 12).',
+    ['client.title.art'] = 'The CatsEyeXI picture on the title screen, moving: it floats, glows and turns a little with the mouse. Any other title picture is left as it is.',
+    ['client.title.buttons'] = 'The title screen\'s buttons, and those of its windows, drawn sharp with True Font labels. Their font is at Game Options > True Font.',
+    ['client.title.buttons.font'] = 'What draws the labels of the title screen\'s buttons. Off keeps the game\'s letters.',
+    ['client.title.buttons.font.family'] = 'The title screen buttons\' own font, or the default font.',
+    ['client.title.buttons.font.size'] = 'The font\'s size. A label too wide for its button is drawn smaller. 0 hides the letters.',
     ['vana.scale'] = 'How big this window is. /vana scale 2 in the chat does it too.',
     ['vana.hud.grid'] = 'While the HUD Manager is open, a grid over the whole game screen to line the windows up by, laid out from the screen\'s centre, which two 3-pixel lines mark.',
     ['vana.hud.grid.size'] = 'How far apart the grid lines are, in screen pixels.',
@@ -4527,7 +4532,9 @@ local TABS = {
                     end
                     vana.config.set('client', 'autologin', value ~= 'off' and '1' or '0')
                 end
-                local rows = { header('Characters'), login, toggle('Title Screen Snow', 'client', 'title.snow', true) }
+                local rows = { header('Characters'), login, toggle('Title Screen Snow', 'client', 'title.snow', true),
+                    toggle('Animated Title Art', 'client', 'title.art', true),
+                    toggle('Sharp Title Buttons', 'client', 'title.buttons', true) }
                 if chars == nil then
                     return rows
                 end
@@ -7344,6 +7351,26 @@ local TABS = {
                  'The Current Gil box wherever it shows (beside Equipment, Items, a trade, the delivery box): its title and amount. Only the settings here change it.')
             area('Status Timers', 'buffs.font', 13, true, -- (the status icons' timers, each centred under its icon)
                  'The timers under your status icons (29m, 3h), each centred under its icon.')
+            -- (the title screen's buttons', title.buttons.font: on until it's game, following none: chatfont_title.h)
+            area('Title Screen Buttons', 'title.buttons.font', 16, nil,
+                 'The title screen\'s buttons (Select Character, Config...) and its windows\' (OK, Yes, No). Only the settings here change it.\n'
+                 .. 'Needs Client > Characters > Sharp Title Buttons.')
+            do
+                local row = rows[#rows]
+                row.switch = {
+                    section = 'client',
+                    key = 'title.buttons.font',
+                    get = function () return get('client', 'title.buttons.font') ~= 'game' end,
+                    set = function (on) vana.config.set('client', 'title.buttons.font', on and 'sharp' or 'game') end,
+                }
+                row.shadow.lock_if = function () return not row.switch.get() end
+                row.lock_if = function () return get('client', 'title.buttons') == '0' end
+                if vana.ui.title_button ~= nil then -- (how they look, without logging out to see)
+                    row.sample = { kind = 'title_sample', show_if = function ()
+                        return row.switch.get() and get('client', 'title.buttons') ~= '0' and get('client', 'truefont.disable') ~= '1'
+                    end }
+                end
+            end
             -- (the Target window's title and name are on Game Options > Target and HUD > Target Window, not here: 2026-11-07)
             -- (the Equipment window's two, slot names and stats, are on Game Options > Equipment alone: 2026-11-06)
             for i = 5, #rows do -- (all but the heading, the notice, Default Font's own heading and Disable True Font locked while it's on)

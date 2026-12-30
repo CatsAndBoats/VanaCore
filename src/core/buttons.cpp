@@ -25,6 +25,7 @@
 #include "searchtext.hpp"
 #include "sliders.hpp"
 #include "text.hpp"
+#include "titlebuttons.hpp"
 
 namespace vanacore::buttons {
 namespace {
@@ -302,6 +303,7 @@ void __fastcall shape_hook(void* shape, void* edx, ShapeArgs args)
                              std::bit_cast<float>(args.at[3]), args.at[kArgColour]); // a macro bar key's label: VanaCore's text
     const labeltext::Shape whole(shape); // a Config or main menu window's labels: read, to be drawn whole (labeltext.cpp)
     const sliders::Shape gauges(shape);  // ... and its sliders' parts found, to be drawn flat (sliders.cpp)
+    const titlebuttons::Shape title(shape); // a title screen's button: read, to be drawn as VanaCore's (titlebuttons.cpp)
     if (g_now.button)
         vanacore_gfx_button_drawing(1);
     jplabels::shape_begin(shape); // (a game in Japanese: its labels' parts put together)
@@ -326,6 +328,7 @@ void __fastcall plain_hook(void* shape, void* edx, PlainArgs args)
     const macrotext::Key key(shape, static_cast<int>(args.at[0]), static_cast<int>(args.at[1]), 1.0f, 1.0f, args.at[kPlainColour]);
     const labeltext::Shape whole(shape);
     const sliders::Shape gauges(shape);
+    const titlebuttons::Shape title(shape);
     if (g_now.button)
         vanacore_gfx_button_drawing(1);
     jplabels::shape_begin(shape);
@@ -720,7 +723,8 @@ void install(const wchar_t* ini)
 void on_frame()
 {
     // (True Font's: a button's letters told apart; the macro bar's keys' labels drawn whole, macrotext.cpp)
-    const bool hook = (restyled_any() || chatfont::labels_on() || chatfont::area_on(VANA_FONT_MACROBAR) || sliders::active()) &&
+    const bool hook = (restyled_any() || chatfont::labels_on() || chatfont::area_on(VANA_FONT_MACROBAR) || sliders::active() ||
+                       titlebuttons::active()) &&
                       !g_shape_tried;
     // the nudge and flash written once asked for, and again at each change after (to put the game's back)
     const bool off = any_set([](const Style& s) { return !s.nudge || !s.flash; });

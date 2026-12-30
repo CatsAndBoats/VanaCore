@@ -26,6 +26,11 @@ GM_ADMIN RCDATA "..\\..\\assets\\gm\\admin.png"
 GM_SGM RCDATA "..\\..\\assets\\gm\\sgm.png"
 GM_GM RCDATA "..\\..\\assets\\gm\\gm.png"
 
+// The title screen's key art as VanaCore draws it (titleart.cpp): the art, the light on it and its letters
+TITLE_ART RCDATA "..\\..\\assets\\title\\art.png"
+TITLE_GLOW RCDATA "..\\..\\assets\\title\\glow.png"
+TITLE_SHINE RCDATA "..\\..\\assets\\title\\shine.png"
+
 // VanaCore's version as the DLL's ProductVersion (Explorer's Details; VanaCoreApp shows the installed VanaCore's from it).
 // Only the text: the numbers stay 0, the release sets version.hpp's text alone.
 VS_VERSION_INFO VERSIONINFO

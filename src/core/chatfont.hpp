@@ -145,4 +145,19 @@ struct ShadowOf {
 bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_t>& pixels, int& width, int& height, int& x, int& y,
                     const ShadowOf& with = {});
 
+// The title screen's buttons' own True Font ([client] title.buttons.font and its .family, .size, .bold, .italic, .uppercase,
+// .outline, .shadow: chatfont_title.h), on until it's set to game, at `sy` screen pixels to a unit of theirs: the letters with
+// their outline in one picture. False while it's off, or True Font is in every area ([client] truefont.disable, XIHDUI's).
+struct TitleLook {
+    text::Style& style;
+    bool upper = false;
+    bool none = false; // its size 0: no letters
+    unsigned reads = 0; // the times its settings were read: a picture made with another number may be out of date
+};
+bool title_look(float sy, TitleLook& look);
+bool title_shaded(); // it has a soft shadow
+// ... `text`'s in `style`, as shadow_picture's for an area
+bool title_shadow(float sy, const std::wstring& text, const text::Style& style, std::vector<std::uint32_t>& pixels, int& width,
+                  int& height, int& x, int& y);
+
 } // namespace vanacore::chatfont

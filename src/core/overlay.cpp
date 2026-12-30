@@ -39,6 +39,8 @@
 #include "fishing.hpp"
 #include "footprints.hpp"
 #include "autologin.hpp"
+#include "titleart.hpp"
+#include "titlebuttons.hpp"
 #include "titlesnow.hpp"
 #include "chatpages.hpp"
 #include "macrobar.hpp"
@@ -1236,6 +1238,8 @@ void read_settings(const wchar_t* ini)
 {
     xihdui::disable_font = GetPrivateProfileIntW(L"client", L"xihdui.disabletruefont", 1, ini) != 0;
     titlesnow::reload(ini); // [client] title.snow
+    titleart::reload(ini);  // [client] title.art
+    titlebuttons::reload(ini); // [client] title.buttons
     g_style = text::Style{};
     g_style.family = kDefaultFamily;
     g_style.color[0] = 255.0f; // #FFD700

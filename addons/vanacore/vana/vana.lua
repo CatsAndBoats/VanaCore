@@ -1855,6 +1855,8 @@ local function row_height(row, sec, room)
         return S(M.BANNER_H) + S(12)
     elseif row.kind == 'discord_card' then
         return S(M.DISCORD_H) + S(12)
+    elseif row.kind == 'title_sample' then
+        return (M.title_sample_h or S(40)) + S(16)
     elseif row.kind == 'charcopy' then
         return S(ROW_H) + S(8)
     elseif row.kind == 'textfile' then
@@ -3130,6 +3132,25 @@ local function draw_banner(row, lx, right, y)
     M.text_centred(dl, bx, ty, bw, S(22), row.tagline or '', P.white, fonts.semi, BODY)
 end
 
+-- Under Title Screen Buttons' font (data.lua): two of those buttons as VanaCore draws them there, the selected one and another, in
+-- the font as it's set now (vana.ui.title_button), at the title screen's size or as large as fits
+function M.draw_title_sample(lx, right, y, alpha)
+    local dl = imgui.GetWindowDrawList()
+    local gap = S(14)
+    local x, tall = math.floor(lx), nil
+    local room = math.floor((right - x - gap) / 2)
+    y = math.floor(y)
+    for which = 1, 2 do
+        local texture, w, h, box_w, box_h, px, py, u, v = vana.ui.title_button(which, room)
+        if texture == nil then
+            break
+        end
+        dl:AddImage(texture, { x + px, y + py }, { x + px + w, y + py + h }, { 0, 0 }, { u, v }, M.u32(P.white, alpha))
+        x, tall = x + box_w + gap, box_h
+    end
+    M.title_sample_h = tall or M.title_sample_h
+end
+
 -- The card at the top of Client > Discord: the status as the Discord profile shows it now (vana.discord.preview, looked at
 -- twice a second): the app's picture, the title, the two lines and the time, and at its top right whether it's up. Faded
 -- while it's off
@@ -3519,6 +3540,9 @@ local function draw_row(page, sec, row, x, y, w, ctx)
         return h
     elseif row.kind == 'discord_card' then
         M.draw_discord_card(lx, right, y + S(4))
+        return h
+    elseif row.kind == 'title_sample' then
+        M.draw_title_sample(lx, right, y + S(8), alpha)
         return h
     elseif row.kind == 'layers' then
         draw_layers(row, id, lx, right, y)
@@ -5359,6 +5383,11 @@ function M.with_shadows(list)
             row.box_span = 2
             row.shadow.tab_of = row.tab_of -- (on its tab with its font line)
             out[#out + 1] = row.shadow
+            if row.sample ~= nil then -- (what it looks like, under them: the title screen's buttons)
+                row.box_span = 3
+                row.sample.tab_of = row.tab_of
+                out[#out + 1] = row.sample
+            end
             any = true
         end
     end

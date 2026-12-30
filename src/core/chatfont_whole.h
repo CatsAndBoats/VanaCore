@@ -44,20 +44,15 @@ bool area_shadow(int area, Shadow& shadow)
     return true;
 }
 
-bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_t>& pixels, int& width, int& height, int& x, int& y,
-                    const ShadowOf& with)
+namespace {
+// `text` in `font` as a soft shadow, `edge` (null none) drawn into it: shadow_picture's
+bool shade(text::Style font, const Shadow& sh, const std::wstring& text, const text::Sprite* edge, float edge_opacity,
+           std::vector<std::uint32_t>& pixels, int& width, int& height, int& x, int& y)
 {
-    const text::Sprite* edge = with.edge;
-    Shadow sh;
-    if (!area_shadow(area, sh) || text.empty())
-        return false;
-    // the letters as the area's are made (style_of), fatter by the shadow's thickness, blurred and moved
-    text::Style fat = style_of(g_built[area], g_built_sy[area]);
-    fat.stroke = static_cast<int>(std::ceil(sh.thick)), fat.exact_stroke = sh.thick;
-    fat.spacing = with.spacing;
+    font.stroke = static_cast<int>(std::ceil(sh.thick)), font.exact_stroke = sh.thick; // (fatter by the shadow's thickness)
     text::Sprite letters;
-    letters.set(text, fat);
-    const Cut c = shadow_cut(letters, edge, 0.0f, sh.blur, sh.x, sh.y, sh.opacity, edge != nullptr ? g_built[area].outline_opacity : 0.0f);
+    letters.set(text, font);
+    const Cut c = shadow_cut(letters, edge, 0.0f, sh.blur, sh.x, sh.y, sh.opacity, edge_opacity);
     if (c.w <= 0 || c.h <= 0)
         return false;
     // (the cut's ink is white with its coverage, premultiplied: the shadow is black with that coverage, straight alpha)
@@ -67,4 +62,46 @@ bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_
     width = c.w, height = c.h;
     x = static_cast<int>(std::lround(c.x)), y = static_cast<int>(std::lround(c.y));
     return true;
+}
+} // namespace
+
+bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_t>& pixels, int& width, int& height, int& x, int& y,
+                    const ShadowOf& with)
+{
+    const text::Sprite* edge = with.edge;
+    Shadow sh;
+    if (!area_shadow(area, sh) || text.empty())
+        return false;
+    text::Style font = style_of(g_built[area], g_built_sy[area]); // (the letters as the area's are made)
+    font.spacing = with.spacing;
+    return shade(font, sh, text, edge, edge != nullptr ? g_built[area].outline_opacity : 0.0f, pixels, width, height, x, y);
+}
+
+bool title_look(float sy, TitleLook& look)
+{
+    if (!g_title.on)
+        return false;
+    text::Style& style = look.style;
+    style = style_of(g_title, sy);
+    style.exact_size = g_title.size * sy;
+    if (!g_title.bold)
+        style.weight = FW_SEMIBOLD; // (light letters on a dark box over a bright scene)
+    style.exact_stroke = g_title.outline * sy, style.stroke = static_cast<int>(std::ceil(style.exact_stroke));
+    style.stroke_color[3] = style.stroke > 0 ? g_title.outline_opacity : 0.0f;
+    look.upper = g_title.upper, look.none = g_title.none, look.reads = g_title_reads;
+    return true;
+}
+
+bool title_shaded()
+{
+    return g_title.shadow && g_title.shadow_opacity > 0.0f;
+}
+
+bool title_shadow(float sy, const std::wstring& text, const text::Style& style, std::vector<std::uint32_t>& pixels, int& width,
+                  int& height, int& x, int& y)
+{
+    Shadow sh;
+    sh.blur = g_title.shadow_blur * sy, sh.thick = g_title.shadow_thick * sy, sh.opacity = g_title.shadow_opacity;
+    sh.x = static_cast<int>(std::lround(g_title.shadow_x * sy)), sh.y = static_cast<int>(std::lround(g_title.shadow_y * sy));
+    return !text.empty() && shade(style, sh, text, nullptr, 0.0f, pixels, width, height, x, y);
 }

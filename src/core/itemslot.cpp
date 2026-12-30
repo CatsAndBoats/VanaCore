@@ -24,6 +24,8 @@
 #include "scan.hpp"
 #include "sliders.hpp"
 #include "text.hpp"
+#include "titleart.hpp"
+#include "titlebuttons.hpp"
 
 namespace vanacore::itemslot {
 namespace {
@@ -872,6 +874,10 @@ void __fastcall draw_hook(char* quad, void*, int x, int y, float sx, float sy, s
     gamewin::quad(quad, x, y, sx, sy, colour); // vana.gameui.window: the window drawn now's pictures and labels, when they're kept
     if (check_name(quad, x, y))
         return; // a Check window slot's name, VanaCore's own text or hidden as the Equipment window's are (equip.font)
+    if (titleart::on_quad(quad, x, y, sx, sy, colour))
+        return; // the title screen's key art, drawn moving in its place ([client] title.art, titleart.cpp)
+    if (titlebuttons::on_quad(quad, x, y, sx, sy, colour, flags))
+        return; // a part of a title screen's button, drawn whole at its first ([client] title.buttons, titlebuttons.cpp)
     if (sliders::on_quad(quad, x, y, sx, sy, colour))
         return; // a slider's part with [client] sliders.style=flat: its own bar, fill and knob drawn (sliders.cpp)
     if (buttons::on_quad(quad, x, y, sx, sy, colour, flags))
@@ -1080,8 +1086,11 @@ void on_frame()
 {
     ++g_frame;
     sliders::on_frame();
+    titleart::on_frame();
     if ((g_style != Style::Game || g_equip || g_solid_wanted || buttons::bars_coloured() || buttons::active() ||
          sliders::active() ||                        // (the Config windows' sliders drawn flat)
+         titleart::active() ||                       // (the title screen's key art drawn moving)
+         titlebuttons::active() ||                   // (... and its buttons drawn sharp)
          gamewin::wants_quads() || jplabels::on() || // (a game in Japanese: True Font's labels' words, jplabels.cpp)
          labeltext::wants_quads() ||                 // (the Config and main menu windows' labels drawn whole)
          listtext::equip_wanted() ||                 // (the Equipment window's slot names drawn whole: its squares noted)

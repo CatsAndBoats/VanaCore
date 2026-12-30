@@ -92,6 +92,7 @@
 #include "targetwin.hpp"
 #include "scan.hpp"
 #include "text.hpp"
+#include "titlebuttons.hpp"
 #include "ui.hpp"
 #include "uiscale.hpp"
 #include "window.hpp"
@@ -2034,6 +2035,7 @@ void open_ui(lua_State* L)
     set_function(L, "remove_font", &ui_remove_font);
     set_function(L, "image", &ui_image);
     backdrop::add(L); // backdrop: frosted glass behind an ImGui window
+    titlebuttons::add(L); // title_button: a sample of the title screen's buttons
     lua_setfield(L, -2, "ui");
     widgets::push(L); // vana.world: vana.ui boxes at a nameplate or a point in the world (docs/addons/18-widgets.md)
     lua_setfield(L, -2, "world");
