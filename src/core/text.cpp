@@ -17,6 +17,7 @@
 #include <iterator>
 #include <list>
 #include <mutex>
+#include <new>
 #include <unordered_map>
 
 #include "d3d8.hpp"
@@ -997,7 +998,12 @@ void Sprite::set(std::wstring text, const Style& style)
     text_ = std::move(text);
     style_ = style;
     Exact exact;
-    render(text_, style_, width_, height_, pixels_, baseline_, pen_left_, advance_, exact);
+    try {
+        render(text_, style_, width_, height_, pixels_, baseline_, pen_left_, advance_, exact);
+    } catch (const std::bad_alloc&) { // (the game's memory used up: this text isn't drawn, and is tried again at its next draw)
+        clear();
+        return;
+    }
     middle_ = exact.middle;
     exact_advance_ = exact.advance;
     rendered_ = true;
@@ -1090,6 +1096,16 @@ void Sprite::release()
     texture_ = nullptr;
     texture_width_ = texture_height_ = 0;
     stale_ = true;
+}
+
+void Sprite::clear()
+{
+    release();
+    text_.clear();
+    std::vector<std::uint32_t>().swap(pixels_);
+    width_ = height_ = baseline_ = pen_left_ = advance_ = 0;
+    middle_ = exact_advance_ = 0.0f;
+    rendered_ = false;
 }
 
 // Copies the image into the texture, making a bigger texture first if it doesn't fit.

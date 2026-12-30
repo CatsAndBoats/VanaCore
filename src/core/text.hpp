@@ -127,6 +127,15 @@ public:
     void set_dissolve(float amount, const float (&edge)[4]);
     // Frees the texture (the device is going away or changing); upload() makes a new one.
     void release();
+    // Frees the texture and the image: nothing to draw until it's set again.
+    void clear();
+    // Was its image made? False after clear(), and when there was no memory for it.
+    bool made() const { return rendered_; }
+    // The memory it holds: its image and its texture's own copy of it.
+    std::size_t bytes() const
+    {
+        return (pixels_.capacity() + static_cast<std::size_t>(texture_width_) * texture_height_) * sizeof(std::uint32_t);
+    }
     // The texture upload() filled (IDirect3DTexture8; nullptr before), for drawing it some other way; the image is
     // its top-left width() x height(), of texture_width() x texture_height().
     void* texture() const { return texture_; }
