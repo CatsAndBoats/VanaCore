@@ -10,6 +10,7 @@
 #pragma once
 
 #define RIDE_SEA_LEAST 200.0f /* a level sheet of a water model this far across is the ride's sea */
+#define RIDE_SEA_NEAR 400.0f  /* ... while the camera is over it, or no farther than this from its edge */
 static struct
 {
     uint32_t seen;  /* the frame (g_scene.frame) its sheet was last drawn in */
@@ -25,11 +26,15 @@ static int ride_sea_now(void) { return g_ride_sea.seen && g_ride_sea.seen == g_s
 static int ride_sea_laid(void) { return ride_sea_now() && g_ride_sea.laid == g_scene.frame; }
 
 /* A water model's level sheet (lo, hi: its box in the world, W: its world matrix there, water_frames): the ride's sea, if it's
- * one an effect moves in a ride's zone and wide enough */
+ * one an effect moves in a ride's zone, wide enough and where the ride is. A place out of its turn waits 120,000 yalms off to the
+ * side, and the game still draws its sheet there when the camera looks that way: taken for the sea, it laid VanaCore's plane over
+ * the snow area's valley, on and off as the camera turned or rose (2026-12-30) */
 static void ride_sea_note(const float lo[3], const float hi[3], const float W[16])
 {
+    float eye[16];
     if (!g_ride_zone || g_water_folded <= 0 || (hi[0] - lo[0] < RIDE_SEA_LEAST && hi[2] - lo[2] < RIDE_SEA_LEAST) ||
-        !water_affine_inv(g_ride_sea.back, W))
+        !water_affine_inv(eye, g_scene.s.view) || eye[12] < lo[0] - RIDE_SEA_NEAR || eye[12] > hi[0] + RIDE_SEA_NEAR ||
+        eye[14] < lo[2] - RIDE_SEA_NEAR || eye[14] > hi[2] + RIDE_SEA_NEAR || !water_affine_inv(g_ride_sea.back, W))
         return;
     memcpy(g_ride_sea.still, W, sizeof g_ride_sea.still);
     g_ride_sea.y = hi[1], g_ride_sea.seen = g_scene.frame;

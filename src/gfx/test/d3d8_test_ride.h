@@ -32,7 +32,8 @@ static void ride_draw(uint32_t vb, const float world[16], const float view[16], 
 
 /* A level sheet of a water model an effect slides past a ride, drawn round the camera: made VanaCore's water in a ride's zone, the
  * whole of it, and a tree's sheet in front of it, which writes no depth, stays in front. Laid at the scene's end the water went
- * over the tree. With VanaCore's water off the sheet is the game's own. */
+ * over the tree. With VanaCore's water off the sheet is the game's own. A sheet waiting far off to the side is no sea: nothing is
+ * laid where the ride is. */
 static void test_ride_sea(void)
 {
     call(g_dev, D_CreateTexture, 7, W, H, 1, 1 /* RENDERTARGET */, 22, 0, g_out);
@@ -52,7 +53,7 @@ static void test_ride_sea(void)
     const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     /* the sheet 2 down in its own model, turned and slid by its effect, its place from the camera: 10 under it */
     const float c = cosf(0.4f), s = sinf(0.4f);
-    const float slid[16] = { c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 30.0f, 8.0f, -20.0f, 1 };
+    float slid[16] = { c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 30.0f, 8.0f, -20.0f, 1 };
     const float sheet[4][3] = { { -300, 2, -300 }, { 300, 2, -300 }, { -300, 2, 300 }, { 300, 2, 300 } };
     /* the tree: 5 before the camera, over the left half of the picture (from the camera; an effect's place too) */
     const float o[3] = { 0, 5 * k, -5 * k };
@@ -80,9 +81,10 @@ static void test_ride_sea(void)
     ws.glint_size = ws.ripples = ws.ripple_size = ws.refraction = ws.shore = ws.foam = 1.0f, ws.clarity = 4.0f;
     ws.detect = 2, ws.pass = 1, ws.sea = 1, ws.style = 1;
     d3d8_set_moving_scenery(1);
-    for (int on = 0; on < 2; ++on)
+    for (int on = 0; on < 3; ++on) /* (2: on, the sheet away) */
     {
-        ws.enabled = on, d3d8_set_water(&ws);
+        ws.enabled = on > 0, d3d8_set_water(&ws);
+        slid[12] = on == 2 ? 120000.0f : 30.0f;
         for (int frame = 0; frame < 4; ++frame) /* (the sheet the first frame, VanaCore's sea in its place after) */
         {
             call(g_dev, D_BeginScene, 0);
@@ -98,7 +100,9 @@ static void test_ride_sea(void)
             const uint32_t bits = rd32(lr + 4) + (H / 2) * rd32(lr), left = rd32(bits + 4 * 6) & 0xFFFFFF, right = rd32(bits + 4 * 22) & 0xFFFFFF;
             call(surf, S_UnlockRect, 0);
             CHECK(left == 0xFF0000, "ride's sea (water %d, frame %d): the tree before it %06x (want ff0000)", on, frame, left);
-            if (on)
+            if (on == 2)
+                CHECK(right == 0, "ride's sea away (frame %d): %06x (want nothing)", frame, right);
+            else if (on)
                 CHECK(right != 0x00FF00 && right != 0, "ride's sea (frame %d): %06x (want VanaCore's water)", frame, right);
             else
                 CHECK(right == 0x00FF00, "ride's sea (water off, frame %d): %06x (want the game's own sheet, 00ff00)", frame, right);
