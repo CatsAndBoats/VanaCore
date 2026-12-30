@@ -28,10 +28,11 @@ static int water_keep_sky(GfxDraw* d, uint32_t prim, uint32_t count, int kind, u
     if (!water_keep(d, prim, count, kind))
         return 0;
     if (sky_hook(d, prim, nverts, was, rt_was) == 2)
-        apply_targets(), sky_flush(g_dev.cur.xf[2]);
+        apply_targets(), sky_flush(ride_flush_view());
     return 1;
 }
 #else
 #define ride_sky(d, prim, nverts) ((void)0)
+#define ride_flush_view() (g_dev.cur.xf[2])
 #define water_keep_sky(d, prim, count, kind, nverts, was, rt_was) water_keep(d, prim, count, kind)
 #endif

@@ -1972,6 +1972,7 @@ static void IDirect3DDevice8_Clear(Guest* g)
 }
 
 /* --- IDirect3DDevice8: state ----------------------------------------------------------------------------- */
+#include "d3d8_ride_view.h" /* ride_view_note, view_none: the game's camera, on a ride */
 static void IDirect3DDevice8_SetTransform(Guest* g)
 {
     int i = xf_index(ARG(1));
@@ -1983,6 +1984,8 @@ static void IDirect3DDevice8_SetTransform(Guest* g)
     raise_top(&g_xf_top, (uint32_t)i + 1);
     if (m)
         m->xf[i] = 1;
+    else if (i == 2)
+        ride_view_note(s->xf[i]);
     RET(D3D_OK, 3);
 }
 
@@ -6293,7 +6296,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     apply_targets();
 #ifdef VANACORE
     if (sky == 2)
-        sky_flush(g_dev.cur.xf[2]); /* into the target just bound: the world's, before its first draw, with that draw's camera */
+        sky_flush(ride_flush_view()); /* into the target just bound: the world's, before its first draw, with that draw's camera */
 #endif
     chatfont_cover(d);
     glow_watch(d);

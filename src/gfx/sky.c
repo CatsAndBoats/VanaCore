@@ -456,7 +456,7 @@ static void view_now(const float* view)
     float turn[16], wv[16], wvp[16], inv[16];
     memcpy(turn, view, sizeof turn);
     turn[12] = turn[13] = turn[14] = 0.0f;
-    if (!memcmp(turn, g.dome_v, sizeof turn))
+    if (!memcmp(turn, g.dome_v, sizeof turn) || (turn[0] == 1.0f && turn[5] == 1.0f && turn[10] == 1.0f)) /* (an effect's: no view) */
         return;
     for (int c = 1; c < 3; ++c) /* its up and its forward, each against the dome's */
         if (turn[c] * g.dome_v[c] + turn[4 + c] * g.dome_v[4 + c] + turn[8 + c] * g.dome_v[8 + c] < SKY_TURN_MOST)

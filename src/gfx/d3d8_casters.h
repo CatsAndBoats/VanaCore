@@ -4,12 +4,17 @@
  * SceneTrace, obj, surface_gpu, describe_draw and cap_draw, whose names it uses. It is no file of its own. */
 #pragma once
 
+/* 1 in a zone whose scenery is effects that move past a ride standing still (d3d8_set_moving_scenery; graphics_rides.h): it casts
+ * the sun's shadows; and g_ride_zone, such a zone whether it casts or not, for its sea (d3d8_water_ride.h) */
+static volatile int g_moving_scenery, g_ride_zone;
+
 /* The scene's camera (view, projection, viewport), from the frame's best depth-writing draw, the first of its kind: a fogged
  * fixed-function one (the characters), else one of the zone's, drawn by its own shader with the camera set as well, else a
  * fogged one whose view has no translation, else any (the sun, its flare and the sky have views of their own). The game's
  * effects are drawn round the camera with no view at all, and some write depth, fogged: with no character in view (the camera
  * pushed in against a wall, the player faded out) one was all there was, and the effects took the camera to be at the
- * world's origin - no reflections, the sun's shadows and light turned (Mount Zhayolm's tunnels, 2026-11-30) */
+ * world's origin - no reflections, the sun's shadows and light turned (Mount Zhayolm's tunnels, 2026-11-30). On a ride, whose
+ * scenery is all effects, one of them stands for the camera the game set (d3d8_ride_view.h) */
 static void scene_view(const GfxDraw* d, const State* s, GfxScene* sc)
 {
     const float* V = s->xf[2];
@@ -19,7 +24,7 @@ static void scene_view(const GfxDraw* d, const State* s, GfxScene* sc)
         return;
     g_scene.view_rank = rank, g_scene.cam_draw = sc->cam_draw = g_scene.draws;
     memcpy(sc->proj, s->xf[3], 64);
-    memcpy(sc->view, V, 64);
+    memcpy(sc->view, g_ride_zone && g_ride_view[15] != 0.0f && view_none(V) ? g_ride_view : V, 64);
     memcpy(sc->vp, d->vp, sizeof sc->vp);
     g_scene.cam = 1;
 }
@@ -102,10 +107,6 @@ static void late_count(const GfxDraw* d, const GfxTex* c, const State* s, const 
             d->vs.prog || !memcmp(s->xf[2], sc->view, 64), late_mesh(d), what);
     }
 }
-
-/* 1 in a zone whose scenery is effects that move past a ride standing still (d3d8_set_moving_scenery; graphics_rides.h): it casts
- * the sun's shadows; and g_ride_zone, such a zone whether it casts or not, for its sea (d3d8_water_ride.h) */
-static volatile int g_moving_scenery, g_ride_zone;
 
 void d3d8_set_moving_scenery(int on)
 {

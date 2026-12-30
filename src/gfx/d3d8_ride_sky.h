@@ -3,15 +3,20 @@
  * stayed as it was: the clouds, the sun and the shadows went round with the train (2026-12-29).
  *
  * How far it has turned is read off the scenery itself: every stretch of the land, its trees and its track come with the same
- * turn in their world matrices, while the train's other carriages, its wheels and a train going by have each their own. So the
- * turn most of a frame's vertices have is the scenery's (ride_sky_note), and the next frame's sky takes it (the sky is drawn
- * before the land). The parts of the game's sky (sky.c sky_part) are drawn turned: its dome, whose matrices True Sky takes for
- * its own (sky_hook), its sun, moon and stars, its clouds. The light that shines from the sun or the moon turns as well
- * (d3d8_build.h light_turn), and what follows it: the shadows, the god rays, the water's glint (d3d8_sky_turn). */
+ * turn, while the train's other carriages, its wheels and a train going by have each their own and are small (RIDE_LAND_LEAST).
+ * So the turn most of a frame's land's vertices have is the scenery's (ride_sky_note), and the next frame's sky takes it (the
+ * sky is drawn before the land). The game draws an effect with no view, the camera's turn in its world matrix (d3d8_ride_view.h):
+ * the turn is what's left with the camera's taken out (ride_world). Read off the matrix as it is, the sky turned with the camera
+ * and as often as not lay under the ground (Josh, 2026-12-29).
+ *
+ * The parts of the game's sky (sky.c sky_part) are drawn turned: its dome, whose matrices True Sky takes for its own (sky_hook),
+ * its sun, moon and stars, its clouds. The light that shines from the sun or the moon turns as well (d3d8_build.h light_turn), and
+ * what follows it: the shadows, the god rays, the water's glint (d3d8_sky_turn). */
 #pragma once
 
-#define RIDE_TURNS 8          /* the turns counted at a time: the least of them gives way to a new one */
-#define RIDE_TURN_SAME 3e-4f  /* two matrices this near are one turn (each stretch's is its effect's own curve) */
+#define RIDE_TURNS 8           /* the turns counted at a time: the least of them gives way to a new one */
+#define RIDE_TURN_SAME 3e-4f   /* two matrices this near are one turn (each stretch's is its effect's own curve) */
+#define RIDE_LAND_LEAST 30.0f  /* yalms from its middle to its farthest: a draw of the land's (99% of its vertices); a carriage's are under 24 */
 
 static struct
 {
@@ -33,6 +38,33 @@ static void ride_sky_settle(void)
         d3d8_sky_turn_set(g_ride_sky.turn[most].m);
     memset(&g_ride_sky, 0, sizeof g_ride_sky);
     g_ride_sky.frame = g_scene.frame;
+}
+
+/* the game's camera this frame: the scene's, once one of the zone's own draws or a character has said (scene_view), else the view as
+ * the game last set it; NULL none yet */
+static const float* ride_camera(void)
+{
+    if (g_scene.view_rank >= 3)
+        return g_scene.s.view;
+    return g_ride_view[15] != 0.0f ? g_ride_view : NULL;
+}
+
+/* the view the world is drawn with, for the sky about to be drawn behind it (sky_flush): the draw's own, or the camera's where that
+ * draw is an effect with none */
+static const float* ride_flush_view(void)
+{
+    const float *V = g_dev.cur.xf[2], *C = g_ride_zone && view_none(V) ? ride_camera() : NULL;
+    return C ? C : V;
+}
+
+/* W, a draw's world matrix with no view, into out as the world has it but for its place, which is from the camera: the turn of the
+ * camera C taken out (its inverse is its transpose) */
+static void ride_world(float out[16], const float* W, const float* C)
+{
+    float back[16];
+    for (int i = 0; i < 16; ++i)
+        back[i] = i > 11 || (i & 3) == 3 ? (i == 15 ? 1.0f : 0.0f) : C[(i & 3) * 4 + (i >> 2)];
+    mat_mul(out, W, back);
 }
 
 /* a solid piece of the scenery, or of anything else an effect moves, W its world matrix: its turn counted, by its vertices */
@@ -73,14 +105,16 @@ static const float* ride_sky_world(float out[16], const float* w)
     return out;
 }
 
-/* a part of the sky drawn turned: the turn goes between the draw's world and its view. By way of the world-view matrix the draw has
- * by now, which may be another size than the game's (moon_adjust); the view is a turn alone here, so its inverse is its transpose */
-static void ride_sky_turn(GfxDraw* d, const float* V, const float* P)
+/* a part of the sky drawn turned: the turn goes between the draw's world and the camera's, C (its turn alone counts). By way of the
+ * world-view matrix the draw has by now, which may be another size than the game's (moon_adjust) */
+static void ride_sky_turn(GfxDraw* d, const float* C, const float* P)
 {
-    float back[16], turned[16], k[16], wv[16];
-    for (int i = 0; i < 16; ++i)
-        back[i] = V[(i & 3) * 4 + (i >> 2)];
-    mat_mul(k, ride_sky_world(turned, back), V);
+    static const float I[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    float turn[16], back[16], turned[16], k[16], wv[16];
+    memcpy(turn, C, sizeof turn);
+    turn[12] = turn[13] = turn[14] = 0.0f;
+    ride_world(back, I, C);
+    mat_mul(k, ride_sky_world(turned, back), turn);
     mat_mul(wv, d->u.wv, k);
     memcpy(d->u.wv, wv, sizeof wv);
     mat_mul(d->u.wvp, wv, P);
@@ -99,15 +133,25 @@ static void ride_sky(GfxDraw* d, uint32_t prim, uint32_t nverts)
     }
     if (g_ride_sky.frame != g_scene.frame)
         ride_sky_settle();
-    const float *V = g_dev.cur.xf[2], *W = g_dev.cur.xf[24];
+    const float *V = g_dev.cur.xf[2], *W = g_dev.cur.xf[24], *C = V;
     if (d->vs.rhw || d->vs.prog || V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f)
         return;
+    float world[16];
+    if (view_none(V)) /* an effect: placed in the camera's space */
+    {
+        C = ride_camera();
+        if (!C)
+            return;
+        ride_world(world, W, C), W = world;
+    }
     if (d->depth.zwrite)
     {
+        float at[3], r;
         if ((d->fs.fog || d->vs.fog_vertex) && (W[12] != 0.0f || W[13] != 0.0f || W[14] != 0.0f) &&
-            (!d->pipe.blend || (d->pipe.src == 2 && d->pipe.dst == 1))) /* ONE, ZERO: moving_scenery's solid pieces */
+            (!d->pipe.blend || (d->pipe.src == 2 && d->pipe.dst == 1)) && /* ONE, ZERO: moving_scenery's solid pieces */
+            effect_world(d, nverts, at, &r) && r >= RIDE_LAND_LEAST)
             ride_sky_note(W, nverts);
     }
     else if (d3d8_sky_turned() && (g_sundisc_busy || sky_part(d, prim, nverts, V, W)))
-        ride_sky_turn(d, V, g_dev.cur.xf[3]);
+        ride_sky_turn(d, C, g_dev.cur.xf[3]);
 }

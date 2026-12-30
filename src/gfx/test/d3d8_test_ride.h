@@ -114,9 +114,30 @@ static void test_ride_sea(void)
     call(depth, S_Release, 0), call(surf, S_Release, 0), call(scene, D_Release, 0);
 }
 
-/* The sky turned with a ride's scenery (d3d8_ride_sky.h): a sun the game puts out to the right, 800 from the camera, is before the camera
- * from the frame after the land came turned a quarter round; a carriage with a turn of its own and fewer vertices has no say in it.
- * In any other zone the sun stays where the game put it. */
+/* the turn of a camera looking along f (a unit long, not straight up or down), rolled by `roll`: its axes are the columns */
+static void ride_look(float m[16], const float f[3], float roll)
+{
+    const float z[3] = { -f[0], -f[1], -f[2] }, len = sqrtf(z[0] * z[0] + z[2] * z[2]);
+    const float x[3] = { z[2] / len, 0.0f, -z[0] / len };
+    const float y[3] = { z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0] };
+    const float c = cosf(roll), s = sinf(roll);
+    memset(m, 0, 64), m[15] = 1.0f;
+    for (int r = 0; r < 3; ++r)
+        m[r * 4] = x[r] * c + y[r] * s, m[r * 4 + 1] = y[r] * c - x[r] * s, m[r * 4 + 2] = z[r];
+}
+
+/* r = a b (4x4, by rows) */
+static void ride_mul(float r[16], const float a[16], const float b[16])
+{
+    for (int i = 0; i < 16; ++i)
+        r[i] = a[i & ~3] * b[i & 3] + a[(i & ~3) + 1] * b[4 + (i & 3)] + a[(i & ~3) + 2] * b[8 + (i & 3)] + a[(i & ~3) + 3] * b[12 + (i & 3)];
+}
+
+/* The sky turned with a ride's scenery (d3d8_ride_sky.h): a sun the game puts out to the right, 800 from the camera, is where the land's
+ * turn has it from the frame after, whichever way the camera looks and rolls. The scenery is drawn as the game draws an effect,
+ * with no view and the camera's turn in its world matrix, and the sun both that way and with a view of the camera's turn. The camera is
+ * told by a piece of the zone's own, or with none in the picture (deck 0) by the view the game sets. Carriages with turns of their own
+ * and more vertices than the land, but small, have no say. In any other zone the sun stays where the game put it. */
 static void test_ride_sky(void)
 {
     call(g_dev, D_CreateTexture, 7, W, H, 1, 1 /* RENDERTARGET */, 22, 0, g_out);
@@ -128,12 +149,10 @@ static void test_ride_sky(void)
     const float n = 0.1f, f = 2000.0f;
     const float proj[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, f / (n - f), -1, 0, 0, n * f / (n - f), 0 };
     const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-    const float land_at[16] = { 0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 50.0f, 0, 1 }; /* +x to -z, which the camera looks along */
-    const float car_at[16] = { 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 60.0f, 0, 1 };
-    const float sun_at[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 800.0f, 0, 0, 1 };
-    const float flat[4][3] = { { -5, 0, -5 }, { 5, 0, -5 }, { -5, 0, 5 }, { 5, 0, 5 } };
-    const float disc[4][3] = { { 0, -300, -300 }, { 0, 300, -300 }, { 0, -300, 300 }, { 0, 300, 300 } };
-    const uint32_t land_vb = ride_buffer(flat, 0xFF00FF00u, 0), sun_vb = ride_buffer(disc, 0xFFFF0000u, 0);
+    const float flat[4][3] = { { -50, 0, -50 }, { 50, 0, -50 }, { -50, 0, 50 }, { 50, 0, 50 } };
+    const float small[4][3] = { { -2, 0, -15 }, { 2, 0, -15 }, { -2, 0, 15 }, { 2, 0, 15 } };
+    const float disc[4][3] = { { 0, -100, -100 }, { 0, 100, -100 }, { 0, -100, 100 }, { 0, 100, 100 } };
+    const uint32_t land_vb = ride_buffer(flat, 0xFF00FF00u, 0), sun_vb = ride_buffer(disc, 0xFFFF0000u, 0), car_vb = ride_buffer(small, 0xFF0000FFu, 0);
     memcpy(GUEST_PTR(m), proj, 64), call(g_dev, D_SetTransform, 2, 3, m);
     call(g_dev, D_SetRenderState, 2, 137, 0), call(g_dev, D_SetRenderState, 2, 22, 1); /* LIGHTING, CULL none */
     call(g_dev, D_SetRenderState, 2, 7, 1), call(g_dev, D_SetRenderState, 2, 23, 4);   /* ZENABLE, ZFUNC LESSEQUAL */
@@ -142,18 +161,42 @@ static void test_ride_sky(void)
     call(g_dev, D_SetTextureStageState, 3, 0, 1, 2 /* SELECTARG1 */), call(g_dev, D_SetTextureStageState, 3, 0, 2, 0 /* DIFFUSE */);
     call(g_dev, D_SetTextureStageState, 3, 0, 4, 2 /* ALPHAOP SELECTARG1 */), call(g_dev, D_SetTextureStageState, 3, 0, 5, 0);
     call(g_dev, D_SetVertexShader, 1, 0x42);
-    for (int ride = 1; ride >= 0; --ride)
+    /* the land's turn round the height and its tilt, the camera's roll; which way the sun is drawn; the zone's own piece there or not */
+    static const struct { float turn, tilt, roll; int plain, deck, ride; } cases[] = {
+        { 1.57f, 0.0f, 0.0f, 0, 1, 1 }, { 1.57f, 0.0f, 0.9f, 0, 1, 1 }, { 0.6f, 0.1f, 0.0f, 1, 1, 1 }, { 2.8f, -0.1f, 3.1f, 1, 0, 1 },
+        { 4.0f, 0.1f, -1.2f, 0, 0, 1 }, { 1.57f, 0.0f, 0.0f, 0, 1, 0 },
+    };
+    for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; ++k)
     {
-        d3d8_set_moving_scenery(ride ? 2 : 0); /* (2: its shadows off, which the sky has nothing to do with) */
+        const float a = cases[k].turn, b = cases[k].tilt, eye[3] = { 30.0f, -5.0f, 12.0f };
+        const float round[16] = { cosf(a), 0, -sinf(a), 0, 0, 1, 0, 0, sinf(a), 0, cosf(a), 0, 0, 0, 0, 1 };
+        const float tilt[16] = { cosf(b), sinf(b), 0, 0, -sinf(b), cosf(b), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        float land[16], car[16], cam[16], view[16], w[16], away[16];
+        ride_mul(land, tilt, round); /* its first row: where the sun, at +x, goes */
+        ride_look(cam, land, cases[k].roll);
+        memcpy(view, cam, sizeof view);
+        for (int c = 0; c < 3; ++c)
+            view[12 + c] = -(eye[0] * cam[c] + eye[1] * cam[4 + c] + eye[2] * cam[8 + c]);
+        memcpy(car, round, sizeof car), car[0] = -car[0], car[2] = -car[2], car[8] = -car[8], car[10] = -car[10];
+        land[13] = 40.0f, car[13] = 44.0f; /* from the camera: under it */
+        d3d8_set_moving_scenery(cases[k].ride ? 2 : 0); /* (2: its shadows off, which the sky has nothing to do with) */
         for (int frame = 0; frame < 4; ++frame)
         {
             call(g_dev, D_BeginScene, 0);
             call(g_dev, D_SetRenderTarget, 2, surf, depth);
             clear(0xFF000000u);
+            memcpy(GUEST_PTR(m), view, 64), call(g_dev, D_SetTransform, 2, 2, m);
             call(g_dev, D_SetRenderState, 2, 28, 1), call(g_dev, D_SetRenderState, 2, 35, 3); /* FOGENABLE, FOGTABLEMODE linear */
-            ride_draw(land_vb, land_at, id, 1, 1, 0), ride_draw(land_vb, car_at, id, 1, 1, 0), ride_draw(land_vb, land_at, id, 1, 1, 0);
+            memcpy(away, id, sizeof away), away[12] = eye[0], away[13] = eye[1] + 50.0f, away[14] = eye[2];
+            if (cases[k].deck)
+                ride_draw(car_vb, away, view, 0, 1, 0);
+            ride_mul(w, land, cam), ride_draw(land_vb, w, id, 1, 1, 0);
+            ride_mul(w, car, cam), ride_draw(car_vb, w, id, 1, 1, 0), ride_draw(car_vb, w, id, 1, 1, 0);
             call(g_dev, D_SetRenderState, 2, 28, 0), call(g_dev, D_SetRenderState, 2, 35, 0);
-            memcpy(GUEST_PTR(m), sun_at, 64), call(g_dev, D_SetTransform, 2, 256, m);
+            memcpy(away, id, sizeof away), away[12] = 800.0f, away[13] = away[14] = 0.0f;
+            ride_mul(w, away, cam);
+            memcpy(GUEST_PTR(m), cases[k].plain ? away : w, 64), call(g_dev, D_SetTransform, 2, 256, m);
+            memcpy(GUEST_PTR(m), cases[k].plain ? cam : id, 64), call(g_dev, D_SetTransform, 2, 2, m);
             call(g_dev, D_SetRenderState, 2, 14, 0), call(g_dev, D_SetRenderState, 2, 20, 2); /* no depth write; DESTBLEND ONE */
             call(g_dev, D_SetStreamSource, 3, 0, sun_vb, 16);
             call(g_dev, D_DrawPrimitive, 3, 5, 0, 2);
@@ -163,9 +206,9 @@ static void test_ride_sky(void)
             call(surf, S_LockRect, 3, lr, 0, 0x10 /* READONLY */);
             const uint32_t mid = rd32(rd32(lr + 4) + (H / 2) * rd32(lr) + 4 * (W / 2)) & 0xFFFFFF;
             call(surf, S_UnlockRect, 0);
-            if (!ride || frame)
-                CHECK((mid >> 16 > 0x80) == ride, "ride's sky (ride %d, frame %d): %06x before the camera (want the sun %s)", ride, frame, mid,
-                    ride ? "there" : "elsewhere");
+            if (!cases[k].ride || frame > 1)
+                CHECK((mid >> 16 > 0x80) == cases[k].ride, "ride's sky (case %u, frame %d): %06x before the camera (want the sun %s)", k, frame, mid,
+                    cases[k].ride ? "there" : "elsewhere");
         }
     }
     CHECK(!d3d8_sky_turned(), "ride's sky: turned still in a zone with no ride");
@@ -173,6 +216,6 @@ static void test_ride_sky(void)
     call(g_dev, D_SetTransform, 2, 2, m), call(g_dev, D_SetTransform, 2, 3, m), call(g_dev, D_SetTransform, 2, 256, m);
     call(g_dev, D_SetRenderState, 2, 27, 0), call(g_dev, D_SetRenderState, 2, 14, 1), call(g_dev, D_SetRenderState, 2, 7, 0);
     call(g_dev, D_SetStreamSource, 3, 0, 0, 0);
-    call(land_vb, D_Release, 0), call(sun_vb, D_Release, 0);
+    call(land_vb, D_Release, 0), call(sun_vb, D_Release, 0), call(car_vb, D_Release, 0);
     call(depth, S_Release, 0), call(surf, S_Release, 0), call(scene, D_Release, 0);
 }
