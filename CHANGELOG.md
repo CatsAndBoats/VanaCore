@@ -2,6 +2,17 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.114
+
+### Changed
+- The Link List in the Linkshell menu is drawn in True Font as the /sea results are: each member's jobs, levels, race, rank, name and area are whole words in your font, in columns as wide as the font needs. It follows the search results' font, in /vana > Game Options > Windows > Search Pages, which is the titles' font until it's set.
+
+### Fixed
+- Settings changed just before the game is closed should no longer be lost when another program has the settings file at that moment: the last save is tried for a second and a half more. While you play, if your settings can't be saved for some 15 seconds, the chat log says so once, with the file's name.
+- A preset that couldn't be loaded no longer counts as the one loaded, so Auto save can't write the settings of the one before over it. The chat log says that it wasn't loaded and to try again. The same goes for Vanilla UI and the graphics qualities.
+- Importing addons from another PC, or copying addon settings from one character to another, no longer loses settings: the other characters' settings for a Windower addon are kept, and a file is replaced only once its backup is saved. Files of an addon that won't unload are left as they were, and the message names the addons.
+- Addons asking for the whole of the linkshell list or a /sea's results (vana.gameui.window(name).all_players) should no longer get an empty table. Each line of the game's list has its columns' colours at +8 and their values at +0x28, and the colour was read as the player, so every line was passed over. The line's draw is now found by where it takes the value itself, a place that matches in CatsEyeXI's client and retail's (src\core\gamewin_players.h, docs\addons\07-game-interface.md, docs\ffximain-offsets.md, docs\html\index.html)
+
 ## 0.9.113
 
 ### New
