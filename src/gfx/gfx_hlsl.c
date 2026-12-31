@@ -791,20 +791,16 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    { float w1 = abs(wt.y) * 1.002, w2 = abs(wt.x + wt.y) * 0.70711 * 1.001, w3 = abs(wt.x - wt.y) * 0.70711;\n"
                      "      if (w1 > wbest) { wbest = w1; wdir = float2(0.0, 1.0); }\n"
                      "      if (w2 > wbest) { wbest = w2; wdir = float2(0.70711, 0.70711); }\n"
-                     "      if (w3 > wbest) { wdir = float2(0.70711, -0.70711); } }\n"
+                     "      if (w3 > wbest) { wbest = w3 * 1.0; wdir = float2(0.70711, -0.70711); } }\n"
+                     /* ("fixedwalls": a wall off those four by more than a degree or two runs by its own direction, exactly.
+                      * By the nearest of the four, a leaning face's joints went off sideways with the height wherever the
+                      * wall wasn't dead along it - diagonal bricks on a parapet's cap - and straightening them face by face
+                      * moved the cap's joints off its side's. By the wall's own run, one set of joint planes cuts every
+                      * face of it; the cost is a jump at each corner of a many-sided tower, as at any corner) */
+                     "    if (wfix && wbest < 0.9995) wdir = wt.x < -1e-6 || (abs(wt.x) <= 1e-6 && wt.y < 0.0) ? -wt : wt;\n"
                      "    float along = dot(float2(%s.t%d.x, %s.t%d.y * wq), wdir);\n"
                      "    float2 ga = float2(dot(float2(wd1.x, wd1.y * wq), wdir), dot(float2(wd2.x, wd2.y * wq), wdir));\n"
                      "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
-                     /* a leaning face ("fixedwalls"): going up it also goes across the wall, and where the wall doesn't run
-                      * dead along the chosen direction that carried the joints sideways with the height - diagonal bricks on a
-                      * parapet's cap and a chimney's shoulders (Upper Jeuno, 2026-12-31). The run's change with the height
-                      * (wbeta: from the run along the face's own level line, gs) is taken out, so joints go straight up the
-                      * face. The rows stay by the height: spaced by the distance up the face instead, they stepped at every
-                      * bend of a wall (a parapet's cap over its side) */
-                     "    float2 gs = float2(dot(float2(wd1.x, wd1.y * wq), wt), dot(float2(wd2.x, wd2.y * wq), wt));\n"
-                     "    float wdet = gs.x * gh.y - gs.y * gh.x;\n"
-                     "    float wbeta = wfix && abs(wdet) > 1e-3 * length(gs) * length(gh) ? clamp((gs.x * ga.y - gs.y * ga.x) / wdet, -4.0, 4.0) : 0.0;\n"
-                     "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
                      /* ("fixedwalls", the slot's w 2: the map's own scale, and every wall - one the game lays sideways or
                       * squeezed into a sliver too, which the crisp bricks beside it showed up, and a leaning one, up to where
                       * the floors begin: a tower's battered base kept the game's brick size under the plumb wall's, a squashed
@@ -812,9 +808,9 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    if (wfix) { ks = kv < 0.0 ? -1.0 : 1.0; ksu = ka < 0.0 ? -1.0 : 1.0; }\n"
                      "    float wl = g_uvr_in < 0.5 && uvr_flat < (wfix ? 0.9 : 0.2) && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
                      "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
-                     "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * (ga.x - wbeta * gh.x), ks * gh.x) : gd1;\n"
-                     "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * (ga.y - wbeta * gh.y), ks * gh.y) : gd2;\n"
-                     "    if (wl > 0.5) %s.t0.xy = float2(ksu * (along - wbeta * hz), ks * hz); }\n"
+                     "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
+                     "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
+                     "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz); }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
             v, v, v, us, v, us, v, us + 1, v, us + 1, v, us + 1, v, us, v, us, v, v, v, us);
     }
