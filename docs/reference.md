@@ -1138,6 +1138,13 @@ there already is replaced, whether a package, the launcher or a copy by hand put
 `backups\addons\`, and its files the package hasn't are copied into the new one. `tools/vcaddon/pack.py` makes one;
 the format and the checks are in [tools/vcaddon/README.md](../tools/vcaddon/README.md).
 
+**Another VanaCore.** A double-clicked package (or a `vanacore://` link) is offered to the VanaCore that was started last.
+With more than one on the PC, the pencil after **Into**, in that window and in the game's own prompt, picks another: its
+folder, the one that holds it, or a folder inside it. It then asks for that VanaCore: whether the addon is there already (Update), and whether it's new
+enough. If a game is running from it, that game asks instead. The pick is for this install only. **Load at every start** adds
+its line to the boot script that VanaCore's next game runs: `scripts\boot.txt`, or the script of the private server picked in
+the VanaCore App (`boot.<server>.txt`).
+
 **A plugin's package.** The same file holds an Ashita or Windower plugin when its manifest is `plugin.json` in place of
 `addon.json`, or its `addon.json` says `"kind": "plugin"`, or it says no kind and the folder's main file is `<name>.dll`
 (no `<name>.lua`). VanaCore reads whose plugin it is from the DLL's exported functions, inside the zip, with nothing loaded (`expCreatePlugin` and `expGetInterfaceVersion`: Ashita; `CreateInstance`

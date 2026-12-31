@@ -673,6 +673,36 @@ void check_addon_here(const std::wstring& install_dir, Package& out)
         out.installed_version = "?";
 }
 
+// The version of the VanaCore in `install_dir`: this one's, or another folder's (the card's pencil), read from its DLL's
+// ProductVersion
+std::string vanacore_version(const std::wstring& install_dir)
+{
+    const std::wstring dll = folder(install_dir) + L"\\VanaCore.Core.dll";
+    std::string version = utf8(kVersion);
+    HMODULE self = nullptr;
+    wchar_t own[MAX_PATH * 2] = {};
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&vanacore_version), &self);
+    GetModuleFileNameW(self, own, static_cast<DWORD>(std::size(own)));
+    if (_wcsicmp(own, dll.c_str()) == 0)
+        return version;
+    HMODULE there = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
+    if (there == nullptr)
+        return version;
+    HRSRC found = FindResourceW(there, MAKEINTRESOURCEW(VS_VERSION_INFO), RT_VERSION);
+    HGLOBAL loaded = found != nullptr ? LoadResource(there, found) : nullptr;
+    if (const auto* text = loaded != nullptr ? static_cast<const wchar_t*>(LockResource(loaded)) : nullptr) {
+        const std::wstring_view all(text, SizeofResource(there, found) / sizeof(wchar_t));
+        const std::wstring_view key(L"ProductVersion");
+        const size_t at = all.find(key);
+        const size_t from = at == std::wstring_view::npos ? at : all.find_first_not_of(L'\0', at + key.size());
+        if (from != std::wstring_view::npos)
+            version = utf8(std::wstring(all.substr(from, all.find(L'\0', from) - from)));
+    }
+    FreeLibrary(there);
+    return version;
+}
+
 // What's there already, whatever put it there (a package, the launcher, a copy by hand): installed_version. And the problem
 // when a package can't go there. `own`: the addon's update of itself (install_own), whose name may be a reserved one.
 // `manifest`: the package has one
@@ -688,8 +718,9 @@ void check_here(const std::wstring& install_dir, Package& out, bool own, bool ma
         out.problem = out.name + " is one of " + (out.dir == "ashita" ? "Ashita's" : "Windower's") + " libraries: a package can't replace it";
         return;
     }
-    if (!out.min_vanacore.empty() && compare_versions(utf8(kVersion), out.min_vanacore) < 0) {
-        out.problem = shown + " needs VanaCore " + out.min_vanacore + " or newer; this is " + utf8(kVersion);
+    const std::string version = out.min_vanacore.empty() ? std::string() : vanacore_version(install_dir);
+    if (!out.min_vanacore.empty() && compare_versions(version, out.min_vanacore) < 0) {
+        out.problem = shown + " needs VanaCore " + out.min_vanacore + " or newer; this is " + version;
         return;
     }
     if (out.plugin) {

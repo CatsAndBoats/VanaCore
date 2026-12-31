@@ -8,7 +8,8 @@ A package (.vcaddon: VanaCore's addonpkg.cpp reads and installs it) comes from a
 (it waits in addons\install\ and the game comes to the front), a file dropped in addons\install\, or Install from file on
 the Addons page (/vana install). This shows what's in it before anything is written - its name, version, author and
 description, where it came from and where it goes, the version it replaces - with the warning that an addon is a program,
-and asks: Install and load, Install only, or Not now. Load at every start adds its scripts\boot.txt line.
+and asks: Install and load, Install only, or Not now. Load at every start adds its scripts\boot.txt line. The pencil after
+Into picks another VanaCore on this PC for it to go in (p.into): then it's Install or Not now, as this game can't load it.
 
 It draws with the /vana window shut too, over the game with the screen dimmed, one package at a time.
 --]]
@@ -149,6 +150,26 @@ function install.command(rest)
     end
 end
 
+-- The pencil after Into: another VanaCore picked for it, or this one again, and the package read for that one. A game running
+-- from it asks there itself.
+local function pick_into(p)
+    block_mouse(600000) -- (as install.pick's)
+    local dir, own = api.package_into(p.into)
+    block_mouse(400)
+    if dir == nil then
+        return
+    end
+    local into = not own and dir or nil
+    local info = api.package_info(p.path, { into = into })
+    if info == nil then
+        return
+    end
+    p.into, p.info = into, info
+    if info.running and info.problem == nil then
+        p.state, p.since = 'working', clock()
+    end
+end
+
 local function close()
     local p = install.prompt
     if p ~= nil then
@@ -191,14 +212,32 @@ local function choose(p, load)
     p.reload = p.info.loaded
     p.state = 'working'
     p.since = clock()
+    if p.into ~= nil then
+        return -- (another VanaCore's: nothing of it is loaded here)
+    end
     p.loaded_from = is_loaded(p.info)
     if p.info.loaded then
         vana.chat.run(command(p.info, 'unload'))
     end
 end
 
+-- installed into the other VanaCore the pencil picked, or left for the game running from it to ask about
+local function step_elsewhere(p)
+    local ok, how = api.package_install(p.path, { into = p.into, at_start = p.boot })
+    if not ok then
+        p.state, p.error = 'failed', how or 'it couldn\'t be installed'
+        return
+    end
+    p.at_start, p.sent = how == 'at_start', how == 'waiting'
+    p.state, p.done_at = 'done', clock()
+end
+
 local function step(p)
     if p.state ~= 'working' then
+        return
+    end
+    if p.into ~= nil then
+        step_elsewhere(p)
         return
     end
     local info = p.info
@@ -262,7 +301,17 @@ local function content(p, room)
     local version = info.version ~= '' and info.version or nil
     local update = info.installed_version ~= nil
     local was = info.installed_version ~= '?' and info.installed_version or nil -- nil: the one there doesn't say its version
-    if p.state == 'done' then
+    if p.state == 'done' and p.sent then
+        c.badge, c.badge_colour = 'down', P.accent
+        c.title = name .. ' is waiting in the other game'
+        c.sub, c.sub_colour = 'Switch to it: VanaCore asks there', P.accent
+    elseif p.state == 'done' and p.into ~= nil then
+        c.badge, c.badge_colour = 'check', P.teal
+        c.title = name .. (version and (' ' .. version) or '') .. ' is installed'
+        c.sub = p.at_start and 'It loads the next time you start that VanaCore'
+                or ('Switch it on there in ' .. (plugin and 'Plugins' or 'Addons') .. ' when you want it')
+        c.sub_colour = P.teal
+    elseif p.state == 'done' then
         c.badge, c.badge_colour = 'check', P.teal
         c.title = name .. (version and (' ' .. version) or '') .. ' is installed'
         c.sub = p.load and (p.at_start and 'Loaded now, and at every start' or 'Loaded now')
@@ -294,8 +343,10 @@ local function content(p, room)
         end
     end
     c.facts[#c.facts + 1] = { 'From', info.from, true }
-    c.facts[#c.facts + 1] = { 'Into', plugin and ('plugins\\' .. (info.place ~= nil and (info.place .. '\\') or '') .. info.name .. '.dll')
-                                      or ('addons\\vanacore\\' .. info.name), false }
+    local place = plugin and ('plugins\\' .. (info.place ~= nil and (info.place .. '\\') or '') .. info.name .. '.dll')
+                  or ('addons\\vanacore\\' .. info.name)
+    c.facts[#c.facts + 1] = { 'Into', p.into ~= nil and (p.into .. '\\' .. place) or place, p.into ~= nil,
+                              pencil = p.state == 'ask' and api.package_into ~= nil }
     c.facts[#c.facts + 1] = { 'Holds', info.files .. (info.files == 1 and ' file, ' or ' files, ') .. size_text(info.bytes), false }
     if update and p.state ~= 'done' and info.problem == nil then
         c.facts[#c.facts + 1] = { 'Keeps', (was or 'the old one') .. ' as a backup, in backups\\' .. (plugin and 'plugins' or 'addons'), false }
@@ -371,12 +422,13 @@ local function draw_head(dl, x, y, right, c)
     end
 end
 
+-- returns the y under them, and whether the pencil after Into was clicked
 local function draw_facts(dl, x, y, right, c)
-    local label_w = S(58)
+    local label_w, pencil = S(58), false
     for i, fact in ipairs(c.facts) do
         local cy = y + (i - 0.5) * S(FACT_H)
         M.text_mid(dl, x, cy, fact[1]:upper(), P.faint, fonts.semi, SMALL - 1.5)
-        local room = right - x - label_w
+        local room = right - x - label_w - (fact.pencil and S(24) or 0)
         local value = fact[3] and fit_start(fact[2], room, fonts.text, SMALL + 0.5) or M.fit(fact[2], room, fonts.text, SMALL + 0.5)
         local vx = x + label_w
         if fact.link then
@@ -396,8 +448,16 @@ local function draw_facts(dl, x, y, right, c)
                 M.tooltip(fact[2])
             end
         end
+        if fact.pencil then
+            local px = vx + M.measure(value, fonts.text, SMALL + 0.5) + S(14)
+            local clicked, hovered = M.icon_button('##vcaddon.into', px, cy, 'pencil', 10, P.accent2, P.accent)
+            pencil = pencil or clicked
+            if hovered then
+                M.tooltip('Install into another VanaCore')
+            end
+        end
     end
-    return y + #c.facts * S(FACT_H)
+    return y + #c.facts * S(FACT_H), pencil
 end
 
 -- the warning (or the problem) in a tinted box with its icon
@@ -431,9 +491,14 @@ local function draw_buttons(p, x, right, cy)
         return done and 'close' or nil
     end
     local update = info.installed_version ~= nil
-    local go, at = button('load', working and 'Installing…' or (update and 'Update and load' or 'Install and load'), 'download', 'accent', right)
-    local only, at2 = button('only', update and 'Update only' or 'Install only', nil, 'secondary', at)
-    local later = button('later', 'Not now', nil, 'ghost', at2)
+    local go, only, at
+    if p.into ~= nil then -- (another VanaCore's: this game can't load it)
+        only, at = button('only', working and 'Installing…' or (update and 'Update' or 'Install'), 'download', 'accent', right)
+    else
+        go, at = button('load', working and 'Installing…' or (update and 'Update and load' or 'Install and load'), 'download', 'accent', right)
+        only, at = button('only', update and 'Update only' or 'Install only', nil, 'secondary', at)
+    end
+    local later = button('later', 'Not now', nil, 'ghost', at)
     -- Load at every start, on the left
     local on, switched = M.switch('##vcaddon.boot', x, cy, p.boot, not working)
     if switched then
@@ -441,7 +506,7 @@ local function draw_buttons(p, x, right, cy)
     end
     M.text_mid(imgui.GetWindowDrawList(), x + S(M.SW_W) + S(10), cy, 'Load at every start', working and P.dim or P.text, fonts.text, SMALL + 0.5)
     if M.over(x, cy - S(10), S(M.SW_W) + S(10) + M.measure('Load at every start', fonts.text, SMALL + 0.5), S(20)) then
-        M.tooltip('Adds it to scripts\\boot.txt, as its switch on the ' .. (info.plugin ~= nil and 'Plugins' or 'Addons') .. ' page does')
+        M.tooltip(p.into ~= nil and 'That VanaCore loads it at each start' or 'Adds it to scripts\\boot.txt, as its switch on the ' .. (info.plugin ~= nil and 'Plugins' or 'Addons') .. ' page does')
     end
     return (go and 'load') or (only and 'only') or (later and 'close') or nil
 end
@@ -504,11 +569,12 @@ local function draw_prompt(p, now)
             end
             cy = cy + #c.desc * lh
         end
-        cy = draw_facts(dl, lx, cy + S(16), right, c)
+        local pencil
+        cy, pencil = draw_facts(dl, lx, cy + S(16), right, c)
         if c.box ~= nil then
             cy = draw_box(dl, lx, cy + S(16), right, c)
         end
-        pressed = draw_buttons(p, lx, right, y + ph - S(PAD) - S(15)) or pressed
+        pressed = draw_buttons(p, lx, right, y + ph - S(PAD) - S(15)) or pressed or (pencil and 'into') or nil
         imgui.PopClipRect()
         if pressed == 'close' then
             imgui.CloseCurrentPopup()
@@ -546,6 +612,8 @@ function install.frame(now)
     local pressed = draw_prompt(p, now)
     if pressed == 'close' then
         close()
+    elseif pressed == 'into' then
+        pick_into(p)
     elseif pressed == 'load' or pressed == 'only' then
         choose(p, pressed == 'load')
     end

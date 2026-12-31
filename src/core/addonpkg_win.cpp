@@ -4,12 +4,14 @@
 // VanaCore's own window asks here and installs it, to load at the game's next start.
 //
 // That window is the in-game prompt's card (addons\vanacore\vana\install.lua) drawn outside the game: the same palette,
-// VanaCore's logo with its status chip, the name and version, the description, From / Into / Holds, the warning, Load at
+// VanaCore's logo with its status chip, the name and version, the description, From / Into (with a pencil: another
+// VanaCore to install it into, addonpkg_elsewhere.hpp) / Holds, the warning, Load at
 // every start and the buttons. Direct2D and DirectWrite draw it into a layered window, so its corners are round and its
 // shadow soft on every Windows; it turns into the installed (or wasn't installed) card in place. d2d1.dll is loaded only
 // here, never by the game.
 
 #include "addonpkg.hpp"
+#include "addonpkg_elsewhere.hpp"
 #include "addonpkg_link.hpp"
 
 #include <windows.h>
@@ -211,7 +213,7 @@ constexpr wchar_t kWarning[] = L"An addon is a program: it runs inside the game 
 constexpr wchar_t kWarningPlugin[] = L"A plugin is a program: it runs inside the game and can do anything you can on this PC. "
                                      L"Install it only if you trust where it came from.";
 
-enum Hit { kNone, kClose, kPrimary, kSecondary, kSwitch, kLink };
+enum Hit { kNone, kClose, kPrimary, kSecondary, kSwitch, kLink, kElsewhere };
 enum class Badge { Down, Up, Check, Bang };
 enum class Style { Accent, Secondary, Ghost };
 
@@ -219,6 +221,7 @@ struct Fact {
     std::wstring label, value;
     bool cut_start = false; // a path: cut from its start, so its end shows
     bool link = false;
+    bool into = false; // where it's installed: a pencil after it while another place can be picked
 };
 
 struct ButtonSpec {
@@ -245,6 +248,9 @@ public:
 
     // The question for a package that can be installed here
     void ask(const Package& p);
+    // While it asks (or says why not), the pencil beside Into picks another VanaCore, and `then(its folder)` sets the card for
+    // the package there, or says false when there's nothing more to show
+    void elsewhere(std::function<bool(const std::wstring&)> then) { elsewhere_ = std::move(then); }
     // A package that can't be installed (`why`), or one whose install failed (`tried`)
     void failed(const Package& p, const std::wstring& why, bool tried);
     // A file that isn't a package at all
@@ -269,8 +275,10 @@ private:
     Hit hit_at(float x, float y) const;
     void press(Hit hit);
     void run_install();
+    void pick_elsewhere();
     void start_fetch();
     bool fetched();
+    bool changed(bool more);
     void fallback();
     void common_facts(const Package& p, bool keeps);
 
@@ -293,6 +301,7 @@ private:
     void draw_buttons(float x, float right, float cy);
     void draw_arrow(float cx, float cy, float s, D2D1_COLOR_F colour);
     void draw_warning(float cx, float cy, float s, D2D1_COLOR_F colour);
+    void draw_pencil(float cx, float cy, float s, D2D1_COLOR_F colour);
 
     std::wstring dir_;
     const Package* package_ = nullptr;
@@ -311,6 +320,7 @@ private:
     bool boot_ = true;
     bool working_ = false;
     std::wstring homepage_;
+    std::function<bool(const std::wstring&)> elsewhere_;
 
     // a link's download (fetch): the thread, what it gets and where, why it failed (read once it's joined)
     std::thread fetcher_;
@@ -383,7 +393,7 @@ void Card::common_facts(const Package& p, bool keeps)
     facts_.push_back({L"From", wide(p.from), true});
     // a plugin: its DLL in the plugins folder it goes in (the rest of its files go in the folder of its name beside it)
     const std::wstring plugin = L"\\plugins\\" + (p.place.empty() ? L"" : wide(p.place) + L"\\") + wide(p.name) + L".dll";
-    facts_.push_back({L"Into", dir_ + (p.plugin ? plugin : L"\\addons\\vanacore\\" + wide(p.name)), true});
+    facts_.push_back({L"Into", dir_ + (p.plugin ? plugin : L"\\addons\\vanacore\\" + wide(p.name)), true, false, true});
     facts_.push_back({L"Holds", std::to_wstring(p.files) + (p.files == 1 ? L" file, " : L" files, ") + size_text(p.bytes)});
     if (keeps)
         facts_.push_back({L"Keeps", (p.installed_version == "?" ? L"the old one" : wide(p.installed_version)) +
@@ -513,8 +523,14 @@ bool Card::fetched()
     if (fetcher_.joinable())
         fetcher_.join();
     fetch_url_.clear();
+    return changed(then_(fetch_error_));
+}
+
+// The card says something else now: laid out and drawn for it, or gone when there's nothing more to show (false)
+bool Card::changed(bool more)
+{
     hover_ = pressed_ = kNone;
-    if (!then_(fetch_error_)) {
+    if (!more) {
         if (window_ != nullptr)
             DestroyWindow(window_);
         return false;
@@ -769,7 +785,8 @@ void Card::draw_facts(float x, float y, float right)
         for (wchar_t& c : label)
             c = static_cast<wchar_t>(std::towupper(c));
         text_mid(label, label_font_, x, cy, rgb(pal::faint));
-        const float vx = x + label_w, room = right - vx;
+        const bool pencil = f.into && elsewhere_;
+        const float vx = x + label_w, room = right - vx - (pencil ? 24.0f : 0.0f);
         const std::wstring value = fit(f.value, small_font_, room, f.cut_start);
         if (f.link) {
             const float w = text_width(value, small_font_);
@@ -780,6 +797,14 @@ void Card::draw_facts(float x, float y, float right)
             hits_.push_back({kLink, D2D1::RectF(vx, cy - 9, vx + w, cy + 9)});
         } else {
             text_mid(value, small_font_, vx, cy, rgb(pal::text2));
+        }
+        if (pencil) {
+            const float px = vx + text_width(value, small_font_) + 14;
+            const bool over = hover_ == kElsewhere;
+            if (over)
+                fill(px - 10, cy - 10, 20, 20, 4, rgb(pal::hover));
+            draw_pencil(px, cy, 5.5f, rgb(over ? pal::accent2 : pal::accent));
+            hits_.push_back({kElsewhere, D2D1::RectF(px - 10, cy - 10, px + 10, cy + 10)});
         }
     }
 }
@@ -808,6 +833,18 @@ void Card::draw_warning(float cx, float cy, float s, D2D1_COLOR_F colour)
     }
     line(cx, cy - s * 0.35f, cx, cy + s * 0.2f, colour, 1.6f);
     disc(cx, cy + s * 0.52f, 1.0f, colour);
+}
+
+// A pencil, its point at the bottom left
+void Card::draw_pencil(float cx, float cy, float s, D2D1_COLOR_F colour)
+{
+    const D2D1_POINT_2F at[] = {{-1.0f, 1.0f}, {-0.85f, 0.3f}, {0.45f, -1.0f}, {1.0f, -0.45f}, {-0.3f, 0.85f}};
+    for (std::size_t i = 0; i < std::size(at); ++i) {
+        const D2D1_POINT_2F& a = at[i];
+        const D2D1_POINT_2F& b = at[(i + 1) % std::size(at)];
+        line(cx + a.x * s, cy + a.y * s, cx + b.x * s, cy + b.y * s, colour, 1.3f);
+    }
+    line(cx + 0.1f * s, cy - 0.65f * s, cx + 0.65f * s, cy - 0.1f * s, colour, 1.3f); // where its end begins
 }
 
 // The warning (or the problem) in a tinted box with its icon
@@ -982,11 +1019,12 @@ Hit Card::hit_at(float px, float py) const
 void Card::run_install()
 {
     working_ = true;
+    elsewhere_ = nullptr;
     render();
     std::string error;
     const Package& p = *package_;
     const bool ok = install(dir_, p, error);
-    const bool at_start = ok && boot_ && load_at_start(dir_, p.name, "boot.txt", p.host);
+    const bool at_start = ok && boot_ && load_at_start(dir_, p.name, start_script(dir_), p.host);
     working_ = false;
     if (ok)
         note(p, Badge::Check, pal::teal, display_name(p) + (p.version.empty() ? L"" : L" " + wide(p.version)) + L" is installed",
@@ -1000,6 +1038,17 @@ void Card::run_install()
     layout();
     place(false);
     render();
+}
+
+// The pencil: another VanaCore picked, and the package read again for it (what's installed there, a game running from it)
+void Card::pick_elsewhere()
+{
+    const std::wstring dir = pick_install(window_, dir_);
+    if (dir.empty() || done_)
+        return;
+    dir_ = dir;
+    const auto then = std::exchange(elsewhere_, nullptr); // (set again by what it sets the card to, where that can be moved)
+    static_cast<void>(changed(then(dir)));
 }
 
 void Card::press(Hit hit)
@@ -1022,6 +1071,10 @@ void Card::press(Hit hit)
             boot_ = !boot_;
             render();
         }
+        break;
+    case kElsewhere:
+        if (elsewhere_)
+            pick_elsewhere();
         break;
     case kLink:
         if (homepage_.rfind(L"https://", 0) == 0 || homepage_.rfind(L"http://", 0) == 0)
@@ -1157,7 +1210,7 @@ void Card::fallback()
         MessageBoxW(nullptr, (display_name(p) + L" wasn't installed\n\n" + wide(error)).c_str(), L"VanaCore", MB_OK | MB_ICONERROR);
         return;
     }
-    const bool at_start = load_at_start(dir_, p.name, "boot.txt", p.host);
+    const bool at_start = load_at_start(dir_, p.name, start_script(dir_), p.host);
     const std::wstring done = display_name(p) + L" is installed\n\n" +
                               (at_start ? L"It loads the next time you start the game."
                                         : p.plugin ? L"Switch it on in the game: /vana > Plugins." : L"Switch it on in the game: /vana > Addons.");
@@ -1288,7 +1341,7 @@ bool hand_to_game(Card& card, const std::wstring& install_dir, const std::wstrin
         card.failed(p, L"It couldn't be handed to the game: " + wide(error), true);
         return true;
     }
-    HWND window = game_window(module_path());
+    HWND window = game_window(install_dir + L"\\VanaCore.Core.dll");
     if (window == nullptr) {
         card.note(p, Badge::Down, pal::accent, display_name(p) + L" is waiting in the game",
                   L"Switch to Final Fantasy XI: VanaCore asks there");
@@ -1307,13 +1360,13 @@ bool decide(Card& card, const std::wstring& install_dir, const std::wstring& pat
         card.unreadable(path, wide(p.problem));
         return true;
     }
-    if (!p.problem.empty()) {
-        card.failed(p, wide(p.problem), false);
-        return true;
-    }
-    if (game_running(install_dir))
+    if (p.problem.empty() && game_running(install_dir))
         return hand_to_game(card, install_dir, path, p);
-    card.ask(p);
+    card.elsewhere([&card, &p, path](const std::wstring& dir) { return decide(card, dir, path, p); });
+    if (p.problem.empty())
+        card.ask(p);
+    else
+        card.failed(p, wide(p.problem), false);
     return true;
 }
 

@@ -82,6 +82,7 @@ exit /b 0</Command>
     <ClCompile Include="addons.cpp" />
     <ClCompile Include="addonmsg.cpp" />
     <ClCompile Include="addonpkg.cpp" />
+    <ClCompile Include="addonpkg_elsewhere.cpp" />
     <ClCompile Include="addonpkg_link.cpp" />
     <ClCompile Include="addonpkg_lua.cpp" />
     <ClCompile Include="addonpkg_win.cpp" />
@@ -452,6 +453,7 @@ exit /b 0</Command>
     <ClInclude Include="addons_hold.h" />
     <ClInclude Include="addonmsg.hpp" />
     <ClInclude Include="addonpkg.hpp" />
+    <ClInclude Include="addonpkg_elsewhere.hpp" />
     <ClInclude Include="addonpkg_link.hpp" />
     <ClInclude Include="addonpkg_lua.hpp" />
     <ClInclude Include="addonpkg_moves.h" />
