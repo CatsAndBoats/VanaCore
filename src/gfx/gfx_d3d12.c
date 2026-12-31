@@ -3580,7 +3580,20 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
     gfx_pom_key(&k.lib.fs, g_fxs.pom, g_fxs.pom_shadow); /* the parallax, with the map (gfx_pom.h) */
     if (k.lib.fs.glass == 2 && !glass_rays_ready()) /* a window's panes: the sky alone without the zone's tree to trace */
         k.lib.fs.glass = 1;
-    if (g_nout && k.lib.fs.nmap) /* the detail pass: the bent normal and z into the detail target, tested against the scene's depth */
+    if (g_nout == 2) /* a see-through draw over the detail target (draw_one): nothing where it is solid, tested as it was drawn */
+    {
+        k.lib.fs.nmap = 9, k.lib.fs.pom = k.lib.fs.pom_shadow = 0, k.lib.fs.glass = 0;
+        k.lib.fs.wet = 0, k.lib.fs.pool = 0, k.lib.fs.hfog = 0;
+        k.color = (uint32_t)DXGI_FORMAT_R16G16B16A16_FLOAT;
+        memset(&k.pipe, 0, sizeof k.pipe);
+        k.pipe.write_mask = 15;
+        k.depth.zwrite = 0;
+        if (k.depth.zenable)
+            k.depth.zfunc = 4; /* D3DCMP_LESSEQUAL */
+        k.depth.stencil = k.depth.sfail = k.depth.szfail = k.depth.spass = k.depth.sfunc = k.depth.sread = k.depth.swrite = 0;
+        k.x8 = 0;
+    }
+    else if (g_nout && k.lib.fs.nmap) /* the detail pass: the bent normal and z into the detail target, tested against the scene's depth */
     {
         k.lib.fs.nmap = k.lib.fs.nmap == 3 ? 5 : 4, k.lib.fs.pom_shadow = 0; /* (5: the maps' Y turned over, as lit) */
         k.lib.fs.pom = (uint8_t)gfx_pom_refl_on(&k.lib.fs, g_fxs.refl, g_fxs.pom, g_fxs.pom_refl, g_snow_relief); /* (the parallax: pom_refl) */
@@ -4076,6 +4089,7 @@ static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, Gfx
 static int nout_wanted(const GfxDraw* d);
 static float g_vn_f[4];  /* the smooth normals' sun_f (vn_replay): the projection's 1/P00, 1/P11 and P23, from the scene before */
 static int nout_begin(void);
+static int g_nd_valid; /* (the detail target holds something this scene: below, by nout_begin) */
 static GfxTex* dlss_sampled(GfxTex* t);
 static int dlss_on_draw(const GfxDraw* d);
 static void dlss_draw_over(const GfxDraw* d);
@@ -4162,6 +4176,20 @@ static void draw_one(const GfxDraw* d)
         draw_encode(d);
         g_nout = 0, g_targets_bound = 0;
     }
+    /* A see-through piece of the world drawn over a normal-mapped surface, in no depth (a notice pinned to a wall): the wall's
+     * bent normal stayed in the detail target under it, and the effects that read it lit the paper as the wall's bricks - each
+     * joint and bevel through the notice, which came out a faint sheet of glass over the brickwork (Port Jeuno's notices on
+     * Stone Relief's walls, 2026-12-31). Drawn again into the detail target once it holds something, it leaves nothing there
+     * where it is more solid than clear (gfx_hlsl.c, nmap 9): the effects light it by the scene's plane, as any plain surface.
+     * Not one with a normal map of its own - a relief surface fading in at the draw distance over itself - which keeps what
+     * its solid pass wrote */
+    else if (d->decal && !d->caster && !d->fs.nmap && !g_nout && !d->ninst && g_nd_valid && g_fxs.fx != 0.0f && !g_rt_face && !g_rt_level &&
+        depth_attachment() && nout_begin())
+    {
+        g_nout = 2, g_targets_bound = 0;
+        draw_encode(d);
+        g_nout = 0, g_targets_bound = 0;
+    }
 #endif
 #ifdef VANACORE
     if (g_fgn_named_next)
@@ -4194,7 +4222,7 @@ static void bind_note(const GfxTex* t, int stage, const char* what)
 /* the game's draw's mark and note (DRED on): n vertices or indices */
 static void game_note(ID3D12GraphicsCommandList* l, const GfxDraw* d, uint32_t n, int indexed)
 {
-    DrawNote* dn = dred_draw(l, g_nout ? "the game's (again, into the normal-map detail target)"
+    DrawNote* dn = dred_draw(l, g_nout == 2 ? "the game's (again, clearing the normal-map detail target under it)" : g_nout ? "the game's (again, into the normal-map detail target)"
                                 : g_mout ? "the game's (again, into the motion target)" : "the game's", n);
     if (!dn)
         return;

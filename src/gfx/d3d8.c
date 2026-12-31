@@ -4771,7 +4771,7 @@ static int scene_effect_ends(const GfxDraw* d, uint32_t nverts)
 
 static void scene_note(GfxDraw* d, uint32_t nverts)
 {
-    d->caster = 0;
+    d->caster = 0, d->decal = 0;
     uint32_t face, level;
     const Obj* rt = obj(g_dev.rt);
     GfxTex* c = rt ? surface_gpu(rt, &face, &level) : NULL;

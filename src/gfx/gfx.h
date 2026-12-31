@@ -167,7 +167,8 @@ typedef struct GfxFsKey
                    * pixel function bends the surface normal by it: 1 as is, 2 shown as the colour, 3 with its Y turned over;
                    * the back end's: 4 and 5 its detail pass, 6 the smooth-normal pass (gfx_d3d12.c vn_replay): the draw's
                    * interpolated normal out, no map; 7 the surface-colour pass (gfx_d3d12.c alb_replay): its stages' colour
-                   * with no light on it, for the lamp lights */
+                   * with no light on it, for the lamp lights; 9 a see-through draw over the detail target, which it clears
+                   * where it is solid (gfx_d3d12.c draw_one) */
     uint8_t water; /* a zone's water tile drawn as VanaCore's water (gfx_hlsl_water.h) instead of the stage cascade: the tile's
                     * world position and the time ride in texture matrix 7, the settings after them and in matrix 6 (d3d8_water.h
                     * water_shade). 1 in its place in the world, opaque; 2 the water pass (water_pass): drawn after the world with
@@ -333,6 +334,9 @@ typedef struct GfxDraw
                      * never kept, so its shadow goes with it as it opens or rides (gfx_d3d12.c live_left_out). Without sought, a
                      * ride's scenery moving past it (d3d8_casters.h moving_scenery): 1 solid, 2 a see-through sheet, a caster by its
                      * alpha (u.params[1]) for the sun's maps and the water's mirror alone (caster 0: it's in no depth) */
+    uint8_t decal;  /* a see-through piece of the world drawn over what is behind it, in no depth (a notice pinned to a wall, a
+                     * banner): d3d8_casters.h scene_caster. Where it is more solid than clear it takes the normal-map detail of
+                     * the surface behind it away (gfx_d3d12.c draw_one, nmap 9) */
     uint16_t piece_draw; /* ... its place among its piece's draws, and the piece (the game's own: its address; vanacore_gfx_seek),
                           * 0 not the pass's: the sun's cache keeps each by these, once (gfx_sun_cache.h piece_see) */
     uint32_t piece;

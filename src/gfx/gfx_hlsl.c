@@ -1077,6 +1077,13 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
         sb_printf(b, "  return float4(saturate(%s.rgb), 1.0);\n}\n", col);
         return;
     }
+    /* a see-through draw over the detail target (nmap 9, gfx_d3d12.c draw_one): nothing where it is more solid than clear, the
+     * surface behind it left as it was where it is mostly clear (a notice's soft edge) */
+    if (k->nmap == 9)
+    {
+        sb_printf(b, "  if (saturate(%s.a) < 0.5) discard;\n  return float4(0.0, 0.0, 0.0, 0.0);\n}\n", col);
+        return;
+    }
     /* shiny gear's layer (nmap 8, gfx_d3d12_gear.h gear_replay): the model's smooth normal, as above but a normal's length, and
      * the strength the game's reflection stage adds its picture by (gear_shine, emit_ff_fs) */
     if (k->nmap == 8)

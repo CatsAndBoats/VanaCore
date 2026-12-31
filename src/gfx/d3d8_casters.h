@@ -169,6 +169,9 @@ static void scene_caster(GfxDraw* d, const GfxTex* c, const State* s, const GfxS
         !water_layer_made;
     d->caster = opaque && (late ? late_world(d, c, s, sc) : (d->vs.prog || d->fs.fog || d->vs.fog_vertex) && !g_scene.world_done);
     d->mover = !late && !g_scene.world_done ? moving_scenery(d, s) : 0;
+    /* (blended by its alpha, SRCALPHA over INVSRCALPHA: light added to the scene - a glow, a ray - covers nothing) */
+    d->decal = !opaque && !late && !d->mover && !water_layer_made && d->pipe.blend && d->pipe.src == 5 && d->pipe.dst == 6 &&
+        d->depth.zenable && d->tex[0] && (d->vs.prog || d->fs.fog || d->vs.fog_vertex) && !g_scene.world_done;
     if (d->mover)
     {
         d->caster = d->mover == 1; /* (a sheet isn't in the scene's depth: a caster for the shadows alone, by mover) */
