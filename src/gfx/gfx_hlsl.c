@@ -792,10 +792,12 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
                      "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
                      /* ("fixedwalls", the slot's w 2: the map's own scale, and every wall - one the game lays sideways or
-                      * squeezed into a sliver too, which the crisp bricks beside it showed up) */
+                      * squeezed into a sliver too, which the crisp bricks beside it showed up, and a leaning one, up to where
+                      * the floors begin: a tower's battered base kept the game's brick size under the plumb wall's, a squashed
+                      * course where they met, Upper Jeuno 2026-12-31) */
                      "    bool wfix = %s.t%d.w > 1.5;\n"
                      "    if (wfix) { ks = kv < 0.0 ? -1.0 : 1.0; ksu = ka < 0.0 ? -1.0 : 1.0; }\n"
-                     "    float wl = g_uvr_in < 0.5 && uvr_flat < 0.2 && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
+                     "    float wl = g_uvr_in < 0.5 && uvr_flat < (wfix ? 0.68 : 0.2) && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
                      "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
                      "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
                      "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
