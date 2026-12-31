@@ -10,8 +10,9 @@
  * height (the sine of their elevation; the game's y points down) and each ring's colours by bearing; and the draw is skipped.
  * Anything of the world's drawn before them stays, the sky behind it. At the first draw after them (the world's own), the
  * sky is drawn from the rings into the world's target before it (gfx_sky): one pass over the viewport, nothing below the
- * lowest ring or over the highest, as the dome drew nothing there. The world covers it as it covered the dome. A frame the
- * back end can't draw it (Direct3D 11, its shader still building) keeps the game's dome.
+ * lowest ring (but under a borrowed weather's sky: ring_below) or over the highest, as the dome drew nothing there. The world
+ * covers it as it covered the dome. A frame the back end can't draw it (Direct3D 11, its shader still building) keeps the
+ * game's dome.
  *
  * VanaCore's clouds ([graphics] sky.clouds): volumes marched before that pass and laid over the dome's colours in it
  * (gfx_d3d12_sky.h), carried by the wind: as much of the sky covered, as dark and of the kind the weather makes them (small
@@ -501,6 +502,21 @@ static void ring_bearings(const SkyRing* R, float out[GFX_SKY_BEARINGS][4])
     }
 }
 
+/* A borrowed weather's sky goes on below the horizon, its lowest ring's colour down to straight below (a ring of its own under
+ * the dome's). The game clears the screen to the colour of its own weather's horizon, so the gap from there to the sea's far
+ * edge is never seen; under another weather's sky it was a flat band (purple over the sea in Lower Jeuno's snow at night, True
+ * Sky or its clouds off, 2026-12-31). Not under the zone's own sky, which the clear colour is right for */
+static void ring_below(void)
+{
+    const uint32_t n = g.sky.nrings;
+    if (!(g.look_k > 0.0f) || n < 1 || n >= GFX_SKY_RINGS)
+        return;
+    memmove(&g.sky.ring[1], &g.sky.ring[0], n * sizeof g.sky.ring[0]);
+    memmove(&g.sky.color[1], &g.sky.color[0], n * sizeof g.sky.color[0]); /* (the lowest's colours stay in the first too) */
+    g.sky.ring[0] = -1.0f;
+    g.sky.nrings = n + 1;
+}
+
 /* the rings, lowest first, into the sky */
 static void sky_build(void)
 {
@@ -524,6 +540,7 @@ static void sky_build(void)
                     g.sky.color[r][b][k] += (c[k] - g.sky.color[r][b][k]) * g.look_k;
         }
     }
+    ring_below();
     clouds_build();
 }
 
@@ -535,7 +552,7 @@ static void say(int what)
     g.said = what, g.said_strips = g.taken, g.said_rings = g.nring;
     if (what == 1)
         rt_log("[recomp] sky: VanaCore's sky drawn in place of the game's dome (%u strips, %u rings, %.0f to %.0f degrees up)\n",
-            g.taken, g.nring, asinf(g.sky.ring[0]) * 57.2958f, asinf(g.sky.ring[g.nring - 1]) * 57.2958f);
+            g.taken, g.nring, asinf(g.ring[0].s) * 57.2958f, asinf(g.ring[g.nring - 1].s) * 57.2958f);
     else if (what == 2)
         rt_log("[recomp] sky: the game's dome is drawn: VanaCore's sky can't be (Direct3D 11, or its shader still building)\n");
     else
