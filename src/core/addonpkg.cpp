@@ -936,6 +936,23 @@ void carry_over(const std::wstring& from, const std::wstring& to)
     FindClose(find);
 }
 
+// MoveFileExW, waited for up to 3 seconds while another program has the file, or one in the folder, open: a virus scanner or
+// Windows' search reads a file just written, and Windows moves no folder with an open file in it (error 5)
+bool move_when_free(const std::wstring& from, const std::wstring& to, DWORD flags = 0)
+{
+    const ULONGLONG until = GetTickCount64() + 3000;
+    for (;;) {
+        if (MoveFileExW(from.c_str(), to.c_str(), flags))
+            return true;
+        const DWORD error = GetLastError();
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) || GetTickCount64() >= until) {
+            SetLastError(error);
+            return false;
+        }
+        Sleep(50);
+    }
+}
+
 // swap_in for a plugin: the unpacked folder put at plugins\<place>\<name>\ and its <name>.dll moved out beside it, where
 // the host loads it from; the old folder and DLL (if any) moved to backups\plugins first, and what the old folder had
 // that the package hasn't carried over. False with `error`, the old ones back in place.
@@ -948,34 +965,34 @@ bool swap_in_plugin(const std::wstring& install_dir, const Package& p, const std
     std::wstring backup;
     if (had_dir || had_dll) {
         backup = backup_path(backups, p);
-        if (!make_dirs(backups) || !(had_dir ? MoveFileExW(dir.c_str(), backup.c_str(), 0) != 0 : make_dirs(backup))) {
+        if (!make_dirs(backups) || !(had_dir ? move_when_free(dir, backup) : make_dirs(backup))) {
             error = "the installed " + p.name + " can't be moved aside (a file in it is open?)";
             return false;
         }
     }
     const auto undo = [&] { // the new folder back where it was unpacked (the caller removes it), the old one in its place
-        MoveFileExW(dir.c_str(), staging.c_str(), 0);
+        move_when_free(dir, staging);
         if (had_dir)
-            MoveFileExW(backup.c_str(), dir.c_str(), 0);
+            move_when_free(backup, dir);
         else if (!backup.empty())
             RemoveDirectoryW(backup.c_str());
     };
-    if (!MoveFileExW(staging.c_str(), dir.c_str(), 0)) {
+    if (!move_when_free(staging, dir)) {
         error = "it can't be put in place (error " + std::to_string(GetLastError()) + ")";
         undo();
         return false;
     }
     if (had_dir)
         carry_over(backup, dir);
-    if (had_dll && !MoveFileExW(dll.c_str(), (backup + file).c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    if (had_dll && !move_when_free(dll, backup + file, MOVEFILE_REPLACE_EXISTING)) {
         error = "the installed " + p.name + ".dll can't be moved aside (the plugin is loaded?)";
         undo();
         return false;
     }
-    if (!MoveFileExW((dir + file).c_str(), dll.c_str(), 0)) {
+    if (!move_when_free(dir + file, dll)) {
         error = "its DLL can't be put in place (error " + std::to_string(GetLastError()) + ")";
         if (had_dll)
-            MoveFileExW((backup + file).c_str(), dll.c_str(), 0);
+            move_when_free(backup + file, dll);
         undo();
         return false;
     }
@@ -996,15 +1013,15 @@ bool swap_in(const std::wstring& install_dir, const Package& p, const std::wstri
     std::wstring backup;
     if (exists(target)) {
         backup = backup_path(backups, p);
-        if (!make_dirs(backups) || !MoveFileExW(target.c_str(), backup.c_str(), 0)) {
+        if (!make_dirs(backups) || !move_when_free(target, backup)) {
             error = "the installed " + p.name + " can't be moved aside (a file in it is open?)";
             return false;
         }
     }
-    if (!MoveFileExW(staging.c_str(), target.c_str(), 0)) {
+    if (!move_when_free(staging, target)) {
         error = "it can't be put in place (error " + std::to_string(GetLastError()) + ")";
         if (!backup.empty())
-            MoveFileExW(backup.c_str(), target.c_str(), 0);
+            move_when_free(backup, target);
         return false;
     }
     if (!backup.empty() && !own)
