@@ -110,6 +110,7 @@
 #include "mapwin.hpp"
 #include "buffwin.hpp"
 #include "buttons.hpp"
+#include "greylabels.hpp"
 #include "netstat.hpp"
 #include "statuswindow.hpp"
 #include "profilewin.hpp"
@@ -1028,6 +1029,7 @@ void game_features()
     hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
     spelllist::on_frame();
     menusort::on_frame(); // vana.sort.magic, vana.sort.abilities
+    greylabels::on_frame(); // the labels of menu options that can't be chosen, grey
     buttons::on_frame(); // [client] buttons.*: the menu buttons' style hooked, their nudge and flash written
     itemslot::on_frame();
     itemrarity::on_frame();

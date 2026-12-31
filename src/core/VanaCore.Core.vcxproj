@@ -242,6 +242,7 @@ exit /b 0</Command>
     <ClCompile Include="gmicons.cpp" />
     <ClCompile Include="graphics.cpp" />
     <ClCompile Include="grass_assets.cpp" />
+    <ClCompile Include="greylabels.cpp" />
     <ClCompile Include="birds_assets.cpp" />
     <ClCompile Include="bare_ground.cpp" />
     <ClCompile Include="grass_floors.cpp" />
@@ -666,6 +667,7 @@ exit /b 0</Command>
     <ClInclude Include="gamewin_players.h" />
     <ClInclude Include="graphics.hpp" />
     <ClInclude Include="grass_assets.hpp" />
+    <ClInclude Include="greylabels.hpp" />
     <ClInclude Include="birds_assets.hpp" />
     <ClInclude Include="bare_ground.hpp" />
     <ClInclude Include="grass_floors.hpp" />
