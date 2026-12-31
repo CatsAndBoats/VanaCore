@@ -735,7 +735,16 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
     if (g_hlsl_uvrect) /* the rectangle's wrap (GfxFsKey.uvrect): inside it, the world's coordinates; outside, the game's as they are */
         sb_printf(b, "static float g_uvr_in = 0.0;\nstatic float4 g_uvr_r = float4(0.0, 0.0, 1.0, 1.0);\n"
                      "static float2 g_uvr_d1 = float2(0.0, 0.0), g_uvr_d2 = float2(0.0, 0.0);\n"
-                     "float2 uvr_w(float2 c) { return g_uvr_in > 0.5 ? g_uvr_r.xy + frac((c - g_uvr_r.xy) / g_uvr_r.zw) * g_uvr_r.zw : c; }\n");
+                     "float2 uvr_w(float2 c) { return g_uvr_in > 0.5 ? g_uvr_r.xy + frac((c - g_uvr_r.xy) / g_uvr_r.zw) * g_uvr_r.zw : c; }\n"
+                     /* a "fixedwalls" wall's tone from place to place (g_uvr_tint, over the finished colour in emit_ff_fs): one
+                      * texture at one size on every wall of a town read as wallpaper; three sizes of soft noise over the
+                      * wall (about 26, 6 and 2 yalms for an 8-yalm texture), from cool and dark to warm and light */
+                     "static float3 g_uvr_tint = float3(1.0, 1.0, 1.0);\n"
+                     "float uvr_h(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\n"
+                     "float uvr_n(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);\n"
+                     "  return lerp(lerp(uvr_h(i), uvr_h(i + float2(1.0, 0.0)), f.x), lerp(uvr_h(i + float2(0.0, 1.0)), uvr_h(i + float2(1.0, 1.0)), f.x), f.y); }\n"
+                     "float3 uvr_macro(float2 p) { float n = uvr_n(p * 0.31) * 0.55 + uvr_n(p * 1.3 + 7.3) * 0.3 + uvr_n(p * 4.7 + 3.1) * 0.15;\n"
+                     "  return lerp(float3(0.82, 0.85, 0.90), float3(1.15, 1.10, 1.03), n); }\n");
     /* VanaCore's water takes its triangle's number too, for the triangles debug view (emit_fs_tail) */
     const int wtri = k->water && !k->prog && !vk->prog && !vk->rhw && !depth_only(vk);
     sb_printf(b, depth_only(vk) ? "void fs_main(VOut %s) {\n" : "float4 fs_main(VOut %s%s) : SV_Target {\n", pix ? "vin0" : "vin",
@@ -814,6 +823,7 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
                      "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
                      "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz);\n"
+                     "    if (wl > 0.5 && wfix) g_uvr_tint = uvr_macro(float2(along, hz));\n"
                      /* ... and its level faces ("fixedwalls"): a ledge's or a parapet's top. By the map's own axes, the stones
                       * on top of every wall that doesn't run along them lay diagonally to its edges - most of Upper Jeuno,
                       * whose streets run 30 degrees off the axes (seam_check.py: tops turned off the game's rows). The rows
@@ -833,6 +843,7 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "      float2 fp = float2(-fd.y, fd.x), fpi = float2(%s.t%d.x, %s.t%d.y * wq);\n"
                      "      %s.t0.xy = float2(dot(fpi, fd), dot(fpi, fp) / wq);\n"
                      "      g_uvr_d1 = float2(dot(fi1, fd), dot(fi1, fp) / wq); g_uvr_d2 = float2(dot(fi2, fd), dot(fi2, fp) / wq);\n"
+                     "      g_uvr_tint = uvr_macro(float2(dot(fpi, fd), dot(fpi, fp)));\n"
                      "      g_uvr_in = 0.0; } }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
             v, v, v, us, v, us, v, us + 1, v, us + 1, v, us + 1, v, us, v, us, v, v, us, v, us, v, v, v, us);
@@ -1251,6 +1262,8 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
      * motion or normal passes, whose keys carry the flag along */
     if (k->wet && pixel_lit(vk) && !depth_only(vk) && !vk->motion && k->nmap < 4)
         emit_wet(b, vk);
+    if (g_hlsl_uvrect && !depth_only(vk) && !vk->motion && k->nmap < 4) /* a fixedwalls wall's tone (emit_fs_signature) */
+        sb_printf(b, "  cur.rgb *= g_uvr_tint;\n");
     if (k->glass && k->st[6].tex && pixel_lit(vk) && !depth_only(vk) && !vk->motion && k->nmap && k->nmap < 4)
         emit_glass(b, vk);
     /* [graphics] characters.brightness below 1 (d3d8.c character_light): the characters' finished colour times it, handed over as
