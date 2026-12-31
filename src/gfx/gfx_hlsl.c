@@ -638,7 +638,10 @@ static void emit_pom(Sb* b, const char* sun)
                  "      float3 Tg = (q2 * du1.x + q1 * du2.x) / qd, Bg = (q2 * du1.y + q1 * du2.y) / qd;\n"
                  "      float vn = dot(V, Nf);\n"
                  "      if (vn > 0.03) {\n"
-                 "        float Dw = u.fogcolor.w / max(length(Tg), 1e-12);\n"
+                 /* ... less of it the shallower the view (all of it from about 19 degrees off the surface up, none edge on): at
+                  * a grazing angle the walk covers many stones a pixel, and the fan cobbles came out a jumble that
+                  * flickered as the camera moved (Lower Jeuno, 2026-12-31) */
+                 "        float Dw = u.fogcolor.w / max(length(Tg), 1e-12) * smoothstep(0.03, 0.33, vn);\n"
                  "        float2 dO = -float2(dot(Tg, V), dot(Bg, V)) / max(vn, 0.2) * Dw;\n"
                  "        float ns = lerp(28.0, 8.0, vn);\n"
                  "        float st = 1.0 / ns;\n"
