@@ -760,8 +760,11 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    float3 fn = cross(float3(a.x, ddx(%s.t%d.z), a.y), float3(c.x, ddy(%s.t%d.z), c.y));\n"
                      "    uvr_flat = abs(fn.y) / (length(fn) + 1e-20); uvr_fn = fn;\n"
                      "    float2 g = frac(%s.t0.xy) + 1e-4; float m = 4e-3;\n"
-                     "    g_uvr_in = uvr_flat > 0.68 && (%s(all(g >= g_uvr_r.xy - m) && all(g <= g_uvr_r.xy + g_uvr_r.zw + m))) ? 1.0 : 0.0; }\n",
-            v, us, v, us + 1, v, us, v, us, v, us + 1, v, us + 1, v, force ? "true || " : "");
+                     /* (a "fixedwalls" texture, the next slot's w 2 and over: a floor only within about 26 degrees of level -
+                      * its steeper faces are walls' shoulders and copings, laid as walls below) */
+                     "    g_uvr_in = uvr_flat > (%s.t%d.w > 1.5 ? 0.9 : 0.68) &&\n"
+                     "      (%s(all(g >= g_uvr_r.xy - m) && all(g <= g_uvr_r.xy + g_uvr_r.zw + m))) ? 1.0 : 0.0; }\n",
+            v, us, v, us + 1, v, us, v, us, v, us + 1, v, us + 1, v, v, us + 1, force ? "true || " : "");
         /* the gradients of both, before either is chosen: in a 2x2 block across the join of two pieces some pixels took the world's
          * coordinates and some the game's, and their difference made the gradient - a line of wrong mips and a bent normal map down
          * every join, crawling as the camera moved */
@@ -781,7 +784,8 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      /* the wall's run: of the two axes and the two diagonals, the one nearest it (a tie always to the same one).
                       * By the axes alone, a corner's 45-degree chamfer fell between them pixel by pixel - a pale smear down the
                       * corner - and a diagonal wall's bricks came out 1.4 times as long (Upper Jeuno, 2026-12-31) */
-                     "    float wq = %s.t%d.w > 1.5 ? %s.t%d.w - 2.0 : 1.0;\n"
+                     "    bool wfix = %s.t%d.w > 1.5;\n"
+                     "    float wq = wfix ? %s.t%d.w - 2.0 : 1.0;\n"
                      "    float2 wt = float2(-uvr_fn.z / wq, uvr_fn.x); wt /= max(length(wt), 1e-20);\n"
                      "    float2 wdir = float2(1.0, 0.0); float wbest = abs(wt.x) * 1.003;\n"
                      "    { float w1 = abs(wt.y) * 1.002, w2 = abs(wt.x + wt.y) * 0.70711 * 1.001, w3 = abs(wt.x - wt.y) * 0.70711;\n"
@@ -791,20 +795,28 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    float along = dot(float2(%s.t%d.x, %s.t%d.y * wq), wdir);\n"
                      "    float2 ga = float2(dot(float2(wd1.x, wd1.y * wq), wdir), dot(float2(wd2.x, wd2.y * wq), wdir));\n"
                      "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
+                     /* a leaning face ("fixedwalls"): going up it also goes across the wall, and where the wall doesn't run
+                      * dead along the chosen direction that carried the joints sideways with the height - diagonal bricks on a
+                      * parapet's cap and a chimney's shoulders (Upper Jeuno, 2026-12-31). The run's change with the height
+                      * (wbeta: from the run along the face's own level line, gs) is taken out, so joints go straight up the
+                      * face; and the rows, level lines still, are spaced by the distance up the face, not the height (wsl) */
+                     "    float2 gs = float2(dot(float2(wd1.x, wd1.y * wq), wt), dot(float2(wd2.x, wd2.y * wq), wt));\n"
+                     "    float wdet = gs.x * gh.y - gs.y * gh.x;\n"
+                     "    float wbeta = wfix && abs(wdet) > 1e-3 * length(gs) * length(gh) ? clamp((gs.x * ga.y - gs.y * ga.x) / wdet, -4.0, 4.0) : 0.0;\n"
+                     "    float wsl = wfix ? 1.0 / max(sqrt(saturate(1.0 - uvr_flat * uvr_flat)), 0.35) : 1.0;\n"
                      "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
                      /* ("fixedwalls", the slot's w 2: the map's own scale, and every wall - one the game lays sideways or
                       * squeezed into a sliver too, which the crisp bricks beside it showed up, and a leaning one, up to where
                       * the floors begin: a tower's battered base kept the game's brick size under the plumb wall's, a squashed
                       * course where they met, Upper Jeuno 2026-12-31) */
-                     "    bool wfix = %s.t%d.w > 1.5;\n"
-                     "    if (wfix) { ks = kv < 0.0 ? -1.0 : 1.0; ksu = ka < 0.0 ? -1.0 : 1.0; }\n"
-                     "    float wl = g_uvr_in < 0.5 && uvr_flat < (wfix ? 0.68 : 0.2) && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
+                     "    if (wfix) { ks = (kv < 0.0 ? -1.0 : 1.0) * wsl; ksu = ka < 0.0 ? -1.0 : 1.0; }\n"
+                     "    float wl = g_uvr_in < 0.5 && uvr_flat < (wfix ? 0.9 : 0.2) && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
                      "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
-                     "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
-                     "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
-                     "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz); }\n"
+                     "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * (ga.x - wbeta * gh.x), ks * gh.x) : gd1;\n"
+                     "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * (ga.y - wbeta * gh.y), ks * gh.y) : gd2;\n"
+                     "    if (wl > 0.5) %s.t0.xy = float2(ksu * (along - wbeta * hz), ks * hz); }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
-            v, v, v, us, v, us, v, us + 1, v, us + 1, v, us + 1, v, us, v, us, v, us + 1, v, v, v, us);
+            v, v, v, us, v, us, v, us + 1, v, us + 1, v, us + 1, v, us, v, us, v, v, v, us);
     }
     if (pix)
     {
