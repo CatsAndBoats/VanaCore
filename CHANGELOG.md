@@ -2,6 +2,19 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.113
+
+### New
+- The free camera's window (/freecam) is simpler: one list down its left has VanaCam, View, Effects, Settings and Help, and the Sequencer and Save / Load are gone. The new VanaCam page says what VanaCam adds and has a button that opens VanaStore on it, or its web page where there is no VanaStore, or VanaCam itself where it's installed.
+
+### Changed
+- A light saber an addon asks for with vana.world.saber can have another length, width and glow in each hand, and be drawn in one hand and put away in the other. length2, width2, strength2 and lit2 are the other hand's, as color2, hilt2 and shape2 already were. Left out, it has the main hand's, so every addon's light sabers look as they did.
+- A weapon trail an addon asks for with vana.world.trail is now as long as the weapon that leaves it, for every kind of weapon, and a trail or a glow can be on only part of a weapon. The trail took every weapon to reach 1.1 yalms from the hand, which only swords do: a great axe's went well past its head and a one-hand axe's was twice as long as the axe.
+- The Screenshot key button in /keybinds binds Print Screen to plain /screenshot, so the picture has VanaCore's and addons' windows in it. With a boot script brought over from Ashita, which has /bind SYSRQ /screenshot hide, the button put that same bind back, and /vana and addon windows were left out of the picture. It took any /screenshot command in the boot script as the one to go back to. Now only a plain one counts; otherwise the button saves /bind printscreen /screenshot in scripts\keybinds.txt, which runs after the boot script, so it stays at the next start (addons\vanacore\keybinds\keybinds.lua, docs\reference.md)
+
+### Fixed
+- Drop-down lists and menus in VanaCore's own addons should no longer open empty, with only a faint dark box where the list should be: VanaGlow's after importing a preset that carries addon window positions, and any of them after /vana reset ui.
+
 ## 0.9.112
 
 ### New
