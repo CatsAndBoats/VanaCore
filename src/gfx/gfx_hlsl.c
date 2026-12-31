@@ -782,13 +782,14 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    float2 ga = alv ? float2(wd1.y, wd2.y) : float2(wd1.x, wd2.x);\n"
                      "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
                      "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
+                     "    if (%s.t%d.w > 1.5) { ks = kv < 0.0 ? -1.0 : 1.0; ksu = ka < 0.0 ? -1.0 : 1.0; }\n"
                      "    float wl = g_uvr_in < 0.5 && uvr_flat < 0.2 && hh > 1e-14 && abs(kv) > 1e-4 && abs(ku) <= abs(kv) &&\n"
                      "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
                      "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
                      "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
                      "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz); }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
-            v, v, v, us, v, us, v, us + 1, v, us, v, us, v, v, v, us);
+            v, v, v, us, v, us, v, us + 1, v, us, v, us, v, us + 1, v, v, v, us);
     }
     if (pix)
     {

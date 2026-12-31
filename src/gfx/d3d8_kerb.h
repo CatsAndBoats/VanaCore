@@ -308,6 +308,7 @@ typedef struct UvwEntry
     float rect[8][4]; /* a line's rectangle of the texture (u0 v0 du dv; du 0: the whole of it, 0 0 1 1): the map then in its repeats */
     int flatfade;     /* "flatfade": the game's see-through passes of it drawn without the relief (normal and height maps) */
     int solid;        /* "solid": the game's see-through passes of it drawn opaque - laid by the world, the same stones as below */
+    int fixedwalls;   /* "fixedwalls": its walls at its zone line's own scale, not the game's for each wall (gfx_hlsl.c) */
 } UvwEntry;
 static UvwEntry* g_uvw;
 static uint32_t g_nuvw;
@@ -317,7 +318,7 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
     FILE* f = fopen(path, "r");
     if (!f)
         return;
-    UvwEntry e = { hash, w, h, 0, { 0 }, { { 0 } }, { { 0 } }, 0, 0 };
+    UvwEntry e = { hash, w, h, 0, { 0 }, { { 0 } }, { { 0 } }, 0, 0, 0 };
     int z;
     float a, b, c, d, r[4];
     char line[256];
@@ -330,6 +331,13 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
         if (!strncmp(line, "flatfade", 8))
         {
             e.flatfade = 1;
+            continue;
+        }
+        /* "fixedwalls": the game lays a brick texture 8 yalms a repeat on one wall and 32 or 100 on the next (Jeuno's brick_m,
+         * brick_f), bricks four and twelve times the size; with it every wall of the texture takes the zone line's scale */
+        if (!strncmp(line, "fixedwalls", 10))
+        {
+            e.fixedwalls = 1;
             continue;
         }
         if (!strncmp(line, "solid", 5)) /* (laid by the world, its faded layer the same stones as the solid one: whole) */
@@ -493,7 +501,8 @@ static void uvw_begin(void)
         if (st + 1 > 7)
             return;
         float R[16] = { 0 };
-        R[12] = rect[2], R[13] = rect[3], R[15] = 1.0f; /* the next slot: the rectangle's size, whatever the position */
+        R[12] = rect[2], R[13] = rect[3]; /* the next slot: the rectangle's size, whatever the position */
+        R[15] = o->uvw->fixedwalls ? 2.0f : 1.0f; /* ... and in its w, 2: walls at the map's own scale ("fixedwalls") */
         /* ... and in its z the world's height, in the map's units (its scale, sqrt |det|): the floor test's normal (gfx_hlsl.c).
          * From the world's x and z alone a wall a hair off plumb passed as a floor seen square on, laid by the world in streaks
          * or flickering pixel by pixel between the two (Ru'Lude's cliff wall, 0.0002 off plumb, 2026-12-09) */
