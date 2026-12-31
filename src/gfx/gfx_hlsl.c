@@ -770,26 +770,38 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
          * a scale a little off its neighbours' and some on a slant (Ru'Lude's bricks: 1/8 of the texture a yalm, and 0.121, 0.148
          * beside it; 1/32 for the cliff's blocks), so the courses stepped at every join. The game's scales up the wall (kv: v's
          * change over the height's) and along it (ka: u's over the axis') are kept, each snapped to a power of two, and their signs
-         * (the texture the game's way round); where the game runs the texture's u up the wall instead, it's left as it lays it. Height and the axes are in the map's units (the next slot's z) */
+         * (the texture the game's way round); where the game runs the texture's u up the wall instead, it's left as it lays it.
+         * Height and the axes are in the map's units (the next slot's z) */
         sb_printf(b, "  { float2 gd1 = ddx(%s.t0.xy), gd2 = ddy(%s.t0.xy);\n"
                      "    float2 wd1 = ddx(%s.t%d.xy) * g_uvr_r.zw, wd2 = ddy(%s.t%d.xy) * g_uvr_r.zw;\n"
                      "    float hz = %s.t%d.z; float2 gh = float2(ddx(hz), ddy(hz));\n"
                      "    float hh = dot(gh, gh);\n"
                      "    float kv = dot(float2(gd1.y, gd2.y), gh) / max(hh, 1e-30), ku = dot(float2(gd1.x, gd2.x), gh) / max(hh, 1e-30);\n"
                      "    float ks = (kv < 0.0 ? -1.0 : 1.0) * exp2(round(log2(max(abs(kv), 1e-30))));\n"
-                     "    bool alv = abs(uvr_fn.x) > abs(uvr_fn.z);\n"
-                     "    float along = alv ? %s.t%d.y : %s.t%d.x;\n"
-                     "    float2 ga = alv ? float2(wd1.y, wd2.y) : float2(wd1.x, wd2.x);\n"
+                     /* the wall's run: of the two axes and the two diagonals, the one nearest it (a tie always to the same one).
+                      * By the axes alone, a corner's 45-degree chamfer fell between them pixel by pixel - a pale smear down the
+                      * corner - and a diagonal wall's bricks came out 1.4 times as long (Upper Jeuno, 2026-12-31) */
+                     "    float2 wt = float2(-uvr_fn.z, uvr_fn.x); wt /= max(length(wt), 1e-20);\n"
+                     "    float2 wdir = float2(1.0, 0.0); float wbest = abs(wt.x) * 1.003;\n"
+                     "    { float w1 = abs(wt.y) * 1.002, w2 = abs(wt.x + wt.y) * 0.70711 * 1.001, w3 = abs(wt.x - wt.y) * 0.70711;\n"
+                     "      if (w1 > wbest) { wbest = w1; wdir = float2(0.0, 1.0); }\n"
+                     "      if (w2 > wbest) { wbest = w2; wdir = float2(0.70711, 0.70711); }\n"
+                     "      if (w3 > wbest) { wdir = float2(0.70711, -0.70711); } }\n"
+                     "    float along = dot(%s.t%d.xy, wdir);\n"
+                     "    float2 ga = float2(dot(wd1, wdir), dot(wd2, wdir));\n"
                      "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
                      "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
-                     "    if (%s.t%d.w > 1.5) { ks = kv < 0.0 ? -1.0 : 1.0; ksu = ka < 0.0 ? -1.0 : 1.0; }\n"
-                     "    float wl = g_uvr_in < 0.5 && uvr_flat < 0.2 && hh > 1e-14 && abs(kv) > 1e-4 && abs(ku) <= abs(kv) &&\n"
+                     /* ("fixedwalls", the slot's w 2: the map's own scale, and every wall - one the game lays sideways or
+                      * squeezed into a sliver too, which the crisp bricks beside it showed up) */
+                     "    bool wfix = %s.t%d.w > 1.5;\n"
+                     "    if (wfix) { ks = kv < 0.0 ? -1.0 : 1.0; ksu = ka < 0.0 ? -1.0 : 1.0; }\n"
+                     "    float wl = g_uvr_in < 0.5 && uvr_flat < 0.2 && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
                      "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
                      "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
                      "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
                      "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz); }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
-            v, v, v, us, v, us, v, us + 1, v, us, v, us, v, us + 1, v, v, v, us);
+            v, v, v, us, v, us, v, us + 1, v, us, v, us + 1, v, v, v, us);
     }
     if (pix)
     {
