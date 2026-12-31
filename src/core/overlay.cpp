@@ -1086,6 +1086,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     const PresentScope in_present;
     if (settings::tick()) // before anything below looks at the ini: a change taken up is read this frame
         settings_changed();
+    input::modal_frame(); // a file dialog or message box over the game that closed: its clicks are the game's again
     clients::tick(); // who this game is, and the settings another game handed over
     frametime::frame_start();
     widgets::on_present(); // the next names' pass draws the widgets in the world (once a frame)

@@ -1930,6 +1930,11 @@ bool modal_quiet()
     return false;
 }
 
+void modal_frame()
+{
+    modal_quiet();
+}
+
 void hide_key(unsigned scan_code)
 {
     if (scan_code != 0 && scan_code < 256)
