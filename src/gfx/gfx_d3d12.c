@@ -3578,6 +3578,8 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
      * a pixel shader) are lit again by it instead, from the vertex shader's clip-space position (gfx_hlsl.c emit_normal_relight) */
     gfx_nmap_key(&k.lib.vs, &k.lib.fs, g_fxs.normalmap, g_fxs.normalmap_view); /* (Stone Relief's paving's lit with normalmap off: gfx_pom.h) */
     gfx_pom_key(&k.lib.fs, g_fxs.pom, g_fxs.pom_shadow); /* the parallax, with the map (gfx_pom.h) */
+    if (k.lib.fs.glass == 2 && !glass_rays_ready()) /* a window's panes: the sky alone without the zone's tree to trace */
+        k.lib.fs.glass = 1;
     if (g_nout && k.lib.fs.nmap) /* the detail pass: the bent normal and z into the detail target, tested against the scene's depth */
     {
         k.lib.fs.nmap = k.lib.fs.nmap == 3 ? 5 : 4, k.lib.fs.pom_shadow = 0; /* (5: the maps' Y turned over, as lit) */
@@ -4069,6 +4071,7 @@ static void draw_encode(const GfxDraw* d);
 static void caster_only(const GfxDraw* d);
 #ifdef VANACORE
 static int water_rays_bind(ID3D12GraphicsCommandList* l, const GfxDraw* d); /* (gfx_d3d12_wrays.h) */
+static int glass_rays_ready(void);                                           /* ... the glass's (GfxFsKey.glass 2) */
 static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, GfxTex* ds); /* (gfx_d3d12_cmask.h) */
 static int nout_wanted(const GfxDraw* d);
 static float g_vn_f[4];  /* the smooth normals' sun_f (vn_replay): the projection's 1/P00, 1/P11 and P23, from the scene before */
@@ -4317,6 +4320,8 @@ static void draw_encode(const GfxDraw* d)
     }
 #ifdef VANACORE
     if (d->fs.water == GFX_WATER_RAYS && !water_rays_bind(l, d))
+        return;
+    if (d->fs.glass == 2 && glass_rays_ready() && !water_rays_bind(l, d)) /* (the pane's rays: the same tree and words, by its view) */
         return;
 #endif
     if (g_targets_bound == 0 || g_rt->state != D3D12_RESOURCE_STATE_RENDER_TARGET)

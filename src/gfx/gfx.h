@@ -204,7 +204,9 @@ typedef struct GfxFsKey
                    * dust in the air, soft particles lit by the scene */
     uint8_t glass; /* VanaCore's glass (a pack's .uv "glass" line, d3d8_kerb.h relief_build_draw): where stage 6's height map has
                     * red, the sky mirrored in the pane, the sun's glint and, at night, the room's light behind it (gfx_hlsl.c
-                    * emit_glass), over the lit pixel function's finished colour */
+                    * emit_glass), over the lit pixel function's finished colour. 2: the draw's view is in its texture matrix 4, and
+                    * Direct3D 12 traces what the pane mirrors through the zone's meshes (gfx_d3d12_wrays.h glass_rays_bind);
+                    * that back end makes it 1 without the tree, Direct3D 11's functions read it as 1 */
     uint8_t pad[2]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
                      * lib_hash): 120 bytes, the four it gave up GfxVsKey's clip's */
 } GfxFsKey;

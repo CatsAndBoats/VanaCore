@@ -589,6 +589,12 @@ static int relief_build_draw(GfxDraw* d)
     }
     /* a pack's window panes: the height map (stage 6) is there, its red the glass */
     if (built && t0 && t0->kind == O_TEXTURE && t0->uvw && t0->uvw->glass && d->fs.st[6].tex && !d->fs.prog)
+    {
         d->fs.glass = 1;
+        /* the view it is drawn with, for the rays of what it mirrors (Direct3D 12): in texture matrix 4, where its stages and
+         * the late draws' height fog leave it free */
+        if (!d->fs.st[4].tex && !d->fs.hfog && !d->fs.water)
+            memcpy(d->u.texm[4], g_dev.cur.xf[2], sizeof d->u.texm[4]), d->fs.glass = 2;
+    }
     return built;
 }

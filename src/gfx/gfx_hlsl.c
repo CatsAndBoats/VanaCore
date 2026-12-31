@@ -203,6 +203,19 @@ static const char* vs_wvit(const GfxVsKey* k) { return k->inst ? "iwvit" : "u.wv
 /* drawn into the sun's maps (GfxVsKey.shadow 1, 2): depth alone, no colour. Not the water's mirror (GFX_VS_MIRROR), whose
  * position goes through the same matrix and whose colour is the draw's own */
 static int depth_only(const GfxVsKey* k) { return k->shadow && k->shadow != GFX_VS_MIRROR; }
+/* a window's panes (GfxFsKey.glass): over the lit pixel function's colour in the scene's own draw; rays: traced, Direct3D 12 */
+static int glass_on(const GfxFsKey* k, const GfxVsKey* vk)
+{
+    return k->glass && k->st[6].tex && !k->prog && pixel_lit(vk) && !depth_only(vk) && !vk->motion && k->nmap && k->nmap < 4;
+}
+static int glass_rays(const GfxFsKey* k, const GfxVsKey* vk)
+{
+#ifdef VANACORE
+    if (gfx_hlsl_d3d11)
+        return 0;
+#endif
+    return glass_on(k, vk) && k->glass == 2 && !k->water;
+}
 
 /* drawn from the sun: whatever clip-space position the function makes (the camera's, from the
  * transforms or a vertex shader's constants) goes on through the camera's inverse into the sun's
@@ -879,54 +892,6 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
     }
 }
 
-/* GfxFsKey.glass: window panes. Where the height map (stage 6) has red, the surface is glass: over its lit colour, the sky
- * mirrored in it (the zone's fog colour at the horizon, a blue overhead by day, the ground's shade below - as the water's sky,
- * gfx_hlsl_water.h), more of it the shallower the view (a pane's 6% square on, all of it edge on); the sun's and the moon's
- * glint off the pane's bent normal (the normal map's waviness breaks it up, as old glass does); and by night the room's
- * light behind the pane, the glass's own colour lit warm. The world's up comes through the draw's world-view matrix: a zone's
- * pieces stand upright */
-static void emit_glass(Sb* b, const GfxVsKey* vk)
-{
-    char g[96];
-#ifdef VANACORE
-    if (gfx_hlsl_d3d11)
-        snprintf(g, sizeof g, "tx2_6.Sample(smp_6, vin.t0.xy).r");
-    else
-#endif
-        snprintf(g, sizeof g, "tx2[ti[1].z].Sample(smp[si[1].z], vin.t0.xy).r");
-    sb_printf(b,
-        "  {\n"
-        "    float gl_m = %s;\n"
-        "    if (gl_m > 0.01) {\n"
-        "      float3 gl_n = normalize(gl_N), gl_v = normalize(-gl_pe);\n"
-        "      if (dot(gl_n, gl_v) < 0.0) gl_n = -gl_n;\n"
-        "      float3 gl_up = %s;\n"
-        "      float3 gl_r = reflect(-gl_v, gl_n);\n"
-        "      float gl_f = 0.06 + 0.94 * pow(1.0 - saturate(dot(gl_n, gl_v)), 5.0);\n"
-        "      float3 gl_lc = u.ambient.rgb, gl_spc = float3(0.0, 0.0, 0.0);\n",
-        g, vk->inst ? "float3(0.0, 1.0, 0.0)" : "normalize(mul(u.wvit, float4(0.0, -1.0, 0.0, 0.0)).xyz)");
-    for (int i = 0; i < vk->nlights; ++i)
-    {
-        if (vk->light_type[i] != 3)
-            continue;
-        sb_printf(b,
-            "      { Light L = u.light[%d];\n"
-            "        gl_lc += L.ambient.rgb + L.diffuse.rgb * max(dot(gl_up, L.dir.xyz), 0.0);\n"
-            "        gl_spc += L.diffuse.rgb * pow(max(dot(gl_n, normalize(gl_v + L.dir.xyz)), 0.0), 90.0); }\n",
-            i);
-    }
-    sb_printf(b,
-        "      float gl_day = saturate(dot(gl_lc, float3(0.30, 0.59, 0.11)));\n"
-        "      float gl_ry = dot(gl_r, gl_up);\n"
-        "      float3 gl_zen = lerp(float3(0.01, 0.02, 0.05), float3(0.16, 0.28, 0.50), gl_day);\n"
-        "      float3 gl_sky = gl_ry > 0.0 ? lerp(u.fogcolor.rgb, gl_zen, pow(saturate(gl_ry), 0.45))\n"
-        "                                 : u.fogcolor.rgb * lerp(1.0, 0.35, saturate(-gl_ry * 3.0));\n"
-        "      float3 gl_glow = tex.rgb * float3(1.35, 0.95, 0.55) * (1.0 - smoothstep(0.18, 0.45, gl_day));\n"
-        "      cur.rgb = lerp(cur.rgb, gl_sky, gl_m * saturate(gl_f + 0.10)) + gl_m * (gl_spc * 0.9 + gl_glow * 0.85);\n"
-        "    }\n"
-        "  }\n");
-}
-
 /* GfxFsKey.pool: a world draw after the effects ran (d3d8_casters.h late_pool) given the player light's pool as the composite
  * (gfx_d3d12.c fx_comp, player_light) gives the draws before it, over its finished colour: by day what is outside the pool darker
  * by plight2.w, at night the lamp's light in it. Texture matrix 5 holds it (gfx_player_pool): the feet in view space and the
@@ -1159,6 +1124,101 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
 
 #include "gfx_hlsl_water.h" /* emit_water_functions, emit_water_fs: VanaCore's water (GfxFsKey.water) */
 #include "gfx_hlsl_rain.h"  /* emit_rain_functions, emit_wet: the characters wet in the rain (GfxFsKey.wet) */
+
+/* GfxFsKey.glass: window panes. Where the height map (stage 6) has red, the surface is glass: over its lit colour, the sky
+ * mirrored in it (the zone's fog colour at the horizon, a blue overhead by day, the ground's shade below - as the water's sky,
+ * gfx_hlsl_water.h), more of it the shallower the view (a pane's 6% square on, all of it edge on); the sun's and the moon's
+ * glint off the pane's bent normal (the normal map's waviness breaks it up, as old glass does); and by night the room's
+ * light behind the pane, the glass's own colour lit warm. The world's up comes through the draw's world-view matrix: a zone's
+ * pieces stand upright */
+static void emit_glass(Sb* b, const GfxVsKey* vk, int rays)
+{
+    char g[96];
+#ifdef VANACORE
+    if (gfx_hlsl_d3d11)
+        snprintf(g, sizeof g, "tx2_6.Sample(smp_6, vin.t0.xy).r");
+    else
+#endif
+        snprintf(g, sizeof g, "tx2[ti[1].z].Sample(smp[si[1].z], vin.t0.xy).r");
+    sb_printf(b,
+        "  {\n"
+        "    float gl_m = %s;\n"
+        "    if (gl_m > 0.01) {\n"
+        "      float3 gl_n = normalize(gl_N), gl_v = normalize(-gl_pe);\n"
+        "      if (dot(gl_n, gl_v) < 0.0) gl_n = -gl_n;\n"
+        "      float3 gl_up = %s;\n"
+        "      float3 gl_r = reflect(-gl_v, gl_n);\n"
+        "      float gl_f = 0.06 + 0.94 * pow(1.0 - saturate(dot(gl_n, gl_v)), 5.0);\n"
+        "      float3 gl_lc = u.ambient.rgb, gl_lc0 = u.ambient.rgb, gl_spc = float3(0.0, 0.0, 0.0);\n",
+        g, vk->inst ? "float3(0.0, 1.0, 0.0)" : "normalize(mul(u.wvit, float4(0.0, -1.0, 0.0, 0.0)).xyz)");
+    for (int i = 0; i < vk->nlights; ++i)
+    {
+        if (vk->light_type[i] != 3)
+            continue;
+        sb_printf(b,
+            "      { Light L = u.light[%d];\n"
+            "        gl_lc += L.ambient.rgb + L.diffuse.rgb * max(dot(gl_up, L.dir.xyz), 0.0);\n"
+            "        gl_spc += L.diffuse.rgb * pow(max(dot(gl_n, normalize(gl_v + L.dir.xyz)), 0.0), 90.0); }\n",
+            i);
+    }
+    sb_printf(b,
+        "      float gl_day = saturate(dot(gl_lc, float3(0.30, 0.59, 0.11)));\n"
+        "      float gl_ry = dot(gl_r, gl_up);\n"
+        "      float3 gl_zen = lerp(float3(0.01, 0.02, 0.05), float3(0.16, 0.28, 0.50), gl_day);\n"
+        "      float3 gl_sky = gl_ry > 0.0 ? lerp(u.fogcolor.rgb, gl_zen, pow(saturate(gl_ry), 0.45))\n"
+        "                                 : u.fogcolor.rgb * lerp(1.0, 0.35, saturate(-gl_ry * 3.0));\n"
+        /* by night the room's light behind the pane: the glass's own hue, whatever its shade by day, lit warm */
+        "      float3 gl_glow = tex.rgb / max(max(tex.r, max(tex.g, tex.b)), 0.08) * float3(1.0, 0.78, 0.48) * (0.62 * (1.0 - smoothstep(0.18, 0.45, gl_day)));\n");
+    if (rays)
+        /* Direct3D 12, the zone's meshes in a tree (gfx_d3d12_wrays.h glass_rays_bind; the walk and the sky map as the water's rays',
+         * gfx_hlsl_water_rays.h): the pane's mirrored ray into the world by the view's inverse (the frame's words), what it meets
+         * there in its texture and vertex colours under the zone's ambient light and the sun, the street across the way; the kept
+         * sky map where it meets nothing. Faces level with the pane within a hand of it - its own wall and frame - are passed by.
+         * The characters aren't in the tree */
+        sb_printf(b,
+            "      { uint4 rti = g_rtv.Load4(64u);\n"
+            "        float4 m0 = asfloat(g_rtv.Load4(0u)), m1 = asfloat(g_rtv.Load4(16u)), m2 = asfloat(g_rtv.Load4(32u)), m3 = asfloat(g_rtv.Load4(48u));\n"
+            "        float3 gl_ow = gl_pe.x * m0.xyz + gl_pe.y * m1.xyz + gl_pe.z * m2.xyz + m3.xyz;\n"
+            "        float3 gl_dw = normalize(gl_r.x * m0.xyz + gl_r.y * m1.xyz + gl_r.z * m2.xyz);\n"
+            "        float3 gl_nw = normalize(gl_n.x * m0.xyz + gl_n.y * m1.xyz + gl_n.z * m2.xyz);\n"
+            "        if (rti.w > 1u) {\n"
+            "          Texture2D smap = tx2[NonUniformResourceIndex(rti.w - 2u)];\n"
+            "          float el = -gl_dw.y, sa = asin(saturate(el)), saz = atan2(gl_dw.z, gl_dw.x);\n"
+            "          float sx = (saz + 3.1415927) * (" SKYMAP_WS ".0 / 6.2831853);\n"
+            "          float2 st = float2(clamp(sx, 0.5, " SKYMAP_WS ".0 - 0.5), clamp((1.0 - sa / 1.5707963) * " SKYMAP_HS ".0, 0.5, " SKYMAP_HS ".0 - 0.5));\n"
+            "          float4 sm = smap.SampleLevel(smp[si[1].z], st / float2(" SKYMAP_WS ".0 + 1.0, " SKYMAP_HS ".0), 0);\n"
+            "          if (el > 0.0) gl_sky = lerp(gl_sky, sm.rgb, saturate(sm.a));\n"
+            "        }\n"
+            "        if (rti.x == 2u) {\n"
+            "          uint ht; float2 hb;\n"
+            "          g_rts = float4(gl_nw, 0.35);\n"
+            "          float th = bvh_trace(gl_ow + gl_nw * 0.04, gl_dw, 0.03, 160.0, rti.y, rti.z, false, ht, hb);\n"
+            "          g_rts.w = 0.0;\n"
+            "          if (th > 0.0) {\n"
+            "            float3 vc;\n"
+            "            float3 tc = tri_tex(rti.z, ht, hb, min(1.5 + log2(1.0 + (length(gl_pe) + th) * 0.05) * 1.5, 6.0), vc).rgb;\n"
+            "            uint tq = rti.y + ht * 36u;\n"
+            "            float3 nw = cross(asfloat(g_bvh.Load3(tq + 12u)), asfloat(g_bvh.Load3(tq + 24u)));\n"
+            "            nw *= rsqrt(max(dot(nw, nw), 1e-12));\n"
+            "            if (dot(nw, gl_dw) > 0.0) nw = -nw;\n"
+            "            float3 nv = float3(dot(nw, m0.xyz), dot(nw, m1.xyz), dot(nw, m2.xyz));\n"
+            "            float3 wl = gl_lc0;\n");
+    for (int i = 0; rays && i < vk->nlights; ++i)
+        if (vk->light_type[i] == 3)
+            sb_printf(b, "            wl += u.light[%d].diffuse.rgb * saturate(dot(nv, u.light[%d].dir.xyz));\n", i, i);
+    if (rays)
+        sb_printf(b,
+            "            float3 hc = tc * saturate(vc * wl) * 2.0;\n"
+            "            gl_sky = lerp(gl_sky, hc, 1.0 - smoothstep(110.0, 160.0, th));\n"
+            "          }\n"
+            "        }\n"
+            "      }\n");
+    sb_printf(b,
+        "      cur.rgb = lerp(cur.rgb, gl_sky, gl_m * saturate(gl_f + 0.10)) + gl_m * (gl_spc * 0.9 + gl_glow);\n"
+        "    }\n"
+        "  }\n");
+}
+
 #include "gfx_hlsl_wisp.h"  /* emit_wisp_fs: the weathers' dust, mist and leaves (GfxFsKey.rain 4) */
 #include "gfx_hlsl_sand.h"  /* emit_sand_functions, emit_sand_fs: Living Sand's passes (GfxFsKey.sand) */
 
@@ -1264,8 +1324,8 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
         emit_wet(b, vk);
     if (g_hlsl_uvrect && !depth_only(vk) && !vk->motion && k->nmap < 4) /* a fixedwalls wall's tone (emit_fs_signature) */
         sb_printf(b, "  cur.rgb *= g_uvr_tint;\n");
-    if (k->glass && k->st[6].tex && pixel_lit(vk) && !depth_only(vk) && !vk->motion && k->nmap && k->nmap < 4)
-        emit_glass(b, vk);
+    if (glass_on(k, vk))
+        emit_glass(b, vk, glass_rays(k, vk));
     /* [graphics] characters.brightness below 1 (d3d8.c character_light): the characters' finished colour times it, handed over as
      * 1 - k in the ambient's spare alpha (0 for every other draw). After every clamp above, so it is the game's picture dimmed:
      * the light dimmed before them let the clamps stop hiding what the game's light does from frame to frame (white sleeves
@@ -1329,6 +1389,8 @@ char* gfx_hlsl_generate(const GfxVsKey* vk, const GfxFsKey* fk, const uint32_t* 
         if (fk->water == GFX_WATER_RAYS)
             emit_water_rays_functions(&b);
     }
+    if (!water && glass_rays(fk, vk)) /* the walk through the zone's tree, for a window's panes (emit_glass) */
+        emit_water_rays_functions(&b);
     if (fk->wet && !fk->prog && pixel_lit(vk) && !depth_only(vk) && !vk->motion && fk->nmap < 4) /* the rain's (gfx_hlsl_rain.h) */
         emit_rain_functions(&b);
     if (fk->sand && !fk->prog && !vk->prog && !depth_only(vk)) /* Living Sand's (gfx_hlsl_sand.h) */
