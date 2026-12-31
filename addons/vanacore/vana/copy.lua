@@ -386,11 +386,11 @@ local function start_addons(data)
     job = { data = data, plan = plan, stage = 'unload', at = clock(), queue = {} }
 end
 
--- The Alt's files written over by the copy, kept in config\before-copy\<date-time>\, then the Main's written: how many
--- were written, and where the old ones are (nil if none was kept)
-local function write_files(files)
+-- The Alt's files written over by the copy, kept in config\before-copy\<date-time>\ (`keep_in`: another folder than
+-- config\before-copy), then the Main's written: how many were written, and where the old ones are (nil if none was kept)
+local function write_files(files, keep_in)
     local mine = vana.paths.install
-    local root = 'config\\before-copy\\' .. os.date('%Y-%m-%d-%H%M%S')
+    local root = (keep_in or 'config\\before-copy') .. '\\' .. os.date('%Y-%m-%d-%H%M%S')
     local kept, written = false, 0
     for _, f in ipairs(files) do
         if f.before ~= nil then
@@ -487,7 +487,7 @@ local function tick()
         end
         job.stage = 'write'
     elseif job.stage == 'write' then
-        job.written, job.kept = write_files(plan.files)
+        job.written, job.kept = write_files(plan.files, plan.keep_in)
         for _, line in ipairs(plan.plugins) do
             job.queue[#job.queue + 1] = line
         end
@@ -509,6 +509,14 @@ local function tick()
         local data = job.data
         local ok, moved = pcall(place_windows, data)
         moved = ok and moved or 0
+        if job.done ~= nil then
+            local done = job.done
+            local result = { written = job.written or 0, kept = job.kept, moved = moved }
+            job = nil
+            M.refresh_at = clock() + 0.2
+            done(result)
+            return
+        end
         local parts = {}
         local loads = plan.added + #plan.plugins
         parts[#parts + 1] = loads == 0 and 'nothing to load' or (loads .. ' loaded')
@@ -606,6 +614,16 @@ end
 -- a waiting copy (characters.lua), taken up as one sent now
 function copy.take(kind, path)
     take(kind, path)
+end
+
+-- An import's addons (bundle.lua), done in the same stages: `plan` as plan_addons makes it (`keep_in`: where the files
+-- written over are kept), `data`'s windows placed at the end, then `done({ written, kept, moved })`. True, or nil and why.
+function copy.start(plan, data, done)
+    if job ~= nil then
+        return nil, 'another copy of addons is under way'
+    end
+    job = { data = data, plan = plan, stage = 'unload', at = clock(), queue = {}, done = done }
+    return true
 end
 
 -- A copy under way in this game (the Alt's addons copy, or an ask the Main hasn't answered yet)
