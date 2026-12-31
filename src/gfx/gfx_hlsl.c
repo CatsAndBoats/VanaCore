@@ -782,9 +782,11 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    float3 fn = cross(float3(a.x, ddx(%s.t%d.z), a.y), float3(c.x, ddy(%s.t%d.z), c.y));\n"
                      "    uvr_flat = abs(fn.y) / (length(fn) + 1e-20); uvr_fn = fn;\n"
                      "    float2 g = frac(%s.t0.xy) + 1e-4; float m = 4e-3;\n"
-                     /* (a "fixedwalls" texture, the next slot's w 2 and over: a floor only within about 26 degrees of level -
-                      * its steeper faces are walls' shoulders and copings, laid as walls below) */
-                     "    g_uvr_in = uvr_flat > (%s.t%d.w > 1.5 ? 0.9 : 0.68) &&\n"
+                     /* (a "fixedwalls" texture, the next slot's w 2 and over: a floor within about 41 degrees of level, a
+                      * stair's sloping side with its landing; steeper, a wall's shoulder or coping, laid as a wall below.
+                      * At 26 degrees the stairs' sides were walls, their rows by the height twice as long down the slope:
+                      * one blurred block a flight) */
+                     "    g_uvr_in = uvr_flat > (%s.t%d.w > 1.5 ? 0.75 : 0.68) &&\n"
                      "      (%s(all(g >= g_uvr_r.xy - m) && all(g <= g_uvr_r.xy + g_uvr_r.zw + m))) ? 1.0 : 0.0; }\n",
             v, us, v, us + 1, v, us, v, us, v, us + 1, v, us + 1, v, v, us + 1, force ? "true || " : "");
         /* the gradients of both, before either is chosen: in a 2x2 block across the join of two pieces some pixels took the world's
@@ -846,7 +848,7 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      /* ... and the one way round on every wall: the game mirrors the texture from one piece to the next, and
                       * by its sign two pieces of one straight wall ran their bricks against each other (seam_check.py) */
                      "    if (wfix) { ks = 1.0; ksu = 1.0; }\n"
-                     "    float wl = g_uvr_in < 0.5 && uvr_flat < (wfix ? 0.9 : 0.2) && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
+                     "    float wl = g_uvr_in < 0.5 && uvr_flat < (wfix ? 0.75 : 0.2) && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
                      "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
                      "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
                      "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
