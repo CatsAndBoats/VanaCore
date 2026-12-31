@@ -97,6 +97,7 @@ bool opened_there(const Seen& s, ImVec2 at, ImVec2 size)
 }
 
 ImVec2 own_at(const Scaled& s, ImVec2 p);
+ImVec2 to_own(ImVec2 p);
 
 // No click opened `s`: a gamepad's button or a key did, on what ImGui's keyboard focus is on (XIHQ's gamepad moves that, and
 // opens a menu at its bottom right corner, a list under or over it). Or on what the focus isn't on (XIHQ's Select, going over
@@ -132,6 +133,20 @@ const std::string* opened_unclicked(const Seen& s, ImVec2 at, ImVec2 size, ImVec
         }
     }
     return nullptr;
+}
+
+// One of VanaCore's own addons' lists or menus is opening (a drop-down's list, a right-click menu): its addon puts it at `at` every
+// frame, by the click that opened it or what the keyboard focus is on, and it takes the focus. It's where it was opened, and a
+// place set for it is of another time it was open (Seen::menu). They draw what's in it where they put it, so one moved from there
+// had nothing in it but its shadow: VanaGlow's lists, once an imported preset had given one a place (reported 2026-12-31).
+bool opens_as_menu(const Seen& s, bool places, ImVec2 at, ImVec2 size)
+{
+    if (!places || !own_owner(s.owner) || (GImGui->NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasFocus) == 0)
+        return false;
+    if (GetTickCount64() < g_opener.until && (put_by(at, size, g_opener.at) || put_by(at, size, to_own(g_opener.on_screen))))
+        return true;
+    ImVec2 anchor;
+    return opened_unclicked(s, at, size, anchor) != nullptr;
 }
 
 // Where and how big `s` is drawn, by the window it's attached to: Attached::scale and shift

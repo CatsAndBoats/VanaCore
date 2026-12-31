@@ -23,6 +23,7 @@ struct ImGuiWindow;
 //     is scaled, and the mouse over it is taken back into its own pixels, so clicks and drags land where they're drawn.
 //   - a window its addon puts beside another of its windows, or opens from it, is drawn beside that one as it's drawn, at its
 //     scale (layout_attach.h).
+//   - a list or menu of one of VanaCore's own addons opens where its addon puts it: a place set for it isn't used
 // Game thread.
 namespace vanacore::layout {
 
