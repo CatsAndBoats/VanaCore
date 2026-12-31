@@ -505,6 +505,12 @@ local function is_screenshot(command)
     return trim(command):lower():match('^/*(%S+)') == 'screenshot'
 end
 
+-- /screenshot with nothing after it: the shot has what's on the screen, VanaCore's and addons' windows too. Ashita's boot
+-- scripts have "/screenshot hide", which leaves those out
+local function is_plain_screenshot(command)
+    return trim(command):lower():match('^/*screenshot$') ~= nil
+end
+
 -- whether any bind takes screenshots (on Print Screen or not): the window offers the button only while none does
 local function has_screenshot_bind()
     for _, entry in ipairs(state.entries) do
@@ -525,8 +531,9 @@ local function print_screen_bind(list)
     return nil
 end
 
--- Bind Print Screen to take screenshots again. Where the start binds it so (VanaCore does, boot.txt may), the bind is made
--- now and scripts\keybinds.txt's lines for the key go, so the start's is back for good; else a /bind line is saved.
+-- Bind Print Screen to plain /screenshot again. Where the start binds it so (VanaCore does, boot.txt may), the bind is made
+-- now and scripts\keybinds.txt's lines for the key go, so the start's is back for good; else
+-- (boot.txt's says hide, or is another command) a /bind line is saved, which runs after boot.txt.
 local function make_screenshot_bind()
     local was = print_screen_bind(binds.list())
     local before = {}
@@ -534,7 +541,7 @@ local function make_screenshot_bind()
         before[i] = item
     end
     local start = print_screen_bind(binds.base ~= nil and binds.base() or nil)
-    local from_start = start ~= nil and is_screenshot(start.command)
+    local from_start = start ~= nil and is_plain_screenshot(start.command)
     local spec = from_start and start.spec or 'printscreen'
     local command = from_start and start.command or '/screenshot'
     local ok, why = binds.add(spec, command, false)
