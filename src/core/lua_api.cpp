@@ -3855,7 +3855,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "game", &config_game);
     set_function(L, "reload", &config_reload);
     set_function(L, "info", &config_info);
-    lua_confighold::add(L); // hold, release
+    lua_confighold::add(L); // set_all, hold, release
     lua_setfield(L, -2, "config");
     discord::add_lua(L); // vana.discord
 

@@ -144,6 +144,18 @@ function M.rebuild()
     st.rebuild_wanted = true
 end
 
+-- many settings written at once: { { section, key, value or nil }, ... } in one write of the file. One at a time each is
+-- a write of the whole file, and a preset's 1,400 froze the game for 20 seconds. (One at a time still if that fails, or
+-- in a VanaCore without it.)
+function M.set_all(list)
+    if vana.config.set_all ~= nil and vana.config.set_all(list) then
+        return
+    end
+    for _, e in ipairs(list) do
+        vana.config.set(e[1], e[2], e[3])
+    end
+end
+
 -- the clock, as draw.lua's helpers read it too
 local function clock()
     return vana.time.clock()
@@ -807,11 +819,13 @@ end
 
 local function apply_quality(i)
     M.flush()
+    local list = {}
     for full, levels in pairs(QUALITY.values) do
         local section, key = split_key(full)
         local value = levels[i]
-        vana.config.set(section, key, value ~= '' and value or nil)
+        list[#list + 1] = { section, key, value ~= '' and value or nil }
     end
+    M.set_all(list)
     vana.graphics.reload()
     M.rebuild()
 end
@@ -1074,18 +1088,21 @@ function presets.current(id)
     return now
 end
 
--- `parts` are now from the preset `name` (nil: from none)
-function presets.set_current(parts, name)
+-- `parts` are now from the preset `name` (nil: from none). `list`: the settings to write with it (M.set_all), all at once,
+-- so what reads them again does it once
+function presets.set_current(parts, name, list)
+    list = list or {}
     if parts.hud and not parts.options then -- (an options.preset not set goes by hud.preset: kept as it is)
-        vana.config.set('vana', 'options.preset', presets.current('options') or presets.NONE)
+        list[#list + 1] = { 'vana', 'options.preset', presets.current('options') or presets.NONE }
     end
     for _, part in ipairs(presets.PARTS) do
         if parts[part.id] then
-            vana.config.set('vana', part.key, name or (part.id == 'options' and presets.NONE or nil))
+            list[#list + 1] = { 'vana', part.key, name or (part.id == 'options' and presets.NONE or nil) }
             presets.loaded[part.id] = name or false
             presets.base[part.id] = nil
         end
     end
+    M.set_all(list)
 end
 
 -- a preset's name: letters, digits, spaces, - and _ (it names the file an export writes)
@@ -1276,18 +1293,19 @@ function presets.load(entry, only)
             break
         end
     end
+    local list = {}
     for _, k in ipairs(keys) do
         if k.page ~= 'experimental' or has_experimental then
             local full = k.section .. '.' .. k.key
-            vana.config.set(k.section, k.key, entry.values[full])
+            list[#list + 1] = { k.section, k.key, entry.values[full] }
             if k.effect then
-                vana.config.set(k.section, k.key .. '.enabled', entry.values[full .. '.enabled'])
+                list[#list + 1] = { k.section, k.key .. '.enabled', entry.values[full .. '.enabled'] }
             end
         end
     end
+    presets.set_current(parts, entry.name, list)
     vana.graphics.reload()
     M.rebuild()
-    presets.set_current(parts, entry.name)
     st.flash = { name = entry.name, what = 'loaded', at = clock() }
 end
 
@@ -1342,11 +1360,12 @@ end
 -- numbers' ([graphics] nameplates.font, damage.font): theirs stay as they are.
 function presets.vanilla_ui()
     M.flush()
+    local list = {}
     for _, k in ipairs(presets.keys(presets.UI)) do
         if k.section ~= 'vana' then
-            vana.config.set(k.section, k.key, nil)
+            list[#list + 1] = { k.section, k.key }
             if k.effect then
-                vana.config.set(k.section, k.key .. '.enabled', nil)
+                list[#list + 1] = { k.section, k.key .. '.enabled' }
             end
         end
     end
@@ -1358,15 +1377,15 @@ function presets.vanilla_ui()
                     local switch = row.switch
                     if switch ~= nil and switch.section == 'client' and switch.key ~= nil and not switched_off[switch.key] then
                         switched_off[switch.key] = true
-                        vana.config.set('client', switch.key, nil)
+                        list[#list + 1] = { 'client', switch.key }
                     end
                 end
             end
         end
     end
+    presets.set_current(presets.UI, nil, list)
     vana.graphics.reload() -- (the nameplates' settings are [graphics])
     M.rebuild()
-    presets.set_current(presets.UI, nil)
     st.flash = { name = 'Vanilla UI', what = 'loaded', at = clock() }
 end
 
@@ -6185,6 +6204,13 @@ do
     vana.config.set = function(...)
         hud.changed = true
         return config_set(...)
+    end
+    local config_set_all = vana.config.set_all
+    if config_set_all ~= nil then
+        vana.config.set_all = function(...)
+            hud.changed = true
+            return config_set_all(...)
+        end
     end
 end
 

@@ -220,11 +220,143 @@ Text<char> encode<char>(const std::wstring& text)
     return out;
 }
 
-// The file's text with the key set (see set); false when there's nothing to change. `plain` (VanaCore's own files): no
-// comments at all (every comment line, and a "; comment" after a value, goes as the file is written), the key's line is
-// key=value, nullptr takes its line out.
+// A plain file's lines without their comments: every comment line out, and a "; comment" after a value. Whether it had any
 template <class Char>
-bool edit(Text<Char>& all, const std::wstring& section, const std::wstring& key, const wchar_t* value, bool plain)
+bool strip_comments(std::vector<Line<Char>>& lines)
+{
+    bool cleaned = false;
+    std::vector<Line<Char>> kept;
+    for (Line<Char>& line : lines) {
+        size_t at = 0;
+        while (at < line.text.size() && blank(line.text[at]))
+            ++at;
+        if (at < line.text.size() && line.text[at] == Char(';')) {
+            cleaned = true;
+            continue;
+        }
+        size_t from = 0, to = 0;
+        Entry<Char> e{};
+        if (!header(line.text, from, to) && entry(line.text, e)) {
+            const Text<Char> bare = line.text.substr(e.key_from, e.key_to - e.key_from) + Char('=') +
+                                    line.text.substr(e.value_from, e.value_to - e.value_from);
+            if (bare != line.text) {
+                line.text = bare;
+                cleaned = true;
+            }
+        }
+        kept.push_back(std::move(line));
+    }
+    lines = std::move(kept);
+    return cleaned;
+}
+
+// Where a section is (the first of that name, as Windows reads it: its header's line, and the line after its last) and
+// what it has of a key: its first line, and its first commented one. What isn't there is the number of lines
+template <class Char>
+struct Place {
+    size_t start = 0, end = 0;
+    size_t active = 0, commented = 0;
+    size_t last_key = 0; // the section's last key's line, or its header's
+    Entry<Char> active_entry{}, commented_entry{};
+};
+
+template <class Char>
+Place<Char> find_key(const std::vector<Line<Char>>& lines, const std::wstring& section, const std::wstring& key)
+{
+    const size_t none = lines.size();
+    Place<Char> at;
+    at.start = at.end = at.active = at.commented = none;
+    for (size_t i = 0; i < none; ++i) {
+        size_t from = 0, to = 0;
+        if (!header(lines[i].text, from, to))
+            continue;
+        if (at.start != none) {
+            at.end = i;
+            break;
+        }
+        if (same(lines[i].text, from, to, section))
+            at.start = i;
+    }
+    at.last_key = at.start;
+    for (size_t i = at.start + 1; i < at.end; ++i) {
+        Entry<Char> e{};
+        if (!entry(lines[i].text, e))
+            continue;
+        if (!e.commented)
+            at.last_key = i;
+        if (!same(lines[i].text, e.key_from, e.key_to, key))
+            continue;
+        if (!e.commented && at.active == none)
+            at.active = i, at.active_entry = e;
+        else if (e.commented && at.commented == none)
+            at.commented = i, at.commented_entry = e;
+    }
+    return at;
+}
+
+// A key taken out, every copy of it (Windows would read the next): its lines gone from a plain file, else commented out
+// where they are. False when it isn't there
+template <class Char>
+bool remove_key(std::vector<Line<Char>>& lines, const Place<Char>& at, const std::wstring& key, bool plain)
+{
+    if (at.active == lines.size())
+        return false;
+    for (size_t i = at.end; i-- > at.active;) {
+        Entry<Char> e{};
+        if (!entry(lines[i].text, e) || e.commented || !same(lines[i].text, e.key_from, e.key_to, key))
+            continue;
+        if (plain)
+            lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(i));
+        else
+            lines[i].text.insert(e.key_from, 1, Char(';'));
+    }
+    return true;
+}
+
+// One key set in `lines`; false when it's as asked already
+template <class Char>
+bool set_key(std::vector<Line<Char>>& lines, const Change& change, const Text<Char>& newline, bool plain)
+{
+    const Place<Char> at = find_key(lines, change.section, change.key);
+    if (change.gone)
+        return remove_key(lines, at, change.key, plain);
+    const Text<Char> wanted = encode<Char>(change.value);
+    const Text<Char> key_line = encode<Char>(change.key + L"=" + change.value);
+    if (at.start == lines.size()) { // no such section: a new one at the end
+        if (!lines.empty() && lines.back().end.empty())
+            lines.back().end = newline;
+        if (!lines.empty() && !lines.back().text.empty())
+            lines.push_back({Text<Char>(), newline});
+        lines.push_back({encode<Char>(L"[" + change.section + L"]"), newline});
+        lines.push_back({key_line, newline});
+        return true;
+    }
+    if (at.active != lines.size()) {
+        const Entry<Char>& e = at.active_entry;
+        Text<Char>& text = lines[at.active].text;
+        if (text.substr(e.value_from, e.value_to - e.value_from) == wanted)
+            return false;
+        text = text.substr(0, e.value_from) + wanted + text.substr(e.value_to);
+        return true;
+    }
+    if (at.commented != lines.size()) { // the commented line made the key's, its comment after the value kept
+        const Entry<Char>& e = at.commented_entry;
+        Text<Char>& text = lines[at.commented].text;
+        text = text.substr(0, e.semicolon) + text.substr(e.key_from, e.value_from - e.key_from) + wanted + text.substr(e.value_to);
+        return true;
+    }
+    // after the section's last key
+    if (lines[at.last_key].end.empty())
+        lines[at.last_key].end = newline;
+    lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at.last_key) + 1, Line<Char>{key_line, newline});
+    return true;
+}
+
+// The file's text with the keys set (see set), in one reading of its lines however many they are; false when there's
+// nothing to change. `plain` (VanaCore's own files): no comments at all (every comment line, and a "; comment" after a
+// value, goes as the file is written), a key's line is key=value, one that's gone has its line taken out.
+template <class Char>
+bool edit(Text<Char>& all, const std::vector<Change>& changes, bool plain)
 {
     std::vector<Line<Char>> lines = split(all);
     Text<Char> newline;
@@ -235,118 +367,10 @@ bool edit(Text<Char>& all, const std::wstring& section, const std::wstring& key,
         }
     if (newline.empty())
         newline = encode<Char>(L"\r\n");
-    const auto key_line = [&] { return encode<Char>(key + L"=" + value); };
-
-    bool cleaned = false; // a plain file had comments
-    if (plain) {
-        std::vector<Line<Char>> kept;
-        for (Line<Char>& line : lines) {
-            size_t at = 0;
-            while (at < line.text.size() && blank(line.text[at]))
-                ++at;
-            if (at < line.text.size() && line.text[at] == Char(';')) {
-                cleaned = true;
-                continue;
-            }
-            size_t from = 0, to = 0;
-            Entry<Char> e{};
-            if (!header(line.text, from, to) && entry(line.text, e)) {
-                const Text<Char> bare = line.text.substr(e.key_from, e.key_to - e.key_from) + Char('=') +
-                                        line.text.substr(e.value_from, e.value_to - e.value_from);
-                if (bare != line.text) {
-                    line.text = bare;
-                    cleaned = true;
-                }
-            }
-            kept.push_back(std::move(line));
-        }
-        lines = std::move(kept);
-    }
-
-    // the key set in `lines`; false when it's as asked already
-    const auto set_key = [&]() -> bool {
-        // the section (the first of that name, as Windows reads it) and what it has of the key
-        size_t start = lines.size(), end = lines.size();
-        for (size_t i = 0; i < lines.size(); ++i) {
-            size_t from = 0, to = 0;
-            if (!header(lines[i].text, from, to))
-                continue;
-            if (start == lines.size()) {
-                if (same(lines[i].text, from, to, section))
-                    start = i;
-            } else {
-                end = i;
-                break;
-            }
-        }
-        if (start == lines.size()) { // no such section: a new one at the end
-            if (value == nullptr)
-                return false;
-            if (!lines.empty() && lines.back().end.empty())
-                lines.back().end = newline;
-            if (!lines.empty() && !lines.back().text.empty())
-                lines.push_back({Text<Char>(), newline});
-            lines.push_back({encode<Char>(L"[" + section + L"]"), newline});
-            lines.push_back({key_line(), newline});
-            return true;
-        }
-        size_t active = lines.size(), commented = lines.size(), last_key = start;
-        Entry<Char> active_entry{}, commented_entry{};
-        for (size_t i = start + 1; i < end; ++i) {
-            Entry<Char> e{};
-            if (!entry(lines[i].text, e))
-                continue;
-            if (!e.commented)
-                last_key = i;
-            if (!same(lines[i].text, e.key_from, e.key_to, key))
-                continue;
-            if (!e.commented && active == lines.size())
-                active = i, active_entry = e;
-            else if (e.commented && commented == lines.size())
-                commented = i, commented_entry = e;
-        }
-        if (value == nullptr && plain) { // its lines taken out (every one: Windows would read the next)
-            bool removed = false;
-            for (size_t i = end; i-- > start + 1;) {
-                Entry<Char> e{};
-                if (entry(lines[i].text, e) && !e.commented && same(lines[i].text, e.key_from, e.key_to, key)) {
-                    lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(i));
-                    removed = true;
-                }
-            }
-            return removed;
-        }
-        if (value == nullptr) { // commented out where it is, every copy of it: Windows would read the next
-            for (size_t i = active; i < end; ++i) {
-                Entry<Char> e{};
-                if (entry(lines[i].text, e) && !e.commented && same(lines[i].text, e.key_from, e.key_to, key))
-                    lines[i].text.insert(e.key_from, 1, Char(';'));
-            }
-            return active != lines.size();
-        }
-        if (active != lines.size()) {
-            Text<Char>& text = lines[active].text;
-            const Text<Char> now = text.substr(active_entry.value_from, active_entry.value_to - active_entry.value_from);
-            const Text<Char> wanted = encode<Char>(value);
-            if (now == wanted)
-                return false;
-            text = text.substr(0, active_entry.value_from) + wanted + text.substr(active_entry.value_to);
-            return true;
-        }
-        if (commented != lines.size()) { // the commented line made the key's, its comment after the value kept
-            Text<Char>& text = lines[commented].text;
-            text = text.substr(0, commented_entry.semicolon) +
-                   text.substr(commented_entry.key_from, commented_entry.value_from - commented_entry.key_from) + encode<Char>(value) +
-                   text.substr(commented_entry.value_to);
-            return true;
-        }
-        // after the section's last key
-        if (lines[last_key].end.empty())
-            lines[last_key].end = newline;
-        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(last_key) + 1, Line<Char>{key_line(), newline});
-        return true;
-    };
-    if (!set_key() && !cleaned)
+    bool changed = plain && strip_comments(lines);
+    for (const Change& change : changes)
+        changed = set_key(lines, change, newline, plain) || changed;
+    if (!changed)
         return false;
     all.clear();
     for (const Line<Char>& line : lines)
@@ -491,17 +515,11 @@ bool edit_file(const std::wstring& path, const std::vector<Change>& changes, boo
     std::string bytes;
     if (!read_file(path, bytes))
         return false;
-    const auto apply = [&changes, plain](auto& text) {
-        bool changed = false;
-        for (const Change& change : changes)
-            changed = edit(text, change.section, change.key, change.gone ? nullptr : change.value.c_str(), plain) || changed;
-        return changed;
-    };
     if (bytes.size() >= 2 && static_cast<unsigned char>(bytes[0]) == 0xFF && static_cast<unsigned char>(bytes[1]) == 0xFE) {
         // UTF-16 LE with its byte order mark
         std::wstring text((bytes.size() - 2) / 2, L'\0');
         memcpy(text.data(), bytes.data() + 2, text.size() * 2);
-        if (!apply(text))
+        if (!edit(text, changes, plain))
             return true;
         std::string out("\xFF\xFE", 2);
         out.append(reinterpret_cast<const char*>(text.data()), text.size() * 2);
@@ -510,7 +528,7 @@ bool edit_file(const std::wstring& path, const std::vector<Change>& changes, boo
     // bytes: a UTF-8 byte order mark kept out of the way of the first line
     const bool bom = bytes.size() >= 3 && bytes.compare(0, 3, "\xEF\xBB\xBF") == 0;
     std::string text = bom ? bytes.substr(3) : bytes;
-    if (!apply(text))
+    if (!edit(text, changes, plain))
         return true;
     return write_file(path, bom ? "\xEF\xBB\xBF" + text : text, durable);
 }
@@ -544,8 +562,10 @@ std::wstring held_id(const std::wstring& section, const std::wstring& key)
 
 void queue(Change change)
 {
+    // (the lengths first: a preset loaded queues a thousand and a half at once)
     for (Change& pending : g_pending)
-        if (lowered(pending.section) == lowered(change.section) && lowered(pending.key) == lowered(change.key)) {
+        if (pending.key.size() == change.key.size() && pending.section.size() == change.section.size() &&
+            lowered(pending.key) == lowered(change.key) && lowered(pending.section) == lowered(change.section)) {
             pending = std::move(change);
             return;
         }

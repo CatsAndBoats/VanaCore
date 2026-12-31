@@ -287,6 +287,7 @@ frame, on the game's thread.
 | `vana.paths.install`, `.addons`, `.addon`, `.game` | Folders, no trailing backslash |
 | `vana.config.get(section, key[, default]) → text` | A `vanacore.ini` value |
 | `vana.config.set(section, key, value) → bool` | Writes it (`nil` removes) |
+| `vana.config.set_all(list) → bool` | Each `{ section, key, value }` of the list, in one write |
 | `vana.config.game(name) → text \| nil` | A game setting as the ini hands it to the game |
 | `vana.config.reload() → bool` | Take the file up now |
 | `vana.config.info() → { upstream, changed, file }` | |

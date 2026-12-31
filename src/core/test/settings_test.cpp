@@ -9,6 +9,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "../ini.hpp"
 #include "../settings.hpp"
@@ -104,6 +105,28 @@ bool plain(const std::wstring& path)
     return !text.empty() && text.find(L';') == std::wstring::npos;
 }
 
+// Many keys in one call (a preset loaded) leave the file as one call each does
+void many_at_once(const std::wstring& folder)
+{
+    namespace ini = vanacore::ini;
+    const std::wstring laid_out = L"; a note\r\n[graphics]\r\neffects = 1 ; on\r\n;shadows=2\r\nbloom=3\r\n\r\n[client]\r\nchat.x=5\r\n";
+    const std::vector<ini::Change> many = {{L"graphics", L"effects", L"0"}, {L"graphics", L"shadows", L"1"},
+                                           {L"graphics", L"bloom", L"", true}, {L"graphics", L"fog", L"4"},
+                                           {L"client", L"chat.x", L"6"}, {L"client", L"chat.x", L"7"}, {L"vana", L"preset", L"A"},
+                                           {L"client", L"none", L"", true}};
+    const std::wstring once = folder + L"\\once.ini", each = folder + L"\\each.ini";
+    write_utf16(once, laid_out);
+    write_utf16(each, laid_out);
+    bool written = ini::set(once, many);
+    for (const ini::Change& change : many)
+        written = ini::set(each, change.section.c_str(), change.key.c_str(), change.gone ? nullptr : change.value.c_str()) && written;
+    check(written && read_text(once) == read_text(each) && value(once, L"client", L"chat.x") == L"7" &&
+              value(once, L"graphics", L"bloom") == L"<none>" && value(once, L"vana", L"preset") == L"A",
+          "many keys set at once are as each set alone");
+    DeleteFileW(once.c_str());
+    DeleteFileW(each.c_str());
+}
+
 // settings::tick looks once a second
 void next_look()
 {
@@ -188,6 +211,8 @@ int main()
           "a key removed from the copy is its line taken out");
     ini::save(true);
     check(read_text(file).find(L";chat.color=#112233") != std::wstring::npos, "in vanacore.ini it's commented out where it was");
+
+    many_at_once(folder); // 3b
 
     // 4. ini.upstream=1 (set on the copy, so also in the file): the next look takes the file
     check(ini::set(copy, L"client", L"ini.upstream", L"1"), "ini.upstream=1 set");
