@@ -7888,6 +7888,7 @@ local TABS = {
                     row.tip = "The grey square behind an item's icon (item details, equipment, lists, trade).\n"
                         .. 'Tinted: the game\'s square in Colour, with Brightness and Contrast.\n'
                         .. 'Solid colour: filled with Colour.\n'
+                        .. 'Hidden: only slots you put items into (Trade, Deliveries) keep an outline.\n'
                         .. 'Opacity: 100% is the item details window\'s own square.'
                     return row
                 end)(),
