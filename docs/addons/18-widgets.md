@@ -404,6 +404,8 @@ A light saber in place of a character's weapon, which isn't drawn while it's on.
   or less makes all of it bigger or smaller. Those on a shaft keep the hilt where it's held, claws have none, and with `hilt` `false`
   the shaft is of light too. It came with the hilts, in 0.9.104.
 - `lit`: `false` draws the blade in, and `true` out again; its hilt stays (`true`).
+- `length2`, `width2`, `strength2`, `lit2`: the other hand's (those of the main hand). Newer than the rest: a VanaCore from before
+  them gives both hands the main hand's.
 
 ## Elements: `vana.world.element`
 

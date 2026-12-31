@@ -34,14 +34,14 @@ struct Trails {
     unsigned slots = 0;   // a bit each, of the hands
     Trail each[kHeld];    // those hands'
 };
-struct Saber {
+struct Saber { // an array: each hand's
     std::uint32_t id = 0;
     unsigned slots = 0;
-    Colour colour[kHeld]; // each hand's
-    float length = 1.1f, width = 1, strength = 1.5f, resolution = 2;
-    int hilt[kHeld] = {VANACORE_GFX_HILT_CLASSIC, VANACORE_GFX_HILT_CLASSIC}; // each hand's, under 0 none
+    Colour colour[kHeld];
+    float length[kHeld] = {1.1f, 1.1f}, width[kHeld] = {1, 1}, strength[kHeld] = {1.5f, 1.5f}, resolution = 2;
+    int hilt[kHeld] = {VANACORE_GFX_HILT_CLASSIC, VANACORE_GFX_HILT_CLASSIC}; // under 0 none
     int shape[kHeld] = {weaponshapes::kPlain, weaponshapes::kPlain};
-    bool lit = true;
+    bool lit[kHeld] = {true, true};
 };
 struct Asked { // by target index
     std::map<unsigned, Trails> trails;
@@ -368,7 +368,7 @@ constexpr float kBladeFrom = 0.13f; // where a light saber's blade starts, yalms
 float reach(const Saber& saber, int slot)
 {
     const int shape = saber.shape[slot];
-    return shape == weaponshapes::kPlain ? kBladeFrom + saber.length : weaponshapes::reach(shape, saber.length);
+    return shape == weaponshapes::kPlain ? kBladeFrom + saber.length[slot] : weaponshapes::reach(shape, saber.length[slot]);
 }
 
 // Its hilt, lit by as much of the blade as is out; one with a mouth to each side has a short blade there too
@@ -380,7 +380,7 @@ void hilt(const Blade& blade, const Held& held, const Saber& saber, int slot, fl
         return;
     const Vec& a = held.along;
     float one[VANACORE_GFX_HILT_FLOATS] = {held.grip.x, held.grip.y, held.grip.z, a.x, a.y, a.z, held.side.x, held.side.y, held.side.z,
-                                           saber.width, static_cast<float>(design), 0, blade.light * flicker * std::min(saber.strength, 1.5f) / 1.5f};
+                                           saber.width[slot], static_cast<float>(design), 0, blade.light * flicker * std::min(saber.strength[slot], 1.5f) / 1.5f};
     put_ink(one[11], ink(saber.colour[slot], 1));
     vanacore_gfx_hilts(one, 1);
     if (design != VANACORE_GFX_HILT_CROSS || blade.light <= 0.0f)
@@ -389,7 +389,7 @@ void hilt(const Blade& blade, const Held& held, const Saber& saber, int slot, fl
     const std::uint32_t core = ink(mix(colour, {}, 0.88f), 1), round = ink(colour, 0.85f * flicker);
     for (const float way : {-1.0f, 1.0f}) {
         const Vec out = cross(unit(a), held.side) * (way * w), from = held.grip + a * kArms + out * kArmFrom, to = from + out * (kArm * blade.light);
-        g_beams.add({from, to, 0.055f * w, 0.040f * w, VANACORE_GFX_BEAM_ADDED, 0.1f, round, round, 0.7f * saber.strength * flicker});
+        g_beams.add({from, to, 0.055f * w, 0.040f * w, VANACORE_GFX_BEAM_ADDED, 0.1f, round, round, 0.7f * saber.strength[slot] * flicker});
         g_beams.add({from, to, 0.016f * w, 0.010f * w, VANACORE_GFX_BEAM_OVER, 0.5f, core, core, 0});
     }
 }
@@ -397,21 +397,21 @@ void hilt(const Blade& blade, const Held& held, const Saber& saber, int slot, fl
 void light(Blade& blade, const Held& held, const Saber& saber, int slot, float dt)
 {
     const Vec yalm = held.along;
-    const float w = saber.width * length(yalm);
-    blade.light = std::clamp(blade.light + (saber.lit ? dt : -dt) / 0.28f, 0.0f, 1.0f);
+    const float w = saber.width[slot] * length(yalm);
+    blade.light = std::clamp(blade.light + (saber.lit[slot] ? dt : -dt) / 0.28f, 0.0f, 1.0f);
     const float flicker = 0.96f + 0.04f * static_cast<float>(std::sin(g_now * 61.0) * std::sin(g_now * 23.0 + slot));
     hilt(blade, held, saber, slot, w, flicker);
     if (saber.shape[slot] != weaponshapes::kPlain) {
         weaponshapes::show(saber.shape[slot], slot, {held.grip, held.along, held.side},
-                           {saber.colour[slot], saber.length, saber.width, saber.strength, blade.light, flicker, saber.hilt[slot] >= 0}, g_beams);
+                           {saber.colour[slot], saber.length[slot], saber.width[slot], saber.strength[slot], blade.light, flicker, saber.hilt[slot] >= 0}, g_beams);
         return;
     }
     if (blade.light <= 0.0f)
         return;
-    weaponelements::rod(slot, held.grip + yalm * kBladeFrom, held.grip + yalm * (kBladeFrom + saber.length * blade.light), 0.02f * w);
+    weaponelements::rod(slot, held.grip + yalm * kBladeFrom, held.grip + yalm * (kBladeFrom + saber.length[slot] * blade.light), 0.02f * w);
     const Colour colour = saber.colour[slot];
-    const Vec from = held.grip + yalm * kBladeFrom, to = from + yalm * (saber.length * blade.light);
-    g_beams.add({from, to, 0.085f * w, 0.075f * w, VANACORE_GFX_BEAM_ADDED, 0.1f, ink(colour, 0.85f * flicker), ink(colour, 0.85f * flicker), saber.strength * flicker});
+    const Vec from = held.grip + yalm * kBladeFrom, to = from + yalm * (saber.length[slot] * blade.light);
+    g_beams.add({from, to, 0.085f * w, 0.075f * w, VANACORE_GFX_BEAM_ADDED, 0.1f, ink(colour, 0.85f * flicker), ink(colour, 0.85f * flicker), saber.strength[slot] * flicker});
     const std::uint32_t core = ink(mix(colour, {}, 0.88f), 1);
     g_beams.add({from, to, 0.026f * w, 0.021f * w, VANACORE_GFX_BEAM_OVER, 0.5f, core, core, 0});
 }
@@ -461,7 +461,7 @@ void hold(int slot)
         light(blade, held, *saber, slot, fresh ? 0.0f : dt);
     else
         blade.light = 0;
-    if (trail != nullptr && (saber == nullptr || saber->lit))
+    if (trail != nullptr && (saber == nullptr || saber->lit[slot]))
         leave(blade, held, coloured(*trail, saber, slot), saber, slot, fresh);
     else
         blade.path.clear();
@@ -564,9 +564,14 @@ const char* read(lua_State* L, Saber& saber)
     saber.colour[kSub] = saber.colour[kMain];
     if (!read_colour(L, 2, "color2", saber.colour[kSub]))
         wrong = "color2 isn't '#RRGGBB'";
-    read_number(L, 2, "length", 0.2f, 5, saber.length);
-    read_number(L, 2, "width", 0.25f, 4, saber.width);
-    read_number(L, 2, "strength", 0, 4, saber.strength);
+    const auto each = [L](const char* key, const char* other, float least, float most, float (&value)[kHeld]) {
+        read_number(L, 2, key, least, most, value[kMain]);
+        value[kSub] = value[kMain];
+        read_number(L, 2, other, least, most, value[kSub]);
+    };
+    each("length", "length2", 0.2f, 5, saber.length);
+    each("width", "width2", 0.25f, 4, saber.width);
+    each("strength", "strength2", 0, 4, saber.strength);
     read_number(L, 2, "resolution", 1, 4, saber.resolution);
     bool known = read_hilt(L, "hilt", saber.hilt[kMain]);
     saber.hilt[kSub] = saber.hilt[kMain];
@@ -578,7 +583,9 @@ const char* read(lua_State* L, Saber& saber)
     known = read_name(L, "shape2", weaponshapes::kNames, saber.shape[kSub]) && known;
     if (!known)
         wrong = "shape isn't one there is";
-    read_flag(L, 2, "lit", saber.lit);
+    read_flag(L, 2, "lit", saber.lit[kMain]);
+    saber.lit[kSub] = saber.lit[kMain];
+    read_flag(L, 2, "lit2", saber.lit[kSub]);
     return wrong;
 }
 
