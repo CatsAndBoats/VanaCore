@@ -11,7 +11,6 @@
 #define MIRROR_KEEP 4  /* frames after the last call the casters still keep their textures for it */
 #define MIRROR_Z 0.25f /* the mirror's depth: this share of the height over the level, over the view's w; under 1 within any view
                         * narrower than 75 degrees off its axis (the height is less than the distance) */
-#define MIRROR_SLACK 60.0f /* a caster stands where its first vertex is: this much farther than the reach it may still reach in */
 
 static struct
 {
@@ -179,7 +178,6 @@ GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, fl
     g_targets_bound = 0;
     bound_forget();
     g_mir.drawn = g_mir.building = g_mir.dead = 0;
-    const float far2 = reach > 0.0f ? (reach + MIRROR_SLACK) * (reach + MIRROR_SLACK) : 0.0f;
     MirrorView mv; /* (a moving caster's image off the view or under the water: mirror_unseen) */
     float vp[16];
     mat_mul(vp, s->view, s->proj);
@@ -192,14 +190,7 @@ GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, fl
             g_mir.dead++;
             continue;
         }
-        float at[3];
-        if (far2 > 0.0f && caster_at(cs, clip_world, at))
-        {
-            const float dx = at[0] - cam[0], dy = at[1] - cam[1], dz = at[2] - cam[2];
-            if (dx * dx + dy * dy + dz * dz > far2)
-                continue;
-        }
-        if (mirror_unseen(cs, clip_world, &mv))
+        if (mirror_far(cs, clip_world, cam, reach) || mirror_unseen(cs, clip_world, &mv))
             continue;
         g_mir.drawn += (uint32_t)mirror_draw(cs);
     }

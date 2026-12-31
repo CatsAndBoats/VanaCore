@@ -67,6 +67,34 @@ static void ball_box(const uint8_t* p, uint32_t n, uint32_t stride, uint32_t ste
 #endif
 }
 
+/* The box of every vertex of a model the game keeps in a buffer of its own and an effect moves whole (GfxDraw.mover: a ride's land and
+ * track, a door), found once and kept: by where it lies and how many it has, and four of its vertices, since a freed buffer's place is
+ * used again. A ride's land is one draw of 26,000 vertices and 680 yalms: the 32 looked at of it missed 30 yalms of its edge, and it
+ * went out of the water's mirror and the sun's maps while that edge was in the picture (2026-12-30) */
+#define BALL_KEPT 4096u /* (a power of two; a ride has some 3,600 draws. Two that share a place find theirs again each time) */
+static struct { const uint8_t* p; uint32_t n, stride, sum; float lo[3], hi[3]; } g_ball_kept[BALL_KEPT];
+
+static void ball_box_kept(const uint8_t* p, uint32_t n, uint32_t stride, float lo[3], float hi[3])
+{
+    uint32_t sum = 2166136261u;
+    for (uint32_t i = 0; i < 4u; ++i)
+    {
+        uint32_t w[3];
+        memcpy(w, p + (size_t)((uint64_t)(n - 1u) * i / 3u) * stride, sizeof w);
+        for (int j = 0; j < 3; ++j)
+            sum = (sum ^ w[j]) * 16777619u;
+    }
+    const uint32_t at = (uint32_t)(((uintptr_t)p >> 4) * 2654435761u) >> 20;
+    if (g_ball_kept[at].p != p || g_ball_kept[at].n != n || g_ball_kept[at].stride != stride || g_ball_kept[at].sum != sum)
+    {
+        ball_box(p, n, stride, 1u, lo, hi);
+        g_ball_kept[at].p = p, g_ball_kept[at].n = n, g_ball_kept[at].stride = stride, g_ball_kept[at].sum = sum;
+        memcpy(g_ball_kept[at].lo, lo, 12), memcpy(g_ball_kept[at].hi, hi, 12);
+        return;
+    }
+    memcpy(lo, g_ball_kept[at].lo, 12), memcpy(hi, g_ball_kept[at].hi, 12);
+}
+
 /* The ball of a fixed-function draw's vertices (ball: its centre through the draw's own transform, clip space, as caster_at takes
  * a fixed caster's first vertex; *radius in world units, a tenth and a quarter unit spare for the vertices between the ones looked
  * at). 0 where there's none: a vertex shader's (it would have to be run for each vertex looked at), no position the CPU has, a
@@ -86,7 +114,10 @@ static int draw_ball(const GfxDraw* d, float ball[4], float* radius)
         return 0;
     const uint32_t n = (bytes - (uint32_t)at - 12u) / stride + 1u, step = n > BALL_SAMPLES ? n / BALL_SAMPLES : 1u;
     float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
-    ball_box(p + at, n, stride, step, lo, hi);
+    if (d->mover && step > 1u)
+        ball_box_kept(p + at, n, stride, lo, hi);
+    else
+        ball_box(p + at, n, stride, step, lo, hi);
     float o[3], r2 = 0.0f;
     for (int j = 0; j < 3; ++j)
         o[j] = 0.5f * (lo[j] + hi[j]), r2 += 0.25f * (hi[j] - lo[j]) * (hi[j] - lo[j]);
@@ -159,4 +190,25 @@ static int mirror_unseen(const Caster* cs, const float* clip_world, const Mirror
         if (im[0] * mv->side[i][0] + im[1] * mv->side[i][1] + im[2] * mv->side[i][2] + mv->side[i][3] < -r)
             return 1;
     return 0;
+}
+
+#define MIRROR_SLACK 60.0f /* a caster with no ball stands where its first vertex is: this much farther than the reach it may still reach in */
+static int caster_at(const Caster* c, const float* clip_world, float at[3]); /* gfx_sun_cache.h, gfx_d3d11_suncells.h */
+
+/* 1: a caster lies wholly past the mirror's reach (0: no reach, everything's drawn) of cam: its ball, else its first vertex. By the
+ * first vertex alone a ride's land was out of the water until the train came near that one corner of it, up to 660 yalms from the
+ * shore beside the train: its islands had no reflection, and then all at once did (2026-12-30) */
+static int mirror_far(const Caster* cs, const float* clip_world, const float cam[3], float reach)
+{
+    float at[3], r = cs->ball_r;
+    if (!(reach > 0.0f))
+        return 0;
+    if (!ball_at(cs, clip_world, at))
+    {
+        if (!caster_at(cs, clip_world, at))
+            return 0;
+        r = MIRROR_SLACK;
+    }
+    const float dx = at[0] - cam[0], dy = at[1] - cam[1], dz = at[2] - cam[2];
+    return dx * dx + dy * dy + dz * dz > (reach + r) * (reach + r);
 }

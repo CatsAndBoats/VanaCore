@@ -23,8 +23,8 @@ static void ride_draw(uint32_t vb, const float world[16], const float view[16], 
     memcpy(GUEST_PTR(m), world, 64), call(g_dev, D_SetTransform, 2, 256, m);
     memcpy(GUEST_PTR(m), view, 64), call(g_dev, D_SetTransform, 2, 2, m);
     call(g_dev, D_SetRenderState, 2, 27, (uint32_t)blend);          /* ALPHABLENDENABLE */
-    call(g_dev, D_SetRenderState, 2, 19, see_through ? 5u : 2u);    /* SRCBLEND: SRCALPHA, ONE */
-    call(g_dev, D_SetRenderState, 2, 20, see_through ? 6u : 1u);    /* DESTBLEND: INVSRCALPHA, ZERO */
+    call(g_dev, D_SetRenderState, 2, 19, see_through == 1 ? 5u : 2u); /* SRCBLEND: SRCALPHA, ONE */
+    call(g_dev, D_SetRenderState, 2, 20, see_through == 1 ? 6u : see_through ? 2u : 1u); /* DESTBLEND: INVSRCALPHA, ONE (2: added), ZERO */
     call(g_dev, D_SetRenderState, 2, 14, (uint32_t)zwrite);
     call(g_dev, D_SetStreamSource, 3, 0, vb, 16);
     call(g_dev, D_DrawPrimitive, 3, 5, 0, 2);
@@ -33,7 +33,7 @@ static void ride_draw(uint32_t vb, const float world[16], const float view[16], 
 /* A level sheet of a water model an effect slides past a ride, drawn round the camera: made VanaCore's water in a ride's zone, the
  * whole of it, and a tree's sheet in front of it, which writes no depth, stays in front. Laid at the scene's end the water went
  * over the tree. With VanaCore's water off the sheet is the game's own. A sheet waiting far off to the side is no sea: nothing is
- * laid where the ride is. */
+ * laid where the ride is. The land beside it is mirrored in it, wherever the corner is its draw begins at. */
 static void test_ride_sea(void)
 {
     call(g_dev, D_CreateTexture, 7, W, H, 1, 1 /* RENDERTARGET */, 22, 0, g_out);
@@ -108,13 +108,41 @@ static void test_ride_sea(void)
                 CHECK(right == 0x00FF00, "ride's sea (water off, frame %d): %06x (want the game's own sheet, 00ff00)", frame, right);
         }
     }
+    /* a shore 40 ahead, one draw whose first corner is 700 off to the side, past the mirror's reach: it's in the water all the same */
+    const float shore[4][3] = { { -700, 8, -40 }, { 30, 8, -40 }, { -700, -90, -40 }, { 30, -90, -40 } };
+    const uint32_t shore_vb = ride_buffer(shore, 0xFFFF0000u, 0);
+    ws.enabled = 1, ws.mirror = ws.mirror_night = 2.0f, ws.mirror_scale = 0.5f, ws.mirror_reach = 300.0f, ws.shine = 1.0f;
+    d3d8_set_water(&ws), slid[12] = 30.0f;
+    const float fog[2] = { 3000.0f, 5000.0f };
+    memcpy(GUEST_PTR(m), fog, 8), call(g_dev, D_SetRenderState, 2, 36, rd32(m)), call(g_dev, D_SetRenderState, 2, 37, rd32(m + 4)); /* FOGSTART, FOGEND */
+    call(g_dev, D_SetRenderState, 2, 28, 1), call(g_dev, D_SetRenderState, 2, 35, 3); /* FOGENABLE (the world's), FOGTABLEMODE linear */
+    uint32_t red = 0;
+    for (int frame = 0; frame < 40 && red < 0x30; ++frame) /* (its pipelines are built meanwhile) */
+    {
+        call(g_dev, D_BeginScene, 0);
+        call(g_dev, D_SetRenderTarget, 2, surf, depth);
+        clear(0xFF000000u);
+        ride_draw(deck_vb, id, view, 0, 1, 0);
+        ride_draw(shore_vb, tree_at, turn, 1, 1, 0);
+        ride_draw(sea_vb, slid, turn, 1, 1, 0);
+        ride_draw(tree_vb, tree_at, turn, 1, 0, 1);
+        call(g_dev, D_EndScene, 0);
+        call(g_dev, D_SetRenderTarget, 2, g_bb, 0);
+        call(g_dev, D_Present, 4, 0, 0, 0, 0);
+        call(surf, S_LockRect, 3, lr, 0, 0x10 /* READONLY */);
+        red = (rd32(rd32(lr + 4) + (H / 2) * rd32(lr) + 4 * 22) >> 16) & 0xFF;
+        call(surf, S_UnlockRect, 0);
+        Sleep(5);
+    }
+    CHECK(red >= 0x30, "ride's sea: the shore's red in it %02x (want 30 or more)", red);
+    call(g_dev, D_SetRenderState, 2, 28, 0), call(g_dev, D_SetRenderState, 2, 35, 0);
     ws.enabled = 0, d3d8_set_water(&ws);
     d3d8_set_moving_scenery(0);
     memcpy(GUEST_PTR(m), id, 64);
     call(g_dev, D_SetTransform, 2, 2, m), call(g_dev, D_SetTransform, 2, 3, m), call(g_dev, D_SetTransform, 2, 256, m);
     call(g_dev, D_SetRenderState, 2, 27, 0), call(g_dev, D_SetRenderState, 2, 14, 1), call(g_dev, D_SetRenderState, 2, 7, 0);
     call(g_dev, D_SetStreamSource, 3, 0, 0, 0);
-    call(sea_vb, D_Release, 0), call(tree_vb, D_Release, 0), call(deck_vb, D_Release, 0);
+    call(shore_vb, D_Release, 0), call(sea_vb, D_Release, 0), call(tree_vb, D_Release, 0), call(deck_vb, D_Release, 0);
     call(depth, S_Release, 0), call(surf, S_Release, 0), call(scene, D_Release, 0);
 }
 

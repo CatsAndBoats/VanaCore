@@ -12,7 +12,6 @@
 #define MIRROR_KEEP 4  /* frames after the last call the casters still keep their textures for it */
 #define MIRROR_Z 0.25f /* the mirror's depth: this share of the height over the level, over the view's w; under 1 within any view
                         * narrower than 75 degrees off its axis (the height is less than the distance) */
-#define MIRROR_SLACK 60.0f /* a caster stands where its first vertex is: this much farther than the reach it may still reach in */
 
 static struct
 {
@@ -108,9 +107,9 @@ static void mirror_pipe_key(const Caster* cs, PipeKey* pk, uint32_t color_fmt, u
         : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
 }
 
-/* the casters into the mirror's targets, already bound: this frame's own, within the reach (far2 its square, 0 none) of cam, a
+/* the casters into the mirror's targets, already bound: this frame's own, within the reach (yalms, 0 none) of cam, a
  * moving one's image within the view (mv) */
-static void mirror_casters(ID3D12GraphicsCommandList* l, const float* clip_world, const float cam[3], float far2, const MirrorView* mv,
+static void mirror_casters(ID3D12GraphicsCommandList* l, const float* clip_world, const float cam[3], float reach, const MirrorView* mv,
     uint32_t color_fmt, uint32_t depth_fmt)
 {
     D3D12_GPU_VIRTUAL_ADDRESS bound_vb[GFX_NSTREAMS];
@@ -130,14 +129,7 @@ static void mirror_casters(ID3D12GraphicsCommandList* l, const float* clip_world
             g_mir.dead++;
             continue;
         }
-        float at[3];
-        if (far2 > 0.0f && caster_at(cs, clip_world, at))
-        {
-            const float dx = at[0] - cam[0], dy = at[1] - cam[1], dz = at[2] - cam[2];
-            if (dx * dx + dy * dy + dz * dz > far2)
-                continue;
-        }
-        if (mirror_unseen(cs, clip_world, mv))
+        if (mirror_far(cs, clip_world, cam, reach) || mirror_unseen(cs, clip_world, mv))
             continue;
         ID3D12PipelineState* ps = last_ps && last_topo == cs->topo && last_cull == cs->cull && !memcmp(&last, &cs->lib, sizeof last) ? last_ps : NULL;
         if (!ps)
@@ -244,7 +236,7 @@ GfxTex* gfx_scene_mirror(const GfxTex* color, const GfxScene* s, float level, fl
     float vp[16];
     mat_mul(vp, s->view, s->proj);
     mirror_view(&mv, vp, level);
-    mirror_casters(l, clip_world, cam, reach > 0.0f ? (reach + MIRROR_SLACK) * (reach + MIRROR_SLACK) : 0.0f, &mv,
+    mirror_casters(l, clip_world, cam, reach, &mv,
         (uint32_t)g_mir.color->dxfmt, (uint32_t)g_mir.depth->dxfmt);
     g_targets_bound = 0; /* the game's next draw binds its own again */
     drawn_forget();
