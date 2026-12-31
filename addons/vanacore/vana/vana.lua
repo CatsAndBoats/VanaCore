@@ -146,15 +146,22 @@ function M.rebuild()
 end
 
 -- many settings written at once: { { section, key, value or nil }, ... } in one write of the file. One at a time each is
--- a write of the whole file, and a preset's 1,400 froze the game for 20 seconds. (One at a time still if that fails, or
--- in a VanaCore without it.)
+-- a write of the whole file, and a preset's 1,400 froze the game for 20 seconds. (One at a time still in a VanaCore without
+-- it.) True when they were written: all of them, or none where it's one write.
 function M.set_all(list)
-    if vana.config.set_all ~= nil and vana.config.set_all(list) then
-        return
+    if vana.config.set_all ~= nil then
+        local at = vana.time.clock()
+        if vana.config.set_all(list) then
+            return true
+        end
+        return vana.time.clock() - at < 1 and vana.config.set_all(list) == true -- (a moment's hiccup: once more)
     end
     for _, e in ipairs(list) do
-        vana.config.set(e[1], e[2], e[3])
+        if not vana.config.set(e[1], e[2], e[3]) then
+            return false
+        end
     end
+    return true
 end
 
 -- the clock, as draw.lua's helpers read it too
@@ -826,9 +833,12 @@ local function apply_quality(i)
         local value = levels[i]
         list[#list + 1] = { section, key, value ~= '' and value or nil }
     end
-    M.set_all(list)
+    if not M.set_all(list) then
+        return false
+    end
     vana.graphics.reload()
     M.rebuild()
+    return true
 end
 
 -------------------------------------------------------------------------------
@@ -1098,7 +1108,8 @@ function presets.current(id)
 end
 
 -- `parts` are now from the preset `name` (nil: from none). `list`: the settings to write with it (M.set_all), all at once,
--- so what reads them again does it once
+-- so what reads them again does it once. False when they couldn't be written: the parts are still from the preset they were
+-- from (Auto save would write the settings there are over the new one).
 function presets.set_current(parts, name, list)
     list = list or {}
     if parts.hud and not parts.options then -- (an options.preset not set goes by hud.preset: kept as it is)
@@ -1107,11 +1118,23 @@ function presets.set_current(parts, name, list)
     for _, part in ipairs(presets.PARTS) do
         if parts[part.id] and part.key ~= nil then
             list[#list + 1] = { 'vana', part.key, name or (part.id == 'options' and presets.NONE or nil) }
+        end
+    end
+    if not M.set_all(list) then
+        return false
+    end
+    for _, part in ipairs(presets.PARTS) do
+        if parts[part.id] and part.key ~= nil then
             presets.loaded[part.id] = name or false
             presets.base[part.id] = nil
         end
     end
-    M.set_all(list)
+    return true
+end
+
+-- said when a preset, Vanilla UI or a graphics quality couldn't be written: nothing changed
+function presets.not_loaded(what)
+    print('VanaCore: ' .. what .. " wasn't loaded: the settings file is in use. Try again.")
 end
 
 -- a preset's name: letters, digits, spaces, - and _ (it names the file an export writes)
@@ -1344,7 +1367,8 @@ end
 
 -- A preset's settings written (`only`: just these of its parts): every key it names, and every other key of those parts
 -- back to the default; except the Mods page's graphics when the preset holds none of them (one saved before they were part
--- of a preset): those stay as they are, as does a row.preset_optional's the preset hasn't (the title screen's switches)
+-- of a preset): those stay as they are, as does a row.preset_optional's the preset hasn't (the title screen's switches).
+-- False, and said, when they couldn't be written: nothing changed.
 function presets.load(entry, only)
     M.flush()
     local parts = {}
@@ -1370,13 +1394,17 @@ function presets.load(entry, only)
             end
         end
     end
-    presets.set_current(parts, entry.name, list)
+    if not presets.set_current(parts, entry.name, list) then
+        presets.not_loaded('preset "' .. entry.name .. '"')
+        return false
+    end
     if parts.config then
         presets.load_config(entry)
     end
     vana.graphics.reload()
     M.rebuild()
     st.flash = { name = entry.name, what = 'loaded', at = clock() }
+    return true
 end
 
 -- Auto save ([vana] hud.autosave): the presets HUD Layout and Game Options were loaded from take what changed here since
@@ -1453,7 +1481,10 @@ function presets.vanilla_ui()
             end
         end
     end
-    presets.set_current(presets.UI, nil, list)
+    if not presets.set_current(presets.UI, nil, list) then
+        presets.not_loaded('Vanilla UI')
+        return
+    end
     vana.graphics.reload() -- (the nameplates' settings are [graphics])
     M.rebuild()
     st.flash = { name = 'Vanilla UI', what = 'loaded', at = clock() }
@@ -4692,8 +4723,11 @@ function presets.draw_bundled(x, y, w)
         if line(name, presets.BUNDLED_WORDS[i], i == now_at, enabled,
                 enabled and ('Load ' .. name .. ': shadows, occlusion, fog, bloom, god rays, reflections, texture filtering, draw distance, anti-aliasing and glow together.\nNot the resolution, DLSS or the renderer.')
                 or "Needs VanaCore's renderer") then
-            apply_quality(i)
-            st.flash = { name = name, what = 'loaded', at = now }
+            if apply_quality(i) then
+                st.flash = { name = name, what = 'loaded', at = now }
+            else
+                presets.not_loaded(name)
+            end
         end
     end
     return at - y
@@ -7193,8 +7227,9 @@ function presets.command(name, only)
             entry = presets.find(name)
         end
         if entry ~= nil then
-            presets.load(entry, only)
-            print('VanaCore: preset ' .. entry.name .. ' loaded.')
+            if presets.load(entry, only) then
+                print('VanaCore: preset ' .. entry.name .. ' loaded.')
+            end
             return
         end
         local names = {}
