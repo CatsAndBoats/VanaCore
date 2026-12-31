@@ -805,7 +805,9 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                       * squeezed into a sliver too, which the crisp bricks beside it showed up, and a leaning one, up to where
                       * the floors begin: a tower's battered base kept the game's brick size under the plumb wall's, a squashed
                       * course where they met, Upper Jeuno 2026-12-31) */
-                     "    if (wfix) { ks = kv < 0.0 ? -1.0 : 1.0; ksu = ka < 0.0 ? -1.0 : 1.0; }\n"
+                     /* ... and the one way round on every wall: the game mirrors the texture from one piece to the next, and
+                      * by its sign two pieces of one straight wall ran their bricks against each other (seam_check.py) */
+                     "    if (wfix) { ks = 1.0; ksu = 1.0; }\n"
                      "    float wl = g_uvr_in < 0.5 && uvr_flat < (wfix ? 0.9 : 0.2) && hh > 1e-14 && (wfix || (abs(kv) > 1e-4 && abs(ku) <= abs(kv))) &&\n"
                      "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
                      "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
