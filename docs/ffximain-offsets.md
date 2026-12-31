@@ -2434,14 +2434,14 @@ Hard-coded mouse object fields: `+0x4D` state (5 camera drag, 3/6 scroll bars), 
 #### Search results' text (`src/core/searchtext.cpp`)
 
 **Setting:** `[client] search.font`.
-**What it does:** Detours the text draw that cuts to a room, the first time the search results' window (`menu    scresult`) is drawn with its True Font on. While that window is drawn a name is kept as VanaCore's own text and the game draws nothing; anywhere else the draw runs as before. Not undone. It logs `True Font: the search results' names' draw hooked` or `NOT found` once. The window's areas and its count come through `kCentredText` (`chatfont.cpp`), its jobs, races, flags and ranks through `kJobs` and `kJobsOther` (`gamewin_players.h`), and the small pictures after a name through the plain shape draw (`buttons.cpp`). All are kept until the window is drawn, then laid out a row at a time.
+**What it does:** Detours the text draw that cuts to a room, the first time the search results' window (`menu    scresult`) or the Link List (`menu    link12  `) is drawn with its True Font on. While either is drawn a name is kept as VanaCore's own text and the game draws nothing; anywhere else the draw runs as before. Not undone. It logs `True Font: the search results' names' draw hooked` or `NOT found` once. The window's areas and its count come through `kCentredText` (`chatfont.cpp`), its jobs, races, flags and ranks through `kJobs` and `kJobsOther` (`gamewin_players.h`), and the small pictures after a name through the plain shape draw (`buttons.cpp`). All are kept until the window is drawn, then laid out a row at a time.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
 | `kRoomText` (`searchtext.cpp`) | the text draw that cuts to a room (cdecl: room, x, y, text, colour; its end back) | `8B 54 24 10 83 EC 10 85 D2 75 09 0F BF 44 24 18 83 C4 10 C3 53 55 56 57 6A 00 E8` | `detour(at, 7, room_text_hook)` |
 
 **CatsEyeXI address:** `FFXiMain.dll+0x1C84B0` (kRoomText); its call for the results' names is at `+0x1F41E5`.
-**Hard-coded:** the listed player's nation `+0x1C`, race `+0x1D`, rank `+0x1E`, main job `+0x20`, sub job `+0x21`, their levels `+0x22` and `+0x23`, the master level `+0x24` (bit 0 of `+0x25`: known), the search's flags `+0x30`; the window's columns (names 150, the small pictures 238 and 6 apart, areas 270 from its rows' left).
+**Hard-coded:** the listed player's nation `+0x1C`, race `+0x1D`, rank `+0x1E`, main job `+0x20`, sub job `+0x21`, their levels `+0x22` and `+0x23`, the master level `+0x24` (bit 0 of `+0x25`: known), the search's flags `+0x30`; the window's columns (names 150, the small pictures 238 and 6 apart, areas 270 from its rows' left); the Link List's columns (jobs 18, one small picture 156, names 160, areas 270, 3 in from the window; the game's table is at `+0x37D214`).
 
 #### Party member TP bar (`src/core/tpbar.cpp`)
 

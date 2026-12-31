@@ -346,7 +346,8 @@ enum Which {
     kLists = VANA_FONT_LISTS, // Menu Lists: the font sheet text of the windows in kListWindows (the Merit Points menu's), the
                               // menus' keys until its own are set (key_for)
     kMacroNames = VANA_FONT_MACRO_NAMES, // the macro bar's macros' names, drawn whole by macrotext.cpp: the menus' keys until set (key_for)
-    kSearch = VANA_FONT_SEARCH, // the search results' window, drawn whole by searchtext.cpp: the titles' keys until set (key_for)
+    kSearch = VANA_FONT_SEARCH, // the search results' window and the Link List, drawn whole by searchtext.cpp: the titles' keys
+                                // until set (key_for)
     kTips = VANA_FONT_TIPS,
     kTipsTitle = VANA_FONT_TIPS_TITLE, // the tooltips' parts (VANA_TIP_*) in their font at their own sizes: read_part, not read_want
     kTipsType = VANA_FONT_TIPS_TYPE,
@@ -1126,12 +1127,21 @@ bool buttons_set(const wchar_t* ini, int which)
 
 #include "chatfont_title.h" // read_title: the title screen's buttons' own font
 
+// The Link List ("menu    link12  ", the linkshell's members) is the search results' font's while that's on (its lines are drawn
+// as theirs are: searchtext.cpp), else the main menu's with the Linkshell menu's other windows
+bool link_list(const char* layout)
+{
+    return std::memcmp(layout + 0x46, "menu    link12  ", 16) == 0;
+}
+
 // The area of the window of `layout`, by its name (16 letters at +0x46: "menu    " and its own 8). One kWindows doesn't
 // name is the main menu's if it's a list the main menu opens in its place, or one those open in theirs, however deep
 // (hudwin's main_menu_list: laid out where the main menu is, as mainmenu.background takes them): Config's Windows and
 // Log lists kept Global's buttons and the menus' font while Config's own list had the main menu's (reported 2026-11-10)
 int area_of(const char* layout)
 {
+    if (g_want[kSearch].on && link_list(layout))
+        return kSearch;
     const char* name = layout + 0x46;
     const char* own = name + 8;
     if (std::memcmp(name, "menu    ", 8) != 0)

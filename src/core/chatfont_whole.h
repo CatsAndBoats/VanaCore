@@ -18,6 +18,11 @@ bool search_window(const char* layout)
     return layout != nullptr && area_of(layout) == kSearch;
 }
 
+bool link_list_window(const char* layout)
+{
+    return layout != nullptr && link_list(layout);
+}
+
 bool labels_on()
 {
     return g_want[kButtons].on || g_want[kTitles].on || g_want[kMainMenu].on || g_want[kActionMenu].on || g_want[kSearch].on;

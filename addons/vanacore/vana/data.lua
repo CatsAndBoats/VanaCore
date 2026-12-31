@@ -3463,8 +3463,8 @@ TIPS.rows = {
     ['client.chat.border.solid'] = 'Draws the chat border as a plain line in the border colour. Off, the chat\'s corners stay square: cut or rounded corners need this line, or the border at 0%.',
     ['client.input.border.solid'] = 'Draws the chat input border as a plain line in the border colour. Off, its corners stay square: cut or rounded corners need this line, or the border at 0%.',
     ['client.input.hidetab'] = 'Hides the Say / Shout / Linkshell tab above the chat input.',
-    ['client.search.font'] = 'What draws the /sea results: the title, jobs, races, ranks, names and areas. Until set, the Titles\' letters.',
-    ['client.search.font.family'] = 'The search results\' own font, or the default font. Unset, the titles\' font.',
+    ['client.search.font'] = 'What draws the /sea results and the Link List: jobs, races, ranks, names and areas, and the /sea title. Until set, the Titles\' letters.',
+    ['client.search.font.family'] = 'The font of the search results and the Link List, or the default font. Unset, the titles\' font.',
     ['client.search.font.size'] = 'The font\'s size, in pixels at the interface\'s size. Each row is made smaller where it\'s too wide for the window. Unset, the titles\' size. 0 hides the letters.',
     ['client.chattabs.font'] = 'The tabs over the chat log when you open it to scroll (Window, Say, Tell...). True Font writes each tab\'s whole name in its tab, in the font below. Until set, the Titles\' letters.',
     ['client.chat.tabs.names'] = 'Full names (Linkshell 2, Party) or short ones (LS2, PT), which fit the narrow tabs.',
@@ -7629,7 +7629,7 @@ local TABS = {
                 free(slider('Window effects speed', 'client', 'window.effects.speed', 1, 1, 5, 0.25, '%.2fx'), 1, 25),
                 subheader('Help'), -- the help bar, spell details and comments: their letters and True Font
                 area_font('help.font', 15, true),
-                -- the search results' window (/sea), every word of it (search.font: the titles' until set, those the buttons':
+                -- the search results' window (/sea) and the Link List, every word of them (search.font: the titles' until set, those the buttons':
                 -- chatfont.cpp key_for), searchtext.cpp
                 subheader('Search Pages'),
                 area_font('search.font', 11, 'titles.font'),
