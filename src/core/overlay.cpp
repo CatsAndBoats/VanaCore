@@ -59,6 +59,7 @@
 #include "clients.hpp"
 #include "configmenu.hpp"
 #include "gamesettings.hpp"
+#include "gametext.hpp"
 #include "menubuttons.hpp"
 #include "menusort.hpp"
 #include "singlemenu.hpp"
@@ -1086,6 +1087,9 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     const PresentScope in_present;
     if (settings::tick()) // before anything below looks at the ini: a change taken up is read this frame
         settings_changed();
+    if (const std::wstring file = settings::unsaved(); !file.empty())
+        chat::write(chat::kDefaultMode, chat::header() + "Your settings aren't being saved: " + gametext::from_wide(file) +
+                                            " is read-only or in use.", "VanaCore");
     input::modal_frame(); // a file dialog or message box over the game that closed: its clicks are the game's again
     clients::tick(); // who this game is, and the settings another game handed over
     frametime::frame_start();

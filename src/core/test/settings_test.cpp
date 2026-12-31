@@ -9,6 +9,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../ini.hpp"
@@ -135,6 +136,55 @@ void next_look()
 }
 
 } // namespace
+
+// 9. the settings file can't be written: read-only, or another program has it open
+void refused(const std::wstring& mine, const std::wstring& shared)
+{
+    namespace settings = vanacore::settings;
+    namespace ini = vanacore::ini;
+    const auto held = [&] { return CreateFileW(mine.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); };
+
+    write_utf16(mine, L"[graphics]\r\nbloom=1\r\n");
+    std::wstring copy = settings::install(mine, shared);
+    check(ini::set(copy, L"graphics", L"bloom", L"2"), "a change made while another program has the file");
+    HANDLE other = held();
+    check(!ini::save(true) && ini::waiting(), "it can't be saved: kept to try again");
+    check(!settings::reload(), "reload is refused meanwhile");
+    check(value(copy, L"graphics", L"bloom") == L"2", "and the game keeps the change");
+    CloseHandle(other);
+    check(settings::reload() && value(copy, L"graphics", L"bloom") == L"2" && value(mine, L"graphics", L"bloom") == L"2",
+          "with the file free, reload saves it first");
+
+    check(ini::set(copy, L"graphics", L"bloom", L"3"), "a change just before the game ends, the file held for half a second more");
+    other = held();
+    std::thread release([&] { Sleep(600); CloseHandle(other); });
+    settings::shutdown();
+    release.join();
+    check(value(mine, L"graphics", L"bloom") == L"3" && !exists(copy), "it's saved once the file is free");
+
+    copy = settings::install(mine, shared);
+    SetFileAttributesW(mine.c_str(), FILE_ATTRIBUTE_READONLY);
+    check(ini::set(copy, L"graphics", L"bloom", L"4"), "a change with the file read-only");
+    std::wstring told;
+    int times = 0;
+    for (const ULONGLONG until = GetTickCount64() + 22000; GetTickCount64() < until; Sleep(100)) {
+        settings::tick();
+        if (const std::wstring name = settings::unsaved(); !name.empty())
+            told = name, ++times;
+    }
+    check(times == 1 && told == mine.substr(mine.find_last_of(L'\\') + 1), "the player is to be told, once, with the file's name");
+    const ULONGLONG at = GetTickCount64();
+    settings::shutdown();
+    check(GetTickCount64() - at < 2500 && !exists(copy), "the game ends all the same, in under 2.5 seconds");
+    check(value(mine, L"graphics", L"bloom") == L"3", "a read-only file stays as it was");
+    SetFileAttributesW(mine.c_str(), FILE_ATTRIBUTE_NORMAL);
+
+    copy = settings::install(mine, shared);
+    check(ini::set(copy, L"graphics", L"bloom", L"5"), "a change with the file deleted");
+    DeleteFileW(mine.c_str());
+    settings::shutdown();
+    check(!exists(mine), "a deleted settings file stays deleted");
+}
 
 int main()
 {
@@ -306,6 +356,8 @@ int main()
     check(exists(mine), "the file stays");
     check(value(mine, L"graphics", L"bloom") == L"1", "the change waiting is saved as the game ends");
     check(!exists(copy2 + L".writing"), "no .writing file left");
+
+    refused(mine, file); // 9
 
     // cleanup: temp files only
     for (const std::wstring& path : {file, mine, other})

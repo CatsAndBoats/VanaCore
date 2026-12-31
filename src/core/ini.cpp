@@ -552,6 +552,7 @@ bool set_keys(const std::wstring& path, const std::vector<Change>& changes, bool
 // The copy's changes the file is still to get (the latest of each key, in the order they were first made), written once
 // none has come for kSaveAfter: a /vana slider being dragged writes its key every frame
 constexpr ULONGLONG kSaveAfter = 3000;
+constexpr ULONGLONG kLastTries = 1500; // how long the end of the game goes on trying (run_bounded gives it all 3 seconds)
 std::vector<Change> g_pending;
 ULONGLONG g_save_at = 0;
 
@@ -573,19 +574,17 @@ void queue(Change change)
 }
 
 // The pending changes written to the file (g_mutex held): once their time has come, or `now`. Kept to try again later
-// if the file can't be written; a file that isn't there is left that way.
-void save_pending(bool now)
+// if the file can't be written (false); a file that isn't there is left that way.
+bool save_pending(bool now)
 {
     if (g_pending.empty() || (!now && GetTickCount64() < g_save_at))
-        return;
-    if (!exists(g_file)) {
+        return true;
+    if (!exists(g_file) || set_keys(g_file, g_pending, g_plain)) {
         g_pending.clear();
-        return;
+        return true;
     }
-    if (set_keys(g_file, g_pending, g_plain))
-        g_pending.clear();
-    else
-        g_save_at = GetTickCount64() + kSaveAfter;
+    g_save_at = GetTickCount64() + kSaveAfter;
+    return false;
 }
 
 // The text of a file's bytes: UTF-16 with its byte order mark, UTF-8 with one, else the ANSI code page (as Windows'
@@ -644,10 +643,10 @@ bool set(const std::wstring& path, const wchar_t* section, const wchar_t* key, c
     return set(path, std::vector<Change>{{section, key, value != nullptr ? value : L"", value == nullptr}});
 }
 
-void save(bool now)
+bool save(bool now)
 {
     std::lock_guard lock(g_mutex);
-    save_pending(now);
+    return save_pending(now);
 }
 
 bool waiting()
@@ -787,18 +786,23 @@ bool store(const std::wstring& path, const std::vector<Value>& values, bool crea
     }
 }
 
-void drop_copy()
+std::vector<Change> drop_copy()
 {
     std::lock_guard lock(g_mutex);
     if (g_copy.empty())
-        return;
-    save_pending(true);
+        return {};
+    // the last chance to save them: whatever has the file (a virus scan, a backup, an editor) is given a little longer
+    const ULONGLONG until = GetTickCount64() + kLastTries;
+    while (!save_pending(true) && GetTickCount64() < until)
+        Sleep(50);
+    std::vector<Change> unsaved = std::move(g_pending);
     DeleteFileW(g_copy.c_str());
     DeleteFileW((g_copy + L".writing").c_str());
     written();
     g_copy.clear(), g_file.clear();
     g_pending.clear();
     g_held.clear();
+    return unsaved;
 }
 
 void on_write(void (*callback)())

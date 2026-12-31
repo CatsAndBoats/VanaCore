@@ -20,6 +20,22 @@ ULONGLONG g_next = 0;   // the next look, GetTickCount64
 bool g_told = false;    // this change has been logged
 bool g_changed = false; // the file holds a change the copy doesn't, as of the last look
 
+// The game's changes that can't be written to the file: tried every 3 seconds, and worth telling the player of after
+// kUnsavedTries (a virus scan or a backup has it for less)
+constexpr int kUnsavedTries = 5;
+int g_unsaved_tries = 0;
+bool g_unsaved_told = false; // once a session
+
+void save()
+{
+    if (ini::save()) {
+        if (!ini::waiting())
+            g_unsaved_tries = 0;
+    } else if (++g_unsaved_tries == 1) {
+        log::write(L"Settings: %ls couldn't be written (read-only, or another program has it); will try again", g_file.c_str());
+    }
+}
+
 // A file's time and size: the file is read again only when it or the copy changed (or every 10 seconds)
 struct Stamp {
     ULONGLONG time = 0, size = 0;
@@ -135,10 +151,12 @@ bool look()
     return !same(saved(copy), saved(file));
 }
 
-// The file's settings over the copy's: everything changed in it since is the game's from now on
+// The file's settings over the copy's: everything changed in it since is the game's from now on. Not while the game's own
+// changes can't be saved: the file's older values would go over them
 bool take_up()
 {
-    ini::save(true); // the game's own changes into the file first, so taking it up keeps them
+    if (!ini::save(true)) // the game's own changes into the file first, so taking it up keeps them
+        return false;
     // the copy's own debug views and held keys stay as they are; the file's are never taken
     std::vector<ini::Value> file, copy;
     if (!exists(g_file) || !ini::load(g_file, file) || !ini::load(g_copy, copy))
@@ -302,7 +320,7 @@ bool tick()
 {
     if (g_copy.empty())
         return false;
-    ini::save(); // the game's changes into the file, once they've stopped for a few seconds
+    save(); // the game's changes into the file, once they've stopped for a few seconds
     const ULONGLONG now = GetTickCount64();
     if (now < g_next)
         return false;
@@ -331,11 +349,26 @@ bool tick()
     return false;
 }
 
+std::wstring unsaved()
+{
+    if (g_unsaved_told || g_unsaved_tries < kUnsavedTries)
+        return {};
+    g_unsaved_told = true;
+    return g_file.substr(g_file.find_last_of(L"\\/") + 1);
+}
+
 void shutdown()
 {
     if (g_copy.empty())
         return;
-    ini::drop_copy();
+    const std::vector<ini::Change> lost = ini::drop_copy();
+    if (!lost.empty()) {
+        std::wstring names; // (the settings, not their values)
+        for (std::size_t i = 0; i < lost.size() && i < 20; ++i)
+            names += (i > 0 ? L", [" : L"[") + lost[i].section + L"] " + lost[i].key;
+        log::write(L"Settings: %ls couldn't be written as the game ended (read-only, or another program has it): %d not saved: %ls%ls",
+                   g_file.c_str(), static_cast<int>(lost.size()), names.c_str(), lost.size() > 20 ? L", ..." : L"");
+    }
     g_copy.clear(), g_folder.clear();
 }
 

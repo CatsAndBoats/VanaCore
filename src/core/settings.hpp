@@ -25,7 +25,12 @@ std::wstring install(const std::wstring& file, const std::wstring& shared);
 // the file's settings); without, it's logged once and left (pending() is true). True when the copy changed (read it again).
 bool tick();
 
-// Takes the file's current contents up now, whatever ini.upstream says. False if that couldn't be done.
+// The settings file's name, once a session, when the game's changes haven't been written to it for some 15 seconds: the player
+// is told (overlay.cpp). "" otherwise.
+std::wstring unsaved();
+
+// Takes the file's current contents up now, whatever ini.upstream says. False if that couldn't be done, or the game's own
+// changes couldn't be saved to it first (the copy stays as it was).
 bool reload();
 
 // [client] ini.upstream, as the copy has it.
@@ -54,7 +59,7 @@ bool process_running(unsigned long pid);
 // (ini::set on the copy, so the file has it too). Returns the keys changed, or -1 when there is no copy or `from` isn't there.
 int merge(const std::wstring& from);
 
-// End of the game: what's still to be saved is, and the copy is deleted.
+// End of the game: what's still to be saved is (what can't be is logged), and the copy is deleted.
 void shutdown();
 
 } // namespace vanacore::settings
