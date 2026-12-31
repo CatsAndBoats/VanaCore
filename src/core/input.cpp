@@ -169,6 +169,8 @@ HRESULT STDMETHODCALLTYPE enum_devices(IDirectInput8A* self, DWORD type, LPDIENU
         const bool by_game = pads_only && searched_by_game(callback);
         if (by_game && !g_is_xinput_tried.exchange(true))
             hook_is_xinput();
+        if (by_game)
+            recount_xinput(callback);
         const ULONGLONG retry_ms = g_retry_ms.load(std::memory_order_relaxed);
         if (!pads_only || retry_ms == 0)
             return g_enum_devices(self, type, callback, context, flags);
