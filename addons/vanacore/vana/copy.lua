@@ -25,7 +25,7 @@ itself (LuAshitacast's job files, xiui's satchel state, tCrossBar's binding fold
 settings.xml for every character), nor plugins' (theirs are one file for every character already). An addon whose settings
 change is unloaded first (its unload handlers save what it holds, which would write over the copy), the files written, then
 it's loaded again. Each file of the Alt's that's written over is kept in config\before-copy\<date-time>\, at the same path
-under it.
+under it, as it is once its addon has unloaded; one that can't be kept, or whose addon doesn't unload, isn't written over.
 
 Loaded by vana.lua with `local M = ...`; the functions are M.copy.
 --]]
@@ -89,6 +89,15 @@ local function read_file(path)
     end
     local text = file:read('*a')
     file:close()
+    return text
+end
+
+-- a settings file as it is now: its text, nil when there's none, or false when it's there and can't be read
+local function read_now(path)
+    local text = read_file(path)
+    if text == nil and vana.fs.exists(path) then
+        return false
+    end
     return text
 end
 
@@ -292,10 +301,9 @@ end
 local function plan_addons(data, me)
     local install, mine = data.install, vana.paths.install
     local files, owners = {}, {}
-    local function consider(rel, text, owner)
-        local now = read_file(mine .. '\\' .. rel)
-        if now ~= text then
-            files[#files + 1] = { rel = rel, text = text, before = now }
+    local function consider(rel, text, owner, addon)
+        if read_now(mine .. '\\' .. rel) ~= text then
+            files[#files + 1] = { rel = rel, text = text, addon = addon.name, source = addon.source }
             owners[owner] = true
         end
     end
@@ -317,7 +325,7 @@ local function plan_addons(data, me)
                 for _, file in ipairs(vana.fs.list(from, '', 'files') or {}) do
                     local text = read_file(from .. '\\' .. file)
                     if text ~= nil and settings_file(text) then
-                        consider(base .. ashita_folder(me) .. '\\' .. file, text, n)
+                        consider(base .. ashita_folder(me) .. '\\' .. file, text, n, a)
                     end
                 end
             elseif a.source == 'vanacore' and own[n] ~= nil then
@@ -326,7 +334,7 @@ local function plan_addons(data, me)
                 for _, file in ipairs(vana.fs.list(from, '', 'files') or {}) do
                     local text = read_file(from .. '\\' .. file)
                     if text ~= nil then
-                        consider(base .. vanacore_folder(me) .. '\\' .. file, text, n)
+                        consider(base .. vanacore_folder(me) .. '\\' .. file, text, n, a)
                     end
                 end
             end
@@ -386,28 +394,96 @@ local function start_addons(data)
     job = { data = data, plan = plan, stage = 'unload', at = clock(), queue = {} }
 end
 
--- The Alt's files written over by the copy, kept in config\before-copy\<date-time>\ (`keep_in`: another folder than
--- config\before-copy), then the Main's written: how many were written, and where the old ones are (nil if none was kept)
-local function write_files(files, keep_in)
-    local mine = vana.paths.install
-    local root = (keep_in or 'config\\before-copy') .. '\\' .. os.date('%Y-%m-%d-%H%M%S')
-    local kept, written = false, 0
-    for _, f in ipairs(files) do
-        if f.before ~= nil then
-            local to = mine .. '\\' .. root .. '\\' .. f.rel
-            vana.fs.create_dir(folder_of(to))
-            if vana.fs.write(to, f.before) then
-                kept = true
-            end
-        end
-        local to = mine .. '\\' .. f.rel
-        vana.fs.create_dir(folder_of(to))
-        if vana.fs.write(to, f.text) then
-            written = written + 1
+-- the addons loaded now, each by its kind and its name as it compares (not one that crashed: it saves nothing more)
+local function loaded_set()
+    local set = {}
+    for _, a in ipairs(vana.addons.loaded()) do
+        if a.state ~= 0 then
+            set[a.source .. '\0' .. norm(a.name)] = true
         end
     end
-    return written, kept and root or nil
+    return set
 end
+
+-- One of the files: the old one, as it is now (its addon has unloaded, and may have saved it as it did), kept under `root`,
+-- then the new one written. True when it was, false when it's the same already; nil and why when it's left as it was: the old
+-- one can't be read or kept, or the new one can't be written.
+local function write_one(f, root)
+    local mine = vana.paths.install
+    local path = mine .. '\\' .. f.rel
+    local before = read_now(path)
+    if before == false then
+        return nil, "it can't be read"
+    end
+    local text = f.text
+    if f.merge ~= nil then
+        text = f.merge(before)
+        if text == nil then
+            return nil, "its settings can't be made out"
+        end
+    end
+    if before == text then
+        return false
+    end
+    if before ~= nil then
+        local to = mine .. '\\' .. root .. '\\' .. f.rel
+        vana.fs.create_dir(folder_of(to))
+        local ok, why = vana.fs.write(to, before)
+        if not ok then
+            return nil, "it couldn't be kept: " .. tostring(why)
+        end
+        f.kept = true
+    end
+    vana.fs.create_dir(folder_of(path))
+    local ok, why = vana.fs.write(path, text)
+    if not ok then
+        return nil, tostring(why)
+    end
+    return true
+end
+
+-- The files written, each once the one it's written over is kept in config\before-copy\<date-time>\ (`keep_in`: another folder
+-- than config\before-copy); one of an addon that's still loaded isn't (it would save its own over it, or lose what it holds).
+-- How many were written, where the old ones are (nil if none was kept), and the files left as they were: { addon = name }.
+-- `f.merge`, where a file has one, makes its text from the one there now.
+local function write_files(files, keep_in)
+    local root = (keep_in or 'config\\before-copy') .. '\\' .. os.date('%Y-%m-%d-%H%M%S')
+    local kept, written, left = false, 0, {}
+    local loaded = loaded_set()
+    for _, f in ipairs(files) do
+        local ok, why
+        if loaded[f.source .. '\0' .. norm(f.addon)] then
+            why = "the addon didn't unload"
+        else
+            ok, why = write_one(f, root)
+        end
+        kept = kept or f.kept == true
+        if ok then
+            written = written + 1
+        elseif ok == nil then
+            left[#left + 1] = { addon = f.addon }
+            vana.log('copy: ' .. f.rel .. ' left as it was: ' .. why)
+        end
+    end
+    return written, kept and root or nil, left
+end
+
+-- " 2 addon settings files were left as they were: Bars, Timers.", or '' when none was
+local function left_text(left)
+    if left == nil or #left == 0 then
+        return ''
+    end
+    local names, has = {}, {}
+    for _, f in ipairs(left) do
+        if not has[f.addon] then
+            has[f.addon] = true
+            names[#names + 1] = f.addon
+        end
+    end
+    return ' ' .. #left .. (#left == 1 and ' addon settings file was left as it was: ' or ' addon settings files were left as they were: ')
+           .. table.concat(names, ', ') .. '.'
+end
+copy.left_text = left_text
 
 -- The Main's windows put here: the same place on a screen of the same size, else in proportion (share.fit). An addon's
 -- text and shapes not drawn here are left (they're moved by an offset from where they're drawn). How many moved.
@@ -487,12 +563,16 @@ local function tick()
         end
         job.stage = 'write'
     elseif job.stage == 'write' then
-        job.written, job.kept = write_files(plan.files, plan.keep_in)
+        job.written, job.kept, job.left = write_files(plan.files, plan.keep_in)
         for _, line in ipairs(plan.plugins) do
             job.queue[#job.queue + 1] = line
         end
+        local loaded = loaded_set()
         for _, line in ipairs(plan.load) do
-            job.queue[#job.queue + 1] = line
+            local name, source = line:match('^/addon load (.+) (%S+)$')
+            if name == nil or not loaded[source .. '\0' .. norm(name)] then -- (one that didn't unload is still there)
+                job.queue[#job.queue + 1] = line
+            end
         end
         job.stage, job.at = 'load', now
     elseif job.stage == 'load' then
@@ -511,7 +591,7 @@ local function tick()
         moved = ok and moved or 0
         if job.done ~= nil then
             local done = job.done
-            local result = { written = job.written or 0, kept = job.kept, moved = moved }
+            local result = { written = job.written or 0, kept = job.kept, left = job.left or {}, moved = moved }
             job = nil
             M.refresh_at = clock() + 0.2
             done(result)
@@ -524,7 +604,7 @@ local function tick()
                             .. (#plan.unload > 0 and ' (' .. #plan.unload .. ' reloaded)' or '')
         parts[#parts + 1] = moved .. (moved == 1 and ' window' or ' windows') .. ' moved'
         report(data, data.from_name .. "'s addons and plugins copied: " .. table.concat(parts, ', ') .. '.'
-                     .. (job.kept and (' The old files are in ' .. job.kept .. '.') or ''))
+                     .. (job.kept and (' The old files are in ' .. job.kept .. '.') or '') .. left_text(job.left))
         job = nil
         M.refresh_at = clock() + 0.2 -- (the Addons and Plugins pages built again)
     end
@@ -617,7 +697,7 @@ function copy.take(kind, path)
 end
 
 -- An import's addons (bundle.lua), done in the same stages: `plan` as plan_addons makes it (`keep_in`: where the files
--- written over are kept), `data`'s windows placed at the end, then `done({ written, kept, moved })`. True, or nil and why.
+-- written over are kept), `data`'s windows placed at the end, then `done({ written, kept, left, moved })`. True, or nil and why.
 function copy.start(plan, data, done)
     if job ~= nil then
         return nil, 'another copy of addons is under way'

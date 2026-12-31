@@ -37,6 +37,7 @@ local function norm(name)
     return (tostring(name or ''):lower():gsub('[^%w]', ''))
 end
 
+-- its text, or nil: there's none, or it can't be read
 local function read_file(path)
     local file = io.open(path, 'rb')
     if file == nil then
@@ -262,9 +263,14 @@ end
 -- Windower's settings.xml: a part for everyone (<global>) and one a character
 -------------------------------------------------------------------------------
 
+-- its text without a byte order mark, comments and the <?xml ?> line (one written by hand can be without that)
+local function xml_plain(text)
+    return (text:gsub('^\239\187\191', ''):gsub('<!%-%-.-%-%->', ''):gsub('^%s*<%?xml[^>]*%?>', ''))
+end
+
 -- { order = { names }, [name] = its inside }, the names lower case, or nil when it isn't one
 local function xml_parts(text)
-    local body = text:gsub('<!%-%-.-%-%->', ''):match('^%s*<%?xml[^>]*%?>%s*<settings[^>]*>(.*)</settings>%s*$')
+    local body = xml_plain(text):match('^%s*<settings[^>]*>(.*)</settings>%s*$')
     if body == nil then
         return nil
     end
@@ -338,9 +344,20 @@ local function scrub_xml(text, names, me)
     return #out.order > 0 and xml_text(out) or nil
 end
 
--- What came in, over the file there is now: the other characters' parts stay
+-- a settings.xml with nothing in it: an empty file, or an empty <settings>
+local function xml_empty(text)
+    local plain_text = xml_plain(text)
+    return plain_text:match('^%s*$') ~= nil or plain_text:match('^%s*<settings[^>]*/>%s*$') ~= nil
+           or plain_text:match('^%s*<settings[^>]*>%s*</settings>%s*$') ~= nil
+end
+
+-- What came in, over the file there is now (`before`; nil: none): the other characters' parts stay. nil when either can't be
+-- made out: a file there is isn't written over without what's in it.
 local function merge_xml(text, before, me)
-    local new, old = xml_parts(text), before ~= nil and xml_parts(before) or { order = {} }
+    local new, old = xml_parts(text), { order = {} }
+    if before ~= nil and not xml_empty(before) then
+        old = xml_parts(before)
+    end
     if new == nil or old == nil then
         return nil
     end
@@ -483,7 +500,8 @@ function bundle.sorted(data)
     return here, missing
 end
 
--- where a file of `data` goes here (from VanaCore's folder), and its text as it's written; nil when it isn't what it says
+-- where a file of `data` goes here (from VanaCore's folder), and its text as it's written, or (a settings.xml) what makes that
+-- from the file there is then; nil when it isn't what it says
 local function place_file(f, name, me, own, config)
     local n = norm(name)
     if f.store == 'json' then
@@ -499,8 +517,10 @@ local function place_file(f, name, me, own, config)
         end
         return 'config\\addons\\' .. (config[n] or name) .. '\\' .. me.ashita .. '\\' .. f.file, f.text
     elseif f.store == 'xml' and f.kind == 'windower' then
-        local rel = 'addons\\windower\\' .. name .. '\\data\\settings.xml'
-        return rel, merge_xml(f.text, read_file(vana.paths.install .. '\\' .. rel), me)
+        if xml_parts(f.text) == nil then
+            return nil
+        end
+        return 'addons\\windower\\' .. name .. '\\data\\settings.xml', nil, function (before) return merge_xml(f.text, before, me) end
     end
     return nil
 end
@@ -531,13 +551,14 @@ function bundle.apply(data, from, screen, windows)
     for _, f in ipairs(data.files) do
         local name = names[f.kind .. '/' .. f.addon:lower()]
         if name ~= nil then
-            local rel, text = place_file(f, name, me, own, config)
-            if rel == nil or text == nil then
+            local rel, text, merge = place_file(f, name, me, own, config)
+            if rel == nil then
                 refused = refused + 1
             else
+                -- (read again as it's written, once its addon has unloaded: copy.lua's write_files)
                 local before = read_file(install .. '\\' .. rel)
-                if before ~= text then
-                    plan.files[#plan.files + 1] = { rel = rel, text = text, before = before }
+                if before == nil or before ~= (merge ~= nil and merge(before) or text) then
+                    plan.files[#plan.files + 1] = { rel = rel, text = text, merge = merge, addon = name, source = f.kind }
                     changed[f.kind .. '/' .. name:lower()] = true
                 end
             end
@@ -569,6 +590,7 @@ function bundle.apply(data, from, screen, windows)
         print('VanaCore: addons from "' .. from .. '": ' .. #added .. ' loaded, ' .. done.written .. ' settings '
               .. (done.written == 1 and 'file' or 'files') .. ' written.'
               .. (done.kept ~= nil and ' Your old ones are in ' .. done.kept .. '.' or '')
+              .. M.copy.left_text(done.left)
               .. (refused > 0 and ' ' .. refused .. ' left out: not settings files.' or '')
               .. (#missing > 0 and ' Not installed here: ' .. table.concat(missing, ', ') .. '.' or ''))
     end)
