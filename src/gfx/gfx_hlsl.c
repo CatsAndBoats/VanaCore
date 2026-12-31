@@ -819,10 +819,25 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                       * wall wasn't dead along it - diagonal bricks on a parapet's cap - and straightening them face by face
                       * moved the cap's joints off its side's. By the wall's own run, one set of joint planes cuts every
                       * face of it; the cost is a jump at each corner of a many-sided tower, as at any corner) */
-                     "    if (wfix && wbest < 0.9995) wdir = wt.x < -1e-6 || (abs(wt.x) <= 1e-6 && wt.y < 0.0) ? -wt : wt;\n"
+                     /* ... to the nearest 3.75 degrees, not as measured: the run comes from the pixel's own gradients, a
+                      * fraction of a degree off from pixel to pixel and with every turn of the camera, and a wall's place
+                      * along a run that wavers slid by a third of a brick - the joints smeared into streaks and crawled as
+                      * the camera turned (Upper Jeuno, 2026-12-31). The steps hold every wall a town is built of (15, 22.5,
+                      * 30, 45 degrees and their halves) exactly, and one between them to under 2 degrees */
+                     "    if (wfix && wbest < 0.9995) {\n"
+                     "      float2 wn = wt.x < -1e-6 || (abs(wt.x) <= 1e-6 && wt.y < 0.0) ? -wt : wt;\n"
+                     "      float wa = round(atan2(wn.y, wn.x) * 15.2788745) * 0.0654498469;\n"
+                     "      wdir = float2(cos(wa), sin(wa)); }\n"
                      "    float along = dot(float2(%s.t%d.x, %s.t%d.y * wq), wdir);\n"
                      "    float2 ga = float2(dot(float2(wd1.x, wd1.y * wq), wdir), dot(float2(wd2.x, wd2.y * wq), wdir));\n"
+                     /* the game's scales over the run and the height, solved from both gradients (ka, kv, ku again): each
+                      * projected on its own took in the other's share with the view's angle, and where that carried one
+                      * across a power of two the wall's texture doubled or halved as the camera turned */
+                     "    float kdet = ga.x * gh.y - ga.y * gh.x;\n"
                      "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
+                     "    if (abs(kdet) > 1e-3 * length(ga) * length(gh)) {\n"
+                     "      ka = (gd1.x * gh.y - gd2.x * gh.x) / kdet; ku = (ga.x * gd2.x - ga.y * gd1.x) / kdet;\n"
+                     "      kv = (ga.x * gd2.y - ga.y * gd1.y) / kdet; ks = (kv < 0.0 ? -1.0 : 1.0) * exp2(round(log2(max(abs(kv), 1e-30)))); }\n"
                      "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
                      /* ("fixedwalls", the slot's w 2: the map's own scale, and every wall - one the game lays sideways or
                       * squeezed into a sliver too, which the crisp bricks beside it showed up, and a leaning one, up to where
@@ -849,10 +864,8 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "      float2 fg = abs(fdet) > 1e-30 ? float2(gd1.x * fi2.y - gd2.x * fi1.y, fi1.x * gd2.x - fi2.x * gd1.x) / fdet : float2(1.0, 0.0);\n"
                      "      float2 fd = dot(fg, fg) > 1e-24 ? normalize(fg) : float2(1.0, 0.0);\n"
                      "      if (fd.x < -1e-6 || (abs(fd.x) <= 1e-6 && fd.y < 0.0)) fd = -fd;\n"
-                     "      if (abs(fd.x) > 0.9995) fd = float2(1.0, 0.0);\n"
-                     "      else if (abs(fd.y) > 0.9995) fd = float2(0.0, 1.0);\n"
-                     "      else if (abs(fd.x + fd.y) * 0.70711 > 0.9995) fd = float2(0.70711, 0.70711);\n"
-                     "      else if (abs(fd.x - fd.y) * 0.70711 > 0.9995) fd = float2(0.70711, -0.70711);\n"
+                     "      { float fa = round(atan2(fd.y, fd.x) * 15.2788745) * 0.0654498469;\n" /* (in 3.75-degree steps, as the walls') */
+                     "        fd = float2(cos(fa), sin(fa)); }\n"
                      "      float2 fp = float2(-fd.y, fd.x), fpi = float2(%s.t%d.x, %s.t%d.y * wq);\n"
                      "      %s.t0.xy = float2(dot(fpi, fd), dot(fpi, fp) / wq);\n"
                      "      g_uvr_d1 = float2(dot(fi1, fd), dot(fi1, fp) / wq); g_uvr_d2 = float2(dot(fi2, fd), dot(fi2, fp) / wq);\n"
