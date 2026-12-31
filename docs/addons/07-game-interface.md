@@ -277,7 +277,7 @@ The first window of that name that's up, as it stands, or `nil`:
   `players`; `zone` is the id of the zone they're in (`vana.gamedata.zones[p.zone].name`), 0 when the server gave none. It's
   read from the list itself, so it's there whether the window is drawn or not (`drawn` false too), or hidden with `hide`. A long
   answer comes in parts: the list grows as they arrive, and a `watch` hears `'change'` each time. Empty for every other window.
-  VanaCore 0.9.109 and older have no `all_players` (`nil`).
+  VanaCore 0.9.109 and older have no `all_players` (`nil`), and in 0.9.110 to 0.9.113 it's always empty.
 - **Reading starts the keeping.** `lines`, `pictures` and `players` come from the window's draws, which VanaCore keeps only for the
   windows addons watch (`watch`, below) or have asked about in the last 3 seconds. So the first `window()` of a window
   nobody watches has `drawn = false` and no lines. Use `watch` instead: its `e.window` is always whole.

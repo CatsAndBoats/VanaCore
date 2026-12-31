@@ -2325,11 +2325,11 @@ Hard-coded mouse object fields: `+0x4D` state (5 camera drag, 3/6 scroll bars), 
 |---|---|---|---|
 | `kListDraw` | a list's draw (0x101F5180), the same for every kind of list | `83 EC 08 56 8B F1 8A 4E 46 8B 06 51 8B CE FF 50 54 66 83 7E 20 00 75 42` | a window is a list when its owner's vtable `+0x10` is this |
 | `kListLines` | that draw's walk over the lines (0x101F52B3) | `8B 4E 38 57 56 03 CD E8 ?? ?? ?? ?? 0F BF 4E 16 47 3B F9 7C D3 0F BF 56 26 8B 44 24 14 03 DA 0F BF 4E 1C 40 83 C5 54` | must be at `kListDraw + 0x133` |
-| `kListCell` | a line's draw taking the jobs' column's value (0x101F37ED) | `8A 46 50 8B 94 24 70 01 00 00 83 C1 02 A8 01 8B 44 BE 08 74 19 50 53 51 52 E8` | must be there |
+| `kListCell` | a line's draw taking a column's value and type (0x101F3323, past the bytes `itemrarity.cpp` detours) | `8B 5C BE 28 85 DB 0F 84 ?? ?? ?? ?? 0F BE 04 37 48 83 F8 ?? 0F 87` | must be there |
 
-**CatsEyeXI address:** `FFXiMain.dll+0x1F5180` (kListDraw), `+0x1F52B3` (kListLines), `+0x1F37ED` (kListCell).
+**CatsEyeXI address:** `FFXiMain.dll+0x1F5180` (kListDraw), `+0x1F52B3` (kListLines), `+0x1F3323` (kListCell).
 **Retail:** each matches once in the build of header 0x6B113B4B (checked offline), `kListLines` at the same distance. If any of the three is missing or elsewhere, `all_players` stays empty.
-**Hard-coded structure offsets:** the window's owner `+0xC`; the owner's window `+8`, draw in its vtable `+0x10`, count of lines `+0x20` (short), lines `+0x38` (`0x54` bytes each); a line's column types `+0` (8 bytes, `0x10` the jobs'), values `+8`; the player's zone `+0x28` (short), the rest as above.
+**Hard-coded structure offsets:** the window's owner `+0xC`; the owner's window `+8`, draw in its vtable `+0x10`, count of lines `+0x20` (short), lines `+0x38` (`0x54` bytes each); a line's column types `+0` (8 bytes, `0x10` the jobs'), colours `+8`, values `+0x28`; the player's zone `+0x28` (short), the rest as above.
 
 #### Game UI input dispatch hook (`src/core/gameui.cpp`)
 

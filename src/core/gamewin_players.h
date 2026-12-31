@@ -28,15 +28,16 @@ bool g_jobs_searched = false;
 // the game as it comes, a line made for each player, and the window draws the ten or so it's scrolled to. A list window's owner
 // (the window's +0xC; the owner's +8 the window) is the game's list: its virtual draw, vtable +0x10, is 0x101F5180 for every kind
 // of list; +0x20 how many lines it has so far (a short), +0x38 the lines, 0x54 bytes each. A line: a byte for each column's type,
-// then at +8 each column's value; the jobs' column is type 0x10, its value the player as above. A list of anything else (the
-// auction house's, and the results' own heading) has no such column, so it gives no players.
+// at +8 each column's colour and at +0x28 each column's value; the jobs' column is type 0x10, its value the player as above. A
+// list of anything else (the auction house's, and the results' own heading) has no such column, so it gives no players.
 constexpr char kListDraw[] = "83 EC 08 56 8B F1 8A 4E 46 8B 06 51 8B CE FF 50 54 66 83 7E 20 00 75 42";
-// ... its walk over the lines (+0x38, 0x54 each) and a line's draw taking a column's value (+8), for a build with other places
+// ... its walk over the lines (+0x38, 0x54 each) and a line's draw taking a column's value (+0x28) and type, for a build with
+// other places
 constexpr char kListLines[] = "8B 4E 38 57 56 03 CD E8 ?? ?? ?? ?? 0F BF 4E 16 47 3B F9 7C D3 0F BF 56 26 8B 44 24 14 03 DA 0F BF 4E 1C 40 83 C5 54";
-constexpr char kListCell[] = "8A 46 50 8B 94 24 70 01 00 00 83 C1 02 A8 01 8B 44 BE 08 74 19 50 53 51 52 E8";
+constexpr char kListCell[] = "8B 5C BE 28 85 DB 0F 84 ?? ?? ?? ?? 0F BE 04 37 48 83 F8 ?? 0F 87";
 constexpr std::uintptr_t kListLinesAt = 0x133;
 constexpr std::ptrdiff_t kOwner = 0xC, kOwnerWindow = 8, kOwnerDraw = 0x10, kLineCount = 0x20, kLines = 0x38;
-constexpr std::ptrdiff_t kLineSize = 0x54, kColumnValue = 8, kPlayerZone = 0x28;
+constexpr std::ptrdiff_t kLineSize = 0x54, kColumnValue = 0x28, kPlayerZone = 0x28;
 constexpr int kColumns = 8, kMostLines = 4096;
 constexpr std::uint8_t kJobsColumn = 0x10;
 std::uintptr_t g_list_draw = 0;
