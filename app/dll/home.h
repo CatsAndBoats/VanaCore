@@ -95,10 +95,12 @@ private:
         kDirRow = 5400,     // the Directory's Add buttons: + the listing
         kLogsFolder = 5900,
         kPackage, // the Logs tab's Package Support Files (src\core\support.hpp)
-        kFromAshita = 5910, // the Addons tab's: From Ashita, From Windower, Open boot.txt, Open the addons folder
+        kFromAshita = 5910, // the Addons tab's: From Ashita, From Windower, edit boot.txt, open the addons folder, active only, the search emptied
         kFromWindower,
         kOpenBoot,
         kOpenAddons,
+        kActiveOnly,
+        kFindClear,
         kBundledCheck = 5920, // the Addons tab's: a bundled addon's status, to check again
         kOtpGuide = 5930,     // Retail's profile form's Open Instructions: the One-Time Password key's setup page (GitHub)
         kFormDetails = 5935,  // an account's or profile's two pages: its name and login, its graphics
@@ -127,8 +129,8 @@ private:
     enum Tab { kOverview, kUpdates, kAccounts, kAddons, kPivot, kConfig, kErrors, kTabs }; // (Config: a private server's own)
     enum AddTab { kDirectory, kInstall, kByHand };
     enum AppTab { kAppSettings, kAppLogs, kAppTabs };
-    // The text fields: the server form's, then the account form's
-    enum Field { kFieldName, kFieldHost, kFieldLink, kFieldUser, kFieldPassword, kFieldOtp, kFields };
+    // The text fields: the server form's, then the account form's, then the Addons tab's search
+    enum Field { kFieldName, kFieldHost, kFieldLink, kFieldUser, kFieldPassword, kFieldOtp, kFieldFind, kFields };
     // A log file (logs\, chatlogs\: .txt and .csv): its path from the app's folder, when it was last written, its size
     struct Log {
         std::wstring path;
@@ -217,6 +219,7 @@ private:
         int bundled = -1;      // its place in bundled::list() (the App keeps it up to date), -1: not there
         bool at_start = false; // it loads by itself, unless [addons] <name>=0 (not a boot script's line)
         bool locked = false;   // always on (/vana)
+        bool kept = false;     // switched off with active only on: listed still, till the list's made again (a slip can be undone)
     };
     // What From an install found in another launcher's folder
     struct Scan {
@@ -363,7 +366,7 @@ private:
     bool form_ready() const;
     std::vector<Choice> version_choices() const;
     std::wstring& field_text(int field);
-    void draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hint, bool secret, bool kept = false);
+    void draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hint, bool secret, bool kept = false, wchar_t icon = 0);
     void page_accounts(const D2D1_RECT_F& r);
     void page_account_form(const D2D1_RECT_F& r);
     bool form_graphics() const { return account_graphics_ && account_form_ >= 0; } // (the account being edited: its graphics showing)
@@ -407,6 +410,8 @@ private:
     bool own_install(const Server& s, migrate::Kind kind, migrate::Found& found) const;
     void start_migrate(migrate::Kind kind);
     void run_migrate(std::vector<std::shared_ptr<migrate::Found>> found, const std::wstring& boot);
+    void addons_head(const D2D1_RECT_F& r, float y);
+    std::vector<int> found_addons() const;
     void page_addons(const D2D1_RECT_F& r);
     bool press_addons(int hit);
 
@@ -509,6 +514,8 @@ private:
     std::shared_ptr<Migration> migration_ = std::make_shared<Migration>(); // (shared with its thread)
     std::vector<Addon> addons_; // the Addons tab's list, read as it opens and as the server changes
     int addons_scroll_ = 0;
+    std::wstring addon_find_;    // its search, as typed
+    bool addons_active_ = false; // only those that load
     bool menu_ = false; // the glass bar's account pick-list is open
     int menu_scroll_ = 0; // its accounts scrolled this many rows
     int drop_ = -1, drop_scroll_ = 0; // the open drop-down (-1: none), its list scrolled this many rows

@@ -1,7 +1,7 @@
 // The Addons tab: VanaCore's one collection of addons and plugins (addons\ashita, addons\windower, addons\vanacore,
-// plugins\ashita, plugins\windower), a switch each for whether the server picked loads it at start: a /addon load (or
-// /plugin load) line in its boot script, scripts\boot.txt for Retail, scripts\boot.<id>.txt for a private server (its
-// settings file's [addons] boot=, which VanaCore runs). From Ashita / From Windower: the player picks the folder they played
+// plugins\ashita, plugins\windower), with a search and an active only filter over it, a switch each for whether the server
+// picked loads it at start: a /addon load (or /plugin load) line in its boot script, scripts\boot.txt for Retail,
+// scripts\boot.<id>.txt for a private server (its settings file's [addons] boot=, which VanaCore runs). From Ashita / From Windower: the player picks the folder they played
 // with and its addons, plugins, scripts and boot script come over into the collection (migrate.h), its loads into this
 // server's boot script, in the background with a bar, asked first with what was found.
 #include "home.h"
@@ -318,6 +318,7 @@ void Home::toggle_addon(int index)
     Addon& a = addons_[index];
     if (a.locked)
         return;
+    a.kept = true;
     const std::wstring path = dir_ + L"\\scripts\\" + boot_name(current());
     Script script = read_script(path);
     bool changed = false;
@@ -479,6 +480,54 @@ void Home::run_migrate(std::vector<std::shared_ptr<migrate::Found>> found, const
     }).detach();
 }
 
+// The Addons tab's top row, its middle at `y`: the search, then active only (lit while it's on), the server's boot script and the
+// addons folder, an icon each
+void Home::addons_head(const D2D1_RECT_F& r, float y)
+{
+    const float side = ui::kButtonH, gap = 4;
+    float x = r.right - side;
+    const auto icon = [&](int hit, wchar_t code, bool lit, const std::wstring& what) {
+        const D2D1_RECT_F b = D2D1::RectF(x, y - side / 2, x + side, y + side / 2);
+        const float t = t_of(hit);
+        if (lit)
+            canvas_.fill(x, b.top, side, side, 4, ui::rgb(ui::pal::accent, 0.22f + 0.12f * t));
+        else if (t > 0)
+            canvas_.fill(x, b.top, side, side, 4, ui::rgb(ui::pal::hover, t));
+        if (lit)
+            canvas_.outline(x, b.top, side, side, 4, ui::rgb(ui::pal::accent, 0.7f));
+        canvas_.glyph(code, ui::Font::Icon, x + side / 2, y, lit ? ui::rgb(ui::pal::white) : ui::mix(ui::pal::text2, ui::pal::text, t));
+        hits_.add(hit, b);
+        tip(hit, what);
+        x -= side + gap;
+    };
+    icon(kOpenAddons, ui::icon::folder, false, L"Open VanaCore's addons folder: every server's");
+    icon(kOpenBoot, ui::icon::edit, false, L"Edit " + boot_name(current()));
+    icon(kActiveOnly, ui::icon::filter, addons_active_, addons_active_ ? L"Show all addons" : L"Show active addons only");
+    const D2D1_RECT_F box = D2D1::RectF(r.left, y - 15, x + side - 4, y + 15);
+    if (!addon_find_.empty()) // (its hit before the field's, which it lies on)
+        hits_.add(kFindClear, D2D1::RectF(box.right - 30, box.top, box.right, box.bottom));
+    draw_text_field(kFieldFind, box, L"Search addons", false, false, ui::icon::search);
+    if (!addon_find_.empty())
+        canvas_.close_x(box.right - 16, y, hover_ == kFindClear, 4);
+}
+
+// The list as it's searched and filtered: places in addons_
+std::vector<int> Home::found_addons() const
+{
+    const std::size_t from = addon_find_.find_first_not_of(L' ');
+    const std::wstring find = from == std::wstring::npos ? L"" : lower_wide(addon_find_.substr(from, addon_find_.find_last_not_of(L' ') + 1 - from));
+    std::vector<int> out;
+    for (int i = 0; i < static_cast<int>(addons_.size()); ++i) {
+        const Addon& a = addons_[i];
+        const std::wstring title = a.bundled >= 0 ? bundled::list()[static_cast<std::size_t>(a.bundled)].title : a.name;
+        if (addons_active_ && !a.on && !a.kept)
+            continue;
+        if (lower_wide(a.name).find(find) != std::wstring::npos || lower_wide(title).find(find) != std::wstring::npos)
+            out.push_back(i);
+    }
+    return out;
+}
+
 void Home::page_addons(const D2D1_RECT_F& r)
 {
     bool done = false, fresh = false;
@@ -496,26 +545,8 @@ void Home::page_addons(const D2D1_RECT_F& r)
         load_addons();
     const bool running = migration_->running;
     const Server& s = current();
-    const std::wstring boot = boot_name(s);
-    // the head: the tab's name and how many load; the boot script and the folder at its right
     float y = r.top + 8;
-    const float ow = ui::kButtonH, h = ui::kButtonH / 2;
-    const D2D1_RECT_F folder = D2D1::RectF(r.right - ow, y - h, r.right, y + h);
-    const float bw = canvas_.button_width(boot, ui::icon::open);
-    const D2D1_RECT_F open = D2D1::RectF(folder.left - 6 - bw, y - h, folder.left - 6, y + h);
-    canvas_.button(open, boot, ui::Button::Secondary, t_of(kOpenBoot), true, ui::icon::open);
-    canvas_.button(folder, L"", ui::Button::Ghost, t_of(kOpenAddons), true, ui::icon::folder);
-    hits_.add(kOpenBoot, open);
-    hits_.add(kOpenAddons, folder);
-    tip(kOpenBoot, L"Open scripts\\" + boot + L": what " + s.name + L" runs at every start");
-    tip(kOpenAddons, L"Open VanaCore's addons folder: every server's");
-    canvas_.text(L"ADDONS", ui::Font::Label, r.left, y, ui::rgb(ui::pal::dim));
-    int on = 0;
-    for (const Addon& a : addons_)
-        on += a.on ? 1 : 0;
-    canvas_.text(canvas_.fit(std::to_wstring(on) + L" of " + std::to_wstring(addons_.size()) + L" load when " + s.name + L" starts", ui::Font::Small,
-                             open.left - 12 - (r.left + 64), false),
-                 ui::Font::Small, r.left + 64, y, ui::rgb(ui::pal::faint));
+    addons_head(r, y);
     y += 24;
     canvas_.line(r.left, y, r.right, y, ui::rgb(ui::pal::white, 0.08f));
     // the list: a switch, the name, its kind (Retail's: one that can't work there is marked, its switch as any other's)
@@ -524,15 +555,18 @@ void Home::page_addons(const D2D1_RECT_F& r)
         std::lock_guard<std::mutex> lock(bundled_->mutex);
         not_for_retail = bundled_->not_for_retail;
     }
+    const std::vector<int> shown = found_addons();
     const float foot = r.bottom - 44, row = 28, top = y + 2;
-    const int rows = std::max(1, static_cast<int>((foot - top) / row)), count = static_cast<int>(addons_.size());
-    if (count == 0) {
+    const int rows = std::max(1, static_cast<int>((foot - top) / row)), count = static_cast<int>(shown.size());
+    if (addons_.empty()) {
         canvas_.text(L"No addons or plugins in VanaCore yet: bring yours over from Ashita or Windower", ui::Font::Small, r.left, top + row / 2,
                      ui::rgb(ui::pal::dim));
+    } else if (count == 0) {
+        canvas_.text(L"No addons found", ui::Font::Small, r.left, top + row / 2, ui::rgb(ui::pal::dim));
     } else {
         addons_scroll_ = std::max(0, std::min(addons_scroll_, count - rows));
         for (int k = 0; k < rows && addons_scroll_ + k < count; ++k) {
-            const int i = addons_scroll_ + k;
+            const int i = shown[static_cast<std::size_t>(addons_scroll_ + k)];
             const Addon& a = addons_[i];
             const float cy = top + k * row + row / 2;
             const bool over = hover_ == kAddonRow + i;
@@ -565,7 +599,7 @@ void Home::page_addons(const D2D1_RECT_F& r)
             scroll_bar(&addons_scroll_, count - rows, static_cast<float>(rows) / count, r.right + 8, top, foot - top);
     }
     // the foot: From Ashita, From Windower, and the copy going on (a bar) or what it did
-    const float by = r.bottom - ui::kButtonH / 2;
+    const float by = r.bottom - ui::kButtonH / 2, h = ui::kButtonH / 2;
     canvas_.line(r.left, foot + 4, r.right, foot + 4, ui::rgb(ui::pal::white, 0.08f));
     float x = r.left;
     static const wchar_t* const kFrom[] = {L"From Ashita\x2026", L"From Windower\x2026"};
@@ -609,6 +643,19 @@ bool Home::press_addons(int hit)
     }
     if (hit == kOpenAddons) {
         open(dir_ + L"\\addons");
+        return true;
+    }
+    if (hit == kActiveOnly) {
+        addons_active_ = !addons_active_;
+        addons_scroll_ = 0;
+        for (Addon& a : addons_)
+            a.kept = false;
+        return true;
+    }
+    if (hit == kFindClear) {
+        addon_find_.clear();
+        addons_scroll_ = 0;
+        field_ = kFieldFind;
         return true;
     }
     if (hit >= kAddonRow && hit < kDropItem) {

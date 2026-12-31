@@ -990,13 +990,16 @@ std::wstring& Home::field_text(int field)
         return account_user_;
     case kFieldOtp:
         return account_otp_;
+    case kFieldFind:
+        return addon_find_;
     default:
         return account_password_;
     }
 }
 
 // A key while a form's open (WM_KEYDOWN: Enter saves it, or goes to the first field still empty; Esc shuts it, Tab the next
-// field; WM_CHAR: the letters, Backspace, Ctrl+V into the field): true when it was the form's
+// field; WM_CHAR: the letters, Backspace, Ctrl+V into the field): true when it was the form's. The Addons tab's search is one
+// too: Enter leaves it, Esc empties it
 bool Home::form_key(UINT message, WPARAM wparam)
 {
     if (message == WM_KEYDOWN && wparam == VK_ESCAPE && view_ == kAddView) {
@@ -1005,15 +1008,25 @@ bool Home::form_key(UINT message, WPARAM wparam)
     }
     const bool server_form = (view_ == kAddView && add_tab_ == kByHand) || (view_ == kServerView && tab_ == kConfig && !current().retail());
     const bool account_form = view_ == kServerView && tab_ == kAccounts && account_form_ != -2;
-    if (!server_form && !account_form)
+    const bool search = view_ == kServerView && tab_ == kAddons;
+    if (search && message == WM_KEYDOWN) {
+        const bool esc = wparam == VK_ESCAPE;
+        if (!(esc && !addon_find_.empty()) && !(field_ == kFieldFind && (esc || wparam == VK_RETURN)))
+            return false;
+        if (esc)
+            addon_find_.clear(), addons_scroll_ = 0;
+        field_ = -1;
+        return true;
+    }
+    if (!server_form && !account_form && !search)
         return false;
-    if (!server_form && form_graphics()) { // (no fields there: Enter is Done, Esc leaves)
+    if (account_form && form_graphics()) { // (no fields there: Enter is Done, Esc leaves)
         if (message == WM_KEYDOWN && (wparam == VK_RETURN || wparam == VK_ESCAPE))
             press_servers(wparam == VK_RETURN ? kFormSave : kFormCancel);
         return true;
     }
-    const int first = server_form ? kFieldName : kFieldUser;
-    const int last = server_form ? kFieldLink : !current().retail() ? kFieldPassword : account_slot_.empty() ? kFieldUser : kFieldOtp; // (a profile's password and One-Time Password key: with a slot)
+    const int first = search ? kFieldFind : server_form ? kFieldName : kFieldUser;
+    const int last = search ? kFieldFind : server_form ? kFieldLink : !current().retail() ? kFieldPassword : account_slot_.empty() ? kFieldUser : kFieldOtp; // (a profile's password and One-Time Password key: with a slot)
     if (message == WM_KEYDOWN) {
         if (wparam == VK_RETURN) {
             if (server_form) {
@@ -1039,8 +1052,10 @@ bool Home::form_key(UINT message, WPARAM wparam)
     }
     if (field_ < first || field_ > last)
         return true;
+    if (search)
+        addons_scroll_ = 0;
     std::wstring& text = field_text(field_);
-    const std::size_t most = field_ == kFieldName ? kNameMost : field_ == kFieldHost ? kHostMost : field_ == kFieldLink ? kLinkMost
+    const std::size_t most = field_ == kFieldName || search ? kNameMost : field_ == kFieldHost ? kHostMost : field_ == kFieldLink ? kLinkMost
                            : field_ == kFieldUser ? kUserMost : field_ == kFieldOtp ? kOtpMost : kPasswordMost;
     const auto add = [&](wchar_t c) { // (no bar in an account's name: server.ini's separator; no spaces in a host or link)
         if (c < 32 || c == 127 || text.size() >= most)
@@ -1364,20 +1379,23 @@ void Home::choose_icon()
 // A text field of a form: what's typed (a password's as dots; its end showing when it's longer than the field), `hint` faint
 // while it's empty, a caret when it's the field being typed in
 // kept: a password is saved, so an empty field's placeholder is six dots, as if it held one (typing replaces them)
-void Home::draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hint, bool secret, bool kept)
+// icon: one before the text (0: none)
+void Home::draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hint, bool secret, bool kept, wchar_t icon)
 {
     const std::wstring& text = field_text(field);
-    const float w = box.right - box.left, cy = box.top + 15;
+    const float w = box.right - box.left, cy = box.top + 15, lead = icon != 0 ? 34.0f : 10.0f; // (lead: where the text starts)
     const bool typing = field_ == field, over = hover_ == kFormField + field;
     canvas_.fill(box.left, box.top, w, 30, 4, ui::rgb(over || typing ? ui::pal::hover : ui::pal::well, 0.95f));
     canvas_.outline(box.left, box.top, w, 30, 4, typing ? ui::rgb(ui::pal::accent, 0.8f) : ui::rgb(over ? ui::pal::accent_lo : ui::pal::well_edge));
-    const std::wstring shown = canvas_.fit(secret ? std::wstring(text.size(), L'\x2022') : text, ui::Font::Body, w - 24, true);
+    const std::wstring shown = canvas_.fit(secret ? std::wstring(text.size(), L'\x2022') : text, ui::Font::Body, w - 14 - lead, true);
+    if (icon != 0)
+        canvas_.glyph(icon, ui::Font::Icon, box.left + 18, cy, ui::rgb(typing ? ui::pal::text2 : ui::pal::dim));
     if (shown.empty())
-        canvas_.text(kept ? std::wstring(6, L'\x2022') : canvas_.fit(hint, ui::Font::Body, w - 20, false), ui::Font::Body, box.left + 10, cy - 1, ui::rgb(ui::pal::faint));
+        canvas_.text(kept ? std::wstring(6, L'\x2022') : canvas_.fit(hint, ui::Font::Body, w - 10 - lead, false), ui::Font::Body, box.left + lead, cy - 1, ui::rgb(ui::pal::faint));
     else
-        canvas_.text(shown, ui::Font::Body, box.left + 10, cy - 1, ui::rgb(ui::pal::white));
+        canvas_.text(shown, ui::Font::Body, box.left + lead, cy - 1, ui::rgb(ui::pal::white));
     if (typing) {
-        const float cx = box.left + 10 + (shown.empty() ? 0 : canvas_.text_width(shown, ui::Font::Body)) + 1;
+        const float cx = box.left + lead + (shown.empty() ? 0 : canvas_.text_width(shown, ui::Font::Body)) + 1;
         canvas_.line(cx, cy - 8, cx, cy + 8, ui::rgb(ui::pal::accent2), 1.5f);
     }
     hits_.add(kFormField + field, box);

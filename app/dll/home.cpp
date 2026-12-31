@@ -648,6 +648,8 @@ void Home::press(int hit)
     } else if (hit >= kTab && hit < kTab + kTabs) {
         tab_ = static_cast<Tab>(hit - kTab);
         note_.clear();
+        if (field_ == kFieldFind) // (the Addons tab's search, left)
+            field_ = -1;
         if (tab_ == kConfig) // (the server as it's saved: what was typed and not saved is let go)
             open_config(), field_ = -1;
         if (tab_ == kAddons)
