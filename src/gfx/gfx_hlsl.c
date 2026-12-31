@@ -801,6 +801,7 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    float along = dot(float2(%s.t%d.x, %s.t%d.y * wq), wdir);\n"
                      "    float2 ga = float2(dot(float2(wd1.x, wd1.y * wq), wdir), dot(float2(wd2.x, wd2.y * wq), wdir));\n"
                      "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
+                     "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
                      /* ("fixedwalls", the slot's w 2: the map's own scale, and every wall - one the game lays sideways or
                       * squeezed into a sliver too, which the crisp bricks beside it showed up, and a leaning one, up to where
                       * the floors begin: a tower's battered base kept the game's brick size under the plumb wall's, a squashed
