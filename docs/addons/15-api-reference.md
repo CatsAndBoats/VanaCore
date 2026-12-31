@@ -45,6 +45,8 @@ Events: `load`, `unload`, `present`, `command`, `unhandled`, `text_in`, `text_ou
 | | |
 |---|---|
 | `vana.game.character() → name, id` | The logged in character; `nil` before login |
+| `vana.game.options() → { [number] = value } \| nil` | What the game's own Config menu sets for the character; `nil` before login |
+| `vana.game.set_options({ [number] = value }) → changed \| nil, why` | Sets them as the Config menu does; the game saves them at logout |
 | `vana.game.self() → id, zone, job, level, subjob, sublevel, status, target_index, hp, mp, tp, hpp, mpp` | The player in numbers; `nil` before login and while the player isn't in the world |
 | `vana.game.player() → table` | `hp_max`, `mp_max`, `main_job`, `main_job_level`, `sub_job`, `sub_job_level`, `exp`, `exp_needed`, `stats`, `stat_modifiers`, `attack`, `defense`, `resists`, `title`, `nation`, `rank`, `rank_points`, `homepoint`, `residence`, `gil`, `limit_points`, `merit_points`, `merit_points_max`, `limit_breaker`, `exp_locked`, `limit_mode`, `assimilation_points`, `su_level`, `item_level`, `unity`, `mastery`, `mount_recast`, `buffs[32]`, `status_icons[32]`, `status_timers[32]`, `homepoints`, `data_loaded`, `sub_map` |
 | `vana.game.skills() → table` | `[skill id] = { name, skill, capped }` |

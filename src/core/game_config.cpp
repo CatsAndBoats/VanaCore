@@ -34,6 +34,9 @@ using SetConfigFn = int(__cdecl*)(int option, int value);
 constexpr int kShadowsOption = 58;
 constexpr int kShadowsOff = 1;
 
+// cnf.dat's own marks ("stak", 2, "shin"), which the game checks its layout by as it loads one: 161 to 163
+constexpr int kLayoutFirst = 161, kLayoutLast = 163;
+
 SetConfigFn g_set = nullptr;
 
 // The log window's "Maximum lines displayed" (Config > Windows > Window Settings) down to 1, not 4. Option 15's range is in
@@ -127,6 +130,38 @@ void shadows(std::int32_t now)
 }
 
 } // namespace
+
+bool player_options(std::vector<Option>& out)
+{
+    out.clear();
+    if (!g_searched)
+        find();
+    std::uintptr_t object = 0, table = 0;
+    std::vector<std::uint8_t> bytes(kOptions * kEntry);
+    if (g_set == nullptr || !read(&object, g_config_global, sizeof object) || !read(&table, object + 4, sizeof table) ||
+        !read(bytes.data(), table, bytes.size()))
+        return false;
+    for (int i = 0; i < kOptions; ++i) {
+        const int number = field(bytes, i, 4);
+        if (number == i && field(bytes, i, 0xc) == kSavedType && number != kShadowsOption &&
+            (number < kLayoutFirst || number > kLayoutLast))
+            out.push_back({number, field(bytes, i, 8)});
+    }
+    return !out.empty();
+}
+
+int set_player_options(const std::vector<Option>& options)
+{
+    std::vector<Option> now;
+    if (!player_options(now))
+        return -1;
+    int changed = 0;
+    for (const Option& own : now)
+        for (const Option& wanted : options)
+            if (wanted.number == own.number && wanted.value != own.value && g_set(own.number, wanted.value) > 0)
+                ++changed;
+    return changed;
+}
 
 void install(const wchar_t* ini)
 {

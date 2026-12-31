@@ -52,6 +52,7 @@
 #include "equipstats.hpp"
 #include "font_folder.hpp"
 #include "game.hpp"
+#include "game_config.hpp"
 #include "gametext.hpp"
 #include "gameui.hpp"
 #include "graphics.hpp"
@@ -2643,6 +2644,7 @@ int game_self(lua_State* L)
 }
 
 #include "lua_api_target.h" // game.target(), set_target(), set_sub_target()
+#include "lua_api_options.h" // game.options(), set_options()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // vana.gamepad: the controllers Windows lists, for /vana > Client > Gamepads.
@@ -2813,6 +2815,8 @@ void open_game(lua_State* L)
     set_function(L, "target", &game_target);
     set_function(L, "self", &game_self);
     set_function(L, "character", &game_character);
+    set_function(L, "options", &game_options);
+    set_function(L, "set_options", &game_set_options);
     set_function(L, "abilities", &game_abilities);
     set_function(L, "spells", &game_spells);
     set_function(L, "key_items", &game_key_items);
