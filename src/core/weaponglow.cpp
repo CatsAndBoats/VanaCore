@@ -28,6 +28,7 @@ using namespace weaponparts;
 struct Look {
     Colour colour; // r under 0: each part in its texture's own
     float strength = 1, size = 1;
+    float start = 0, finish = 1; // the part of a weapon in either hand that has it: 0 the end by the hand, 1 its tip
 };
 struct Glow {
     std::uint32_t id = 0; // whose: the server id the character had when it was asked for
@@ -92,12 +93,21 @@ std::uint32_t undrawn(const Args& args)
     return 0;
 }
 
+// The look given to the renderer for the draws of this mesh, and which part of it has it
+void light(std::uintptr_t mesh, int slot, const Look& look)
+{
+    vanacore_gfx_weapon_glow(look.colour.r, look.colour.g, look.colour.b, look.strength, look.size);
+    Vec from, to;
+    if (slot < kHeld && (look.start > 0.0f || look.finish < 1.0f) && weaponfx::part(mesh, slot, look.start, look.finish, from, to))
+        vanacore_gfx_weapon_glow_part(from.x, from.y, from.z, to.x, to.y, to.z);
+}
+
 std::uint32_t __fastcall draw(std::uintptr_t mesh, void* edx, Args args)
 {
     const int slot = g_glows || weaponfx::any() ? slot_of(mesh) : kSlots;
     const Look* const look = slot < kSlots ? g_now[slot] : nullptr;
     if (look != nullptr)
-        vanacore_gfx_weapon_glow(look->colour.r, look->colour.g, look->colour.b, look->strength, look->size);
+        light(mesh, slot, *look);
     if (slot < kHeld && weaponfx::held(mesh, slot, look != nullptr ? &look->colour : nullptr)) {
         if (look != nullptr)
             vanacore_gfx_weapon_glow(0, 0, 0, 0, 1);
@@ -133,12 +143,13 @@ bool there(unsigned index, std::uint32_t& id)
     return true;
 }
 
-// The options table's colour (or its texture's own), strength and size; false when the colour isn't '#RRGGBB'
+// The options table's colour (or its texture's own), strength, size and part; false when the colour isn't '#RRGGBB'
 bool read_look(lua_State* L, int options, Look& look)
 {
     read_number(L, options, "strength", 0.0f, kStrongest, look.strength);
     read_number(L, options, "size", kSmallest, kLargest, look.size);
     const bool ok = read_colour(L, options, "color", look.colour);
+    read_part(L, options, look.start, look.finish);
     bool match = false;
     read_flag(L, options, "match", match);
     if (match)

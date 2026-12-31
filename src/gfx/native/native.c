@@ -788,6 +788,11 @@ void vanacore_gfx_weapon_glow(float r, float g, float b, float strength, float s
     if (g_start_ok)
         IN_TURN(d3d8_weapon_glow, fbits(r), fbits(g), fbits(b), fbits(strength), fbits(size));
 }
+void vanacore_gfx_weapon_glow_part(float x0, float y0, float z0, float x1, float y1, float z1)
+{
+    if (g_start_ok)
+        IN_TURN(d3d8_weapon_glow_part, fbits(x0), fbits(y0), fbits(z0), fbits(x1), fbits(y1), fbits(z1));
+}
 void vanacore_gfx_weapon_glow_finer(int finer)
 {
     if (g_start_ok)

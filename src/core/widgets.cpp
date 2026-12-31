@@ -912,6 +912,8 @@ void push(lua_State* L)
 {
     lua_newtable(L);
     luaL_register(L, nullptr, kFunctions);
+    lua_pushboolean(L, 1); // glow and trail take start and finish, and a trail is as long as the weapon it's of
+    lua_setfield(L, -2, "weapon_parts");
 }
 
 bool any()

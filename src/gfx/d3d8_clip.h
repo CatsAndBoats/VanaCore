@@ -33,8 +33,16 @@ static void IDirect3DDevice8_GetClipPlane(Guest* g)
 }
 #endif
 
-/* The enabled planes given to a draw: in texture matrices 6 and 7, four to each, plane p's numbers down row p % 4 as the
- * shader sees it. One that isn't enabled stays zeros, which clip nothing. Left out of a draw already transformed (XYZRHW), as
+/* Plane p given to a draw, taken to clip space by the inverse of what takes its own space there: in texture matrices 6 and 7,
+ * four planes to each, its numbers down row p % 4 as the shader sees it */
+static void clip_plane_put(GfxDraw* d, int p, const float inv[16], const float plane[4])
+{
+    float* m = d->u.texm[6 + p / 4];
+    for (int c = 0; c < 4; ++c)
+        m[c * 4 + p % 4] = inv[c * 4] * plane[0] + inv[c * 4 + 1] * plane[1] + inv[c * 4 + 2] * plane[2] + inv[c * 4 + 3] * plane[3];
+}
+
+/* The enabled planes given to a draw. One that isn't enabled stays zeros, which clip nothing. Left out of a draw already transformed (XYZRHW), as
  * in Direct3D 8, and of one whose own stages 6 and 7 transform their coordinates. */
 static void clip_planes(GfxDraw* d, const State* s)
 {
@@ -56,9 +64,7 @@ static void clip_planes(GfxDraw* d, const State* s)
             continue;
         float plane[4];
         memcpy(plane, s->clip[p], sizeof plane);
-        float* m = d->u.texm[6 + p / 4];
-        for (int c = 0; c < 4; ++c)
-            m[c * 4 + p % 4] = inv[c * 4] * plane[0] + inv[c * 4 + 1] * plane[1] + inv[c * 4 + 2] * plane[2] + inv[c * 4 + 3] * plane[3];
+        clip_plane_put(d, p, inv, plane);
     }
     d->vs.clip = 1;
 }

@@ -128,6 +128,16 @@ inline void read_flag(lua_State* L, int options, const char* key, bool& value)
     lua_pop(L, 1);
 }
 
+// options' `start` and `finish`: the part of what's held that has it, from 0, the end by the hand, to 1, its tip. As they were when they
+// aren't there; the end is at least kShortest past the start
+constexpr float kShortest = 0.05f;
+inline void read_part(lua_State* L, int options, float& start, float& finish)
+{
+    read_number(L, options, "start", 0, 1 - kShortest, start);
+    read_number(L, options, "finish", kShortest, 1, finish);
+    finish = std::max(finish, start + kShortest);
+}
+
 // The slots an options table names, a bit each, main and sub without any; what's wrong with them in `wrong`
 inline unsigned read_slots(lua_State* L, int options, const char*& wrong)
 {

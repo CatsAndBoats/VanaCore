@@ -12,6 +12,7 @@ struct lua_State;
 // player's game shows it. Only used from the game's thread.
 namespace vanacore::weaponparts {
 struct Colour;
+struct Vec;
 }
 
 namespace vanacore::weaponfx {
@@ -33,6 +34,9 @@ void drawn();
 // A piece held in a hand (weaponparts::kMain, kSub) is about to be drawn: true when it's not to be, a light saber in its place.
 // glow: the colour it glows in (r under 0: its textures' own; the renderer has been told already), NULL when it doesn't
 bool held(std::uintptr_t mesh, int slot, const weaponparts::Colour* glow);
+// Where the part of a held piece about to be drawn from `start` to `finish` is (0 the end by the hand, 1 its tip), in the world. False
+// when that isn't known
+bool part(std::uintptr_t mesh, int slot, float start, float finish, weaponparts::Vec& from, weaponparts::Vec& to);
 // A piece that isn't held is about to be drawn (kSlots: none known): its element's (weaponelements.cpp), and kept for the sparks when a
 // blow is on its way to whose it is
 void flesh(std::uintptr_t mesh, int slot);

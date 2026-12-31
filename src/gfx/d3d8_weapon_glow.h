@@ -22,6 +22,8 @@ typedef struct WeaponGlowDraw
     GfxDraw d;
     float strength;
     int pic; /* the picture its glow goes into */
+    int parted; /* only what's between these two places glows (d3d8_weapon_glow_part) */
+    float part[2][3];
     void* copy[GFX_NSTREAMS]; /* its vertices, the slot's own memory (kept from frame to frame) */
     uint32_t copy_cap[GFX_NSTREAMS];
     void* icopy;
@@ -31,6 +33,8 @@ typedef struct WeaponGlowDraw
 static struct
 {
     float rgb[3], strength, size; /* the weapon being drawn's (rgb[0] under 0: its texture's), strength 0 none, size 1 the usual */
+    int parted;       /* ... and the part of it that glows, 0 all of it */
+    float part[2][3];
     WeaponGlowDraw* kept[WGLOW_MOST]; /* made as they're needed */
     uint32_t n, idle;
     struct
@@ -62,8 +66,16 @@ static void weapon_trails_lost(void); /* d3d8_weapon_trails.h */
 void d3d8_weapon_glow(float r, float g, float b, float strength, float size)
 {
     g_wown.hand = 0;
+    g_wglow.parted = 0;
     g_wglow.size = size;
     g_wglow.rgb[0] = r, g_wglow.rgb[1] = g, g_wglow.rgb[2] = b, g_wglow.strength = strength;
+}
+
+void d3d8_weapon_glow_part(float x0, float y0, float z0, float x1, float y1, float z1)
+{
+    const float part[2][3] = { { x0, y0, z0 }, { x1, y1, z1 } };
+    memcpy(g_wglow.part, part, sizeof part);
+    g_wglow.parted = 1;
 }
 
 void d3d8_weapon_glow_finer(int finer) { g_wglow.finer = finer < -1 ? -1 : finer > 2 ? 2 : finer; }
@@ -238,6 +250,8 @@ static void weapon_glow_keep(const GfxDraw* d)
         return;
     WeaponGlowDraw* k = *slot;
     k->d = *d, k->strength = g_wglow.strength, k->pic = weapon_glow_pic(g_wglow.size);
+    k->parted = g_wglow.parted;
+    memcpy(k->part, g_wglow.part, sizeof k->part);
     if (!weapon_glow_copy(k, d))
         return;
     weapon_glow_flat(&k->d, g_wglow.rgb);
@@ -276,6 +290,29 @@ static GfxTex* weapon_glow_picture(int p, uint32_t w, uint32_t h)
     return *tex;
 }
 
+/* What isn't between the part's two places cut off the draw, by two of the clip planes (d3d8_clip.h). They're taken to clip space from
+ * the scene's view space, where the numbers are small: from the world's, a zone's far corner would have the cut shake */
+static void weapon_glow_cut(WeaponGlowDraw* k)
+{
+    const float *view = g_scene.s.view, *part[2] = { k->part[0], k->part[1] };
+    float inv[16], at[2][3], way[3];
+    if (!k->parted || !g_scene.cam || k->d.vs.ttf[6] || k->d.vs.ttf[7] || !inv4(g_scene.s.proj, inv))
+        return;
+    for (int i = 0; i < 2; ++i)
+        for (int c = 0; c < 3; ++c)
+            at[i][c] = part[i][0] * view[c] + part[i][1] * view[4 + c] + part[i][2] * view[8 + c] + view[12 + c];
+    for (int c = 0; c < 3; ++c)
+        way[c] = at[1][c] - at[0][c];
+    memset(k->d.u.texm[6], 0, 2 * sizeof k->d.u.texm[6]);
+    for (int i = 0; i < 2; ++i)
+    {
+        const float s = i ? -1.0f : 1.0f; /* what's past the first, and before the second */
+        const float plane[4] = { s * way[0], s * way[1], s * way[2], -s * (way[0] * at[i][0] + way[1] * at[i][1] + way[2] * at[i][2]) };
+        clip_plane_put(&k->d, i, inv, plane);
+    }
+    k->d.vs.clip = 1;
+}
+
 /* The frame's glowing weapons of picture p into it. Each one's colour goes in as its share of the strongest, whose strength the whole
  * is then added at: a faint glow keeps all its shades */
 static void weapon_glow_fill(int p, GfxTex* depth, uint32_t w, uint32_t h)
@@ -296,6 +333,7 @@ static void weapon_glow_fill(int p, GfxTex* depth, uint32_t w, uint32_t h)
             continue;
         for (int c = 0; c < 3; ++c)
             k->d.u.tfactor[c] *= k->strength / most;
+        weapon_glow_cut(k);
         gfx_draw(&k->d);
     }
     if (p == 0)

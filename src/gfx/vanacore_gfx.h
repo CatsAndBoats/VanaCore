@@ -110,6 +110,9 @@ int vanacore_gfx_models_wanted(void);
 /* The game's draws from here on are of a character's weapon an addon has glowing (vana.world.glow), in this colour (0 to 1 each; r under 0: each part in its texture's own) and this
  * strong (0 to 4); strength 0: of none. size: how far it reaches, times the usual (1; four sizes a frame). Round the game's draw of the weapon's mesh (core/weaponglow.cpp), on its thread */
 void vanacore_gfx_weapon_glow(float r, float g, float b, float strength, float size);
+/* After a vanacore_gfx_weapon_glow, until the next one: only what's between these two places of the weapon glows, cut across the line
+ * from one to the other (in the world as the game draws it, x, height, y) */
+void vanacore_gfx_weapon_glow_part(float x0, float y0, float z0, float x1, float y1, float z1);
 /* How finely those glows are blurred: levels finer than the usual (0), -1 to 2 */
 void vanacore_gfx_weapon_glow_finer(int finer);
 /* Beams of light for the frame being drawn (core/weaponfx.cpp: light sabers and sparks), in the world as the game draws it,

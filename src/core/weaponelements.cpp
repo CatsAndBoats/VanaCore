@@ -22,7 +22,6 @@ struct Look {
     float amount = 1, size = 1, strength = 1, speed = 1;
     float start = 0, finish = 1; // the part of what's held that has it: 0 the end by the hand, 1 its tip
 };
-constexpr float kShortest = 0.05f; // the least of a weapon that has it
 struct Worn {
     std::uint32_t id = 0; // whose: the server id the character had when it was asked for
     unsigned slots = 0;   // a bit each
@@ -463,10 +462,7 @@ const char* read_look(lua_State* L, int options, Look& look)
     read_number(L, options, "size", 0.5f, 2.5f, look.size);
     read_number(L, options, "strength", 0, 2, look.strength);
     read_number(L, options, "speed", 0.1f, 3, look.speed);
-    read_number(L, options, "start", 0, 1 - kShortest, look.start);
-    read_number(L, options, "finish", kShortest, 1, look.finish);
-    if (look.finish < look.start + kShortest)
-        look.finish = look.start + kShortest;
+    read_part(L, options, look.start, look.finish);
     return wrong;
 }
 
