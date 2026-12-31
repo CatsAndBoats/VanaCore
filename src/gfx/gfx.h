@@ -202,7 +202,10 @@ typedef struct GfxFsKey
                    * sand's surface, the zone's sand ground drawn again over a copy of the scene's colour (stage 6) with its ripples,
                    * prints (stage 5), grains and tones; 2 the heat shimmer, a screen-space draw over the copy; 3 the grains and
                    * dust in the air, soft particles lit by the scene */
-    uint8_t pad[3]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
+    uint8_t glass; /* VanaCore's glass (a pack's .uv "glass" line, d3d8_kerb.h relief_build_draw): where stage 6's height map has
+                    * red, the sky mirrored in the pane, the sun's glint and, at night, the room's light behind it (gfx_hlsl.c
+                    * emit_glass), over the lit pixel function's finished colour */
+    uint8_t pad[2]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
                      * lib_hash): 120 bytes, the four it gave up GfxVsKey's clip's */
 } GfxFsKey;
 

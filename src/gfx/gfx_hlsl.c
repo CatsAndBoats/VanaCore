@@ -819,9 +819,10 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
     }
     if (pix)
     {
-        sb_printf(b, "  VOut vin = vin0;\n  float3 nm_N = float3(0.0, 0.0, 0.0);\n  float nm_shadow = 1.0;\n%s  {\n  float3 N = vin.n * (rsqrt(max(dot(vin.n, vin.n), 1e-20)) * %s);\n"
+        sb_printf(b, "  VOut vin = vin0;\n  float3 nm_N = float3(0.0, 0.0, 0.0);\n  float nm_shadow = 1.0;\n%s%s  {\n  float3 N = vin.n * (rsqrt(max(dot(vin.n, vin.n), 1e-20)) * %s);\n"
                      "  float3 pe = vin.pe.xyz;\n  float4 cd = vin.md, ca = vin.ma, cs = vin.ms, ce = vin.me;\n",
-            k->wet ? "  float3 wet_N = float3(0.0, 0.0, 1.0), wet_pe = float3(0.0, 0.0, 1.0);\n" : "", vk->normalize ? "1.0" : "vin.pe.w");
+            k->wet ? "  float3 wet_N = float3(0.0, 0.0, 1.0), wet_pe = float3(0.0, 0.0, 1.0);\n" : "",
+            k->glass ? "  float3 gl_N = float3(0.0, 0.0, 1.0), gl_pe = float3(0.0, 0.0, 1.0);\n" : "", vk->normalize ? "1.0" : "vin.pe.w");
         char sun[32] = "";
         for (int i = 0; i < vk->nlights && !sun[0]; ++i) /* the parallax's shade: from the first directional light, the sun */
             if (vk->light_type[i] == 3)
@@ -831,6 +832,8 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
             emit_normal_map(b, k->nmap, pom, shade ? sun : NULL);
         if (k->wet) /* the rain's wet look (gfx_hlsl_rain.h emit_wet) starts from the lit normal and the position */
             sb_printf(b, "  wet_N = N; wet_pe = pe;\n");
+        if (k->glass) /* the glass (emit_glass): the pane's bent normal and the position */
+            sb_printf(b, "  gl_N = N; gl_pe = pe;\n");
         if ((k->nmap >= 4 && k->nmap <= 6) || k->nmap == 8) /* (8: shiny gear's layer, as 6) the detail pass: the bent normal goes out (emit_fs_tail); the smooth-normal pass, the normal itself */
             sb_printf(b, "  nm_N = normalize(N)%s;\n", POM_DIP(pom, k->nmap));
         emit_lighting(b, vk, 1, point_per_vertex(vk) ? 1 : 0);
@@ -843,6 +846,54 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
             sb_printf(b, "  vin.d = saturate(cd); vin.s = float4(0, 0, 0, 0);\n");
         sb_printf(b, "  }\n");
     }
+}
+
+/* GfxFsKey.glass: window panes. Where the height map (stage 6) has red, the surface is glass: over its lit colour, the sky
+ * mirrored in it (the zone's fog colour at the horizon, a blue overhead by day, the ground's shade below - as the water's sky,
+ * gfx_hlsl_water.h), more of it the shallower the view (a pane's 6% square on, all of it edge on); the sun's and the moon's
+ * glint off the pane's bent normal (the normal map's waviness breaks it up, as old glass does); and by night the room's
+ * light behind the pane, the glass's own colour lit warm. The world's up comes through the draw's world-view matrix: a zone's
+ * pieces stand upright */
+static void emit_glass(Sb* b, const GfxVsKey* vk)
+{
+    char g[96];
+#ifdef VANACORE
+    if (gfx_hlsl_d3d11)
+        snprintf(g, sizeof g, "tx2_6.Sample(smp_6, vin.t0.xy).r");
+    else
+#endif
+        snprintf(g, sizeof g, "tx2[ti[1].z].Sample(smp[si[1].z], vin.t0.xy).r");
+    sb_printf(b,
+        "  {\n"
+        "    float gl_m = %s;\n"
+        "    if (gl_m > 0.01) {\n"
+        "      float3 gl_n = normalize(gl_N), gl_v = normalize(-gl_pe);\n"
+        "      if (dot(gl_n, gl_v) < 0.0) gl_n = -gl_n;\n"
+        "      float3 gl_up = %s;\n"
+        "      float3 gl_r = reflect(-gl_v, gl_n);\n"
+        "      float gl_f = 0.06 + 0.94 * pow(1.0 - saturate(dot(gl_n, gl_v)), 5.0);\n"
+        "      float3 gl_lc = u.ambient.rgb, gl_spc = float3(0.0, 0.0, 0.0);\n",
+        g, vk->inst ? "float3(0.0, 1.0, 0.0)" : "normalize(mul(u.wvit, float4(0.0, -1.0, 0.0, 0.0)).xyz)");
+    for (int i = 0; i < vk->nlights; ++i)
+    {
+        if (vk->light_type[i] != 3)
+            continue;
+        sb_printf(b,
+            "      { Light L = u.light[%d];\n"
+            "        gl_lc += L.ambient.rgb + L.diffuse.rgb * max(dot(gl_up, L.dir.xyz), 0.0);\n"
+            "        gl_spc += L.diffuse.rgb * pow(max(dot(gl_n, normalize(gl_v + L.dir.xyz)), 0.0), 90.0); }\n",
+            i);
+    }
+    sb_printf(b,
+        "      float gl_day = saturate(dot(gl_lc, float3(0.30, 0.59, 0.11)));\n"
+        "      float gl_ry = dot(gl_r, gl_up);\n"
+        "      float3 gl_zen = lerp(float3(0.01, 0.02, 0.05), float3(0.16, 0.28, 0.50), gl_day);\n"
+        "      float3 gl_sky = gl_ry > 0.0 ? lerp(u.fogcolor.rgb, gl_zen, pow(saturate(gl_ry), 0.45))\n"
+        "                                 : u.fogcolor.rgb * lerp(1.0, 0.35, saturate(-gl_ry * 3.0));\n"
+        "      float3 gl_glow = tex.rgb * float3(1.35, 0.95, 0.55) * (1.0 - smoothstep(0.18, 0.45, gl_day));\n"
+        "      cur.rgb = lerp(cur.rgb, gl_sky, gl_m * saturate(gl_f + 0.10)) + gl_m * (gl_spc * 0.9 + gl_glow * 0.85);\n"
+        "    }\n"
+        "  }\n");
 }
 
 /* GfxFsKey.pool: a world draw after the effects ran (d3d8_casters.h late_pool) given the player light's pool as the composite
@@ -1180,6 +1231,8 @@ static void emit_ff_fs(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
      * motion or normal passes, whose keys carry the flag along */
     if (k->wet && pixel_lit(vk) && !depth_only(vk) && !vk->motion && k->nmap < 4)
         emit_wet(b, vk);
+    if (k->glass && k->st[6].tex && pixel_lit(vk) && !depth_only(vk) && !vk->motion && k->nmap && k->nmap < 4)
+        emit_glass(b, vk);
     /* [graphics] characters.brightness below 1 (d3d8.c character_light): the characters' finished colour times it, handed over as
      * 1 - k in the ambient's spare alpha (0 for every other draw). After every clamp above, so it is the game's picture dimmed:
      * the light dimmed before them let the clamps stop hiding what the game's light does from frame to frame (white sleeves
