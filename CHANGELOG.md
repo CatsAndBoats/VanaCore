@@ -2,6 +2,14 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.111
+
+### New
+- Fishing rumbles the controller, on PlayStation pads too, and a new Custom Rumble list rumbles it for the events you pick (issue #113).
+
+### Changed
+- The default font can be used everywhere: Use default font everywhere, on Game Options > True Font ([client] truefont.everywhere, off by default), draws every text in the default font, the nameplates, damage numbers, item count, title screen buttons and zone names with the menus and chat. A font picked for one area while it's on, or an area switched off, goes over it, and the Fonts heading says so. Each area's own switch and font are neither used nor changed meanwhile, so turning it off gives back the fonts there were: what's picked while it's on is kept apart, as everywhere.<key>. Sizes, bold, italic, capitals, outlines and shadows stay each area's own. The FPS counter and addons' windows keep their fonts. The tooltips' parts are read in a file of their own now, so chatfont.cpp stays within the lint's length (src\core\fonteverywhere.hpp, src\core\chatfont.cpp, src\core\chatfont_tips.h, src\core\chatfont_title.h, src\core\graphics.cpp, src\core\graphics_names.h, src\core\itemcount.cpp, src\core\targetwin.cpp, src\core\VanaCore.Core.vcxproj, addons\vanacore\vana\data.lua, addons\vanacore\vana\vana.lua, addons\vanacore\vana\zonename.lua, vanacore.example.ini, docs\reference.md)
+
 ## 0.9.110
 
 ### New
