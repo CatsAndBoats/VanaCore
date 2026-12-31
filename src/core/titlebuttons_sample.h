@@ -1,5 +1,5 @@
 // titlebuttons.cpp's, inside its unnamed namespace: two of the title screen's buttons as pictures, box and label made as they're
-// drawn there, for the preview under their font on /vana's True Font page (vana.ui.title_button).
+// drawn there, for the preview on /vana's Title Screen page (vana.ui.title_button).
 
 struct SampleOf {
     const wchar_t* label;
@@ -16,7 +16,8 @@ struct Sample {
     void* device = nullptr;
     int w = 0, h = 0;       // its box
     int left = 0, top = 0;  // where the picture starts from the box's corner (a shadow or an outline past it: below 0)
-    unsigned reads = 0;     // the font's settings it was made with (TitleLook::reads)
+    unsigned reads = 0;     // the font's settings it was made with (TitleLook::reads), 0 with none (the letters the game's)
+    unsigned paint = 0;     // ... and the box's colours (g_paint_reads)
 };
 Sample g_samples[std::size(kSamples)];
 
@@ -71,15 +72,16 @@ void make_sample(Sample& kept, const SampleOf& of, int w, int h, float sy)
 }
 
 // The sample `which` as large as on the title screen (the scale one was last drawn there at, else the screen's), or smaller for its
-// box to be `room` pixels wide at most; null when there's none to show: its letters the game's, or no device yet
+// box to be `room` pixels wide at most; the box alone while its letters are the game's. Null with no device yet
 const Sample* sample(int which, float room, void* device)
 {
     text::Style style;
     chatfont::TitleLook look{style};
     unsigned width = 0, height = 0;
     ui::screen(width, height);
-    if (device == nullptr || width == 0 || height == 0 || !chatfont::title_look(1.0f, look))
+    if (device == nullptr || width == 0 || height == 0)
         return nullptr;
+    const unsigned reads = chatfont::title_look(1.0f, look) ? look.reads : 0;
     const float sx = g_sx > 0.0f ? g_sx : static_cast<float>(width) / kUnitsWide;
     const float sy = g_sy > 0.0f ? g_sy : static_cast<float>(height) / kUnitsHigh;
     const float fit = std::min(1.0f, room / (kSampleWide * sx));
@@ -87,11 +89,11 @@ const Sample* sample(int which, float room, void* device)
     if (w < 4 || h < 4 || w > 4096 || h > 1024)
         return nullptr;
     Sample& kept = g_samples[which];
-    if (kept.w != w || kept.h != h || kept.reads != look.reads) {
+    if (kept.w != w || kept.h != h || kept.reads != reads || kept.paint != g_paint_reads) {
         g_labels.begin(device);
         g_shades.begin(device);
         make_sample(kept, kSamples[which], w, h, sy * fit);
-        kept.reads = look.reads;
+        kept.reads = reads, kept.paint = g_paint_reads;
     }
     if (std::exchange(kept.device, device) != device)
         kept.sprite.release();

@@ -3817,7 +3817,10 @@ TIPS.rows = {
     ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character picked here (1 is the first in the list) and Yes. Once per game start. Hold Shift at the title screen to stop it.',
     ['client.title.snow'] = 'Snow falling over the title screen and the character select, behind the menus, and lying on the ground (DirectX 12).',
     ['client.title.art'] = 'The CatsEyeXI picture on the title screen, moving: it floats, glows and turns a little with the mouse. Any other title picture is left as it is.',
-    ['client.title.buttons'] = 'The title screen\'s buttons, and those of its windows, drawn sharp with True Font labels. Their font is at Game Options > True Font.',
+    ['client.title.buttons'] = 'The title screen\'s buttons, and those of its windows, drawn sharp with True Font labels, in the font and colours below.',
+    ['client.title.buttons.color'] = 'The colour of the title screen\'s buttons, or the top of the gradient. The selected button is lighter, with a gold edge.',
+    ['client.title.buttons.color2'] = 'The bottom of the gradient.',
+    ['client.title.buttons.gradient'] = 'The buttons shade from the first colour to the second. Off, they are one colour, the first.',
     ['client.title.buttons.font'] = 'What draws the labels of the title screen\'s buttons. Off keeps the game\'s letters.',
     ['client.title.buttons.font.family'] = 'The title screen buttons\' own font, or the default font.',
     ['client.title.buttons.font.size'] = 'The font\'s size. A label too wide for its button is drawn smaller. 0 hides the letters.',
@@ -4453,6 +4456,57 @@ function M.settings_rows()
     return rows
 end
 
+-- Game Options > Title Screen (the switches on Client > Characters and the font on True Font till 2026-12-31): two of its
+-- buttons as they look now, their font and shadow, their colours, then its picture and snow
+function M.title_rows()
+    local prefix = 'title.buttons.font'
+    local function get(key) return vana.config.get('client', key) or '' end
+    local function sharp_off() return get('title.buttons') == '0' end
+    -- a switch no preset or Vanilla UI changed before it was on this page: a preset saved without it leaves it as it is
+    local function kept(row) row.preset_optional = true return row end
+
+    -- (its True Font is on until it's game, following none: chatfont_title.h)
+    local font = area_font(prefix, 16)
+    font.label = 'Button Font'
+    font.font.label = 'Title Screen Buttons font' -- (a search's: what the line was called)
+    font.tip = 'The title screen\'s buttons (Select Character, Config...) and its windows\' (OK, Yes, No). Only the settings here change it.'
+    font.switch = {
+        section = 'client',
+        key = prefix,
+        get = function () return get(M.font_key(prefix)) ~= 'game' end,
+        set = function (on) vana.config.set('client', M.font_key(prefix), on and 'sharp' or 'game') end,
+    }
+    font.lock_if = function () return sharp_off() or get('truefont.disable') == '1' end
+    font.shadow.lock_if = function () return font.lock_if() or not font.switch.get() end
+    local font_reset = font.reset
+    font.reset = function () -- (the page's Reset: the shadow is a row of its own only as it's drawn, vana.lua with_shadows)
+        font_reset()
+        font.shadow.reset()
+    end
+
+    local one = colour_pick('Button colour', 'client', 'title.buttons.color', '#183E5C')
+    local two = colour_pick('Button colour 2', 'client', 'title.buttons.color2', '#061626')
+    local grad = toggle('Gradient', 'client', 'title.buttons.gradient', true)
+    one.none, two.none = 'Default', 'Default'
+    two.lock_if = function () return get('title.buttons.gradient') == '0' end
+    local colours = { kind = 'colours', label = 'Button Colour', parts = { one, grad, two }, source = one.key, lock_if = sharp_off }
+    colours.reset = function ()
+        vana.config.set('client', one.key, nil)
+        vana.config.set('client', two.key, nil)
+    end
+
+    local rows = { header('Title Screen') }
+    if vana.ui.title_button ~= nil then -- (how they look, without logging out to see)
+        rows[2] = { kind = 'title_sample', show_if = function () return not sharp_off() end }
+    end
+    for _, row in ipairs({ kept(toggle('Sharp Title Buttons', 'client', 'title.buttons', true)), font, colours,
+                           kept(toggle('Animated Title Art', 'client', 'title.art', true)),
+                           kept(toggle('Title Screen Snow', 'client', 'title.snow', true)) }) do
+        rows[#rows + 1] = row
+    end
+    return rows
+end
+
 local TABS = {
     {
         -- Client's first sub-tab, VanaCore, not a page of its own (put there after TABS: /vana about or /vana vanacore
@@ -4578,9 +4632,7 @@ local TABS = {
                     end
                     vana.config.set('client', 'autologin', value ~= 'off' and '1' or '0')
                 end
-                local rows = { header('Characters'), login, toggle('Title Screen Snow', 'client', 'title.snow', true),
-                    toggle('Animated Title Art', 'client', 'title.art', true),
-                    toggle('Sharp Title Buttons', 'client', 'title.buttons', true) }
+                local rows = { header('Characters'), login }
                 if chars == nil then
                     return rows
                 end
@@ -7415,26 +7467,6 @@ local TABS = {
                  'The Current Gil box wherever it shows (beside Equipment, Items, a trade, the delivery box): its title and amount. Only the settings here change it.')
             area('Status Timers', 'buffs.font', 13, true, -- (the status icons' timers, each centred under its icon)
                  'The timers under your status icons (29m, 3h), each centred under its icon.')
-            -- (the title screen's buttons', title.buttons.font: on until it's game, following none: chatfont_title.h)
-            area('Title Screen Buttons', 'title.buttons.font', 16, nil,
-                 'The title screen\'s buttons (Select Character, Config...) and its windows\' (OK, Yes, No). Only the settings here change it.\n'
-                 .. 'Needs Client > Characters > Sharp Title Buttons.')
-            do
-                local row = rows[#rows]
-                row.switch = {
-                    section = 'client',
-                    key = 'title.buttons.font',
-                    get = function () return get('client', M.font_key('title.buttons.font')) ~= 'game' end,
-                    set = function (on) vana.config.set('client', M.font_key('title.buttons.font'), on and 'sharp' or 'game') end,
-                }
-                row.shadow.lock_if = function () return not row.switch.get() end
-                row.lock_if = function () return get('client', 'title.buttons') == '0' end
-                if vana.ui.title_button ~= nil then -- (how they look, without logging out to see)
-                    row.sample = { kind = 'title_sample', show_if = function ()
-                        return row.switch.get() and get('client', 'title.buttons') ~= '0' and get('client', 'truefont.disable') ~= '1'
-                    end }
-                end
-            end
             -- (the Target window's title and name are on Game Options > Target and HUD > Target Window, not here: 2026-11-07)
             -- (the Equipment window's two, slot names and stats, are on Game Options > Equipment alone: 2026-11-06)
             for i = 5, #rows do -- (all but the heading, the notice, Default Font's own heading and Disable True Font locked while it's on)
@@ -8342,14 +8374,17 @@ for _, graphics in ipairs(TABS) do
 end
 merge_tabs('Interface', 'True Font', 'Interface') -- True Font first: Game Options' top sub-tab
 merge_tabs('Game Options', 'Interface', 'Options')
--- Settings: Game Options' first sub-tab, under the HUD Manager's (M.settings_rows; Client > Game's Behaviour till 2026-12-06)
+-- Settings: Game Options' first sub-tab, under the HUD Manager's (M.settings_rows; Client > Game's Behaviour till 2026-12-06),
+-- and Title Screen (M.title_rows)
 for _, options in ipairs(TABS) do
     if options.name == 'Game Options' then
         local options_rows = options.rows
         options.rows = function ()
             local rows = M.settings_rows()
-            for _, row in ipairs(options_rows()) do
-                rows[#rows + 1] = row
+            for _, more in ipairs({ options_rows(), M.title_rows() }) do
+                for _, row in ipairs(more) do
+                    rows[#rows + 1] = row
+                end
             end
             return rows
         end

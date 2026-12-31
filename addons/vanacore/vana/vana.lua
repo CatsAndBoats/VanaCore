@@ -1344,7 +1344,7 @@ end
 
 -- A preset's settings written (`only`: just these of its parts): every key it names, and every other key of those parts
 -- back to the default; except the Mods page's graphics when the preset holds none of them (one saved before they were part
--- of a preset): those stay as they are
+-- of a preset): those stay as they are, as does a row.preset_optional's the preset hasn't (the title screen's switches)
 function presets.load(entry, only)
     M.flush()
     local parts = {}
@@ -1362,8 +1362,8 @@ function presets.load(entry, only)
     end
     local list = {}
     for _, k in ipairs(keys) do
-        if k.page ~= 'experimental' or has_experimental then
-            local full = k.section .. '.' .. k.key
+        local full = k.section .. '.' .. k.key
+        if (k.page ~= 'experimental' or has_experimental) and not (k.row.preset_optional and entry.values[full] == nil) then
             list[#list + 1] = { k.section, k.key, entry.values[full] }
             if k.effect then
                 list[#list + 1] = { k.section, k.key .. '.enabled', entry.values[full .. '.enabled'] }
@@ -1422,8 +1422,8 @@ end
 -- Vanilla UI (the Presets page's button): every Game Options and HUD Layout setting a preset holds back to its default, the
 -- game's own look: the HUD Manager's windows' places, sizes, frames, Hide and Solid buttons switches, and Game Options'
 -- interface (the windows' and buttons' looks, True Font, chat, menus, items, nameplates...); but the HUD Manager's own
--- ([vana]: the grid, snap, anchors). Until 2026-11-06 only the places, a few sizes and the Hide switches, so a flat button
--- style or a hidden frame stayed. No preset is loaded for them after, so Auto save leaves the one that was as it is.
+-- ([vana]: the grid, snap, anchors) and the title screen's switches (row.preset_optional). Until 2026-11-06 only the places, a
+-- few sizes and the Hide switches, so a flat button style or a hidden frame stayed. No preset is loaded for them after, so Auto save leaves the one that was as it is.
 -- True Font off too: each area's switch at the end of its font line ([client] menu.font, buttons.font, chat.font... sharp or
 -- game) taken out, which is off (the game's letters; chatfont.cpp read_want), on both pages, Options' rows too. A line's own
 -- reset and a preset leave a switch alone, so Vanilla UI kept True Font on (2026-11-10). Not the nameplates' or the damage
@@ -1432,7 +1432,7 @@ function presets.vanilla_ui()
     M.flush()
     local list = {}
     for _, k in ipairs(presets.keys(presets.UI)) do
-        if k.section ~= 'vana' then
+        if k.section ~= 'vana' and not k.row.preset_optional then
             list[#list + 1] = { k.section, k.key }
             if k.effect then
                 list[#list + 1] = { k.section, k.key .. '.enabled' }
@@ -3250,8 +3250,8 @@ local function draw_banner(row, lx, right, y)
     M.text_centred(dl, bx, ty, bw, S(22), row.tagline or '', P.white, fonts.semi, BODY)
 end
 
--- Under Title Screen Buttons' font (data.lua): two of those buttons as VanaCore draws them there, the selected one and another, in
--- the font as it's set now (vana.ui.title_button), at the title screen's size or as large as fits
+-- At the top of Game Options > Title Screen (data.lua title_rows): two of its buttons as VanaCore draws them there, the selected
+-- one and another, in the font and colours as they're set now (vana.ui.title_button), at the title screen's size or as large as fits
 function M.draw_title_sample(lx, right, y, alpha)
     local dl = imgui.GetWindowDrawList()
     local gap = S(14)
@@ -5313,7 +5313,7 @@ function M.hy.caps(text)
     return text:upper()
 end
 M.hy.NOSEP = {}
-for kind in ('subheader banner warning callout alert notice hint note tabs layers textfile status controls columns extension_filter header'):gmatch('%S+') do
+for kind in ('subheader banner warning callout alert notice hint note tabs layers textfile status controls columns extension_filter header title_sample'):gmatch('%S+') do
     M.hy.NOSEP[kind] = true
 end
 
@@ -5563,11 +5563,6 @@ function M.with_shadows(list)
             row.box_span = 2
             row.shadow.tab_of = row.tab_of -- (on its tab with its font line)
             out[#out + 1] = row.shadow
-            if row.sample ~= nil then -- (what it looks like, under them: the title screen's buttons)
-                row.box_span = 3
-                row.sample.tab_of = row.tab_of
-                out[#out + 1] = row.sample
-            end
             any = true
         end
     end

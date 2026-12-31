@@ -248,49 +248,7 @@ bool read_button(const void* shape, Button& now)
     return now.is = true;
 }
 
-enum class Look { Plain, Selected, Off, Picked };
-
-struct Rgba {
-    float r, g, b, a;
-};
-Rgba mix(const Rgba& a, const Rgba& b, float t)
-{
-    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
-}
-
-// The box: rounded ends, dark blue from top to bottom with a thin edge, gold when it's the selected one; a picked one's
-// growing copies its edge alone. Each pixel by how much of it the shape covers, so it's smooth at any size
-void paint_box(std::vector<std::uint32_t>& pixels, int w, int h, Look look)
-{
-    struct Colours {
-        Rgba top, bottom, edge;
-    };
-    static constexpr Colours kLooks[] = {{{24, 62, 92, 0.90f}, {6, 22, 38, 0.92f}, {132, 172, 204, 0.80f}},
-                                         {{40, 88, 124, 0.94f}, {10, 36, 60, 0.95f}, {255, 196, 104, 1.0f}},
-                                         {{18, 42, 64, 0.86f}, {6, 18, 32, 0.88f}, {110, 134, 164, 0.45f}},
-                                         {{0, 0, 0, 0}, {0, 0, 0, 0}, {255, 196, 104, 1.0f}}};
-    const Colours& c = kLooks[static_cast<int>(look)];
-    const float wide = static_cast<float>(w) * 0.5f, high = static_cast<float>(h) * 0.5f, round = std::min(wide, high);
-    const float edge = std::max(1.0f, static_cast<float>(h) / 30.0f);
-    pixels.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
-    for (int y = 0; y < h; ++y) {
-        const float down = (static_cast<float>(y) + 0.5f) / static_cast<float>(h);
-        const Rgba fill = mix(c.top, c.bottom, down);
-        for (int x = 0; x < w; ++x) {
-            const float dx = std::max(0.0f, std::fabs(static_cast<float>(x) + 0.5f - wide) - (wide - round));
-            const float dy = std::max(0.0f, std::fabs(static_cast<float>(y) + 0.5f - high) - (high - round));
-            const float away = std::sqrt(dx * dx + dy * dy) - round; // from the shape's edge, inside below 0
-            const float inside = std::clamp(0.5f - away, 0.0f, 1.0f);
-            const float line = (1.0f - std::clamp(0.5f - away - edge, 0.0f, 1.0f)) * c.edge.a;
-            const float alpha = line + fill.a * (1.0f - line);
-            const float share = alpha > 0.0f ? line / alpha : 0.0f;
-            const Rgba at = mix(fill, c.edge, share);
-            const auto byte = [](float v) { return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0f, 255.0f))); };
-            pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] =
-                byte(alpha * inside * 255.0f) << 24 | byte(at.r) << 16 | byte(at.g) << 8 | byte(at.b);
-        }
-    }
-}
+#include "titlebuttons_look.h" // Look, paint_box: the box and its colours ([client] title.buttons.color)
 
 // A label's room in its box, clear of the rounded ends
 float label_room(int w, int h)
@@ -489,7 +447,8 @@ bool draw_button(const char* quad, int x, int y, float sx, float sy, std::uint32
     g_boxes.begin(device);
     g_shades.begin(device);
     g_labels.begin(device);
-    text::Made& box = g_boxes.get({}, {}, {static_cast<float>(w), static_cast<float>(h), static_cast<float>(look)},
+    text::Made& box = g_boxes.get({}, {}, {static_cast<float>(w), static_cast<float>(h), static_cast<float>(look),
+                                           static_cast<float>(g_paint_reads)},
                                   [&](std::vector<std::uint32_t>& pixels, int& wide, int& high, int&, int&) {
                                       paint_box(pixels, w, h, look);
                                       wide = w, high = h;
@@ -512,7 +471,7 @@ bool draw_button(const char* quad, int x, int y, float sx, float sy, std::uint32
     return true;
 }
 
-#include "titlebuttons_sample.h" // vana.ui.title_button: a button as a picture, for the font's preview in /vana
+#include "titlebuttons_sample.h" // vana.ui.title_button: a button as a picture, for the preview in /vana
 
 } // namespace
 
@@ -525,6 +484,7 @@ void add(lua_State* L)
 void reload(const wchar_t* ini)
 {
     g_on = GetPrivateProfileIntW(L"client", L"title.buttons", 1, ini) != 0;
+    read_paint(ini);
 }
 
 bool active()

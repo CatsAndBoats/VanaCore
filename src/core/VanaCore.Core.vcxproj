@@ -568,6 +568,7 @@ exit /b 0</Command>
     <ClInclude Include="chatfont_tips.h" />
     <ClInclude Include="chatfont_title.h" />
     <ClInclude Include="fonteverywhere.hpp" />
+    <ClInclude Include="titlebuttons_look.h" />
     <ClInclude Include="titlebuttons_sample.h" />
     <ClInclude Include="chatfont_whole.h" />
     <ClInclude Include="chat_lineheight.h" />
