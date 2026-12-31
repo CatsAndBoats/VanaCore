@@ -87,6 +87,7 @@
 #include "plugins.hpp"
 #include "raise.hpp"
 #include "registry.hpp"
+#include "rumble.hpp"
 #include "settings.hpp"
 #include "shellopen.hpp"
 #include "targetwin.hpp"
@@ -2678,16 +2679,17 @@ int gamepad_list(lua_State* L)
     return 3;
 }
 
-// vana.gamepad.game() -> { known, on, xinput }: the game's own gamepad switches as they are now (a controller's profile
+// vana.gamepad.game() -> { known, on, xinput, rumble }: the game's own gamepad switches as they are now (a controller's profile
 // or a pick in /vana changes them while it runs; the settings file has what it started with). known false: this client's
 // pad code isn't the one it was written for.
 int gamepad_game(lua_State* L)
 {
     const input::GameGamepad game = input::game_gamepad();
-    lua_createtable(L, 0, 3);
+    lua_createtable(L, 0, 4);
     set_bool(L, "known", game.known);
     set_bool(L, "on", game.on);
     set_bool(L, "xinput", game.xinput);
+    set_bool(L, "rumble", game.rumble);
     return 1;
 }
 
@@ -2788,6 +2790,7 @@ void open_gamepad(lua_State* L)
     set_function(L, "nav", &gamepad_nav);
     set_function(L, "bindings", &gamepad_bindings);
     set_function(L, "state", &gamepad_state);
+    rumble::add_lua(L); // rumble
     lua_setfield(L, -2, "gamepad");
 }
 

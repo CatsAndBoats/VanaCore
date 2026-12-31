@@ -59,6 +59,7 @@ struct Controller {
     std::string name;
     std::string product;
     unsigned type = 0;
+    unsigned long usb = 0; // its USB ids: MAKELONG(vendor, product)
     bool opened = false;
     bool reading = false;
     bool xinput = false;
@@ -81,6 +82,7 @@ struct GameGamepad {
     bool known = false;
     bool on = false;
     bool xinput = false;
+    bool rumble = false; // force feedback, its second
 };
 GameGamepad game_gamepad();
 
@@ -108,6 +110,8 @@ bool apply_gamepad(const GamepadSettings& settings, std::string& why);
 void disable_gamepads(bool off);
 // true while no controller works (gamepad.disable, or gamepad.disableenumeration from the start)
 bool gamepads_disabled();
+// true while the game's controllers read as let go: disabled, or the game in the background with "works while inactive" off
+bool gamepads_quiet();
 
 // [input] keyboard.windowskeyenabled read again from the settings file (overlay's reload): live, no restart
 void reload(const wchar_t* ini);

@@ -72,7 +72,7 @@ constexpr StandInValue kStandInValues[] = {
     {L"SquareEnix\\FinalFantasyXI", "0045", REG_DWORD, 0, nullptr},
     {L"SquareEnix\\FinalFantasyXI", "bFirst", REG_BINARY, 0, L"00"},
     {L"SquareEnix\\FinalFantasyXI", "padguid000", REG_SZ, 0, L"{00000000-0000-0000-0000-000000000000}"},
-    {L"SquareEnix\\FinalFantasyXI", "padmode000", REG_SZ, 0, L"1,0,0,0,1,1"},
+    {L"SquareEnix\\FinalFantasyXI", "padmode000", REG_SZ, 0, L"1,1,0,0,1,1"},
     {L"SquareEnix\\FinalFantasyXI", "padsin000", REG_SZ, 0,
      L"8,9,13,12,10,0,1,3,2,15,-1,-1,14,-33,-33,32,32,-36,-36,35,35,6,7,5,4,11,-1,-1,-1,-1,-1,-1"},
     {L"SquareEnix\\PlayOnlineViewer", "FirstBootPlayMovie", REG_DWORD, 0, nullptr},

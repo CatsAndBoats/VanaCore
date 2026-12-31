@@ -4720,13 +4720,16 @@ local TABS = {
                 -- the picked controller's switches, as the game's gamepad config tool has them, used by the game at once
                 -- (not its first, the gamepad itself: a profile always has it on)
                 local target = saved
-                for at, label in ipairs({ 'Force feedback', 'Sliders', 'Hat switches', 'Works while the game is inactive',
+                for at, label in ipairs({ 'Game Rumble', 'Sliders', 'Hat switches', 'Works while the game is inactive',
                                           'XInput' }) do
                     local index = at + 1
                     local switch = toggle(label, 'gamepads', 'switch' .. index, false)
                     switch.get = function () return vana.gamepad.switch(target, index) end
                     switch.set = function (value) vana.gamepad.set_switch(target, index, value) end
                     switch.lock_if = off
+                    if index == 2 then -- (the game's own name for it: force feedback)
+                        switch.tip = "The game's own rumble: when a fish bites and pulls on the line, and with some effects.\nA PlayStation controller needs its USB cable."
+                    end
                     rows[#rows + 1] = switch
                 end
                 local camera = choice('Camera stick', 'gamepads', 'camera', 'xbox',
@@ -4761,6 +4764,11 @@ local TABS = {
                                                        end
                                                        return vana.gamepad.switch_text() or 'Set buttons'
                                                    end })
+                end
+                if M.rumble_rows ~= nil then -- Custom Rumble (rumble.lua)
+                    for _, row in ipairs(M.rumble_rows(off)) do
+                        rows[#rows + 1] = row
+                    end
                 end
                 -- what DirectInput calls a device: its type's low byte (DI8DEVTYPE_*), and its product's name when it isn't the
                 -- name shown (a dongle's name is often the product's)
@@ -9273,7 +9281,7 @@ end
         return
     end
     local gp = vana.gamepad
-    local DEFAULT_MODE = '1,0,0,0,1,1' -- gamepad, force feedback, sliders, hat switches, works while inactive, XInput
+    local DEFAULT_MODE = '1,1,0,0,1,1' -- gamepad, force feedback, sliders, hat switches, works while inactive, XInput
 
     -- 'auto' stands for Automatic (no GUID); a GUID is kept as the ini names it (upper case)
     local function base(guid)
@@ -9295,7 +9303,15 @@ end
         if global ~= nil and global ~= '' and not (field == 'mode' and global:gsub('%s', '') == '0,0,0,0,0,0') then
             return global, false
         end
-        return field == 'mode' and DEFAULT_MODE or '', false
+        if field ~= 'mode' then
+            return '', false
+        end
+        -- (none kept here: the game has its own config tool's in the registry, whose force feedback may be off)
+        local game = global == nil and gp.game ~= nil and gp.game() or nil
+        if game ~= nil and game.known and game.on and not game.rumble then
+            return (DEFAULT_MODE:gsub('^1,1', '1,0')), false
+        end
+        return DEFAULT_MODE, false
     end
 
     local function put(guid, field, value)

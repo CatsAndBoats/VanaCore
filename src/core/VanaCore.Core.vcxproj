@@ -111,6 +111,7 @@ exit /b 0</Command>
     <ClCompile Include="d3d8_object.cpp" />
     <ClCompile Include="stray_d3d8.cpp" />
     <ClCompile Include="fishing.cpp" />
+    <ClCompile Include="rumble.cpp" />
     <ClCompile Include="autologin.cpp" />
     <ClCompile Include="titleart.cpp" />
     <ClCompile Include="titlebuttons.cpp" />
@@ -512,6 +513,7 @@ exit /b 0</Command>
     <ClInclude Include="dxvk.hpp" />
     <ClInclude Include="stray_d3d8.hpp" />
     <ClInclude Include="fishing.hpp" />
+    <ClInclude Include="rumble.hpp" />
     <ClInclude Include="autologin.hpp" />
     <ClInclude Include="titleart.hpp" />
     <ClInclude Include="titleart_scene.h" />

@@ -126,6 +126,7 @@ load_module('copy') -- Client > Characters' copies of one character's settings, 
 load_module('characters') -- Client > Characters' list: every character logged in on this PC, groups, waiting copies
 load_module('windows') -- the Arrange windows window: the monitors and the games' windows on them
 load_module('partypreview') -- Party / Alliance's Preview: made-up members in the party and alliance lists
+load_module('rumble') -- Custom Rumble (Client > Gamepads): the events the player picked rumble the controller
 load_module('relief') -- Stone Relief's textures: the Mods page's Textures line, and VanaStore's Downloads when they're missing
 load_module('zonename') -- the zone's name in the middle of the screen when you zone in (Mods > Zones > Zone Name)
 load_module('zonelight') -- a zone's own lighting (Graphics > Lighting's Zone Lighting), and /ambient
@@ -2504,6 +2505,25 @@ function M.draw_size_keep(wx, wy, ww, wh, flags)
     M.pop_popup_style()
 end
 
+-- A bin at the end of a row (row.delete { run, tip }), asked twice as a saved row's bin is
+function M.row_bin(row, id, right, cy, enabled)
+    local now = clock()
+    local asking = st.confirm ~= nil and st.confirm.name == 'delete:' .. id and now - st.confirm.at < 3
+    local clicked, hov = M.icon_button(id .. '.delete', right - S(6), cy, 'trash', 13, P.rose, asking and P.rose or P.faint, enabled)
+    if hov then
+        M.tooltip(asking and 'Click again to remove it' or row.delete.tip)
+    end
+    if clicked then
+        if asking then
+            st.confirm = nil
+            pcall(row.delete.run)
+            M.rebuild()
+        else
+            st.confirm = { name = 'delete:' .. id, at = now }
+        end
+    end
+end
+
 -- A setting's control at the right of its row (toggle, choice, slider, colour), at the row's end as ever, and its reset
 -- (M.row_reset) just before it, as a slider's is before its track. `label_end`: where the row's name ends; segments that
 -- would run into it are a drop-down instead (the Keyboard hook thread's three ran over "(Linux / Proton)")
@@ -2595,6 +2615,10 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
         if row.wide ~= nil and label_end ~= nil then
             width = math.max(width, math.min(S(row.wide), right - label_end - S(16)))
         end
+        if row.delete ~= nil then -- (a bin after it: a Custom Rumble event's)
+            M.row_bin(row, id, right, cy, enabled)
+            right = right - S(26)
+        end
         draw_slider(row, id, right - width, cy, enabled, alpha, width, sec ~= nil and section_value_w(sec) or nil)
     elseif row.kind == 'range' then
         draw_range(row, id, right - S(M.SLIDER_W), cy, enabled, alpha, S(M.SLIDER_W), sec ~= nil and section_value_w(sec) or nil)
@@ -2609,28 +2633,13 @@ local function draw_control(page, sec, row, id, right, cy, enabled, alpha, label
         -- two lines typed in on one row, an arrow between (a menu button's name -> its command; data.lua's own_buttons), and
         -- a bin after them: row.parts their rows (text_box), row.delete { run, tip }, asked twice as a saved row's bin is
         local first, second = S(130), S(M.SLIDER_W - M.RESET_W)
-        local bin_x = right - S(6)
         local at = right - S(26) - second
         -- (the name's box first: Tab goes from box to box in the order they're drawn)
         text_box(row.parts[1], id .. '.1', at - S(22) - first, first, cy, enabled, alpha)
         local arrow = '\u{2192}' -- (text_mid's x is its left: the arrow centred in the gap between the boxes)
         M.text_mid(dl, at - S(11) - M.measure(arrow, fonts.text, BODY) / 2, cy, arrow, P.faint, fonts.text, BODY, alpha)
         text_box(row.parts[2], id .. '.2', at, second, cy, enabled, alpha)
-        local now = clock()
-        local asking = st.confirm ~= nil and st.confirm.name == 'delete:' .. id and now - st.confirm.at < 3
-        local clicked, hov = M.icon_button(id .. '.delete', bin_x, cy, 'trash', 13, P.rose, asking and P.rose or P.faint, enabled)
-        if hov then
-            M.tooltip(asking and 'Click again to remove it' or row.delete.tip)
-        end
-        if clicked then
-            if asking then
-                st.confirm = nil
-                pcall(row.delete.run)
-                M.rebuild()
-            else
-                st.confirm = { name = 'delete:' .. id, at = now }
-            end
-        end
+        M.row_bin(row, id, right, cy, enabled)
     end
     if left ~= nil then
         M.row_reset(row, id, left - S(M.RESET_W), cy, enabled, alpha)

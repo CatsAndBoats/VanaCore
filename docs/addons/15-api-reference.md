@@ -305,12 +305,13 @@ frame, on the game's thread.
 | `vana.binds.capture_begin()`, `vana.binds.capture_end()` | |
 | `vana.binds.capture() → { active, done, cancelled, key, vk, ctrl, alt, shift, win, apps }` | |
 | `vana.gamepad.list([refresh]) → controllers, xinput, xinput_reading` | DirectInput's controllers `{ guid, name, product, type, opened, reading, xinput }` each, which of XInput's four are connected, and which the game reads now |
-| `vana.gamepad.game() → { known, on, xinput }` | The game's own gamepad and XInput switches as they are now (`known` false on a client it wasn't written for) |
+| `vana.gamepad.game() → { known, on, xinput, rumble }` | The game's own gamepad, XInput and force feedback switches as they are now (`known` false on a client it wasn't written for) |
 | `vana.gamepad.select(guid) → true \| false, why` | |
 | `vana.gamepad.apply({ mode, buttons, buttons_ex, guid }) → true \| false, why` | |
 | `vana.gamepad.bindings() → { xinput, confirm, cancel, menu, options }` | |
 | `vana.gamepad.state() → { present, idle }` | |
 | `vana.gamepad.disable(off)`, `vana.gamepad.disabled() → bool` | |
+| `vana.gamepad.rumble(strength[, seconds]) → bool` | Both motors at 0 to 1, for 0.3 seconds (2 at most); false when no controller may be used |
 | `vana.gamepad.nav(on)` | Your window has the controller next frame |
 
 ## `vana.packets` ([Packets](10-packets.md))

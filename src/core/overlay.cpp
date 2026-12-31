@@ -121,6 +121,7 @@
 #include "perf.hpp"
 #include "phraselist.hpp"
 #include "raise.hpp"
+#include "rumble.hpp"
 #include "hwmon.hpp"
 #include "stats.hpp"
 #include "plugins.hpp"
@@ -1053,6 +1054,7 @@ void game_features()
     dxvk::on_frame(); // [graphics] dxvk.fixes: on DXVK's d3d8, the read-back and vertex cache lock that waited
     texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
     fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
+    rumble::on_frame(); // the game's rumble on the controllers it can't rumble itself: its rumble step hooked
     autologin::on_frame(); // [client] autologin: the title screen's windows answered
     loginfade::on_frame(); // the fade to black after the character select left out: the game logs in sooner
     chatpages::on_frame(); // the chat log pages named after this process (two games, one install)

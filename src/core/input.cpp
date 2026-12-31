@@ -30,6 +30,7 @@
 #include "outline.hpp"
 #include "plugins.hpp"
 #include "registry.hpp"
+#include "rumble.hpp"
 #include "ui.hpp"
 #include "window.hpp"
 
@@ -968,6 +969,8 @@ FARPROC WINAPI get_proc_address(HMODULE module, LPCSTR name)
         g_xinput_get_state = reinterpret_cast<XInputGetStateFn>(proc);
         return reinterpret_cast<FARPROC>(static_cast<XInputGetStateFn>(&xinput_read));
     }
+    if (std::strcmp(name, "XInputSetState_") == 0)
+        return rumble::wrap_set_state(proc);
     return proc;
 }
 
@@ -1490,6 +1493,7 @@ BOOL CALLBACK list_collect(LPCDIDEVICEINSTANCEA device, LPVOID context)
         listed.info.name = device->tszInstanceName;
         listed.info.product = device->tszProductName;
         listed.info.type = device->dwDevType;
+        listed.info.usb = listed.product;
         static_cast<std::vector<Listed>*>(context)->push_back(std::move(listed));
     }
     return DIENUM_CONTINUE;
@@ -1759,8 +1763,8 @@ bool apply_gamepad(const GamepadSettings& settings, std::string& why)
 namespace {
 
 // The mode setter's first read is MOV AL,[the gamepad switch] (A0, then the address, relocated with the module): the
-// switches' bytes, the gamepad's first and XInput's 4 on (FUN_10005490's 0x10453AC4 and 0x10453AC8)
-bool read_pad_switches(HMODULE game, const BYTE* code, bool& on, bool& xinput)
+// switches' bytes, the gamepad's first, XInput's 4 on and force feedback's 5 on (FUN_10005490's 0x10453AC4, AC8 and AC9)
+bool read_pad_switches(HMODULE game, const BYTE* code, GameGamepad& out)
 {
     __try {
         const auto base = reinterpret_cast<uintptr_t>(game);
@@ -1768,10 +1772,11 @@ bool read_pad_switches(HMODULE game, const BYTE* code, bool& on, bool& xinput)
         const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
         DWORD at = 0;
         std::memcpy(&at, code + 4, sizeof at);
-        if (at < base || at + 5 > base + nt->OptionalHeader.SizeOfImage)
+        if (at < base || at + 6 > base + nt->OptionalHeader.SizeOfImage)
             return false;
-        on = *reinterpret_cast<const volatile BYTE*>(at) != 0;
-        xinput = *reinterpret_cast<const volatile BYTE*>(at + 4) != 0;
+        out.on = *reinterpret_cast<const volatile BYTE*>(at) != 0;
+        out.xinput = *reinterpret_cast<const volatile BYTE*>(at + 4) != 0;
+        out.rumble = *reinterpret_cast<const volatile BYTE*>(at + 5) != 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1788,7 +1793,7 @@ GameGamepad game_gamepad()
         return out;
     const BYTE* code = reinterpret_cast<const BYTE*>(game) + kModeSetter.rva;
     if (pad_setter_known(code, kModeSetter))
-        out.known = read_pad_switches(game, code, out.on, out.xinput);
+        out.known = read_pad_switches(game, code, out);
     return out;
 }
 
@@ -1813,6 +1818,11 @@ void disable_gamepads(bool off)
 bool gamepads_disabled()
 {
     return pads_off();
+}
+
+bool gamepads_quiet()
+{
+    return controllers_quiet();
 }
 
 void install(const wchar_t* ini)
