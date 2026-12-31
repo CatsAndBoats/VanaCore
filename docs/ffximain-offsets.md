@@ -14,8 +14,8 @@ remove a pattern, change its row here in the same commit.
 - [How it survives retail](#how-it-survives-retail): what keeps a pattern working across builds
 - [Watch list](#watch-list): what the audit can't check, and what could break on the next patch
 - [Adding a signature](#adding-a-signature)
-- [The catalogue](#the-catalogue): every feature, its patterns and what it does with them (134 sections, 462
-  pattern rows: about 392 different patterns, some used by more than one feature or by Ashita's table too)
+- [The catalogue](#the-catalogue): every feature, its patterns and what it does with them (135 sections, 465
+  pattern rows: about 395 different patterns, some used by more than one feature or by Ashita's table too)
 
 ## How it works
 
@@ -408,6 +408,7 @@ under each.
 | [Item details pictures and type row (`src/core/tipicons.cpp`)](#item-details-pictures-and-type-row-srccoretipiconscpp) | 2 |
 | [Game window reading (`src/core/gamewin.cpp`)](#game-window-reading-srccoregamewincpp) | 4 |
 | [Jobs in the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)](#jobs-in-the-player-lists-srccoregamewin_playersh-included-by-gamewincpp) | 4 |
+| [Every line of the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)](#every-line-of-the-player-lists-srccoregamewin_playersh-included-by-gamewincpp) | 3 |
 | [Game UI input dispatch hook (`src/core/gameui.cpp`)](#game-ui-input-dispatch-hook-srccoregameuicpp) | 1 |
 
 **[Party, buttons, network, login and compat](#party-buttons-network-login-and-compat)**
@@ -2314,6 +2315,21 @@ Hard-coded mouse object fields: `+0x4D` state (5 camera drag, 3/6 scroll bars), 
 **CatsEyeXI address:** `FFXiMain.dll+0x1C8E20` (kJobs), `+0x1C9170` (kJobsOther).
 **Retail:** each matches once in the two retail builds checked (2026-12-28), the tests at the same distances. If any of the four is missing or elsewhere, neither function is hooked and `players` stays empty.
 **Hard-coded structure offsets:** the player: `+0` bit `0x40` jobs given, `+4` name, `+0x20` main job, `+0x21` sub job, `+0x22` main level, `+0x23` sub level, `+0x30` search flags (`0x4000` = `/anon`). Ids from 23 (Monstrosity) on have no picture.
+
+#### Every line of the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)
+
+**Setting:** Lua API `vana.gameui.window(...).all_players` (and `vana.gameui.watch`).
+**What it does:** Reads the list a window shows straight from the game's list object, every line the server has sent and not only those on screen. Nothing is hooked, written or asked of the server. It logs `Game windows: the player lists' lines found` or `NOT found` once.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kListDraw` | a list's draw (0x101F5180), the same for every kind of list | `83 EC 08 56 8B F1 8A 4E 46 8B 06 51 8B CE FF 50 54 66 83 7E 20 00 75 42` | a window is a list when its owner's vtable `+0x10` is this |
+| `kListLines` | that draw's walk over the lines (0x101F52B3) | `8B 4E 38 57 56 03 CD E8 ?? ?? ?? ?? 0F BF 4E 16 47 3B F9 7C D3 0F BF 56 26 8B 44 24 14 03 DA 0F BF 4E 1C 40 83 C5 54` | must be at `kListDraw + 0x133` |
+| `kListCell` | a line's draw taking the jobs' column's value (0x101F37ED) | `8A 46 50 8B 94 24 70 01 00 00 83 C1 02 A8 01 8B 44 BE 08 74 19 50 53 51 52 E8` | must be there |
+
+**CatsEyeXI address:** `FFXiMain.dll+0x1F5180` (kListDraw), `+0x1F52B3` (kListLines), `+0x1F37ED` (kListCell).
+**Retail:** each matches once in the build of header 0x6B113B4B (checked offline), `kListLines` at the same distance. If any of the three is missing or elsewhere, `all_players` stays empty.
+**Hard-coded structure offsets:** the window's owner `+0xC`; the owner's window `+8`, draw in its vtable `+0x10`, count of lines `+0x20` (short), lines `+0x38` (`0x54` bytes each); a line's column types `+0` (8 bytes, `0x10` the jobs'), values `+8`; the player's zone `+0x28` (short), the rest as above.
 
 #### Game UI input dispatch hook (`src/core/gameui.cpp`)
 

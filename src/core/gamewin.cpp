@@ -581,7 +581,7 @@ std::uint64_t fnv(std::uint64_t hash, const void* data, std::size_t size)
 }
 
 // What a draw of the window showed, as one number: its place, cursor and rows as the game has them, and the text and pictures
-// the draw made
+// the draw made, and how long its list is
 std::uint64_t signature(const void* window, const Capture& c)
 {
     std::uint64_t h = 1469598103934665603ull;
@@ -609,7 +609,8 @@ std::uint64_t signature(const void* window, const Capture& c)
         const int jobs[] = {p.main_job, p.main_job_level, p.sub_job, p.sub_job_level};
         h = fnv(fnv(fnv(h, p.name.data(), p.name.size()), &p.rect, sizeof p.rect), jobs, sizeof jobs);
     }
-    return h;
+    const RawList list = read_lines(static_cast<const char*>(window)); // (more of a list come in, past the lines on screen)
+    return fnv(fnv(h, &list.lines, sizeof list.lines), &list.count, sizeof list.count);
 }
 
 // A watched window's draw done: 'open' the first time it's seen, 'change' when it shows something else
@@ -695,6 +696,7 @@ bool read(const std::string& name, Window& out)
         out.pictures = drawn->pictures;
         out.players = drawn->players;
     }
+    out.all_players = all_players(window);
     read_rows_into(window, w, out.drawn ? &*drawn : nullptr, out.rows);
     return true;
 }

@@ -26,7 +26,8 @@
 //   printer's letters (chatfont.cpp's hook: lists, values, settings) and the quads of its menu pictures (itemslot.cpp's hook:
 //   the labels' letters, icons, on/off boxes), joined into runs of text. The printer's letters are the font sheet's cells,
 //   given back as the game's Shift-JIS by the game's own conversion (FFXiMain's 0x1011CA80) undone.
-// - The players that draw listed with their jobs, which are pictures: from the game's draw of them (gamewin_players.h).
+// - The players that draw listed with their jobs, which are pictures: from the game's draw of them (gamewin_players.h). And every
+//   player of such a list, on screen or not: from the list itself, which has all the server sent (gamewin_players.h too).
 namespace vanacore::gamewin {
 
 // A rectangle in the interface's units (the game's own, FFXiMain's interface area): left, top, right, bottom
@@ -69,6 +70,14 @@ struct Player {
     int sub_job = 0, sub_job_level = 0;
 };
 
+// A player of such a list, wherever it's scrolled to: the same jobs, and the zone they're in
+struct Listed {
+    std::string name;
+    int main_job = 0, main_job_level = 0;
+    int sub_job = 0, sub_job_level = 0;
+    int zone = 0;          // its id, 0 when the server gave none
+};
+
 struct Window {
     std::string name;      // the layout's name after "menu    ", trailing spaces off ("menuwind")
     Rect rect;
@@ -82,6 +91,7 @@ struct Window {
     std::vector<Line> lines;
     std::vector<Picture> pictures;
     std::vector<Player> players;
+    std::vector<Listed> all_players; // the list's, in its order, as it stands now (drawn or not)
 };
 
 // The windows up, as the menu manager lists them, by name ("menuwind")
