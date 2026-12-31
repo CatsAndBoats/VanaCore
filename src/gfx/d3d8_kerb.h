@@ -502,11 +502,15 @@ static void uvw_begin(void)
             return;
         float R[16] = { 0 };
         R[12] = rect[2], R[13] = rect[3]; /* the next slot: the rectangle's size, whatever the position */
-        R[15] = o->uvw->fixedwalls ? 2.0f : 1.0f; /* ... and in its w, 2: walls at the map's own scale ("fixedwalls") */
         /* ... and in its z the world's height, in the map's units (its scale, sqrt |det|): the floor test's normal (gfx_hlsl.c).
          * From the world's x and z alone a wall a hair off plumb passed as a floor seen square on, laid by the world in streaks
          * or flickering pixel by pixel between the two (Ru'Lude's cliff wall, 0.0002 off plumb, 2026-12-09) */
-        const float sc = sqrtf(fabsf(m[0] * m[3] - m[1] * m[2]));
+        /* ... "fixedwalls": the slot's w 2 and over, walls at the map's own scale - the height in v's (a texture twice as wide
+         * as high has two: u's over v's rides in w past the 2, for the run along the wall) */
+        const float su = sqrtf(m[0] * m[0] + m[1] * m[1]), sv = sqrtf(m[2] * m[2] + m[3] * m[3]);
+        const int fixedw = o->uvw->fixedwalls && su > 0.0f && sv > 0.0f;
+        R[15] = fixedw ? 2.0f + su / sv : 1.0f;
+        const float sc = fixedw ? sv : sqrtf(fabsf(m[0] * m[3] - m[1] * m[2]));
         R[2] = Wp[1] * sc, R[6] = Wp[5] * sc, R[10] = Wp[9] * sc, R[14] = Wp[13] * sc;
         T[14] = rect[0], T[15] = rect[1];                /* this one's zw: its corner */
         g_uvw_tci2 = s->tss[st + 1][11], g_uvw_ttf2 = s->tss[st + 1][24];

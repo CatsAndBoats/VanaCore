@@ -781,14 +781,15 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      /* the wall's run: of the two axes and the two diagonals, the one nearest it (a tie always to the same one).
                       * By the axes alone, a corner's 45-degree chamfer fell between them pixel by pixel - a pale smear down the
                       * corner - and a diagonal wall's bricks came out 1.4 times as long (Upper Jeuno, 2026-12-31) */
-                     "    float2 wt = float2(-uvr_fn.z, uvr_fn.x); wt /= max(length(wt), 1e-20);\n"
+                     "    float wq = %s.t%d.w > 1.5 ? %s.t%d.w - 2.0 : 1.0;\n"
+                     "    float2 wt = float2(-uvr_fn.z / wq, uvr_fn.x); wt /= max(length(wt), 1e-20);\n"
                      "    float2 wdir = float2(1.0, 0.0); float wbest = abs(wt.x) * 1.003;\n"
                      "    { float w1 = abs(wt.y) * 1.002, w2 = abs(wt.x + wt.y) * 0.70711 * 1.001, w3 = abs(wt.x - wt.y) * 0.70711;\n"
                      "      if (w1 > wbest) { wbest = w1; wdir = float2(0.0, 1.0); }\n"
                      "      if (w2 > wbest) { wbest = w2; wdir = float2(0.70711, 0.70711); }\n"
                      "      if (w3 > wbest) { wdir = float2(0.70711, -0.70711); } }\n"
-                     "    float along = dot(%s.t%d.xy, wdir);\n"
-                     "    float2 ga = float2(dot(wd1, wdir), dot(wd2, wdir));\n"
+                     "    float along = dot(float2(%s.t%d.x, %s.t%d.y * wq), wdir);\n"
+                     "    float2 ga = float2(dot(float2(wd1.x, wd1.y * wq), wdir), dot(float2(wd2.x, wd2.y * wq), wdir));\n"
                      "    float ka = dot(float2(gd1.x, gd2.x), ga) / max(dot(ga, ga), 1e-30);\n"
                      "    float ksu = abs(ka) > 1e-6 ? (ka < 0.0 ? -1.0 : 1.0) * exp2(round(log2(abs(ka)))) : abs(ks);\n"
                      /* ("fixedwalls", the slot's w 2: the map's own scale, and every wall - one the game lays sideways or
@@ -803,7 +804,7 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
                      "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz); }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
-            v, v, v, us, v, us, v, us + 1, v, us, v, us + 1, v, v, v, us);
+            v, v, v, us, v, us, v, us + 1, v, us + 1, v, us + 1, v, us, v, us, v, us + 1, v, v, v, us);
     }
     if (pix)
     {
