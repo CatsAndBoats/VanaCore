@@ -324,10 +324,11 @@ bool view_of(void* device, View& v)
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     if (size.x < 1.0f || size.y < 1.0f || !target_size(device, v))
         return false;
-    float right = size.x, bottom = size.y, unused = 0.0f;
+    float right = size.x, bottom = size.y;
     int l = 0, t = 0, r = 0, b = 0;
     if (uispace::find(GetModuleHandleW(L"FFXiMain.dll")) && uispace::area(l, t, r, b)) {
         const auto w = static_cast<unsigned>(size.x), h = static_cast<unsigned>(size.y);
+        float unused = 0.0f;
         if (!uispace::to_pixels(static_cast<float>(l), static_cast<float>(t), w, h, v.left, v.top, unused) ||
             !uispace::to_pixels(static_cast<float>(r), static_cast<float>(b), w, h, right, bottom, unused))
             return false;
@@ -349,9 +350,9 @@ void blend_on(void* device)
 
 // A picture `left`, `top` from the button's middle (cx, cy), all `scale` times their size, from a whole pixel of the screen
 struct At {
-    void* device;
-    const View& view;
-    float cx, cy, opacity, scale;
+    void* device = nullptr;
+    View view;
+    float cx = 0.0f, cy = 0.0f, opacity = 1.0f, scale = 1.0f;
 };
 void put(const At& at, const text::Sprite& s, float left, float top, float opacity)
 {

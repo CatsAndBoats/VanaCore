@@ -20,12 +20,18 @@ struct Sample {
 };
 Sample g_samples[std::size(kSamples)];
 
+// A picture's pixels, w x h, straight alpha
+struct Pixels {
+    const std::vector<std::uint32_t>& argb;
+    int w, h;
+};
+
 // `s` laid over `under` (w x h, straight alpha) with its corner at (x, y)
-void lay(std::vector<std::uint32_t>& under, int w, int h, const std::vector<std::uint32_t>& s, int sw, int sh, int x, int y, float opacity)
+void lay(std::vector<std::uint32_t>& under, int w, int h, const Pixels& s, int x, int y, float opacity)
 {
-    for (int r = std::max(0, -y); r < sh && y + r < h; ++r)
-        for (int c = std::max(0, -x); c < sw && x + c < w; ++c) {
-            const std::uint32_t over = s[static_cast<std::size_t>(r) * static_cast<std::size_t>(sw) + static_cast<std::size_t>(c)];
+    for (int r = std::max(0, -y); r < s.h && y + r < h; ++r)
+        for (int c = std::max(0, -x); c < s.w && x + c < w; ++c) {
+            const std::uint32_t over = s.argb[static_cast<std::size_t>(r) * static_cast<std::size_t>(s.w) + static_cast<std::size_t>(c)];
             std::uint32_t& at = under[static_cast<std::size_t>(y + r) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x + c)];
             const float a = static_cast<float>(over >> 24) / 255.0f * opacity, b = static_cast<float>(at >> 24) / 255.0f;
             const float all = a + b * (1.0f - a);
@@ -56,9 +62,9 @@ void make_sample(Sample& kept, const SampleOf& of, int w, int h, float sy)
     const int wide = all.right - all.left, high = all.bottom - all.top;
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(wide) * static_cast<std::size_t>(high)), box;
     paint_box(box, w, h, of.look);
-    lay(pixels, wide, high, box, w, h, -all.left, -all.top, 1.0f);
+    lay(pixels, wide, high, {box, w, h}, -all.left, -all.top, 1.0f);
     for (int i = 0; i < n; ++i)
-        lay(pixels, wide, high, parts[i].sprite->pixels(), parts[i].sprite->width(), parts[i].sprite->height(), at[i].x - all.left,
+        lay(pixels, wide, high, {parts[i].sprite->pixels(), parts[i].sprite->width(), parts[i].sprite->height()}, at[i].x - all.left,
             at[i].y - all.top, parts[i].opacity);
     kept.sprite.set_image(std::move(pixels), wide, high);
     kept.w = w, kept.h = h, kept.left = all.left, kept.top = all.top;

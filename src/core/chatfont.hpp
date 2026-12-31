@@ -149,6 +149,7 @@ bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_
 // .outline, .shadow: chatfont_title.h), on until it's set to game, at `sy` screen pixels to a unit of theirs: the letters with
 // their outline in one picture. False while it's off, or True Font is in every area ([client] truefont.disable, XIHDUI's).
 struct TitleLook {
+    explicit TitleLook(text::Style& letters) : style(letters) {}
     text::Style& style;
     bool upper = false;
     bool none = false; // its size 0: no letters
