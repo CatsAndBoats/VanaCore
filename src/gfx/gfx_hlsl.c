@@ -813,9 +813,29 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "      all(abs(g_uvr_r - float4(0.0, 0.0, 1.0, 1.0)) < 1e-4) ? 1.0 : 0.0;\n"
                      "    g_uvr_d1 = g_uvr_in > 0.5 ? wd1 : wl > 0.5 ? float2(ksu * ga.x, ks * gh.x) : gd1;\n"
                      "    g_uvr_d2 = g_uvr_in > 0.5 ? wd2 : wl > 0.5 ? float2(ksu * ga.y, ks * gh.y) : gd2;\n"
-                     "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz); }\n"
+                     "    if (wl > 0.5) %s.t0.xy = float2(ksu * along, ks * hz);\n"
+                     /* ... and its level faces ("fixedwalls"): a ledge's or a parapet's top. By the map's own axes, the stones
+                      * on top of every wall that doesn't run along them lay diagonally to its edges - most of Upper Jeuno,
+                      * whose streets run 30 degrees off the axes (seam_check.py: tops turned off the game's rows). The rows
+                      * run the way the game's own u does on the piece (fg: its gradient over the map's coordinates, the same
+                      * way round for either sign), by the axes and diagonals when within a degree or two of them, at the
+                      * map's scales, from the world's origin as the walls' are */
+                     "    if (wfix && g_uvr_in > 0.5) {\n"
+                     "      float2 fi1 = float2(wd1.x, wd1.y * wq), fi2 = float2(wd2.x, wd2.y * wq);\n"
+                     "      float fdet = fi1.x * fi2.y - fi1.y * fi2.x;\n"
+                     "      float2 fg = abs(fdet) > 1e-30 ? float2(gd1.x * fi2.y - gd2.x * fi1.y, fi1.x * gd2.x - fi2.x * gd1.x) / fdet : float2(1.0, 0.0);\n"
+                     "      float2 fd = dot(fg, fg) > 1e-24 ? normalize(fg) : float2(1.0, 0.0);\n"
+                     "      if (fd.x < -1e-6 || (abs(fd.x) <= 1e-6 && fd.y < 0.0)) fd = -fd;\n"
+                     "      if (abs(fd.x) > 0.9995) fd = float2(1.0, 0.0);\n"
+                     "      else if (abs(fd.y) > 0.9995) fd = float2(0.0, 1.0);\n"
+                     "      else if (abs(fd.x + fd.y) * 0.70711 > 0.9995) fd = float2(0.70711, 0.70711);\n"
+                     "      else if (abs(fd.x - fd.y) * 0.70711 > 0.9995) fd = float2(0.70711, -0.70711);\n"
+                     "      float2 fp = float2(-fd.y, fd.x), fpi = float2(%s.t%d.x, %s.t%d.y * wq);\n"
+                     "      %s.t0.xy = float2(dot(fpi, fd), dot(fpi, fp) / wq);\n"
+                     "      g_uvr_d1 = float2(dot(fi1, fd), dot(fi1, fp) / wq); g_uvr_d2 = float2(dot(fi2, fd), dot(fi2, fp) / wq);\n"
+                     "      g_uvr_in = 0.0; } }\n"
                      "  if (g_uvr_in > 0.5) %s.t0.xy = g_uvr_r.xy + %s.t%d.xy * g_uvr_r.zw;\n",
-            v, v, v, us, v, us, v, us + 1, v, us + 1, v, us + 1, v, us, v, us, v, v, v, us);
+            v, v, v, us, v, us, v, us + 1, v, us + 1, v, us + 1, v, us, v, us, v, v, us, v, us, v, v, v, us);
     }
     if (pix)
     {
