@@ -174,7 +174,8 @@ local function style_of(key)
         size = math.floor(number(p .. 'fontsize', line.size, 6, 128) + 0.5), -- pixels, in the interface's size
         x = number(p .. 'x', 50, 0, 100),
         y = number(p .. 'y', y, 0, 100),
-        family = text_of(p .. 'family', 'Georgia'),
+        -- (the default font everywhere: its own only while one is picked for it, data.lua M.font_key)
+        family = text_of(M.font_key(p .. 'family'), M.everywhere() and text_of('truefont.family', 'Segoe UI') or 'Georgia'),
         bold = number(p .. 'bold', line.bold, 0, 1) ~= 0,
         italic = number(p .. 'italic', 0, 0, 1) ~= 0,
         upper = number(p .. 'uppercase', 0, 0, 1) ~= 0,

@@ -41,6 +41,7 @@
 #include "zonebatch.hpp"
 #include "dats.hpp"
 #include "distance.hpp"
+#include "fonteverywhere.hpp"
 #include "footprints.hpp"
 #include "gamesnow.hpp"
 #include "framerate.hpp"
@@ -844,12 +845,12 @@ void apply_live(When when)
     // damage.font=game | sharp: the numbers and "Miss!" over characters as they're hit, as VanaCore's own text
     // (damage.family, .bold, .italic, .textsize, .outline, kept between damage.min and damage.max pixels);
     // damage.crit: critical hits in damage.crit.color, damage.crit.size times bigger; damage.preview: samples on the screen
-    const std::wstring damage_font = read(L"graphics", L"damage.font", L"game");
+    const std::wstring damage_font = read_font(L"damage.font", L"game", L"sharp");
     g_want_sharp_damage = _wcsicmp(damage_font.c_str(), L"sharp") == 0;
     g_damage.sharp = g_want_sharp_damage && !xihdui::yielding;
     if (_wcsicmp(damage_font.c_str(), L"sharp") != 0 && _wcsicmp(damage_font.c_str(), L"game") != 0)
         log::write(L"Graphics: damage.font=%ls isn't game or sharp; game", damage_font.c_str());
-    const std::wstring damage_family = read(L"graphics", L"damage.family", L"Segoe UI");
+    const std::wstring damage_family = read_font(L"damage.family", L"Segoe UI", read(L"client", L"truefont.family").c_str());
     g_damage.family = damage_family.empty() ? L"Segoe UI" : damage_family;
     g_damage.bold = flag(L"damage.bold", true);
     g_damage.italic = flag(L"damage.italic", true);

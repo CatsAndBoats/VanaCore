@@ -2009,7 +2009,7 @@ end
 function M.differs(row, shown)
     if row.parts ~= nil then
         for _, part in ipairs(row.parts) do
-            if M.differs(part) then
+            if not part.other and M.differs(part) then -- (part.other: a key of the line's not shown now, data.lua M.every_font)
                 return true
             end
         end
@@ -2036,7 +2036,7 @@ function M.put_back(row)
     M.flush()
     if row.parts ~= nil then
         for _, part in ipairs(row.parts) do
-            if M.differs(part) then
+            if not part.other and M.differs(part) then
                 M.put_back(part)
             end
         end

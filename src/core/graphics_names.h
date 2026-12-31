@@ -1,6 +1,14 @@
 // The names over characters' heads: [graphics] nameplates* read into g_names, g_nameplates_fix, g_nameplates_spaced and
 // g_nameplate_gap, from apply_live. An include unit of graphics.cpp (its readers and globals are in scope), as graphics_rain.h is.
 
+// [graphics] `key`, the names' or the damage numbers' font switch or family; with the default font everywhere ([client]
+// truefont.everywhere, fonteverywhere.hpp) the one kept apart for it, `everywhere` while that isn't set
+static std::wstring read_font(const wchar_t* key, const wchar_t* fallback, const wchar_t* everywhere)
+{
+    const bool on = read_int(L"client", L"truefont.everywhere", 0) != 0 && read_int(L"client", L"truefont.disable", 0) == 0;
+    return read(L"graphics", fonteverywhere::key(on, key).c_str(), on ? everywhere : fallback);
+}
+
 static void read_names(When when)
 {
     // nameplates=stretched (game, off) | fix (fixed) | spaced; nameplates.gap: spaced's gap between
@@ -53,7 +61,7 @@ static void read_names(When when)
     g_names.blink = flag(L"nameplates.blink", true); // 0: the target's name doesn't pulse
     // nameplates=stretched with the game's letters leaves names as the game draws them: the icons' and the stars' settings
     // are the game's too (0 moves, 1x sizes, 100% spacing) unless they're set
-    const bool game_look = stretched && _wcsicmp(read(L"graphics", L"nameplates.font", L"game").c_str(), L"sharp") != 0;
+    const bool game_look = stretched && _wcsicmp(read_font(L"nameplates.font", L"game", L"sharp").c_str(), L"sharp") != 0;
     const auto ours = [game_look](float value, float game) { return game_look ? game : value; };
     g_names.pearl_x = number(L"nameplates.pearl.x", ours(38.0f, 0.0f), -100.0f, 100.0f);
     g_names.pearl_y = number(L"nameplates.pearl.y", ours(-1.0f, 0.0f), -100.0f, 100.0f);
@@ -96,13 +104,13 @@ static void read_names(When when)
     // .textspacing), at the screen's pixels; with Direct3D 12 the names are drawn over the scene at the size it's shown (names_native)
     // (not [client] truefont.disable's: that's the interface's areas alone; the names and damage numbers keep their own
     // switches, 2026-11-09)
-    const std::wstring font = read(L"graphics", L"nameplates.font", L"game");
+    const std::wstring font = read_font(L"nameplates.font", L"game", L"sharp");
     g_want_sharp_names = _wcsicmp(font.c_str(), L"sharp") == 0;
     g_names.sharp = g_want_sharp_names && !xihdui::yielding;
     if (_wcsicmp(font.c_str(), L"sharp") != 0 && _wcsicmp(font.c_str(), L"game") != 0)
         log::write(L"Graphics: nameplates.font=%ls isn't game or sharp; game", font.c_str());
     // its font, as every True Font area's: its own, else the default font ([client] truefont.family)
-    const std::wstring family = read(L"graphics", L"nameplates.family"), standard = read(L"client", L"truefont.family");
+    const std::wstring family = read_font(L"nameplates.family", L"", L""), standard = read(L"client", L"truefont.family");
     g_names.family = !family.empty() ? family : !standard.empty() ? standard : L"Segoe UI";
     g_names.bold = flag(L"nameplates.bold", true);
     g_names.italic = flag(L"nameplates.italic", false);

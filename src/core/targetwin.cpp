@@ -1175,7 +1175,8 @@ void reload(const wchar_t* ini)
     g_spacing = static_cast<int>(number(L"target.spacing", 0, 0, 32, ini));
     g_title_own = false;
     for (const wchar_t* key : {L"target.title.font", L"target.title.font.family", L"target.title.font.size", L"target.title.font.bold",
-                               L"target.title.font.italic", L"target.title.font.uppercase", L"target.title.font.outline"}) {
+                               L"target.title.font.italic", L"target.title.font.uppercase", L"target.title.font.outline",
+                               L"everywhere.target.title.font", L"everywhere.target.title.font.family"}) { // (fonteverywhere.hpp)
         wchar_t text[8] = {};
         g_title_own = g_title_own || GetPrivateProfileStringW(L"client", key, L"", text, 8, ini) > 0;
     }

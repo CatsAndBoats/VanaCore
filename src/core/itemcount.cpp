@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../gfx/vanacore_gfx.h"
+#include "fonteverywhere.hpp"
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
@@ -355,7 +356,7 @@ Face read_face(const wchar_t* ini)
 void read_true_font(const wchar_t* ini)
 {
     wchar_t text[128] = {};
-    GetPrivateProfileStringW(L"client", L"items.count.font.family", L"", text, 128, ini);
+    GetPrivateProfileStringW(L"client", fonteverywhere::key(fonteverywhere::on(ini), L"items.count.font.family").c_str(), L"", text, 128, ini);
     if (text[0] == L'\0')
         GetPrivateProfileStringW(L"client", L"truefont.family", L"Segoe UI", text, 128, ini);
     g_family = text[0] != L'\0' ? text : L"Segoe UI";
