@@ -5368,7 +5368,7 @@ static const char FX_HLSL_1[] =
      * Steep faces only (the ground is lit by smooth normals, above), flat ones (flank_ok): not characters or rounded models
      * (in a building's shadow a band round their sides would light up, facet by facet) */
     /* (nor the zone's curved surfaces: cv) */
-    "  float flank = wall * (1.0 - cv) * (1.0 - smoothstep(0.05, 0.25, abs(nl))) * (1.0 - smoothstep(0.4, 0.6, abs(dot(N, u.up.xyz))));\n"
+    "  float flank = wall * (1.0 - cv) * (1.0 - smoothstep(0.05, 0.25, abs(nlg))) * (1.0 - smoothstep(0.4, 0.6, abs(dot(Ng, u.up.xyz))));\n"
     "  g_flank = flank;\n"
     /* ... but only where the shadow there is patchy: a wall in a real shadow (an overhang's, a cliff's, under a high sun every
      * flat wall is edge-on) is shaded all over, not in stripes. A wider filter (4 texels' reach) tells them apart: lit by a
@@ -5494,12 +5494,25 @@ static const char FX_HLSL_1[] =
      * find) each facet turned edge-on to the light came out lit on its own, a patchwork of lit triangles inside a room's
      * shadow. Ng: the normal from the depth (a normal map's would tilt a flat wall off its own plane); zq the depth's step
      * at P. No taps where the fade takes nothing anyway (sun_map's edge-on and steep test) */
+    /* The quarter unit is the surface's own, not the screen's: rp pixels is a quarter of a unit across the view, and along a
+     * wall seen at a shallow angle it is a unit or more - on a pier's side 60 pixels wide both steps left the wall from all of
+     * its middle, the fade took nothing there, and the maps' stripes stayed down it between two clean strips by its edges (Port
+     * Jeuno under a noon sun, sun_soft 0, 2026-12-31). Each axis steps by what a quarter unit of the plane through P covers
+     * along it (ra: the next pixel's ray met with that plane), never less than 2 pixels nor more than rp */
+    /* (edge-on and steep by the plane, Ng, as the stripes are the plane's: a normal map's bevel turned toward the light kept
+     * them on its own pixels) */
     "float flank_ok(float2 px, float3 P, float3 Ng, float3 N, float dist, float zq) {\n"
-    "  if (abs(dot(N, u.sunsh.xyz)) >= 0.25 || abs(dot(N, u.up.xyz)) >= 0.6) return 0.0;\n"
-    "  float rp = max(0.25 * u.proj.y * 0.5 * u.vp.w / dist, 2.0);\n"
-    "  float2 flat_ = float2(0.0, 0.0);\n"
+    "  if (abs(dot(Ng, u.sunsh.xyz)) >= 0.25 || abs(dot(Ng, u.up.xyz)) >= 0.6) return 0.0;\n"
+    "  float rp = max(0.25 * u.proj.y * 0.5 * u.vp.w / dist, 2.0), c = dot(Ng, P);\n"
+    "  float2 flat_ = float2(0.0, 0.0), ra = float2(rp, rp), pc = floor(px) + 0.5;\n"
+    "  [unroll] for (int a = 0; a < 2; ++a) {\n"
+    "    float3 R = view_pos(pc + (a == 0 ? float2(1.0, 0.0) : float2(0.0, 1.0)), 1.0);\n"
+    "    float dn = dot(Ng, R);\n"
+    "    if (abs(dn) > 1e-6 * abs(c)) ra[a] = clamp(0.25 / max(length(R * (c / dn) - P), 1e-6), 2.0, rp);\n"
+    "    else ra[a] = 2.0;\n"
+    "  }\n"
     "  [unroll] for (int t = 0; t < 4; ++t) {\n"
-    "    float3 Q = pos_at(0, px + (t < 2 ? float2(rp, 0.0) : float2(0.0, rp)) * ((t & 1) ? -1.0 : 1.0)), v = Q - P;\n"
+    "    float3 Q = pos_at(0, px + (t < 2 ? float2(ra.x, 0.0) : float2(0.0, ra.y)) * ((t & 1) ? -1.0 : 1.0)), v = Q - P;\n"
     "    if (Q.z != 0.0 && abs(dot(v, Ng)) <= 0.05 * length(v) + 2.0 * zq) flat_[t >> 1] = 1.0;\n"
     "  }\n"
     "  return flat_.x * flat_.y * (1.0 - sun_char(px, P, dist));\n"
