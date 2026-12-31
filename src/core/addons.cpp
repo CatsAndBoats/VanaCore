@@ -2014,8 +2014,9 @@ bool freecam_command(const std::string& command, const std::vector<std::string>&
     const char* window = vanacam ? "vanacam" : "freecam";
     const bool camera_word = option.empty() || option == "on" || option == "1" || option == "off" || option == "0";
     const bool float_word = option == "float" || option == "floaty";
-    // The window's own words (its sequencer, the binds R and P make, its Weather and Time...) are left to it: every
-    // other word with VanaCam (its shutter, orbit, spots, looks...), the freecam addon's ten without
+    // The window's own words are left to it: every other word with VanaCam (its sequencer, shutter, orbit, spots,
+    // looks...); without, the freecam addon's (window, open, close, weather, time) and the five of the sequencer it had
+    // (key, play, stop, rewind, seq), so an old bind of one doesn't turn the camera on or off
     const bool window_word =
         vanacam ? !camera_word && !float_word
                 : option == "window" || option == "open" || option == "close" || option == "key" || option == "play" ||
