@@ -293,7 +293,8 @@ typedef struct GfxDraw
     uint8_t el_lantern; /* a lantern's or torch's flame ([graphics.effects] elight_lantern_tex: its texture's hash): the light from
                          * the effects takes it at elight_lantern's share (gfx_d3d12.c el_emit); 2 an effect that gives far
                          * more light than it looks to (elight_dim_tex), at elight_dim's; 3 an effect on a character (a
-                         * spell, an ability: d3d8.c character_effect), at elight_actor's */
+                         * spell, an ability: d3d8.c character_effect), at elight_actor's; 4 a ride's painted lamplight
+                         * (d3d8_casters.h ride_light_sheet), none of it */
     uint8_t dlss5_skip; /* an additive draw DLSS 5 isn't to take as a light ([graphics.effects] dlss5_skip_tex: its texture's
                          * hash; Al'Taieu's portal pools): left out of its glow (gfx_d3d12.c el_emit, fx_dlssg) */
     uint8_t sky_obj; /* the game's sun or moon while VanaCore's clouds are drawn (sky.c sky_object): laid on the scene less what

@@ -11247,7 +11247,7 @@ static void el_emit(const GfxDraw* d)
         el_wanted(1.0f))
         el_begin(g_rt);
     if (g_el.emit_serial != g_serial || g_rt != g_el.color || g_rt_face || g_rt_level || !g_el.emit || d->vs.rhw ||
-        d->overlay || d->fg_late || d->screen_fx || !d->pipe.blend || d->pipe.dst != 2 || d->pipe.op != 1)
+        d->overlay || d->fg_late || d->screen_fx || d->el_lantern == 4 || !d->pipe.blend || d->pipe.dst != 2 || d->pipe.op != 1)
         return;
     g_el.adds++, g_el.taken++, g_el.emit_any = 1;
     el_redraw(d, g_el.emit, MOB_EMIT);

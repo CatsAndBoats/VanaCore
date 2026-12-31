@@ -1326,7 +1326,7 @@ static void test_env_vote(void)
 #include "d3d8_test_sight.h"
 #include "d3d8_test_threads.h" /* test_second_thread */
 #include "d3d8_test_depth.h" /* test_far_layers */
-#include "d3d8_test_ride.h"  /* test_ride_sea, test_ride_sky, test_ride_trees */
+#include "d3d8_test_ride.h"  /* test_ride_sea, test_ride_sky, test_ride_trees, test_ride_light */
 
 /* main.c: h is a monitor's handle in this process */
 int test_is_monitor(uint32_t h);
@@ -1389,6 +1389,8 @@ static int run_tests(uint32_t d3d, const char* name, int d3d12)
         test_ride_sky();
     if (d3d12)
         test_ride_trees();
+    if (d3d12)
+        test_ride_light();
     if (d3d12)
         test_env_vote();
     if (d3d12)

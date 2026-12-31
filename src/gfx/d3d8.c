@@ -4859,6 +4859,8 @@ static void scene_note(GfxDraw* d, uint32_t nverts)
              * frame (el_run) and lights the world from them, in the colour the effect is drawn in */
             gfx_spell_light_add(at);
         }
+        if (!d->el_lantern && ride_light_sheet(d, nverts))
+            d->el_lantern = 4;
         /* ... and an effect's own model drawn before the world's scene ended (it ends at the first particle, camera_effect):
          * which of them came after that particle changed from frame to frame, and Hu'Xzoi's door glow lit the room one frame
          * in thirty */

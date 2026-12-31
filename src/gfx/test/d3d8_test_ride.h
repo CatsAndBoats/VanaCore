@@ -313,3 +313,65 @@ static void test_ride_trees(void)
     call(land_vb, D_Release, 0), call(leaf_vb, D_Release, 0), call(pane_vb, D_Release, 0), call(tex, D_Release, 0);
     call(depth, S_Release, 0), call(surf, S_Release, 0), call(scene, D_Release, 0);
 }
+
+/* A ride's lamplight painted on its floors (d3d8_casters.h ride_light_sheet): a sheet of light added over a platform is no light for
+ * what stands by it (el 4 in the draw log); a flame's small one is still one, and so is the sheet in a zone that isn't a ride. */
+static void test_ride_light(void)
+{
+    static const char path[] = "build\\ride_light.txt", go[] = "build\\ride_light.txt.go";
+    call(g_dev, D_CreateTexture, 7, W, H, 1, 1 /* RENDERTARGET */, 22, 0, g_out);
+    const uint32_t scene = rd32(g_out);
+    call(scene, T_GetSurfaceLevel, 2, 0, g_out);
+    const uint32_t surf = rd32(g_out);
+    call(g_dev, 26 /* CreateDepthStencilSurface */, 5, W, H, 75 /* D24S8 */, 0, g_out);
+    const uint32_t depth = rd32(g_out), m = galloc(64);
+    const float n = 0.1f, f = 2000.0f;
+    const float proj[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, f / (n - f), -1, 0, 0, n * f / (n - f), 0 };
+    float at[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    const float wide[4][3] = { { -20, -20, 0 }, { 20, -20, 0 }, { -20, 20, 0 }, { 20, 20, 0 } };
+    const float small[4][3] = { { -1, -1, 0 }, { 1, -1, 0 }, { -1, 1, 0 }, { 1, 1, 0 } };
+    const uint32_t wide_vb = ride_buffer(wide, 0xFF402010u, 0), small_vb = ride_buffer(small, 0xFF402010u, 0);
+    memcpy(GUEST_PTR(m), proj, 64), call(g_dev, D_SetTransform, 2, 3, m);
+    call(g_dev, D_SetRenderState, 2, 137, 0), call(g_dev, D_SetRenderState, 2, 22, 1); /* LIGHTING, CULL none */
+    call(g_dev, D_SetRenderState, 2, 7, 1), call(g_dev, D_SetRenderState, 2, 171, 1);  /* ZENABLE, BLENDOP ADD */
+    call(g_dev, D_SetTexture, 2, 0, 0), call(g_dev, D_SetVertexShader, 1, 0x42);
+    static const struct { int ride, small, none; } cases[] = { { 2, 0, 1 }, { 1, 0, 1 }, { 2, 1, 0 }, { 0, 0, 0 } }; /* none: no light of its own */
+    d3d8_set_drawlog(path);
+    for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; ++k)
+    {
+        d3d8_set_moving_scenery(cases[k].ride);
+        FILE* file = fopen(go, "w");
+        if (file)
+            fclose(file);
+        for (int frame = 0; frame < 2; ++frame) /* (the second one is written down) */
+        {
+            call(g_dev, D_BeginScene, 0);
+            call(g_dev, D_SetRenderTarget, 2, surf, depth);
+            clear(0xFF000000u);
+            at[14] = -600.0f, ride_draw(wide_vb, at, id, 0, 1, 0);
+            at[14] = -30.0f, ride_draw(cases[k].small ? small_vb : wide_vb, at, id, 1, 0, 2);
+            call(g_dev, D_EndScene, 0);
+            call(g_dev, D_SetRenderTarget, 2, g_bb, 0);
+            call(g_dev, D_Present, 4, 0, 0, 0, 0);
+        }
+        int draws = 0, none = 0;
+        char line[2048];
+        file = fopen(path, "r");
+        while (file && fgets(line, sizeof line, file))
+            draws += line[0] == '#', none += line[0] == '#' && strstr(line, " el 4") != NULL;
+        if (file)
+            fclose(file);
+        CHECK(draws >= 2, "ride's lamplight (case %u): %d draws in the log (want 2)", k, draws);
+        CHECK(none == cases[k].none, "ride's lamplight (case %u): %d sheets that are no light (want %d)", k, none, cases[k].none);
+    }
+    d3d8_set_drawlog(NULL);
+    remove(path), remove(go);
+    d3d8_set_moving_scenery(0);
+    memcpy(GUEST_PTR(m), id, 64);
+    call(g_dev, D_SetTransform, 2, 2, m), call(g_dev, D_SetTransform, 2, 3, m), call(g_dev, D_SetTransform, 2, 256, m);
+    call(g_dev, D_SetRenderState, 2, 27, 0), call(g_dev, D_SetRenderState, 2, 14, 1), call(g_dev, D_SetRenderState, 2, 7, 0);
+    call(g_dev, D_SetStreamSource, 3, 0, 0, 0);
+    call(wide_vb, D_Release, 0), call(small_vb, D_Release, 0);
+    call(depth, S_Release, 0), call(surf, S_Release, 0), call(scene, D_Release, 0);
+}

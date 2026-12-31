@@ -141,6 +141,21 @@ static uint8_t ride_piece(const GfxDraw* d, const State* s)
 /* ... and what of it casts (GfxDraw.mover) */
 static uint8_t moving_scenery(const GfxDraw* d, const State* s) { return g_moving_scenery ? ride_piece(d, s) : 0; }
 
+/* A ride's lamplight, painted on its floors and walls as a sheet added over them: the map's own light on what it lies on, and nothing
+ * that shines. Taken for a glowing effect, a station's whole platform was one light: it lit the train beside it twice as bright, and only
+ * while the camera had the platform in the picture (2026-12-30). Told from a flame or a halo, which do light, by its size, a lamp's most */
+static int ride_light_sheet(const GfxDraw* d, uint32_t nverts)
+{
+    const float *V = g_dev.cur.xf[2], *W = g_dev.cur.xf[24];
+    const GfxElem* e = &d->vs.el[GFX_R_POSITION];
+    float at[3], radius = 0.0f;
+    if (!g_ride_zone || d->vs.prog || d->vs.lighting || d->depth.zwrite || V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f ||
+        (W[12] == 0.0f && W[13] == 0.0f && W[14] == 0.0f) ||
+        !e->used || e->stream >= GFX_NSTREAMS || !d->buf[e->stream])
+        return 0;
+    return effect_world(d, nverts, at, &radius) && radius > LAMP_MAX_RADIUS;
+}
+
 /* What casts the sun's shadow (the back end's shadow map), scene_note's: the scene's opaque, depth-writing draws - alpha-tested
  * ones too (leaves, fences) - of the world, which is fogged or drawn by the zone's shaders; not the sky, the sun and its flare
  * (unfogged, with views of their own), not one of the game's unlit water layers made VanaCore's water (water_layer_made). A late
