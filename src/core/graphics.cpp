@@ -62,6 +62,7 @@
 #include "others.hpp"
 #include "moghousemap.hpp"
 #include "packets.hpp"
+#include "pivot.hpp"
 #include "registry.hpp"
 #include "relief_pack.hpp"
 #include "scan.hpp"
@@ -1449,6 +1450,7 @@ void* direct3d_create()
     void* d3d = vanacore_gfx_direct3d_create();
     if (d3d == nullptr) {
         log::write(L"Graphics: Direct3D %ls didn't come up; the game uses its own Direct3D 8", g_d3d11 ? L"11" : L"12");
+        pivot::without_mods();
         return nullptr;
     }
     g_d3d12_unsupported = flag(L"d3d12.unsupported", false);

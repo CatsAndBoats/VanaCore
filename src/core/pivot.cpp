@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -55,10 +56,16 @@ struct Entry {
 // The overlays and their files, as the hooks look in them: listed at start, and again into a new table that replaces
 // the old one whole whenever they change (watch()).
 struct Table {
-    std::vector<Overlay> overlays;                 // [pivot.order], lowest number first; catseyexi first
+    std::vector<Overlay> overlays;                 // the DAT mods, catseyexi, then [pivot.order], lowest number first
     std::unordered_map<std::wstring, Entry> files; // path in an overlay, lower case -> the first overlay with it
 };
 using Order = std::vector<std::pair<long, std::wstring>>; // [pivot.order]: number, folder
+// What a table is listed from
+struct Listed {
+    std::vector<std::wstring> mods; // the DAT mods switched on (pivot_mods.h), looked in first
+    Order order;                    // empty with [pivot] off
+    bool operator==(const Listed&) const = default;
+};
 
 // What the hooks read is never freed: they run on the game's own threads (its music streaming opens files all along),
 // which can outlive VanaCore.Core.dll's static destructors as the process ends. A destroyed file list crashed in
@@ -73,9 +80,9 @@ T& forever()
 SRWLOCK g_table_lock = SRWLOCK_INIT;
 const Table* g_table = nullptr;                   // under g_table_lock
 std::atomic<const std::wstring*> g_ffxi{nullptr}; // FFXiMain.dll's folder, lower case, trailing backslash
-std::wstring& g_root = forever<std::wstring>();   // [pivot] rootfolder, absolute (overlay_root()); set at start
+std::wstring& g_root = forever<std::wstring>();   // [pivot] rootfolder, absolute (overlay_root()); set at start, empty with [pivot] off
 std::wstring& g_ini = forever<std::wstring>();    // the ini install() read, read again when it changes
-Order& g_listed = forever<Order>();               // the order g_table was listed in (watch()'s)
+Listed& g_listed = forever<Listed>();             // what g_table was listed from (watch()'s)
 std::atomic<bool> g_log_all{false};
 
 std::mutex& g_log_lock = forever<std::mutex>();
@@ -184,6 +191,8 @@ void list(std::unordered_map<std::wstring, Entry>& files, const std::wstring& fo
     } while (FindNextFileW(handle, &found));
     FindClose(handle);
 }
+
+#include "pivot_mods.h"
 
 // How the caller uses the path.
 enum class Use {
@@ -488,7 +497,8 @@ Order read_order(const wchar_t* ini)
 }
 
 // catseyexi, the server's own overlay (the DATs for CatsEyeXI's custom content), goes first whatever [pivot.order] says,
-// and is used whenever the root folder has it, listed or not: no overlay comes before it and it can't be switched off.
+// and is used whenever the root folder has it, listed or not: no overlay comes before it but a DAT mod the player switched on
+// (pivot_mods.h), and it can't be switched off.
 // The /vana Pivot tab shows it so, locked. It went last while it carried a ROM\119\51 (the menus' font, worse than the
 // packs'); with that out of it (8 November 2026), first is where the server's files can't be covered by a pack's.
 void server_first(Order& listed, const std::wstring& root)
@@ -634,13 +644,25 @@ void vet_menu_dats(Table& table)
     }
 }
 
-// A new table of the overlays in `listed` (folders under `root`, or absolute), each logged with its files.
-Table* build(const std::wstring& root, const Order& listed)
+// What the ini asks for now: the DAT mods switched on, and with [pivot] on [pivot.order] with the server's own first
+Listed read_listed()
+{
+    Listed listed{read_mods(g_ini.c_str()), {}};
+    if (!g_root.empty()) {
+        listed.order = read_order(g_ini.c_str());
+        server_first(listed.order, g_root);
+    }
+    return listed;
+}
+
+// A new table of the DAT mods and the overlays in `listed` (folders under `root`, or absolute), each logged with its files.
+Table* build(const std::wstring& root, const Listed& listed)
 {
     auto* table = new Table();
     const ULONGLONG start = GetTickCount64();
+    list_mods(*table, listed.mods);
     std::set<std::wstring> folders;
-    for (const auto& [position, name] : listed) {
+    for (const auto& [position, name] : listed.order) {
         const std::wstring folder = folder_path(root, name);
         if (!is_folder(folder)) {
             log::write(L"Pivot: [pivot.order] %ld=%ls is not a folder (%ls); skipped", position, name.c_str(), folder.c_str());
@@ -662,7 +684,9 @@ Table* build(const std::wstring& root, const Order& listed)
     size_t files = 0;
     for (const auto& [path, entry] : table->files)
         files += entry.folder ? 0 : 1;
-    if (files == 0)
+    if (files == 0 && root.empty())
+        log::write(L"Pivot: no DAT mod is switched on: the game's files are its own");
+    else if (files == 0)
         log::write(L"Pivot: no files in [pivot.order]'s overlays under %ls: the game's files are its own", root.c_str());
     else
         log::write(L"Pivot: %zu overlay%ls, %zu files, listed in %llu ms", table->overlays.size(),
@@ -682,19 +706,18 @@ void publish(const Table* table)
     g_logged.clear(); // the first files served from the new table are logged again
 }
 
-// The overlays listed again, when files came or went under the root folder (`files`) or [pivot.order] changed.
+// The overlays listed again, when files came or went under their folders (`files`) or [pivot.order] or [datmods] changed.
 void relist(bool files)
 {
-    Order listed = read_order(g_ini.c_str());
-    server_first(listed, g_root);
+    Listed listed = read_listed();
     if (!files && listed == g_listed)
         return; // another setting changed
     if (files)
-        log::write(L"Pivot: files changed under %ls: listing the overlays again", g_root.c_str());
+        log::write(L"Pivot: the overlays' files changed: listing them again");
     else
-        log::write(L"Pivot: [pivot.order] changed: listing the overlays again");
-    g_listed = listed;
+        log::write(L"Pivot: [pivot.order] or [datmods] changed: listing the overlays again");
     publish(build(g_root, listed));
+    g_listed = std::move(listed);
 }
 
 // When the ini (`path`) was last written.
@@ -704,35 +727,70 @@ FILETIME written(const std::wstring& path)
     return g_GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) ? data.ftLastWriteTime : FILETIME{};
 }
 
+FILETIME g_ini_time{}; // when g_ini was last written as install() listed it
+
+// A folder of overlays, looked at for files and folders made, renamed or deleted in it
+class Folder {
+public:
+    explicit Folder(const std::wstring& path) : path_(path) { this->open(); }
+
+    // Whether files came or went in it since the last look. A folder that wasn't there is watched from when it is, which
+    // is a change too
+    bool changed()
+    {
+        if (change_ == INVALID_HANDLE_VALUE)
+            return this->open();
+        if (WaitForSingleObject(change_, 0) != WAIT_OBJECT_0)
+            return false;
+        if (!FindNextChangeNotification(change_)) {
+            FindCloseChangeNotification(change_);
+            change_ = INVALID_HANDLE_VALUE;
+        }
+        return true;
+    }
+
+private:
+    bool open()
+    {
+        if (!path_.empty() && !failed_ && is_folder(path_)) {
+            change_ = FindFirstChangeNotificationW(path_.c_str(), TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME);
+            failed_ = change_ == INVALID_HANDLE_VALUE;
+            if (failed_)
+                log::write(L"Pivot: can't watch %ls (error %lu): files added there are seen when [pivot.order] or [datmods] changes",
+                           path_.c_str(), GetLastError());
+        }
+        return change_ != INVALID_HANDLE_VALUE;
+    }
+
+    std::wstring path_; // empty: never there
+    HANDLE change_ = INVALID_HANDLE_VALUE;
+    bool failed_ = false; // Windows can't watch it (a network drive): not asked again
+};
+
 // Lists the overlays again when they change, so the game gets the new ones from its next file loads (a zone's DATs at the
 // next zone; what it loads once, at start, stays as it was until a restart): [pivot.order] in the ini (the /vana Pivot
-// tab, the file's settings taken up), or files and folders made, renamed or deleted under the root folder (an overlay
-// added, a mod's files copied in). Each waits for things to settle: the Pivot tab writes [pivot.order] a key at a time,
+// tab, the file's settings taken up), [datmods] (/vana > Mods), or files and folders made, renamed or deleted under the
+// root folder or datmods (an overlay added, a mod's files copied in). Each waits for things to settle: the Pivot tab writes [pivot.order] a key at a time,
 // and a copy makes thousands of files. On a thread of its own: ffxi-hd's 34000 files list in 30 ms when Windows has them
 // cached, seconds when it hasn't.
 DWORD WINAPI watch(void*)
 {
-    HANDLE change = FindFirstChangeNotificationW(g_root.c_str(), TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME);
-    if (change == INVALID_HANDLE_VALUE)
-        log::write(L"Pivot: can't watch %ls (error %lu): files added to the overlays are seen when [pivot.order] changes",
-                   g_root.c_str(), GetLastError());
-    FILETIME ini_time = written(g_ini);
+    Folder folders[] = {Folder(g_root), Folder(g_mods)};
+    FILETIME ini_time = g_ini_time;
+    bool drawn = g_mods_drawn.load();
     ULONGLONG due = 0;  // when to list again; 0: nothing has changed
-    bool files = false; // what changed was under the root folder (else the ini)
+    bool files = false; // what changed was in a folder (else the ini)
     for (;;) {
-        if (change == INVALID_HANDLE_VALUE) {
-            Sleep(kPoll);
-        } else if (WaitForSingleObject(change, kPoll) == WAIT_OBJECT_0) {
-            files = true;
-            due = GetTickCount64() + kQuiet; // each change puts it off: a copy is listed once, after its last file
-            if (!FindNextChangeNotification(change)) {
-                FindCloseChangeNotification(change);
-                change = INVALID_HANDLE_VALUE;
+        Sleep(kPoll);
+        for (Folder& folder : folders)
+            if (folder.changed()) {
+                files = true;
+                due = GetTickCount64() + kQuiet; // each change puts it off: a copy is listed once, after its last file
             }
-        }
         const FILETIME time = written(g_ini);
-        if (CompareFileTime(&time, &ini_time) != 0) {
+        if (CompareFileTime(&time, &ini_time) != 0 || drawn != g_mods_drawn.load()) {
             ini_time = time;
+            drawn = g_mods_drawn.load();
             g_log_all.store(GetPrivateProfileIntW(L"pivot", L"log", 0, g_ini.c_str()) != 0, std::memory_order_relaxed);
             due = std::max(due, GetTickCount64() + kSettle);
         }
@@ -746,46 +804,74 @@ DWORD WINAPI watch(void*)
 
 } // namespace
 
-void install(const wchar_t* ini, const wchar_t* base_dir)
+namespace {
+
+// [pivot] rootfolder, absolute, when [pivot] is on and the folder is there; else empty, and the log says why
+std::wstring read_root(const wchar_t* ini, const wchar_t* base_dir)
 {
-    folders::make_pivot(base_dir, ini); // the default folder, on or off: there for a player to put overlays in
     if (GetPrivateProfileIntW(L"pivot", L"enabled", 0, ini) == 0) {
         std::wstring order(64, L'\0'); // anything in it
         if (GetPrivateProfileSectionW(L"pivot.order", order.data(), static_cast<DWORD>(order.size()), ini) > 0)
             log::write(L"Pivot: off ([pivot] enabled=0): [pivot.order]'s overlays aren't used");
-        return;
+        return {};
     }
     // Windower's XIPivot hooks the same file functions for overlays of its own: two lists of which file wins
     addons::notice("xipivot", "VanaCore has file overlays built in (/vana > Mods > Overlays), and they're on. Both change "
                               "which files the game opens, so use one or the other. You can unload XIPivot.");
-    g_log_all.store(GetPrivateProfileIntW(L"pivot", L"log", 0, ini) != 0, std::memory_order_relaxed);
-
     wchar_t value[MAX_PATH] = {};
     GetPrivateProfileStringW(L"pivot", L"rootfolder", L"pivot", value, MAX_PATH, ini);
-    const std::wstring root = folder_path(base_dir, trim(value).empty() ? L"pivot" : trim(value));
+    std::wstring root = folder_path(base_dir, trim(value).empty() ? L"pivot" : trim(value));
     if (!is_folder(root)) {
-        log::write(L"Pivot: [pivot] rootfolder=%ls is not a folder (%ls): the game's files are its own", value, root.c_str());
-        return;
+        log::write(L"Pivot: [pivot] rootfolder=%ls is not a folder (%ls): [pivot.order]'s overlays aren't used", value, root.c_str());
+        return {};
     }
-    g_root = root;
+    return root;
+}
+
+} // namespace
+
+void install(const wchar_t* ini, const wchar_t* base_dir)
+{
+    folders::make_pivot(base_dir, ini); // the default folder, on or off: there for a player to put overlays in
+    wchar_t renderer[16] = {};
+    GetPrivateProfileStringW(L"graphics", L"renderer", L"d3d8", renderer, static_cast<DWORD>(std::size(renderer)), ini);
+    const std::wstring draws = lower(trim(renderer));
+    g_mods_drawn.store(draws == L"d3d11" || draws == L"d3d12");
+    g_mods = folder_path(base_dir, L"datmods");
+    g_root = read_root(ini, base_dir);
     g_ini = ini;
+    if (g_root.empty() && !(g_mods_drawn.load() && is_folder(g_mods)))
+        return; // no overlays and no DAT mods: the game's file functions are left alone
+    g_log_all.store(GetPrivateProfileIntW(L"pivot", L"log", 0, ini) != 0, std::memory_order_relaxed);
 
     // Listed here, before the game loads: its first files come from the overlays. Hooked even with none in use, so
     // that one switched on later is used.
-    g_listed = read_order(ini);
-    server_first(g_listed, root);
-    publish(build(root, g_listed));
+    g_ini_time = written(g_ini); // (before it's read: a change while the thread below starts is seen)
+    g_listed = read_listed();
+    publish(build(g_root, g_listed));
 
     if (!imports::when_loaded(L"FFXiMain.dll", &on_game_loaded) || !imports::for_each_module(&on_module)) {
         log::write(L"Pivot: can't watch DLLs load: the game's files are its own");
         return;
     }
+    g_hooked.store(true);
     const HANDLE thread = CreateThread(nullptr, 0, &watch, nullptr, 0, nullptr);
     if (thread == nullptr)
         log::write(L"Pivot: can't start watching the overlays (error %lu): changes to them apply at the next start",
                    GetLastError());
     else
         CloseHandle(thread);
+}
+
+void without_mods()
+{
+    if (g_mods_drawn.exchange(false) && is_folder(g_mods))
+        log::write(L"Pivot: the DAT mods aren't used: they need VanaCore's Direct3D 11 or 12");
+}
+
+const char* mods_state()
+{
+    return !g_mods_drawn.load() ? "renderer" : !g_hooked.load() ? "restart" : "on";
 }
 
 std::wstring resolve(const std::wstring& path)

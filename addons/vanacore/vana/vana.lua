@@ -129,6 +129,7 @@ load_module('characters') -- Client > Characters' list: every character logged i
 load_module('windows') -- the Arrange windows window: the monitors and the games' windows on them
 load_module('partypreview') -- Party / Alliance's Preview: made-up members in the party and alliance lists
 load_module('rumble') -- Custom Rumble (Client > Gamepads): the events the player picked rumble the controller
+load_module('datmods') -- the DAT mods VanaStore has installed, each with its switch (Mods > DAT Mods)
 load_module('relief') -- Stone Relief's textures: the Mods page's Textures line, and VanaStore's Downloads when they're missing
 load_module('zonename') -- the zone's name in the middle of the screen when you zone in (Mods > Zones > Zone Name)
 load_module('zonelight') -- a zone's own lighting (Graphics > Lighting's Zone Lighting), and /ambient
@@ -216,7 +217,7 @@ do
             -- Options' Loading Screen, moved
             -- here (MOVED_PANELS, MOVED_OPTIONS); a tab in the header
             local mods = { id = 'mods', name = 'Mods', icon = 'wand', tab = M.tab_named('graphics'), virtual = true,
-                           aliases = { 'grass', 'snow', 'weather', 'water', 'sky', 'loadscreen', 'zonelines', 'zones', 'zone', 'zonename', 'birds' }, buttons = {} }
+                           aliases = { 'grass', 'snow', 'weather', 'water', 'sky', 'loadscreen', 'zonelines', 'zones', 'zone', 'zonename', 'birds', 'datmods' }, buttons = {} }
             PAGES[#PAGES + 1] = mods
             pages[#pages + 1] = mods
             -- Presets, the last tab: GFX, Game Options and HUD Layout saved under a name (presets.draw_list), and Import. No rows
@@ -275,13 +276,13 @@ local function page_rows(page)
     end
     if page.id == 'mods' then
         -- the Graphics tab's Mass Grass and Snow Trails, then Game Options' Zones and Loading Screen (each page builds its own
-        -- rows first, which files these: graphics_to_mods, options_to_mods)
+        -- rows first, which files these: graphics_to_mods, options_to_mods), then the DAT mods (datmods.lua)
         page_rows(page_named('graphics'))
         page_rows(page_named('options'))
         -- its sections (a heading and its rows to the next) in A-Z order by heading, whichever tab they came from
         -- (2026-12-04; MOVED_PANELS' order numbers no longer place them here); rows before the first heading stay first
         local lead, sections, section = {}, {}, nil
-        for _, list in ipairs({ st.rows.graphics_to_mods or {}, st.rows.options_to_mods or {} }) do
+        for _, list in ipairs({ st.rows.graphics_to_mods or {}, st.rows.options_to_mods or {}, M.dat_mod_rows() }) do
             for _, row in ipairs(list) do
                 if row.kind == 'header' then
                     -- (Snow Effects goes after Snow Trails, not before it)
@@ -899,7 +900,7 @@ presets.SKIP = {
     'password', 'token', 'guid',
     -- this PC and install: folders, controllers, what it needs to run, what it loads at start
     '^client%.pol$', '^client%.ffxi$', '^pivot%.', '^pivot$', '^graphics%.dlss%.exe$', '^ffxi%.registry', '^ffxi%.gamepad%.', '^ffxi%.screenshot%.',
-    '^ffxi%.ime_mode$', '^language%.', '^gamepads%.', '^input%.gamepad%.allow', '^input%.gamepad%.disable', '^input%.gamepad%.s', '^input%.%d+$', '^input%.keyboard%.hookthread$', '^input%.mouse%.unhook$',
+    '^ffxi%.ime_mode$', '^language%.', '^datmods%.', '^gamepads%.', '^input%.gamepad%.allow', '^input%.gamepad%.disable', '^input%.gamepad%.s', '^input%.%d+$', '^input%.keyboard%.hookthread$', '^input%.mouse%.unhook$',
     '^client%.dep$', '^client%.bootloader$', '^client%.priority$', '^client%.cpu%.', '^client%.timer%.', '^graphics%.dxvk%.', '^graphics%.d3d8%.',
     '^graphics%.d3d12%.', '^addons%.layout%.', '^addons%.own%.', '^addons%.boot', '^addons%.ashita%.', '^addons%.keybinds$', '^addons%.vanastore$',
     -- the developer's: consoles, logs, debug views; and what the windows remember

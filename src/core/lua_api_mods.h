@@ -41,6 +41,14 @@ int graphics_relief_textures(lua_State* L)
     return 1;
 }
 
+// graphics.dat_mods(): whether a DAT mod switched on ([datmods]) is used: "on", "restart" (from the next start) or "renderer" (not
+// with the one in use): pivot.hpp mods_state, for the /vana panel's DAT Mods
+int graphics_dat_mods(lua_State* L)
+{
+    lua_pushstring(L, pivot::mods_state());
+    return 1;
+}
+
 // graphics.sand_here(): true while Living Sand is on and the zone has sand ground (the /vana panel's "Sand here")
 int graphics_sand_here(lua_State* L)
 {

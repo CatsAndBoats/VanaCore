@@ -187,10 +187,22 @@ Unlike XIPivot, which only sees the `ROM*` folders' DATs and the sound files, an
 - Paths match however the game spells them (`FINAL FANTASY XI//ROM/1/45.DAT`, either slash, any case). An overlay is a folder under `rootfolder`, or an absolute path (`3=E:\mods\xi-view`); one that isn't there is logged and skipped.
 - Reads only: a file opened for writing (the game's `USER` settings) is always the FFXI folder's, and the log says so when an overlay has it.
 - The overlays are listed when the game starts, and again a moment after `[pivot.order]` changes (the /vana Pivot tab) or files come and go under `rootfolder`: the files the game opens from then on, such as a zone's DATs at the next zone, come from the new list. What it loads once, at start, keeps the old files until a restart. `[pivot] enabled` and `rootfolder` are read at start only.
-- `catseyexi`, the server's own overlay, is always used last when `rootfolder` has it, wherever `[pivot.order]` puts it and whether or not it's listed. The Pivot tab shows it locked.
+- `catseyexi`, the server's own overlay, is always used first when `rootfolder` has it, wherever `[pivot.order]` puts it and whether or not it's listed. The Pivot tab shows it locked. Only a DAT mod you've switched on comes before it (below).
 - It covers the game (`FFXiMain.dll`) and every other DLL that isn't Windows' own: plugins, addons (`io.open`), and VanaCore's own DAT lookups, so the Ashita resource manager's `GetFilePath` gives the overlay's file. A plugin that opens files through Windows' C runtime (`ucrtbase.dll`) gets the game's own.
 
 The log shows each overlay (`Pivot: 2=catseyexi: 318 files (...)`, and how many of its files an overlay before it already has), the FFXI folder once the game loads (`Pivot: the game's files under ...\FINAL FANTASY XI\ come from the overlays first`), and the first files served (`Pivot: FTABLE.DAT from catseyexi`).
+
+### DAT mods
+Changed game files, such as a new map, that VanaStore's DAT Mods page downloads. Each has a switch in `/vana > Mods > DAT Mods`, off at first:
+```ini
+[datmods]
+train=1   ; the folder's name in datmods; default 0
+```
+Each is a folder in `datmods` in VanaCore's folder, laid out like the FFXI folder (`datmods\train\ROM\1\20.DAT`), with a `mod.json` that has its name and version. VanaCore uses the ones switched on before every overlay, the server's `catseyexi` included, whether Pivot is on or off; with two that have the same file, the first by folder name serves it. Nothing in the game's own folders changes, so switching one off puts the game's file back.
+- They need VanaCore's Direct3D 11 or 12 (`[graphics] renderer`), since a mod's models may be packed. With any other renderer, or when Direct3D 11 and 12 don't come up, none is used.
+- A switch applies the next time you enter the area. The first mod you install with Pivot off needs the game restarted, and the panel says so.
+- Only files in `ROM*` and `sound*` folders are used, never a mod's own `VTABLE.DAT` or `FTABLE.DAT`. Presets and Copy Settings leave these switches alone.
+- The log shows each one in use (`Pivot: DAT mod train: 1 file ...`) and the files served from it. The code is in `src/core/pivot_mods.h`.
 
 **The moogle in a Mog House map**: the server puts him at one and the same spot in every Mog House (x 0, z 1.5). A map that takes a room's place can name a spot of its own, and VanaCore puts him there: a section of type `0x19` (a curve) called `mogl`, holding four floats: x, height (up is smaller), z and the way he faces (0 to 255). The game never looks at it, and a map without one leaves him where he is. The server isn't told, and only answers him while you're within 6 yalms of its own spot, so keep his near it.
 

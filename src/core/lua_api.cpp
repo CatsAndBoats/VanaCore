@@ -86,6 +86,7 @@
 #include "overlay.hpp"
 #include "ownspace.hpp"
 #include "packets.hpp"
+#include "pivot.hpp"
 #include "plugin_memory.hpp"
 #include "plugins.hpp"
 #include "raise.hpp"
@@ -3864,6 +3865,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "sky_clouds", &graphics_sky_clouds);
     set_function(L, "sand_here", &graphics_sand_here);
     set_function(L, "relief_textures", &graphics_relief_textures);
+    set_function(L, "dat_mods", &graphics_dat_mods);
     lua_setfield(L, -2, "graphics");
 
     lua_newtable(L);

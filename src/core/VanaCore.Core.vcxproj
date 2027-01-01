@@ -753,6 +753,7 @@ exit /b 0</Command>
     <ClInclude Include="packetwatch.hpp" />
     <ClInclude Include="packets.hpp" />
     <ClInclude Include="pivot.hpp" />
+    <ClInclude Include="pivot_mods.h" />
     <ClInclude Include="plugin_fault.hpp" />
     <ClInclude Include="plugin_memory.hpp" />
     <ClInclude Include="folders.hpp" />
