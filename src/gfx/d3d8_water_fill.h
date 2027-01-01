@@ -481,3 +481,27 @@ static void flood_pump(void)
     bake_wet(b);
     g_bake_dirty = 1;
 }
+
+/* A flat chunk (dx by dz across) that is scraps lying apart, not a sheet: its triangles cover under a tenth of its box and are
+ * small (under a quarter of a square yalm each, on average). Lufaise Meadows' lagoon has its fallen leaves as such chunks, 56
+ * squares 0.4 yalms long over 19 by 14 (2% of it), just under the surface and so over its water floor: every leaf was a square
+ * of VanaCore's water, lit by the moon and white with snow. That zone's own water sheets cover 40% of theirs and more */
+static int bake_scraps(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, const float* W, float dx, float dz)
+{
+    float area = 0.0f;
+    uint32_t n = 0;
+    for (uint32_t k = 0; k < count; ++k)
+    {
+        float o[3][3], dy;
+        int t;
+        for (int c = 0; c < 3; ++c)
+        {
+            memset(o[c], 0, sizeof o[c]);
+            bake_corner(d, bake_row(d, prim == GFX_TRIANGLELIST ? 3 * k + (uint32_t)c : k + (uint32_t)c), nverts, W, o[c], &t, &dy);
+        }
+        const float a = 0.5f * fabsf((o[1][0] - o[0][0]) * (o[2][2] - o[0][2]) - (o[2][0] - o[0][0]) * (o[1][2] - o[0][2]));
+        if (a > 1e-4f) /* (a strip's joins have none) */
+            area += a, ++n;
+    }
+    return area < 0.1f * dx * dz && area < 0.25f * (float)n;
+}

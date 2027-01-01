@@ -1100,7 +1100,7 @@ static int bake_corner(const GfxDraw* d, int32_t row, uint32_t nverts, const flo
     *t = grass_floor_near(o, 12.0f, dy);
     return *t < 0 ? 0 : ((*t == 8 || *t == 9) && *dy >= BAKE_UNDER) || (*t == 9 && fabsf(*dy) < BAKE_LEVEL) ? 1 : 2;
 }
-#include "d3d8_water_fill.h" /* the holes in a stream's sheet made water (bake_fill) */
+#include "d3d8_water_fill.h" /* the holes in a stream's sheet made water (bake_fill); a chunk of scraps, no sheet (bake_scraps) */
 /* A flat chunk (its highest point hi_y) taken whole by bake_build: a quarter of its corners over water floors - or, at the sea's
  * level in a zone with a sea, over no floor within reach (the sea's bed lies deeper than the collision is looked for, 12 yalms,
  * so the sea's chunks past the shallows have no floor under them at all) - and not most of those BAKE_ABOVE over the deep
@@ -1138,7 +1138,7 @@ static void bake_build(WaterBake* b, const GfxDraw* d, uint32_t prim, uint32_t c
     float other_dy = 0.0f, other_at[3] = { 0, 0, 0 }, first[3] = { 0, 0, 0 }, dmin = 1e30f, dmax = -1e30f, dsum = 0.0f;
     b->at = g_bake_nv, b->n = 0;
     /* a flat chunk: its corners' tally first, then all or nothing */
-    const int whole = flat && bake_whole(d, prim, count, nverts, W, hi[1]);
+    const int whole = flat && (b->seed || !bake_scraps(d, prim, count, nverts, W, dx, dz)) && bake_whole(d, prim, count, nverts, W, hi[1]);
     /* not a sheet: nothing of it (a bank's level ledge over the stream was taken as water, floating at its own height); one lying in
      * a pond flooded at its level: nothing of its own either, the flood's water is the pond's */
     if (!whole || bake_flooded(lo, hi))
