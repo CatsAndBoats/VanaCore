@@ -122,6 +122,7 @@
 #include "packets.hpp"
 #include "perf.hpp"
 #include "phraselist.hpp"
+#include "portrait.hpp"
 #include "raise.hpp"
 #include "rumble.hpp"
 #include "hwmon.hpp"
@@ -1028,6 +1029,7 @@ void game_features()
     bighead::on_frame(g_ini.c_str());
     castweapons::on_frame(g_ini.c_str());
     weaponglow::on_frame(g_ini.c_str()); // vana.world.glow's, and [client] weaponglow, weaponglow.party
+    portrait::on_frame(); // vana.world.portrait's
     createload::on_frame(); // character creation's file loading: its allocator locked between its threads
     itemlist::on_frame();
     hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu

@@ -11,6 +11,7 @@
 #include "decorations.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "portrait.hpp"
 #include "scan.hpp"
 #include "weaponglow.hpp"
 
@@ -76,9 +77,10 @@ std::uintptr_t g_behind[kMostBehind];
 int g_nbehind = 0;
 std::int32_t g_alone = 0; // the models drawn this frame for their shadow alone
 
+// A model out of view that's to be drawn all the same: its shadow's in view, or an addon has a picture of it (vana.world.portrait)
 bool reaches(std::uintptr_t model)
 {
-    return vanacore_gfx_shadow_reaches(reinterpret_cast<const float(*)[4]>(model + kCorners)) != 0;
+    return portrait::wants(model) || vanacore_gfx_shadow_reaches(reinterpret_cast<const float(*)[4]>(model + kCorners)) != 0;
 }
 
 bool is_behind(std::uintptr_t model)
@@ -169,6 +171,7 @@ unsigned owner(std::uintptr_t model)
 // the same limit, so none in view is left undrawn for them, nor a tree behind the camera for a crowd in front of it
 void __fastcall draw(std::uintptr_t model, void* edx)
 {
+    portrait::stand_in(model, g_draw, g_drawn);
     // the game's check comes every fourth frame, and a shadow that has just come into view would be that late
     if (int& seen = *reinterpret_cast<int*>(model + kSeen); seen == 0 && g_check != nullptr && reaches(model))
         seen = kForShadow;
@@ -187,7 +190,9 @@ void __fastcall draw(std::uintptr_t model, void* edx)
         if (decorations::placed(id))
             vanacore_gfx_set_model_bare();
     }
+    portrait::drawing(model);
     g_draw(model, edx);
+    portrait::drawn();
     if (glows)
         weaponglow::drawing(0, 0);
     if (named)
@@ -259,9 +264,9 @@ void update()
 {
     g_nbehind = 0;
     g_alone = 0;
-    if (!g_searched && vanacore_gfx_shadow_reaches(nullptr) != 0)
+    if (!g_searched && (vanacore_gfx_shadow_reaches(nullptr) != 0 || portrait::any()))
         install();
-    if (!g_draw_searched && (vanacore_gfx_models_wanted() != 0 || weaponglow::any()))
+    if (!g_draw_searched && (vanacore_gfx_models_wanted() != 0 || weaponglow::any() || portrait::any()))
         if (const HMODULE game = GetModuleHandleW(L"FFXiMain.dll"))
             hook_draw(game);
 }

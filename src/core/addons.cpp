@@ -67,6 +67,7 @@
 #include "hwmon.hpp"
 #include "stats.hpp"
 #include "plugins.hpp"
+#include "portrait.hpp"
 #include "raise.hpp"
 #include "resource.hpp"
 #include "screenshot.hpp"
@@ -1037,6 +1038,7 @@ void remove(Addon& addon)
     groundmarks::release(addon.context.name); // vana.world.marks
     lights::release(addon.context.name);      // vana.world.lights
     weaponglow::release(addon.context.name);  // vana.world.glow
+    portrait::release(addon.context.name);    // vana.world.portrait
     raise::game_on_top(gameui::key(addon.context.source, addon.context.name), false); // vana.ui.game_on_top
     if (addon.context.flavour == Flavour::Ashita)
         ashita::release_addon(addon.context.name);

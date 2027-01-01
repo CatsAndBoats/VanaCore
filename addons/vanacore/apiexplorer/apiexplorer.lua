@@ -677,6 +677,44 @@ vana.on('present', function()
     vana.world.glow(me.target_index, { color = '#FF6A20', strength = 1.2 + 0.5 * math.sin(vana.time.clock() * 2) })
 end, 'apiexplorer_glow')
 return 'Your main and sub weapons glow orange and breathe. Draw them for a better look.']=] },
+        { name = 'Character portrait', code = [=[
+-- vana.world.portrait(index, width, height, options): a picture of a character alone, what they wear and hold, as a texture for
+-- ImGui's AddImage, nothing behind them. Ask for it every frame. view: 'body' (all of them) or 'head'; angle: degrees round
+-- them, 0 from the front, 180 from behind; pitch: degrees above; zoom; light. pose: 'idle' shows them standing idle whatever
+-- they're doing, 'live' follows everything they do. Until there's a picture it's nil and why. Direct3D 12 or 11.
+-- Remove the widgets closes it.
+if vana.world.portrait == nil then return 'this VanaCore has no vana.world.portrait' end
+local imgui = vana.imgui
+local open, head, live, angle, zoom = { true }, { false }, { false }, { 20 }, { 1 }
+local W, H = 300, 460
+vana.on('present', function()
+    if not open[1] then
+        vana.off('present', 'apiexplorer_portrait')
+        return
+    end
+    local party = vana.game.party()
+    local me = party and party.members[1]
+    if me == nil or not me.active then return end
+    if imgui.Begin('Character portrait', open, 64) then   -- 64: ImGuiWindowFlags_AlwaysAutoResize
+        local picture, why = vana.world.portrait(me.target_index, W, H,
+            { view = head[1] and 'head' or 'body', pose = live[1] and 'live' or 'idle', angle = angle[1], zoom = zoom[1] })
+        local x, y = imgui.GetCursorScreenPos()
+        local dl = imgui.GetWindowDrawList()
+        dl:AddRectFilled({ x, y }, { x + W, y + H }, 0xFF30241C, 6)   -- a background of your own (0xAABBGGRR)
+        if picture then
+            dl:AddImage(picture, { x, y }, { x + W, y + H })
+        else
+            dl:AddText({ x + 10, y + 10 }, 0xFFFFFFFF, why)
+        end
+        imgui.Dummy({ W, H })
+        imgui.SliderFloat('Angle', angle, -180, 180, '%.0f')
+        imgui.SliderFloat('Zoom', zoom, 0.5, 4, '%.1f')
+        imgui.Checkbox('Head only', head)
+        imgui.Checkbox('Follow what I do', live)
+    end
+    imgui.End()
+end, 'apiexplorer_portrait')
+return 'A window with your character standing idle, whatever you do. Change your gear and it changes too.']=] },
         { name = 'Remove the widgets', code = [=[
 -- Destroying a box ends its placement (an addon's boxes also go when it unloads). vana.world.detach(box) instead puts a box back
 -- on the screen at its x and y.
@@ -695,6 +733,7 @@ vana.off('present', 'apiexplorer_monsters')   -- the monsters' tags'
 vana.off('present', 'apiexplorer_beam')       -- the beam of light's
 vana.off('mouse', 'apiexplorer_pick')         -- the ground under the mouse's
 vana.off('present', 'apiexplorer_glow')       -- the weapons' glow's
+vana.off('present', 'apiexplorer_portrait')   -- the character's window
 apiexplorer_widgets = nil
 vana.gameui.show('nameplates')
 vana.world.marks()                            -- the waymarks and rings

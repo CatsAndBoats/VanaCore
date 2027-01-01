@@ -366,6 +366,8 @@ exit /b 0</Command>
     <ClCompile Include="footground.cpp" />
     <ClCompile Include="footmotes.cpp" />
     <ClCompile Include="footprints.cpp" />
+    <ClCompile Include="idlepose.cpp" />
+    <ClCompile Include="portrait.cpp" />
     <ClCompile Include="weaponfx.cpp" />
     <ClCompile Include="weaponshapes.cpp" />
     <ClCompile Include="weaponglow.cpp" />
@@ -810,6 +812,8 @@ exit /b 0</Command>
     <ClInclude Include="footground.hpp" />
     <ClInclude Include="footmotes.hpp" />
     <ClInclude Include="footprints.hpp" />
+    <ClInclude Include="idlepose.hpp" />
+    <ClInclude Include="portrait.hpp" />
     <ClInclude Include="weaponfx.hpp" />
     <ClInclude Include="weaponshapes.hpp" />
     <ClInclude Include="weaponmotes.hpp" />

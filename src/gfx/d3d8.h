@@ -75,6 +75,13 @@ void d3d8_set_label(uint32_t id);
 void d3d8_weapon_glow(float r, float g, float b, float strength, float size);
 void d3d8_weapon_glow_part(float x0, float y0, float z0, float x1, float y1, float z1); /* (vanacore_gfx_weapon_glow_part) */
 void d3d8_weapon_glow_finer(int finer);
+/* a character alone in a picture of an addon's (vanacore_gfx_portrait and those after it) */
+void d3d8_portrait(uint32_t slot, uint32_t texture, const float* look);
+void d3d8_portrait_alone(int on);
+void d3d8_portrait_part(int part);
+void d3d8_portrait_end(void);
+void d3d8_portrait_drop(uint32_t slot);
+uint32_t d3d8_portrait_drawn(uint32_t slot);
 /* ... light sabers, sparks and trails, for the frame being drawn (vanacore_gfx_beams, vanacore_gfx_trail) */
 void d3d8_weapon_beams(const float* beams, uint32_t count);
 void d3d8_weapon_hilts(const float* hilts, uint32_t count);

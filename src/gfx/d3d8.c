@@ -124,6 +124,7 @@ static uint32_t g_water_tiles; /* VanaCore's water drawn since the last Present 
 static void water_feet_turn(void); /* d3d8_water.h: the waterfalls' feet seen this frame are the next frame's */
 static void water_kept_drop(const GfxTex* t, const GfxBuf* b); /* d3d8_water.h: a draw kept for the water pass that reads them is dropped */
 static void weapon_glow_drop(const GfxTex* t), weapon_glow_lost(void), weapon_glow_present(void), weapon_glow_scene(GfxTex* color, GfxTex* depth), weapon_glow_lay(GfxTex* color, GfxTex* depth); /* d3d8_weapon_glow.h */
+static void portrait_forget(const GfxTex* t), portrait_lost(void), portrait_present(void), portrait_scene(GfxTex* color, GfxTex* depth); /* d3d8_portrait.h */
 static void weapon_fx_solid(GfxTex* color, GfxTex* depth, const GfxScene* s), weapon_fx_lay(GfxTex* color, GfxTex* depth, const GfxScene* s); /* d3d8_weapon_fx.h */
 static uint32_t g_water_shape_tiles; /* of them, tiles found by their shape: the game's layers over them go (water_layer) */
 static uint32_t g_water_kept_n; /* of them, kept for the water pass (d3d8_water.h water_keep), drawn at the scene's end (water_pass) */
@@ -311,7 +312,7 @@ static void obj_destroy(Obj* o)
     }
     free(o->subs);
     scene_forget(o->gpu);
-    water_kept_drop(o->gpu, o->gbuf), weapon_glow_drop(o->gpu);
+    water_kept_drop(o->gpu, o->gbuf), weapon_glow_drop(o->gpu), portrait_forget(o->gpu);
     gfx_tex_destroy(o->gpu);
     gfx_thread_buf_wait(o->gbuf); /* (its memory read by a draw still queued) */
     gfx_buf_destroy(o->gbuf);
@@ -1356,7 +1357,7 @@ static void IDirect3DDevice8_Present(Guest* g)
     g_bg_count = 0;
     wc_present();
     g_glow_laid = 0; /* tinted copies with no shrinking or solid copy after them: the next frame's are another glow's */
-    glow_depth_present(), weapon_glow_present();
+    glow_depth_present(), weapon_glow_present(), portrait_present();
     grab_present();
     cap_present();
     kerb_present();
@@ -3622,7 +3623,7 @@ void d3d8_device_lost(void)
     gfx_tex_destroy(g_ui_layer), g_ui_layer = NULL, g_ui_w = g_ui_h = 0, g_ui_drawn = 0;
     gfx_tex_destroy(g_ui_layer2), g_ui_layer2 = NULL, g_ui_drawn2 = g_ui_split = 0;
     gfx_tex_destroy(g_plain), g_plain = NULL;
-    chatfont_lost(), weapon_glow_lost();
+    chatfont_lost(), weapon_glow_lost(), portrait_lost();
     winimage_lost();
     for (int i = 0; i < D3D8_RAISE_MOST; ++i)
         gfx_tex_destroy(g_raised[i].tex), memset(&g_raised[i], 0, sizeof g_raised[i]);
@@ -4319,6 +4320,7 @@ static void scene_finish(const char* why)
         birds_scene(g_scene.rt, g_grass_depth, &g_scene.s); /* MassBirds over the water, under the rain (birds.c) */
         weapon_fx_solid(g_scene.rt, g_grass_depth, &g_scene.s); /* light sabers' hilts (d3d8_weapon_fx.h) */
         weapon_glow_scene(g_scene.rt, g_grass_depth); /* the glow on characters' weapons, made ready (d3d8_weapon_glow.h) */
+        portrait_scene(g_scene.rt, g_grass_depth); /* characters' pictures for addons' windows (d3d8_portrait.h) */
         gfx_work(GFX_WORK_RAIN);
         rain_pass(g_scene.rt, g_grass_depth, &g_scene.s);  /* VanaCore's rain over it all (d3d8_rain.h) */
         /* ... and its other weathers (d3d8_weather.h): drawn after the scene's effects while frame generation makes frames, for
@@ -6016,6 +6018,7 @@ static void window_look(GfxDraw* d, int window_scaled, int window_tinted)
 #include "d3d8_glow_depth.h" /* glow_depth: a solid glowing or see-through body's depth into the world's */
 #include "d3d8_ride_trees.h" /* ride_tree_depth: a ride's trees into the scene's depth */
 #include "d3d8_weapon_glow.h" /* weapon_glow_keep, _scene: an addon's glow on characters' weapons and armour (vana.world.glow) */
+#include "d3d8_portrait.h" /* portrait_keep, _scene: a character alone in a picture for an addon (vana.world.portrait) */
 #include "d3d8_weapon_fx.h" /* weapon_fx_solid, _lay: light sabers, trails and sparks (vana.world.saber, trail, sparks) */
 
 /* d3d8_drop_draws: how deep in windows drawn into nothing (gamewin.cpp) the game is */
@@ -6095,7 +6098,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     up_data = window_alpha(d, prim, count, up_data, up_stride, n, &window_scaled, &window_tinted);
     window_look(d, window_scaled, window_tinted);
     up_data = wc_apply(d, &prim, &count, &nverts, up_data, up_stride); /* [client] window.corners (d3d8_corners.h) */
-    if (!draw_streams(d, first, nverts, up_data, up_stride))
+    if (!portrait_streams(d, prim, count, first, nverts, up_data, up_stride)) /* draw_streams, but for a character's idle copy (d3d8_portrait.h) */
         return;
     if (g_seek)
     {
@@ -6202,7 +6205,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         water_tris_draw(d);
     else
         run_draw(d, up_data);
-    weapon_glow_keep(d); /* (d3d8_weapon_glow.h) */
+    weapon_glow_keep(d), portrait_keep(d); /* (d3d8_weapon_glow.h, d3d8_portrait.h) */
     glow_depth(d); /* a solid summon's or trust's depth into the world's: the game draws it only into the glow's picture */
     ride_tree_depth(d);
     chatfont_laid(d);

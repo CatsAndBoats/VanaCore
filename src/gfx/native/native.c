@@ -798,6 +798,19 @@ void vanacore_gfx_weapon_glow_finer(int finer)
     if (g_start_ok)
         IN_TURN(d3d8_weapon_glow_finer, (uint32_t)finer);
 }
+int vanacore_gfx_portraits(void) { return g_start_ok; }
+static void q_portrait(const uint32_t* a, const void* b) { d3d8_portrait(a[0], a[1], (const float*)b); }
+void vanacore_gfx_portrait(unsigned slot, const void* texture, const float* look)
+{
+    const uint32_t a[2] = { slot, (uint32_t)(uintptr_t)texture };
+    if (g_start_ok && !d3d8_fe_queue(q_portrait, a, 2, look, 4u * VANACORE_GFX_PORTRAIT_FLOATS))
+        d3d8_fe_sync(), d3d8_portrait(slot, a[1], look);
+}
+void vanacore_gfx_portrait_alone(int on) { IN_TURN(d3d8_portrait_alone, (uint32_t)on); }
+void vanacore_gfx_portrait_part(int part) { IN_TURN(d3d8_portrait_part, (uint32_t)part); }
+void vanacore_gfx_portrait_end(void) { IN_TURN0(d3d8_portrait_end); }
+void vanacore_gfx_portrait_drop(unsigned slot) { IN_TURN(d3d8_portrait_drop, slot); }
+void* vanacore_gfx_portrait_drawn(unsigned slot) { return (void*)(uintptr_t)d3d8_portrait_drawn(slot); } /* (no wait: a frame late at most) */
 static void q_beams(const uint32_t* a, const void* b) { d3d8_weapon_beams((const float*)b, a[0]); }
 void vanacore_gfx_beams(const float* beams, unsigned count)
 {
