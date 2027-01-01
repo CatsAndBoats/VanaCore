@@ -1250,7 +1250,7 @@ VanaCore is Copyright (C) 2026 Vekien, free software under the GNU General Publi
 
 # Shields on Back
 
-**/vana > Mods > ??? > Shields on Back** puts shields on the back while no weapon is drawn, and on the arm in battle, on your screen, for players and NPCs in player gear of every race. The shield is fitted to the race and to the armour worn. Off by default (`[client] shieldback=0`).
+**/vana > Mods > ??? > Shields on Back** puts shields on the back while no weapon is drawn, and on the arm in battle, on your screen, for players and NPCs in player gear of every race. Out of battle they stand, walk and run as a character without a shield does, with the arm down. The shield is fitted to the race and to the armour worn. Off by default (`[client] shieldback=0`).
 
 # Show Weapons While Casting
 
