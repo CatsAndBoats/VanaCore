@@ -14,9 +14,20 @@
 static int g_kerb_zone, g_kerb_have = -1;  /* the zone the player is in; the zone whose kerbs are held (-1: look again) */
 static char* g_kerb_dir[8];
 static int g_nkerb_dir;
-static uint32_t g_kerb_tex;                /* the kerb's texture, a texture object of our own (guest pointer) */
-static uint32_t g_kerb_mem, g_kerb_cap, g_kerb_n; /* the vertices in guest memory, its size, how many */
-static GfxTex *g_kerb_nrm, *g_kerb_hgt;
+/* Two sets of them a zone: the paving's kerbs (kerbs_<zone>.*) and a second kind with a texture of its own
+ * (kerbs_<zone>_b.*: the threshold at the foot of a flight of steps, a strip of the steps' own stone set into the street -
+ * ground-relief thresholds.py). Each from the first pack that has it; g_ks is the set at hand */
+#define KERB_SETS 2
+static int g_ks;
+static uint32_t g_kerb_texs[KERB_SETS];    /* the kerb's texture, a texture object of our own (guest pointer) */
+static uint32_t g_kerb_mems[KERB_SETS], g_kerb_caps[KERB_SETS], g_kerb_ns[KERB_SETS]; /* the vertices in guest memory, its size, how many */
+static GfxTex *g_kerb_nrms[KERB_SETS], *g_kerb_hgts[KERB_SETS];
+#define g_kerb_tex g_kerb_texs[g_ks]
+#define g_kerb_mem g_kerb_mems[g_ks]
+#define g_kerb_cap g_kerb_caps[g_ks]
+#define g_kerb_n g_kerb_ns[g_ks]
+#define g_kerb_nrm g_kerb_nrms[g_ks]
+#define g_kerb_hgt g_kerb_hgts[g_ks]
 static uint32_t g_kerb_frame, g_kerb_drawn_frame; /* Presents, and the one whose frame has its kerbs */
 static int g_kerb_busy;
 
@@ -49,11 +60,15 @@ static int kerb_drawing(void) { return g_kerb_busy; }
 /* The device lost: the texture object's colour went with the others' (d3d8_device_lost); its maps are ours */
 static void kerb_lost(void)
 {
-    gfx_tex_destroy(g_kerb_nrm), g_kerb_nrm = NULL;
-    gfx_tex_destroy(g_kerb_hgt), g_kerb_hgt = NULL;
-    Obj* o = obj(g_kerb_tex);
-    if (o)
-        o->nrm = o->hgt = NULL;
+    for (g_ks = 0; g_ks < KERB_SETS; ++g_ks)
+    {
+        gfx_tex_destroy(g_kerb_nrm), g_kerb_nrm = NULL;
+        gfx_tex_destroy(g_kerb_hgt), g_kerb_hgt = NULL;
+        Obj* o = obj(g_kerb_tex);
+        if (o)
+            o->nrm = o->hgt = NULL;
+    }
+    g_ks = 0;
     g_kerb_have = -1;
 }
 
@@ -193,10 +208,9 @@ static uint32_t kerb_store(const float* v, uint32_t n, float width)
     return g_kerb_mem ? n : 0;
 }
 
-/* The zone's kerbs from the first pack that has them, or none */
-static void kerb_load(void)
+/* The zone's kerbs of the set at hand (g_ks; suffix "" or "_b") from the first pack that has them, or none */
+static void kerb_load_set(const char* suffix)
 {
-    g_kerb_have = g_kerb_zone;
     g_kerb_n = 0;
     Obj* o = obj(g_kerb_tex);
     if (o)
@@ -211,7 +225,7 @@ static void kerb_load(void)
     for (int i = 0; i < g_nkerb_dir; ++i)
     {
         char p[1100];
-        snprintf(p, sizeof p, "%s%ckerbs_%d.bin", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
+        snprintf(p, sizeof p, "%s%ckerbs_%d%s.bin", g_kerb_dir[i], plat_path_sep, g_kerb_zone, suffix);
         size_t size = 0;
         unsigned char* f = plat_read_file(p, &size);
         if (!f)
@@ -239,13 +253,13 @@ static void kerb_load(void)
                 rt_log("[recomp] kerbs: no memory for %s's %u vertices\n", p, kept);
             return;
         }
-        snprintf(p, sizeof p, "%s%ckerbs_%d.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
+        snprintf(p, sizeof p, "%s%ckerbs_%d%s.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone, suffix);
         GfxTex* col = load_dds(p);
         if (!col)
             return;
-        snprintf(p, sizeof p, "%s%ckerbs_%d.n.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
+        snprintf(p, sizeof p, "%s%ckerbs_%d%s.n.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone, suffix);
         g_kerb_nrm = load_dds(p);
-        snprintf(p, sizeof p, "%s%ckerbs_%d.h.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
+        snprintf(p, sizeof p, "%s%ckerbs_%d%s.h.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone, suffix);
         g_kerb_hgt = g_kerb_nrm ? load_dds(p) : NULL;
         if (!g_kerb_tex)
             g_kerb_tex = obj_new(O_TEXTURE);
@@ -253,10 +267,18 @@ static void kerb_load(void)
         o->gpu = col, o->repl = NULL, o->nrm = g_kerb_nrm, o->hgt = g_kerb_hgt;
         o->format = FMT_DXT5, o->width = o->height = 256, o->levels = 1, o->dirty = 0;
         g_kerb_n = n;
-        rt_log("[recomp] kerbs: zone %d, %u vertices from %s (normal map %s, height map %s)\n", g_kerb_zone, n, g_kerb_dir[i],
+        rt_log("[recomp] kerbs%s: zone %d, %u vertices from %s (normal map %s, height map %s)\n", suffix, g_kerb_zone, n, g_kerb_dir[i],
             g_kerb_nrm ? "yes" : "no", g_kerb_hgt ? "yes" : "no");
         return;
     }
+}
+
+static void kerb_load(void)
+{
+    g_kerb_have = g_kerb_zone;
+    for (g_ks = 0; g_ks < KERB_SETS; ++g_ks)
+        kerb_load_set(g_ks ? "_b" : "");
+    g_ks = 0;
 }
 
 static void draw(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size, uint32_t up_data,
@@ -269,7 +291,7 @@ static void kerb_after(const GfxDraw* d)
         return;
     if (g_kerb_have != g_kerb_zone)
         kerb_load();
-    if (!g_kerb_n || !d->fs.pom || d->fs.prog || d->vs.prog || d->vs.rhw || !d->vs.nlights || d->pipe.blend)
+    if ((!g_kerb_ns[0] && !g_kerb_ns[1]) || !d->fs.pom || d->fs.prog || d->vs.prog || d->vs.rhw || !d->vs.nlights || d->pipe.blend)
         return;
     g_kerb_drawn_frame = g_kerb_frame;
     g_kerb_busy = 1;
@@ -281,11 +303,16 @@ static void kerb_after(const GfxDraw* d)
     static const float ident[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     memcpy(s->xf[24], ident, sizeof ident);
     s->vs = 0x152; /* XYZ | NORMAL | DIFFUSE | TEX1 */
-    s->tex[0] = g_kerb_tex, s->tex[1] = 0, s->tss[1][1] = 1; /* stage 1 off */
+    s->tex[1] = 0, s->tss[1][1] = 1; /* stage 1 off */
     s->tss[0][11] = 0, s->tss[0][24] = 0; /* the kerbs' own coordinates as they are: not the paving's texture matrix (scrolled, scaled) */
     s->rs[47] = zbias + 1;
     s->rs[22] = 1; /* CULLMODE none: either side up */
-    draw(4 /* TRIANGLELIST */, g_kerb_n / 3, 0, 0, 0, g_kerb_mem, 36);
+    for (int k = 0; k < KERB_SETS; ++k) /* each set with its own texture */
+        if (g_kerb_ns[k])
+        {
+            s->tex[0] = g_kerb_texs[k];
+            draw(4 /* TRIANGLELIST */, g_kerb_ns[k] / 3, 0, 0, 0, g_kerb_mems[k], 36);
+        }
     memcpy(s->xf[24], world, sizeof world);
     s->vs = vs, s->tex[0] = tex0, s->tex[1] = tex1, s->rs[47] = zbias, s->tss[1][1] = cop1, s->rs[22] = cull;
     s->tss[0][11] = tci0, s->tss[0][24] = ttf0;
