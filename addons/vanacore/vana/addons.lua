@@ -27,14 +27,22 @@ end
 
 -- Plugins VanaCore refuses because it is them (its own addon host, Sequencer): not listed, as data.lua's HIDDEN_PLUGINS
 local HIDDEN_PLUGINS = { addons = true, sequencer = true }
--- first in the list whatever the name; vana (always on) and the ones CatsEyeXI requires (they stay loaded) can't be
--- switched off
+-- first in the list whatever the name; vana (always on) and, on CatsEyeXI, the ones it requires (they stay loaded) can't be
+-- switched off (M.extension_fixed)
 local FIRST = { addon = { vana = 1, keybinds = 2, customcolors = 3 }, plugin = { cexidats = 1, cexislots = 2 } }
 local FIXED = { addon = { vana = true, customcolors = true }, plugin = { cexidats = true, cexislots = true } }
 
--- whether CatsEyeXI requires the addon or plugin (its page's Unload doesn't show)
+-- whether the game is on CatsEyeXI's server (src/core/client.cpp's catseyexi)
+local function on_catseyexi()
+    local host = vana.game ~= nil and vana.game.server ~= nil and (vana.game.server() or {}).host or ''
+    return ('.' .. host):find('%.catseyexi%.com$') ~= nil
+end
+
+-- whether the addon or plugin can't be switched off: vana, and on CatsEyeXI the ones it requires (its page's Unload
+-- doesn't show)
 function M.extension_fixed(what, name)
-    return FIXED[what] ~= nil and FIXED[what][name:lower()] == true
+    name = name:lower()
+    return FIXED[what] ~= nil and FIXED[what][name] == true and (name == 'vana' or on_catseyexi())
 end
 
 -- Keep visible during cutscene: whether an addon or plugin stays up while Hide Addons during Cutscenes hides the others.
@@ -232,7 +240,7 @@ local function list_rows(what, filtered)
         local lower = entry.name:lower()
         list[#list + 1] = { kind = 'extension', label = entry.name, name = entry.name, source = entry.source, place = entry.place, what = what,
                             on = loaded[entry.source .. '\0' .. lower] ~= nil, rank = FIRST[what][lower] or 99,
-                            fixed = FIXED[what][lower] == true, fav = what == 'addon' and fav.key(entry.source, lower) or nil }
+                            fixed = M.extension_fixed(what, lower), fav = what == 'addon' and fav.key(entry.source, lower) or nil }
     end
     table.sort(list, by_name)
     local head = M.rows.header('Installed')

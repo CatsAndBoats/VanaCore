@@ -48,6 +48,7 @@
 #include "binds.hpp"
 #include "camera.hpp"
 #include "chat.hpp"
+#include "client.hpp"
 #include "clipboard.hpp"
 #include "cmdhelp.hpp"
 #include "commands.hpp"
@@ -1374,16 +1375,19 @@ bool run_line(std::string_view line);
 // login: with those patched after it, custom items end up in the caches again at every login), and addons wait.
 enum class Lines { All, Plugins, Rest };
 
-// CatsEyeXI's required extensions, the only ones forced on: the plugins that patch the client for its custom items
-// (cexidats, cexislots) and the addon that colours its messages (customcolors). scripts\boot.txt loads them first,
-// whatever its order, and loads them even when it doesn't name them (the launcher keeps them in it; the log says so);
-// /plugin unload and /addon unload leave them alone (reload works), and the /vana Addons tab shows them without a switch
-// (vana.lua's `fixed`). Every other addon can be switched off and stays off.
+// CatsEyeXI's required extensions, the only ones forced on, and only on its server (client::catseyexi): the plugins that
+// patch the client for its custom items (cexidats, cexislots) and the addon that colours its messages (customcolors).
+// scripts\boot.txt loads them first, whatever its order, and loads them even when it doesn't name them (the launcher keeps
+// them in it; the log says so); /plugin unload and /addon unload leave them alone (reload works), and the /vana Addons tab
+// shows them without a switch (vana.lua's `fixed`). Every other addon can be switched off and stays off, and so can these
+// on any other server.
 constexpr const char* kRequiredPlugins[] = {"cexidats", "cexislots"};
 constexpr const char* kRequiredAddons[] = {"customcolors"};
 
 bool is_required(std::string_view name, bool plugin)
 {
+    if (!client::catseyexi())
+        return false;
     if (plugin) {
         for (const char* each : kRequiredPlugins)
             if (name == each)
@@ -1433,6 +1437,8 @@ std::string required_load(const std::string& line, bool& plugin)
 // (`which` says whether plugins, addons or both are being run).
 void required_first(size_t from, ULONGLONG at, Lines which)
 {
+    if (!client::catseyexi())
+        return;
     std::vector<ScriptLine> lines(g_script_lines.begin() + static_cast<std::ptrdiff_t>(from), g_script_lines.end());
     g_script_lines.erase(g_script_lines.begin() + static_cast<std::ptrdiff_t>(from), g_script_lines.end());
     std::vector<std::pair<int, std::string>> first; // rank, line

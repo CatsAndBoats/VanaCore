@@ -1434,9 +1434,9 @@ local function extension_rows(what)
     if loaded == nil then
         return { header(plural), note("This VanaCore can't say what is loaded: update it.") }
     end
-    -- first in their list whatever the name; vana (always on) and the ones CatsEyeXI requires have no switch
+    -- first in their list whatever the name; vana (always on) and, on CatsEyeXI, the ones it requires have no switch
+    -- (addons.lua's M.extension_fixed)
     local first = { addon = { vana = 1, keybinds = 2, customcolors = 3 }, plugin = { cexidats = 1, cexislots = 2 } }
-    local fixed = { addon = { vana = true, customcolors = true }, plugin = { cexidats = true, cexislots = true } }
     local wanted = query[what]:lower()
     local on, off = {}, {}
     for _, entry in ipairs(folder_extensions(what)) do
@@ -1446,7 +1446,7 @@ local function extension_rows(what)
                           on = loaded[entry.source .. '\0' .. lower] == true,
                           icon = what == 'addon' and 'extension' or 'power',
                           rank = first[what][lower] or 99,
-                          fixed = fixed[what] ~= nil and fixed[what][lower] == true }
+                          fixed = M.extension_fixed(what, lower) }
             table.insert(row.on and on or off, row)
         end
     end

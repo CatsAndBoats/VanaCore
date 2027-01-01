@@ -21,6 +21,10 @@ bool retail();
 void set_server(const wchar_t* host);
 const std::string& server();
 
+// That host is CatsEyeXI's (catseyexi.com, or a name under it): what only its players need, as the plugins it requires
+// (addons.cpp), is left alone on any other server and on PlayOnline as installed.
+bool catseyexi();
+
 // The server's own name, as its lobby gives it in the world list (what the character list shows as the world:
 // "CatsEyeXI"); empty until the lobby has sent it, and for PlayOnline as installed. Set by the loader as the reply comes
 // (loader.cpp), on the game's thread or the lobby's.

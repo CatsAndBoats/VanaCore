@@ -41,8 +41,10 @@ local ASK_WAIT = 6      -- seconds an Alt waits for the Main to answer
 local UNLOAD_MIN = 1    -- seconds after the unloads before the files are written (their unload handlers have run)
 local UNLOAD_WAIT = 6   -- at most, for an addon that doesn't go
 local PLACE_AFTER = 3   -- seconds after the last load before the windows are placed (the addons have drawn theirs)
--- never unloaded for a copy: this window, and the addon CatsEyeXI requires (data.lua's extension_rows: fixed)
-local KEEP = { vana = true, customcolors = true }
+-- never unloaded for a copy: this window, and on CatsEyeXI the addon it requires
+local function keeps(name)
+    return M.extension_fixed('addon', name)
+end
 
 local NAMES = { graphics = 'Graphics settings', options = 'Game Options', addons = 'addons and plugins' }
 
@@ -271,7 +273,7 @@ local function plan_addons(data, me)
     local ashita, own = folders(install .. '\\config\\addons'), folders(install .. '\\settings\\addons')
     for _, a in ipairs(data.addons) do
         local n = norm(a.name)
-        if not KEEP[a.name:lower()] then
+        if not keeps(a.name) then
             if a.source == 'ashita' and ashita[n] ~= nil then
                 local base = 'config\\addons\\' .. ashita[n] .. '\\'
                 local from = install .. '\\' .. base .. ashita_folder(data.char)
@@ -303,7 +305,7 @@ local function plan_addons(data, me)
     end
     local unload, reload, load = {}, {}, {}
     for _, a in ipairs(vana.addons.loaded()) do
-        if owners[norm(a.name)] and not KEEP[a.name:lower()] and (a.source == 'ashita' or a.source == 'vanacore') then
+        if owners[norm(a.name)] and not keeps(a.name) and (a.source == 'ashita' or a.source == 'vanacore') then
             unload[#unload + 1] = a.name:lower()
             reload[a.source .. '\0' .. a.name:lower()] = true
         end
