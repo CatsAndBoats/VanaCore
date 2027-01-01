@@ -57,6 +57,8 @@ static void kerb_present(void) { ++g_kerb_frame; }
  * were lit by characters.brightness, brighter than the paving beside them */
 static int kerb_drawing(void) { return g_kerb_busy; }
 
+static void uvw_alt_lost(void); /* (a piece's own textures, below) */
+
 /* The device lost: the texture object's colour went with the others' (d3d8_device_lost); its maps are ours */
 static void kerb_lost(void)
 {
@@ -70,6 +72,7 @@ static void kerb_lost(void)
     }
     g_ks = 0;
     g_kerb_have = -1;
+    uvw_alt_lost();
 }
 
 /* A kerb stone on its own is no kerb. Where a low stone ledge ends on the paving (the one Upper Jeuno's chain posts stand on),
@@ -341,6 +344,20 @@ typedef struct UvwEntry
     int keepfine;     /* "keepfine": a floor piece the game lays finer than this map by half again or more (a doorstep's small
                        * slabs on a street of big ones) keeps the game's coordinates - gfx_hlsl.c's floor test */
     int fixedwalls;   /* "fixedwalls": its walls at its zone line's own scale, not the game's for each wall (gfx_hlsl.c) */
+    /* "at <zone> <x> <y> <z> <radius> <tag>": the piece of that zone placed within <radius> of that point (its world matrix's
+     * origin) is drawn with <hash>_<w>x<h>.<tag>.dds and its .n.dds and .h.dds in place of the texture's own, on the game's
+     * coordinates. The game builds a guidestone from the same slab texture as the floor it stands on; this gives the
+     * guidestone a stone of its own (Jeuno's, 2027-01-01) */
+    struct UvwAlt
+    {
+        int zone;
+        float at[3], r;
+        char tag[16];
+        GfxTex *col, *nrm, *hgt;
+        int tried;
+    } alt[8];
+    uint32_t nalt;
+    char base[1040]; /* the .uv file's path without its extension */
 } UvwEntry;
 static UvwEntry* g_uvw;
 static uint32_t g_nuvw;
@@ -382,6 +399,15 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
             e.keepfine = 1;
             continue;
         }
+        if (!strncmp(line, "at ", 3))
+        {
+            struct UvwAlt piece = { 0 };
+            if (e.nalt < sizeof e.alt / sizeof e.alt[0] &&
+                sscanf(line, "at %d %f %f %f %f %15s", &piece.zone, &piece.at[0], &piece.at[1], &piece.at[2], &piece.r, piece.tag) == 6 &&
+                piece.r > 0.0f)
+                e.alt[e.nalt++] = piece;
+            continue;
+        }
         if (!strncmp(line, "paper", 5))
         {
             e.paper = 1;
@@ -401,8 +427,12 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
         e.n++;
     }
     fclose(f);
-    if (!e.n && !e.flatfade && !e.solid && !e.glass && !e.paper)
+    if (!e.n && !e.flatfade && !e.solid && !e.glass && !e.paper && !e.nalt)
         return;
+    snprintf(e.base, sizeof e.base, "%s", path);
+    char* dot = strrchr(e.base, '.');
+    if (dot)
+        *dot = 0;
     UvwEntry* grown = (UvwEntry*)realloc(g_uvw, (g_nuvw + 1) * sizeof *g_uvw);
     if (!grown)
         return;
@@ -607,6 +637,49 @@ static void uvw_end(GfxDraw* d)
     }
 }
 
+/* A pack's own texture for the piece being drawn ("at" lines): the entry, its textures read at its first draw, or NULL */
+static struct UvwAlt* uvw_alt(const Obj* t0)
+{
+    if (!t0 || t0->kind != O_TEXTURE || !t0->uvw || !t0->uvw->nalt)
+        return NULL;
+    UvwEntry* e = (UvwEntry*)t0->uvw; /* (ours: g_uvw's) */
+    const float* w = g_dev.cur.xf[24];
+    for (uint32_t i = 0; i < e->nalt; ++i)
+    {
+        struct UvwAlt* a = &e->alt[i];
+        if (a->zone != g_kerb_zone || fabsf(w[12] - a->at[0]) > a->r || fabsf(w[13] - a->at[1]) > a->r || fabsf(w[14] - a->at[2]) > a->r)
+            continue;
+        if (!a->tried)
+        {
+            char p[1100];
+            a->tried = 1;
+            snprintf(p, sizeof p, "%s.%s.dds", e->base, a->tag);
+            a->col = load_dds(p);
+            snprintf(p, sizeof p, "%s.%s.n.dds", e->base, a->tag);
+            a->nrm = a->col ? load_dds(p) : NULL;
+            snprintf(p, sizeof p, "%s.%s.h.dds", e->base, a->tag);
+            a->hgt = a->nrm ? load_dds(p) : NULL;
+            rt_log("[recomp] textures: %016llx's piece at %.1f %.1f %.1f in zone %d: %s.%s.dds %s (normal map %s, height map %s)\n",
+                (unsigned long long)e->hash, a->at[0], a->at[1], a->at[2], a->zone, e->base, a->tag, a->col ? "read" : "not there",
+                a->nrm ? "yes" : "no", a->hgt ? "yes" : "no");
+        }
+        return a->col ? a : NULL;
+    }
+    return NULL;
+}
+
+/* The device lost: the pieces' own textures go, to be read again */
+static void uvw_alt_lost(void)
+{
+    for (uint32_t i = 0; i < g_nuvw; ++i)
+        for (uint32_t k = 0; k < g_uvw[i].nalt; ++k)
+        {
+            struct UvwAlt* a = &g_uvw[i].alt[k];
+            gfx_tex_destroy(a->col), gfx_tex_destroy(a->nrm), gfx_tex_destroy(a->hgt);
+            a->col = a->nrm = a->hgt = NULL, a->tried = 0;
+        }
+}
+
 /* build_draw for a draw packet, with Stone Relief's part (draw_packet): a paving's world mapping round it (uvw_begin, uvw_end),
  * and a texture the pack says is solid (UvwEntry.solid: the game's see-through pass of it drawn opaque) or flat where faded
  * (UvwEntry.flatfade: that pass without its normal and height maps). Whether a draw was made */
@@ -618,9 +691,22 @@ static int relief_build_draw(GfxDraw* d)
     const int solid = uw && uw->solid && blend0;
     if (solid)
         g_dev.cur.rs[27] = 0; /* ALPHABLENDENABLE */
-    uvw_begin();
+    /* a piece with a texture of its own keeps the game's coordinates for it (a guidestone's slabs are fitted to its shape) */
+    struct UvwAlt* alt = g_relief ? uvw_alt(t0) : NULL;
+    if (alt)
+        g_uvw_on = 0;
+    else
+        uvw_begin();
     const int built = build_draw(d);
     uvw_end(built ? d : NULL);
+    if (built && alt && !d->fs.prog)
+    {
+        d->tex[0] = alt->col;
+        if (d->tex[7])
+            d->tex[7] = alt->nrm ? alt->nrm : d->tex[7];
+        if (d->tex[6])
+            d->tex[6] = alt->hgt ? alt->hgt : d->tex[6];
+    }
     if (solid)
         g_dev.cur.rs[27] = blend0;
     if (built && uw && uw->flatfade && d->pipe.blend && !d->fs.prog)
