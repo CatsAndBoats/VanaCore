@@ -3592,9 +3592,10 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
             k.depth.zfunc = 4; /* D3DCMP_LESSEQUAL */
         k.depth.stencil = k.depth.sfail = k.depth.szfail = k.depth.spass = k.depth.sfunc = k.depth.sread = k.depth.swrite = 0;
         k.x8 = 0;
-        /* well in front of the wall it lies on: at the game's own bias this pass tied with the wall at a shallow angle and lost
-           in bands, the wall's bricks lit through a notice in stripes as the camera turned (Port Jeuno, 2026-12-31). It writes
-           only "nothing here", so a little too far forward costs nothing */
+        /* well in front of the wall it lies on, so this pass can't tie with the wall's depth at a shallow angle. It writes
+           only "nothing here", so a little too far forward costs nothing. (Added while a notice's bricks still came back as the
+           camera turned; what cured that was the late pass and the batches, draw_one below and d3d8_casters.h - whether this
+           bias alone ever mattered was not measured) */
         k.zbias += 24;
     }
     else if (g_nout && k.lib.fs.nmap) /* the detail pass: the bent normal and z into the detail target, tested against the scene's depth */
