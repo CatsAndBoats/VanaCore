@@ -25,7 +25,7 @@ Everything else goes below. See CONTRIBUTING.md.
 
 ## Checklist
 
-- [ ] I understand every line of this change and can explain it without help
+- [ ] AI Gen: I have had AI Review my work, and provided technical documentation
 - [ ] I built it (Release | x86) and tested it in the game myself
 - [ ] `lint.bat lizard filelen` passes (for changes to `src/`)
 - [ ] New settings or features are documented in `docs/reference.md`
