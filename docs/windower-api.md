@@ -496,6 +496,10 @@ Left as they are:
 None of the 44: `get_item_augments`, `get_map_data` and `get_position`, the last three, call the game's own code
 (see [Findings](#findings)).
 
+`print` and `windower.console.write` go to VanaCore's log and `/logs`, and to the chat log as well while the addon is
+answering a command (`addon command`, `unhandled command`): Windower's console comes up over the game as something is
+written to it, so an addon's answers are seen there.
+
 Two stubs are deliberate: `windower.debug` (Windower's own debug log, which VanaCore has no window for) and
 `windower.console.visible` (there is no console window). LuaSec's `ssl.wrap` checks certificates as Windower's does
 but never refuses a connection for one: `verify = 'peer'` with a certificate that fails goes on, with a line in the

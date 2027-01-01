@@ -377,9 +377,20 @@ do
     end
 end
 
--- Windower's print goes to its console; VanaCore's log is the nearest thing.
+-- Windower's print goes to its console, which comes up over the game while there's something new in it. VanaCore's log and
+-- /logs have them all. What an addon prints while it answers a command goes to the chat log too, where it's seen: many
+-- addons say what a command did that way and no other (GearSwap's "gs disable head"). The rest stays out of the chat log,
+-- as some addons print all the time. `replying`: the tasks that are answering one (raise).
+local replying = setmetatable({}, { __mode = 'k' })
 function print(...)
-    vana.log(...)
+    if not replying[coroutine.running() or false] then
+        return vana.log(...)
+    end
+    local parts = {}
+    for i = 1, select('#', ...) do
+        parts[i] = tostring((select(i, ...)))
+    end
+    vana.chat.write(table.concat(parts, ' ')) -- (the log and /logs get it from there)
 end
 
 -------------------------------------------------------------------------------
@@ -2517,6 +2528,11 @@ local function raise(name, ...)
                 input_held.title[coroutine.running()] = true
                 return handler.fn(...)
             end
+        elseif name == 'addon command' or name == 'unhandled command' then
+            fn = function (...) -- (print: what it says goes to the chat log, after a coroutine.sleep too)
+                replying[coroutine.running()] = true
+                return handler.fn(...)
+            end
         end
         local finished, result = vana.tasks.spawn(fn, ...)
         if finished and result == true then
@@ -3309,7 +3325,7 @@ end
 
 -- Windower's console window: its text goes to VanaCore's log, and it is never shown.
 windower.console = partial('windower.console', {
-    write = function (text) vana.log(tostring(text)) end,
+    write = print,
     visible = function () return false end,
     clear = function () end,
     open = function () end,
