@@ -10,6 +10,7 @@
 #include "dats.hpp"
 #include "game.hpp"
 #include "log.hpp"
+#include "packets.hpp"
 #include "zonefloor.hpp"
 
 namespace vanacore::zonelines {
@@ -119,8 +120,10 @@ void send(const Settings& settings)
 
 } // namespace
 
-void apply(const Settings& settings)
+void apply(Settings settings)
 {
+    // A Mog House has the zone id of the town it's in, so the lines read would be the town's, out of place in its rooms
+    settings.on = settings.on && !packets::in_mog_house();
     const ULONGLONG now = GetTickCount64();
     bool changed = !g_sent_any || settings.on != g_sent.on || settings.colour != g_sent.colour ||
                    settings.strength != g_sent.strength || settings.style != g_sent.style || settings.glow != g_sent.glow ||
