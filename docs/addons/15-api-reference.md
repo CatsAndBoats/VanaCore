@@ -294,7 +294,8 @@ frame, on the game's thread.
 | `vana.config.reload() → bool` | Take the file up now |
 | `vana.config.info() → { upstream, changed, file }` | |
 | `vana.config.hold(section, key, value) → bool` | Set it in the game's copy alone, kept there till `release` |
-| `vana.config.release() → count` | Every held key back as the file has it |
+| `vana.config.hold_all(list) → bool` | `hold` for each `{ section, key, value }` of the list, in one write |
+| `vana.config.release() → count` | Every held key back as the file has it (-1: it couldn't be done, they're held still) |
 
 ## `vana.binds` and input ([Input](09-input.md))
 

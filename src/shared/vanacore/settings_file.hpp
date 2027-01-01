@@ -21,10 +21,10 @@ inline bool busy(DWORD error)
 }
 
 // One named mutex per file, shared by every VanaCore process: Local\VanaCore.ini.<fnv1a of the lowercase path>. Held from
-// the read to the write, so a game's change isn't lost to another game's or the App's. Waited for up to 2 seconds.
+// the read to the write, so a game's change isn't lost to another game's or the App's. Waited for up to `wait` ms.
 class Lock {
 public:
-    explicit Lock(const std::wstring& path)
+    explicit Lock(const std::wstring& path, DWORD wait = 2000)
     {
         std::uint32_t hash = 2166136261u;
         for (wchar_t c : path) {
@@ -38,7 +38,7 @@ public:
         if (mutex_ == nullptr) // (made by a game run as administrator)
             mutex_ = OpenMutexW(SYNCHRONIZE, FALSE, name);
         if (mutex_ != nullptr) {
-            const DWORD waited = WaitForSingleObject(mutex_, 2000);
+            const DWORD waited = WaitForSingleObject(mutex_, wait);
             held_ = waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED;
         }
     }
@@ -130,8 +130,8 @@ inline DWORD replace(const std::wstring& path, const std::string& bytes, const w
 // The contents replaced where the file is, for one another program keeps open (no new file can be put in its place): under
 // an exclusive lock of the whole file, taken before anything is written. Windows' profile functions lock the file while they
 // read it, and an open that emptied it at once left it empty when their lock then refused the write: every setting was lost
-// (2026-11-10). Refused now, the file is as it was. 0, or why not.
-inline DWORD overwrite(const std::wstring& path, const std::string& bytes, bool flush)
+// (2026-11-10). Refused now, the file is as it was. 0, or why not. `tries` at the lock: past the 20th, a sleep before each.
+inline DWORD overwrite(const std::wstring& path, const std::string& bytes, bool flush, int tries = 100)
 {
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                     OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -140,9 +140,9 @@ inline DWORD overwrite(const std::wstring& path, const std::string& bytes, bool 
     // a profile function's read holds its lock for well under a millisecond: waited for, a little
     OVERLAPPED whole{};
     DWORD error = ERROR_LOCK_VIOLATION;
-    for (int tries = 0; error == ERROR_LOCK_VIOLATION && tries < 100; ++tries) {
-        if (tries > 0)
-            Sleep(tries < 20 ? 0 : 1);
+    for (int tried = 0; error == ERROR_LOCK_VIOLATION && tried < tries; ++tried) {
+        if (tried > 0)
+            Sleep(tried < 20 ? 0 : 1);
         error = LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &whole) ? 0 : GetLastError();
     }
     if (error == 0) {
