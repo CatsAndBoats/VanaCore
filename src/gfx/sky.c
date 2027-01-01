@@ -623,6 +623,7 @@ void sky_flush(const float* view)
 }
 
 #define SKY_DISH_WIDE 100.0f /* the game's cloud layers are dishes some 220 yalms across round the camera; its effects are narrower */
+#define SKY_DISH_VERTS 24u   /* a cloud layer's vertices at the least, to tell it by its shape alone: an effect's few can be as flat */
 #define SKY_OVER_OFF 0.02f   /* how far off the camera's own line a layer may be (cloud_over_camera), of its height: about a degree */
 
 /* Whether a model is laid over (not added to) what's behind it and raised straight up or down its own axis from the camera, as a
@@ -645,11 +646,11 @@ static int cloud_over_camera(const GfxDraw* d, const float* W)
  * 185 vertices, 109 to 129 across, their middles 14 to 39 off the origin), which were drawn alone over VanaCore's clouds:
  * flat panels across the sky. A wide one straight over the camera is a cloud (1) with no dish to say so: Misareaux Coast's
  * 2026-12-12 draw logs have two of 185 vertices, 5 yalms apart, drawn on after the one dish with their texture had gone. Any
- * other sky_hides takes for a cloud by its texture (cloud_known) */
-static int is_cloud_dish(const GfxDraw* d, uint32_t nverts, const float* V, const float* W)
+ * other sky_hides takes for a cloud by its texture (cloud_known). Of any number of vertices: is_cloud_dish asks for SKY_DISH_VERTS */
+static int cloud_shape(const GfxDraw* d, uint32_t nverts, const float* V, const float* W)
 {
     if (V[12] != 0.0f || V[13] != 0.0f || V[14] != 0.0f || d->vs.rhw || d->vs.prog || !d->pipe.blend || d->depth.zwrite ||
-        nverts < 24 || d->vs.el[GFX_R_POSITION].type != GFX_FLOAT3)
+        d->vs.el[GFX_R_POSITION].type != GFX_FLOAT3)
         return 0;
     float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f }; /* the model's */
     float wlo[3] = { 1e30f, 1e30f, 1e30f }, whi[3] = { -1e30f, -1e30f, -1e30f }; /* ... through the world's axes */
@@ -677,6 +678,11 @@ static int is_cloud_dish(const GfxDraw* d, uint32_t nverts, const float* V, cons
     if (!(wide > SKY_DISH_WIDE))
         return 2;
     return (fabsf(lo[0] + hi[0]) < 0.2f * span && fabsf(lo[2] + hi[2]) < 0.2f * span) || cloud_over_camera(d, W) ? 1 : 2;
+}
+
+static int is_cloud_dish(const GfxDraw* d, uint32_t nverts, const float* V, const float* W)
+{
+    return nverts >= SKY_DISH_VERTS ? cloud_shape(d, nverts, V, W) : 0;
 }
 
 /* A cloud dish was drawn with this texture: kept, in place of the one longest unseen, for its parts (cloud_known) */
@@ -724,6 +730,12 @@ int sky_hides(const GfxDraw* d, uint32_t nverts, const float* view, const float*
 {
     if (!g.clouds_drawn || g.set.gameclouds)
         return 0;
+    /* A layer's model is two draws, its solid middle and the rim that fades out, and a sector's middle can be a few triangles:
+     * 11 vertices in Lufaise Meadows' cloudy and windy weathers ("cld1", whose rim has 185), drawn twice, 5 yalms apart. Its rim
+     * left out and it not, it hung in the sky as a see-through, four-sided pane (2027-01-01). A cloud by the texture it has of
+     * its rim, and flat and above its origin as the rest are */
+    if (nverts < SKY_DISH_VERTS)
+        return cloud_glow(d) && cloud_shape(d, nverts, view, world) != 0;
     const int is = is_cloud_dish(d, nverts, view, world);
     if (!is)
         return 0;
