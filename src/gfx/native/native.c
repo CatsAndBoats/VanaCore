@@ -953,7 +953,7 @@ void vanacore_gfx_set_zone_sub_area(int sub, const VanaZoneMesh* in) { d3d8_fe_s
 void vanacore_gfx_set_roofs(int rooms, const VanaRoofs* in)
 {
     d3d8_fe_sync();
-    const RoofsIn r = { in->zone, in->open, in->y, in->nx, in->nz, { in->lo[0], in->lo[1] }, in->cell };
+    const RoofsIn r = { in->zone, in->open, in->y, in->nx, in->nz, { in->lo[0], in->lo[1] }, in->cell, in->slope };
     d3d8_set_roofs(rooms, &r); /* the rain's and the snow's shelter (d3d8_roofs.h) */
 }
 void vanacore_gfx_set_sub_area_places(const float* places, unsigned nplaces) { d3d8_fe_sync(); gfx_sub_places_set(places, nplaces); }

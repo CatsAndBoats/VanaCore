@@ -164,6 +164,7 @@ typedef struct RoofsIn
     const short* y;
     uint32_t nx, nz;
     float lo[2], cell;
+    const unsigned char* slope; /* (nx + 1) / 2 by (nz + 1) / 2: how level the ground is over each two by two cells, 1 upright to 255, 0 not known */
 } RoofsIn;
 void d3d8_set_roofs(int rooms, const RoofsIn* in);
 /* ... and the leaves over them (d3d8_canopy.h): a grid over the zone, nx by nz cells of `cell` yalms from the corner lo (x, z), each

@@ -464,6 +464,7 @@ exit /b 0</Command>
     <ClInclude Include="addonpkg_link.hpp" />
     <ClInclude Include="addonpkg_lua.hpp" />
     <ClInclude Include="addonpkg_moves.h" />
+    <ClInclude Include="shelter_slope.h" />
     <ClInclude Include="mem.hpp" />
     <ClInclude Include="moghousemap.hpp" />
     <ClInclude Include="menulists.hpp" />

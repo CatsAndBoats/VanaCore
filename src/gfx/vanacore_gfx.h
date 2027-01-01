@@ -421,6 +421,8 @@ typedef struct VanaRoofs
     const short* y;
     unsigned nx, nz;
     float lo[2], cell;
+    const unsigned char* slope; /* how level the ground drawn there is, for the settling snow: (nx + 1) / 2 by (nz + 1) / 2, each two by
+                                 * two cells', 1 upright to 255 level, 0 not known; NULL none */
 } VanaRoofs;
 void vanacore_gfx_set_roofs(int rooms, const VanaRoofs* roofs);
 /* Where each of the sub-area's own effects is (3 floats each: its lamps' flames and glows; none: 0), as vanacore_gfx_set_zone_lights'

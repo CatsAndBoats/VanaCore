@@ -51,10 +51,10 @@ constexpr int kLevels = 4; // the directories looked at above a model
 // mizu and miz1 (water), umi1 (the sea), sea, taki (waterfalls), kawa (rivers), wat...
 constexpr const char* kWaterNames[] = {"miz", "umi", "sea", "taki", "kawa", "wat"};
 // ... and water by its name to the settling snow alone, which lies on none of it nor on what is seen through it, where it is drawn as
-// a level sheet (gfx: d3d8_water.h water_named): ike (ponds: Rabao, Ru'Aun), riv (Giddeus, Yhoator), lak (lakes), kaw, nam (waves),
+// a level sheet (gfx: d3d8_water.h water_named): ike (ponds: Rabao, Ru'Aun), iks (Lufaise Meadows' lagoon), riv (Giddeus, Yhoator), lak (lakes), kaw, nam (waves),
 // num (swamps), mz (Pashhow's), muz, izu (springs), fun (fountains), sui (basins, water wheels), poo, nmi. VanaCore's water isn't
 // drawn in their place: many are glitter, splashes and wheels
-constexpr const char* kWetNames[] = {"ike", "riv", "lak", "kaw", "nam", "num", "mz", "muz", "izu", "fun", "sui", "poo", "nmi"};
+constexpr const char* kWetNames[] = {"ike", "iks", "riv", "lak", "kaw", "nam", "num", "mz", "muz", "izu", "fun", "sui", "poo", "nmi"};
 constexpr ULONGLONG kQuiet = 2000; // ms without a model loading before the count is logged
 constexpr int kNames = 8;          // the water directories named in the log line
 

@@ -27,6 +27,9 @@ struct Grid {
     // topmost surface there - or kSky; nx by nz, from the corner lo (x, z), `cell` yalms a side. Off the grid is open sky. An odd
     // height is water's under the open sky: from it on down no snow lies, and the rain falls as anywhere
     std::vector<std::int16_t> y;
+    // how level the drawn surface is round each two by two of those cells (shelter_slope.h), for the settling snow: 1 upright to 255
+    // level, 0 nothing drawn; (nx + 1) / 2 by (nz + 1) / 2
+    std::vector<std::uint8_t> slope;
     unsigned nx = 0, nz = 0;
     float lo[2] = {0, 0}, cell = 0;
     unsigned roofed = 0, wet = 0; // how many have a roof, and how many water (for the log)

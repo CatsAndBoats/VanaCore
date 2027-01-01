@@ -274,7 +274,7 @@ void hand(int zone, const Job* job)
 void hand_roofs(bool rooms, int zone, const shelter::Grid& g, bool open = false)
 {
     const bool known = !g.y.empty() || open;
-    const VanaRoofs r{known ? zone : 0, open ? 1 : 0, g.y.empty() ? nullptr : g.y.data(), g.nx, g.nz, {g.lo[0], g.lo[1]}, g.cell};
+    const VanaRoofs r{known ? zone : 0, open ? 1 : 0, g.y.empty() ? nullptr : g.y.data(), g.nx, g.nz, {g.lo[0], g.lo[1]}, g.cell, g.slope.empty() ? nullptr : g.slope.data()};
     vanacore_gfx_set_roofs(rooms ? 1 : 0, &r);
 }
 
