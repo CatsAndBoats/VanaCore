@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "dat_buf.hpp"
@@ -13,7 +14,7 @@
 namespace vanacore::zonemesh {
 namespace {
 
-constexpr std::uint32_t kZoneDef = 0x1C, kZoneMesh = 0x2E;
+constexpr std::uint32_t kZoneDef = 0x1C, kTexture = 0x20, kZoneMesh = 0x2E;
 constexpr std::size_t kRecord = 0x64;     // a placement (retail's; ROM/0's prototypes have 0x54 and aren't encrypted or read)
 constexpr std::size_t kTableAt = 0x30000; // where in FFXiMain.dll its key tables are looked for from
 constexpr std::uint8_t kTable2Sig[4] = {0xB8, 0xC5, 0xF7, 0x84};
@@ -41,10 +42,29 @@ std::vector<Section> sections(const std::vector<std::uint8_t>& dat)
     return out;
 }
 
-// A copy of the section, its data from 16 on
-std::vector<std::uint8_t> copy(const std::vector<std::uint8_t>& dat, const Section& s)
+// The same of a DAT that's read a piece at a time
+std::vector<Section> sections(const Source& dat)
 {
-    return {dat.begin() + static_cast<std::ptrdiff_t>(s.at), dat.begin() + static_cast<std::ptrdiff_t>(s.at + s.length)};
+    std::vector<Section> out;
+    std::vector<std::uint8_t> head;
+    for (std::size_t at = 0; at + 16 <= dat.size && dat.get(at, 16, head);) {
+        const std::uint32_t info = Buf{head.data(), head.size()}.u32(4);
+        const std::size_t length = static_cast<std::size_t>(info >> 7 & 0x7FFFF) * 16;
+        if (length < 16 || at + length > dat.size)
+            break;
+        out.push_back({at, length, info & 0x7F});
+        at += length;
+    }
+    return out;
+}
+
+// The section, its data from 16 on; empty when it can't be read
+std::vector<std::uint8_t> copy(const Source& dat, const Section& s)
+{
+    std::vector<std::uint8_t> out;
+    if (!dat.get(s.at, s.length, out))
+        out.clear();
+    return out;
 }
 
 // xi_decrypt.py decrypt_zone_objects: the XOR-0xFF stream over the body (mode over 0x1A), then the names unmasked
@@ -358,14 +378,20 @@ Place place_of(const Buf& b, std::size_t r)
     return pl;
 }
 
+// a mesh's name without its level of detail
+std::string base_name(const std::string& id)
+{
+    const bool lod = id.size() > 2 && id[id.size() - 2] == '_' && (id.back() == 'l' || id.back() == 'm' || id.back() == 'h');
+    return lod ? id.substr(0, id.size() - 2) : id;
+}
+
 // a placement's mesh: a level of detail's the most detailed there is, else its own name (xi_export.py resolve_mesh_name, the
 // high one first). A placement named _m or _l is drawn by the game as its _h within its high-detail distance (+0x38): Ru'Lude
 // Gardens' palace hall is placed as dai_in_m (645 triangles, its roof at y -12) within 50 of which the game draws dai_in_h (2,335,
 // the hall's ceiling at -19); taken as named, the hall had no ceiling in the shadows (2026-11-04)
 const MeshDef* resolve(const std::unordered_map<std::string, MeshDef>& meshes, const std::string& id)
 {
-    const bool lod = id.size() > 2 && id[id.size() - 2] == '_' && (id.back() == 'l' || id.back() == 'm' || id.back() == 'h');
-    const std::string base = lod ? id.substr(0, id.size() - 2) : id;
+    const std::string base = base_name(id);
     for (const char* suffix : {"_h", "_m", "_l"}) {
         const auto it = meshes.find(base + suffix);
         if (it != meshes.end())
@@ -403,10 +429,28 @@ std::uint64_t bucket_key(const float* o, std::int32_t texture, bool rt_only, int
            static_cast<std::uint32_t>(cz) | (rt_only ? kRtOnly : 0);
 }
 
-// the meshes' sections, decrypted and parsed; a name had twice keeps the one with more vertices
-void read_meshes(const std::vector<std::uint8_t>& dat, const std::vector<Section>& all, const std::uint8_t* table1,
-                 const std::uint8_t* table2, std::unordered_map<std::string, MeshDef>& meshes)
+// the names resolve() looks for a placement's mesh under, of every placement in the ZoneDef `b`
+std::unordered_set<std::string> placed_names(const Buf& b)
 {
+    std::unordered_set<std::string> out;
+    const std::size_t nodes = b.u32(16 + 4) & 0xFFFFFF;
+    for (std::size_t i = 0; i < nodes && b.in(16 + 0x20 + i * kRecord, kRecord); ++i) {
+        const std::string id = b.name(16 + 0x20 + i * kRecord);
+        if (!out.insert(id).second)
+            continue;
+        for (const char* suffix : {"_h", "_m", "_l"})
+            out.insert(base_name(id) + suffix);
+    }
+    return out;
+}
+
+// the meshes' sections, decrypted and parsed, one at a time; a name had twice keeps the one with more vertices. Those the ZoneDef
+// `b` doesn't place aren't kept (a ride's scenery, which its effects draw: 150 MB of the 189 above). How many names there were
+std::size_t read_meshes(const Source& dat, const std::vector<Section>& all, const Buf& b, const std::uint8_t* table1,
+                        const std::uint8_t* table2, std::unordered_map<std::string, MeshDef>& meshes)
+{
+    const std::unordered_set<std::string> wanted = placed_names(b);
+    std::unordered_set<std::string> names;
     for (const Section& sec : all) {
         if (sec.type != kZoneMesh)
             continue;
@@ -415,15 +459,42 @@ void read_meshes(const std::vector<std::uint8_t>& dat, const std::vector<Section
         MeshDef m;
         if (!decrypt_mesh(s, table1, table2) || !parse_mesh(s, name, m) || name.empty())
             continue;
+        names.insert(name);
+        if (!wanted.contains(name))
+            continue;
         const auto it = meshes.find(name);
         if (it == meshes.end() || it->second.vertices < m.vertices)
             meshes[name] = std::move(m);
     }
+    return names.size();
 }
 
+// The DAT's textures: the section of each, by its name without the trailing spaces (the first with it)
+struct Textures {
+    const Source& dat;
+    std::unordered_map<std::string, Section> at;
+
+    Textures(const Source& from, const std::vector<Section>& all) : dat(from)
+    {
+        constexpr std::size_t kHead = 16 + 57; // as far as dat_textures::list looks
+        std::vector<std::uint8_t> head;
+        for (const Section& s : all)
+            if (s.type == kTexture && s.length >= kHead && dat.get(s.at, kHead, head))
+                for (const dat_textures::Header& h : dat_textures::list(head))
+                    at.emplace(dat_textures::trimmed(h.name), s);
+    }
+    bool decode(const std::string& name, dat_textures::Header& h, std::vector<std::uint32_t>& argb) const
+    {
+        const auto it = at.find(dat_textures::trimmed(name));
+        if (it == at.end())
+            return false;
+        const std::vector<std::uint8_t> s = copy(dat, it->second);
+        return dat_textures::find(s, name, h) && dat_textures::decode(s, h, argb);
+    }
+};
+
 // the cut-out textures by name, decoded from the DAT once each: their index in out.textures, -1 when it hasn't it
-std::int32_t texture_of(const std::vector<std::uint8_t>& dat, const std::string& name, Mesh& out,
-                        std::unordered_map<std::string, std::int32_t>& known)
+std::int32_t texture_of(const Textures& dat, const std::string& name, Mesh& out, std::unordered_map<std::string, std::int32_t>& known)
 {
     const auto it = known.find(name);
     if (it != known.end())
@@ -431,7 +502,7 @@ std::int32_t texture_of(const std::vector<std::uint8_t>& dat, const std::string&
     std::int32_t index = -1;
     dat_textures::Header h;
     std::vector<std::uint32_t> argb;
-    if (!name.empty() && dat_textures::find(dat, name, h) && dat_textures::decode(dat, h, argb) && h.width && h.height) {
+    if (!name.empty() && dat.decode(name, h, argb) && h.width && h.height) {
         index = static_cast<std::int32_t>(out.textures.size());
         out.textures.push_back({name, h.width, h.height, std::move(argb)});
     }
@@ -479,7 +550,7 @@ using Buckets = std::unordered_map<std::uint64_t, Bucket>;
 // corners are counted first, the Mesh's arrays taken once at their size, and each corner written straight to its place.
 
 // a placement's parts, each with its bucket, its corners counted there
-void count(const Placed& p, const Place& pl, const std::vector<std::uint8_t>& dat, Mesh& out, Buckets& buckets,
+void count(const Placed& p, const Place& pl, const Textures& dat, Mesh& out, Buckets& buckets,
            std::unordered_map<std::string, std::int32_t>& textures, bool shade, std::vector<Piece>& pieces)
 {
     for (const Part& part : p.m->parts) {
@@ -579,6 +650,17 @@ std::size_t still_triangles(const std::vector<Placed>& placed)
 
 } // namespace
 
+Source source(const std::vector<std::uint8_t>& dat)
+{
+    return {dat.size(), [&dat](std::size_t at, std::size_t length, std::vector<std::uint8_t>& out) {
+                if (at > dat.size() || length > dat.size() - at)
+                    return false;
+                const auto from = dat.begin() + static_cast<std::ptrdiff_t>(at);
+                out.assign(from, from + static_cast<std::ptrdiff_t>(length));
+                return true;
+            }};
+}
+
 bool drawn_with(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, const std::uint8_t* table2,
                 const std::vector<std::string>& textures, std::vector<float>& tris)
 {
@@ -586,16 +668,17 @@ bool drawn_with(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1
     const auto def = std::find_if(all.begin(), all.end(), [](const Section& s) { return s.type == kZoneDef; });
     if (def == all.end())
         return false;
-    std::vector<std::uint8_t> zd = copy(dat, *def);
+    const Source from = source(dat);
+    std::vector<std::uint8_t> zd = copy(from, *def);
     if (!decrypt_def(zd, table1))
         return false;
+    const Buf b{zd.data(), zd.size()};
     std::unordered_map<std::string, MeshDef> meshes;
-    read_meshes(dat, all, table1, table2, meshes);
+    read_meshes(from, all, b, table1, table2, meshes);
     const auto wanted = [&](const Part& part) {
         return !part.blended && std::any_of(textures.begin(), textures.end(),
                                             [&](const std::string& t) { return part.texture.find(t) != std::string::npos; });
     };
-    const Buf b{zd.data(), zd.size()};
     const std::size_t nodes = b.u32(16 + 4) & 0xFFFFFF;
     for (std::size_t i = 0; i < nodes && b.in(16 + 0x20 + i * kRecord, kRecord); ++i) {
         const std::size_t r = 16 + 0x20 + i * kRecord;
@@ -616,7 +699,7 @@ bool drawn_with(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1
     return true;
 }
 
-bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, const std::uint8_t* table2, Mesh& out, std::string& why,
+bool read(const Source& dat, const std::uint8_t* table1, const std::uint8_t* table2, Mesh& out, std::string& why,
           bool shade, std::size_t shade_most)
 {
     out = Mesh{};
@@ -631,10 +714,9 @@ bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, cons
         why = "its ZoneDef is encrypted and FFXiMain.dll's key table wasn't found";
         return false;
     }
-    std::unordered_map<std::string, MeshDef> meshes;
-    read_meshes(dat, all, table1, table2, meshes);
-    out.meshes = static_cast<unsigned>(meshes.size());
     const Buf b{zd.data(), zd.size()};
+    std::unordered_map<std::string, MeshDef> meshes;
+    out.meshes = static_cast<unsigned>(read_meshes(dat, all, b, table1, table2, meshes));
     const std::size_t nodes = b.u32(16 + 4) & 0xFFFFFF;
     std::vector<Placed> placed;
     for (std::size_t i = 0; i < nodes; ++i) {
@@ -658,12 +740,13 @@ bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, cons
     }
     shade = shade && still_triangles(placed) <= shade_most;
     Buckets buckets;
+    const Textures sheets(dat, all);
     std::unordered_map<std::string, std::int32_t> textures;
     std::vector<Piece> pieces;
     std::vector<std::size_t> ends; // (each placement's pieces end here)
     for (const Placed& p : placed) {
         if (shade || !p.moving)
-            count(p, place_of(b, p.record), dat, out, buckets, textures, shade, pieces);
+            count(p, place_of(b, p.record), sheets, out, buckets, textures, shade, pieces);
         ends.push_back(pieces.size());
     }
     make_room(buckets, out, shade);

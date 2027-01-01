@@ -13165,7 +13165,7 @@ static size_t held_copy(const void* p, size_t n)
 
 static int dlss_hold(const GfxDraw* d)
 {
-    if (d->caster || (d->ibuf && !d->indices))
+    if (d->caster || gfx_draw_boxed(d))
         return 0;
     for (int s = 0; s < GFX_NSTREAMS; ++s)
         if (d->buf[s] && !d->cpu[s])
@@ -13634,7 +13634,7 @@ static void mo_draw(const GfxDraw* d)
         return;
     /* made again this frame (the draw's own copy, or a buffer uploaded since the frame before): its positions are kept */
     const GfxBuf* b = d->buf[ps];
-    const int built = !b || b->upload_frame + 1 >= g_serial;
+    const int built = !b || (b->upload_frame + 1 >= g_serial && !gfx_draw_boxed(d));
     /* a vertex shader's draw: it moves by its constants too (a zone's tree, placed by them; VanaCore's grass, swayed by the time
      * in them), so they're kept with it (GFX_NVSC float4s a draw: only an alpha-tested one's - the plants - unless it's made again
      * or placed by a world matrix) and the program is run again with the frame before's for where it was (gfx_hlsl_vs1) */
@@ -13852,7 +13852,7 @@ static void mask_draw(const GfxDraw* d)
     if (!pe->used || pe->stream >= GFX_NSTREAMS)
         return;
     const GfxBuf* b = d->buf[pe->stream];
-    const int built = !b || b->upload_frame + 1 >= g_serial; /* its vertices made again this frame: a character, a swaying tree */
+    const int built = !b || (b->upload_frame + 1 >= g_serial && !gfx_draw_boxed(d)); /* its vertices made again this frame: a character, a swaying tree */
     const int prog = d->vs.prog != 0 && d->vs_tokens != NULL;   /* a vertex shader's: the plants, VanaCore's grass */
     /* a character mo_draw gave its own motion: its history is fetched from where it was, and leaning on this frame's jittered
      * picture there instead only made it flicker (dlss_motion_chars) */

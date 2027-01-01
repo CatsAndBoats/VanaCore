@@ -15,6 +15,7 @@ namespace {
 // ROM folders a client can have: ROM (1) to ROM9 for retail's expansions, more for private
 // servers' own.
 constexpr int kRoms = 20;
+constexpr LONGLONG kMost = 256 * 1024 * 1024; // a file this size or more isn't read
 
 struct Table {
     int rom = 0;
@@ -41,7 +42,7 @@ template <typename Take> bool with_file(const std::wstring& file, Take take)
     if (handle == INVALID_HANDLE_VALUE)
         return false;
     LARGE_INTEGER size{};
-    bool ok = GetFileSizeEx(handle, &size) && size.QuadPart < 256 * 1024 * 1024;
+    bool ok = GetFileSizeEx(handle, &size) && size.QuadPart < kMost;
     try {
         ok = ok && take(handle, static_cast<size_t>(size.QuadPart));
     } catch (const std::bad_alloc&) {
@@ -161,6 +162,37 @@ bool read_without_models(std::uint32_t file_id, std::vector<std::uint8_t>& out)
     if (!ok)
         out.clear();
     return ok;
+}
+
+Pieces::Pieces(std::uint32_t file_id)
+{
+    const std::wstring file = path(file_id);
+    if (file.empty())
+        return;
+    const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(handle, &size) || size.QuadPart >= kMost) {
+        CloseHandle(handle);
+        return;
+    }
+    m_file = handle;
+    m_size = static_cast<size_t>(size.QuadPart);
+}
+
+Pieces::~Pieces()
+{
+    if (m_file != nullptr)
+        CloseHandle(m_file);
+}
+
+bool Pieces::get(std::size_t at, std::size_t length, std::vector<std::uint8_t>& out) const
+{
+    if (m_file == nullptr || at > m_size || length > m_size - at)
+        return false;
+    out.resize(length);
+    return SetFilePointerEx(m_file, LARGE_INTEGER{{static_cast<DWORD>(at), 0}}, nullptr, FILE_BEGIN) && read_exactly(m_file, out.data(), length);
 }
 
 } // namespace vanacore::dats

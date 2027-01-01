@@ -89,6 +89,13 @@
     <ClCompile Include="sky.c" />
     <ClCompile Include="native\native.c" />
   </ItemGroup>
+  <!-- stb_image's zlib decoder alone (third_party\stb\stb_zlib.c), as it is: packed models (packed_mesh.h), and VanaCore.Core's zip
+       reader (zipread.cpp) -->
+  <ItemGroup>
+    <ClCompile Include="..\..\third_party\stb\stb_zlib.c">
+      <ForcedIncludeFiles></ForcedIncludeFiles>
+    </ClCompile>
+  </ItemGroup>
   <ItemGroup>
     <ClInclude Include="d3d8.h" />
     <ClInclude Include="d3d8_cap.h" />
@@ -121,6 +128,8 @@
     <ClInclude Include="d3d8_water_sea.h" />
     <ClInclude Include="d3d8_ride_sky.h" />
     <ClInclude Include="d3d8_ride_trees.h" />
+    <ClInclude Include="d3d8_packed.h" />
+    <ClInclude Include="packed_mesh.h" />
     <ClInclude Include="d3d8_ride_view.h" />
     <ClInclude Include="d3d8_water_ride.h" />
     <ClInclude Include="d3d8_water_ocean.h" />

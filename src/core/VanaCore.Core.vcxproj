@@ -425,13 +425,6 @@ exit /b 0</Command>
   <Target Name="AsmJitObjects" BeforeTargets="ClCompile">
     <MakeDir Directories="$(IntDir)asmjit" />
   </Target>
-  <!-- stb_image's zlib decoder alone (third_party\stb\stb_zlib.c), as it is: addon packages' zips (zipread.cpp) -->
-  <ItemGroup>
-    <ClCompile Include="..\..\third_party\stb\stb_zlib.c">
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>false</SDLCheck>
-    </ClCompile>
-  </ItemGroup>
   <!-- x87sse (third_party\x87sse), as it is: the game's x87 code turned into SSE2 ([client] cpu.x87, x87.cpp) -->
   <ItemGroup>
     <ClCompile Include="..\..\third_party\x87sse\x87sse.c">

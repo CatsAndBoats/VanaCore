@@ -227,6 +227,8 @@ typedef struct Obj
     uint8_t grow;        /* GROW_*: what pw x ph follows */
     uint64_t hash;       /* textures: the hash of the first level (texture_hash), 0 until the grass asked */
     const struct UvwEntry* uvw; /* textures: a texture pack's world mapping for it (<hash>_<w>x<h>.uv, d3d8_kerb.h uvw_*) */
+    struct PackedMesh* packed; /* vertex buffers: a packed model's own, on the card (d3d8_packed.h) ... */
+    uint8_t packed_state;      /* ... and whether it holds one (PACKED_*) */
     uint8_t water;       /* vertex buffers: made while the game loaded a water model (d3d8_water_loading); 2 water to the snow alone */
     /* the front end on a thread of its own (d3d8_fe.h): a dynamic buffer's memory as that thread reads it (buf_mem) - a copy of mem
      * that each unlock's bytes are written into in turn, or, once a discard lock has handed the game a new block, mem itself */
@@ -248,6 +250,7 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h);
 static void uvw_upload(Obj* t, uint64_t hash);
 static int uvw_sized(uint32_t w, uint32_t h);
 static void uvw_begin(void);
+static void packed_drop(Obj* b, int again); /* d3d8_packed.h */
 static void uvw_end(GfxDraw* d);
 static int relief_build_draw(GfxDraw* d);
 static uint64_t g_repl_hash; /* texture_replacement: the hash of the level it was just asked about (0 none) */
@@ -312,6 +315,7 @@ static void obj_destroy(Obj* o)
     gfx_tex_destroy(o->gpu);
     gfx_thread_buf_wait(o->gbuf); /* (its memory read by a draw still queued) */
     gfx_buf_destroy(o->gbuf);
+    packed_drop(o, 0);
     if (o->mem)
         gheap_free(o->mem);
     if (o->wmem && o->wmem != o->mem)
@@ -1345,6 +1349,7 @@ static void wc_present(void);                                                   
 static void glow_depth_present(void);                                           /* d3d8_glow_depth.h */
 static const float* glow_body_away(void);                                       /* ... */
 static void resize_targets(void);
+static void packed_present(void); /* d3d8_packed.h */
 
 static void IDirect3DDevice8_Present(Guest* g)
 {
@@ -1355,6 +1360,7 @@ static void IDirect3DDevice8_Present(Guest* g)
     grab_present();
     cap_present();
     kerb_present();
+    packed_present();
     scene_present();
     ui_present();
     chatfont_present();
@@ -2121,6 +2127,9 @@ static void IDirect3DDevice8_ValidateDevice(Guest* g)
 static void draw(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size, uint32_t up_data,
     uint32_t up_stride);
 #include "d3d8_tall.h" /* tall_keep: [graphics] trees.extend, a giant tree's copies drawn as the band of its trunk */
+
+static int set_streams(GfxDraw* d, uint32_t first, uint32_t count, uint32_t up_data, uint32_t up_stride);
+#include "d3d8_packed.h" /* mesh_keep, draw_streams: a model that came packed (packed_mesh.h) */
 
 /* DrawPrimitive(PrimitiveType, StartVertex, PrimitiveCount) */
 static void IDirect3DDevice8_DrawPrimitive(Guest* g)
@@ -3600,6 +3609,7 @@ void d3d8_device_lost(void)
         water_kept_drop(o->gpu, o->gbuf);
         gfx_tex_destroy(o->gpu), o->gpu = NULL;
         gfx_buf_destroy(o->gbuf), o->gbuf = NULL;
+        packed_drop(o, 1);
         o->repl = o->nrm = o->hgt = NULL, o->repl_entry = NULL, o->repl_pad = o->repl_pad_min = 0; /* the packs', below */
         o->gpu_locked = 0; /* a GPU-owned surface locked across the loss: nothing left to write back to */
     }
@@ -5878,7 +5888,7 @@ static void grass_hook(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t
     Obj* vb = up_data ? NULL : obj(g_dev.cur.stream[ep->stream]);
     /* only the draws that could be ground hand their textures over (the log, all of them: it lists the plants' too); characters'
      * and gear's would fill the grass's table in a long session */
-    if (!vb || (vb->usage & USAGE_DYNAMIC))
+    if (!vb || (vb->usage & USAGE_DYNAMIC) || vb->packed)
     {
         if (grass_logging())
             grass_look(t0, hash), grass_reject(hash, 0);
@@ -6060,7 +6070,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
         return;
     if (draw_hidden(d))
         return;
-    if (!tall_keep(d, &prim, &count, start, &indices, &index_size, up_data, &n)) /* a giant tree's copy: its band alone */
+    if (!mesh_keep(d, &prim, &count, start, &indices, &index_size, up_data, &n)) /* a giant tree's copy: its band alone; a packed model */
         return;
     uint32_t first = start, nverts = n;
     if (indices)
@@ -6085,7 +6095,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     up_data = window_alpha(d, prim, count, up_data, up_stride, n, &window_scaled, &window_tinted);
     window_look(d, window_scaled, window_tinted);
     up_data = wc_apply(d, &prim, &count, &nverts, up_data, up_stride); /* [client] window.corners (d3d8_corners.h) */
-    if (!set_streams(d, first, nverts, up_data, up_stride))
+    if (!draw_streams(d, first, nverts, up_data, up_stride))
         return;
     if (g_seek)
     {
@@ -6455,12 +6465,19 @@ static void Buffer_Lock(Guest* g)
     {
         gfx_kept_flush(), b->gbuf_dirty = 1, gfx_thread_buf_wait(b->gbuf); /* (what's kept sent first: its draws read it too) */
         water_buffer_mark(b);
+        packed_drop(b, 0);
     }
     wr32(ARG(3), mem + ARG(1));
     RET(D3D_OK, 5);
 }
 
-static void Buffer_Unlock(Guest* g) { RET(obj(ARG(0)) ? D3D_OK : D3DERR_INVALIDCALL, 1); }
+static void Buffer_Unlock(Guest* g)
+{
+    Obj* b = obj(ARG(0));
+    if (b)
+        packed_seen(b);
+    RET(b ? D3D_OK : D3DERR_INVALIDCALL, 1);
+}
 
 static void VertexBuffer_GetDesc(Guest* g)
 {

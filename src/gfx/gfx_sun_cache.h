@@ -480,7 +480,7 @@ static int snap_note(const GfxDraw* d, const Caster* rec)
     g_sst.casters++, g_sst.fixed += rec->fixed, g_sst.own += rec->own, g_sst.sought += rec->sought;
     if (d->anchor[3] != 0.0f)
         g_sst.placed++, g_sst.placed_fixed += rec->fixed;
-    if (rec->fixed || rec->dead || d->anchor[3] == 0.0f || d->prim == GFX_TRIANGLEFAN || g_fxs.sun_casters == 1.0f)
+    if (rec->fixed || rec->dead || d->anchor[3] == 0.0f || d->prim == GFX_TRIANGLEFAN || gfx_draw_boxed(d) || g_fxs.sun_casters == 1.0f)
         return 0;
     SnapKey k;
     memset(&k, 0, sizeof k);

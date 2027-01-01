@@ -1326,6 +1326,7 @@ static void test_env_vote(void)
 #include "d3d8_test_sight.h"
 #include "d3d8_test_threads.h" /* test_second_thread */
 #include "d3d8_test_depth.h" /* test_far_layers */
+#include "d3d8_test_packed.h" /* test_packed */
 #include "d3d8_test_ride.h"  /* test_ride_sea, test_ride_sky, test_ride_trees, test_ride_light */
 
 /* main.c: h is a monitor's handle in this process */
@@ -1397,8 +1398,12 @@ static int run_tests(uint32_t d3d, const char* name, int d3d12)
         test_sight(pp);
     if (d3d12)
         test_second_thread();
+    if (d3d12) /* (VanaCore's renderer alone unpacks them) */
+        test_packed(0);
     if (d3d12 && !gfx_selected_d3d11())
         test_device_lost();
+    if (d3d12 && !gfx_selected_d3d11())
+        test_packed(1);
 #endif
     call(g_dev, D_Present, 4, 0, 0, 0, 0);
 #ifdef VANACORE

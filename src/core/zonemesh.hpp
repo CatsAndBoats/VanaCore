@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -54,11 +55,22 @@ struct Mesh {
     std::vector<std::string> unfound_names; // the first few placements' names with no mesh
 };
 
+// Where a zone's DAT is read from, a piece at a time: `get` gives `length` bytes from `at` (false: they aren't there). Why not
+// the DAT whole: the game reads its own copy of it in one block as the zone comes in, when this is read too, and in the 32-bit
+// game there isn't room for both of a very large one. The second time into a 189 MB Mog House the game had none for its own: a
+// black screen with no room in it (2027-01-01).
+struct Source {
+    std::size_t size = 0;
+    std::function<bool(std::size_t at, std::size_t length, std::vector<std::uint8_t>& out)> get;
+};
+// A DAT already in memory, which must outlive it
+Source source(const std::vector<std::uint8_t>& dat);
+
 // The DAT's meshes where its ZoneDef places them. `table1` and `table2`: FFXiMain.dll's key tables (null: read as they are,
 // for a zone that isn't encrypted). False, and `why` said, when it has no ZoneDef or nothing placed. `shade`: with what the
 // ray-traced reflections want (Mesh::uv on, the solid textures, what moves) - in a zone of `shade_most` triangles or fewer, those
 // that move apart: no tree is built of a bigger one (rtbvh.h RTBVH_ZONE_MAX), and it's 35 MB of North Gustaberg's
-bool read(const std::vector<std::uint8_t>& dat, const std::uint8_t* table1, const std::uint8_t* table2, Mesh& out, std::string& why,
+bool read(const Source& dat, const std::uint8_t* table1, const std::uint8_t* table2, Mesh& out, std::string& why,
           bool shade = false, std::size_t shade_most = SIZE_MAX);
 
 // The triangles (9 floats each, in the world) the zone draws with a texture whose name has one of `textures` in it: of what stands

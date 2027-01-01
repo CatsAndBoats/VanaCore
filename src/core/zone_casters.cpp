@@ -197,10 +197,14 @@ void canopy(Job& job)
 // at every login there (2026-11-17, the megathread). Short of memory, the shadows come from the game's draws, as with it off.
 void read(std::shared_ptr<Job> job)
 {
-    std::vector<std::uint8_t> dat;
+    std::vector<std::uint8_t> dat; // without its textures and meshes
     try {
-        if (dats::read(model_file(job->zone), dat)) {
-            job->ok = zonemesh::read(dat, zonefloor::game_key_table(), game_key_table2(), job->mesh, job->why, job->shade,
+        const dats::Pieces file(model_file(job->zone));
+        if (file.ok() && dats::read_without_models(model_file(job->zone), dat)) {
+            const zonemesh::Source pieces{file.size(), [&file](std::size_t at, std::size_t length, std::vector<std::uint8_t>& out) {
+                                              return file.get(at, length, out);
+                                          }};
+            job->ok = zonemesh::read(pieces, zonefloor::game_key_table(), game_key_table2(), job->mesh, job->why, job->shade,
                                      RTBVH_ZONE_MAX);
             job->subs = zonemesh::sub_areas(dat);
         } else
@@ -289,7 +293,7 @@ void read_sub(std::shared_ptr<SubJob> job)
             zonelights::Zone own;
             zonelights::parse(dat, own);
             job->places = std::move(own.places);
-            job->ok = zonemesh::read(dat, zonefloor::game_key_table(), game_key_table2(), job->mesh, job->why, false);
+            job->ok = zonemesh::read(zonemesh::source(dat), zonefloor::game_key_table(), game_key_table2(), job->mesh, job->why, false);
         } else
             job->why = "its DAT couldn't be read";
         if (job->ok)
