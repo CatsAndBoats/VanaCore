@@ -4187,8 +4187,11 @@ static void draw_one(const GfxDraw* d)
      * where it is more solid than clear (gfx_hlsl.c, nmap 9): the effects light it by the scene's plane, as any plain surface.
      * A caster or not: in the game's late pass every mesh is one (d3d8_casters.h).
      * Not one with a normal map of its own - a relief surface fading in at the draw distance over itself - which keeps what
-     * its solid pass wrote */
-    else if (d->decal && !d->fs.nmap && !g_nout && !d->ninst && g_nd_valid && g_fxs.fx != 0.0f && !g_rt_face && !g_rt_level &&
+     * its solid pass wrote.
+     * A batch's too (ninst): two rows of the same notices in view at once go as one batch (gfx_d3d12_batch.h takes a blended
+     * piece that writes no depth), and left out here the wall's bricks came back through both whenever the camera saw both
+     * (Port Jeuno, 2027-01-01) */
+    else if (d->decal && !d->fs.nmap && !g_nout && g_nd_valid && g_fxs.fx != 0.0f && !g_rt_face && !g_rt_level &&
         depth_attachment() && nout_begin())
     {
         g_nout = 2, g_targets_bound = 0;
