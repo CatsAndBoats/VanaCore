@@ -403,9 +403,8 @@ void set(bool enabled, int world, int ambient, int ui)
             for (auto& token : table)
                 token.store(0);
     }
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    const int zone = game::party(members, alliance) && members[0].active ? members[0].zone : 0;
+    game::PartyMember me;
+    const int zone = game::local_member(me) && me.active ? me.zone : 0;
     if (zone != last_zone) {
         g_scenery.store(nullptr);
         last_zone = zone;

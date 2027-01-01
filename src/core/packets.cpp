@@ -272,9 +272,8 @@ void zone_in(const std::uint8_t* packet, size_t length)
     if (length < 0x34)
         return;
     const std::uint16_t zone = word(packet + 0x30); // ZoneNo (32 bits; zone ids fit in 16)
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    const std::uint16_t listed = game::party(members, alliance) ? members[0].zone : zone;
+    game::PartyMember me;
+    const std::uint16_t listed = game::local_member(me) ? me.zone : zone;
     const std::lock_guard lock(g_zone_in_lock);
     g_zone_in = {zone, listed, listed != zone ? GetTickCount64() : 0};
 }
@@ -664,6 +663,11 @@ std::uintptr_t game_function(bool incoming)
     return g_game_function[incoming];
 }
 
+bool zoning()
+{
+    return g_zone_out_at.load() != 0 && zoning(!game::local_player_name().empty());
+}
+
 bool zoning(bool in_world)
 {
     const ULONGLONG at = g_zone_out_at.load();
@@ -700,9 +704,8 @@ std::uint16_t player_zone(std::uint16_t listed)
 
 std::uint16_t player_zone()
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    return player_zone(game::party(members, alliance) ? members[0].zone : 0);
+    game::PartyMember me;
+    return player_zone(game::local_member(me) ? me.zone : 0);
 }
 
 bool in_mog_house()

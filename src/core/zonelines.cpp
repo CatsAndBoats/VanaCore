@@ -59,10 +59,9 @@ unsigned g_sent_count = 0;
 // The player's place on the ground's plane (x, and the DAT's z: the entity's y). False without one.
 bool player_place(float& x, float& y)
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
+    game::PartyMember member;
     game::Entity me;
-    if (!game::party(members, alliance) || !members[0].active || !game::entity(members[0].target_index, me))
+    if (!game::local_member(member) || !member.active || !game::entity(member.target_index, me))
         return false;
     x = me.x, y = me.y;
     return true;

@@ -224,9 +224,8 @@ void install()
 
 int zone_now()
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    const std::uint16_t listed = game::party(members, alliance) && members[0].active ? members[0].zone : 0;
+    game::PartyMember me;
+    const std::uint16_t listed = game::local_member(me) && me.active ? me.zone : 0;
     return packets::player_zone(listed);
 }
 

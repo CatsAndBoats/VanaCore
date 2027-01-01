@@ -2089,7 +2089,7 @@ int game_party(lua_State* L)
 // vana.game.zoning(): true between zones (the server's zone-out came, the player isn't back): Ashita's login status is 1 then
 int game_zoning(lua_State* L)
 {
-    lua_pushboolean(L, packets::zoning(!game::local_player_name().empty()));
+    lua_pushboolean(L, packets::zoning());
     return 1;
 }
 
@@ -2600,15 +2600,12 @@ int game_character(lua_State* L)
 // status, the main target's index (0: none), hp, mp, tp, hpp and mpp.
 int game_self(lua_State* L)
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    game::Entity entity;
-    if (!game::party(members, alliance) || !members[0].active || members[0].id == 0 || members[0].target_index == 0 ||
-        !game::entity(members[0].target_index, entity)) {
+    game::PartyMember me;
+    game::EntityStatus entity;
+    if (!game::local_member(me) || !me.active || me.id == 0 || me.target_index == 0 || !game::entity_status(me.target_index, entity)) {
         lua_pushnil(L);
         return 1;
     }
-    const game::PartyMember& me = members[0];
     game::Target target;
     const unsigned target_index = game::target(target) && target.active ? target.index : 0;
     const std::uint32_t values[] = {me.id,     me.zone,    me.main_job, me.main_job_level, me.sub_job, me.sub_job_level, entity.status,

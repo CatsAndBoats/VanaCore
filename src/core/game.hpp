@@ -63,6 +63,12 @@ struct Entity {
 bool entity(unsigned index, Entity& out);
 // Whether there's one, and its server id
 bool entity_id(unsigned index, std::uint32_t& id);
+// The same with its status, as Entity has them: what's asked each frame, without reading the rest of it
+struct EntityStatus {
+    std::uint32_t id = 0;
+    std::uint32_t status = 0, status_server = 0;
+};
+bool entity_status(unsigned index, EntityStatus& out);
 // The zone the game's party list has the player in; 0xFFFF before they're in one. (packets::player_zone: the newest known)
 std::uint16_t listed_zone();
 // The entities within `within` yalms of the player, up to `most`: 4 floats each into out, x, height (Entity's z), y, then
@@ -131,6 +137,9 @@ bool player_max(std::uint32_t& hp_max, std::uint32_t& mp_max);
 // The 18 party and alliance slots (party 1 is slots 0-5, slot 0 the local player). False if the
 // party data can't be read. A 7th member of party 1 reads as an empty slot and the count as 6 (party_overflow).
 bool party(PartyMember (&members)[18], Alliance& alliance);
+// Slot 0 alone, the local player's, for everything that needs no one else's: party() reads 18. False if the party data can't be
+// read; `active` is false while nobody is logged in.
+bool local_member(PartyMember& out);
 
 // How many members party 1 has past its 6, from the game's party counts. LSB lets a 4th trust in while a member is out of
 // the zone (its trust check counts the zone's members), so a party can hold 7: the game counts 7 and keeps the 7th in

@@ -54,6 +54,8 @@ std::uintptr_t game_function(bool incoming);
 // (`in_world` false) yet. Ashita's login status reads 1 ("loading") then, not 0 (the title screen): addons such as FancyChat
 // treat 0 as a logout and reload themselves. Any thread.
 bool zoning(bool in_world);
+// The same for a caller that hasn't looked: the player is looked for only once a zone-out has come. Any thread.
+bool zoning();
 
 // How long ago (ms) the server's last packet came; 0 before the first. A connection that is lost keeps growing it (the game
 // itself gives up on the server after 90 s). Any thread.

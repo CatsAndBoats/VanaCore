@@ -13,34 +13,42 @@ local vana = vana
 
 -- Kept before the addon runs: an addon's globals may replace them (SimpleLog sets `debug = false`), and then every
 -- error of its would fail in the handler as "error in error handling".
-local xpcall, pcall, tostring, type, unpack, maxn, traceback = xpcall, pcall, tostring, type, unpack, table.maxn, debug.traceback
+local xpcall, pcall, tostring, type, unpack, traceback = xpcall, pcall, tostring, type, unpack, debug.traceback
 
--- Runs fn(...) and reports an error in it (with its traceback in the log) instead of raising it.
--- Returns fn's results, or nothing after an error.
-local function protect(what, fn, ...)
-    local results = { xpcall(fn, function (message)
-        -- An error value whose __tostring fails would fail this handler too.
-        local ok, text = pcall(tostring, message)
-        text = ok and text or ('a ' .. type(message) .. ' error value')
-        return { message = text, traceback = traceback(text, 2) }
-    end, ...) }
-    if results[1] then
-        return unpack(results, 2, maxn(results))
+local function describe(message)
+    -- An error value whose __tostring fails would fail this handler too.
+    local ok, text = pcall(tostring, message)
+    text = ok and text or ('a ' .. type(message) .. ' error value')
+    return { message = text, traceback = traceback(text, 2) }
+end
+
+-- What protect makes of xpcall's results
+local function settle(what, ok, ...)
+    if ok then
+        return ...
     end
     -- When the handler above can't run (LuaJIT's "error in error handling", out of memory) xpcall gives back a
     -- plain value, not its table: indexing that string would raise anew (Ashita's sugar errors on unknown keys).
-    local failure = results[2]
+    local failure = (...)
     if type(failure) ~= 'table' then
         failure = { message = tostring(failure) }
     end
     native.report(what, failure.message, failure.traceback)
 end
 
+-- Runs fn(...) and reports an error in it (with its traceback in the log) instead of raising it.
+-- Returns fn's results, or nothing after an error. (Each handler each frame: it makes no table and no function.)
+local function protect(what, fn, ...)
+    return settle(what, xpcall(fn, describe, ...))
+end
+
 -------------------------------------------------------------------------------
 -- Events
 -------------------------------------------------------------------------------
 
-local handlers = {} -- event name -> list of { key, fn }, in the order they were added
+-- event name -> list of { key, fn }, in the order they were added. A list is never changed: adding or removing a handler puts
+-- a new one in its place, so raise can go through the one it found while the handlers it calls add and remove them.
+local handlers = {}
 local subscribed = {} -- event name -> true once VanaCore raises it here, every time
 local after = {}    -- event name -> VanaCore's own functions (lua/settings.lua's), run after the addon's handlers
 local anonymous = 0
@@ -48,18 +56,16 @@ local anonymous = 0
 vana.events = {}
 
 local function add_handler(name, fn, key)
-    local list = handlers[name]
-    if list == nil then
-        list = {}
-        handlers[name] = list
-    end
+    local list = handlers[name] or {}
     for _, handler in ipairs(list) do
         if handler.key == key then
             handler.fn = fn
             return key
         end
     end
+    list = { unpack(list) }
     list[#list + 1] = { key = key, fn = fn }
+    handlers[name] = list
     return key
 end
 
@@ -88,13 +94,16 @@ end
 
 -- Removes the handler added with `key` (or the function itself) for the event `name`.
 function vana.events.off(name, key)
-    local list = handlers[name:lower()]
+    name = name:lower()
+    local list = handlers[name]
     if list == nil then
         return false
     end
     for i, handler in ipairs(list) do
         if handler.key == key or handler.fn == key then
+            list = { unpack(list) }
             table.remove(list, i)
+            handlers[name] = list
             return true
         end
     end
@@ -118,7 +127,7 @@ local function raise(name, ...)
     local handled = false
     local list = handlers[name]
     if list ~= nil and #list > 0 then
-        for _, handler in ipairs({ unpack(list) }) do
+        for _, handler in ipairs(list) do
             if protect(name, handler.fn, ...) == true then
                 handled = true
             end
@@ -151,6 +160,7 @@ end
 -------------------------------------------------------------------------------
 
 local tasks = {}
+local spare = nil -- the queue before this one, emptied: run_due fills the two in turn
 local frame_count = 0
 local SLEEP = {}
 -- Seconds of a frame that tasks carrying on from a plain yield may take, or nil: a plain yield waits for the next frame.
@@ -270,18 +280,29 @@ function coroutine.sleepf(frames)
     coroutine.yield(SLEEP, nil, tonumber(frames) or 0)
 end
 
+local function waits(task, now, first)
+    return (task.at ~= nil and now < task.at) or (task.frame ~= nil and frame_count < task.frame) or (not first and not task.soon)
+end
+
 -- One pass over the queue: the tasks due run (after the first pass, only those carrying on from a plain yield). Returns
 -- true if one of them yielded plainly again.
 local function run_due(first)
     local now = vana.time.clock()
-    local due = tasks
+    local due, count = tasks, #tasks
+    local waiting = 0 -- the tasks at its start that stay as they are: every one, most frames
+    while waiting < count and not due[waiting + 1].cancelled and waits(due[waiting + 1], now, first) do
+        waiting = waiting + 1
+    end
+    if waiting == count then
+        return false
+    end
     local again = false
-    tasks = {}
-    for _, task in ipairs(due) do
-        if task.cancelled then
+    tasks, spare = spare or {}, nil
+    for i = 1, count do
+        local task = due[i]
+        if i > waiting and task.cancelled then
             task.queued = false
-        elseif (task.at ~= nil and now < task.at) or (task.frame ~= nil and frame_count < task.frame)
-            or (not first and not task.soon) then
+        elseif i <= waiting or waits(task, now, first) then
             tasks[#tasks + 1] = task
         else
             task.queued = false
@@ -289,6 +310,10 @@ local function run_due(first)
             again = again or (task.queued and task.soon == true)
         end
     end
+    for i = count, 1, -1 do
+        due[i] = nil
+    end
+    spare = due
     return again
 end
 

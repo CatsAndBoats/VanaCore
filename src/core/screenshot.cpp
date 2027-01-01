@@ -215,11 +215,10 @@ bool encode(const Frame& frame, const std::wstring& path, std::string& error)
 // The logged-in character's name, or "screenshot" (at the title screen, say).
 std::wstring shot_name()
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    if (game::party(members, alliance) && members[0].active && members[0].id != 0 && !members[0].name.empty()) {
+    game::PartyMember me;
+    if (game::local_member(me) && me.active && me.id != 0 && !me.name.empty()) {
         std::wstring name;
-        for (const char c : members[0].name)
+        for (const char c : me.name)
             name += (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ? static_cast<wchar_t>(c) : L'_';
         return name;
     }

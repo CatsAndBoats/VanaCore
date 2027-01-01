@@ -1617,10 +1617,9 @@ bool g_chatlog_ini_read = false;
 
 void refresh_character_name()
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    if (game::party(members, alliance) && members[0].active && !members[0].name.empty())
-        g_chatlog_name = members[0].name;
+    game::PartyMember me;
+    if (game::local_member(me) && me.active && !me.name.empty())
+        g_chatlog_name = me.name;
 }
 
 // [client] window.corners / window.corners.size, read by chatlog_refresh

@@ -1544,7 +1544,7 @@ void free_frame()
 {
     if (!g_free_on)
         return;
-    if (packets::zoning(!game::local_player_name().empty())) {
+    if (packets::zoning()) {
         g_free_take = true;
         return;
     }

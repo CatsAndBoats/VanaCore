@@ -2224,16 +2224,15 @@ void track_focus()
     const ULONGLONG now = GetTickCount64();
     if (now >= next) {
         next = now + 500;
-        game::PartyMember members[18];
-        game::Alliance alliance;
-        const bool in = game::party(members, alliance) && members[0].active && members[0].target_index != 0;
-        index = in ? members[0].target_index : 0;
-        id = in ? members[0].id : 0;
+        game::PartyMember me;
+        const bool in = game::local_member(me) && me.active && me.target_index != 0;
+        index = in ? me.target_index : 0;
+        id = in ? me.id : 0;
         // a moment without the player in the party list (zoning, a lookup that fails once) keeps the zone: it goes to 0
         // (which makes the grass start over) only after five seconds of it
         static ULONGLONG lost_since = 0;
         if (in) {
-            zone = members[0].zone;
+            zone = me.zone;
             lost_since = 0;
         } else {
             if (lost_since == 0)
