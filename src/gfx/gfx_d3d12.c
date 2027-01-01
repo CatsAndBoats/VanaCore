@@ -4185,9 +4185,10 @@ static void draw_one(const GfxDraw* d)
      * joint and bevel through the notice, which came out a faint sheet of glass over the brickwork (Port Jeuno's notices on
      * Stone Relief's walls, 2026-12-31). Drawn again into the detail target once it holds something, it leaves nothing there
      * where it is more solid than clear (gfx_hlsl.c, nmap 9): the effects light it by the scene's plane, as any plain surface.
+     * A caster or not: in the game's late pass every mesh is one (d3d8_casters.h).
      * Not one with a normal map of its own - a relief surface fading in at the draw distance over itself - which keeps what
      * its solid pass wrote */
-    else if (d->decal && !d->caster && !d->fs.nmap && !g_nout && !d->ninst && g_nd_valid && g_fxs.fx != 0.0f && !g_rt_face && !g_rt_level &&
+    else if (d->decal && !d->fs.nmap && !g_nout && !d->ninst && g_nd_valid && g_fxs.fx != 0.0f && !g_rt_face && !g_rt_level &&
         depth_attachment() && nout_begin())
     {
         g_nout = 2, g_targets_bound = 0;
