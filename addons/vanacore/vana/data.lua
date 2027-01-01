@@ -556,6 +556,7 @@ local function shadow_row(prefix, follows)
             return value == '1'
         end,
         set = function (on) vana.config.set('client', prefix .. '.shadow', on and '1' or '0') end,
+        saved = { 'client', prefix .. '.shadow' }, -- (`saved`: the setting behind a switch or row that has no section and key, for the presets)
     }
     local sliders_reset = row.reset
     row.reset = function ()
@@ -1983,7 +1984,7 @@ local function button_tabs()
             end
             -- Enable is the banner's own switch (vana.lua's banner: row.switch): orange while off, green on (row.state)
             local banner = callout('Enable', '', 'warning')
-            banner.switch = { get = enable.get, set = enable.set }
+            banner.switch = { get = enable.get, set = enable.set, saved = { 'client', prefix } }
             banner.state = function ()
                 if enabled() then
                     return 'success', "On: these settings apply instead of Global's."
@@ -2012,6 +2013,7 @@ local function button_tabs()
             shadow.toggle = {
                 get = function () return (vana.config.get('client', (enabled() and font or 'buttons.font') .. '.shadow') or '') == '1' end,
                 set = function (on) vana.config.set('client', font .. '.shadow', on and '1' or '0') end,
+                saved = { 'client', font .. '.shadow' },
             }
             local sliders_reset = shadow.reset
             shadow.reset = function ()
@@ -2154,6 +2156,7 @@ local function own_buttons(key, title)
         save(buttons)
     end
     local rows = { subheader(title) }
+    rows[1].saved = { 'client', key } -- (the buttons are one setting: a preset has them by it)
     local buttons = list()
     for i in ipairs(buttons) do
         -- one row: its name -> its command, and a bin (vana.lua's 'text_pair'). Each part its own key, so its own box (a key

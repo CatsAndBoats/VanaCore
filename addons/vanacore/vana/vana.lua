@@ -845,7 +845,7 @@ end
 -- The user's presets: named sets of settings, one list, each holding the parts ticked when it was saved (asked 2026-12-18;
 -- till then two lists, vanacore.presets.ini Graphics' and vanacore.hudpresets.ini the HUD's with Game Options'):
 --   gfx      GFX           the Graphics page's settings and the Graphics tab's panels on Mods
---   options  Game Options  Game Options' but what was Options' (`without`)
+--   options  Game Options  Game Options', Client's and Addons', and any other setting but presets.SKIP's
 --   hud      HUD Layout    the HUD Manager's: the windows' places, scales and Hide switches, its grid
 --   config   FFXI Config   what the game's own Config menu sets for the character (vana.game.options()), as
 --                          ffxiconfig.<number>=<value>: the game's, not vanacore.ini's
@@ -862,9 +862,9 @@ local presets = {
     FILE = vana.paths.install .. '\\config\\vanacore\\presets.ini',
     PARTS = {
         { id = 'gfx', label = 'GFX', key = 'preset', pages = { graphics = true, experimental = true },
-          tip = 'Every Graphics setting (not Display: the resolution, the window, the frame rate), and Mass Grass, weather,\nwater and the other graphics on Mods.' },
-        { id = 'options', label = 'Game Options', key = 'options.preset', pages = { options = true }, without = 'Options',
-          tip = 'How the chat, menus, buttons, letters, items and nameplates look.' },
+          tip = 'Every Graphics setting, and Mass Grass, weather, water and the other graphics on Mods.\nNot the resolution, the window or the frame rate.' },
+        { id = 'options', label = 'Game Options', key = 'options.preset', pages = { options = true },
+          tip = 'Every other setting: the chat, menus, fonts, items, nameplates, damage numbers, camera, loading screen and the rest.\nNot your login, folders, controllers, Discord or window.' },
         { id = 'hud', label = 'HUD Layout', key = 'hud.preset', pages = { hud = true },
           tip = 'Where the game\'s windows are, their scale and which are hidden: what the HUD Manager sets.' },
         { id = 'config', label = 'FFXI Config', pages = {}, -- (no `key`: which one a character's is from isn't kept)
@@ -882,10 +882,48 @@ local presets = {
     loaded = {},   -- part id -> the preset it was loaded from (false: none), looked up once
     base = {},     -- part id -> { name, values }: the settings Auto save last saw, for the preset loaded
 }
--- not a preset's: what's this machine's or this install's
-local PRESET_SKIP = { ['graphics.renderer'] = true, ['graphics.dlss.exe'] = true, ['ffxi.gamepad.guid'] = true, ['window.position'] = true, ['mcp.enabled'] = true,
-                      ['mcp.port'] = true, ['client.ini.upstream'] = true, ['vana.scale'] = true,
-                      ['vana.hud.autosave'] = true, ['vana.tile.x'] = true, ['vana.tile.y'] = true }
+-- A preset holds every setting but these (until 2027-01-01 it held the ones listed for it, and what was forgotten in the list
+-- was lost: the fonts' True Font switches, the text shadows', the camera, the damage numbers): the display's, the account's,
+-- this PC's and install's, and what isn't a setting (the windows' places, logs, debug views). Patterns on 'section.key' in
+-- lower case. Read as a preset loads too, so one from somebody else never sets them. A new setting that's none of a preset's
+-- goes here; tools\luatest\presets_test.lua lists what's left out.
+presets.SKIP = {
+    -- the display: the resolutions, the window, the frame rate
+    '^graphics%.renderer$', '^graphics%.background$', '^graphics%.resolution$', '^graphics%.aspect$', '^graphics%.vsync',
+    '^graphics%.framegen%.fps%.', '^client%.fps%.max$', '^client%.fps%.cutscene$', '^client%.fps%.background$', '^ui%.aspect$', '^ui%.native$',
+    '^ffxi%.mode$', '^ffxi%.resolution%.', '^ffxi%.renderer$', '^ffxi%.gamma$', '^ffxi%.lcd_3d$', '^window%.position', '^window%.last',
+    '^window%.resizable$', '^window%.dpiaware$', '^vana%.scale$',
+    -- the account, the server, other characters, the Discord profile
+    '^server%.', '^characters%.', '^client%.autologin', '^client%.retail', '^discord%.', '^app%.', '^launcher%.', '^preboot', '^vana%.chars%.',
+    'password', 'token', 'guid',
+    -- this PC and install: folders, controllers, what it needs to run, what it loads at start
+    '^client%.pol$', '^client%.ffxi$', '^pivot%.', '^pivot$', '^graphics%.dlss%.exe$', '^ffxi%.registry', '^ffxi%.gamepad%.', '^ffxi%.screenshot%.',
+    '^ffxi%.ime_mode$', '^language%.', '^gamepads%.', '^input%.gamepad%.allow', '^input%.gamepad%.disable', '^input%.gamepad%.s', '^input%.%d+$', '^input%.keyboard%.hookthread$', '^input%.mouse%.unhook$',
+    '^client%.dep$', '^client%.bootloader$', '^client%.priority$', '^client%.cpu%.', '^client%.timer%.', '^graphics%.dxvk%.', '^graphics%.d3d8%.',
+    '^graphics%.d3d12%.', '^addons%.layout%.', '^addons%.own%.', '^addons%.boot', '^addons%.ashita%.', '^addons%.keybinds$', '^addons%.vanastore$',
+    -- the developer's: consoles, logs, debug views; and what the windows remember
+    '^mcp%.', '^logging%.', '^client%.ini%.', '^client%.attached$', '^client%.autoclose$', '^client%.console$', '^client%.defaults$', '^commands%.abtest$',
+    '%.log$', '%.trace$', '%.debug$', '%.probe$', '^graphics%.damage%.preview$', '_view$', '^graphics%.drawlog', '^graphics%.profile$', '^graphics%.tex_debug$',
+    '^graphics%.collision%.show$', '^graphics%.grass%.rings%.show$', '^graphics%.grass%.cover%.show$', '^camera%.distance$', '^freecam%.', '^layout%.',
+    '^vana%.hud%.autosave$', '^vana%.tile%.', '^vana%.demo%.', '^vana%.daytime', '^vana%.preset$', '^vana%.options%.preset$', '^vana%.hud%.preset$',
+}
+presets.FULL = 'preset.full' -- among a preset's values: the parts (as parts=) it holds every setting of, one not set as ''
+-- whether section.key is none of a preset's (`text`: its value, a full path never is)
+local skip_known = {} -- 'section.key' -> whether a pattern has it, looked for once (Auto save asks for every setting)
+function presets.skipped(full, text)
+    local skip = skip_known[full]
+    if skip == nil then
+        skip = false
+        for _, pattern in ipairs(presets.SKIP) do
+            if full:lower():find(pattern) then
+                skip = true
+                break
+            end
+        end
+        skip_known[full] = skip
+    end
+    return skip or text ~= nil and (text:find('^"?%a:[\\/]') or text:find('^"?\\\\')) ~= nil
+end
 
 -- the parts a preset holds in words: "GFX, Game Options and HUD Layout"
 function presets.words(parts)
@@ -1077,6 +1115,7 @@ end
 
 -- the list read again, changed by `change` and written; false when it couldn't be
 function presets.edit(change)
+    presets.checking = nil -- (Auto save's look at the settings, under way: started again by the next change)
     if not presets.read() then
         print('VanaCore: couldn\'t read the presets (' .. presets.FILE .. '): nothing was saved.')
         return false
@@ -1157,32 +1196,118 @@ local function with_assets(rows)
     return out
 end
 
--- the keys `parts` hold: every setting of their pages that resets, but PRESET_SKIP's and a part's `without` tab's (`all`:
--- that tab's too, for Characters' copies); a Graphics panel shown on another page (Mods' Mass Grass) is the page its
--- row.preset_page names. Never a row.no_preset's (Graphics > Display, Game Options > Settings: data.lua)
-function presets.keys(parts, all)
+-- The settings on a row that it has beside its own section.key and its parts: a font line's True Font switch and its Text
+-- Shadow (row.shadow: its sliders and switch), Buttons' Enable, the player's own menu buttons. Each { section, key }: a
+-- switch's own, or the `saved` of what has none (data.lua)
+local function beside(row)
+    local out = {}
+    local function add(section, key)
+        if section ~= nil and key ~= nil then
+            out[#out + 1] = { section, key }
+        end
+    end
+    for _, item in ipairs({ row, row.switch or {}, row.toggle or {}, row.shadow and row.shadow.toggle or {} }) do
+        if item.saved ~= nil then
+            add(item.saved[1], item.saved[2])
+        end
+    end
+    if row.switch ~= nil then
+        add(row.switch.section, row.switch.key)
+    end
+    for _, part in ipairs(row.shadow and row.shadow.parts or {}) do
+        add(part.section, part.key)
+    end
+    return out
+end
+
+-- Every setting the settings file has, { section, key } (a UTF-16 one too), for those no page shows. The file is the game's own
+-- copy written out within seconds; the values are read from the game.
+function presets.in_file()
+    local info = vana.config.info ~= nil and vana.config.info() or nil
+    local file = info ~= nil and info.file ~= nil and io.open(info.file, 'rb') or nil
+    if file == nil then
+        return {}
+    end
+    local text = file:read('*a')
+    file:close()
+    if text:sub(1, 2) == '\255\254' then
+        text = text:sub(3):gsub('(.)%z', '%1')
+    end
+    local out, section = {}, nil
+    for line in text:gmatch('[^\r\n]+') do
+        local name = line:match('^%s*%[(.-)%]')
+        local key = line:match('^%s*([%w_%-%.]+)%s*=')
+        if name ~= nil then
+            section = name:match('^[%w_%-%.]+$')
+        elseif section ~= nil and key ~= nil then
+            out[#out + 1] = { section, key }
+        end
+    end
+    return out
+end
+-- 'section.key' back to its two; nil where it isn't one a preset names
+function presets.split(full)
+    local key = full:sub(#'graphics.' + 1):lower()
+    if key == 'effects.grab' or key == 'effects.aftersky' then -- ([graphics]'s own, not [graphics.effects]')
+        return 'graphics', key
+    end
+    return split_key(full)
+end
+
+-- The settings of `parts`, all but presets.SKIP's: every row's of their pages that resets, what's beside it, and (Game
+-- Options) the Client and Addons pages'; then those in the settings file no page shows (`loose`), a [graphics] one GFX's, any
+-- other Game Options'. A Graphics panel shown on another page (Mods' Mass Grass) is the page its row.preset_page names.
+-- `new`: one presets didn't hold until 2027-01-01, which a preset from before leaves alone.
+-- `copy`: Client > Characters' copies' instead, without the Client page, Graphics > Display, Game Options > Settings and `loose`.
+function presets.keys(parts, copy)
     local homes = {} -- page id -> the part's, for the parts asked for
     for _, part in ipairs(presets.PARTS) do
         for id in pairs(parts[part.id] and part.pages or {}) do
             homes[id] = part
         end
     end
-    local keys, seen = {}, {}
+    if parts.options and not copy then
+        homes.client, homes.addons = homes.options, homes.options
+    end
+    local keys, seen, others = {}, {}, {}
+    local function add(into, k)
+        local full = (k.section .. '.' .. k.key):lower()
+        if not seen[full] and not presets.skipped(full) then
+            seen[full] = true
+            into[#into + 1] = k
+            if k.effect then
+                seen[full .. '.enabled'] = true
+            end
+        end
+    end
     for _, page in ipairs(PAGES) do
-        if homes[page.id] or PANEL_HOSTS[page.id] then
+        if homes[page.id] or PANEL_HOSTS[page.id] or (not copy and (page.id == 'hud' or page.id == 'graphics' or page.id == 'options')) then
             for _, whole in ipairs(with_assets(page_rows(page))) do
                 local home = whole.preset_page or page.id
                 local part = homes[home]
-                for _, row in ipairs(part ~= nil and (whole.parts or { whole }) or {}) do -- (a chat window's place: its sliders and switch)
-                    if M.resettable(row) and row.section ~= 'layout' and row.section ~= 'gamepads' and not whole.no_preset
-                       and (all or whole.old_tab == nil or whole.old_tab ~= part.without) then
-                        local full = row.section .. '.' .. row.key
-                        if not PRESET_SKIP[full] and not seen[full] then
-                            seen[full] = true
-                            keys[#keys + 1] = { section = row.section, key = row.key, effect = row.effect, row = row, page = home }
+                local into = part ~= nil and keys or others -- (another part's: known, so not `loose`)
+                if not (copy and (part == nil or whole.no_preset)) then
+                    local new = whole.no_preset or home == 'client' or home == 'addons' or (whole.old_tab ~= nil and whole.old_tab == 'Options')
+                    for _, row in ipairs(whole.parts or { whole }) do -- (a chat window's place: its sliders and switch)
+                        if M.resettable(row) and row.section ~= 'layout' and row.section ~= 'gamepads' then
+                            add(into, { section = row.section, key = row.key, effect = row.effect, row = row, page = home, new = new })
                         end
                     end
+                    for _, one in ipairs(beside(whole)) do
+                        add(into, { section = one[1], key = one[2], row = {}, page = home, new = true })
+                    end
                 end
+            end
+        end
+    end
+    if not copy and (parts.options or parts.gfx) then
+        for _, one in ipairs(presets.in_file()) do
+            local full = one[1] .. '.' .. one[2]
+            local section, key = presets.split(full)
+            local gfx = one[1]:lower():find('^graphics') ~= nil
+            if section ~= nil and section:lower() == one[1]:lower() and key:lower() == one[2]:lower() and one[1]:lower() ~= 'vana'
+               and parts[gfx and 'gfx' or 'options'] then
+                add(keys, { section = section, key = key, row = {}, page = gfx and 'graphics' or 'options', new = true, loose = true })
             end
         end
     end
@@ -1243,19 +1368,28 @@ local function default_text(row)
     return nil
 end
 
--- the settings `parts` hold, as they are now: every one, a setting left unset as its default; and the list of their keys
--- ('section.key'), those with nothing to say too
-function presets.values(parts)
+-- the settings `parts` hold, as they are now: every one, a setting left unset as its default, or as '' where its row can't
+-- say one (a colour, a switch that follows another: loaded, it's unset again); and the list of their keys ('section.key').
+-- `pause`: called after every 200 of them (Auto save's: the rest at the next frame)
+function presets.values(parts, pause)
     local values, keys = {}, {}
-    for _, k in ipairs(presets.keys(parts)) do
+    for i, k in ipairs(presets.keys(parts)) do
+        if pause ~= nil and i % 200 == 0 then
+            pause()
+        end
         local full = k.section .. '.' .. k.key
         local text = vana.config.get(k.section, k.key)
         if text == nil or text == '' then
             text = default_text(k.row)
         end
-        keys[#keys + 1] = full
-        if text ~= nil and text ~= '' then
-            values[full] = text
+        if presets.skipped(full, text) then -- (a file or folder of this PC's)
+            text = nil
+        else
+            keys[#keys + 1] = full
+            -- (Big Weapons only while it's on)
+            if full ~= 'client.bigweapons' or text == '1' then
+                values[full] = text or ''
+            end
         end
         if k.effect then
             local on = vana.config.get(k.section, k.key .. '.enabled')
@@ -1320,6 +1454,7 @@ function presets.save(name, parts)
     end
     M.flush()
     local entry = { name = name, saved = os.date('%Y-%m-%d %H:%M'), parts = {}, values = (presets.values(parts)) }
+    entry.values[presets.FULL] = presets.parts_text(parts)
     for id in pairs(parts) do
         entry.parts[id] = true
     end
@@ -1365,16 +1500,17 @@ function presets.put(entry)
     return ok
 end
 
--- A preset's settings written (`only`: just these of its parts): every key it names, and every other key of those parts
--- back to the default; except the Mods page's graphics when the preset holds none of them (one saved before they were part
--- of a preset): those stay as they are, as does a row.preset_optional's the preset hasn't (the title screen's switches).
--- False, and said, when they couldn't be written: nothing changed.
+-- A preset's settings written (`only`: just these of its parts): every one it names, but presets.SKIP's. One it doesn't name
+-- stays as it is: it came after the preset was saved, or presets didn't hold it then. But for a preset from before 2027-01-01
+-- (no presets.FULL), which left out a setting of its parts that was unset and had no default to say (a colour): that one is
+-- unset. False, and said, when they couldn't be written: nothing changed.
 function presets.load(entry, only)
     M.flush()
     local parts = {}
     for id in pairs(entry.parts) do
         parts[id] = (only == nil or only[id]) and true or nil
     end
+    local full_parts = presets.parse_parts(entry.values[presets.FULL])
     local keys = presets.keys(parts)
     local has_experimental = false
     for _, k in ipairs(keys) do
@@ -1384,14 +1520,42 @@ function presets.load(entry, only)
             break
         end
     end
-    local list = {}
+    local part_of = {} -- page id -> its part's id
+    for _, part in ipairs(presets.PARTS) do
+        for id in pairs(part.pages) do
+            part_of[id] = part.id
+        end
+    end
+    local list, known = {}, {}
+    local function put(section, key, text)
+        if text ~= nil and not text:find('%c') and not presets.skipped(section .. '.' .. key, text) then
+            list[#list + 1] = { section, key, text ~= '' and text or nil }
+        end
+    end
     for _, k in ipairs(keys) do
         local full = k.section .. '.' .. k.key
-        if (k.page ~= 'experimental' or has_experimental) and not (k.row.preset_optional and entry.values[full] == nil) then
-            list[#list + 1] = { k.section, k.key, entry.values[full] }
-            if k.effect then
-                list[#list + 1] = { k.section, k.key .. '.enabled', entry.values[full .. '.enabled'] }
-            end
+        local text = entry.values[full]
+        known[full:lower()] = true
+        if text == nil and not k.new and not full_parts[part_of[k.page] or 'options'] and not k.row.preset_optional
+           and (k.page ~= 'experimental' or has_experimental) and default_text(k.row) == nil then
+            text = ''
+        end
+        put(k.section, k.key, text)
+        if k.effect then
+            known[full:lower() .. '.enabled'] = true
+            put(k.section, k.key .. '.enabled', entry.values[full .. '.enabled'])
+        end
+    end
+    -- those it names that no page shows and this settings file hasn't yet
+    for _, k in ipairs(not (parts.gfx and parts.options and parts.hud) and presets.keys({ gfx = true, options = true, hud = true }) or {}) do
+        known[(k.section .. '.' .. k.key):lower()] = true
+    end
+    for full, text in pairs(entry.values) do
+        local section, key = presets.split(full)
+        local low = full:lower()
+        if section ~= nil and not known[low] and not low:find('^vana%.') and not low:find('^ffxiconfig%.') and not low:find('^preset%.')
+           and parts[low:find('^graphics%.') and 'gfx' or 'options'] then
+            put(section, key, text)
         end
     end
     if not presets.set_current(parts, entry.name, list) then
@@ -1409,7 +1573,7 @@ end
 
 -- Auto save ([vana] hud.autosave): the presets HUD Layout and Game Options were loaded from take what changed here since
 -- the last look (hud.autosave says when). Only what changed is written: another game's changes to the same preset stay.
-function presets.autosave()
+function presets.autosave(pause)
     local changed, any = {}, false -- preset name -> { ['section.key'] = text or false }
     local seen = {}
     for id in pairs(presets.UI) do
@@ -1418,7 +1582,7 @@ function presets.autosave()
         if entry ~= nil then
             local base = presets.base[id]
             local was = base ~= nil and base.name == name and base.values or entry.values
-            local values, keys = presets.values({ [id] = true })
+            local values, keys = presets.values({ [id] = true }, pause)
             for _, full in ipairs(keys) do
                 if values[full] ~= was[full] then
                     changed[name] = changed[name] or {}
@@ -1436,6 +1600,11 @@ function presets.autosave()
                 for full, text in pairs(keys) do
                     entry.values[full] = text or nil
                 end
+                local full_parts = presets.parse_parts(entry.values[presets.FULL]) -- (every setting of these was looked at)
+                for id, now in pairs(seen) do
+                    full_parts[id] = now.name == name or full_parts[id]
+                end
+                entry.values[presets.FULL] = presets.parts_text(full_parts)
                 entry.saved = os.date('%Y-%m-%d %H:%M')
             end
         end
@@ -1460,7 +1629,7 @@ function presets.vanilla_ui()
     M.flush()
     local list = {}
     for _, k in ipairs(presets.keys(presets.UI)) do
-        if k.section ~= 'vana' and not k.row.preset_optional then
+        if k.section ~= 'vana' and not k.new and not k.row.preset_optional then
             list[#list + 1] = { k.section, k.key }
             if k.effect then
                 list[#list + 1] = { k.section, k.key .. '.enabled' }
@@ -6369,13 +6538,23 @@ end
 -- Auto save ([vana] hud.autosave, on by default): the presets HUD Layout and Game Options were loaded from take every change
 -- of those settings (presets.autosave), checked while /vana or the HUD Manager is open: as either opens, and after this state
 -- writes a setting (hud.changed), at most every second and a half; none loaded, none saved. Not GFX: that's saved by its
--- Update alone. A check reads every one of those settings (~700, ~60 ms), so it isn't run on a timer.
+-- Update alone. A check reads every one of those settings (~1,500, some 0.1 ms each), so it isn't run on a timer, and is
+-- spread over a few frames (presets.checking, hud.autosave_step); a setting written meanwhile starts it again.
 function hud.autosave()
-    if hud.on('hud.autosave') then
-        local ok, why = pcall(presets.autosave)
-        if not ok then
-            print('VanaCore: HUD auto save: ' .. tostring(why))
-        end
+    presets.checking = hud.on('hud.autosave') and coroutine.create(presets.autosave) or nil
+end
+function hud.autosave_step()
+    local check = presets.checking
+    if hud.changed then
+        presets.checking = nil
+        return
+    end
+    local ok, why = coroutine.resume(check, coroutine.yield)
+    if not ok then
+        print('VanaCore: HUD auto save: ' .. tostring(why))
+    end
+    if coroutine.status(check) == 'dead' and presets.checking == check then
+        presets.checking = nil
     end
 end
 
@@ -6959,6 +7138,9 @@ local function present()
         end
     else
         hud.was_open = false
+    end
+    if presets.checking ~= nil then
+        hud.autosave_step()
     end
     if not st.open and st.grass_solo ~= nil then
         M.grass_solo(nil) -- a library plant shown alone (its eye) goes back into the mix with the window closed
