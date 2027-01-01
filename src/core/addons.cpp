@@ -2117,14 +2117,8 @@ bool vanacore_command(std::string_view line)
     }
     if (command == "//plugin" || command == "/plugin") {
         plugins::command(parts);
-        // Typed, /plugin unload takes the plugin out of scripts\boot.txt as /addon unload does its addon (a kind last isn't one)
-        if (!g_command_injected && parts.size() > 2 && lower(parts[1]) == "unload") {
-            size_t end = parts.size();
-            if (end > 3 && source_named(lower(parts[end - 1])) != nullptr)
-                --end;
-            for (size_t i = 2; i < end; ++i)
-                persist_boot(lower(parts[i]), false, true);
-        }
+        if (!g_command_injected) // typed: scripts\boot.txt follows it, as it does /addon load and /addon unload
+            persist_plugins(parts);
         return true;
     }
     // /keybinds: the keybinds window's (an addon); VanaCore runs only its start-up apply

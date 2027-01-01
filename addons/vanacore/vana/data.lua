@@ -3811,7 +3811,7 @@ TIPS.rows = {
     ['graphics.damage.label'] = 'Writes the name of the weapon skill, spell or ability above the number it did.',
     ['graphics.damage.label.size'] = 'How big the skill name is next to the number.',
     -- Other
-    ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you /addon load, /addon unload or /plugin unload, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
+    ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you load or unload an addon or plugin by command, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
     ['addons.hide.cutscenes'] = 'Hides addon and plugin windows while a cutscene has the camera, and brings them back as it ends. Talking to an NPC hides nothing.\nRight-click an addon or plugin, or click its name, for Keep visible during cutscene. It starts on for FancyChat and Balloon, which show what is being said.',
     ['addons.layout.account'] = 'Keeps every addon and plugin where this account has it, whichever character you play and whatever the addon\'s own settings say. Saved a few seconds after you move one.\nOff: each account still keeps what you move here, but an addon\'s own saved place for each character comes first.',
     ['addons.windows.scale'] = 'How big every addon and plugin is drawn. Each one\'s own Scale works on top of it.',
