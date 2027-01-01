@@ -98,6 +98,8 @@ void visual_rect(const ImGuiWindow* window, float& x0, float& y0, float& x1, flo
 // The second screen (gui.cpp, [client] imgui.viewports=1): its viewport's id, and the addon windows assigned to it. An
 // assigned window lives on the second screen, free of its addon's per-frame placement and of the layout layer; every other
 // window is pinned to the game's viewport always, so dragging never detaches one.
+bool detached_window(const ImGuiWindow* window);
+bool viewports_before_begin(const char* name, ImGuiWindow* first);
 void screen_viewport(unsigned int id);
 unsigned int screen_viewport();
 void screen_set(const char* name, bool on);
