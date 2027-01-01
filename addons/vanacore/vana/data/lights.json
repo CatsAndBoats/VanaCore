@@ -60,7 +60,15 @@
         { "x": -339.5, "y": -260.5, "z": 100, "radius": 18, "color": "#FFCD99", "intensity": 0.95, "shadows": true, "character_reach": 9 }
       ]
     },
-    "245": { "name": "Lower Jeuno: every lamp a little brighter and reaching further (Josh, 2026-12-09), without shadows (Josh, 2026-12-11)", "lamps": { "intensity": 1.25, "radius": 1.25, "shadows": false } }
+    "245": {
+      "name": "Lower Jeuno: every lamp a little brighter and reaching further (Josh, 2026-12-09), without shadows (Josh, 2026-12-11); the round hall under the skylight (J-5) has three of the zone's lamps reaching over each other, twice the light of the street by the Auction House: those dimmed to it (2027-01-01)",
+      "lamps": { "intensity": 1.25, "radius": 1.25, "shadows": false },
+      "lights": [
+        { "x": 19.94, "y": 47.02, "copy": true, "intensity": 0, "dim": 0.35 },
+        { "x": 24.01, "y": 54.19, "copy": true, "intensity": 0, "dim": 0.6 },
+        { "x": 15.81, "y": 39.92, "copy": true, "intensity": 0, "dim": 0.6 }
+      ]
+    }
   },
   "rooms": {
     "256": {
