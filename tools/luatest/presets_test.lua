@@ -187,6 +187,34 @@ for k, v in pairs(other) do
     end
 end
 
+-- the Import page's own button (every switch on it as it starts): its settings are on after it, not only in the list
+do
+    local text = arg[4] and readfile(arg[4])
+    if not text then fresh(mine) text = T.json_text(T.share_data({ name = 'Sent', saved = '', parts = ALL, values = (P.values(ALL)) })) end
+    local sent = assert(T.parse(text))
+    fresh(other)
+    os.remove(P.FILE) P.fresh, P.loaded, P.base = false, {}, {}
+    T.st.import = { text = { '' }, long = text, file_name = 'Sent', place = true }
+    vana.imgui.GetWindowDrawList = function () return stub() end
+    vana.imgui.IsItemHovered, vana.imgui.IsMouseDown, vana.imgui.IsMouseHoveringRect = function () return false end, function () return false end, function () return false end
+    local button = T.M.button
+    T.M.button = function (id) return id == '##import.go' end
+    local ok, why = pcall(P.draw_import, 0, 0, 800)
+    T.M.button = button
+    check(ok, 'Import: ' .. tostring(why))
+    local n, sharp = 0, 0
+    for k, v in pairs(sent.values) do
+        if not k:find('^ffxiconfig') and k ~= P.FULL and not P.skipped(k, v) then
+            n = n + 1
+            sharp = sharp + (v == 'sharp' and CFG[k:lower()] == 'sharp' and 1 or 0)
+            check(CFG[k:lower()] == (v ~= '' and v or nil), 'Import: ' .. k .. ' is ' .. tostring(CFG[k:lower()]) .. ', not ' .. v)
+        end
+    end
+    for _, id in ipairs({ 'gfx', 'options', 'hud' }) do check(not sent.parts[id] or P.current(id) == sent.name, 'Import: ' .. id .. ' is from it') end
+    check(T.st.import == nil, 'Import: done with')
+    SAY('the Import button: ' .. n .. ' settings set, ' .. sharp .. ' True Font switches on')
+end
+
 -- somebody else's, naming what isn't a preset's
 fresh(other)
 local before = copy(CFG)

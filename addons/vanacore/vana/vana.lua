@@ -5132,11 +5132,11 @@ local function size_text(size)
     return M.share.num(size[1]) .. ' x ' .. M.share.num(size[2])
 end
 
--- The page's Import: a string pasted, or a .json opened; what's in it under the box, and the addons' windows it carries placed
--- if asked, and its addons loaded with their settings if asked (off until it's switched on: they're another player's choices, and
--- go over yours). st.import: { text = { the box }, long (a file too long for the box, kept beside it), place (the addons'
--- windows too), addons (them and their settings too), parsed_for, data, problem, count }. Once it's in, the page goes to its
--- Presets, where it is. Returns the height drawn.
+-- The page's Import: a string pasted, or a .json opened; what's in it under the box. Import keeps the preset in the list and
+-- loads it, with the addons' windows it carries placed if asked, and its addons loaded with their settings if asked (off until
+-- it's switched on: they're another player's choices, and go over yours). st.import: { text = { the box }, long (a file too
+-- long for the box, kept beside it), place (the addons' windows too), addons (them and their settings too), parsed_for, data,
+-- problem, count }. Once it's in, the page goes to its Presets, where it is. Returns the height drawn.
 function presets.draw_import(x, y, w)
     local dl = imgui.GetWindowDrawList()
     presets.ready()
@@ -5216,6 +5216,7 @@ function presets.draw_import(x, y, w)
              .. (data.windows ~= nil and (', ' .. #data.windows .. (#data.windows == 1 and ' addon window' or ' addon windows')) or ''), P.teal)
         if next(data.parts) ~= nil then
             line('Holds ' .. presets.words(data.parts) .. '.', P.text2)
+            line('Your settings change to these when you import it.', P.text2)
         end
         if presets.find(data.name) ~= nil then
             line('Replaces your preset of the same name.', P.amber)
@@ -5260,8 +5261,12 @@ function presets.draw_import(x, y, w)
         line(vana.game.character() == nil and 'Log a character in to load them.' or 'Your own settings for them are kept in config\\before-import.', P.faint)
     end
     if import then
-        local stored = next(data.parts) == nil or store_preset(data) ~= nil -- (an export of addons' windows alone has no preset to keep)
-        if stored and d.place and data.windows ~= nil then
+        local entry = next(data.parts) ~= nil and store_preset(data) or nil -- (an export of addons' windows alone has no preset to keep)
+        local stored = next(data.parts) == nil or entry ~= nil
+        -- its settings, as a click on its name loads them: until 2027-01-01 it was only put in the list, its windows placed and its
+        -- addons loaded, and looked as if it had left the fonts out. Not loaded (and said): nothing else of it is used either
+        local used = stored and (entry == nil or presets.load(entry))
+        if used and d.place and data.windows ~= nil then
             local placed, factor, kept = place_windows(data)
             if placed ~= nil then
                 print('VanaCore: ' .. placed .. (placed == 1 and ' addon window' or ' addon windows') .. ' placed for this screen ('
@@ -5271,7 +5276,7 @@ function presets.draw_import(x, y, w)
                 print('VanaCore: ' .. tostring(factor))
             end
         end
-        if stored and d.addons and data.addons ~= nil and #d.here > 0 then
+        if used and d.addons and data.addons ~= nil and #d.here > 0 then
             local ok, why = M.bundle.apply(data.addons, data.name, d.place and data.screen or nil, d.place and data.windows or nil)
             if not ok then
                 print('VanaCore: the addons weren\'t loaded: ' .. tostring(why) .. '.')
