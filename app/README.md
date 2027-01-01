@@ -171,6 +171,11 @@ shows what's installed already and what will be. **Continue** then:
 - a server already added for that host has Set Up on its Overview, till it's set up and again if its game goes missing. It
   is set up in place: its accounts, its addons and its other overlays are kept.
 
+The server's Overview says when its launcher has an update for the server's own game files, with Open Launcher beside it
+(`game_update.cpp`). It is the launcher's own check: its public list of those files against the ones there, by size and
+SHA-256, as the App opens or comes to the front again, in the background and never while a game runs. The launcher is what
+installs it. When the list can't be had or read, the card says Installed, as if there were no check, and START never waits.
+
 The server is pointed at the install again when its launcher moves it (`[server] follow=1` in its `server.ini`; `0` once its
 folder was picked by hand). **Open Launcher**, there and on the server's Overview, opens the launcher while it's installed.
 
@@ -200,6 +205,8 @@ A server lists itself with a pull request that adds an entry to `app\res\server_
   - `folder`: where the launcher puts the game unless it's told otherwise.
   - `launcher`: the launcher's `.exe`, where its installer puts it.
   - `overlays`, `overlay`: the Pivot overlays' folder in the game's folder, and the server's own overlay in it.
+  - `updates`, `realm`: the launcher's list of that overlay's files (`game-updates-v2.json`, as Unbound XI's is: schema 1 or
+    2), and where the server says which of the list's profiles it has (`meritProfile`). Without `updates` there's no check.
   - `addon`: the server's VanaCore addon. `name` is its folder's, `title` what the App calls it, `package` the https address
     of its `.vcaddon`. Raise the version in its `addon.json` for players to get a new one.
 

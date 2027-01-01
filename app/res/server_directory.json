@@ -27,6 +27,8 @@
         "launcher": "%LOCALAPPDATA%\\Programs\\Unbound XI\\Unbound XI.exe",
         "overlays": "polplugins\\DATs",
         "overlay": "UnboundXI",
+        "updates": "https://play.unboundxi.net/downloads/game-updates-v2.json",
+        "realm": "https://www.unboundxi.net/api/realm-status",
         "addon": {
           "name": "unboundxi_maps",
           "title": "Maps addon",

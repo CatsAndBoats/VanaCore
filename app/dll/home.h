@@ -22,6 +22,7 @@
 #include "app_api.h"
 #include "bundled.h"
 #include "directory.h"
+#include "game_update.h"
 #include "ini_file.h"
 #include "migrate.h"
 #include "setup.h"
@@ -114,6 +115,8 @@ private:
         kSetupGo,
         kSetupLauncher, // and the Overview's: its launcher opened, this page opened there
         kSetupOpen,
+        kNewsCore, // the Updates tab's two: VanaCore's releases, the App's
+        kNewsApp,
         kScrollBar = 5950,  // a scroll bar under the mouse: + its place in bars_
         kLogRow = 6000,     // the Logs tab's rows: + the log
         kRail = 8000,       // the rail's servers: + the server (0 Retail)
@@ -212,6 +215,19 @@ private:
         Stage stage = kNotAsked;
         std::vector<Release> releases;
         std::vector<std::wstring> versions; // every published VanaCore with its VanaCoreInstaller.exe, newest first ("0.9.40")
+    };
+    // Whether the game files a server's launcher updates are the newest (shared with its thread, which alone has `seen`)
+    struct GameUpdate {
+        std::mutex mutex;
+        bool busy = false;
+        std::wstring overlay; // the overlay it's about
+        game_update::Answer answer = game_update::Answer::Unknown;
+        ULONGLONG at = 0; // when that was answered (0: not yet)
+        game_update::Cache seen;
+    };
+    struct GameNow {
+        game_update::Answer answer = game_update::Answer::Unknown;
+        bool first = false; // the first look at them is under way
     };
     // Something wrong, on the Errors tab: a line, more about it, and what fixes it (a hit, kNone: nothing to press)
     struct Error {
@@ -420,13 +436,16 @@ private:
     bool press_setup(int hit);
     void set_up_server();
     void look_again();
+    void check_game(const directory::Setup& how); // its game files looked at for an update, on a thread, unless they just were
+    GameNow game_now() const;
     void follow_installs();
     std::vector<int> wanted_packages(const std::set<std::wstring>& loaded) const;
     static void run_packages(const std::shared_ptr<Bundled>& state, const std::wstring& dir, const std::vector<int>& wanted, HWND window);
 
     // home_news.cpp: the Updates tab, the newest VanaCore and VanaCore App releases' notes (GitHub's releases), scrolled
     void fetch_news();
-    bool news_today() const; // a release shown is today's: NEW on the tab
+    bool news_today(const wchar_t* product = nullptr) const; // a release shown (of `product`'s) is today's: NEW on the tab
+    void news_tabs(float x, float y);
     void page_updates(const D2D1_RECT_F& r);
     bool press_news(int hit);
 
@@ -511,6 +530,7 @@ private:
     std::shared_ptr<News> news_ = std::make_shared<News>();
     int news_scroll_ = 0;     // the Updates tab scrolled this many DIPs (clamped when drawn), its content's height
     float news_height_ = 0;
+    bool news_app_ = false;   // its Launcher tab picked, not VanaCore's
     Install install_;
     std::wstring ffxi_date_; // FFXiMain.dll's date, "" without it
     std::wstring pivot_root_;
@@ -539,6 +559,8 @@ private:
     bool extras_overlay_ = false;         // ... its game updates are there; the version of its addon, "" when that isn't; as of the
     std::wstring extras_addon_;           // last look (look_again), with updates running or not
     bool extras_busy_ = false;
+    std::wstring overlay_;                // ... where those game updates are, "" when there's no list to check them with
+    std::shared_ptr<GameUpdate> game_update_ = std::make_shared<GameUpdate>();
     std::unique_ptr<Setup> setup_;        // the directory's set up page (null: the list)
     std::shared_ptr<SignIn> signin_;      // the website sign-in under way (null: none)
     // the account form: -2 shut, -1 a new account, else the account being edited; its name and password (plain, till saved)

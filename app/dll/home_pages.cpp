@@ -479,6 +479,10 @@ Home::Notice Home::overview_notice() const
                             : Notice{L"Not signed in", L"Sign in to play " + s.name + L".", directory::button(s.host), ui::pal::accent, kNewAccount};
     if (!s.retail() && s.accounts.empty())
         return {L"No account", L"Add your " + s.name + L" account to play.", L"Add Account", ui::pal::accent, kNewAccount, ui::icon::add};
+    if (game_now().answer == game_update::Answer::Waiting) {
+        const std::wstring text = L"Open the " + directory::find(s.host)->name + L" launcher to install it.";
+        return launcher_.empty() ? Notice{L"Update available", text} : Notice{L"Update available", text, L"Open Launcher", ui::pal::amber, kSetupLauncher, ui::icon::open};
+    }
     if (s.retail())
         return {L"Welcome to VanaCore", L"Modern graphics, addons and a few comforts for FINAL FANTASY XI.", L"", ui::pal::accent};
     return {L"Ready to play", L"Playing as " + s.accounts[s.account].user, L"", ui::pal::teal};
@@ -492,7 +496,12 @@ void Home::page_overview(const D2D1_RECT_F& r)
         page_setup(r);
         return;
     }
-    if (extras_busy_ != updating()) // (its addon may have just been installed)
+    bool unasked;
+    {
+        std::lock_guard<std::mutex> lock(game_update_->mutex); // (its game files: another server's were being looked at)
+        unasked = !overlay_.empty() && !game_update_->busy && game_update_->overlay != overlay_;
+    }
+    if (unasked || extras_busy_ != updating()) // (its addon may have just been installed)
         extras_busy_ = updating(), look_again();
     const Server& s = current();
     const float w = r.right - r.left;
@@ -536,8 +545,14 @@ void Home::page_overview(const D2D1_RECT_F& r)
                   count != 0 ? s.accounts[s.account].user : s.signin.empty() ? L"No account" : L"Not signed in", count > 1 ? std::to_wstring(count) + L" accounts" : how, count == 0 ? ui::pal::amber : ui::pal::teal);
     }
     if (l != nullptr && !l->setup.addon.empty()) {
-        info_card(next(), ui::icon::sync, L"DATS", extras_overlay_ ? L"Installed" : L"Not installed",
-                  extras_overlay_ ? L"Update in the " + l->name + L" launcher" : L"Open Launcher to install them", extras_overlay_ ? ui::pal::teal : ui::pal::amber);
+        const GameNow game = game_now();
+        const bool waiting = game.answer == game_update::Answer::Waiting, current = game.answer == game_update::Answer::Current;
+        info_card(next(), ui::icon::sync, L"DATS", !extras_overlay_ ? L"Not installed" : waiting ? L"Update available" : current ? L"Up to date" : L"Installed",
+                  !extras_overlay_ ? L"Open Launcher to install them"
+                  : game.first     ? L"Checking for updates\x2026"
+                  : current        ? L"Updated by the " + l->name + L" launcher"
+                                   : L"Update in the " + l->name + L" launcher",
+                  extras_overlay_ && !waiting ? ui::pal::teal : ui::pal::amber);
         const bool there = !extras_addon_.empty();
         info_card(next(), ui::icon::download, upper(l->setup.title), there ? L"Version " + extras_addon_ : updating() ? L"Downloading\x2026" : L"Not installed",
                   there ? L"Updates automatically" : L"Restart the App to download it", there ? ui::pal::teal : ui::pal::amber);

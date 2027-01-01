@@ -17,6 +17,8 @@ struct Setup {
     std::wstring launcher;         // the launcher itself, its .exe where its installer puts it
     std::wstring overlays;         // the Pivot overlays' folder, from the game's folder
     std::wstring overlay;          // the server's own overlay in it
+    std::wstring updates;          // the launcher's list of that overlay's files (https; game_update.h), "": none to check with
+    std::wstring realm;            // ... and where the server says which of its profiles it has (its meritProfile)
     std::wstring addon;            // the addon's name (its folder)
     std::wstring title;            // ... what the App calls it, after the server's name
     std::wstring package;          // ... its .vcaddon's address (https)

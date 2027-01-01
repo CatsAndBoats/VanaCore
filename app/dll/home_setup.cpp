@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <thread>
 
 #include "directory.h"
 #include "net.h"
@@ -18,6 +19,7 @@
 #include "setup.h"
 #include "version.h"
 #include "../../src/shared/vanacore/files.hpp"
+#include "../exe/json.h"
 
 namespace vcapp {
 
@@ -28,6 +30,7 @@ using vanacore::files::parent;
 using vanacore::files::without_slash;
 
 constexpr std::size_t kMostPackage = 32u << 20;
+constexpr std::size_t kMostList = 16u << 20; // (a launcher's list of game files)
 
 bool same(const std::wstring& a, const std::wstring& b)
 {
@@ -137,10 +140,13 @@ void Home::look_again()
 {
     const directory::Listing* l = current().retail() ? nullptr : directory::find(current().host);
     launcher_ = l != nullptr ? setup::launcher(l->setup) : std::wstring();
-    extras_overlay_ = false, extras_addon_.clear();
+    extras_overlay_ = false, extras_addon_.clear(), overlay_.clear();
     if (l != nullptr && !l->setup.addon.empty() && current().set_up) {
         const std::wstring root = value_of(server_ini(current()), L"pivot", L"rootfolder");
-        extras_overlay_ = !root.empty() && is_folder((full_path(root) ? root : dir_ + L"\\" + root) + L"\\" + l->setup.overlay);
+        const std::wstring overlay = (full_path(root) ? root : dir_ + L"\\" + root) + L"\\" + l->setup.overlay;
+        extras_overlay_ = !root.empty() && is_folder(overlay);
+        if (extras_overlay_ && !l->setup.updates.empty())
+            overlay_ = overlay, check_game(l->setup);
         extras_addon_ = package::installed_version(dir_, l->setup.addon);
     }
     if (setup_ == nullptr)
@@ -149,6 +155,57 @@ void Home::look_again()
     setup_->launcher = setup::launcher(how);
     if (!setup_->picked)
         setup_->found = setup::find(how);
+}
+
+// The server's game files against its launcher's list. Again when the app's in front again: soon while an update waits (the
+// launcher may have just installed it), else once in a while. Not while a game runs from here
+void Home::check_game(const directory::Setup& how)
+{
+    using game_update::Answer;
+    if (window_ == nullptr)
+        return;
+    const std::shared_ptr<GameUpdate> state = game_update_;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->busy)
+            return;
+        const ULONGLONG every = state->answer == Answer::Waiting ? 5000 : state->answer == Answer::Current ? 5 * 60000 : 60000;
+        if (state->overlay == overlay_ && state->at != 0 && GetTickCount64() - state->at < every)
+            return;
+        if (state->overlay != overlay_)
+            state->overlay = overlay_, state->answer = Answer::Unknown, state->at = 0;
+        if (vanacore_in_use(dir_)) {
+            state->at = GetTickCount64();
+            return;
+        }
+        state->busy = true;
+    }
+    std::thread([state, how, overlay = overlay_, window = window_] {
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); // (hundreds of files read: after everyone else's)
+        const auto going = [window] { return IsWindow(window) != FALSE; };
+        net::Http http(L"VanaCoreApp/" L"" VCAPP_DLL_VERSION_STR);
+        std::string list, realm;
+        json::Value rules;
+        Answer answer = Answer::Unknown;
+        if (http.get(how.updates, L"application/json", kMostList, list, nullptr)) {
+            if (!how.realm.empty() && http.get(how.realm, L"application/json", kMostList, realm, nullptr))
+                json::parse(realm, rules);
+            answer = game_update::check(list, rules["meritProfile"].str(), overlay, state->seen, going);
+        }
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->busy = false, state->answer = answer, state->at = GetTickCount64();
+        }
+        PostMessageW(window, ui::kRedraw, 0, 0);
+    }).detach();
+}
+
+Home::GameNow Home::game_now() const
+{
+    std::lock_guard<std::mutex> lock(game_update_->mutex);
+    if (overlay_.empty() || game_update_->overlay != overlay_)
+        return {};
+    return {game_update_->answer, game_update_->busy && game_update_->at == 0};
 }
 
 // The server the page sets up: the one it was opened for, else the one there is with the listing's host (one not set up yet

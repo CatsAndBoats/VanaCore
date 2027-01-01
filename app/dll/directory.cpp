@@ -43,6 +43,8 @@ std::vector<Listing> load()
         l.setup.launcher = net::wide(setup["launcher"].str());
         l.setup.overlays = net::wide(setup["overlays"].str());
         l.setup.overlay = net::wide(setup["overlay"].str());
+        l.setup.updates = net::wide(setup["updates"].str());
+        l.setup.realm = net::wide(setup["realm"].str());
         l.setup.addon = net::wide(setup["addon"]["name"].str());
         l.setup.title = net::wide(setup["addon"]["title"].str());
         l.setup.package = net::wide(setup["addon"]["package"].str());

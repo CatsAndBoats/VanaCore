@@ -52,6 +52,7 @@
     <ClCompile Include="home_servers.cpp" />
     <ClCompile Include="home_setup.cpp" />
     <ClCompile Include="setup.cpp" />
+    <ClCompile Include="game_update.cpp" />
     <!-- VanaCore's own package installer (addonpkg.cpp), and what it needs: C++20, as VanaCore.Core builds it -->
     <ClCompile Include="package.cpp"><LanguageStandard>stdcpp20</LanguageStandard><AdditionalIncludeDirectories>..\..\src\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
     <ClCompile Include="..\..\src\core\addonpkg.cpp"><LanguageStandard>stdcpp20</LanguageStandard><AdditionalIncludeDirectories>..\..\src\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
@@ -87,6 +88,7 @@
     <ClInclude Include="migrate.h" />
     <ClInclude Include="pivot_scan.h" />
     <ClInclude Include="setup.h" />
+    <ClInclude Include="game_update.h" />
     <ClInclude Include="package.h" />
     <ClInclude Include="steam_art.h" />
     <ClInclude Include="..\exe\json.h" />
