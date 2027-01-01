@@ -2,6 +2,20 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.117
+
+### New
+- **Player Light:** You can now have the light around your character outdoors by day, with its own strength for day and night (Vana > Graphics > Lighting > Player light).
+- **Addons:** Addon makers can now show a live picture of a character in their own windows, with an example in /api.
+
+### Changed
+- **Player Light:** "Enable during the day" starts off, so tick it if you already use the light by day.
+- **DAT Mods:** Your downloaded mods now show as cards with their picture, name and author, and you can open VanaStore from there (Vana > Mods > DAT Mods).
+
+### Fixed
+- **Zone Lines:** You should no longer see the town's zone lines inside your Mog House.
+- **Lufaise Meadows:** Fallen leaves on the lagoon should no longer show as bright squares on the water.
+
 ## 0.9.116
 
 ### Changed
