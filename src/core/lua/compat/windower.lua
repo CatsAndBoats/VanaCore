@@ -1258,10 +1258,10 @@ end
 --
 -- As Windower splits them: weapon_skills is the first 256 bits; job_abilities is all 1024 of the next (the pet
 -- commands, ids 512 up, are in it: its resources keep them with the job abilities); job_traits the last 256. mounts
--- is the mounts the player has (their ids), from the server's mount list (0x0AE: up to 96 bits from +4; 64 on CatsEyeXI). pet_commands is
--- VanaCore's own, the pet commands alone.
+-- is the mounts the player has (their ids; owned_mounts, below). pet_commands is VanaCore's own, the pet commands alone.
+local owned_mounts
 function windower.ffxi.get_abilities()
-    local result = { job_abilities = {}, weapon_skills = {}, job_traits = {}, pet_commands = {}, mounts = {} }
+    local result = { job_abilities = {}, weapon_skills = {}, job_traits = {}, pet_commands = {}, mounts = owned_mounts() }
     local bits = game.abilities()
     if bits == nil then
         return result
@@ -1277,16 +1277,6 @@ function windower.ffxi.get_abilities()
                 end
             elseif n >= 1536 then
                 result.job_traits[#result.job_traits + 1] = n - 1536
-            end
-        end
-    end
-    local mounts = vana.packets.last(true, 0x0AE)
-    -- CatsEyeXI sends it as 12 bytes (64 bits), retail as 16 (96): read the bits that are there.
-    if mounts ~= nil and #mounts > 4 then
-        local owned = mounts:sub(0x05, 0x10)
-        for id = 0, math.min(95, #owned * 8 - 1) do
-            if has_bit(owned, id) then
-                result.mounts[#result.mounts + 1] = id
             end
         end
     end
@@ -1306,10 +1296,58 @@ function windower.ffxi.get_spells()
     return result
 end
 
+-- The key items' bits: the game's, and over them the lists (0x055, 512 key items each) that have come and the game may not
+-- have taken in yet. Windower keeps its own from the packet before its addons hear of it, and they read the list on the
+-- packet itself (MountRoulette: on the last list of a login it found no mounts, and /mr did nothing until the next zone).
+-- raise_changing notes them here; the game has them well within a second.
+local key_item_lists = {}
+local function key_item_bits()
+    local bits = game.key_items()
+    local now = vana.time.clock()
+    for list, noted in pairs(key_item_lists) do
+        if now - noted.at > 2 then
+            key_item_lists[list] = nil
+        else
+            bits = bits or ('\0'):rep(0x200)
+            bits = bits:sub(1, list * 64) .. noted.bits .. bits:sub(list * 64 + 65)
+        end
+    end
+    return bits
+end
+
+-- The mounts the player has (their ids), 64 at most as on Windower: from the server's mount list (0x0AE) since the last
+-- zone-in, and from the key items it's made of (mount n's is key item 3072 + n). At a login the list comes after the key
+-- items, with nothing after it that an addon listens for; and the one from before may be another character's. An addon
+-- with the resources loaded gets those they name: CatsEyeXI has a mount they don't, and looking up its name is an error.
+owned_mounts = function ()
+    local list, at = vana.packets.last(true, 0x0AE)
+    local _, zoned = vana.packets.last(true, 0x00A)
+    local sources = { (key_item_bits() or ''):sub(385, 392) }
+    if list ~= nil and (zoned == nil or at > zoned) then
+        sources[2] = list:sub(5, 12)
+    end
+    local named = nil
+    if package.loaded['resources'] ~= nil then
+        pcall(function () named = package.loaded['resources'].mounts end)
+    end
+    local mounts = {}
+    for id = 0, 63 do
+        for _, bits in pairs(sources) do
+            if has_bit(bits, id) then
+                if named == nil or named[id] ~= nil then
+                    mounts[#mounts + 1] = id
+                end
+                break
+            end
+        end
+    end
+    return mounts
+end
+
 -- The key items the player has: their ids.
 function windower.ffxi.get_key_items()
     local result = {}
-    local bits = game.key_items()
+    local bits = key_item_bits()
     if bits ~= nil then
         for id = 0, #bits * 8 - 1 do
             if has_bit(bits, id) then
@@ -2333,6 +2371,8 @@ local function raise_changing(name, e)
         arrive()
         if e.id == 0x00A then
             note_zone_in(e.data)
+        elseif e.id == 0x055 and #e.data >= 0x85 and e.data:byte(0x85) < 8 then
+            key_item_lists[e.data:byte(0x85)] = { bits = e.data:sub(5, 68), at = vana.time.clock() }
         end
     end
     for _, handler in ipairs(list) do
