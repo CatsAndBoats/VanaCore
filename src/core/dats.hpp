@@ -18,8 +18,11 @@ std::wstring path(std::uint32_t file_id);
 // The same under the FFXI folder ("ROM2\12\107.DAT"), or empty.
 std::wstring rom_path(std::uint32_t file_id);
 
-// Reads DAT `file_id`. False if it isn't there.
+// Reads DAT `file_id`. False if it isn't there, or there isn't the memory for it (the log says so).
 bool read(std::uint32_t file_id, std::vector<std::uint8_t>& out);
+// The same without its textures and meshes, which are nearly all of a zone's: its sections one after another as in the file, for
+// what only looks at its effects, environments and places.
+bool read_without_models(std::uint32_t file_id, std::vector<std::uint8_t>& out);
 
 // The file id of a zone's model DAT (its models, collision, lines and weather; xi-tools' zone_file_id): 100 + the zone below
 // 0x100, 0x147B3 + (zone - 0x100) from there. A Mog House's room has one of its own: zone_casters::model_file.

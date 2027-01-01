@@ -43,7 +43,7 @@ std::shared_ptr<Job> g_sand_job; // ... and the floors read once more for Living
 bool read_plain(int zone, zonefloor::Floors& out)
 {
     std::vector<std::uint8_t> dat;
-    return dats::read(dats::zone_model(zone), dat) && zonefloor::read_floors(dat, zonefloor::game_key_table(), out);
+    return dats::read_without_models(zone_casters::model_file(zone), dat) && zonefloor::read_floors(dat, zonefloor::game_key_table(), out);
 }
 
 namespace {
@@ -53,9 +53,11 @@ void read(std::shared_ptr<Job> job)
 {
     try {
         std::vector<std::uint8_t> dat;
-        if (dats::read(dats::zone_model(job->zone), dat))
+        const bool bare = !job->walls && !job->plain && bare_ground::has(job->zone); // (that looks at its models: the whole file)
+        const std::uint32_t file = zone_casters::model_file(job->zone);
+        if (bare ? dats::read(file, dat) : dats::read_without_models(file, dat))
             job->ok = zonefloor::read_floors(dat, zonefloor::game_key_table(), job->floors, job->walls); // the key table read once a session
-        if (job->ok && !job->walls && !job->plain && bare_ground::has(job->zone))
+        if (job->ok && bare)
             job->bare = bare_ground::find(job->zone, dat, zonefloor::game_key_table(), zone_casters::game_key_table2(), job->floors);
     } catch (const std::exception&) {
         job->floors = zonefloor::Floors{}, job->bare.clear(), job->ok = false;
@@ -124,7 +126,7 @@ void update(int zone, bool wanted)
         } else {
             log::write(L"Graphics: no floors read from zone %d's collision (file %u): the grass grows on all its grass ground and the "
                        L"reflections show on any ground (grass.walkable, refl_floors)",
-                       zone, dats::zone_model(zone));
+                       zone, zone_casters::model_file(zone));
             hand(zone, nullptr);
         }
     }
@@ -182,7 +184,7 @@ void update_collision(int zone, bool wanted)
             hand_collision(zone, &f);
         } else {
             log::write(L"Graphics: no collision read from zone %d (file %u): the collision view has nothing to show (collision.show)", zone,
-                       dats::zone_model(zone));
+                       zone_casters::model_file(zone));
             hand_collision(zone, nullptr);
         }
     }

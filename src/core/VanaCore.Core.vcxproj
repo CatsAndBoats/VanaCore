@@ -229,6 +229,7 @@ exit /b 0</Command>
     <ClCompile Include="bumpmap.cpp" />
     <ClCompile Include="casters.cpp" />
     <ClCompile Include="modelcasters.cpp" />
+    <ClCompile Include="moghousemap.cpp" />
     <ClCompile Include="sight.cpp" />
     <ClCompile Include="tall_trees.cpp" />
     <ClCompile Include="distance.cpp" />
@@ -464,6 +465,7 @@ exit /b 0</Command>
     <ClInclude Include="addonpkg_lua.hpp" />
     <ClInclude Include="addonpkg_moves.h" />
     <ClInclude Include="mem.hpp" />
+    <ClInclude Include="moghousemap.hpp" />
     <ClInclude Include="menulists.hpp" />
     <ClInclude Include="numbers.hpp" />
     <ClInclude Include="relief_pack.hpp" />

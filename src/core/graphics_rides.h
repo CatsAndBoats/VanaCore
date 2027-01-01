@@ -92,9 +92,10 @@ bool shares_ride_map(unsigned zone)
 }
 
 // What vanacore_gfx_set_moving_scenery is to have in a zone: 0 none of these, 1 one whose scenery casts, 2 one whose doesn't
-int moving_scenery(unsigned zone)
+// (room_moves: in a Mog House, whose zone is the town's, its map says it's one: moghousemap::scenery_moves)
+int moving_scenery(unsigned zone, bool in_mog_house, bool room_moves)
 {
-    if (zone >= g_moving_scenery_zones.size() || !g_moving_scenery_zones.test(zone) || !shares_ride_map(zone))
+    if (in_mog_house ? !room_moves : zone >= g_moving_scenery_zones.size() || !g_moving_scenery_zones.test(zone) || !shares_ride_map(zone))
         return 0;
     return g_moving_scenery_casts ? 1 : 2;
 }
