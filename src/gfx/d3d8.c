@@ -6199,8 +6199,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     ride_tree_depth(d);
     chatfont_laid(d);
     tips_gradient(d, prim, n, up_data, up_stride); /* [client] tips.rarity.gradient: over an item's details' background */
-    alt_after(prim, count, start, indices, index_size, up_data, up_stride); /* a two-stone piece's upper part (d3d8_kerb.h) */
-    kerb_after(d); /* last: it draws again, through g_draw */
+    alt_after(prim, count, start, indices, index_size, up_data, up_stride), kerb_after(d); /* last: each draws again, through g_draw */
     sundisc_after(d); /* ... as this does, after the game's sun: by then d is whatever was drawn last (d3d8_sundisc.h) */
 }
 
