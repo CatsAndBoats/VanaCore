@@ -200,6 +200,7 @@ train=1   ; the folder's name in datmods; default 0
 ```
 Each is a folder in `datmods` in VanaCore's folder, laid out like the FFXI folder (`datmods\train\ROM\1\20.DAT`), with a `mod.json` that has its name, author, version and picture (a file beside it). VanaCore uses the ones switched on before every overlay, the server's `catseyexi` included, whether Pivot is on or off; with two that have the same file, the first by folder name serves it. Nothing in the game's own folders changes, so switching one off puts the game's file back.
 - They need VanaCore's Direct3D 11 or 12 (`[graphics] renderer`), since a mod's models may be packed. With any other renderer, or when Direct3D 11 and 12 don't come up, none is used.
+- If a mod keeps crashing the game before you can switch it off in there, **Disable DAT Mods** switches them all off for every account from the game's next start, and leaves them installed: VanaCore App's Settings > Addons, or the CatsEyeXI launcher's VanaCore Settings, beside Reset Settings.
 - A switch applies the next time you enter the area. The first mod you install with Pivot off needs the game restarted, and the panel says so.
 - Only files in `ROM*` and `sound*` folders are used, never a mod's own `VTABLE.DAT` or `FTABLE.DAT`. Presets and Copy Settings leave these switches alone.
 - The log shows each one in use (`Pivot: DAT mod train: 1 file ...`) and the files served from it. The code is in `src/core/pivot_mods.h`.

@@ -99,6 +99,7 @@ private:
         kDirRow = 5400,     // the Directory's Add buttons: + the listing
         kLogsFolder = 5900,
         kPackage, // the Logs tab's Package Support Files (src\core\support.hpp)
+        kModsOff, // the Settings tab's Disable DAT Mods
         kFromAshita = 5910, // the Addons tab's: From Ashita, From Windower, edit boot.txt, open the addons folder, active only, the search emptied
         kFromWindower,
         kOpenBoot,
@@ -576,6 +577,8 @@ private:
     std::wstring logs_note_; // the Logs tab's line after Package Support Files (logs_ok_: made, else what went wrong), till the tab's left
     bool logs_ok_ = false;
     int logs_scroll_ = 0;
+    std::wstring mods_note_; // the Settings tab's line after Disable DAT Mods (mods_ok_: done, else what went wrong), till the tab's left
+    bool mods_ok_ = false;
     int settings_scroll_ = 0; // the Settings tab scrolled this many DIPs (clamped when drawn)
     mutable std::vector<Choice> fonts_; // the addon windows' font's choices, read from the font folders once
     std::shared_ptr<Migration> migration_ = std::make_shared<Migration>(); // (shared with its thread)

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../../src/shared/vanacore/strings.hpp"
+#include "dat_mods.h"
 #include "version.h"
 
 namespace vcapp {
@@ -23,10 +24,10 @@ using vanacore::strings::lower;
 using vanacore::strings::trimmed;
 
 // A row: a section's heading, a switch (on: its key isn't 0; unset: `fallback`), a drop-down (`drop`, home_pages.cpp's
-// choices), or the About facts. `needs`: the row (an index in kRows) that must be on for this one to do anything (faded and
+// choices), a button (Disable DAT Mods), or the About facts. `needs`: the row (an index in kRows) that must be on for this one to do anything (faded and
 // fixed while it's off, as /vana locks it), -1: none
 struct Row {
-    enum Kind { kHeading, kSwitch, kDropDown, kAbout } kind;
+    enum Kind { kHeading, kSwitch, kDropDown, kButton, kAbout } kind;
     const wchar_t *section, *key, *fallback, *label, *tip;
     int needs = -1, drop = -1; // (drop: Home's Drop, kAddonFont 6, kVanaCoreVersion 8, kAutoGap 10)
 };
@@ -38,14 +39,16 @@ constexpr Row kRows[] = {
     {Row::kHeading, nullptr, nullptr, nullptr, L"Addons", nullptr},
     // /vana's Client > ImGui: read once as the game starts, so it's set here
     {Row::kDropDown, L"client", L"imgui.font", L"", L"Addon windows font", L"The font addons' and plugins' windows use, from the game's next start", -1, 6},
+    // [datmods] in every settings file: for a mod that crashes the game before /vana or VanaStore can switch it off
+    {Row::kButton, nullptr, nullptr, nullptr, L"DAT mods", L"Switches off every DAT mod, for a game that keeps crashing. They stay installed: switch them on again in /vana > Mods > DAT Mods"},
     // as /vana's Client > Developer > Logging has them (GPU crash data is there only: it reduces FPS), and Game Options > Chat's
     // Save chat logs
     {Row::kHeading, nullptr, nullptr, nullptr, L"Logging", nullptr},
     {Row::kSwitch, L"logging", L"enabled", L"1", L"Enable logs", L"Writes logs\\vanacore.log as the game runs"},
-    {Row::kSwitch, L"logging", L"crashdumps", L"1", L"Crash dumps", L"A full report and a .dmp file when the game crashes", 6},
+    {Row::kSwitch, L"logging", L"crashdumps", L"1", L"Crash dumps", L"A full report and a .dmp file when the game crashes", 7},
     {Row::kSwitch, L"client", L"chatlog", L"0", L"Chat logs", L"Saves the chat to a text file, a new one each day"},
-    {Row::kSwitch, L"logging", L"frametimes", L"0", L"Frame times", L"A line every 10 seconds on where the game's frames go (reduces FPS)", 6},
-    {Row::kSwitch, L"logging", L"zoneload", L"0", L"Zone loading", L"Each zone change's timeline in a file of its own", 6},
+    {Row::kSwitch, L"logging", L"frametimes", L"0", L"Frame times", L"A line every 10 seconds on where the game's frames go (reduces FPS)", 7},
+    {Row::kSwitch, L"logging", L"zoneload", L"0", L"Zone loading", L"Each zone change's timeline in a file of its own", 7},
     // Package Support Files' windows-events.txt (src\core\support_events.hpp)
     {Row::kSwitch, L"logging", L"support.events", L"1", L"Windows events", L"Adds a week of crashes, power losses and hardware errors from Windows to your support files"},
     // src\core\stray_d3d8.hpp; from the game's next start
@@ -151,7 +154,7 @@ void Home::page_settings(const D2D1_RECT_F& r)
                 y += kLine;
             column ^= 1;
         } else {
-            y += row.kind == Row::kHeading ? kHeading : row.kind == Row::kDropDown ? kDropLine : kFact * kFactRows;
+            y += row.kind == Row::kHeading ? kHeading : row.kind == Row::kDropDown || row.kind == Row::kButton ? kDropLine : kFact * kFactRows;
         }
     }
     const float content = y + (column == 1 ? kLine : 0), view = r.bottom - r.top;
@@ -210,6 +213,19 @@ void Home::page_settings(const D2D1_RECT_F& r)
             tip(kDrop + row.drop, row.tip);
             break;
         }
+        case Row::kButton: { // the name, what the last press did, the button at the right
+            const float cy = ry + kDropLine / 2 - 2;
+            const std::wstring label = L"Disable DAT Mods";
+            const D2D1_RECT_F b = D2D1::RectF(r.right - canvas_.button_width(label), cy - ui::kButtonH / 2, r.right, cy + ui::kButtonH / 2);
+            canvas_.text(row.label, ui::Font::Body, x, cy - 1, name);
+            const float nx = x + canvas_.text_width(row.label, ui::Font::Body) + 14;
+            if (!mods_note_.empty())
+                canvas_.text(canvas_.fit(mods_note_, ui::Font::Small, b.left - 12 - nx, false), ui::Font::Small, nx, cy, ui::rgb(mods_ok_ ? ui::pal::teal : ui::pal::rose));
+            canvas_.button(b, label, ui::Button::Secondary, t_of(kModsOff), true);
+            add_hit(kModsOff, b);
+            tip(kModsOff, row.tip);
+            break;
+        }
         case Row::kAbout: { // VanaCore's version, the App's, FINAL FANTASY XI's date and region; GitHub at the right
             const char* const app_version = VCAPP_DLL_VERSION_STR;
             const std::pair<std::wstring, std::wstring> facts[kFacts] = {
@@ -254,6 +270,14 @@ bool Home::press_settings(int hit)
     if (hit == kGithub) {
         ShellExecuteW(window_, nullptr, L"https://github.com/" VCAPP_GITHUB_REPO, nullptr, nullptr, SW_SHOWNORMAL);
         return false;
+    }
+    if (hit == kModsOff) {
+        const int off = dat_mods::disable(settings_files(false));
+        mods_ok_ = off >= 0;
+        mods_note_ = off < 0    ? L"Couldn't save that. Close the game and try again"
+                     : off == 0 ? L"No DAT mods are on"
+                                : std::to_wstring(off) + (off == 1 ? L" mod" : L" mods") + L" switched off, from the game's next start";
+        return true;
     }
     if (hit < kSetting || hit >= kSetting + kRowCount || kRows[hit - kSetting].kind != Row::kSwitch)
         return false;

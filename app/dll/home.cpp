@@ -637,6 +637,7 @@ void Home::press(int hit)
         if (view_ == kAddView)
             close_form(false);
         view_ = kAppView;
+        mods_note_.clear();
         field_ = -1;
         if (app_tab_ == kAppLogs)
             load_logs();
@@ -659,6 +660,7 @@ void Home::press(int hit)
         setup_.reset();
     } else if (hit >= kAppTab && hit < kAppTab + kAppTabs) {
         app_tab_ = hit - kAppTab;
+        mods_note_.clear();
         if (app_tab_ == kAppLogs)
             load_logs();
     } else if (!press_news(hit) && !press_setup(hit) && !press_servers(hit) && !press_settings(hit) && !press_bundled(hit) && !press_addons(hit) && !press_logs(hit)) {
