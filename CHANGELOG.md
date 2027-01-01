@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.115
+
+### Fixed
+- Presets now save and load every setting, but for a short list of what isn't a preset's: the True Font and Text Shadow switches, the buttons' own look, the camera, the damage numbers, zone names and lines, the loading screen and the Client and Addons pages are in them, which they weren't.
+
 ## 0.9.114
 
 ### Changed
