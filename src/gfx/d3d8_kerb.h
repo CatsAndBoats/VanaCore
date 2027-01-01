@@ -307,6 +307,8 @@ typedef struct UvwEntry
     float m[8][4];
     float rect[8][4]; /* a line's rectangle of the texture (u0 v0 du dv; du 0: the whole of it, 0 0 1 1): the map then in its repeats */
     int flatfade;     /* "flatfade": the game's see-through passes of it drawn without the relief (normal and height maps) */
+    int paper;        /* "paper": the game's see-through passes of it whole where the texture is (a notice pinned to a wall, which
+                       * the game blends two thirds solid: the wall's joints showed through the sheet) - GfxFsKey.paper */
     int solid;        /* "solid": the game's see-through passes of it drawn opaque - laid by the world, the same stones as below */
     int glass;        /* "glass": its height map's red marks window panes (gfx_hlsl.c emit_glass): the sky and the sun in them */
     int fixedwalls;   /* "fixedwalls": its walls at its zone line's own scale, not the game's for each wall (gfx_hlsl.c) */
@@ -319,7 +321,7 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
     FILE* f = fopen(path, "r");
     if (!f)
         return;
-    UvwEntry e = { hash, w, h, 0, { 0 }, { { 0 } }, { { 0 } }, 0, 0, 0, 0 };
+    UvwEntry e = { hash, w, h, 0, { 0 }, { { 0 } }, { { 0 } }, 0, 0, 0, 0, 0 };
     int z;
     float a, b, c, d, r[4];
     char line[256];
@@ -346,6 +348,11 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
             e.fixedwalls = 1;
             continue;
         }
+        if (!strncmp(line, "paper", 5))
+        {
+            e.paper = 1;
+            continue;
+        }
         if (!strncmp(line, "solid", 5)) /* (laid by the world, its faded layer the same stones as the solid one: whole) */
         {
             e.solid = 1;
@@ -360,7 +367,7 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
         e.n++;
     }
     fclose(f);
-    if (!e.n && !e.flatfade && !e.solid && !e.glass)
+    if (!e.n && !e.flatfade && !e.solid && !e.glass && !e.paper)
         return;
     UvwEntry* grown = (UvwEntry*)realloc(g_uvw, (g_nuvw + 1) * sizeof *g_uvw);
     if (!grown)
@@ -368,7 +375,7 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
     g_uvw = grown;
     g_uvw[g_nuvw++] = e;
     rt_log("[recomp] textures: %ux%u %016llx laid by the world in %u zone%s%s (%s)\n", w, h, (unsigned long long)hash, e.n,
-        e.n == 1 ? "" : "s", e.flatfade ? ", flat where faded" : e.solid ? ", solid" : e.glass ? ", glass" : "", path);
+        e.n == 1 ? "" : "s", e.flatfade ? ", flat where faded" : e.solid ? ", solid" : e.glass ? ", glass" : e.paper ? ", paper" : "", path);
 }
 
 static void uvw_upload(Obj* t, uint64_t hash)
@@ -587,6 +594,9 @@ static int relief_build_draw(GfxDraw* d)
         d->fs.st[6].tex = d->fs.st[7].tex = 0;
         d->fs.nmap = 0, d->fs.pom = 0;
     }
+    /* a pack's paper: its see-through draws whole where the texture is (gfx_hlsl.c emit_fs_tail) */
+    if (built && uw && uw->paper && d->pipe.blend && !d->fs.prog)
+        d->fs.paper = 1;
     /* a pack's window panes: the height map (stage 6) is there, its red the glass */
     if (built && t0 && t0->kind == O_TEXTURE && t0->uvw && t0->uvw->glass && d->fs.st[6].tex && !d->fs.prog)
     {

@@ -1008,6 +1008,9 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
         sb_printf(b, "  float3 vn_p = vin.pe.xyz;\n"
                      "  float3 vn_g = cross(ddx(vn_p), ddy(vn_p));\n"
                      "  float3 vn_n = nm_N;\n");
+    /* a pack's paper (GfxFsKey.paper): the sheet whole where its texture is, before the alpha test and the blend */
+    if (k->paper)
+        sb_printf(b, "  %s.a = saturate(%s.a * 3.0);\n", col, col);
     if (k->alpha_func && k->alpha_func != 8)
     {
         static const char* const cmp[] = { "", "false", "<", "==", "<=", ">", "!=", ">=", "true" };

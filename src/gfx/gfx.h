@@ -208,7 +208,10 @@ typedef struct GfxFsKey
                     * emit_glass), over the lit pixel function's finished colour. 2: the draw's view is in its texture matrix 4, and
                     * Direct3D 12 traces what the pane mirrors through the zone's meshes (gfx_d3d12_wrays.h glass_rays_bind);
                     * that back end makes it 1 without the tree, Direct3D 11's functions read it as 1 */
-    uint8_t pad[2]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
+    uint8_t paper; /* a pack's paper (a .uv "paper" line, d3d8_kerb.h relief_build_draw): a see-through draw of the texture is
+                    * whole where the texture is - its alpha three times over, so the notice the game lays two thirds solid
+                    * over a wall hides the wall, its soft edge still blended (gfx_hlsl.c emit_fs_tail) */
+    uint8_t pad[1]; /* (zero) the Direct3D 12 back end's LibKey, GfxVsKey and this, read in pairs of words (gfx_sun_cache.h
                      * lib_hash): 120 bytes, the four it gave up GfxVsKey's clip's */
 } GfxFsKey;
 
