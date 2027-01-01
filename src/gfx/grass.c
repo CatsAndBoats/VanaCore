@@ -54,7 +54,7 @@
 #define MESHMAX 8192
 #define INSTMAX 16384
 #define DRAWMAX 4096
-#define TRIMAX 400000  /* model-space and world-space triangles each */
+#define TRIMAX 524288  /* model-space and world-space triangles each (the pools grow by doubling: this many fill one) */
 #define TUFT_TEX 64
 #define MOVING_RETRY 3600 /* scenes a piece seen moving is left before a new one is made there and judged afresh (a minute at 60 FPS),
                            * twice as long each time it's seen moving again, up to 32 minutes: nothing is left out for good, and a
@@ -105,6 +105,8 @@ typedef struct GMesh
     uint32_t inst_head;          /* its instances, newest first: inst index + 1, 0 for none */
     float lo[3], hi[3];          /* its bounds, model space */
     uint8_t bad;
+    uint8_t read;                /* its triangles are in tris (capture_mesh); else only n and its bounds are known */
+    uint32_t want;               /* the scene a piece of it was last wanted in while it wasn't read: read at its next draw (0 none) */
     uint8_t blended;             /* drawn blended, never opaque (grass.blended): a layer laid over other ground */
     uint8_t layer;               /* ... its tufts as many as its vertices' alpha shows of it, times this (layer_scale: 1, 2 or 4); 0 all */
     uint32_t retry;              /* bad: tried again from this scene on (a mesh is never left out for good) */
@@ -117,6 +119,7 @@ typedef struct GInst
     float t[3];                    /* where the mesh stands: its transform's translation, as last found (instance_for) */
     float w3[9];                   /* ... and the rest of it (rotation, scale) */
     uint32_t cam;                  /* the camera (g.cam_id) t and w3 were found under: under the same one a still piece lands on the same numbers */
+    uint8_t gone;                  /* its mesh was read again (drop_instances): it isn't on the mesh's list */
     uint8_t moving;                /* seen moving (a tree's sway, a platform): it grows nothing */
     uint32_t retry;                /* moving: from this scene on it's left out of the matching, and a new piece is made there and judged afresh */
     uint8_t tries;                 /* the pieces made where this one stands before it that were seen moving: its wait doubles with each */
@@ -230,7 +233,13 @@ static struct
     int show_rings;   /* draw them round the player (draw_rings) */
     int show_cover;   /* the tufts drawn by what the floors say of their place (grass.cover.show: floor_grows) */
     uint32_t limit; /* about the most tufts drawn at once: what the density needs, grass.tufts a ceiling (tuft_limit; kept_density) */
-    int want_reset; /* a pool or table ran out: everything is made again at the start of the next frame */
+    int want_reset; /* the meshes' table ran out: everything is made again at the start of the next frame */
+    /* the ground's room (grass_room.h): how far tufts grow now (radius, or less where the ground in it doesn't fit) and where that's
+     * going; lazy: meshes are read only when a piece is wanted; unread: no room for a mesh, 1 till the next frame; full: none for a
+     * piece (1 just now, 2 being made, not before tidy_at); room: the piece triangles there's memory for */
+    float reach, reach_to;
+    int lazy, unread, full;
+    uint32_t room, tidy_at;
     uint32_t placed; /* tufts, sprites and flowers made this frame, against limit */
 
     /* the catalogue's assets (0 and 1: the drawn blades) and their weights' sum (the assets that can be drawn) */
@@ -369,6 +378,7 @@ static void reset_world(void)
 {
     kept_clear();
     g.ntris = g.nwtris = g.nmesh = g.ninst = g.ndraws = 0;
+    g.reach = g.reach_to = g.radius, g.room = TRIMAX, g.lazy = g.unread = g.full = 0, g.tidy_at = g.scene;
     memset(g.meshh, 0, sizeof g.meshh);
 }
 
@@ -460,6 +470,7 @@ void grass_configure(const GrassSettings* in)
     g.pathpad = clampf(in->pathpad, 0.0f, 4.0f);
     g.build_ms = in->build_ms == 0.0f ? 1.5f : in->build_ms < 0.0f ? -1.0f : clampf(in->build_ms, 0.1f, 50.0f);
     g.slope_cos = cosf(clampf(in->slope, 5.0f, 85.0f) * 0.017453292f);
+    const int remade = made_with[0] != g.radius || made_with[8] != g.slope_cos; /* the pieces are made by both (instance_for) */
 
     g.log = in->log != 0;
     set_listed(in->textures);
@@ -474,7 +485,9 @@ void grass_configure(const GrassSettings* in)
         g.slope_cos, (float)g.limit, (float)g.flowers_only, g.ring_from[0], g.ring_from[1], g.ring_from[2], g.ring_keep[1], g.ring_keep[2],
         g.ring_keep[3], (float)g.edges, g.match, (float)g.walkable, g.pathpad, (float)g.overgrown, (float)g.shade, (float)g.show_cover,
         (float)g.nowater, (float)g.moss, g.edge_fade, g.edge_low, (float)g.mega };
-    if (memcmp(made_with, now_with, sizeof made_with))
+    if (remade)
+        reset_world();
+    else if (memcmp(made_with, now_with, sizeof made_with))
         kept_clear();
     zone_check();
     if (memcmp(sorted_with, sorted_now, sizeof sorted_with)) /* what counts as grass changed: the textures sorted again, the world made again */
@@ -1179,114 +1192,7 @@ static int pool_room(void** pool, uint32_t* cap, uint32_t need, size_t size)
     return 1;
 }
 
-/* vertex v of the draw's own copy: position, texture coordinate, colour */
-static int vertex_at(const GfxDraw* d, uint32_t v, float p[3], float uv[2], uint32_t* col)
-{
-    const GfxElem* ep = &d->vs.el[GFX_R_POSITION];
-    if (!ep->used || ep->type < GFX_FLOAT3 || ep->type > GFX_FLOAT4 || !d->cpu[ep->stream])
-        return 0;
-    {
-        const uint32_t stride = (uint32_t)d->u.stride[ep->stream], at = v * stride + (uint32_t)d->u.offset[GFX_R_POSITION];
-        if (!stride || at + 12 > d->cpu_size[ep->stream])
-            return 0;
-        memcpy(p, (const uint8_t*)d->cpu[ep->stream] + at, 12);
-    }
-    uv[0] = uv[1] = 0.0f;
-    const GfxElem* et = &d->vs.el[GFX_R_TEXCOORD0];
-    if (et->used && et->type >= GFX_FLOAT2 && et->type <= GFX_FLOAT4 && d->cpu[et->stream])
-    {
-        const uint32_t stride = (uint32_t)d->u.stride[et->stream], at = v * stride + (uint32_t)d->u.offset[GFX_R_TEXCOORD0];
-        if (stride && at + 8 <= d->cpu_size[et->stream])
-            memcpy(uv, (const uint8_t*)d->cpu[et->stream] + at, 8);
-    }
-    *col = 0xFF808080u;
-    const GfxElem* ec = &d->vs.el[GFX_R_DIFFUSE];
-    if (ec->used && ec->type == GFX_D3DCOLOR && d->cpu[ec->stream])
-    {
-        const uint32_t stride = (uint32_t)d->u.stride[ec->stream], at = v * stride + (uint32_t)d->u.offset[GFX_R_DIFFUSE];
-        if (stride && at + 4 <= d->cpu_size[ec->stream])
-            memcpy(col, (const uint8_t*)d->cpu[ec->stream] + at, 4);
-    }
-    return 1;
-}
-
-/* vertex v's normal of the draw's own copy, 0 if its vertices carry none */
-static int normal_at(const GfxDraw* d, uint32_t v, float n[3])
-{
-    const GfxElem* en = &d->vs.el[GFX_R_NORMAL];
-    if (!en->used || en->type < GFX_FLOAT3 || en->type > GFX_FLOAT4 || !d->cpu[en->stream])
-        return 0;
-    const uint32_t stride = (uint32_t)d->u.stride[en->stream], at = v * stride + (uint32_t)d->u.offset[GFX_R_NORMAL];
-    if (!stride || at + 12 > d->cpu_size[en->stream])
-        return 0;
-    memcpy(n, (const uint8_t*)d->cpu[en->stream] + at, 12);
-    return n[0] == n[0] && n[1] == n[1] && n[2] == n[2]; /* not NaN */
-}
-
-static uint32_t mesh_checksum(const GfxDraw* d, const GrassSrc* s)
-{
-    const GfxElem* ep = &d->vs.el[GFX_R_POSITION];
-    uint32_t h = 2166136261u ^ s->nverts;
-    const uint8_t* p = (const uint8_t*)d->cpu[ep->stream];
-    uint32_t n = d->cpu_size[ep->stream];
-    n = n > 96 ? 96 : n;
-    for (uint32_t i = 0; i < n; ++i)
-        h = (h ^ p[i]) * 16777619u;
-    return h;
-}
-
-static uint32_t index_at(const GrassSrc* s, uint32_t i)
-{
-    return s->index_size == 4 ? ((const uint32_t*)s->indices)[i] : ((const uint16_t*)s->indices)[i];
-}
-
-static void capture_mesh(const GfxDraw* d, const GrassSrc* s, GMesh* m)
-{
-    m->first = g.ntris, m->n = 0;
-    for (int j = 0; j < 3; ++j)
-        m->lo[j] = 1e30f, m->hi[j] = -1e30f;
-    for (uint32_t t = 0; t < s->count; ++t)
-    {
-        uint32_t i[3];
-        if (s->prim == GFX_TRIANGLELIST)
-            i[0] = 3 * t, i[1] = 3 * t + 1, i[2] = 3 * t + 2;
-        else
-            i[0] = t, i[1] = t + 1, i[2] = t + 2;
-        GTri tri;
-        int ok = 1, hasn = 1;
-        tri.n[0] = tri.n[1] = tri.n[2] = 0.0f;
-        for (int k = 0; k < 3 && ok; ++k)
-        {
-            uint32_t v = s->indices ? index_at(s, i[k]) - s->index_lo : i[k];
-            ok = v < s->nverts && vertex_at(d, v, tri.p[k], tri.uv[k], &tri.c[k]);
-            float nv[3];
-            if (ok && hasn && normal_at(d, v, nv))
-                tri.n[0] += nv[0], tri.n[1] += nv[1], tri.n[2] += nv[2];
-            else
-                hasn = 0;
-        }
-        tri.hasn = (uint8_t)hasn;
-        if (!ok)
-            continue;
-        const float ax = tri.p[1][0] - tri.p[0][0], ay = tri.p[1][1] - tri.p[0][1], az = tri.p[1][2] - tri.p[0][2];
-        const float bx = tri.p[2][0] - tri.p[0][0], by = tri.p[2][1] - tri.p[0][1], bz = tri.p[2][2] - tri.p[0][2];
-        const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-        if (nx * nx + ny * ny + nz * nz < 1e-12f)
-            continue;
-        if (!pool_room((void**)&g.tris, &g.captris, g.ntris + 1, sizeof(GTri)) || g.ntris >= TRIMAX)
-        {
-            g.want_reset = 1;
-            break;
-        }
-        g.tris[g.ntris++] = tri;
-        ++m->n;
-        for (int k = 0; k < 3; ++k)
-            for (int j = 0; j < 3; ++j)
-                m->lo[j] = tri.p[k][j] < m->lo[j] ? tri.p[k][j] : m->lo[j], m->hi[j] = tri.p[k][j] > m->hi[j] ? tri.p[k][j] : m->hi[j];
-    }
-    if (!m->n)
-        m->bad = 1, m->retry = g.scene + 600;
-}
+#include "grass_read.h" /* vertex_at, normal_at, mesh_checksum, index_at, capture_mesh: a ground mesh read from its draw */
 
 /* the draw's transform from model space to clip space, row-vector layout (clip = [x y z 1] * M); 0 if its function isn't one */
 static int clip_matrix(const GfxDraw* d, float M[16])
@@ -1321,7 +1227,7 @@ static int clip_matrix(const GfxDraw* d, float M[16])
 static void drop_instances(GMesh* m)
 {
     for (uint32_t i = m->inst_head; i; i = g.inst[i - 1].next)
-        g.inst[i - 1].n = 0;
+        g.inst[i - 1].n = 0, g.inst[i - 1].gone = 1;
     m->inst_head = 0;
 }
 
@@ -1369,6 +1275,8 @@ static void ground_light_note(const GfxDraw* d)
 
 #include "grass_layers.h" /* layer_new, layer_seen, layer_keeps: the blended ground's layers (grass.blended) */
 
+static void models_drop(void); /* grass_room.h */
+
 static void note_one(const GfxDraw* d, const GrassSrc* s)
 {
     if (!g.zone_ok || !s->tex_hash || d->vs.rhw || !s->nverts || !s->count)
@@ -1415,6 +1323,8 @@ static void note_one(const GfxDraw* d, const GrassSrc* s)
             g.want_reset = 0;
             reset_world();
         }
+        if (g.unread)
+            models_drop();
     }
     ground_light_note(d);
     if (g.ndraws >= DRAWMAX)
@@ -1442,7 +1352,7 @@ static void note_one(const GfxDraw* d, const GrassSrc* s)
             memset(m, 0, sizeof *m);
             m->key = key, m->chk = chk, m->tex = (uint32_t)(tx - g.tex);
             g.meshh[h] = (uint16_t)(++g.nmesh);
-            capture_mesh(d, s, m);
+            capture_mesh(d, s, m, !g.lazy);
             ++g.new_meshes;
             layer_new(d, m);
             break;
@@ -1462,8 +1372,7 @@ static void note_one(const GfxDraw* d, const GrassSrc* s)
             return;
         m->bad = 0, m->chk = chk; /* tried again: its pieces are made afresh */
         drop_instances(m);
-        m->first = g.ntris, m->n = 0;
-        capture_mesh(d, s, m);
+        capture_mesh(d, s, m, !g.lazy);
         if (m->bad)
             return;
     }
@@ -1472,11 +1381,12 @@ static void note_one(const GfxDraw* d, const GrassSrc* s)
         SAY("[recomp] grass: a %u-triangle ground mesh (texture %016llx) changed in its buffer; read again\n", m->n, (unsigned long long)s->tex_hash);
         drop_instances(m);
         m->chk = chk;
-        m->first = g.ntris, m->n = 0;
-        capture_mesh(d, s, m);
+        capture_mesh(d, s, m, !g.lazy);
         if (m->bad)
             return;
     }
+    if (!m->read && m->want && g.scene - m->want < 2) /* a piece of it is wanted (instance_for) */
+        capture_mesh(d, s, m, 1), m->want = 0;
     GDraw* dr = &g.draws[g.ndraws];
     dr->mesh = (uint32_t)(m - g.mesh);
     if (!clip_matrix(d, dr->M))
@@ -1814,6 +1724,88 @@ static void inst_log(const GInst* in, const GMesh* m, uint32_t ceilings, const f
         2.0f * in->rad);
 }
 
+/* piece `in`'s triangles into g.wtris: its mesh's that face up, laid by W, their box in lo and hi and how many were left out for
+ * looking down in *ceilings; 0 when they don't fit. Those too steep to grow anything go once the ground round them is known: a
+ * forest's trunks and rocks were half of what the table held (the slope changed, every piece is made again: grass_configure) */
+static int piece_tris(GInst* in, const GMesh* m, const float W[16], float minup, float lo[3], float hi[3], uint32_t* ceilings)
+{
+    const int edges = pool_room((void**)&g_emap, &g_capemap, m->n ? m->n : 1, sizeof(uint32_t));
+    if (edges)
+        memset(g_emap, 0xFF, (size_t)m->n * sizeof(uint32_t));
+    for (uint32_t t = 0; t < m->n; ++t)
+    {
+        const GTri* src = &g.tris[m->first + t];
+        GWTri w;
+        memset(w.enup, 255, sizeof w.enup), memset(w.vnup, 255, sizeof w.vnup);
+        for (int k = 0; k < 3; ++k)
+        {
+            const float* p = src->p[k];
+            for (int j = 0; j < 3; ++j)
+                w.p[k][j] = p[0] * W[j] + p[1] * W[4 + j] + p[2] * W[8 + j] + W[12 + j];
+            w.uv[k][0] = src->uv[k][0], w.uv[k][1] = src->uv[k][1], w.c[k] = src->c[k];
+        }
+        const float ax = w.p[1][0] - w.p[0][0], ay = w.p[1][1] - w.p[0][1], az = w.p[1][2] - w.p[0][2];
+        const float bx = w.p[2][0] - w.p[0][0], by = w.p[2][1] - w.p[0][1], bz = w.p[2][2] - w.p[0][2];
+        const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const float len = sqrtf(nx * nx + ny * ny + nz * nz);
+        if (!(len > 1e-6f) || fabsf(ny) / len < minup)
+            continue;
+        /* a ceiling: the winding is no telling of which way a face looks (ground is drawn both ways), but its normals, the ones the
+         * game lights it by, are the face the game shows - one looking down (y is down: toward +y) is a roof, a cave's, a bough's
+         * underside, and grows nothing */
+        if (src->hasn)
+        {
+            const float wy = src->n[0] * W[1] + src->n[1] * W[5] + src->n[2] * W[9];
+            const float wx = src->n[0] * W[0] + src->n[1] * W[4] + src->n[2] * W[8];
+            const float wz = src->n[0] * W[2] + src->n[1] * W[6] + src->n[2] * W[10];
+            const float wl = sqrtf(wx * wx + wy * wy + wz * wz);
+            if (wl > 1e-6f && wy / wl > CEILING_COS)
+            {
+                ++*ceilings;
+                continue;
+            }
+        }
+        slope_normal(&w, src, W, nx / len, ny / len, nz / len); /* the normal it's lit by (grass_slope.h) */
+        w.area = 0.5f * len;
+        w.up = fabsf(ny) / len;
+        memset(w.vup, (int)(w.up * 254.0f + 0.5f), sizeof w.vup); /* its own, until smooth_corners */
+        for (int j = 0; j < 3; ++j)
+            w.ctr[j] = (w.p[0][j] + w.p[1][j] + w.p[2][j]) / 3.0f;
+        w.rad = 0.0f;
+        for (int k = 0; k < 3; ++k)
+        {
+            const float dx = w.p[k][0] - w.ctr[0], dy = w.p[k][1] - w.ctr[1], dz = w.p[k][2] - w.ctr[2];
+            const float r = sqrtf(dx * dx + dy * dy + dz * dz);
+            w.rad = r > w.rad ? r : w.rad;
+            for (int j = 0; j < 3; ++j)
+                lo[j] = w.p[k][j] < lo[j] ? w.p[k][j] : lo[j], hi[j] = w.p[k][j] > hi[j] ? w.p[k][j] : hi[j];
+        }
+        if (g.nwtris >= g.room)
+            return 0;
+        if (!pool_room((void**)&g.wtris, &g.capwtris, g.nwtris + 1, sizeof(GWTri)))
+        {
+            g.room = g.nwtris; /* no memory for more: this is what the table holds */
+            return 0;
+        }
+        if (edges)
+            g_emap[t] = g.nwtris;
+        g.wtris[g.nwtris++] = w;
+        ++in->n;
+    }
+    if (edges && in->n)
+        find_edges(m, W), smooth_corners(m, W);
+    uint32_t n = 0;
+    for (uint32_t k = 0; k < in->n; ++k)
+    {
+        const GWTri* w = &g.wtris[in->first + k];
+        const float least = g.slope_cos * 254.0f - 1.0f;
+        if (w->up * 254.0f > least || (float)w->vup[0] > least || (float)w->vup[1] > least || (float)w->vup[2] > least)
+            g.wtris[in->first + n++] = *w;
+    }
+    in->n = n, g.nwtris = in->first + n;
+    return 1;
+}
+
 /* an instance of the mesh drawn with this clip transform, made on first sight; one already made stands within a couple of
  * units of where this one does (the same tile of ground is never laid that close to itself). Seen under the same camera as its
  * placement was found under, a still piece lands on the very same numbers (the game's constants are the same, and all that's
@@ -1828,9 +1820,9 @@ static GInst* instance_for(const GDraw* dr, float minup, const float* focus, flo
     GMesh* m = &g.mesh[dr->mesh];
     /* a piece farther than the grass reaches is neither made nor judged: far off, the transform found from the game's own (a
      * zone's distant ground, its level of detail) differs from frame to frame, and the pools would fill with what grows nothing */
-    float dist;
+    float dist, wc[3];
     {
-        float wc[3], scale = 0.0f;
+        float scale = 0.0f;
         const float hx = m->hi[0] - m->lo[0], hy = m->hi[1] - m->lo[1], hz = m->hi[2] - m->lo[2];
         for (int j = 0; j < 3; ++j)
             wc[j] = 0.5f * (m->lo[0] + m->hi[0]) * W[j] + 0.5f * (m->lo[1] + m->hi[1]) * W[4 + j] + 0.5f * (m->lo[2] + m->hi[2]) * W[8 + j] + W[12 + j];
@@ -1885,9 +1877,16 @@ static GInst* instance_for(const GDraw* dr, float minup, const float* focus, flo
             maxf(maxf(fabsf(in->t[0] - W[12]), fabsf(in->t[1] - W[13])), fabsf(in->t[2] - W[14])), dm, wait);
         return NULL;
     }
+    if (g.full)
+        return NULL;
+    if (!m->read) /* its triangles are wanted: read at its next draw (note_one) */
+    {
+        m->want = g.scene;
+        return NULL;
+    }
     if (g.ninst >= INSTMAX)
     {
-        g.want_reset = 1;
+        g.full = 1;
         return NULL;
     }
     {
@@ -1900,69 +1899,13 @@ static GInst* instance_for(const GDraw* dr, float minup, const float* focus, flo
         in->cam = g.cam_id, in->tries = tries;
         float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
         uint32_t ceilings = 0; /* the triangles left out for looking down */
-        const int edges = pool_room((void**)&g_emap, &g_capemap, m->n ? m->n : 1, sizeof(uint32_t));
-        if (edges)
-            memset(g_emap, 0xFF, (size_t)m->n * sizeof(uint32_t));
-        for (uint32_t t = 0; t < m->n; ++t)
+        if (!piece_tris(in, m, W, minup, lo, hi, &ceilings)) /* no room: none of it made yet (grass_room.h) */
         {
-            const GTri* src = &g.tris[m->first + t];
-            GWTri w;
-            memset(w.enup, 255, sizeof w.enup), memset(w.vnup, 255, sizeof w.vnup);
-            for (int k = 0; k < 3; ++k)
-            {
-                const float* p = src->p[k];
-                for (int j = 0; j < 3; ++j)
-                    w.p[k][j] = p[0] * W[j] + p[1] * W[4 + j] + p[2] * W[8 + j] + W[12 + j];
-                w.uv[k][0] = src->uv[k][0], w.uv[k][1] = src->uv[k][1], w.c[k] = src->c[k];
-            }
-            const float ax = w.p[1][0] - w.p[0][0], ay = w.p[1][1] - w.p[0][1], az = w.p[1][2] - w.p[0][2];
-            const float bx = w.p[2][0] - w.p[0][0], by = w.p[2][1] - w.p[0][1], bz = w.p[2][2] - w.p[0][2];
-            const float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-            const float len = sqrtf(nx * nx + ny * ny + nz * nz);
-            if (!(len > 1e-6f) || fabsf(ny) / len < minup)
-                continue;
-            /* a ceiling: the winding is no telling of which way a face looks (ground is drawn both ways), but its normals, the ones the
-             * game lights it by, are the face the game shows - one looking down (y is down: toward +y) is a roof, a cave's, a bough's
-             * underside, and grows nothing */
-            if (src->hasn)
-            {
-                const float wy = src->n[0] * W[1] + src->n[1] * W[5] + src->n[2] * W[9];
-                const float wx = src->n[0] * W[0] + src->n[1] * W[4] + src->n[2] * W[8];
-                const float wz = src->n[0] * W[2] + src->n[1] * W[6] + src->n[2] * W[10];
-                const float wl = sqrtf(wx * wx + wy * wy + wz * wz);
-                if (wl > 1e-6f && wy / wl > CEILING_COS)
-                {
-                    ++ceilings;
-                    continue;
-                }
-            }
-            slope_normal(&w, src, W, nx / len, ny / len, nz / len); /* the normal it's lit by (grass_slope.h) */
-            w.area = 0.5f * len;
-            w.up = fabsf(ny) / len;
-            memset(w.vup, (int)(w.up * 254.0f + 0.5f), sizeof w.vup); /* its own, until smooth_corners */
-            for (int j = 0; j < 3; ++j)
-                w.ctr[j] = (w.p[0][j] + w.p[1][j] + w.p[2][j]) / 3.0f;
-            w.rad = 0.0f;
-            for (int k = 0; k < 3; ++k)
-            {
-                const float dx = w.p[k][0] - w.ctr[0], dy = w.p[k][1] - w.ctr[1], dz = w.p[k][2] - w.ctr[2];
-                const float r = sqrtf(dx * dx + dy * dy + dz * dz);
-                w.rad = r > w.rad ? r : w.rad;
-                for (int j = 0; j < 3; ++j)
-                    lo[j] = w.p[k][j] < lo[j] ? w.p[k][j] : lo[j], hi[j] = w.p[k][j] > hi[j] ? w.p[k][j] : hi[j];
-            }
-            if (!pool_room((void**)&g.wtris, &g.capwtris, g.nwtris + 1, sizeof(GWTri)) || g.nwtris >= TRIMAX)
-            {
-                g.want_reset = 1;
-                break;
-            }
-            if (edges)
-                g_emap[t] = g.nwtris;
-            g.wtris[g.nwtris++] = w;
-            ++in->n;
+            g.nwtris = in->first, g.full = 1;
+            return NULL;
         }
-        if (edges && in->n)
-            find_edges(m, W), smooth_corners(m, W);
+        if (!in->n) /* nothing grows on it: where its mesh stands, for what keeps it or lets it go */
+            memcpy(lo, wc, sizeof lo), memcpy(hi, wc, sizeof hi);
         for (int j = 0; j < 3; ++j)
             in->ctr[j] = 0.5f * (lo[j] + hi[j]);
         in->rad = in->n ? 0.5f * sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2])) : 0.0f;
@@ -3149,6 +3092,8 @@ static void kept_sweep(void)
     }
 }
 
+#include "grass_room.h" /* reach_step, pieces_tidy, models_drop: room in the ground's tables */
+
 /* the quads' indices, two triangles of four corners each (0 1 2, 1 3 2), QUADS_DRAW of them: every square's corners are drawn
  * through these, a GPU buffer made once */
 static uint16_t g_quad_idx[QUADS_DRAW * 6];
@@ -3225,9 +3170,9 @@ static void kept_state(GfxDraw* d, const GfxScene* s)
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)
             d->u.vsc[i][j] = vpm[j * 4 + i]; /* column i */
-    const float R = g.radius;
+    const float R = g.radius, edge = g.reach; /* the rings by the radius, the tufts' end where they reach now */
     const float c[][4] = { { s->focus[0], s->focus[1], s->focus[2], 0 }, SNOW_C5,
-        { -1.0f / (0.2f * R), 5.0f, -1.0f / ((1.0f - KEEP_EDGE) * R), 1.0f / (1.0f - KEEP_EDGE) }, { 0, 1, 0.3f, 1e-6f } };
+        { -1.0f / (0.2f * edge), 5.0f, -1.0f / ((1.0f - KEEP_EDGE) * edge), 1.0f / (1.0f - KEEP_EDGE) }, { 0, 1, 0.3f, 1e-6f } };
     memcpy(d->u.vsc[4], c, sizeof c);
     const float c11[4] = { 2, -1, 4, 255 };
     memcpy(d->u.vsc[11], c11, sizeof c11);
@@ -3382,7 +3327,7 @@ static void kept_draw(GfxTex* color, GfxTex* depth, const GfxScene* s, float t)
     static KWant want[KEPTMAX];
     static uint32_t drawn[KEPTMAX];
     uint32_t nwant = 0, ndrawn = 0;
-    const float R = g.radius, cell = g.cell, fx = s->focus[0], fz = s->focus[2];
+    const float R = g.reach, cell = g.cell, fx = s->focus[0], fz = s->focus[2];
     g.near_d = 1e30f;
     for (uint32_t i = 0; i < g.ninst; ++i)
     {
@@ -3581,7 +3526,7 @@ static void draw_rings(GfxTex* color, GfxTex* depth, const GfxScene* s)
     } RVert;
     static RVert v[LINES * SEG * 6];
     static const uint32_t col[LINES] = { 0xFF40FF40u, 0xFFFFE040u, 0xFFFF8020u, 0xFF40A0FFu, 0xFFFF3030u }; /* (gfx_hlsl.h GRASS_RINGS_HLSL's) */
-    const float R = g.radius, at[LINES] = { g.ring_at[0] * R, g.ring_at[1] * R, g.ring_at[2] * R, 0.8f * R, R };
+    const float R = g.radius, at[LINES] = { g.ring_at[0] * R, g.ring_at[1] * R, g.ring_at[2] * R, 0.8f * g.reach, g.reach };
     const float fx = s->focus[0], fy = s->focus[1] - 0.05f, fz = s->focus[2];
     uint32_t n = 0;
     for (int l = 0; l < LINES; ++l)
@@ -3676,9 +3621,10 @@ static void scene_one(GfxTex* color, GfxTex* depth, const GfxScene* s)
     }
     if (g.ndraws && color && depth && s->focus[3] != 0.0f && cam_prepare(s))
     {
+        reach_step(s->focus);
         for (uint32_t i = 0; i < g.ndraws; ++i)
         {
-            GInst* in = instance_for(&g.draws[i], 0.2f, s->focus, g.radius + 6.0f);
+            GInst* in = instance_for(&g.draws[i], 0.2f, s->focus, g.reach + REACH_MORE);
             if (in)
                 in->seen = g.scene;
         }

@@ -51,7 +51,7 @@ static void layer_log(const GfxDraw* d, const GMesh* m)
 static void layer_new(const GfxDraw* d, GMesh* m)
 {
     m->blended = d->pipe.blend != 0, m->layer = m->blended ? layer_scale(d) : 0;
-    if (g.log && m->blended && m->n)
+    if (g.log && m->blended && m->n && m->read)
         layer_log(d, m);
 }
 
