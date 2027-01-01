@@ -920,7 +920,9 @@ end
 -- the track lit between them, each pin dragged on its own, never past the other. A press takes the nearer pin (the one on its
 -- side when they're together) and drags it. `opts` as M.slider's: text, reset, can_reset, alpha, width, value_w. Returns lo, hi,
 -- changed (while dragged), released (the drag ended), reset_clicked, value_clicked (the values' text pressed, for a typed
--- number: 1 on the least's half, 2 on the most's, nil neither).
+-- number: 1 on the least's half, 2 on the most's, nil neither). `opts.cross`: two settings of their own and not a least and a
+-- most (Player light's, at night and by day): either pin goes past the other, the first blue and the second amber, as are their
+-- numbers (opts.texts, one each).
 function M.range_slider(id, x, cy, lo, hi, min, max, step, enabled, opts)
     opts = opts or {}
     local dl = imgui.GetWindowDrawList()
@@ -950,10 +952,10 @@ function M.range_slider(id, x, cy, lo, hi, min, max, step, enabled, opts)
         end
         v = math.max(min, math.min(max, v))
         if M.st.range_pin == 1 then
-            v = math.min(v, hi)
+            v = opts.cross and v or math.min(v, hi)
             changed, lo = changed or v ~= lo, v
         else
-            v = math.max(v, lo)
+            v = opts.cross and v or math.max(v, lo)
             changed, hi = changed or v ~= hi, v
         end
         M.st.sliding = id
@@ -964,12 +966,13 @@ function M.range_slider(id, x, cy, lo, hi, min, max, step, enabled, opts)
     local th = S(4)
     local fl, fh = along(lo), along(hi)
     fill(dl, x, cy - th / 2, track_w, th, P.off, th / 2, 0, alpha)
-    fill(dl, x + track_w * fl, cy - th / 2, math.max(th, track_w * (fh - fl)), th, P.accent, th / 2, 0, alpha)
+    fill(dl, x + track_w * math.min(fl, fh), cy - th / 2, math.max(th, track_w * math.abs(fh - fl)), th, P.accent, th / 2, 0, alpha)
     local kr = S(5.5)
     local lit = ease(id .. '.lit', (hovered or active) and enabled and 1 or 0)
     for pin, at in ipairs({ fl, fh }) do
         local held = active and M.st.range_pin == pin
-        circle(dl, x + track_w * at, cy, kr + S(1) * lit, held and P.accent2 or mix(P.knob, P.accent2, lit * 0.5), alpha)
+        local own = opts.cross and (pin == 1 and P.accent or P.amber)
+        circle(dl, x + track_w * at, cy, kr + S(1) * lit, own or (held and P.accent2 or mix(P.knob, P.accent2, lit * 0.5)), alpha)
     end
     local shown = opts.text or (tostring(lo) .. ' - ' .. tostring(hi))
     local vx, vw = x + track_w + S(8), measure(shown, fonts.text, SMALL + 0.5) + S(4)
@@ -983,7 +986,12 @@ function M.range_slider(id, x, cy, lo, hi, min, max, step, enabled, opts)
         end
         value_clicked = vclick and enabled and pin or value_clicked
     end
-    text_right_mid(dl, vx + vw - S(2), cy, shown, P.text2, fonts.text, SMALL + 0.5, alpha)
+    if opts.cross and opts.texts ~= nil then
+        text_right_mid(dl, vx + vw - S(2), cy, opts.texts[2], P.amber, fonts.text, SMALL + 0.5, alpha)
+        text_right_mid(dl, vx + S(2) + measure(opts.texts[1], fonts.text, SMALL + 0.5), cy, opts.texts[1], P.accent, fonts.text, SMALL + 0.5, alpha)
+    else
+        text_right_mid(dl, vx + vw - S(2), cy, shown, P.text2, fonts.text, SMALL + 0.5, alpha)
+    end
     return lo, hi, changed, released, reset_clicked, value_clicked
 end
 

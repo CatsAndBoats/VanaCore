@@ -264,7 +264,7 @@ typedef struct FxSettings
     /* the grade's warmth through the Vana'diel day: warmer by day, cooler at night (gfx_d3d12.c's) */
     float day_night_warmth;
     /* the player's light: strength, the pool's radius, its colour, how dark round it by day (gfx_d3d12.c's) */
-    float player_light, player_light_radius, player_light_warm, player_light_day;
+    float player_light, player_light_at_night, player_light_by_day, player_light_daytime, player_light_radius, player_light_warm, player_light_day;
     /* the height fog's colour: 0 the zone's own, 2 this one (red, green, blue); 1 (matched to the sky) is Direct3D
      * 12's alone, here the zone's */
     float fog_mode, fog_cr, fog_cg, fog_cb;
@@ -2803,6 +2803,9 @@ static const struct
     { "night_moon", offsetof(FxSettings, night_moon), 0.0f },
     { "day_night_warmth", offsetof(FxSettings, day_night_warmth), 0.0f },
     { "player_light", offsetof(FxSettings, player_light), 0.0f },
+    { "player_light_at_night", offsetof(FxSettings, player_light_at_night), -1.0f },
+    { "player_light_by_day", offsetof(FxSettings, player_light_by_day), -1.0f },
+    { "player_light_daytime", offsetof(FxSettings, player_light_daytime), 0.0f },
     { "player_light_radius", offsetof(FxSettings, player_light_radius), 8.0f },
     { "player_light_warm", offsetof(FxSettings, player_light_warm), 0.5f },
     { "player_light_day", offsetof(FxSettings, player_light_day), 0.5f },
@@ -5806,7 +5809,8 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         u.bloom[3] = g_fxs.warmth + fminf(fmaxf(g_fxs.day_night_warmth, 0.0f), 2.0f) * s->day_night;
         u.post4[0] = s->night, u.post4[1] = fminf(fmaxf(g_fxs.night_moon, 0.0f), 1.0f); /* the moonlight (moon_grade) */
         u.post4[2] = fminf(fmaxf(g_fxs.hue, -180.0f), 180.0f) * 0.0174532925f;             /* the grade's hue, radians (hue_turn) */
-        gfx_player_light(s, g_fxs.player_light, g_fxs.player_light_radius, g_fxs.player_light_warm, g_fxs.player_light_day,
+        gfx_player_light(s, gfx_player_light_at(g_fxs.player_light, g_fxs.player_light_at_night), g_fxs.player_light_radius,
+                         g_fxs.player_light_warm, g_fxs.player_light > 0.0f && g_fxs.player_light_daytime > 0.0f ? g_fxs.player_light_day : 0.0f,
                          u.plight, u.plight2);
         /* world up in view space: the world's y axis through the inverse view matrix, pointing
          * the way the camera's own up does (FFXI's world y points down) */

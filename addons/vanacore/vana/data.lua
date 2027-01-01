@@ -2420,6 +2420,38 @@ function M.night_day(label, section, key, at_night, by_day, min, max, step, fmt)
     return row
 end
 
+-- An effect's strength at night and by day, each its own and either the higher: <key>_at_night and <key>_by_day, each as `key`
+-- (the effect's switch, and its one strength from before there were two) while it isn't set. The pins cross, the night's blue and
+-- the day's amber, as their numbers are (draw.lua M.range_slider's cross)
+function M.night_and_day(label, section, key, default, min, max, step, fmt)
+    local row = M.pinned(label, section, key, default, default, min, max, step, fmt)
+    for i, name in ipairs({ key .. '_at_night', key .. '_by_day' }) do
+        local part = row.parts[i]
+        part.key = name
+        part.get = function ()
+            local both = tonumber(vana.config.get(section, key) or '') or 0
+            local own = tonumber(vana.config.get(section, name) or '') or (both > 0 and both or default)
+            return math.max(min, math.min(max, own))
+        end
+    end
+    row.source, row.pins, row.cross = row.parts[1].key, { 'at night', 'by day' }, true
+    return row
+end
+
+-- Player light's strength: a switch for the day's over it, and the slider by it: one pin, the night's, with it off, and two with
+-- it on; and how dark it goes round the pool by day, greyed without it
+function M.player_strength()
+    local by_day = toggle('Enable during the day', FX, 'player_light_daytime', false)
+    local two = M.night_and_day('Strength, night / day', FX, 'player_light', 1, 0, 2, 0.05)
+    local one = slider('Strength', FX, 'player_light_at_night', 1, 0, 2, 0.05)
+    one.get = two.parts[1].get
+    two.show_if = function () return M.read(by_day) == true end
+    one.show_if = function () return not two.show_if() end
+    local darken = slider('Darken around by day', FX, 'player_light_day', 0.5, 0, 1, 0.05)
+    darken.lock_if = one.show_if
+    return { by_day = by_day, one = one, two = two, darken = darken }
+end
+
 -- ... whose typed numbers go beyond the slider's ends, from `low` to `high` (free, for each pin)
 function M.free_pins(row, low, high)
     for _, part in ipairs(row.parts) do
@@ -2919,7 +2951,9 @@ TIPS.rows = {
     ['graphics.effects.elight_lamp_count'] = 'How many lamps light the world at once, the nearest the camera: Low 8, Medium 16, High 30, Max 48. More costs more on the graphics card.',
     ['graphics.effects.elight_lamp_weather'] = 'Outdoors by day, lamps come on when the weather is dark: rain, fog, storms, snow, gloom. The darker it is, the brighter they are. Costs graphics card time on those days.',
     ['graphics.effects.elight_fire'] = 'How brightly fireplaces, braziers and other flames light the room round them. 0 is none.',
-    ['graphics.effects.player_light'] ='How bright the light round you is: at night, and indoors or under a roof by day (DirectX 12), where it casts shadows.',
+    ['graphics.effects.player_light'] ='How bright the light round you is. Blue is at night, and in dungeons and your Mog House; amber is by day. By day and indoors it needs DirectX 12.',
+    ['graphics.effects.player_light_at_night'] = 'How bright the light round you is at night, and in dungeons and your Mog House (indoors it needs DirectX 12).',
+    ['graphics.effects.player_light_daytime'] = 'Keeps the light on by day too, with its own strength. By day it needs DirectX 12.',
     ['graphics.effects.player_light_radius'] = 'How wide the pool of light round you is.',
     ['graphics.effects.player_light_warm'] = 'The light\'s colour: 0 is white, 1 a torch\'s orange.',
     ['graphics.effects.player_light_day'] = 'By day, how much darker the world round the pool is, so the light still shows. 0 is no pool by day.',
@@ -5254,7 +5288,8 @@ local TABS = {
             -- switches stay rows of their own, never drawn: a preset keeps night.enabled and night_bright.enabled by them (before
             -- the sliders, so those keys are an effect's), and a reset keeps the night that's on, on. Dark at 0.5 is the default
             -- (2026-12-19)
-            local night = { dark = effect_sub('Dark night', 'night', 0.5, 0.5), bright = effect_sub('Bright night', 'night_bright', 0, 1) }
+            local night = { dark = effect_sub('Dark night', 'night', 0.5, 0.5), bright = effect_sub('Bright night', 'night_bright', 0, 1),
+                            player = M.player_strength() }
             night.dark.show_if = function () return false end
             night.bright.show_if = night.dark.show_if
             night.sliders = { slider('Darkness', FX, 'night', 0.5, 0, 2, 0.05), slider('Moonlight colour', FX, 'night_moon', 0, 0, 1, 0.05),
@@ -5626,13 +5661,16 @@ local TABS = {
                 night.head,
                 night.columns,
                 -- a light hung over the player, shining down: a pool round them (gfx_d3d12.c player_light, both renderers);
-                -- Strength lights the pool at night, Night Off, Dark or Bright (more with Dark night on, where it gives back the
-                -- light Dark night took: gfx_shared.c gfx_player_light); by day the world round it goes darker (Darken around)
+                -- Strength (M.player_strength) lights the pool at night, Night Off, Dark or Bright (more with Dark night on, where it
+                -- gives back the light Dark night took: gfx_shared.c gfx_player_light), indoors, and by day when that is on, with
+                -- DirectX 12 (pl_own); by day the world round it goes darker too (Darken around)
                 effect_sub('Player light', 'player_light', 0, 1),
-                slider('Strength', FX, 'player_light', 1, 0, 2, 0.05),
+                night.player.by_day,
+                night.player.one,
+                night.player.two,
                 slider('Radius', FX, 'player_light_radius', 8, 3, 20, 0.5, '%.1f'),
                 slider('Warm colour', FX, 'player_light_warm', 0.5, 0, 1, 0.05),
-                slider('Darken around by day', FX, 'player_light_day', 0.5, 0, 1, 0.05),
+                night.player.darken,
                 subheader('Moon'),
                 slider('Size', FX, 'moon_size', 1, 0.25, 4, 0.05),
                 slider('Brightness', FX, 'moon_brightness', 1, 0, 2, 0.05),

@@ -601,9 +601,10 @@ typedef struct FxSettings
     float night_moon;
     /* the grade's warmth through the Vana'diel day (GfxScene.day_night): this much warmer by day and cooler at night, outdoors */
     float day_night_warmth;
-    /* the player's light (player_light, gfx_shared.c gfx_player_light): its strength (0 off, to 2), the pool's radius in world
+    /* the player's light (player_light, gfx_shared.c gfx_player_light): its strength (0 off, to 2; at night and by day
+     * apart, under 0 as the first; by day only with player_light_daytime), the pool's radius in world
      * units, its colour (0 white to 1 a torch's orange), and how dark round the pool by day (0 to 1) */
-    float player_light, player_light_radius, player_light_warm, player_light_day;
+    float player_light, player_light_at_night, player_light_by_day, player_light_daytime, player_light_radius, player_light_warm, player_light_day;
     /* the colour grade's tone, -1..1 (0 leaves it as it is): brightness (a gamma, so black and white stay), and how much
      * the darks and the lights are lifted (or pulled down); and its warmth, -1 cool .. 1 warm */
     float brightness, shadows, highlights, warmth;
@@ -8560,6 +8561,9 @@ static const struct
     { "night_moon", offsetof(FxSettings, night_moon), 0.0f },
     { "day_night_warmth", offsetof(FxSettings, day_night_warmth), 0.0f },
     { "player_light", offsetof(FxSettings, player_light), 0.0f },
+    { "player_light_at_night", offsetof(FxSettings, player_light_at_night), -1.0f },
+    { "player_light_by_day", offsetof(FxSettings, player_light_by_day), -1.0f },
+    { "player_light_daytime", offsetof(FxSettings, player_light_daytime), 0.0f },
     { "player_light_radius", offsetof(FxSettings, player_light_radius), 8.0f },
     { "player_light_warm", offsetof(FxSettings, player_light_warm), 0.5f },
     { "player_light_day", offsetof(FxSettings, player_light_day), 0.5f },
@@ -11125,7 +11129,7 @@ static struct
     int emit_any;                  /* a draw went into `emit` since it was cleared (el_clear, el_emit): with none, and no lamp's
                                     * or spell's light, el_run has nothing to lay over the scene */
     uint64_t ran_serial;           /* the frame el_run last lit a scene */
-    float focus[4], own;           /* where the player stands (w 1: known), and GfxScene.own_light: their own light (pl_own) */
+    float focus[4], own;           /* where the player stands (w 1: known), and how strong their own light is (pl_own) */
     float clip_view[16];           /* its clip space back to its view space, and the casters' set it drew (CasterSet.gen; 0: none) */
     uint32_t casters_gen;
     float view[16];                /* the scene's view as el_note had it: the spell lights' world places into view space */
@@ -11183,7 +11187,7 @@ static void el_note(GfxTex* color, GfxTex* depth, int fmt, const GfxScene* s, in
         return;
     g_el.color = color, g_el.depth = depth, g_el.fmt = fmt;
     memcpy(g_el.view, s->view, sizeof g_el.view); /* the spell lights' world places into view space (el_run) */
-    memcpy(g_el.focus, s->focus, sizeof g_el.focus), g_el.own = s->own_light;
+    memcpy(g_el.focus, s->focus, sizeof g_el.focus), g_el.own = g_own_light;
     g_el.casters_gen = mat_inverse(g_el.clip_view, s->proj) ? g_set.gen : 0;
     g_el.present_w = s->present_w, g_el.present_h = s->present_h;
     g_el.warping = s->warping;
@@ -11248,7 +11252,7 @@ static GfxTex* el_part(int k)
 static int el_wanted(float own)
 {
     return (g_fxs.elight > 0.0f && g_fxs.elight_radius > 0.0f) || lamps_on() || g_fxs.elight_spell > 0.0f ||
-           (g_fxs.player_light > 0.0f && own > 0.0f);
+           own > 0.0f;
 }
 
 /* After a draw (gfx_draw): one of the game's that adds light into the noted scene - 3D, blended with the destination
@@ -11288,7 +11292,7 @@ static void el_emit(const GfxDraw* d)
 {
     /* an effect's own model before the scene ended, with the light on: the target begun at the first of them (el_begin) */
     if (d->el_early && g_el.emit_serial != g_serial && g_rt && !g_rt_face && !g_rt_level && g_fxs.fx != 0.0f &&
-        el_wanted(1.0f))
+        el_wanted(g_fxs.player_light))
         el_begin(g_rt);
     if (g_el.emit_serial != g_serial || g_rt != g_el.color || g_rt_face || g_rt_level || !g_el.emit || d->vs.rhw ||
         d->overlay || d->fg_late || d->screen_fx || d->el_lantern == 4 || !d->pipe.blend || d->pipe.dst != 2 || d->pipe.op != 1)
@@ -11475,10 +11479,10 @@ static void lamp_chars(FxU* u, const GfxTex* depth)
     u->llc2[2] = 1.0f;
 }
 
-/* How dark round the player's pool by day (player_light_day): not where the player's light is one of its own (pl_own) */
+/* How dark round the player's pool by day (player_light_day): not indoors, where it is dark already, nor with the light off or the night's alone (player_light_daytime) */
 static float pool_day(const GfxScene* s)
 {
-    return g_fxs.player_light_day * (1.0f - s->own_light);
+    return g_fxs.player_light > 0.0f && g_fxs.player_light_daytime > 0.0f ? g_fxs.player_light_day * (1.0f - s->inside) : 0.0f;
 }
 
 /* The lights for this frame's scene (gfx_d3d12_lights.h): found (pl_gather), into view space (pl_upload), the colours of those that are
@@ -11509,7 +11513,7 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
         float gone[GFX_SPELL_LIGHTS][4];
         gfx_spell_lights(gone);
     }
-    const int pl_on = g_fxs.player_light > 0.0f && g_el.own > 0.0f;
+    const int pl_on = g_el.own > 0.0f;
     if (!(sl_on || ll_strength > 0.0f || pl_on) || !g_fx.pso[FX_ELS] || g_el.view[15] == 0.0f)
         return;
     /* where the camera is and which way it looks, in the world (the view's inverse of the origin and of straight ahead): a flame
@@ -15975,8 +15979,8 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         if (gathers)
             dlss_jitter_now(&u.hand[2]);
         g_night_now = s->night, g_day_night_now = s->day_night;
-        /* (indoors or under a roof it is a light of its own, el_lights, and the pool the dark round it made isn't) */
-        gfx_player_light(s, g_fxs.player_light, g_fxs.player_light_radius, g_fxs.player_light_warm,
+        /* (the night's; by day and indoors it is a light of its own, el_lights, and this is the dark round it in the open) */
+        gfx_player_light(s, gfx_player_light_at(g_fxs.player_light, g_fxs.player_light_at_night), g_fxs.player_light_radius, g_fxs.player_light_warm,
                          pool_day(s), u.plight, u.plight2);
         if ((int)g_fxs.debug == 26 && grass_rings_shown()) /* Render visual 26: the rings' colours kept, their edge band shaded */
             u.grade[3] += 0.5f, grass_rings_view(s->view, s->focus, u.plight, u.plight2); /* (GRASS_RINGS_HLSL) */
@@ -16686,7 +16690,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             if (!dof_late)
                 dof_run(color, &g_fx.src, depth, fmt, &u, vp);
             /* the light from the effects: their uniforms, for el_note once the scene is finished */
-            el_u = el_wanted(s->own_light);
+            el_u = el_wanted(g_own_light);
             if (el_u)
                 memcpy(&g_el.u, &u, sizeof u);
             /* the zone lines' uniforms: the scene's as they are now, with the lines put back */

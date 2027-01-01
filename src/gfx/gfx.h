@@ -611,7 +611,6 @@ typedef struct GfxScene
     /* ... or in a town's house or shop, whose rooms are part of an outdoor zone (d3d8_set_in_sub_area), eased the same: the lamp
      * lights stay on by day under either (gfx_d3d12_lamp_clock.h) */
     float under_roof;
-    float own_light; /* the player's own light (gfx_d3d12_lights.h pl_own), 0 to 1: indoors, and by day under any roof (d3d8_roofs.h roofs_own_light) */
     /* 1: VanaCore's water pass drew this frame over a copy of the depth taken before it (gfx_scene_snapshot) and the sun's shadows
      * are to leave it alone ([graphics] water.shadows 0, d3d8_water.h water_pass): fx_ao takes a pixel whose depth the pass
      * changed as lit, with no occlusion */

@@ -2461,6 +2461,9 @@ end
 -- once, after the most ("45 - 200 s")
 function M.range_text(row, lo, hi)
     local a, b = slider_text(row.parts[1], lo), slider_text(row.parts[2], hi)
+    if row.cross then -- (two of their own: both always, the night's first)
+        return a .. '   ' .. b, { a, b }
+    end
     if a == b then
         return a
     end
@@ -2477,14 +2480,15 @@ end
 local function draw_range(row, id, sx, cy, enabled, alpha, width, value_w)
     local lo_row, hi_row = row.parts[1], row.parts[2]
     local lo, hi = M.read(lo_row), M.read(hi_row)
-    if lo > hi then
+    if lo > hi and not row.cross then
         lo, hi = hi, lo
     end
     if st.drag ~= nil and st.drag.id == id and st.sliding == id then
         lo, hi = st.drag.lo, st.drag.hi
     end
+    local text, texts = M.range_text(row, lo, hi)
     local nlo, nhi, moved, released, reset_clicked, value_clicked = M.range_slider(id, sx, cy, lo, hi, row.min, row.max, row.step, enabled,
-        { text = M.range_text(row, lo, hi), reset = true, can_reset = M.differs(lo_row, lo) or M.differs(hi_row, hi),
+        { text = text, texts = texts, cross = row.cross, reset = true, can_reset = M.differs(lo_row, lo) or M.differs(hi_row, hi),
           alpha = alpha, width = width, value_w = value_w })
     if moved then
         if st.drag == nil and M.edit_note ~= nil then

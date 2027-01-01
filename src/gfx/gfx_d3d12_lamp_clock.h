@@ -21,7 +21,7 @@
 #pragma once
 
 static float g_lamp_share = 1.0f; /* the most any lamp has this scene (lamp_by_clock); the next's draws ask by it before theirs is known */
-static float g_own_light;         /* ... and the player's own light's (GfxScene.own_light) */
+static float g_own_light;         /* ... and how strong the player's own light is (gfx_player_light_own) */
 
 /* the dark weather's share of the lamps, eased */
 static float lamp_weather_ease(const GfxScene* s)
@@ -38,7 +38,8 @@ static float lamp_weather_ease(const GfxScene* s)
 
 static float lamp_by_clock(const GfxScene* s)
 {
-    g_own_light = fminf(fmaxf(s->own_light, 0.0f), 1.0f);
+    g_own_light = gfx_player_light_own(s, g_fxs.player_light, g_fxs.player_light_at_night,
+                                        g_fxs.player_light_daytime > 0.0f ? g_fxs.player_light_by_day : 0.0f);
     static float night = 1.0f;
     const float m = s->vana_minute;
     if (m > 0.0f)
@@ -63,8 +64,8 @@ static float lamps_strength(void)
 }
 
 /* The surfaces' own colour for the lamp lights (alb_replay): every opaque draw kept as a caster, with its textures, while they're on, or
- * the player's own light is (pl_own): by day under a roof it's alone */
+ * the player's own light is (pl_own): by day it's alone */
 static int alb_wanted(void)
 {
-    return g_fxs.fx != 0.0f && (lamps_on() || (g_fxs.player_light > 0.0f && g_own_light > 0.0f));
+    return g_fxs.fx != 0.0f && (lamps_on() || g_own_light > 0.0f);
 }
