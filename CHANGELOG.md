@@ -2,6 +2,30 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.116
+
+### Changed
+- **Stone Relief:** You can now turn it on or off while you play, with no need to restart the game.
+- **Performance:** The game should now run a little smoother, especially with lots of addons loaded or Bloom, God Rays and shadows on.
+- **Addons:** Plugins and addons made only for CatsEyeXI are no longer forced on when you play on other servers or retail.
+
+### Fixed
+- **Windower Addon: GearSwap:** Replies to commands such as /gs disable head should now show in the chat log.
+- **Windower Addon: MountRoulette:** /mr should no longer do nothing after you log in or zone.
+- **Plugins at startup:** A plugin you load with /plugin load should now load at every start.
+- **VanaCore App:** Opening the App should no longer switch off plugins and addons you had set to load at startup.
+- **Settling Snow:** Snow on cliffs should no longer come and go as you move closer or turn the camera.
+- **Settling Snow:** Snow should no longer lie on the water of the lagoon in Lufaise Meadows.
+- **True Sky:** You should no longer see a see-through square hanging in the sky when it's cloudy or windy.
+- **Mass Grass:** Grass should no longer keep vanishing and growing back in very large grassy areas.
+- **Boats:** The land around you should no longer flash while you ride a private server's own boats.
+- **Lower Jeuno:** The round hall under the skylight should no longer be far brighter and more orange than the street outside.
+- **Zone Lighting:** A zone's saved lighting should no longer go missing or follow you into the next zone.
+- **Zone Lighting:** The game should no longer hitch when you enter a zone that has saved lighting.
+- **Stability:** The game should no longer crash or lose its effects when your graphics card is overloaded or low on memory.
+- **Settings:** The game should no longer freeze for a moment when another program is using your settings file.
+- **Settings:** A full disk should no longer damage your settings file, and accented and Japanese text should now save correctly.
+
 ## 0.9.115
 
 ### Fixed
