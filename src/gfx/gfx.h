@@ -844,6 +844,30 @@ int gfx_present_backdrops(const float* rects, int n);
  * blur of both behind each rectangle, then gfx_present_layer's): the windows below the lowest one with a backdrop, so that
  * those are blurred too. NULL for none. Back ends that draw no backdrops never get one. */
 void gfx_present_layer_below(GfxTex* layer);
+/* VanaCore's ImGui viewports: an ImGui window dragged out of the game, drawn in a window of its own. One viewport's
+ * draw data, already in clip space (the caller's projection done), 16-bit indices, and one command per texture/clip.
+ * gfx_viewport_present creates or resizes a swap chain for hwnd, draws and presents it (Direct3D 12 only);
+ * gfx_viewports_ready says whether this back end can. gfx_viewport_forget lets a closed window's swap chain go. */
+typedef struct GfxVpVert { float x, y, u, v, r, g, b, a; } GfxVpVert;
+typedef struct GfxVpCmd
+{
+    float clip[4]; /* client pixels: left, top, right, bottom */
+    uint32_t idx_offset, elem_count, vtx_offset;
+    GfxTex* tex;   /* NULL: skipped */
+} GfxVpCmd;
+typedef struct GfxVpDraw
+{
+    const GfxVpVert* verts;
+    uint32_t nverts, vtx_stride; /* stride: bytes, sizeof GfxVpVert */
+    const uint16_t* indices;
+    uint32_t nindices;
+    const GfxVpCmd* cmds;
+    uint32_t ncmds;
+    float clear[4];
+} GfxVpDraw;
+void gfx_viewport_present(const GfxVpDraw* d, void* hwnd, uint32_t w, uint32_t h);
+void gfx_viewport_forget(void* hwnd);
+int gfx_viewports_ready(void);
 #endif
 /* Waits for the GPU (tests). */
 void gfx_finish(void);

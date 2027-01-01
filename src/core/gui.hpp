@@ -33,6 +33,9 @@ void draw(void* device, unsigned width, unsigned height);
 void draw_own_over(void* device, unsigned width, unsigned height, const std::vector<RECT>& boxes);
 // The device is changing: its textures go.
 void release();
+// After the game's Present (overlay.cpp): the detached ImGui viewports ([client] imgui.viewports), drawn and presented in
+// windows of their own on the renderer (Direct3D 12 only).
+void present_viewports();
 // Between begin_frame and end_frame: ImGui's widgets can be used (not from a command handler).
 bool in_frame();
 

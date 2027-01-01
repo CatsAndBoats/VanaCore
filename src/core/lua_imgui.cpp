@@ -1013,11 +1013,16 @@ int SetWindowPos(lua_State* L)
         const char* name = opt_string(L, 1, "");
         ImVec2 pos = opt_vec2(L, 2, ImVec2(0, 0));
         const int cond = opt_int(L, 3, 0);
+        if (!layout::screen_allows_pos(name, pos.x, pos.y))
+            return 0; // on the second screen: the addon's place for it in the game doesn't apply
         layout::window_pos(name, pos.x, pos.y, cond);
         ImGui::SetWindowPos(name, pos, cond);
     } else {
         ImVec2 pos = opt_vec2(L, 1, ImVec2(0, 0));
         const int cond = opt_int(L, 2, 0);
+        const ImGuiWindow* win = GImGui != nullptr ? GImGui->CurrentWindow : nullptr;
+        if (win != nullptr && !layout::screen_allows_pos(win->Name, pos.x, pos.y))
+            return 0;
         layout::window_pos(nullptr, pos.x, pos.y, cond);
         ImGui::SetWindowPos(pos, cond);
     }

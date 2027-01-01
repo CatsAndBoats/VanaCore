@@ -2602,6 +2602,7 @@ TIPS.rows = {
         .. 'Own thread: typing in other programs does not wait on the game\'s frames.\n'
         .. 'Game\'s thread: as the game sets it.\n'
         .. 'Auto: its own thread, except under Wine / Proton, where it is the game\'s.',
+    ['client.imgui.viewports'] = "The VanaCore Second Screen: one window of its own, on another monitor, that addon and plugin ImGui windows can be shown in. Its bar's \"add panel...\" puts a window on it and \"back\" returns it to the game; \"-\", \"100%\", \"+\", \"match DPI\" and \"background...\" size and colour it. Direct3D 12 or 11. Needs a restart. Off: every window stays in the game.",
     ['client.imgui.font'] = "The font the text in addons' and plugins' ImGui windows draws in. Needs a restart.\n"
         .. "Agave is Ashita's own. The others are the font files in VanaCore's fonts folder and in Windows' fonts.\n"
         .. 'A full path to a .ttf, .otf or .ttc file works too, set in vanacore.ini ([client] imgui.font).',
@@ -4941,6 +4942,8 @@ local TABS = {
             for i, row in ipairs({
                 subheader('Addon windows'),
                 imgui_font_row(),
+                -- the second screen ([client] imgui.viewports, gui.cpp): addon windows in a window of their own on another monitor
+                toggle('Second screen window', 'client', 'imgui.viewports', false, true),
                 subheader('Screenshots'),
                 toggle('Overlay text in screenshots', 'screenshots', 'overlays', true, true),
                 toggle('Copy screenshots to clipboard', 'screenshots', 'clipboard', true),

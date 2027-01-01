@@ -38,14 +38,16 @@ constexpr Row kRows[] = {
     {Row::kHeading, nullptr, nullptr, nullptr, L"Addons", nullptr},
     // /vana's Client > ImGui: read once as the game starts, so it's set here
     {Row::kDropDown, L"client", L"imgui.font", L"", L"Addon windows font", L"The font addons' and plugins' windows use, from the game's next start", -1, 6},
+    // VanaCore.Core.dll's second screen (src\core\gui.cpp): one window of its own for addon panels, on another monitor
+    {Row::kSwitch, L"client", L"imgui.viewports", L"0", L"Second screen window", L"A window of its own, on another monitor: add an addon's panel to it from its \"add panel...\" menu, and \"back\" to bring it into the game again (Direct3D 12 or 11). From the game's next start"},
     // as /vana's Client > Developer > Logging has them (GPU crash data is there only: it reduces FPS), and Game Options > Chat's
     // Save chat logs
     {Row::kHeading, nullptr, nullptr, nullptr, L"Logging", nullptr},
     {Row::kSwitch, L"logging", L"enabled", L"1", L"Enable logs", L"Writes logs\\vanacore.log as the game runs"},
-    {Row::kSwitch, L"logging", L"crashdumps", L"1", L"Crash dumps", L"A full report and a .dmp file when the game crashes", 6},
+    {Row::kSwitch, L"logging", L"crashdumps", L"1", L"Crash dumps", L"A full report and a .dmp file when the game crashes", 7},
     {Row::kSwitch, L"client", L"chatlog", L"0", L"Chat logs", L"Saves the chat to a text file, a new one each day"},
-    {Row::kSwitch, L"logging", L"frametimes", L"0", L"Frame times", L"A line every 10 seconds on where the game's frames go (reduces FPS)", 6},
-    {Row::kSwitch, L"logging", L"zoneload", L"0", L"Zone loading", L"Each zone change's timeline in a file of its own", 6},
+    {Row::kSwitch, L"logging", L"frametimes", L"0", L"Frame times", L"A line every 10 seconds on where the game's frames go (reduces FPS)", 7},
+    {Row::kSwitch, L"logging", L"zoneload", L"0", L"Zone loading", L"Each zone change's timeline in a file of its own", 7},
     // Package Support Files' windows-events.txt (src\core\support_events.hpp)
     {Row::kSwitch, L"logging", L"support.events", L"1", L"Windows events", L"Adds a week of crashes, power losses and hardware errors from Windows to your support files"},
     // src\core\stray_d3d8.hpp; from the game's next start

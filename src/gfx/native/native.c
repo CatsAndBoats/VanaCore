@@ -688,6 +688,20 @@ void vanacore_gfx_set_ui_aspect(float aspect) { d3d8_fe_sync(); user32_set_ui_as
 
 void vanacore_gfx_set_ui_window(int on) { d3d8_fe_sync(); user32_set_ui_window(on); }
 
+/* VanaCore's ImGui viewports (gui.cpp) */
+int vanacore_gfx_viewports_ready(void)
+{
+    d3d8_fe_sync();
+    return gfx_viewports_ready();
+}
+void vanacore_gfx_viewport_present(const VanaVpDraw* d, void* hwnd, uint32_t w, uint32_t h)
+{
+    d3d8_fe_sync();
+    gfx_viewport_present((const GfxVpDraw*)d, hwnd, w, h);
+}
+void vanacore_gfx_viewport_forget(void* hwnd) { gfx_viewport_forget(hwnd); }
+void* vanacore_gfx_texture_gpu(void* d3d8_texture) { return (void*)d3d8_texture_gpu((uint32_t)(uintptr_t)d3d8_texture); }
+
 void vanacore_gfx_set_window_size(uint32_t w, uint32_t h) { /* (the window's, not the front end's) */ user32_set_window_size(w, h); }
 
 /* (the mouse's: from the grid the front end published at its last Present, so no wait for it) */

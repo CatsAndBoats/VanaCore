@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -93,6 +94,28 @@ void end_frame();
 
 // The rectangle (x0, y0)-(x1, y1) of `window`, in its own pixels, as it's drawn (scaled with the window it's part of).
 void visual_rect(const ImGuiWindow* window, float& x0, float& y0, float& x1, float& y1);
+
+// The second screen (gui.cpp, [client] imgui.viewports=1): its viewport's id, and the addon windows assigned to it. An
+// assigned window lives on the second screen, free of its addon's per-frame placement and of the layout layer; every other
+// window is pinned to the game's viewport always, so dragging never detaches one.
+void screen_viewport(unsigned int id);
+unsigned int screen_viewport();
+void screen_set(const char* name, bool on);
+bool screen_is(const char* name);
+const std::set<std::string>& screen_names();
+// The bottom of the second screen's bar (units): panels are kept below it.
+void screen_bar(float height);
+// A panel's place on the second screen (global ImGui units): where it was last at home there.
+void screen_remember_pos(const char* name, float x, float y);
+bool screen_pos_of(const std::string& name, float& x, float& y);
+// False: `name` is a second screen panel and (x, y) is off the screen (an addon pinning its window over the game).
+bool screen_allows_pos(const char* name, float x, float y);
+// Where a window of the game's viewport last rested (not counting a drag in progress): moving it back puts it there.
+bool last_main_pos(const std::string& name, float& x, float& y);
+void main_remember_pos(const char* name, float x, float y);
+// The viewport of the window being drawn (ImGuiViewport*), or nullptr outside one: an addon's foreground/background
+// draw lists go to it, so what it draws over its window stays in the window's viewport (Ashita's own default is the game's).
+void* current_viewport();
 
 // What `owner` ("ashita/fancychat") draws outside ImGui at (x, y), in its windows' own pixels (its D3DX sprites:
 // gdifonts' text and rectangles, laid over its window): when that's inside one of its windows drawn scaled (the smallest,
