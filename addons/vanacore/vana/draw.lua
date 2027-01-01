@@ -130,6 +130,7 @@ M.FA = {
     play = 0xF04B, -- a Preview button's (Zone Name's, Load Screen's)
     pause = 0xF04C, -- the Time of Day bar's play button while it plays
     stop = 0xF04D, -- Developer > Demo Showcase's Play while it plays
+    store = 0xF54E, -- VanaStore's card (Mods > DAT Mods)
     lock_open = 0xF3C1, pointer = 0xF245, -- an addon window's Lock and No Pointer Events (pointer_off: DRAWN)
 }
 
@@ -212,7 +213,7 @@ function M.load_fonts()
     fonts.bold = optional('segoeuib.ttf')
 end
 
--- A font list's pick in its own font (data.lua font_list's `face`, a file in Windows' Fonts): nil until it's there, then
+-- A font list's pick in its own font (data.lua font_list's `face`, a file in Windows' Fonts, or any by its whole path): nil until it's there, then
 -- the font. Added as a list shows it, two a frame (a list opening doesn't stall), and used from the frame after (ImGui
 -- takes a new font up between frames). Kept for the session: ImGui has no removing a font here.
 local faces = { added = {}, frame = -1, n = 0 } -- added[file]: { font, frame } (false: the file didn't load)
@@ -235,7 +236,7 @@ function M.face(file)
                 return nil
             end
             faces.n = faces.n + 1
-            local ok, font = pcall(imgui.AddFontFromFileTTF, windows_fonts() .. file, 18)
+            local ok, font = pcall(imgui.AddFontFromFileTTF, (file:find(':', 1, true) and '' or windows_fonts()) .. file, 18)
             face = ok and font ~= nil and { font, frame } or false
         end
         faces.added[file] = face

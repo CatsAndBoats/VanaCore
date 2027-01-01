@@ -285,8 +285,9 @@ local function page_rows(page)
         for _, list in ipairs({ st.rows.graphics_to_mods or {}, st.rows.options_to_mods or {}, M.dat_mod_rows() }) do
             for _, row in ipairs(list) do
                 if row.kind == 'header' then
-                    -- (Snow Effects goes after Snow Trails, not before it)
-                    section = { name = row.text == 'Snow Effects' and 'snow trails' or (row.text or ''):lower(), at = #sections + 1 }
+                    -- (Snow Effects goes after Snow Trails, not before it; DAT Mods before them all)
+                    local name = row.text == 'Snow Effects' and 'snow trails' or row.text == 'DAT Mods' and '' or (row.text or ''):lower()
+                    section = { name = name, at = #sections + 1 }
                     sections[#sections + 1] = section
                 end
                 local into = section or lead
@@ -550,6 +551,11 @@ local function subtabs_of(page)
         end)
         for at = 2, #subs do
             subs[at].nav_line = order[subs[at]][1] ~= order[subs[at - 1]][1] or nil
+        end
+    end
+    if page.id == 'mods' then -- (DAT Mods, first when it's there, has a line under it)
+        for at, sec in ipairs(subs) do
+            sec.nav_line = at == 2 and subs[1].title == 'DAT Mods' or nil
         end
     end
     local first = subs[1] -- (shown when none is picked: Graphics' first section, not Toggles)
@@ -2199,6 +2205,8 @@ local function row_height(row, sec, room)
         return S(ROW_H) + sub_room(row, sec) + S(8) -- room above it (sub_room) and below it (8): draw_row
     elseif row.kind == 'extension_filter' then
         return S(ROW_H) + S(FILTER_GAP) -- room above it, at the top of the page
+    elseif M.mod_cards.is(row) then
+        return M.mod_cards.height(row) -- Mods > DAT Mods' cards (datmods.lua)
     elseif M.apresets ~= nil and M.apresets.KINDS[row.kind] then
         return M.apresets.height(row, room + S(20)) -- the Addons page's Presets (addonpresets.lua): a card a preset (note_width's 20 back)
     elseif row.kind == 'columns' then
@@ -3855,7 +3863,11 @@ local function draw_row(page, sec, row, x, y, w, ctx)
     end
     local alpha, enabled = row_state(row, ctx)
 
-    if row.kind == 'banner' then
+    if M.mod_cards.is(row) then
+        M.mod_cards.draw(row, id, lx, right, y, alpha, enabled, function (on) changed(row, on, true) end,
+                         function (px, pcy) return draw_dx_pill(dl, sec, row, px, pcy) end)
+        return h
+    elseif row.kind == 'banner' then
         draw_banner(row, lx, right, y + S(4))
         return h
     elseif row.kind == 'discord_card' then
@@ -4827,7 +4839,7 @@ local function draw_section(page, sec, x, y, w, over_title, rows, hy)
             local rh = draw_row(page, sec, row, x, ry, w, ctx)
             ry = ry + rh
             -- (a panel's rows: a faint line between one and the next)
-            if cards ~= nil and cards.cur ~= nil and rh > 0 and i < #list and not M.hy.NOSEP[row.kind] and list[i + 1].kind ~= 'subheader' then
+            if cards ~= nil and cards.cur ~= nil and rh > 0 and i < #list and not M.hy.NOSEP[row.kind] and not M.mod_cards.is(row) and list[i + 1].kind ~= 'subheader' then
                 M.hline(imgui.GetWindowDrawList(), x + S(LEFT), x + w - S(RIGHT), ry, M.hy.LINE, 0.07)
             end
             i = i + 1
@@ -7832,4 +7844,5 @@ vana.events.on('unload', function ()
     end
     close()
     M.release_logo()
+    M.release_mod_pictures()
 end)

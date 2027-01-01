@@ -193,12 +193,12 @@ Unlike XIPivot, which only sees the `ROM*` folders' DATs and the sound files, an
 The log shows each overlay (`Pivot: 2=catseyexi: 318 files (...)`, and how many of its files an overlay before it already has), the FFXI folder once the game loads (`Pivot: the game's files under ...\FINAL FANTASY XI\ come from the overlays first`), and the first files served (`Pivot: FTABLE.DAT from catseyexi`).
 
 ### DAT mods
-Changed game files, such as a new map, that VanaStore's DAT Mods page downloads. Each has a switch in `/vana > Mods > DAT Mods`, off at first (the section is there once a mod is installed):
+Changed game files, such as a new map, that VanaStore's DAT Mods page downloads. VanaStore switches one on as it's installed, and you see it the next time you enter the area. `/vana > Mods > DAT Mods` lists them under Downloaded Mods, each with its picture, name, author and switch, below a card that opens VanaStore (`/store mods`) for more; the section is there once a mod is installed. VanaStore has an Enable or Disable button on each too:
 ```ini
 [datmods]
 train=1   ; the folder's name in datmods; default 0
 ```
-Each is a folder in `datmods` in VanaCore's folder, laid out like the FFXI folder (`datmods\train\ROM\1\20.DAT`), with a `mod.json` that has its name and version. VanaCore uses the ones switched on before every overlay, the server's `catseyexi` included, whether Pivot is on or off; with two that have the same file, the first by folder name serves it. Nothing in the game's own folders changes, so switching one off puts the game's file back.
+Each is a folder in `datmods` in VanaCore's folder, laid out like the FFXI folder (`datmods\train\ROM\1\20.DAT`), with a `mod.json` that has its name, author, version and picture (a file beside it). VanaCore uses the ones switched on before every overlay, the server's `catseyexi` included, whether Pivot is on or off; with two that have the same file, the first by folder name serves it. Nothing in the game's own folders changes, so switching one off puts the game's file back.
 - They need VanaCore's Direct3D 11 or 12 (`[graphics] renderer`), since a mod's models may be packed. With any other renderer, or when Direct3D 11 and 12 don't come up, none is used.
 - A switch applies the next time you enter the area. The first mod you install with Pivot off needs the game restarted, and the panel says so.
 - Only files in `ROM*` and `sound*` folders are used, never a mod's own `VTABLE.DAT` or `FTABLE.DAT`. Presets and Copy Settings leave these switches alone.
