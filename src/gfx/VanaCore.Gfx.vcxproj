@@ -176,6 +176,7 @@
     <ClInclude Include="gfx.h" />
     <ClInclude Include="gfx_bytes.h" />
     <ClInclude Include="gfx_backend.h" />
+    <ClInclude Include="gfx_hlsl_glass.h" />
     <ClInclude Include="gfx_hlsl_water.h" />
     <ClInclude Include="gfx_hlsl_water_mirror.h" />
     <ClInclude Include="gfx_hlsl_water_rays.h" />

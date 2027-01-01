@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Stone Relief's textures for R2, as VanaStore's Downloads page fetches them (VanaCore unpacks them as the game starts:
-src/core/relief_pack.hpp). A texture pack folder (<hash>_<w>x<h>.dds, .n.dds, .h.dds, .uv, kerbs_<zone>.*) into <out>:
+src/core/relief_pack.hpp). A texture pack folder (<hash>_<w>x<h>.dds, .n.dds, .h.dds, .uv, kerbs_<zone>.* and the second
+set's kerbs_<zone>_b.*) into <out>:
 
   stone-relief-<sha256, first 12>.zip   parts under --max MB, a texture's files in one part; named by their hash, so a new
                                         pack has new names and a player downloads only the parts that changed
@@ -21,7 +22,7 @@ import zlib
 from pathlib import Path
 
 FIXED_DATE = (2020, 1, 1, 0, 0, 0)
-NAME = re.compile(r"^(?:[0-9a-f]{16}_\d+x\d+(?:\.n|\.h)?\.(?:dds|uv)|kerbs_\d+(?:\.n|\.h)?\.(?:bin|dds))$")
+NAME = re.compile(r"^(?:[0-9a-f]{16}_\d+x\d+(?:\.n|\.h)?\.(?:dds|uv)|kerbs_\d+(?:_b)?(?:\.n|\.h)?\.(?:bin|dds))$")
 
 
 def packed_size(p):
