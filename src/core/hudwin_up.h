@@ -16,9 +16,9 @@ constexpr const char* kUpLayouts[][2] = {{"target", "menu    targetwi"},
 template <class Pick> bool any_up(Pick pick)
 {
     int count = 0;
-    for (char* node = at<char*>(g_manager, 0); node != nullptr && count < 256; node = at<char*>(node, 0), ++count) {
-        char* window = at<char*>(node, 0x10);
-        if (window != nullptr && at<std::uint32_t>(window, kWinState) != kWinClosed && at<char*>(window, kWindowLayout) != nullptr &&
+    for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && count < 256; node = ref_at<char*>(node, 0), ++count) {
+        char* window = ref_at<char*>(node, 0x10);
+        if (window != nullptr && ref_at<std::uint32_t>(window, kWinState) != kWinClosed && ref_at<char*>(window, kWindowLayout) != nullptr &&
             pick(window))
             return true;
     }
@@ -37,12 +37,12 @@ int up(const char* id)
         return any_up([](char* window) { return over_anchor(window) && table_window(window) == nullptr; }) ? 1 : 0;
     // Menu Content: a window it takes (note_content)
     if (std::strcmp(id, "menucontent") == 0)
-        return any_up([](char* window) { return content_member(window, at<char*>(window, kWindowLayout)); }) ? 1 : 0;
+        return any_up([](char* window) { return content_member(window, ref_at<char*>(window, kWindowLayout)); }) ? 1 : 0;
     // the main menu: its own window, or a list it opened in its place (Config's, its second page, Linkshell's, ...), which
     // closes it (state 0xE) while that's up (in_menu_slot)
     if (std::strcmp(id, "mainmenu") == 0)
         return any_up([](char* window) {
-                   return named(window, "menu    menuwind") || in_menu_slot(at<char*>(window, kWindowLayout));
+                   return named(window, "menu    menuwind") || in_menu_slot(ref_at<char*>(window, kWindowLayout));
                })
                    ? 1
                    : 0;

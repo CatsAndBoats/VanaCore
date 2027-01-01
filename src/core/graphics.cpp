@@ -20,12 +20,14 @@
 #include <cstring>
 #include <ctime>
 #include <cwchar>
-#include <cwctype>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include <vanacore/boot_info.hpp>
+#include <vanacore/encoding.hpp>
+#include <vanacore/files.hpp>
+#include <vanacore/strings.hpp>
 
 #include "../gfx/vanacore_gfx.h"
 #include "addons.hpp"
@@ -83,6 +85,9 @@
 
 namespace vanacore::graphics {
 namespace {
+
+using files::written_at;
+using strings::lower;
 
 // FFXiMain.dll's camera object builds its projection (D3DX's PerspectiveFovRH, kept at +0x154 and sent
 // to the device) with the aspect 1 / (+0x2E8 * +0x2F0). The game sets +0x2F0 from the configured
@@ -219,13 +224,6 @@ struct Snapshotted {
     Snapshotted& operator=(const Snapshotted&) = delete;
 };
 
-std::wstring lower(std::wstring text)
-{
-    for (wchar_t& c : text)
-        c = static_cast<wchar_t>(std::towlower(c));
-    return text;
-}
-
 // The section's keys and values, as GetPrivateProfileString gives them (the first of a key, a value's quotes taken off)
 const std::unordered_map<std::wstring, std::wstring>& snapshot_section(const wchar_t* section)
 {
@@ -295,14 +293,7 @@ int read_int(const wchar_t* section, const wchar_t* key, int fallback)
     return negative ? -static_cast<int>(value) : static_cast<int>(value);
 }
 
-std::string narrow(const std::wstring& text, UINT codepage = CP_UTF8)
-{
-    const int length = WideCharToMultiByte(codepage, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string out(length > 0 ? length - 1 : 0, '\0');
-    if (length > 1)
-        WideCharToMultiByte(codepage, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 void log_line(const char* line)
 {
@@ -492,13 +483,6 @@ float game_shape()
     unsigned w = 0, h = 0;
     ui::game_screen(w, h);
     return w != 0 && h != 0 ? static_cast<float>(w) / static_cast<float>(h) : 0.0f;
-}
-
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
 }
 
 // antialias=off|fxaa: true for FXAA
@@ -1236,16 +1220,6 @@ void apply_live(When when)
                    changed.c_str());
 }
 
-// The window's shape (width over height), or 0 while it has no size.
-float window_shape()
-{
-    RECT client{};
-    const HWND window = window::handle();
-    if (window == nullptr || !GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0)
-        return 0.0f;
-    return static_cast<float>(client.right) / static_cast<float>(client.bottom);
-}
-
 // The character creator's scene, projected for 4:3, projected for `ratio` instead: its shape and what's worked out
 // from it, as its own field-of-view setter does. A shape the game sets again is taken up at the next frame.
 void fix_scene_aspect(float ratio)
@@ -1288,7 +1262,7 @@ void fix_aspect()
         else
             log::write(L"Graphics: aspect ratio: couldn't find the character creator's scene; it keeps its shape");
     }
-    const float ratio = g_aspect > 0 ? g_aspect : window_shape();
+    const float ratio = g_aspect > 0 ? g_aspect : window::shape();
     if (!(ratio > 0))
         return;
     auto* camera = g_aspect_global != 0 ? *reinterpret_cast<std::uint8_t* const*>(g_aspect_global) : nullptr;
@@ -1382,7 +1356,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
         if (!g_d3d11 && read_fsr(false, scale) >= 0)
             log::write(L"Graphics: [graphics] fsr is on but FSR needs renderer=d3d12 or d3d11; FSR stays off");
     }
-    g_ini_time = ini_time();
+    g_ini_time = written_at(g_ini);
     apply_live(When::Startup);
     if (!g_d3d12 && !g_d3d11) {
         if (g_ui_aspect > 0 || !read(L"graphics", L"textures").empty() || read_antialias() ||
@@ -1989,7 +1963,7 @@ Waiting waiting()
 
 void reload()
 {
-    g_ini_time = ini_time(); // this change is applied now: not again when on_frame sees the file changed
+    g_ini_time = written_at(g_ini); // this change is applied now: not again when on_frame sees the file changed
     apply_live(When::Quiet);
 }
 
@@ -2214,7 +2188,6 @@ void track_grass_centre()
 // Whether the zone is lit by a fixed light alone, as its model DAT says (zonefloor::fixed_light), read once a zone and handed
 // over each frame (vanacore_gfx_set_fixed_light). d3d8_sun.c otherwise judges by watching whether the zone's light moves with
 // the clock, and Palborough Mines, whose every environment is a fixed light's, had the sun's shadows (a player, 2026-11-04).
-// The model DAT as zonelines.cpp finds it: file id 100 + the zone below 0x100, 0x147B3 + (zone - 0x100) from there.
 // sky_lit: its DAT says the sky lights it, so a Mog House's patio isn't taken for a room of it (d3d8_sun.c in_room)
 bool track_fixed_light(unsigned zone, bool& sky_lit)
 {
@@ -2224,7 +2197,7 @@ bool track_fixed_light(unsigned zone, bool& sky_lit)
     if (zone != looked) {
         looked = zone;
         std::vector<std::uint8_t> dat;
-        const std::uint32_t file = zone >= zone_casters::kRoom ? 100u + zone - zone_casters::kRoom : zone < 0x100 ? 100u + zone : 0x147B3u + (zone - 0x100u);
+        const std::uint32_t file = zone_casters::model_file(static_cast<int>(zone));
         const int light = zone != 0 && dats::read(file, dat) ? zonefloor::fixed_light(dat) : -1;
         zonelights::set(dat, zone, g_dir); // the lamp lights'
         if ((light == 1) != (fixed != 0))
@@ -2361,7 +2334,7 @@ void on_frame()
         g_damage.sharp = sharp_damage;
         vanacore_gfx_fx_set("names_native", g_d3d12 && (sharp_names || sharp_damage) ? 1.0f : 0.0f);
     }
-    nameplates::apply(g_nameplates_fix, g_nameplates_spaced, g_nameplate_gap, window_shape(), g_names);
+    nameplates::apply(g_nameplates_fix, g_nameplates_spaced, g_nameplate_gap, window::shape(), g_names);
     damagetext::apply(g_damage);
     // the window's shape for [ui] aspect: the size it was made at, what Windows took of it for the title bar and borders
     // left out (window::made_size), so a windowed game whose title bar didn't fit the screen keeps its interface filling
@@ -2436,7 +2409,7 @@ void on_frame()
                         "VanaCore");
         }
     }
-    const FILETIME time = ini_time();
+    const FILETIME time = written_at(g_ini);
     if (CompareFileTime(&time, &g_ini_time) != 0) {
         g_ini_time = time;
         apply_live(When::Reload);

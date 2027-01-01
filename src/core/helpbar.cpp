@@ -16,6 +16,8 @@
 namespace vanacore::helpbar {
 namespace {
 
+using scan::call_target;
+
 // The help bar is three windows of the menu manager, each with a layout named in the game's data (16 characters at the
 // layout's +0x46, a window's +4 being its layout): "menu    helpwind" (the long bar), "menu    titlewin" (the box at
 // its left) and, for network.panel, "menu    netstat " (the Network window).
@@ -71,13 +73,6 @@ void __fastcall label_hook(void* sprite, void*, int x, int y, std::uint32_t colo
 {
     if (g_label)
         g_label_game(sprite, x, y, colour, a, b);
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
 }
 
 // A call's offset, written in one store (the game's thread runs this code)

@@ -15,6 +15,7 @@
 #include <random>
 #include <string>
 #include <tuple>
+#include "../../src/shared/vanacore/ellipsis.hpp"
 
 namespace vcapp::ui {
 
@@ -515,18 +516,7 @@ void Canvas::text_centred(const std::wstring& text, Font font, float cx, float c
 
 std::wstring Canvas::fit(const std::wstring& text, Font font, float room, bool from_start) const
 {
-    if (text_width(text, font) <= room)
-        return text;
-    auto cut = [&](std::size_t keep) { return from_start ? L"\x2026" + text.substr(text.size() - keep) : text.substr(0, keep) + L"\x2026"; };
-    std::size_t lo = 0, hi = text.size();
-    while (lo < hi) {
-        const std::size_t keep = (lo + hi + 1) / 2;
-        if (text_width(cut(keep), font) <= room)
-            lo = keep;
-        else
-            hi = keep - 1;
-    }
-    return cut(lo);
+    return vanacore::fit_text(text, room, from_start, [&](const std::wstring& cut) { return text_width(cut, font); });
 }
 
 // The image's bitmap on this render target, made the first time it's drawn (and again after the target is)

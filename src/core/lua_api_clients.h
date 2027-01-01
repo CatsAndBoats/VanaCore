@@ -25,7 +25,7 @@ int clients_list(lua_State* L)
 // was written.
 int clients_set_main(lua_State* L)
 {
-    const std::wstring name = widen(luaL_optstring(L, 1, ""));
+    const std::wstring name = wide(luaL_optstring(L, 1, ""));
     lua_pushboolean(L, clients::set_main(name));
     return 1;
 }

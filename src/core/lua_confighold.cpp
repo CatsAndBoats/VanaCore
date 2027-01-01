@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "ini.hpp"
 #include "overlay.hpp"
 #include "settings.hpp"
@@ -14,15 +16,7 @@
 namespace vanacore::lua_confighold {
 namespace {
 
-std::wstring widen(const char* text)
-{
-    const int length = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
-    if (length <= 1)
-        return {};
-    std::wstring out(static_cast<size_t>(length - 1), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text, -1, out.data(), length);
-    return out;
-}
+using encoding::wide;
 
 // The value at `at` as config.set writes it: as text, nil the key taken out
 void read_value(lua_State* L, int at, ini::Change& change)
@@ -34,7 +28,7 @@ void read_value(lua_State* L, int at, ini::Change& change)
     lua_pushvalue(L, at);
     lua_call(L, 1, 1);
     const char* text = lua_tostring(L, -1);
-    change.value = widen(text != nullptr ? text : "");
+    change.value = wide(text != nullptr ? text : "");
     lua_pop(L, 1);
 }
 
@@ -56,7 +50,7 @@ int config_set_all(lua_State* L)
             lua_pushboolean(L, 0); // not { section, key, value }: nothing written
             return 1;
         }
-        ini::Change change{widen(lua_tostring(L, 3)), widen(lua_tostring(L, 4)), std::wstring(), false};
+        ini::Change change{wide(lua_tostring(L, 3)), wide(lua_tostring(L, 4)), std::wstring(), false};
         read_value(L, 5, change);
         changes.push_back(std::move(change));
     }
@@ -71,7 +65,7 @@ int config_hold(lua_State* L)
 {
     const char* section = luaL_checkstring(L, 1);
     const char* key = luaL_checkstring(L, 2);
-    ini::Change change{widen(section), widen(key), std::wstring(), false};
+    ini::Change change{wide(section), wide(key), std::wstring(), false};
     read_value(L, 3, change);
     const bool ok = ini::hold(std::vector<ini::Change>{change});
     if (ok)

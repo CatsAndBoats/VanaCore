@@ -26,4 +26,13 @@ inline void set_string(lua_State* L, const char* key, const std::string& value)
     lua_setfield(L, -2, key);
 }
 
+// The boolean `key` of the table at `table`; `fallback` when it isn't one
+inline bool get_bool(lua_State* L, int table, const char* key, bool fallback)
+{
+    lua_getfield(L, table, key);
+    const bool value = lua_type(L, -1) == LUA_TBOOLEAN ? lua_toboolean(L, -1) != 0 : fallback;
+    lua_pop(L, 1);
+    return value;
+}
+
 } // namespace vanacore::lua_fields

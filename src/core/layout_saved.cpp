@@ -7,10 +7,14 @@
 #include <cstdlib>
 #include <string_view>
 
+#include <vanacore/encoding.hpp>
+
 #include "ini.hpp"
 
 namespace vanacore::layout::saved {
 namespace {
+
+using encoding::ascii;
 
 constexpr const wchar_t* kSection = L"addons.layout";
 constexpr float kSame = 1.5f; // moves this alike are the same one, each place rounded to a pixel on its own
@@ -82,14 +86,6 @@ std::string_view until(std::string_view& text, char end)
     const std::string_view part = text.substr(0, at);
     text.remove_prefix(at == std::string_view::npos ? text.size() : at + 1);
     return part;
-}
-
-std::string narrow(const std::wstring& text)
-{
-    std::string out;
-    for (const wchar_t c : text)
-        out += c < 0x80 ? static_cast<char>(c) : '?';
-    return out;
 }
 
 // One way across or down: the room there is for something `size` long (about as big as the screen: the screen)
@@ -192,7 +188,7 @@ void load(const std::wstring& ini, Places& places)
         const int id = _wtoi(value.key.c_str());
         std::string name;
         Place place;
-        if (id <= 0 || _wcsicmp(value.section.c_str(), kSection) != 0 || !decode(narrow(value.value), name, place))
+        if (id <= 0 || _wcsicmp(value.section.c_str(), kSection) != 0 || !decode(ascii(value.value), name, place))
             continue;
         place.id = id;
         places[name] = std::move(place);

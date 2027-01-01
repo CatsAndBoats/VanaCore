@@ -186,6 +186,29 @@ void refused(const std::wstring& mine, const std::wstring& shared)
     check(!exists(mine), "a deleted settings file stays deleted");
 }
 
+// 10. a settings file that isn't UTF-16: what's written is in the file's own encoding, every other byte as it was
+void encodings(const std::wstring& path)
+{
+    namespace ini = vanacore::ini;
+    const auto put = [&](const std::string& bytes) {
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        DWORD written = 0;
+        WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+        CloseHandle(file);
+    };
+    const std::vector<ini::Change> changes{{L"client", L"folder", L"caf\u00e9"}, {L"client", L"name", L"\u6771\u4eac"}, {L"new", L"key", L"\u00e9"}};
+    put("\xEF\xBB\xBF[client]\n; \xC3\xBC note\nfolder=x\n;name=y\n");
+    check(ini::set(path, changes), "a UTF-8 file (with its byte order mark) changed");
+    check(read_bytes(path) == "\xEF\xBB\xBF[client]\n; \xC3\xBC note\nfolder=caf\xC3\xA9\nname=\xE6\x9D\xB1\xE4\xBA\xAC\n\n[new]\nkey=\xC3\xA9\n",
+          "what's written is UTF-8, the rest as it was");
+    std::vector<ini::Value> values;
+    check(ini::load(path, values) && values.size() == 3 && values[0].value == L"caf\u00e9" && values[1].value == L"\u6771\u4eac", "and is read back");
+    put("[client]\r\n; \xFC\x81 note\r\nfolder=x");
+    check(ini::set(path, {{L"client", L"folder", L"y"}, {L"client", L"other", L"1"}}), "a file without a mark changed");
+    check(read_bytes(path) == "[client]\r\n; \xFC\x81 note\r\nfolder=y\r\nother=1\r\n", "the rest of it is as it was, byte for byte");
+    DeleteFileW(path.c_str());
+}
+
 int main()
 {
     namespace settings = vanacore::settings;
@@ -358,6 +381,7 @@ int main()
     check(!exists(copy2 + L".writing"), "no .writing file left");
 
     refused(mine, file); // 9
+    encodings(mine); // 10
 
     // cleanup: temp files only
     for (const std::wstring& path : {file, mine, other})

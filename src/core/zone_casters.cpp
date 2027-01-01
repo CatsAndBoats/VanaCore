@@ -81,14 +81,6 @@ constexpr std::ptrdiff_t kShownAt = 8;
 constexpr char kRenderer[] = "8B 0D ?? ?? ?? ?? 89 44 24 78 83 C4 08 39 A9 98 94 03 00";
 constexpr std::ptrdiff_t kRendererAt = 2;
 
-// The zone's model DAT, as grass_floors.cpp finds it
-std::uint32_t model_file(int zone)
-{
-    if (zone >= kRoom)
-        return 100u + static_cast<std::uint32_t>(zone - kRoom);
-    return zone < 0x100 ? 100u + static_cast<std::uint32_t>(zone) : 0x147B3u + static_cast<std::uint32_t>(zone - 0x100);
-}
-
 // The canopy: over a grid laid on the whole zone, the highest cut-out surface over each cell - a tree's leaves, an awning's
 // cloth. The roofs are the zone's solid parts alone (shelter.cpp), none of these, so the settling
 // snow lay as thick under a tree as in the open; with this it lies thinner there (gfx: d3d8_canopy.h, snow_open). Laid here, on

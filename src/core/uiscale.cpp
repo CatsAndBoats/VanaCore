@@ -11,6 +11,7 @@
 
 #include "graphics.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "registry.hpp"
 #include "scan.hpp"
 #include "ui.hpp"
@@ -18,6 +19,10 @@
 
 namespace vanacore::uiscale {
 namespace {
+
+using mem::ref_at;
+using scan::call_target;
+using scan::operand;
 
 // The game's display set up at its start (FFXiMain FUN_10010c00, once, 2025-12-26): the scene object (Ashita's
 // "CYmdb", which libs\scaling reads) takes the back buffer's size from the graphics object (+0x15c, +0x160) at +0x10,
@@ -110,21 +115,6 @@ Resize g_resize = nullptr;
 LogLayout g_log_layout = nullptr;
 ConfigGet g_config_get = nullptr;
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
-template <typename T> T operand(std::uintptr_t site, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<const T*>(site + offset);
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    return call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1);
-}
-
 std::wstring read_text(const wchar_t* ini)
 {
     wchar_t value[64] = {};
@@ -197,8 +187,8 @@ void release(void* object)
 char* log_window(int index, char*& log)
 {
     log = g_logs[index] != nullptr ? *g_logs[index] : nullptr;
-    char* window = log != nullptr ? at<char*>(log, 8) : nullptr;
-    return window != nullptr && at<char*>(window, 0xC) == log ? window : nullptr;
+    char* window = log != nullptr ? ref_at<char*>(log, 8) : nullptr;
+    return window != nullptr && ref_at<char*>(window, 0xC) == log ? window : nullptr;
 }
 
 // The chat logs lay themselves out from the area, as the Config's chat width settings do it. That layout (FUN_10161850,
@@ -219,9 +209,9 @@ void logs_follow(const int heights[2])
         g_log_layout(log);
         if (heights[i] <= 0 || g_resize == nullptr)
             continue;
-        const int left = at<short>(window, kWinFrame), right = at<short>(window, kWinFrame + 4);
-        const int bottom = at<short>(window, kWinFrame + 6);
-        if (bottom - at<short>(window, kWinFrame + 2) != heights[i])
+        const int left = ref_at<short>(window, kWinFrame), right = ref_at<short>(window, kWinFrame + 4);
+        const int bottom = ref_at<short>(window, kWinFrame + 6);
+        if (bottom - ref_at<short>(window, kWinFrame + 2) != heights[i])
             g_resize(window, left, bottom - heights[i], right - left, heights[i], 1, 0, 0);
     }
 }
@@ -238,30 +228,30 @@ void windows_follow(int w0, int h0, int w1, int h1)
     for (int i = 0; i < 2; ++i) {
         char* log = nullptr;
         if (char* window = log_window(i, log); window != nullptr)
-            log_heights[i] = at<short>(window, kWinFrame + 6) - at<short>(window, kWinFrame + 2);
+            log_heights[i] = ref_at<short>(window, kWinFrame + 6) - ref_at<short>(window, kWinFrame + 2);
     }
     // (the windows only with SetLocate found; the logs, the help line and the anchors' tops whatever)
-    for (char* node = g_set_locate != nullptr ? at<char*>(g_manager, 0) : nullptr; node != nullptr && count < 512;
-         node = at<char*>(node, 0), ++count) {
-        char* window = at<char*>(node, 0x10);
-        if (window == nullptr || at<std::uint8_t>(node, 0x14) != 0 || at<std::uint8_t>(window, kWinDeleting) != 0)
+    for (char* node = g_set_locate != nullptr ? ref_at<char*>(g_manager, 0) : nullptr; node != nullptr && count < 512;
+         node = ref_at<char*>(node, 0), ++count) {
+        char* window = ref_at<char*>(node, 0x10);
+        if (window == nullptr || ref_at<std::uint8_t>(node, 0x14) != 0 || ref_at<std::uint8_t>(window, kWinDeleting) != 0)
             continue;
-        char* layout = at<char*>(window, kWinLayout);
-        char* parsed = layout != nullptr ? at<char*>(layout, 8) : nullptr;
-        char* block = parsed != nullptr ? at<char*>(parsed, 0) : nullptr;
+        char* layout = ref_at<char*>(window, kWinLayout);
+        char* parsed = layout != nullptr ? ref_at<char*>(layout, 8) : nullptr;
+        char* block = parsed != nullptr ? ref_at<char*>(parsed, 0) : nullptr;
         if (block == nullptr)
             continue;
-        const int anchor = at<std::uint8_t>(block, 0x13);
-        const int x = at<short>(window, kWinX), y = at<short>(window, kWinY);
+        const int anchor = ref_at<std::uint8_t>(block, 0x13);
+        const int x = ref_at<short>(window, kWinX), y = ref_at<short>(window, kWinY);
         // where its frame is: the game centres a window (FUN_1011a8c0 and the like) with its resize, which moves the frame
         // alone, never SetLocate's place (+0x52) - that keeps the place it opened at, so the centring is told by the frame
-        const int fx = at<short>(window, kWinFrame), fy = at<short>(window, kWinFrame + 2);
-        const int fw = at<short>(window, kWinFrame + 4) - fx, fh = at<short>(window, kWinFrame + 6) - fy;
+        const int fx = ref_at<short>(window, kWinFrame), fy = ref_at<short>(window, kWinFrame + 2);
+        const int fw = ref_at<short>(window, kWinFrame + 4) - fx, fh = ref_at<short>(window, kWinFrame + 6) - fy;
         int ax = 0, ay = 0;
-        if (at<std::uint8_t>(window, kWinScaled) != 0) {
+        if (ref_at<std::uint8_t>(window, kWinScaled) != 0) {
             ax = w0 != 0 ? x * w1 / w0 - x : 0, ay = h0 != 0 ? y * h1 / h0 - y : 0;
-        } else if (anchor == 0 && fx == at<short>(window, kWinOpened) + (w0 - 512) / 2 &&
-                   fy == at<short>(window, kWinOpened + 2) + (h0 - 448) / 2) {
+        } else if (anchor == 0 && fx == ref_at<short>(window, kWinOpened) + (w0 - 512) / 2 &&
+                   fy == ref_at<short>(window, kWinOpened + 2) + (h0 - 448) / 2) {
             // centred as it opened (its place as opened plus half the area's room past 512 x 448)
             ax = (w1 - 512) / 2 - (w0 - 512) / 2, ay = (h1 - 448) / 2 - (h0 - 448) / 2;
             if (ax != 0 || ay != 0)
@@ -273,7 +263,7 @@ void windows_follow(int w0, int h0, int w1, int h1)
         if (ax == 0 && ay == 0)
             continue;
         for (int k = 0; k < 4; ++k)
-            at<short>(window, kWinOpened + 2 * k) = static_cast<short>(at<short>(window, kWinOpened + 2 * k) + (k & 1 ? ay : ax));
+            ref_at<short>(window, kWinOpened + 2 * k) = static_cast<short>(ref_at<short>(window, kWinOpened + 2 * k) + (k & 1 ? ay : ax));
         g_set_locate(window, x + ax, y + ay);
         // SetLocate puts the frame at the place. The party list's sits lower, on the bottom of room for 6 rows (opened
         // there, the frame only as tall as its members): moved by the same, or a short list hangs where 6 rows' top is.
@@ -284,20 +274,20 @@ void windows_follow(int w0, int h0, int w1, int h1)
     // The help line is its layout's width plus a share of the area's past 512, measured when it opens: the share found
     // from its width now and given of the new area.
     char* help = g_help != nullptr ? *g_help : nullptr;
-    char* line = help != nullptr ? at<char*>(help, 8) : nullptr;
-    char* layout = line != nullptr ? at<char*>(line, kWinLayout) : nullptr;
-    char* parsed = layout != nullptr ? at<char*>(layout, 8) : nullptr;
-    char* block = parsed != nullptr ? at<char*>(parsed, 0) : nullptr;
+    char* line = help != nullptr ? ref_at<char*>(help, 8) : nullptr;
+    char* layout = line != nullptr ? ref_at<char*>(line, kWinLayout) : nullptr;
+    char* parsed = layout != nullptr ? ref_at<char*>(layout, 8) : nullptr;
+    char* block = parsed != nullptr ? ref_at<char*>(parsed, 0) : nullptr;
     if (block != nullptr && g_resize != nullptr && w0 > 0) {
-        const int x1 = at<short>(line, kWinFrame), y1 = at<short>(line, kWinFrame + 2), x2 = at<short>(line, kWinFrame + 4),
-                  y2 = at<short>(line, kWinFrame + 6), own = at<short>(block, 0xA);
+        const int x1 = ref_at<short>(line, kWinFrame), y1 = ref_at<short>(line, kWinFrame + 2), x2 = ref_at<short>(line, kWinFrame + 4),
+                  y2 = ref_at<short>(line, kWinFrame + 6), own = ref_at<short>(block, 0xA);
         const int width = static_cast<int>(std::lround(static_cast<double>(x2 - x1 - own + 512) * w1 / w0)) + own - 512;
         if (width > 16)
             g_resize(line, x1, y1, width, y2 - y1, 1, 0, 0);
     }
     // the windows over the chat placed again at the next frame's layout
     for (int slot = 0; slot < 5; ++slot)
-        at<short>(g_manager, kAnchorTops + slot * 2) = -32768;
+        ref_at<short>(g_manager, kAnchorTops + slot * 2) = -32768;
 }
 
 // The menus at width x height: the menu target made again at that size (none at the back buffer's: the interface drawn
@@ -305,22 +295,22 @@ void windows_follow(int w0, int h0, int w1, int h1)
 // manager's area).
 void apply(char* gfx, char* scene, int width, int height)
 {
-    const int back_w = at<std::uint16_t>(scene, kSceneBack), back_h = at<std::uint16_t>(scene, kSceneBack + 2);
-    const int left = at<short>(g_manager, kAreaLeft), top = at<short>(g_manager, kAreaLeft + 2);
-    const int w0 = at<short>(g_manager, kAreaRight) - left, h0 = at<short>(g_manager, kAreaRight + 2) - top;
+    const int back_w = ref_at<std::uint16_t>(scene, kSceneBack), back_h = ref_at<std::uint16_t>(scene, kSceneBack + 2);
+    const int left = ref_at<short>(g_manager, kAreaLeft), top = ref_at<short>(g_manager, kAreaLeft + 2);
+    const int w0 = ref_at<short>(g_manager, kAreaRight) - left, h0 = ref_at<short>(g_manager, kAreaRight + 2) - top;
     const bool wants_target = width != back_w || height != back_h;
-    if (width == at<std::uint16_t>(scene, kSceneMenus) && height == at<std::uint16_t>(scene, kSceneMenus + 2) &&
-        (at<void*>(gfx, kGfxTarget) != nullptr) == wants_target)
+    if (width == ref_at<std::uint16_t>(scene, kSceneMenus) && height == ref_at<std::uint16_t>(scene, kSceneMenus + 2) &&
+        (ref_at<void*>(gfx, kGfxTarget) != nullptr) == wants_target)
         return;
-    release(at<void*>(gfx, kGfxTarget));
-    release(at<void*>(gfx, kGfxTargetDepth));
-    at<void*>(gfx, kGfxTarget) = nullptr, at<void*>(gfx, kGfxTargetDepth) = nullptr;
+    release(ref_at<void*>(gfx, kGfxTarget));
+    release(ref_at<void*>(gfx, kGfxTargetDepth));
+    ref_at<void*>(gfx, kGfxTarget) = nullptr, ref_at<void*>(gfx, kGfxTargetDepth) = nullptr;
     if (wants_target) {
         void* out = nullptr;
         void* texture = g_create_target(gfx, width, height, &out, 1, 0);
         void* depth = texture != nullptr ? g_create_depth(gfx, width, height) : nullptr;
         if (texture != nullptr && depth != nullptr) {
-            at<void*>(gfx, kGfxTarget) = texture, at<void*>(gfx, kGfxTargetDepth) = depth;
+            ref_at<void*>(gfx, kGfxTarget) = texture, ref_at<void*>(gfx, kGfxTargetDepth) = depth;
         } else {
             // as the game does when it can't: the interface on the back buffer, at its size
             release(texture), release(depth);
@@ -330,10 +320,10 @@ void apply(char* gfx, char* scene, int width, int height)
         }
     }
     *g_menu_width = static_cast<std::uint32_t>(width), *g_menu_height = static_cast<std::uint32_t>(height);
-    at<std::uint16_t>(scene, kSceneMenus) = static_cast<std::uint16_t>(width);
-    at<std::uint16_t>(scene, kSceneMenus + 2) = static_cast<std::uint16_t>(height);
-    at<short>(g_manager, kAreaRight) = static_cast<short>(left + width);
-    at<short>(g_manager, kAreaRight + 2) = static_cast<short>(top + height);
+    ref_at<std::uint16_t>(scene, kSceneMenus) = static_cast<std::uint16_t>(width);
+    ref_at<std::uint16_t>(scene, kSceneMenus + 2) = static_cast<std::uint16_t>(height);
+    ref_at<short>(g_manager, kAreaRight) = static_cast<short>(left + width);
+    ref_at<short>(g_manager, kAreaRight + 2) = static_cast<short>(top + height);
     // The chat logs' copy of the viewport: the new size, as their next lines drawn keep it. A log kept closed draws none
     // (fancychat's, chat.hide), so it held the size before and fancychat measured the closed log against it: with the
     // menus smaller, its top was far enough up to read as opened, and fancychat's chat windows hid till a bigger size.
@@ -460,11 +450,11 @@ void follow_window()
         return;
     char* scene = *g_scene;
     long width = 0, height = 0;
-    if (!following(at<std::uint16_t>(scene, kSceneBack), at<std::uint16_t>(scene, kSceneBack + 2), width, height))
+    if (!following(ref_at<std::uint16_t>(scene, kSceneBack), ref_at<std::uint16_t>(scene, kSceneBack + 2), width, height))
         return;
     const bool held = width == g_fit_seen_w && height == g_fit_seen_h;
     g_fit_seen_w = width, g_fit_seen_h = height;
-    if (held && (width != at<std::uint16_t>(scene, kSceneMenus) || height != at<std::uint16_t>(scene, kSceneMenus + 2)))
+    if (held && (width != ref_at<std::uint16_t>(scene, kSceneMenus) || height != ref_at<std::uint16_t>(scene, kSceneMenus + 2)))
         g_pending = true;
 }
 
@@ -527,7 +517,7 @@ void after_present()
     unsigned resized_w = 0, resized_h = 0;
     g_resized_menus = unset() && window::resized_client(resized_w, resized_h);
     g_window_shaped = graphics::ui_window();
-    if (!wanted_size(at<std::uint16_t>(scene, kSceneBack), at<std::uint16_t>(scene, kSceneBack + 2), width, height)) {
+    if (!wanted_size(ref_at<std::uint16_t>(scene, kSceneBack), ref_at<std::uint16_t>(scene, kSceneBack + 2), width, height)) {
         if (g_share > 0)
             return;
         log::write(L"Interface: [ffxi] resolution.ui=%ls isn't a size, auto, auto-<percent>, window or window-<percent>: the "
@@ -552,7 +542,7 @@ std::uint32_t menu_target(bool& known)
     if (gfx == nullptr)
         return 0;
     known = true;
-    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(at<void*>(gfx, kGfxTarget)));
+    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(ref_at<void*>(gfx, kGfxTarget)));
 }
 
 } // namespace vanacore::uiscale

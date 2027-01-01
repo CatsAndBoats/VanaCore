@@ -12,10 +12,13 @@
 #include "chatfont.hpp"
 #include "jplabels_data.h"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::jplabels {
 namespace {
+
+using mem::value_at;
 
 // The game's language, in its settings (statuswindow.cpp's, found there only for its own hooks): the getter of the language's
 // own menu sheets (FUN_10259b10): mov ecx,[settings]; mov dl,[ecx+18h]; mov eax,[ecx+8]; test dl,dl; jns; cmp eax,2; jz;
@@ -59,13 +62,6 @@ bool g_looked = false;
 std::unordered_map<std::uint64_t, int> g_parts; // a picture (sheet, u, v, w, h) to its data::kParts index
 std::unordered_map<std::string, int> g_labels;  // a label's parts (their indices, 2 bytes each) to its data::kLabels index
 
-template <typename T> T at(const void* base, std::ptrdiff_t offset)
-{
-    T value;
-    std::memcpy(&value, static_cast<const char*>(base) + offset, sizeof value);
-    return value;
-}
-
 std::uint64_t picture(int sheet, int u, int v, int w, int h)
 {
     return static_cast<std::uint64_t>(sheet) << 48 | static_cast<std::uint64_t>(u & 0xFFF) << 36 |
@@ -101,7 +97,7 @@ bool find_settings()
         log::write(L"True Font: the game's language wasn't found in FFXiMain.dll: its menus' labels in Japanese stay the game's");
         return true;
     }
-    g_settings = at<char* const*>(reinterpret_cast<const void*>(found), kSettingsAt);
+    g_settings = value_at<char* const*>(reinterpret_cast<const void*>(found), kSettingsAt);
     build_tables();
     log::write(L"True Font: the Japanese menus' labels: %d of them known, of %d pictures", static_cast<int>(g_labels.size()),
                static_cast<int>(g_parts.size()));
@@ -111,7 +107,7 @@ bool find_settings()
 bool japanese()
 {
     const char* settings = g_settings != nullptr ? *g_settings : nullptr;
-    return settings != nullptr && at<int>(settings, kLanguageAt) == 0;
+    return settings != nullptr && value_at<int>(settings, kLanguageAt) == 0;
 }
 
 // The Japanese label sheet `quad` draws from (data::kSheets), -1 another
@@ -193,18 +189,18 @@ void group_pass(Frame& f, bool shadow)
 bool collect(Frame& f, const void* shape)
 {
     __try {
-        const char* node = at<const char*>(shape, kShapeList);
-        const int quads = at<int>(shape, kShapeCount);
-        for (int i = 0; i < quads && i < kQuadsMost && node != nullptr; ++i, node = at<const char*>(node, 0)) {
-            const char* quad = at<const char*>(node, kNodeQuad);
+        const char* node = value_at<const char*>(shape, kShapeList);
+        const int quads = value_at<int>(shape, kShapeCount);
+        for (int i = 0; i < quads && i < kQuadsMost && node != nullptr; ++i, node = value_at<const char*>(node, 0)) {
+            const char* quad = value_at<const char*>(node, kNodeQuad);
             const int sheet = quad != nullptr ? sheet_of(quad) : -1;
             if (sheet < 0)
                 continue;
-            const auto part = g_parts.find(picture(sheet, at<std::uint16_t>(quad, kPlace), at<std::uint16_t>(quad, kPlace + 2),
-                                                   at<std::uint16_t>(quad, kSize), at<std::uint16_t>(quad, kSize + 2)));
-            f.entries[f.count++] = {quad, part != g_parts.end() ? part->second : -1, at<short>(quad, kOwnX),
-                                    at<short>(quad, kOwnX + 2), at<short>(quad, kOwnY), at<short>(quad, kOwnY + 4),
-                                    at<std::uint8_t>(quad, kBlendA) == kTakenAway, kGame, 0, {0.0f, 0.0f, 1.0f, 1.0f}};
+            const auto part = g_parts.find(picture(sheet, value_at<std::uint16_t>(quad, kPlace), value_at<std::uint16_t>(quad, kPlace + 2),
+                                                   value_at<std::uint16_t>(quad, kSize), value_at<std::uint16_t>(quad, kSize + 2)));
+            f.entries[f.count++] = {quad, part != g_parts.end() ? part->second : -1, value_at<short>(quad, kOwnX),
+                                    value_at<short>(quad, kOwnX + 2), value_at<short>(quad, kOwnY), value_at<short>(quad, kOwnY + 4),
+                                    value_at<std::uint8_t>(quad, kBlendA) == kTakenAway, kGame, 0, {0.0f, 0.0f, 1.0f, 1.0f}};
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -263,7 +259,7 @@ Quad::Quad(const char* quad)
         return;
     told_ = true;
     if (e == nullptr)
-        vanacore_gfx_label_word(kGame, at<std::uint8_t>(quad, kBlendA) == kTakenAway ? 1 : 0, 0, nullptr);
+        vanacore_gfx_label_word(kGame, value_at<std::uint8_t>(quad, kBlendA) == kTakenAway ? 1 : 0, 0, nullptr);
     else
         vanacore_gfx_label_word(e->what, e->shadow ? 1 : 0, e->code, e->box);
 }

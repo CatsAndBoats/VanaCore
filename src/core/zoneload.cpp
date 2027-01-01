@@ -18,6 +18,8 @@
 #include <mutex>
 #include <string>
 
+#include <vanacore/encoding.hpp>
+
 #include "imports.hpp"
 #include "log.hpp"
 #include "lua_fields.hpp"
@@ -148,15 +150,7 @@ void end_timeline(const char* why)
     g_logging = false;
 }
 
-std::string utf8(const wchar_t* text)
-{
-    const int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-    if (size <= 1)
-        return {};
-    std::string out(static_cast<size_t>(size - 1), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), size, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 // cache\zoneload.txt: "<zone> <zone files> <people files>" a line; anything else in it is skipped
 void load_cache()
@@ -232,7 +226,7 @@ std::string data_file(const wchar_t* path)
     const size_t rom = lower.rfind(L"/rom");
     if (rom == std::wstring::npos || lower.find(L"/user/") != std::wstring::npos)
         return {};
-    std::string out = utf8(path + rom + 1);
+    std::string out = narrow(path + rom + 1);
     std::replace(out.begin(), out.end(), '\\', '/');
     for (size_t i = 0; i < 3 && i < out.size(); ++i)
         out[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[i])));
@@ -261,7 +255,7 @@ void opened(const wchar_t* path, HANDLE handle, bool game)
     if (!g_tracking)
         return;
     if (handle == INVALID_HANDLE_VALUE) {
-        note("open failed: %s", utf8(path).c_str());
+        note("open failed: %s", narrow(path).c_str());
         return;
     }
     if (g_logging) {
@@ -269,7 +263,7 @@ void opened(const wchar_t* path, HANDLE handle, bool game)
         GetFileSizeEx(handle, &size);
         ++g_timeline.files;
         g_timeline.bytes += size.QuadPart;
-        note("open %s (%lld bytes)%s", utf8(path).c_str(), static_cast<long long>(size.QuadPart),
+        note("open %s (%lld bytes)%s", narrow(path).c_str(), static_cast<long long>(size.QuadPart),
              game ? "" : " (VanaCore)");
     }
     if (game) {

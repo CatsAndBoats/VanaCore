@@ -23,6 +23,7 @@
 #include "ini.hpp"
 #include "input.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "outline.hpp"
 #include "scan.hpp"
 #include "text.hpp"
@@ -32,6 +33,11 @@
 
 namespace vanacore::mapwin {
 namespace {
+
+using ini::number;
+using mem::ref_at;
+using scan::call_target;
+using scan::is_call;
 
 // The map (YkWndMapMain in the PS2 client's names, a YkWndImage) is a picture drawn straight onto the interface at
 // (-pan x scale), the scale the interface's width / 512 (the map is 512 across, so it fills the width and, on a screen
@@ -303,32 +309,7 @@ struct Box {
     float area_x = 0, area_y = 0, area_w = 0, area_h = 0;
 };
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
-
 std::wstring key(const Map& m, const wchar_t* name) { return std::wstring(m.prefix) + L"." + name; }
-
-double number(const std::wstring& key, double fallback, double low, double high, const wchar_t* ini)
-{
-    wchar_t text[32] = {};
-    GetPrivateProfileStringW(L"client", key.c_str(), L"", text, 32, ini);
-    if (text[0] == 0)
-        return fallback;
-    wchar_t* end = nullptr;
-    const double value = std::wcstod(text, &end);
-    return end != text ? std::clamp(value, low, high) : fallback;
-}
 
 bool on(const std::wstring& key, bool fallback, const wchar_t* ini)
 {
@@ -416,17 +397,17 @@ float wanted_ratio(const Map& m, Box& b)
 // The first picture's size with its margins round it, and where it starts (map units)
 bool content(char* self, float& start_x, float& start_y, float& wide, float& tall)
 {
-    char* const* pictures = at<char* const*>(self, kPictures);
+    char* const* pictures = ref_at<char* const*>(self, kPictures);
     if (pictures == nullptr || IsBadReadPtr(pictures, 4) || *pictures == nullptr || IsBadReadPtr(*pictures, kBoundsY + 4))
         return false;
     const char* picture = *pictures;
-    const float margin_x = static_cast<float>(at<short>(self, kMarginA) + at<short>(self, kMarginB));
-    const float margin_y = static_cast<float>(at<short>(self, kMarginA + 2) + at<short>(self, kMarginB + 2));
+    const float margin_x = static_cast<float>(ref_at<short>(self, kMarginA) + ref_at<short>(self, kMarginB));
+    const float margin_y = static_cast<float>(ref_at<short>(self, kMarginA + 2) + ref_at<short>(self, kMarginB + 2));
     wide = static_cast<float>(*reinterpret_cast<const short*>(picture + kBoundsX + 2) -
                               *reinterpret_cast<const short*>(picture + kBoundsX)) + 2 * margin_x;
     tall = static_cast<float>(*reinterpret_cast<const short*>(picture + kBoundsY + 2) -
                               *reinterpret_cast<const short*>(picture + kBoundsY)) + 2 * margin_y;
-    start_x = at<short>(self, kOffset) - margin_x, start_y = at<short>(self, kOffset + 2) - margin_y;
+    start_x = ref_at<short>(self, kOffset) - margin_x, start_y = ref_at<short>(self, kOffset + 2) - margin_y;
     return wide > 0 && tall > 0;
 }
 
@@ -436,8 +417,8 @@ bool content(char* self, float& start_x, float& start_y, float& wide, float& tal
 // kRegionZoomRange times that; 0 to 0 when the picture isn't there.
 void region_range(char* self, float want)
 {
-    float& lo = at<float>(self, kScaleMin);
-    float& hi = at<float>(self, kScaleMax);
+    float& lo = ref_at<float>(self, kScaleMin);
+    float& hi = ref_at<float>(self, kScaleMax);
     lo = hi = 0;
     Box a;
     float start_x = 0, start_y = 0, wide = 0, tall = 0;
@@ -450,7 +431,7 @@ void region_range(char* self, float want)
 // A zoom's range a zoom can go by: the scale stays above 0 (the game clamps to it as it is)
 bool zoomable(char* self)
 {
-    const float lo = at<float>(self, kScaleMin), hi = at<float>(self, kScaleMax);
+    const float lo = ref_at<float>(self, kScaleMin), hi = ref_at<float>(self, kScaleMax);
     return std::isfinite(lo) && std::isfinite(hi) && lo > 0 && hi >= lo;
 }
 
@@ -460,11 +441,11 @@ bool zoomable(char* self)
 // then calls CalcLimit; a zoom changes only the scale. A value other than the one VanaCore left is the game's.
 void rescale(Map& m, char* self, float want)
 {
-    float& lo = at<float>(self, kScaleMin);
-    float& hi = at<float>(self, kScaleMax);
-    float& open = at<float>(self, kScaleOpen);
-    float& scale = at<float>(self, kScale);
-    float& scale_to = at<float>(self, kScaleTo);
+    float& lo = ref_at<float>(self, kScaleMin);
+    float& hi = ref_at<float>(self, kScaleMax);
+    float& open = ref_at<float>(self, kScaleOpen);
+    float& scale = ref_at<float>(self, kScale);
+    float& scale_to = ref_at<float>(self, kScaleTo);
     if (self != m.obj) {
         m.obj = self;
         m.left_set = false;
@@ -493,7 +474,7 @@ void rescale(Map& m, char* self, float want)
 // whole area's but its side windows'), so they're set again at each draw.
 void cursor_limits(char* self, const Box& b)
 {
-    float* cursor = &at<float>(self, kCursorLimits);
+    float* cursor = &ref_at<float>(self, kCursorLimits);
     cursor[0] = b.x + b.w * kCursorInset;
     cursor[1] = b.y + b.h * kCursorInset;
     cursor[2] = b.x + b.w * (1.0f - kCursorInset);
@@ -505,7 +486,7 @@ void cursor_limits(char* self, const Box& b)
 void box_limits(char* self, const Box& b)
 {
     float start_x = 0, start_y = 0, wide = 0, tall = 0;
-    const float scale = at<float>(self, kScale);
+    const float scale = ref_at<float>(self, kScale);
     if (!(scale > 0) || !content(self, start_x, start_y, wide, tall))
         return;
     auto limits = [scale](float start, float content, float place, float size, float& lo, float& hi) {
@@ -516,7 +497,7 @@ void box_limits(char* self, const Box& b)
             lo = hi = start - (place + (size - content * scale) * 0.5f) / scale;
         }
     };
-    float* pan = &at<float>(self, kPanLimits); // min x, min y, max x, max y
+    float* pan = &ref_at<float>(self, kPanLimits); // min x, min y, max x, max y
     limits(start_x, wide, b.x, b.w, pan[0], pan[2]);
     limits(start_y, tall, b.y, b.h, pan[1], pan[3]);
     cursor_limits(self, b);
@@ -554,12 +535,12 @@ void reapply(Map& m, char* self)
     if (fresh)
         return;
     calc_hook(self);
-    const float* pan = &at<float>(self, kPanLimits);
-    at<float>(self, kPan) = std::clamp(at<float>(self, kPan), pan[0], std::max(pan[0], pan[2]));
-    at<float>(self, kPan + 4) = std::clamp(at<float>(self, kPan + 4), pan[1], std::max(pan[1], pan[3]));
-    const float* cursor = &at<float>(self, kCursorLimits);
-    short& cx = at<short>(self, kCursor);
-    short& cy = at<short>(self, kCursor + 2);
+    const float* pan = &ref_at<float>(self, kPanLimits);
+    ref_at<float>(self, kPan) = std::clamp(ref_at<float>(self, kPan), pan[0], std::max(pan[0], pan[2]));
+    ref_at<float>(self, kPan + 4) = std::clamp(ref_at<float>(self, kPan + 4), pan[1], std::max(pan[1], pan[3]));
+    const float* cursor = &ref_at<float>(self, kCursorLimits);
+    short& cx = ref_at<short>(self, kCursor);
+    short& cy = ref_at<short>(self, kCursor + 2);
     cx = static_cast<short>(std::clamp(static_cast<float>(cx), cursor[0], std::max(cursor[0], cursor[2])));
     cy = static_cast<short>(std::clamp(static_cast<float>(cy), cursor[1], std::max(cursor[1], cursor[3])));
 }
@@ -568,18 +549,18 @@ void reapply(Map& m, char* self)
 // the limits worked out again for it (as the game's CalcLimit, hooked), and the pan at their lower end
 void repair(char* self)
 {
-    float& scale = at<float>(self, kScale);
-    float* pan = &at<float>(self, kPan);
+    float& scale = ref_at<float>(self, kScale);
+    float* pan = &ref_at<float>(self, kPan);
     if (std::isfinite(scale) && scale > 0 && std::isfinite(pan[0]) && std::isfinite(pan[1]))
         return;
-    const float open = at<float>(self, kScaleOpen);
+    const float open = ref_at<float>(self, kScaleOpen);
     if (std::isfinite(open) && open > 0)
-        scale = zoomable(self) ? std::clamp(open, at<float>(self, kScaleMin), at<float>(self, kScaleMax)) : open;
+        scale = zoomable(self) ? std::clamp(open, ref_at<float>(self, kScaleMin), ref_at<float>(self, kScaleMax)) : open;
     else if (zoomable(self))
-        scale = at<float>(self, kScaleMin);
-    at<float>(self, kScaleTo) = scale;
+        scale = ref_at<float>(self, kScaleMin);
+    ref_at<float>(self, kScaleTo) = scale;
     calc_hook(self);
-    const float* limits = &at<float>(self, kPanLimits);
+    const float* limits = &ref_at<float>(self, kPanLimits);
     for (int i = 0; i < 2; ++i)
         if (!std::isfinite(pan[i]))
             pan[i] = std::isfinite(limits[i]) ? limits[i] : 0.0f;
@@ -592,7 +573,7 @@ void wheel_zoom(Map& m, char* self)
     const int notches = m.notches.exchange(0);
     if (notches == 0 || g_zoom == nullptr || !zoomable(self))
         return;
-    const float scale = at<float>(self, kScale);
+    const float scale = ref_at<float>(self, kScale);
     if (!(scale > 0))
         return;
     const float change = scale * (std::pow(kWheelStep, static_cast<float>(std::clamp(notches, -10, 10))) - 1.0f);
@@ -608,17 +589,17 @@ void drag_pan(Map& m, char* self)
     if (dx == 0 && dy == 0)
         return;
     m.was_gliding = m.finishing = false;
-    const float scale = at<float>(self, kScale);
+    const float scale = ref_at<float>(self, kScale);
     if (!(scale > 0))
         return;
-    const float* pan = &at<float>(self, kPanLimits);
-    at<float>(self, kPan) = std::clamp(at<float>(self, kPan) - dx / scale, pan[0], std::max(pan[0], pan[2]));
-    at<float>(self, kPan + 4) = std::clamp(at<float>(self, kPan + 4) - dy / scale, pan[1], std::max(pan[1], pan[3]));
-    std::uint16_t& stat = at<std::uint16_t>(self, kStat);
+    const float* pan = &ref_at<float>(self, kPanLimits);
+    ref_at<float>(self, kPan) = std::clamp(ref_at<float>(self, kPan) - dx / scale, pan[0], std::max(pan[0], pan[2]));
+    ref_at<float>(self, kPan + 4) = std::clamp(ref_at<float>(self, kPan + 4) - dy / scale, pan[1], std::max(pan[1], pan[3]));
+    std::uint16_t& stat = ref_at<std::uint16_t>(self, kStat);
     if ((stat & kGliding) != 0) {
         stat = static_cast<std::uint16_t>(stat & ~kGliding);
-        if (char* ctrl = at<char*>(self, kCtrl); ctrl != nullptr)
-            at<std::uint8_t>(ctrl, kCtrlCursorShown) = 1;
+        if (char* ctrl = ref_at<char*>(self, kCtrl); ctrl != nullptr)
+            ref_at<std::uint8_t>(ctrl, kCtrlCursorShown) = 1;
     }
 }
 
@@ -626,10 +607,10 @@ void drag_pan(Map& m, char* self)
 // its next step and it isn't seen meanwhile (at alpha 255 its picture is drawn clear, its markers not at all)
 void vanish(const Map& m, char* self)
 {
-    std::uint16_t& stat = at<std::uint16_t>(self, kStat);
+    std::uint16_t& stat = ref_at<std::uint16_t>(self, kStat);
     if (!m.instant || (stat & kClosing) == 0)
         return;
-    at<std::uint16_t>(self, kAlpha) = 0xFF;
+    ref_at<std::uint16_t>(self, kAlpha) = 0xFF;
     stat = static_cast<std::uint16_t>(stat & ~kAnimating);
 }
 
@@ -669,11 +650,11 @@ void let_walk(const Map& m)
 // are SetPlayer's), the pan left where it was (SetPlayer puts it on you)
 void track(const Map& m, char* self)
 {
-    if (!m.zone || !m.track || g_set_player == nullptr || at<char*>(self, kYouMarks) != self + kYouMarker)
+    if (!m.zone || !m.track || g_set_player == nullptr || ref_at<char*>(self, kYouMarks) != self + kYouMarker)
         return;
-    const float pan_x = at<float>(self, kPan), pan_y = at<float>(self, kPan + 4);
+    const float pan_x = ref_at<float>(self, kPan), pan_y = ref_at<float>(self, kPan + 4);
     g_set_player(self, nullptr, 1);
-    at<float>(self, kPan) = pan_x, at<float>(self, kPan + 4) = pan_y;
+    ref_at<float>(self, kPan) = pan_x, ref_at<float>(self, kPan + 4) = pan_y;
 }
 
 // The map's scrolling by its keys (types 0x79 and 0x7A): none with .walk, the keys walking you instead
@@ -692,12 +673,12 @@ void center(const Map& m, char* self, const Box& b)
 {
     if (!m.center || g_set_pos == nullptr)
         return;
-    const float* cursor = &at<float>(self, kCursorLimits);
+    const float* cursor = &ref_at<float>(self, kCursorLimits);
     const float mid_x = b.x + b.w * 0.5f, mid_y = b.y + b.h * 0.5f;
-    at<short>(self, kCursor) = static_cast<short>(std::lround(std::clamp(mid_x, cursor[0], std::max(cursor[0], cursor[2]))));
-    at<short>(self, kCursor + 2) = static_cast<short>(std::lround(std::clamp(mid_y, cursor[1], std::max(cursor[1], cursor[3]))));
-    if ((at<std::uint16_t>(self, kStat) & kGliding) == 0)
-        g_set_pos(self, nullptr, static_cast<float>(at<short>(self, kPlayer)), static_cast<float>(at<short>(self, kPlayer + 2)));
+    ref_at<short>(self, kCursor) = static_cast<short>(std::lround(std::clamp(mid_x, cursor[0], std::max(cursor[0], cursor[2]))));
+    ref_at<short>(self, kCursor + 2) = static_cast<short>(std::lround(std::clamp(mid_y, cursor[1], std::max(cursor[1], cursor[3]))));
+    if ((ref_at<std::uint16_t>(self, kStat) & kGliding) == 0)
+        g_set_pos(self, nullptr, static_cast<float>(ref_at<short>(self, kPlayer)), static_cast<float>(ref_at<short>(self, kPlayer + 2)));
 }
 
 // The cursor kept in the box: the game puts it in the middle of the whole area (the map's open, 0x101F85BE; its reset,
@@ -710,9 +691,9 @@ void keep_cursor(const Map& m, char* self, const Box& b)
 {
     if (!boxed(m))
         return;
-    const float* cursor = &at<float>(self, kCursorLimits);
-    short& cx = at<short>(self, kCursor);
-    short& cy = at<short>(self, kCursor + 2);
+    const float* cursor = &ref_at<float>(self, kCursorLimits);
+    short& cx = ref_at<short>(self, kCursor);
+    short& cy = ref_at<short>(self, kCursor + 2);
     const float x = cx, y = cy;
     const short mid_x = static_cast<short>(std::lround(std::clamp(b.x + b.w * 0.5f, cursor[0], std::max(cursor[0], cursor[2]))));
     const short mid_y = static_cast<short>(std::lround(std::clamp(b.y + b.h * 0.5f, cursor[1], std::max(cursor[1], cursor[3]))));
@@ -736,7 +717,7 @@ bool follows_mouse(const Map& m) { return !m.zone && boxed(m); }
 // cursor under the mouse (follow_mouse). Full screen, the bits it took are put back.
 void mouse_mode(Map& m, char* self)
 {
-    std::uint16_t& stat = at<std::uint16_t>(self, kStat);
+    std::uint16_t& stat = ref_at<std::uint16_t>(self, kStat);
     if (boxed(m)) {
         m.mode_taken = static_cast<std::uint16_t>(m.mode_taken | (stat & (kMouseCursor | kMagnet)));
         stat = static_cast<std::uint16_t>(stat & ~(kMouseCursor | kMagnet));
@@ -751,9 +732,9 @@ void mouse_mode(Map& m, char* self)
 // brings it there)
 void follow_mouse(const Map& m, char* self, const Box& b)
 {
-    short& cx = at<short>(self, kCursor);
-    short& cy = at<short>(self, kCursor + 2);
-    if ((at<std::uint16_t>(self, kStat) & kGliding) != 0 || m.was_gliding || m.finishing) {
+    short& cx = ref_at<short>(self, kCursor);
+    short& cy = ref_at<short>(self, kCursor + 2);
+    if ((ref_at<std::uint16_t>(self, kStat) & kGliding) != 0 || m.was_gliding || m.finishing) {
         cx = static_cast<short>(std::lround(b.x + b.w * 0.5f)), cy = static_cast<short>(std::lround(b.y + b.h * 0.5f));
         return;
     }
@@ -772,29 +753,29 @@ void follow_mouse(const Map& m, char* self, const Box& b)
 // from is what the map's close saves, while it's still at the one it went to (a wheel's after it is saved as it is).
 void new_glide(Map& m, char* self)
 {
-    float& target_x = at<float>(self, kTarget);
-    float& target_y = at<float>(self, kTarget + 4);
+    float& target_x = ref_at<float>(self, kTarget);
+    float& target_y = ref_at<float>(self, kTarget + 4);
     const bool fresh = target_x != m.seen_x || target_y != m.seen_y;
-    if (!fresh || (at<std::uint16_t>(self, kStat) & kGliding) == 0) {
+    if (!fresh || (ref_at<std::uint16_t>(self, kStat) & kGliding) == 0) {
         m.seen_x = target_x, m.seen_y = target_y;
         return;
     }
     // the place it was given
-    const float tx = target_x - at<short>(self, kMarginA), ty = target_y - at<short>(self, kMarginA + 2);
+    const float tx = target_x - ref_at<short>(self, kMarginA), ty = target_y - ref_at<short>(self, kMarginA + 2);
     if (boxed(m))
         target_x = tx, target_y = ty;
     m.seen_x = target_x, m.seen_y = target_y;
     if (!m.zone || m.point_zoom <= 1.0f || g_zoom == nullptr || !zoomable(self))
         return;
-    if (std::fabs(tx - at<short>(self, kPlayer)) <= kNearYou && std::fabs(ty - at<short>(self, kPlayer + 2)) <= kNearYou)
+    if (std::fabs(tx - ref_at<short>(self, kPlayer)) <= kNearYou && std::fabs(ty - ref_at<short>(self, kPlayer + 2)) <= kNearYou)
         return;
-    const float scale = at<float>(self, kScale), want = at<float>(self, kScaleOpen) * m.point_zoom;
+    const float scale = ref_at<float>(self, kScale), want = ref_at<float>(self, kScaleOpen) * m.point_zoom;
     if (!(scale > 0) || want <= scale)
         return;
     g_zoom(self, nullptr, want - scale);
     if (m.point_to == 0)
         m.point_from = scale;
-    m.point_to = at<float>(self, kScale);
+    m.point_to = ref_at<float>(self, kScale);
 }
 
 // The game's glide stops near its target, which in a box leaves it visibly off the middle (a crystal's home point up and
@@ -802,21 +783,21 @@ void new_glide(Map& m, char* self)
 // stops it (drag_pan), as does a new glide.
 void finish_glide(Map& m, char* self)
 {
-    if ((at<std::uint16_t>(self, kStat) & kGliding) != 0) {
+    if ((ref_at<std::uint16_t>(self, kStat) & kGliding) != 0) {
         m.was_gliding = true, m.finishing = false;
         return;
     }
     if (m.was_gliding)
         m.was_gliding = false, m.finishing = boxed(m);
-    const float scale = at<float>(self, kScale);
+    const float scale = ref_at<float>(self, kScale);
     if (!m.finishing || !(scale > 0))
         return;
-    const float* pan = &at<float>(self, kPanLimits);
-    float* now = &at<float>(self, kPan);
+    const float* pan = &ref_at<float>(self, kPanLimits);
+    float* now = &ref_at<float>(self, kPan);
     bool there = true;
     for (int i = 0; i < 2; ++i) {
-        const float under = at<short>(self, kCursor + i * 2) / scale + 0.5f + at<short>(self, kGlideOffset + i * 2);
-        const float want = std::clamp(at<float>(self, kTarget + i * 4) - under, pan[i], std::max(pan[i], pan[i + 2]));
+        const float under = ref_at<short>(self, kCursor + i * 2) / scale + 0.5f + ref_at<short>(self, kGlideOffset + i * 2);
+        const float want = std::clamp(ref_at<float>(self, kTarget + i * 4) - under, pan[i], std::max(pan[i], pan[i + 2]));
         const float left = want - now[i];
         if (std::fabs(left) <= kFinishNear) {
             now[i] = want;
@@ -857,7 +838,7 @@ bool clip_on(const Map* m, Clip& clip, bool fill)
     char* renderer = *g_renderer;
     if (renderer == nullptr)
         return false;
-    void* device = at<void*>(renderer, kRendererDevice);
+    void* device = ref_at<void*>(renderer, kRendererDevice);
     if (device == nullptr)
         return false;
     D3DViewport8 vp{};
@@ -909,10 +890,10 @@ void draw_picture(char* self, Map* m)
             vanish(*m, self);
             let_walk(*m);
             track(*m, self);
-            const int fade = at<std::uint16_t>(self, kAlpha) & 0xFF;
+            const int fade = ref_at<std::uint16_t>(self, kAlpha) & 0xFF;
             m->visible = fade == 0 ? 1.0f : std::clamp((255 - fade) / 160.0f, 0.0f, 1.0f);
             // hidden by an addon (gameui.hide('mapframe')): the game's draws of it are dropped, so none of VanaCore's either
-            if (gameui::veiled(at<void*>(self, kCtrl)))
+            if (gameui::veiled(ref_at<void*>(self, kCtrl)))
                 m->visible = 0.0f;
             const bool opened = GetTickCount64() >= m->shown_until.load(); // not drawn for a while: just opened
             Box b;
@@ -966,7 +947,7 @@ void __fastcall close_hook(char* self, void* edx, int flag)
     bool scaled = false;
     __try {
         if (map_of(self) == &m) {
-            kept = at<float>(self, kScale);
+            kept = ref_at<float>(self, kScale);
             float save = kept;
             if (m.point_to > 0 && kept == m.point_to)
                 save = m.point_from;
@@ -974,7 +955,7 @@ void __fastcall close_hook(char* self, void* edx, int flag)
                 save /= m.ratio;
             m.point_to = 0;
             if (save != kept) {
-                at<float>(self, kScale) = save;
+                ref_at<float>(self, kScale) = save;
                 scaled = true;
             }
         }
@@ -983,12 +964,12 @@ void __fastcall close_hook(char* self, void* edx, int flag)
     g_close(self, edx, flag);
     __try {
         if (scaled)
-            at<float>(self, kScale) = kept;
+            ref_at<float>(self, kScale) = kept;
         if (map_of(self) == &m) {
             vanish(m, self);
             // closed at once: its border, background and wheel go now, not at a draw it may not have, and it counts as
             // closed (its next draw is an open)
-            if (m.instant && (at<std::uint16_t>(self, kStat) & kClosing) != 0)
+            if (m.instant && (ref_at<std::uint16_t>(self, kStat) & kClosing) != 0)
                 m.visible = 0.0f, m.shown_until = 0;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1007,7 +988,7 @@ void draw_border(Map& m)
     if (visible <= 0.0f)
         return;
     char* renderer = *g_renderer;
-    void* device = renderer != nullptr ? at<void*>(renderer, kRendererDevice) : nullptr;
+    void* device = renderer != nullptr ? ref_at<void*>(renderer, kRendererDevice) : nullptr;
     D3DViewport8 vp{};
     if (device == nullptr || FAILED(d3d8::call(device, d3d8::slot::GetViewport, &vp)) || vp.width == 0 || vp.height == 0)
         return;

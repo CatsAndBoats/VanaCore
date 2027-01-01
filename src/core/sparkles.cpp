@@ -46,15 +46,6 @@ void aura_shape(unsigned race, float& radius, float& rise)
     }
 }
 
-std::uint16_t current_zone()
-{
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    if (!game::party(members, alliance) || !members[0].active)
-        return 0xFFFF;
-    return members[0].zone;
-}
-
 // The zone's places, then the auras (gm: 4 floats each, from game::gm_places)
 void send(const Settings& settings, const float* gm, unsigned auras)
 {
@@ -124,7 +115,7 @@ void apply(const Settings& settings)
     bool changed = !g_sent_any || !(settings == g_sent);
     if (now - g_looked >= kEvery) {
         g_looked = now;
-        const std::uint16_t zone = current_zone();
+        const std::uint16_t zone = game::listed_zone();
         if (zone != 0xFFFF && zone != g_zone)
             g_zone = zone, changed = true;
     }

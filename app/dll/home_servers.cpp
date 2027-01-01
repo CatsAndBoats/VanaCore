@@ -11,6 +11,8 @@
 // game files, server, XI Loader, Pivot overlays and Ashita / Windower addons found; the addons copied into VanaCore when it's
 // saved), or by hand. The same form edits one.
 #include "directory.h"
+#include "../../src/shared/vanacore/strings.hpp"
+#include "../../src/shared/vanacore/files.hpp"
 #include "home.h"
 #include "net.h"
 #include "signin.h"
@@ -42,6 +44,12 @@ namespace vcapp {
 
 namespace {
 
+using vanacore::files::exists;
+using vanacore::files::is_folder;
+using vanacore::files::this_module;
+using vanacore::strings::trimmed;
+using vanacore::files::parent;
+
 constexpr std::size_t kNameMost = 40, kHostMost = 128, kLinkMost = 200, kUserMost = 64, kPasswordMost = 128, kOtpMost = 400; // the fields' most (a One-Time Password key may be pasted as its otpauth:// link)
 
 // The XI Loader versions the form offers ("": Auto); VanaCore's login speaks 2.x and 3.x
@@ -55,46 +63,15 @@ constexpr LoginVersion kVersions[] = {{L"", L"Auto"},        {L"3.0.0", L"3.0.0"
 constexpr std::uint32_t kTiles[][2] = {{0x9B6BFF, 0xFFFFFF}, {0xEE6F78, 0xFFFFFF}, {0x5FD3B3, 0x0B1020},
                                        {0x7AA2F7, 0x0B1020}, {0xE8B45C, 0x1A1408}, {0x2F8F7A, 0xFFFFFF}};
 
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
-
-bool is_folder(const std::wstring& path)
-{
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
-}
-
 bool same(const std::wstring& a, const std::wstring& b)
 {
     return _wcsicmp(a.c_str(), b.c_str()) == 0;
-}
-
-std::wstring trimmed(const std::wstring& s)
-{
-    const std::size_t a = s.find_first_not_of(L" \t"), b = s.find_last_not_of(L" \t");
-    return a == std::wstring::npos ? std::wstring() : s.substr(a, b - a + 1);
-}
-
-std::wstring parent(const std::wstring& path)
-{
-    const std::size_t at = path.find_last_of(L"\\/");
-    return at == std::wstring::npos ? std::wstring() : path.substr(0, at);
 }
 
 std::wstring leaf(const std::wstring& path)
 {
     const std::size_t at = path.find_last_of(L"\\/");
     return at == std::wstring::npos ? path : path.substr(at + 1);
-}
-
-HMODULE module_self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&module_self), &module);
-    return module;
 }
 
 // The keys of a section of `ini`, in their numbers' order when they're numbers
@@ -902,7 +879,7 @@ void Home::close_form(bool save)
         if (!s.icon.empty() && _wcsnicmp(s.icon.c_str(), folder.c_str(), folder.size()) != 0) {
             const std::wstring stem = folder + L"icon-" + std::to_wstring(GetTickCount64());
             if (s.icon.rfind(L"res:", 0) == 0) {
-                const HMODULE module = module_self();
+                const HMODULE module = this_module();
                 const HRSRC found = FindResourceW(module, s.icon.c_str() + 4, MAKEINTRESOURCEW(10));
                 const HGLOBAL loaded = found != nullptr ? LoadResource(module, found) : nullptr;
                 const void* bytes = loaded != nullptr ? LockResource(loaded) : nullptr;

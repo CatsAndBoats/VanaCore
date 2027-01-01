@@ -15,6 +15,8 @@
 namespace vanacore::menuhover {
 namespace {
 
+using scan::call_target;
+
 // The hover in the game's mouse frame (FUN_10124EA0, 0x101258CE in the 2025-12-26 FFXiMain.dll), where a menu is up and the
 // cursor shown (the mouse object's +0x4D is 2, +0x4E set; esi the mouse, ebp the current window, edi the row of the frame
 // before, which the frame set to -1 before this):
@@ -187,13 +189,6 @@ char __fastcall box_hook(void* window, void* edx, const std::int32_t* point)
         return 0;
     }
     return over;
-}
-
-std::uintptr_t call_target(std::uintptr_t at)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(at + 1), sizeof rel);
-    return at + 5 + static_cast<std::uintptr_t>(rel);
 }
 
 // The call at `at` (E8 rel32) made a call of `target`

@@ -3,16 +3,19 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cwctype>
 #include <map>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include <vanacore/strings.hpp>
+
 #include "log.hpp"
 
 namespace vanacore::logclean {
 namespace {
+
+using strings::lower;
 
 constexpr size_t kKeepNewest = 3;   // of each kind, whatever their age
 constexpr int kMostDays = 3650;
@@ -23,13 +26,6 @@ struct File {
     ULONGLONG written = 0;
     ULONGLONG size = 0;
 };
-
-std::wstring lowered(std::wstring text)
-{
-    for (wchar_t& c : text)
-        c = static_cast<wchar_t>(std::towlower(c));
-    return text;
-}
 
 // A file's kind: its name, lowered, with each run of digits made one '#', so every report of a sort is one kind whatever
 // its date, time or process id (stats-#-#-#-#.txt, crash-#-#-#_#-#-#-pid#.dmp), and a file with no number is a kind of its own
@@ -64,7 +60,7 @@ void clean(const std::wstring& logs, int days)
     do {
         if ((found.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_READONLY)) != 0)
             continue;
-        const std::wstring name = lowered(found.cFileName);
+        const std::wstring name = lower(found.cFileName);
         if (spared(name))
             continue;
         File file;

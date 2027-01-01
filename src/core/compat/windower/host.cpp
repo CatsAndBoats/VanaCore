@@ -2,14 +2,14 @@
 
 #include <windows.h>
 
+#include <vanacore/encoding.hpp>
 #include <vanacore/log_file.hpp>
+#include <vanacore/strings.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <cwctype>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -27,12 +27,17 @@
 #include "../../plugin_memory.hpp"
 #include "../../stats.hpp"
 #include "../../window.hpp"
+#include "../plugin_list.hpp"
 #include "../plugin_move.hpp"
 #include "abi.hpp"
 #include "objects.hpp"
 
 namespace vanacore::windower {
 namespace {
+
+using encoding::ansi;
+using encoding::from_ansi;
+using strings::lower;
 
 struct Plugin {
     std::string key;     // lower case: its command, //<key> args
@@ -59,31 +64,10 @@ std::string g_calling;
 int g_depth = 0;
 bool g_closing = false; // the game is closing (shutdown): plugins' DLLs stay loaded (one may have hooked the window)
 
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::wstring lower(std::wstring_view text)
-{
-    std::wstring out(text);
-    for (wchar_t& c : out)
-        c = static_cast<wchar_t>(std::towlower(c));
-    return out;
-}
-
 // a fault in a plugin's code (plugin_fault.hpp)
 using plugin_fault::describe;
 using plugin_fault::Fault;
 using plugin_fault::guarded;
-
-void say_error(const std::string& text)
-{
-    chat::write(chat::kDefaultMode, chat::header() + chat::colour(chat::kError, text), "VanaCore");
-}
 
 // Calls into `plugin` (as the plugin being called), guarded: a fault disables it.
 template <typename Call>
@@ -108,7 +92,7 @@ bool call_plugin(Plugin& plugin, const char* what, Call call)
         const std::string reason = fault.message[0] != '\0' ? fault.message : "a C++ exception";
         log::write(L"Windower plugins: %hs failed in %hs: %hs (it carries on)", plugin.display.c_str(), what, reason.c_str());
         const console::As as(plugin.display, console::Origin::WindowerPlugin);
-        say_error("(Windower Plugin) " + plugin.display + " failed in " + what + ": " + reason);
+        chat::echo_error("(Windower Plugin) " + plugin.display + " failed in " + what + ": " + reason);
         return false;
     }
     if (!ok) {
@@ -117,19 +101,12 @@ bool call_plugin(Plugin& plugin, const char* what, Call call)
         log::write(L"Windower plugins: %hs crashed in %hs: %hs; it's disabled (its DLL stays loaded)", plugin.display.c_str(), what,
                    details.c_str());
         const console::As as(plugin.display, console::Origin::WindowerPlugin, static_cast<int>(console::Kind::Crash));
-        say_error("(Windower Plugin) " + plugin.display + " crashed (" + details + "): disabled until the game restarts");
+        chat::echo_error("(Windower Plugin) " + plugin.display + " crashed (" + details + "): disabled until the game restarts");
     }
     return ok;
 }
 
-Plugin* find(std::string_view name)
-{
-    const std::string key = lower(name);
-    for (auto& plugin : g_plugins)
-        if (plugin->key == key && !plugin->unloading)
-            return plugin.get();
-    return nullptr;
-}
+Plugin* find(std::string_view name) { return plugin_list::find(g_plugins, name); }
 
 Plugin* find_command(std::string_view word)
 {
@@ -143,15 +120,7 @@ Plugin* find_command(std::string_view word)
     return nullptr;
 }
 
-std::vector<Plugin*> snapshot()
-{
-    std::vector<Plugin*> out;
-    out.reserve(g_plugins.size());
-    for (auto& plugin : g_plugins)
-        if (!plugin->crashed && !plugin->unloading)
-            out.push_back(plugin.get());
-    return out;
-}
+std::vector<Plugin*> snapshot() { return plugin_list::to_call(g_plugins); }
 
 void remove(Plugin& plugin)
 {
@@ -189,14 +158,8 @@ void remove(Plugin& plugin)
 
 void process_unloads()
 {
-    if (g_depth != 0)
-        return;
-    for (size_t i = 0; i < g_plugins.size();) {
-        if (g_plugins[i]->unloading)
-            remove(*g_plugins[i]);
-        else
-            ++i;
-    }
+    if (g_depth == 0)
+        plugin_list::remove_leaving(g_plugins, remove);
 }
 
 std::string text_of(const char* text)
@@ -206,24 +169,6 @@ std::string text_of(const char* text)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // File access: <VanaCore>\plugins\<x> is <VanaCore>\plugins\windower\<x> for Windower plugins.
-
-std::wstring wide(const char* text)
-{
-    const int length = MultiByteToWideChar(CP_ACP, 0, text, -1, nullptr, 0);
-    std::wstring out(length > 1 ? static_cast<size_t>(length) : 1, L'\0');
-    MultiByteToWideChar(CP_ACP, 0, text, -1, out.data(), length);
-    out.resize(out.size() - 1);
-    return out;
-}
-
-std::string narrow(const std::wstring& text)
-{
-    const int length = WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string out(length > 1 ? static_cast<size_t>(length) : 1, '\0');
-    WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    out.resize(out.size() - 1);
-    return out;
-}
 
 // The first redirections, in the log (a plugin not finding its files shows here).
 void note(const std::wstring& from, const std::wstring& to)
@@ -301,10 +246,10 @@ struct NarrowPath {
     explicit NarrowPath(const char* path, Use use = Use::change) : given(path)
     {
         if (path != nullptr) {
-            const std::wstring from = wide(path);
+            const std::wstring from = from_ansi(path);
             const std::wstring out = use == Use::read ? redirect_read(from) : redirect(from);
             if (out != from) {
-                redirected = narrow(out);
+                redirected = ansi(out);
                 changed = true;
                 note(from, out);
             }
@@ -316,141 +261,13 @@ struct NarrowPath {
     bool changed = false;
 };
 
-// CreateFile's access and disposition, and fopen's mode: whether they only read
-Use use_of(DWORD access, DWORD disposition)
-{
-    constexpr DWORD kChanges = GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE;
-    return (access & kChanges) == 0 && disposition == OPEN_EXISTING ? Use::read : Use::change;
-}
+// fopen's mode: whether it only reads
 Use use_of(const char* mode)
 {
     return mode != nullptr && mode[0] == 'r' && std::strchr(mode, '+') == nullptr ? Use::read : Use::change;
 }
 
-#define ORIGINAL(name) decltype(&::name) g_##name = &::name
-
-ORIGINAL(CreateFileA);
-ORIGINAL(CreateFileW);
-// Windows 8's, looked up so VanaCore.Core.dll loads on Windows 7 (hook() sets it from the import it replaces)
-decltype(&::CreateFile2) g_CreateFile2 =
-    reinterpret_cast<decltype(&::CreateFile2)>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateFile2"));
-ORIGINAL(GetFileAttributesA);
-ORIGINAL(GetFileAttributesW);
-ORIGINAL(GetFileAttributesExA);
-ORIGINAL(GetFileAttributesExW);
-ORIGINAL(FindFirstFileA);
-ORIGINAL(FindFirstFileW);
-ORIGINAL(FindFirstFileExA);
-ORIGINAL(FindFirstFileExW);
-ORIGINAL(CreateDirectoryA);
-ORIGINAL(CreateDirectoryW);
-ORIGINAL(RemoveDirectoryA);
-ORIGINAL(RemoveDirectoryW);
-ORIGINAL(DeleteFileA);
-ORIGINAL(DeleteFileW);
-ORIGINAL(MoveFileExA);
-ORIGINAL(MoveFileExW);
-ORIGINAL(CopyFileA);
-ORIGINAL(CopyFileW);
-ORIGINAL(SetFileAttributesA);
-ORIGINAL(SetFileAttributesW);
-
-HANDLE WINAPI create_file_a(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags,
-                            HANDLE templ)
-{
-    return g_CreateFileA(NarrowPath(path, use_of(access, disposition)).get(), access, share, security, disposition, flags, templ);
-}
-HANDLE WINAPI create_file_w(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags,
-                            HANDLE templ)
-{
-    return g_CreateFileW(WidePath(path, use_of(access, disposition)).get(), access, share, security, disposition, flags, templ);
-}
-HANDLE WINAPI create_file_2(LPCWSTR path, DWORD access, DWORD share, DWORD disposition, LPCREATEFILE2_EXTENDED_PARAMETERS extended)
-{
-    return g_CreateFile2(WidePath(path, use_of(access, disposition)).get(), access, share, disposition, extended);
-}
-DWORD WINAPI get_file_attributes_a(LPCSTR path)
-{
-    return g_GetFileAttributesA(NarrowPath(path, Use::read).get());
-}
-DWORD WINAPI get_file_attributes_w(LPCWSTR path)
-{
-    return g_GetFileAttributesW(WidePath(path, Use::read).get());
-}
-BOOL WINAPI get_file_attributes_ex_a(LPCSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID info)
-{
-    return g_GetFileAttributesExA(NarrowPath(path, Use::read).get(), level, info);
-}
-BOOL WINAPI get_file_attributes_ex_w(LPCWSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID info)
-{
-    return g_GetFileAttributesExW(WidePath(path, Use::read).get(), level, info);
-}
-HANDLE WINAPI find_first_file_a(LPCSTR path, LPWIN32_FIND_DATAA data)
-{
-    return g_FindFirstFileA(NarrowPath(path, Use::read).get(), data);
-}
-HANDLE WINAPI find_first_file_w(LPCWSTR path, LPWIN32_FIND_DATAW data)
-{
-    return g_FindFirstFileW(WidePath(path, Use::read).get(), data);
-}
-HANDLE WINAPI find_first_file_ex_a(LPCSTR path, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search, LPVOID filter,
-                                   DWORD flags)
-{
-    return g_FindFirstFileExA(NarrowPath(path, Use::read).get(), level, data, search, filter, flags);
-}
-HANDLE WINAPI find_first_file_ex_w(LPCWSTR path, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search, LPVOID filter,
-                                   DWORD flags)
-{
-    return g_FindFirstFileExW(WidePath(path, Use::read).get(), level, data, search, filter, flags);
-}
-BOOL WINAPI create_directory_a(LPCSTR path, LPSECURITY_ATTRIBUTES security)
-{
-    return g_CreateDirectoryA(NarrowPath(path).get(), security);
-}
-BOOL WINAPI create_directory_w(LPCWSTR path, LPSECURITY_ATTRIBUTES security)
-{
-    return g_CreateDirectoryW(WidePath(path).get(), security);
-}
-BOOL WINAPI remove_directory_a(LPCSTR path)
-{
-    return g_RemoveDirectoryA(NarrowPath(path).get());
-}
-BOOL WINAPI remove_directory_w(LPCWSTR path)
-{
-    return g_RemoveDirectoryW(WidePath(path).get());
-}
-BOOL WINAPI delete_file_a(LPCSTR path)
-{
-    return g_DeleteFileA(NarrowPath(path).get());
-}
-BOOL WINAPI delete_file_w(LPCWSTR path)
-{
-    return g_DeleteFileW(WidePath(path).get());
-}
-BOOL WINAPI move_file_ex_a(LPCSTR from, LPCSTR to, DWORD flags)
-{
-    return g_MoveFileExA(NarrowPath(from).get(), NarrowPath(to).get(), flags);
-}
-BOOL WINAPI move_file_ex_w(LPCWSTR from, LPCWSTR to, DWORD flags)
-{
-    return g_MoveFileExW(WidePath(from).get(), WidePath(to).get(), flags);
-}
-BOOL WINAPI copy_file_a(LPCSTR from, LPCSTR to, BOOL fail)
-{
-    return g_CopyFileA(NarrowPath(from).get(), NarrowPath(to).get(), fail);
-}
-BOOL WINAPI copy_file_w(LPCWSTR from, LPCWSTR to, BOOL fail)
-{
-    return g_CopyFileW(WidePath(from).get(), WidePath(to).get(), fail);
-}
-BOOL WINAPI set_file_attributes_a(LPCSTR path, DWORD attributes)
-{
-    return g_SetFileAttributesA(NarrowPath(path).get(), attributes);
-}
-BOOL WINAPI set_file_attributes_w(LPCWSTR path, DWORD attributes)
-{
-    return g_SetFileAttributesW(WidePath(path).get(), attributes);
-}
+#include "../file_redirects.h" // g_CreateFileA and the others, create_file_a..., use_of, hook_files
 
 // Settings files (.ini) read and written through Windows' profile functions (Nameplate's
 // plugins\settings\nameplate\defaults.ini): the file redirected as any other.
@@ -612,31 +429,7 @@ void on_module(HMODULE module)
                                               "api-ms-win-core-file-l2-1-0.dll"};
     int hooked = 0;
     for (const char* dll : kKernel) {
-#define HOOK(name, replacement) hooked += imports::hook(module, dll, #name, &replacement, g_##name) ? 1 : 0
-        HOOK(CreateFileA, create_file_a);
-        HOOK(CreateFileW, create_file_w);
-        HOOK(CreateFile2, create_file_2);
-        HOOK(GetFileAttributesA, get_file_attributes_a);
-        HOOK(GetFileAttributesW, get_file_attributes_w);
-        HOOK(GetFileAttributesExA, get_file_attributes_ex_a);
-        HOOK(GetFileAttributesExW, get_file_attributes_ex_w);
-        HOOK(FindFirstFileA, find_first_file_a);
-        HOOK(FindFirstFileW, find_first_file_w);
-        HOOK(FindFirstFileExA, find_first_file_ex_a);
-        HOOK(FindFirstFileExW, find_first_file_ex_w);
-        HOOK(CreateDirectoryA, create_directory_a);
-        HOOK(CreateDirectoryW, create_directory_w);
-        HOOK(RemoveDirectoryA, remove_directory_a);
-        HOOK(RemoveDirectoryW, remove_directory_w);
-        HOOK(DeleteFileA, delete_file_a);
-        HOOK(DeleteFileW, delete_file_w);
-        HOOK(MoveFileExA, move_file_ex_a);
-        HOOK(MoveFileExW, move_file_ex_w);
-        HOOK(CopyFileA, copy_file_a);
-        HOOK(CopyFileW, copy_file_w);
-        HOOK(SetFileAttributesA, set_file_attributes_a);
-        HOOK(SetFileAttributesW, set_file_attributes_w);
-#undef HOOK
+        hooked += hook_files(module, dll);
         hooked += hook_profiles(module, dll);
     }
     for (const char* dll : {"api-ms-win-core-privateprofile-l1-1-0.dll", "api-ms-win-core-privateprofile-l1-1-1.dll"})
@@ -702,7 +495,7 @@ std::wstring redirect(std::wstring_view path)
 void install(const std::string& install_dir)
 {
     g_install = install_dir;
-    g_root = wide(install_dir.c_str());
+    g_root = from_ansi(install_dir.c_str());
     if (!g_root.empty() && g_root.back() != L'\\')
         g_root += L'\\';
     g_plugin_folder = lower(g_root + L"plugins\\windower\\");

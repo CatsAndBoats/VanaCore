@@ -8,10 +8,13 @@
 #include <string_view>
 
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::greylabels {
 namespace {
+
+using mem::value_at;
 
 // The menus' DAT (ROM\119\51, and ROM\91\15 in a game in Japanese) has two sprites of most labels: one in white, and one for
 // while the option can't be chosen, its letters' corners 40 40 7F (R G B; 7F the letter's own colour), which a menu puts in
@@ -38,14 +41,6 @@ constexpr char kSheetThunks[] = "51 83 C1 30 8D 44 24 00 89 4C 24 00 50 B9 ?? ??
                                 "56 57 8B F1 E8";
 constexpr std::ptrdiff_t kThunkSheetsAt = 14, kThunkNext = 32;
 
-template <typename T>
-T at(const char* from, std::ptrdiff_t offset)
-{
-    T value;
-    std::memcpy(&value, from + offset, sizeof value);
-    return value;
-}
-
 // The list as it was when its labels were last made grey, and the first letter that was: the menus loaded again are another
 // list, or that letter is blue again (their memory given back and taken in the same order)
 struct Seen {
@@ -60,7 +55,7 @@ Seen g_seen = {};
 
 bool label_letter(const char* quad, std::uint32_t rgb)
 {
-    return (at<std::uint32_t>(quad, kColour) & kRgb) == rgb && std::memcmp(quad + kBlend, kAdded, sizeof kAdded) == 0;
+    return (value_at<std::uint32_t>(quad, kColour) & kRgb) == rgb && std::memcmp(quad + kBlend, kAdded, sizeof kAdded) == 0;
 }
 
 // `quad` made grey if it's a letter of a label that can't be chosen
@@ -70,7 +65,7 @@ bool make_grey(char* quad)
         return false;
     for (int i = 0; i < 4; ++i) {
         char* corner = quad + kColour + i * kCorner;
-        const std::uint32_t colour = (at<std::uint32_t>(corner, 0) & ~kRgb) | kGrey;
+        const std::uint32_t colour = (value_at<std::uint32_t>(corner, 0) & ~kRgb) | kGrey;
         std::memcpy(corner, &colour, sizeof colour);
     }
     return true;
@@ -79,10 +74,10 @@ bool make_grey(char* quad)
 int grey_shape(const char* shape, Seen& seen)
 {
     int made = 0;
-    const int count = at<int>(shape, kShapeCount);
-    const char* node = at<const char*>(shape, kShapeList);
-    for (int i = 0; node != nullptr && i < count && i < kQuadsMost; ++i, node = at<const char*>(node, kNodeNext)) {
-        char* quad = at<char*>(node, kNodeItem);
+    const int count = value_at<int>(shape, kShapeCount);
+    const char* node = value_at<const char*>(shape, kShapeList);
+    for (int i = 0; node != nullptr && i < count && i < kQuadsMost; ++i, node = value_at<const char*>(node, kNodeNext)) {
+        char* quad = value_at<char*>(node, kNodeItem);
         if (quad == nullptr || !make_grey(quad))
             continue;
         if (seen.letter == nullptr)
@@ -95,8 +90,8 @@ int grey_shape(const char* shape, Seen& seen)
 int grey_sheet(const char* sheet, Seen& seen)
 {
     int made = 0;
-    const char* const* shapes = at<const char* const*>(sheet, kSheetShapes);
-    const int count = at<std::uint16_t>(sheet, kSheetCount);
+    const char* const* shapes = value_at<const char* const*>(sheet, kSheetShapes);
+    const int count = value_at<std::uint16_t>(sheet, kSheetCount);
     for (int i = 0; shapes != nullptr && i < count; ++i)
         if (shapes[i] != nullptr)
             made += grey_shape(shapes[i], seen);
@@ -107,14 +102,14 @@ int grey_sheet(const char* sheet, Seen& seen)
 int grey_all()
 {
     __try {
-        Seen now = {at<const char*>(g_sheets, kFirst), at<const char*>(g_sheets, kLast), at<int>(g_sheets, kCount), g_seen.letter};
+        Seen now = {value_at<const char*>(g_sheets, kFirst), value_at<const char*>(g_sheets, kLast), value_at<int>(g_sheets, kCount), g_seen.letter};
         if (now.first == g_seen.first && now.last == g_seen.last && now.count == g_seen.count &&
             (now.letter == nullptr || label_letter(now.letter, kGrey)))
             return 0;
         now.letter = nullptr;
         int made = 0, sheets = 0;
-        for (const char* node = now.first; node != nullptr && sheets < kSheetsMost; node = at<const char*>(node, kNodeNext), ++sheets) {
-            const char* sheet = at<char>(node, kNodeSkip) == 0 ? at<const char*>(node, kNodeItem) : nullptr;
+        for (const char* node = now.first; node != nullptr && sheets < kSheetsMost; node = value_at<const char*>(node, kNodeNext), ++sheets) {
+            const char* sheet = value_at<char>(node, kNodeSkip) == 0 ? value_at<const char*>(node, kNodeItem) : nullptr;
             if (sheet != nullptr)
                 made += grey_sheet(sheet, now);
         }
@@ -132,8 +127,8 @@ void find_sheets(HMODULE game)
     const std::uintptr_t thunks = scan::find(game, kSheetThunks);
     if (thunks != 0) {
         const auto* code = reinterpret_cast<const char*>(thunks);
-        const auto* sheets = at<const char*>(code, kThunkSheetsAt);
-        if (sheets == at<const char*>(code, kThunkNext + kThunkSheetsAt))
+        const auto* sheets = value_at<const char*>(code, kThunkSheetsAt);
+        if (sheets == value_at<const char*>(code, kThunkNext + kThunkSheetsAt))
             g_sheets = sheets;
     }
     if (g_sheets == nullptr)

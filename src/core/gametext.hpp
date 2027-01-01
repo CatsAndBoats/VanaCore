@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include <vanacore/encoding.hpp>
+
 // The game's text: Shift-JIS (code page 932) with a row of FFXI's own for the European letters, Windows-1252's 0x80 to 0xFF:
 // 85 40 to 85 7E and 85 80 for 0x80 to 0xBF (7F is no trail byte), 85 9F to 85 DE for 0xC0 to 0xFF. It's what polcore makes
 // of a letter typed in the chat line (its converter, polcore+0x2E6F0, which FFXiMain's 0x101B4F70 calls through 0x1030F904:
@@ -156,34 +158,15 @@ inline std::string from_wide(std::wstring_view wide)
     return out;
 }
 
-// UTF-8 and UTF-16
-inline std::wstring wide_of(std::string_view utf8)
-{
-    const int n = utf8.empty() ? 0 : MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(n > 0 ? n : 0), L'\0');
-    if (n > 0)
-        MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), n);
-    return out;
-}
-
-inline std::string utf8_of(std::wstring_view wide)
-{
-    const int n = wide.empty() ? 0 : WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(n > 0 ? n : 0), '\0');
-    if (n > 0)
-        WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
-
 // The game's text as UTF-8, and back
 inline std::string to_utf8(std::string_view game)
 {
-    return utf8_of(to_wide(game));
+    return encoding::narrow(to_wide(game));
 }
 
 inline std::string from_utf8(std::string_view utf8)
 {
-    return from_wide(wide_of(utf8));
+    return from_wide(encoding::wide(utf8));
 }
 
 } // namespace vanacore::gametext

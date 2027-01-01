@@ -24,13 +24,7 @@ void print(std::string& out, const Node& n, int depth, double frame_ms)
         print(out, c, depth + 1, frame_ms);
 }
 
-std::string narrow(const std::wstring& text)
-{
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 // What holds the CPU back, in words, "" nothing: the power plan when it caps the clock or turns boost off, else a limit
 // Windows puts on a core below its own rated clock (on the battery, or the PC itself: heat, its firmware). A CPU with two

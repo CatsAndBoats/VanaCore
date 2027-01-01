@@ -11,6 +11,8 @@
 #include <tlhelp32.h>
 #include <wincodec.h>
 
+#include <vanacore/encoding.hpp>
+#include <vanacore/strings.hpp>
 #include <vanacore/version.hpp>
 
 #include <algorithm>
@@ -44,6 +46,8 @@
 
 namespace vanacore::mcp::tools {
 namespace {
+
+using strings::lower;
 
 // A tool's own failure (a bad argument, an unreadable address): its text goes back as the tool's error.
 struct Failure : std::runtime_error {
@@ -82,13 +86,6 @@ std::string strf(const char* pattern, ...)
     return text;
 }
 
-std::string lower(std::string text)
-{
-    for (char& c : text)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
-
 // The game's text is Shift-JIS with its own row for ñ, é, ¿ and the like (gametext.hpp); JSON's is UTF-8.
 std::string utf8(std::string_view sjis)
 {
@@ -100,16 +97,7 @@ std::string sjis(std::string_view text)
     return gametext::from_utf8(text);
 }
 
-std::string narrow(const std::wstring& text)
-{
-    if (text.empty())
-        return {};
-    const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(size > 0 ? size : 0), '\0');
-    if (size > 0)
-        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 const char* job_name(unsigned job)
 {

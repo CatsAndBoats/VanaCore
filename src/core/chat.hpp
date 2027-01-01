@@ -56,6 +56,8 @@ void write(int mode, std::string_view text, std::string_view source = "Chat");
 // It's never sent to the server, a party or another player, and it isn't run as a command, so no addon's command event
 // sees it either. What VanaCore tells the player itself (/vana debug, /vana abtest) goes through this, never /say.
 void echo(std::string_view text, std::string_view source = "VanaCore");
+// The same in red: what the player asked for couldn't be done
+void echo_error(std::string_view text);
 
 // Runs `line` as if it were typed (mode 1), on the next frame. As injected (a script's, an addon's), unless `mode` has
 // kTyped: then as typed into the chat line (the console's command line, a typed //lua), as the player's own.

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <vanacore/tls.hpp>
+#include <vanacore/encoding.hpp>
 
 #include "text.hpp"
 
@@ -95,24 +96,6 @@ private:
         return true;
     }
 
-    static void append_utf8(std::string& out, unsigned long code)
-    {
-        if (code < 0x80) {
-            out += static_cast<char>(code);
-        } else if (code < 0x800) {
-            out += static_cast<char>(0xC0 | (code >> 6));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        } else if (code < 0x10000) {
-            out += static_cast<char>(0xE0 | (code >> 12));
-            out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (code >> 18));
-            out += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        }
-    }
 
     bool hex4(unsigned long& code)
     {
@@ -170,7 +153,7 @@ private:
                         return false;
                     code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
                 }
-                append_utf8(out, code);
+                vanacore::encoding::append_utf8(out, code);
                 break;
             }
             default:

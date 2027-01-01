@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace vanacore::scan {
 
@@ -27,5 +28,23 @@ std::uintptr_t find(std::uintptr_t begin, std::size_t size, const char* pattern,
 
 // `size` bytes of the game's code at `at` written over with `bytes`. False if the page couldn't be made writable.
 bool write_code(std::uintptr_t at, const void* bytes, std::size_t size);
+
+// Whether the code at `at` is a `call rel32`, and where the one at `call` goes
+inline bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
+
+inline std::uintptr_t call_target(std::uintptr_t call)
+{
+    std::int32_t offset = 0;
+    std::memcpy(&offset, reinterpret_cast<const void*>(call + 1), sizeof offset);
+    return call + 5 + static_cast<std::uintptr_t>(offset);
+}
+
+// The T at `site + at` in the code, where `site` was found
+template <typename T> T operand(std::uintptr_t site, std::ptrdiff_t at = 0)
+{
+    T value{};
+    std::memcpy(&value, reinterpret_cast<const void*>(site + at), sizeof value);
+    return value;
+}
 
 } // namespace vanacore::scan

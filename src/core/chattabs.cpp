@@ -14,6 +14,7 @@
 #include "chatfont.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 #include "text.hpp"
 #include "textcache.hpp"
@@ -22,6 +23,9 @@
 
 namespace vanacore::chattabs {
 namespace {
+
+using mem::value_at;
+using scan::call_target;
 
 // The chat log open to scroll (its class's vtable 0x10331B68) draws its row of tabs with FUN_101376C0 (__thiscall log, the
 // kind of message shown; ret 4), read live 2026-11-08:
@@ -120,22 +124,10 @@ text::Sprite g_sprites[kNumbers][2]; // by number, and shown
 text::MadeCache<kNumbers> g_shades;   // their names' soft shadows (chattabs.font.shadow, textshade.hpp)
 void* g_device = nullptr;
 
-template <typename T> T at(const void* base, std::ptrdiff_t offset)
-{
-    T value;
-    std::memcpy(&value, static_cast<const char*>(base) + offset, sizeof value);
-    return value;
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    return call + 5 + static_cast<std::uintptr_t>(at<std::int32_t>(reinterpret_cast<const void*>(call), 1));
-}
-
 bool japanese()
 {
     const char* settings = g_settings != nullptr ? *g_settings : nullptr;
-    return settings != nullptr && at<int>(settings, kLanguageAt) == 0;
+    return settings != nullptr && value_at<int>(settings, kLanguageAt) == 0;
 }
 
 // The names are VanaCore's: the Chat tabs' True Font is on (built), in a game in English
@@ -153,9 +145,9 @@ std::string name_of(int number, bool second, bool upper)
 // The quads of `picture` before its first letter (all of them, none there)
 int before_letters(const char* picture, int all)
 {
-    const char* node = at<const char*>(picture, kList);
-    for (int i = 0; node != nullptr && i < all && i < kQuadsMost; ++i, node = at<const char*>(node, 0)) {
-        const char* quad = at<const char*>(node, kNodeQuad);
+    const char* node = value_at<const char*>(picture, kList);
+    for (int i = 0; node != nullptr && i < all && i < kQuadsMost; ++i, node = value_at<const char*>(node, 0)) {
+        const char* quad = value_at<const char*>(node, kNodeQuad);
         if (quad != nullptr && std::memcmp(quad + kName, kLetters, sizeof kLetters - 1) == 0)
             return i;
     }
@@ -183,7 +175,7 @@ void draw_picture(char* picture, int x, int y, int width, int height, bool shown
     }
     if (g_set.back != kGameBack)
         return;
-    const int own_w = at<short>(picture, kRight) - at<short>(picture, kLeft), own_h = at<short>(picture, kBottom) - at<short>(picture, kTop);
+    const int own_w = value_at<short>(picture, kRight) - value_at<short>(picture, kLeft), own_h = value_at<short>(picture, kBottom) - value_at<short>(picture, kTop);
     auto* count = reinterpret_cast<int*>(picture + kCount);
     const int all = *count;
     *count = before_letters(picture, all);
@@ -218,7 +210,7 @@ void lay(char* log, int kind, bool cut)
     const auto* tabs = reinterpret_cast<const std::uint8_t*>(log + kTabs);
     const int shown = shown_of(tabs, kind);
     short rect[4] = {};
-    g_rect(at<void*>(log, kWindow), nullptr, rect);
+    g_rect(value_at<void*>(log, kWindow), nullptr, rect);
     text::Style unused_letters, unused_stroked;
     bool upper = false;
     float unused_opacity = 0.0f;
@@ -234,10 +226,10 @@ void lay(char* log, int kind, bool cut)
     for (int i = 0; i < kMost; ++i) {
         const int number = tabs[i * 2 + 1];
         const bool on = number == shown;
-        char* picture = number < kNumbers ? at<char*>(log, kPictures + (number * 2 + (on ? 1 : 0)) * 4) : nullptr;
+        char* picture = number < kNumbers ? value_at<char*>(log, kPictures + (number * 2 + (on ? 1 : 0)) * 4) : nullptr;
         if (picture == nullptr)
             break;
-        const int own = at<short>(picture, kRight) - at<short>(picture, kLeft);
+        const int own = value_at<short>(picture, kRight) - value_at<short>(picture, kLeft);
         const int width = fit ? fit_width(number, row.second, upper) : own;
         draw_picture(picture, x, row.top, width, row.height, on, cut);
         row.tabs[row.count++] = {number, on, x, width};
@@ -276,7 +268,7 @@ void install_hook()
     g_shape = reinterpret_cast<ShapeDraw>(call_target(at_strip + kShapeCall));
     g_scaled = reinterpret_cast<ScaledDraw>(scan::find(game, kScaledDraw)); // (none: the tabs' pictures at their own size)
     if (const std::uintptr_t language = scan::find(game, kLanguage); language != 0)
-        g_settings = at<char* const*>(reinterpret_cast<const void*>(language), kSettingsAt);
+        g_settings = value_at<char* const*>(reinterpret_cast<const void*>(language), kSettingsAt);
     if (!imports::detour(reinterpret_cast<StripDraw>(at_strip), sizeof kStripStart, &strip_hook, g_game)) {
         g_rect = nullptr;
         log::write(L"Chat tabs: the chat log's tabs couldn't be hooked: [client] chat.tabs.* and their True Font do nothing");

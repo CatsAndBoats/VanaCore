@@ -13,10 +13,13 @@
 #include "hudwin.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::itemtips {
 namespace {
+
+using mem::value_at;
 
 // An item's details (CTkItemInfo) keep what each row of their box shows as a table of row ids: three pages of 12 at +0x383
 // (0xFF: no row), the page shown at +0x380. A row's id says what's drawn in it, on whatever page (the draw, 0x1013D170):
@@ -93,14 +96,6 @@ struct Grown {
 };
 Grown g_grown[kKept];
 int g_grown_next = 0;
-
-template <typename T>
-T read(const char* at)
-{
-    T value;
-    std::memcpy(&value, at, sizeof(value));
-    return value;
-}
 
 template <typename T>
 void write(char* at, T value)
@@ -275,8 +270,8 @@ void restore(const Grown* grown, char* window)
 {
     if (grown == nullptr || window == nullptr || grown->window != window || g_resize == nullptr || grown->base <= 0)
         return;
-    const short left = read<short>(window + kRect), top = read<short>(window + kRect + 2);
-    const short right = read<short>(window + kRect + 4), bottom = read<short>(window + kRect + 6);
+    const short left = value_at<short>(window + kRect), top = value_at<short>(window + kRect + 2);
+    const short right = value_at<short>(window + kRect + 4), bottom = value_at<short>(window + kRect + 6);
     if (right - left != grown->base_w || bottom - top != grown->base)
         g_resize(window, left, top, grown->base_w, grown->base, 1, 0, 0);
 }
@@ -316,11 +311,11 @@ int grown_boxes(Box (&out)[kKept])
 {
     int n = 0;
     for (const Grown& grown : g_grown) {
-        if (grown.self == nullptr || grown.window == nullptr || grown.base <= 0 || read<const char*>(grown.self + kWindow) != grown.window ||
-            read<std::uint32_t>(grown.window + kWinState) == kClosed)
+        if (grown.self == nullptr || grown.window == nullptr || grown.base <= 0 || value_at<const char*>(grown.self + kWindow) != grown.window ||
+            value_at<std::uint32_t>(grown.window + kWinState) == kClosed)
             continue;
-        const short left = read<short>(grown.window + kRect), top = read<short>(grown.window + kRect + 2);
-        const short right = read<short>(grown.window + kRect + 4), bottom = read<short>(grown.window + kRect + 6);
+        const short left = value_at<short>(grown.window + kRect), top = value_at<short>(grown.window + kRect + 2);
+        const short right = value_at<short>(grown.window + kRect + 4), bottom = value_at<short>(grown.window + kRect + 6);
         if (bottom - top > grown.base)
             out[n++] = {left, right, top + grown.base, bottom + kUnderGap};
     }
@@ -338,7 +333,7 @@ bool details_window(const char* window)
 // How far `window`, its top at `top` where the game put it, goes down: under the box it's under, 0 under none
 int under(const char* window, int top, const Box* boxes, int n)
 {
-    const short left = read<short>(window + kRect), right = read<short>(window + kRect + 4);
+    const short left = value_at<short>(window + kRect), right = value_at<short>(window + kRect + 4);
     int by = 0;
     for (int i = 0; i < n; ++i)
         if (right > left && left < boxes[i].right && right > boxes[i].left && top >= boxes[i].bottom - kUnderAbove &&
@@ -350,7 +345,7 @@ int under(const char* window, int top, const Box* boxes, int n)
 int lowered_by(const char* window)
 {
     for (int i = 0; i < g_lowered_count; ++i)
-        if (g_lowered[i].window == window && read<short>(window + kRect + 2) == g_lowered[i].top)
+        if (g_lowered[i].window == window && value_at<short>(window + kRect + 2) == g_lowered[i].top)
             return g_lowered[i].by;
     return 0;
 }
@@ -359,17 +354,17 @@ void lower_walk(const char* manager, const Box* boxes, int n)
 {
     Lowered kept[kLoweredMost];
     int count = 0, nodes = 0;
-    for (const char* node = read<char*>(manager); node != nullptr && nodes < kNodesMost; node = read<char*>(node), ++nodes) {
-        char* window = read<char*>(node + kNodeWindow);
-        if (window == nullptr || read<std::uint32_t>(window + kWinState) == kClosed || details_window(window) || hudwin::own(window) ||
+    for (const char* node = value_at<char*>(manager); node != nullptr && nodes < kNodesMost; node = value_at<char*>(node), ++nodes) {
+        char* window = value_at<char*>(node + kNodeWindow);
+        if (window == nullptr || value_at<std::uint32_t>(window + kWinState) == kClosed || details_window(window) || hudwin::own(window) ||
             chat::log_window(window))
             continue;
         const int was = lowered_by(window);
-        const int by = under(window, read<short>(window + kRect + 2) - was, boxes, n);
+        const int by = under(window, value_at<short>(window + kRect + 2) - was, boxes, n);
         if (by != was)
-            hudwin::place(window, read<short>(window + kWinX), read<short>(window + kWinY) + by - was);
+            hudwin::place(window, value_at<short>(window + kWinX), value_at<short>(window + kWinY) + by - was);
         if (by != 0 && count < kLoweredMost)
-            kept[count++] = {window, read<short>(window + kRect + 2), by};
+            kept[count++] = {window, value_at<short>(window + kRect + 2), by};
     }
     std::copy(kept, kept + count, g_lowered);
     g_lowered_count = count;
@@ -400,7 +395,7 @@ void set_lines(void* details, const Size& size, SetLines original)
         if (size.again)
             return;
         if (grown != nullptr && self != nullptr) {
-            restore(grown, read<char*>(self + kWindow));
+            restore(grown, value_at<char*>(self + kWindow));
             write<int>(self + kLines, 0); // laid out from the game's layout again (it lays one out only for a count it hasn't)
             grown->self = nullptr;
         }
@@ -409,24 +404,24 @@ void set_lines(void* details, const Size& size, SetLines original)
         return;
     }
     const int laid = taller ? kPageRows : std::clamp(lines, 3, kPageRows); // the rows the game lays the box out for
-    char* window = read<char*>(self + kWindow);
-    if (grown == nullptr || grown->window != window || read<int>(self + kLines) != laid) {
+    char* window = value_at<char*>(self + kWindow);
+    if (grown == nullptr || grown->window != window || value_at<int>(self + kLines) != laid) {
         if (size.again)
             return;
         restore(grown, window);
         write<int>(self + kLines, 0);
         original(self, nullptr, laid); // the game's box, sized again
-        window = read<char*>(self + kWindow);
+        window = value_at<char*>(self + kWindow);
         if (window == nullptr)
             return;
         if (grown == nullptr)
             grown = make(g_grown, g_grown_next, self);
         grown->window = window;
-        grown->base = read<short>(window + kRect + 6) - read<short>(window + kRect + 2);
-        grown->base_w = read<short>(window + kRect + 4) - read<short>(window + kRect);
+        grown->base = value_at<short>(window + kRect + 6) - value_at<short>(window + kRect + 2);
+        grown->base_w = value_at<short>(window + kRect + 4) - value_at<short>(window + kRect);
     }
-    const short left = read<short>(window + kRect), top = read<short>(window + kRect + 2);
-    const short right = read<short>(window + kRect + 4), bottom = read<short>(window + kRect + 6);
+    const short left = value_at<short>(window + kRect), top = value_at<short>(window + kRect + 2);
+    const short right = value_at<short>(window + kRect + 4), bottom = value_at<short>(window + kRect + 6);
     const int below = taller ? (std::min(lines, kMostRows) - kPageRows) * kRowHeight : 0;
     const int high = std::max(grown->base + below + extra, kRowHeight);
     const int asked = size.wide != nullptr ? size.wide(left, top, left + grown->base_w, top + high) : 0;
@@ -445,8 +440,8 @@ constexpr std::ptrdiff_t kCtrlObject = 0xC; // a window: the object it belongs t
 bool no_item(const char* ctrl)
 {
     constexpr std::ptrdiff_t kItem = 0x1C;
-    const char* details = read<const char*>(ctrl + kCtrlObject);
-    return details != nullptr && read<const void*>(details + kItem) == nullptr;
+    const char* details = value_at<const char*>(ctrl + kCtrlObject);
+    return details != nullptr && value_at<const void*>(details + kItem) == nullptr;
 }
 
 // The comment box ("menu    comment ": a checked player's bazaar message under the Check window, a search result's
@@ -461,13 +456,13 @@ bool no_comment(const char* ctrl)
     constexpr std::ptrdiff_t kLayout = 4, kLayoutName = 0x46, kOwnWindow = 8;
     constexpr std::ptrdiff_t kKind = 0x16, kText = 0x1A, kEdit = 0x378, kLineBytes = 41;
     constexpr int kLines = 3, kPictureKind = 2, kLastKind = 3;
-    const char* layout = read<const char*>(ctrl + kLayout);
+    const char* layout = value_at<const char*>(ctrl + kLayout);
     if (layout == nullptr || std::memcmp(layout + kLayoutName, kName, sizeof(kName) - 1) != 0)
         return false;
-    const char* box = read<const char*>(ctrl + kCtrlObject);
-    if (box == nullptr || read<const char*>(box + kOwnWindow) != ctrl || read<const void*>(box + kEdit) != nullptr)
+    const char* box = value_at<const char*>(ctrl + kCtrlObject);
+    if (box == nullptr || value_at<const char*>(box + kOwnWindow) != ctrl || value_at<const void*>(box + kEdit) != nullptr)
         return false;
-    const int kind = read<std::int8_t>(box + kKind);
+    const int kind = value_at<std::int8_t>(box + kKind);
     if (kind < 0 || kind > kLastKind || kind == kPictureKind)
         return false;
     for (int line = 0; line < kLines; ++line) {
@@ -497,10 +492,10 @@ int widened(const void* details)
 {
     const char* self = static_cast<const char*>(details);
     const Grown* grown = self != nullptr ? find(g_grown, self) : nullptr;
-    const char* window = grown != nullptr ? read<const char*>(self + kWindow) : nullptr;
+    const char* window = grown != nullptr ? value_at<const char*>(self + kWindow) : nullptr;
     if (window == nullptr || window != grown->window)
         return 0;
-    return std::max(read<short>(window + kRect + 4) - read<short>(window + kRect) - grown->base_w, 0);
+    return std::max(value_at<short>(window + kRect + 4) - value_at<short>(window + kRect) - grown->base_w, 0);
 }
 
 void reload(const wchar_t* ini)

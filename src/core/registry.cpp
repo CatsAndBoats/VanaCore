@@ -21,6 +21,8 @@
 #include <string_view>
 #include <vector>
 
+#include <vanacore/files.hpp>
+
 #include "client.hpp"
 #include "imports.hpp"
 #include "join_indoor_light.hpp"
@@ -29,6 +31,8 @@
 
 namespace vanacore::registry {
 namespace {
+
+using files::without_slash;
 
 // advapi32's Reg* exports are stubs that jump through advapi32's own imports from this API set,
 // so hooking those imports covers every caller (FFXiMain.dll, polcore.dll, ...), however it
@@ -770,13 +774,6 @@ std::optional<std::wstring> machine_text(const std::wstring& root, const wchar_t
     return std::wstring(text);
 }
 
-std::wstring without_trailing_slash(std::wstring path)
-{
-    while (!path.empty() && (path.back() == L'\\' || path.back() == L'/'))
-        path.pop_back();
-    return path;
-}
-
 // The game's version codes (Interface's 0001, 0002 and 1000) from the PlayOnline install on this machine, when the game
 // running is that install's (its InstallFolder's 0001 is FFXiMain.dll's folder). kStandInValues' are an older client's:
 // a current retail (Steam) client reads 0001, finds 0 and closes a second after it starts. Found by Keegan Petreman
@@ -792,7 +789,7 @@ std::optional<std::wstring> install_interface_value(const std::wstring& root, co
     std::wstring game_folder = game_path;
     game_folder.erase(game_folder.find_last_of(L'\\') == std::wstring::npos ? 0 : game_folder.find_last_of(L'\\'));
     const std::optional<std::wstring> installed = machine_text(root, L"InstallFolder", L"0001");
-    if (!installed || _wcsicmp(without_trailing_slash(*installed).c_str(), without_trailing_slash(game_folder).c_str()) != 0)
+    if (!installed || _wcsicmp(without_slash(*installed).c_str(), without_slash(game_folder).c_str()) != 0)
         return std::nullopt;
     std::optional<std::wstring> value = machine_text(root, L"Interface", widen(name).c_str());
     if (value && value->empty())

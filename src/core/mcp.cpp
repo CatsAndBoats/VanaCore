@@ -3,11 +3,12 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include <vanacore/encoding.hpp>
+#include <vanacore/strings.hpp>
 #include <vanacore/version.hpp>
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cstdlib>
 #include <deque>
 #include <memory>
@@ -27,6 +28,9 @@
 
 namespace vanacore::mcp {
 namespace {
+
+using encoding::ascii;
+using strings::lower;
 
 Settings g_settings;
 std::string g_token;               // [mcp] token: clients send "Authorization: Bearer <token>" (empty: none asked)
@@ -129,21 +133,6 @@ void note(std::string text)
     log::write(L"MCP: %hs", text.c_str());
     const std::lock_guard lock(g_notes_lock);
     g_notes.push_back(std::move(text));
-}
-
-std::string narrow(const std::wstring& text)
-{
-    std::string out;
-    for (const wchar_t c : text)
-        out += c < 128 ? static_cast<char>(c) : '?';
-    return out;
-}
-
-std::string lower(std::string text)
-{
-    for (char& c : text)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
 }
 
 // ---- HTTP ------------------------------------------------------------------------------------
@@ -418,7 +407,7 @@ json::Value handle(const json::Value& message, std::string& new_session)
         result["capabilities"]["tools"]["listChanged"] = false;
         result["serverInfo"]["name"] = "vanacore";
         result["serverInfo"]["title"] = "VanaCore (FFXI client)";
-        result["serverInfo"]["version"] = narrow(kVersion);
+        result["serverInfo"]["version"] = ascii(kVersion);
         Session session;
         session.client = "a client";
         if (const json::Value* info = args.find("clientInfo")) {
@@ -631,7 +620,7 @@ bool start()
     g_settings.port = GetPrivateProfileIntW(L"mcp", L"port", 47800, g_ini.c_str());
     wchar_t token[256] = {};
     GetPrivateProfileStringW(L"mcp", L"token", L"", token, 256, g_ini.c_str());
-    g_token = narrow(token);
+    g_token = ascii(token);
     static bool winsock = false;
     if (!winsock) {
         WSADATA wsa{};

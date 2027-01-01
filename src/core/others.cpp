@@ -10,10 +10,13 @@
 #include "decorations.hpp"
 #include "game.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "packets.hpp"
 
 namespace vanacore::others {
 namespace {
+
+using mem::bits;
 
 constexpr std::size_t kHeader = 0x1C; // the buffer's header
 
@@ -365,14 +368,6 @@ bool on_entity(const std::uint8_t* packet, std::size_t length, unsigned hide, Ro
     seen->decoration = seen->decoration || decorations::decoration(packet, length);
     keep(*seen, packet, length);
     return decide(*seen, index, hide, room);
-}
-
-std::uint32_t bits(const std::uint8_t* packet, std::size_t at, unsigned count)
-{
-    std::uint32_t value = 0;
-    for (unsigned i = 0; i < count; ++i)
-        value |= static_cast<std::uint32_t>((packet[(at + i) / 8] >> ((at + i) % 8)) & 1) << i;
-    return value;
 }
 
 // Your trust being summoned: a trust that comes meanwhile may be it

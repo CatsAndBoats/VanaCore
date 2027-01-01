@@ -5,6 +5,7 @@
 
 #include <vanacore/boot_info.hpp>
 #include <vanacore/console.hpp>
+#include <vanacore/encoding.hpp>
 #include <vanacore/log_file.hpp>
 #include <vanacore/version.hpp>
 
@@ -30,6 +31,8 @@
 #include "steam_env.hpp"
 
 namespace {
+
+using vanacore::encoding::ascii;
 
 // The lobby's ports: data and view (the game's own). The login's is login::kAuthPort.
 constexpr std::uint16_t kDataPort = 54230;
@@ -424,15 +427,6 @@ struct LoginArguments {
     bool hairpin = false;
 };
 
-// A key's fingerprint as the login compares it (they're ASCII: "SHA256:" and base64)
-std::string narrow(const std::wstring& text)
-{
-    std::string out;
-    for (const wchar_t c : text)
-        out += c < 0x80 ? static_cast<char>(c) : '?';
-    return out;
-}
-
 // A port argument's number (1-65535), else `fallback` (said)
 std::uint16_t port_of(const wchar_t* text, const wchar_t* name, std::uint16_t fallback)
 {
@@ -467,7 +461,7 @@ void read_login_arguments(int argc, wchar_t** argv, LoginArguments& login)
         else if (is({L"--otp", L"--otp-code"}))
             options.otp = argv[++i];
         else if (is({L"--fingerprint"}))
-            options.pinned_key = narrow(argv[++i]);
+            options.pinned_key = ascii(argv[++i]);
         else if (is({L"--authport"}))
             options.server.port = port_of(argv[++i], L"--authport", options.server.port);
         else if (is({L"--dataport"}))
@@ -503,10 +497,10 @@ LoginArguments login_arguments(int argc, wchar_t** argv, const vanacore::Setting
     options.user = settings.user;
     options.password = settings.password;
     options.otp = settings.otp;
-    options.login_token = narrow(settings.login_token);
+    options.login_token = ascii(settings.login_token);
     options.trust = settings.trust;
     options.key_check = settings.key_check;
-    options.pinned_key = narrow(settings.fingerprint);
+    options.pinned_key = ascii(settings.fingerprint);
     if (!settings.language.empty())
         login.language = region(settings.language), login.language_chosen = true;
     if (settings.data_port != 0)

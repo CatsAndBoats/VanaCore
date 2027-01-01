@@ -17,10 +17,13 @@
 #include "imports.hpp"
 #include "listtext.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::searchtext {
 namespace {
+
+using mem::window_rect;
 
 constexpr int kFont = VANA_FONT_SEARCH;
 constexpr std::ptrdiff_t kRect = 0x3A; // a window's left, top, right and bottom (shorts, the interface's units)
@@ -166,16 +169,6 @@ Columns lay_out(float room, bool other)
     return c;
 }
 
-bool read_rect(const void* window, short (&rect)[4])
-{
-    __try {
-        std::memcpy(rect, static_cast<const char*>(window) + kRect, sizeof rect);
-        return rect[2] > rect[0] && rect[3] > rect[1];
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
 bool read_player(const char* player, Player& out)
 {
     __try {
@@ -305,7 +298,7 @@ void write_row(const Row& row, const Columns& c)
 
 Window::Window(const void* window, const char* layout)
 {
-    if (g_now.on || window == nullptr || !chatfont::search_window(layout) || !chatfont::area_on(kFont) || !read_rect(window, g_now.rect))
+    if (g_now.on || window == nullptr || !chatfont::search_window(layout) || !chatfont::area_on(kFont) || !window_rect(window, g_now.rect))
         return;
     hook();
     gamewin::hook_players();

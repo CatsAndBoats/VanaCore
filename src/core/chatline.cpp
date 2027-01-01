@@ -23,6 +23,8 @@
 namespace vanacore::chatline {
 namespace {
 
+using scan::call_target;
+
 // FsTextInputDisplay's line draw (0x101B6DC0, __thiscall, ret 18h; its one caller FsTextInputDisplay::OnDrawPrimitive): the
 // line's display text (the chat manager's GetDisplayText, phraselist.cpp) and its length, the pen's x and y, the room it has,
 // and whether the caret shows (the caller's count of its calls: shown from the 10th to the 24th of every 25, so it blinks by
@@ -106,8 +108,6 @@ bool plain(const unsigned char* text, int length)
     }
     return true;
 }
-
-std::uintptr_t call_target(std::uintptr_t call) { return call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1); }
 
 // `sprite`'s ink, premultiplied white (every channel its alpha), into `pixels` (`width` across) from row `top`
 void blit(std::vector<std::uint32_t>& pixels, int width, const text::Sprite& sprite, int top)

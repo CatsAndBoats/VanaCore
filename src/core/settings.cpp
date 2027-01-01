@@ -6,11 +6,15 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/files.hpp>
+
 #include "ini.hpp"
 #include "log.hpp"
 
 namespace vanacore::settings {
 namespace {
+
+using files::exists;
 
 std::wstring g_file;    // the settings file: --ini's, else vanacore.ini
 std::wstring g_shared;  // vanacore.ini in VanaCore's folder
@@ -43,11 +47,6 @@ struct Stamp {
 };
 Stamp g_looked[2]; // the copy and the file, as the last look read them
 ULONGLONG g_looked_at = 0;
-
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
 
 bool named(const std::wstring& text, const wchar_t* name)
 {

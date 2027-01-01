@@ -14,17 +14,15 @@
 
 #include <algorithm>
 #include <cwchar>
+#include "../../src/shared/vanacore/files.hpp"
 
 namespace vcapp {
 
 namespace {
 
-constexpr ULONGLONG kMostWait = 180000; // ms one's pol.exe is waited for at most (an administrator prompt left unanswered)
+using vanacore::files::exists;
 
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
+constexpr ULONGLONG kMostWait = 180000; // ms one's pol.exe is waited for at most (an administrator prompt left unanswered)
 
 bool same(const std::wstring& a, const std::wstring& b)
 {

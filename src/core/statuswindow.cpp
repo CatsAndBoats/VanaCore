@@ -28,6 +28,10 @@
 namespace vanacore::statuswindow {
 namespace {
 
+using scan::call_target;
+using scan::is_call;
+using scan::operand;
+
 // CTkPersona::OnDrawPrimitive in the PS2 client's names (FUN_10146ac0), __thiscall on the window, no arguments: the
 // Status window's text each frame it's shown, its rect at +14h (left, top, right, bottom shorts). The player's data
 // (FUN_100e8790(0): the name at +2, HP, MP, TP at +20h, +24h, +28h) or nothing; the name with YkDrawStringLimited at
@@ -347,22 +351,6 @@ bool g_exp_shorter = false;
 
 // The separator's quad: font 0's dash, copied each time it's drawn
 alignas(16) char g_line[kQuadSize];
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
-
-template <typename T> T operand(std::uintptr_t at)
-{
-    T value{};
-    std::memcpy(&value, reinterpret_cast<const void*>(at), sizeof value);
-    return value;
-}
 
 template <typename T> T& field(char* base, std::ptrdiff_t offset) { return *reinterpret_cast<T*>(base + offset); }
 

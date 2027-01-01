@@ -7,9 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <map>
-#include <sstream>
 
 #include "../gfx/vanacore_gfx.h"
 #include "json.hpp"
@@ -111,17 +109,6 @@ bool read(const json::Value& v, Light& out, std::string& error)
     return true;
 }
 
-bool read_text(const std::wstring& path, std::string& out)
-{
-    std::ifstream f(path, std::ios::binary);
-    if (!f)
-        return false;
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    out = ss.str();
-    return true;
-}
-
 // addons\vanacore\vana\data\lights.json, VanaCore's own: { "zones": { "245": { "name": "Lower Jeuno", "lights": [ { "x": -7.8,
 // "y": -4.7, "z": -1.5, "radius": 8, "color": "#FFB060", "shadows": false }, ... ] } }, "rooms": { "288": { ... } } } - a zone's
 // by its id, a Mog House room's by its number; "all" in either is every zone's or every room's. An entry may be the list alone.
@@ -131,7 +118,7 @@ void read_file(const std::wstring& path, unsigned model)
     g_file.clear();
     std::string text, error;
     json::Value v;
-    if (model == 0 || !read_text(path, text))
+    if (model == 0 || !json::read_text(path, text))
         return;
     if (!json::parse(text, v, error) || !v.is_object()) {
         log::write(L"Graphics: %ls isn't a JSON object (%hs): no placed lights from it", path.c_str(), error.c_str());

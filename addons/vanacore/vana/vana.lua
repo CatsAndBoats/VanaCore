@@ -122,6 +122,7 @@ load_module('install') -- the addon package prompt (a .vcaddon opened, or droppe
 load_module('debug') -- the Debug window (/vana debug): debug views, DLSS crash tests, frame recording
 load_module('gamepadtest') -- the Gamepad Test window (/gamepad test): buttons, sticks and stats of each controller
 load_module('hud') -- the HUD Manager window (/hud): the game windows' boxes and the one picked's settings
+load_module('addonsettings') -- where addons' settings files are, and reading them: copy's and bundle's
 load_module('copy') -- Client > Characters' copies of one character's settings, addons and windows to others
 load_module('bundle') -- the addons and their settings an exported preset carries, and taking them in
 load_module('characters') -- Client > Characters' list: every character logged in on this PC, groups, waiting copies

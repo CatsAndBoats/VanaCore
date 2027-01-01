@@ -11,12 +11,15 @@
 
 #include "hudwin.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "menuplace.h"
 #include "outline.hpp"
 #include "scan.hpp"
 
 namespace vanacore::castbar {
 namespace {
+
+using mem::ref_at;
 
 // The cast bar is a window of the menu manager like the party list's, with a layout named in the game's data
 // ("menu    casttime", 16 characters at the layout's +0x46, a window's +4 being its layout). Left out of the window draw,
@@ -64,11 +67,6 @@ bool g_seen_game = false;
 int g_game_left = 0, g_game_top = 0;
 const char* g_window = nullptr;
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
 using menuplace::number;
 
 bool found()
@@ -81,8 +79,8 @@ bool found()
 // if the area is empty
 bool wanted(double x, double y, int width, int height, int& want_x, int& want_y)
 {
-    const int area_left = at<short>(g_manager, kAreaLeft), area_top = at<short>(g_manager, kAreaLeft + 2);
-    const int area_w = at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = at<short>(g_manager, kAreaLeft + 6) - area_top;
+    const int area_left = ref_at<short>(g_manager, kAreaLeft), area_top = ref_at<short>(g_manager, kAreaLeft + 2);
+    const int area_w = ref_at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = ref_at<short>(g_manager, kAreaLeft + 6) - area_top;
     if (area_w <= 0 || area_h <= 0 || width <= 0)
         return false;
     want_x = area_left + static_cast<int>(std::lround(area_w * x / 100.0)) - width / 2;
@@ -95,8 +93,8 @@ bool wanted(double x, double y, int width, int height, int& want_x, int& want_y)
 // The bar, before it's drawn: seen (its size and the game's place, for the box) and put where castbar.move says
 void place(char* window)
 {
-    const int left = at<short>(window, kWinFrame), top = at<short>(window, kWinFrame + 2);
-    const int width = at<short>(window, kWinFrame + 4) - left, height = at<short>(window, kWinFrame + 6) - top;
+    const int left = ref_at<short>(window, kWinFrame), top = ref_at<short>(window, kWinFrame + 2);
+    const int width = ref_at<short>(window, kWinFrame + 4) - left, height = ref_at<short>(window, kWinFrame + 6) - top;
     if (width <= 0 || height <= 0)
         return;
     g_seen_w = width, g_seen_h = height;
@@ -120,7 +118,7 @@ void place(char* window)
 // The bar's frame drawn or not, as castbar.background says
 void frame(char* window)
 {
-    std::uint8_t& pieces = at<std::uint8_t>(window, kWinPieces);
+    std::uint8_t& pieces = ref_at<std::uint8_t>(window, kWinPieces);
     if (g_frame) {
         if (g_bare == window)
             pieces = 1;
@@ -179,8 +177,8 @@ bool outline(double* moved_x, double* moved_y)
 {
     if (!found() || g_manager == nullptr)
         return false;
-    const int area_left = at<short>(g_manager, kAreaLeft), area_top = at<short>(g_manager, kAreaLeft + 2);
-    const int area_w = at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = at<short>(g_manager, kAreaLeft + 6) - area_top;
+    const int area_left = ref_at<short>(g_manager, kAreaLeft), area_top = ref_at<short>(g_manager, kAreaLeft + 2);
+    const int area_w = ref_at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = ref_at<short>(g_manager, kAreaLeft + 6) - area_top;
     if (area_w <= 0 || area_h <= 0)
         return false;
     // where castbar.x and .y put it (or the game, as it last opened it), at the size it last had

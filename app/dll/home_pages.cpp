@@ -2,6 +2,7 @@
 // beside the app), and the settings to make before the game starts in the server's settings file ([graphics], [pivot],
 // [pivot.order]): the Overview and Pivot pages, an account's Graphics, and the drop-downs.
 #include "directory.h"
+#include "../../src/shared/vanacore/files.hpp"
 #include "home.h"
 #include "pivot_scan.h"
 
@@ -21,29 +22,10 @@ namespace vcapp {
 
 namespace {
 
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
-
-bool is_folder(const std::wstring& path)
-{
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
-}
-
-std::wstring trimmed(std::wstring path)
-{
-    while (!path.empty() && (path.back() == L'\\' || path.back() == L'/'))
-        path.pop_back();
-    return path;
-}
-
-std::wstring parent(const std::wstring& path)
-{
-    const std::size_t at = path.find_last_of(L"\\/");
-    return at == std::wstring::npos ? std::wstring() : path.substr(0, at);
-}
+using vanacore::files::exists;
+using vanacore::files::is_folder;
+using vanacore::files::without_slash;
+using vanacore::files::parent;
 
 bool same(const std::wstring& a, const std::wstring& b)
 {
@@ -61,7 +43,7 @@ std::wstring install_value(const wchar_t* key_name, const wchar_t* value)
     DWORD type = 0, size = sizeof(text) - sizeof(wchar_t);
     const bool ok = RegQueryValueExW(key, value, nullptr, &type, reinterpret_cast<BYTE*>(text), &size) == ERROR_SUCCESS && type == REG_SZ;
     RegCloseKey(key);
-    return ok ? trimmed(text) : std::wstring();
+    return ok ? without_slash(text) : std::wstring();
 }
 
 // The PlayOnlines there can be, in the order VanaCore looks: [client] retail.region's value, its registry key, its tools' folder
@@ -174,7 +156,7 @@ void Home::detect()
             install_.partial = pass >= 2;
             break;
         }
-    const std::wstring pol = trimmed(ini_get(L"client", L"retail.pol")), ffxi = trimmed(ini_get(L"app", L"ffxi"));
+    const std::wstring pol = without_slash(ini_get(L"client", L"retail.pol")), ffxi = without_slash(ini_get(L"app", L"ffxi"));
     if (!server.own && !pol.empty() && exists(pol + L"\\pol.exe"))
         install_.pol = pol; // (VanaCore.exe --retail starts this one: as retail.pol says)
     if (!server.own && install_.ffxi.empty() && !ffxi.empty()) {
@@ -240,7 +222,7 @@ std::wstring Home::pick_folder(const wchar_t* title) const
     IShellItem* item = nullptr;
     wchar_t* path = nullptr;
     if (SUCCEEDED(dialog->Show(window_)) && SUCCEEDED(dialog->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-        picked = trimmed(path);
+        picked = without_slash(path);
         CoTaskMemFree(path);
     }
     if (item != nullptr)
@@ -290,14 +272,14 @@ void Home::load_pivot()
     if (!game_.empty())
         vanacore::folders::make_pivot(dir_, ini_);
     pivot_on_ = ini_get(L"pivot", L"enabled", L"0") == L"1";
-    std::wstring root = trimmed(ini_get(L"pivot", L"rootfolder", L"pivot"));
+    std::wstring root = without_slash(ini_get(L"pivot", L"rootfolder", L"pivot"));
     pivot_root_ = root.size() > 1 && (root[1] == L':' || root[0] == L'\\') ? root : dir_ + L"\\" + root;
     overlays_.clear();
     std::vector<std::pair<int, std::wstring>> order;
     wchar_t keys[8192] = {};
     const DWORD n = GetPrivateProfileStringW(L"pivot.order", nullptr, L"", keys, 8192, ini_.c_str());
     for (const wchar_t* key = keys; key < keys + n && *key != 0; key += wcslen(key) + 1) {
-        const std::wstring name = trimmed(ini_get(L"pivot.order", key));
+        const std::wstring name = without_slash(ini_get(L"pivot.order", key));
         if (!name.empty() && std::iswdigit(key[0]))
             order.push_back({_wtoi(key), name});
     }
@@ -631,14 +613,14 @@ std::wstring Home::drop_value(int d) const
     if (d == kPolRegion)
         return account_region();
     if (d == kAddonFont) // ([client] imgui.font: unset, Agave)
-        return trimmed(ini_get(L"client", L"imgui.font"));
+        return without_slash(ini_get(L"client", L"imgui.font"));
     if (d == kVanaCoreVersion) // ([app] vanacore.version: unset, Auto)
         return picked_version();
     if (d == kAutoGap) // ([app] autostart.gap, seconds: unset, 2)
         return std::to_wstring(auto_gap());
     if (d >= kMaxFps) {
         const FpsKey& k = kFpsKeys[d - kMaxFps];
-        const std::wstring v = trimmed(form_get(L"client", k.key, k.fallback));
+        const std::wstring v = without_slash(form_get(L"client", k.key, k.fallback));
         return v.empty() ? k.fallback : v;
     }
     if (d == kMode) {

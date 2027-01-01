@@ -2,16 +2,20 @@
 
 #include <lua.hpp>
 
+#include <vanacore/strings.hpp>
 #include <vanacore/version.hpp>
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
+#include "lua_fields.hpp"
 #include "net.hpp"
 
 namespace vanacore::lua_net {
 namespace {
+
+using strings::lower_ascii;
 
 // What one addon state owns in the engine; its __gc (the state closing) cancels everything the addon had going.
 struct Mailbox {
@@ -53,14 +57,6 @@ double field_number(lua_State* L, int table, const char* name, double fallback)
 {
     lua_getfield(L, table, name);
     const double value = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : fallback;
-    lua_pop(L, 1);
-    return value;
-}
-
-bool field_bool(lua_State* L, int table, const char* name, bool fallback)
-{
-    lua_getfield(L, table, name);
-    const bool value = lua_type(L, -1) == LUA_TBOOLEAN ? lua_toboolean(L, -1) != 0 : fallback;
     lua_pop(L, 1);
     return value;
 }
@@ -109,10 +105,10 @@ int net_http(lua_State* L)
     request.body = field_string(L, 1, "body");
     request.timeout = field_number(L, 1, "timeout", request.timeout);
     request.max_time = field_number(L, 1, "max_time", request.max_time);
-    request.follow = field_bool(L, 1, "follow", true);
+    request.follow = lua_fields::get_bool(L, 1, "follow", true);
     request.max_redirects = static_cast<int>(field_number(L, 1, "max_redirects", request.max_redirects));
     request.save = field_string(L, 1, "save");
-    request.insecure = field_bool(L, 1, "insecure", false);
+    request.insecure = lua_fields::get_bool(L, 1, "insecure", false);
     // a download to a file isn't held in memory, so it has no reason to stop at the 16 MB a body is
     request.max_size = size_limit(field_number(L, 1, "max_size", 0), request.save.empty() ? request.max_size : (1ull << 40));
     net::Id id = 0;
@@ -131,7 +127,7 @@ int net_websocket(lua_State* L)
     request.headers = field_headers(L, 1);
     request.timeout = field_number(L, 1, "timeout", request.timeout);
     request.keepalive = field_number(L, 1, "keepalive", request.keepalive);
-    request.insecure = field_bool(L, 1, "insecure", false);
+    request.insecure = lua_fields::get_bool(L, 1, "insecure", false);
     request.max_size = size_limit(field_number(L, 1, "max_size", 0), request.max_size);
     lua_getfield(L, 1, "protocols");
     if (lua_istable(L, -1)) {
@@ -201,14 +197,6 @@ void set_bool(lua_State* L, const char* name, bool value)
     lua_setfield(L, -2, name);
 }
 
-std::string lower(std::string text)
-{
-    for (char& c : text)
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-    return text;
-}
-
 std::string trim(const std::string& text)
 {
     size_t begin = 0;
@@ -238,7 +226,7 @@ void push_headers(lua_State* L, const std::string& raw)
         const size_t colon = line.find(':');
         if (colon == std::string::npos || colon == 0)
             continue;
-        const std::string name = lower(trim(line.substr(0, colon)));
+        const std::string name = lower_ascii(trim(line.substr(0, colon)));
         const std::string value = trim(line.substr(colon + 1));
         if (name == "set-cookie") {
             lua_pushlstring(L, value.data(), value.size());

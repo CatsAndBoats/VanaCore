@@ -11,12 +11,15 @@
 
 #pragma comment(lib, "version.lib") // (VanaCore.Core.dll's version: GetFileVersionInfoW)
 
+#include "../../src/shared/vanacore/files.hpp"
 #include "version.h"
 #include "../../src/core/folders_make.h" // (VanaCore's own: the same folders and READMEs it makes at start)
 
 namespace vcapp {
 
 namespace {
+
+using vanacore::files::this_module;
 
 // the rail down the left (kRail wide) to the bottom, the head right of it, the tabs and their page under it, and under that
 // the glass bar (kBar from the bottom, kGap round it): a panel floating like the page, as wide
@@ -29,14 +32,6 @@ constexpr wchar_t kClass[] = L"VanaCoreApp.Home";
 constexpr UINT_PTR kTipTimer = 1;
 constexpr UINT kTipDelay = 450; // ms the mouse rests on a control before its tooltip shows
 constexpr float kBarW = 6, kBarMin = 20; // a scroll bar's width, its thumb's least height (DIPs)
-
-HMODULE self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&self), &module);
-    return module;
-}
 
 std::wstring upper(std::wstring s)
 {
@@ -910,7 +905,7 @@ LRESULT Home::handle(UINT message, WPARAM wparam, LPARAM lparam)
 
 int Home::run()
 {
-    if (!canvas_.start(self())) { // no Direct2D: asked plainly
+    if (!canvas_.start(this_module())) { // no Direct2D: asked plainly
         host_.splash_close();
         if (game_.empty()) {
             MessageBoxW(nullptr, L"VanaCore.exe isn't in this app's folder.", L"VanaCore", MB_OK | MB_ICONERROR);
@@ -920,7 +915,7 @@ int Home::run()
     }
     WNDCLASSEXW wc{sizeof wc};
     wc.lpfnWndProc = &Home::proc;
-    wc.hInstance = self();
+    wc.hInstance = this_module();
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = host_.icon_big;
     wc.hIconSm = host_.icon_small;
@@ -929,7 +924,7 @@ int Home::run()
     POINT cursor{};
     GetCursorPos(&cursor); // made on the mouse's screen, so it has that screen's DPI from the start
     HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, kClass, L"VanaCore", WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX, cursor.x,
-                                  cursor.y, 1, 1, nullptr, nullptr, self(), this);
+                                  cursor.y, 1, 1, nullptr, nullptr, this_module(), this);
     if (window == nullptr) {
         host_.splash_close();
         return 1;

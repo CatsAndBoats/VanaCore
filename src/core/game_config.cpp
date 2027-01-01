@@ -11,10 +11,13 @@
 #include "graphics.hpp"
 #include "ini.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::game_config {
 namespace {
+
+using mem::read;
 
 // FsConfig::getConfig (FFXiMain.dll): mov ecx, [config]; test ecx, ecx; jz; push [esp+4]; call
 // findConfigSubject; ret. The global it reads is the config object: +4 its table of options.
@@ -61,13 +64,6 @@ bool g_searched = false;
 std::uintptr_t g_table = 0;         // the table last read
 std::vector<std::uint8_t> g_last;   // its bytes then
 ULONGLONG g_next_look = 0;
-
-bool read(void* out, std::uintptr_t from, std::size_t size)
-{
-    SIZE_T got = 0;
-    return from != 0 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(from), out, size, &got) &&
-           got == size;
-}
 
 std::int32_t field(const std::vector<std::uint8_t>& table, int option, std::size_t offset)
 {

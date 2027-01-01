@@ -255,14 +255,6 @@ std::atomic<bool> g_logged_di_mouse{false};
 std::atomic<bool> g_logged_di_state{false};
 std::atomic<bool> g_logged_di_data{false};
 
-bool buttons_down()
-{
-    for (int key : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
-        if ((GetAsyncKeyState(key) & 0x8000) != 0)
-            return true;
-    return false;
-}
-
 // True when VanaCore's UI has the mouse: it's over a block_mouse box with no button held, or a press
 // that began over one is still held. A press that began over the game stays the game's.
 bool ui_has_mouse()
@@ -280,7 +272,7 @@ bool ui_has_mouse()
         }
         over = ui::blocks_mouse(at.x, at.y);
     }
-    const bool down = buttons_down();
+    const bool down = window::any_button_down();
     if (down && !g_was_down)
         g_press_on_ui = over;
     g_was_down = down;
@@ -296,7 +288,7 @@ bool press_taken()
 {
     if (!g_taken_press)
         return false;
-    if (!buttons_down()) {
+    if (!window::any_button_down()) {
         g_taken_press = false;
         return false;
     }
@@ -1926,7 +1918,7 @@ bool modal_quiet()
     const ULONGLONG until = g_modal_quiet_until;
     if (until == 0)
         return false;
-    if (GetTickCount64() < until || buttons_down())
+    if (GetTickCount64() < until || window::any_button_down())
         return true;
     g_modal_quiet_until = 0;
     return false;

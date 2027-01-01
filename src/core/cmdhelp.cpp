@@ -4,11 +4,15 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/strings.hpp>
+
 #include "chat.hpp"
 #include "commands.hpp"
 
 namespace vanacore::cmdhelp {
 namespace {
+
+using strings::lower;
 
 // One line of a command's list: what follows the command, and what it does
 struct Line {
@@ -166,14 +170,6 @@ const std::vector<Entry>& entries()
          "actorscale"},
     };
     return kEntries;
-}
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
 }
 
 // The words of `line`, at most three (a third means it isn't "/name help")

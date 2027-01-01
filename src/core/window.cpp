@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "addons.hpp"
 #include "binds.hpp"
 #include "camera.hpp"
@@ -39,6 +41,8 @@
 
 namespace vanacore::window {
 namespace {
+
+using encoding::ascii;
 
 HWND g_window = nullptr;
 WNDPROC g_original = nullptr;
@@ -206,14 +210,6 @@ unsigned g_capture_buttons = 0; // the mouse hook's: buttons the keybinds window
 bool g_let_go = false; // release_game_buttons: the game was told the buttons are up; its moves show none until the release
 std::atomic<bool> g_block_mouse{false};          // vana.window.block_mouse: no mouse button reaches the game
 std::atomic<ULONGLONG> g_block_mouse_until{0};   // ... off: nor until then and every button is up (GetTickCount64)
-
-bool any_button_down()
-{
-    for (int key : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
-        if ((GetAsyncKeyState(key) & 0x8000) != 0)
-            return true;
-    return false;
-}
 
 #include "window_buttons.hpp"
 
@@ -720,6 +716,22 @@ HWND handle()
     return g_window;
 }
 
+float shape()
+{
+    RECT client{};
+    if (g_window == nullptr || !GetClientRect(g_window, &client) || client.right <= 0 || client.bottom <= 0)
+        return 0.0f;
+    return static_cast<float>(client.right) / static_cast<float>(client.bottom);
+}
+
+bool any_button_down()
+{
+    for (int key : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
+        if ((GetAsyncKeyState(key) & 0x8000) != 0)
+            return true;
+    return false;
+}
+
 void loop_mouse(MSG& message)
 {
     const HWND window = g_window;
@@ -1106,15 +1118,6 @@ std::wstring wide(const std::string& text)
     std::wstring out;
     for (const char c : text)
         out += static_cast<wchar_t>(static_cast<unsigned char>(c));
-    return out;
-}
-
-// a setting's value or key for the chat log (ASCII: numbers, names)
-std::string ascii(const std::wstring& text)
-{
-    std::string out;
-    for (const wchar_t c : text)
-        out += c < 0x80 ? static_cast<char>(c) : '?';
     return out;
 }
 

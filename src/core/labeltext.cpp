@@ -16,12 +16,16 @@
 #include "gameui.hpp"
 #include "hudwin.hpp"
 #include "listtext.hpp"
+#include "mem.hpp"
 #include "text.hpp"
 #include "textcache.hpp"
 #include "uispace.hpp"
 
 namespace vanacore::labeltext {
 namespace {
+
+using mem::value_at;
+using mem::window_rect;
 
 // The windows taken, by their layout's own name's first letters (after "menu    "): what the Config list opens (its input,
 // FUN_10194EC0, read live 2026-11-12: conf2win, conf3win, conf4, conf6win, conf7, conf12wi, conf13wi, conftxtc, cfilter,
@@ -149,23 +153,6 @@ constexpr DWORD kStale = 250; // texts older than this were never drawn (the int
 text::SpriteCache<256> g_sprites;
 text::MadeCache<64> g_shades; // ... and their soft shadows (<area>.font.shadow), where their area has one
 
-template <typename T> T at(const void* base, std::ptrdiff_t offset)
-{
-    T value;
-    std::memcpy(&value, static_cast<const char*>(base) + offset, sizeof value);
-    return value;
-}
-
-bool read_rect(const void* window, short (&rect)[4])
-{
-    __try {
-        std::memcpy(rect, static_cast<const char*>(window) + kRect, sizeof rect);
-        return rect[2] > rect[0] && rect[3] > rect[1];
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
 // The texts kept for `window` at a draw before (it's drawn again), and another window's that start under it: let go
 void forget(const void* window, const short (&rect)[4])
 {
@@ -188,15 +175,15 @@ void read_letter(const char* quad, bool caption, bool squeeze, Letter& l)
     l.quad = quad;
     l.left = *std::min_element(xs, xs + 4), l.right = *std::max_element(xs, xs + 4);
     l.top = *std::min_element(ys, ys + 4), l.bottom = *std::max_element(ys, ys + 4);
-    l.shadow = at<std::uint8_t>(quad, kBlendA) == kTakenAway;
-    l.tint = at<std::uint32_t>(quad, kTint);
+    l.shadow = value_at<std::uint8_t>(quad, kBlendA) == kTakenAway;
+    l.tint = value_at<std::uint32_t>(quad, kTint);
     l.label = -1;
     int base = 0;
-    const int u = at<std::uint16_t>(quad, kPlace), v = at<std::uint16_t>(quad, kPlace + 2);
-    const int w = at<std::uint16_t>(quad, kSize), across = l.right - l.left;
+    const int u = value_at<std::uint16_t>(quad, kPlace), v = value_at<std::uint16_t>(quad, kPlace + 2);
+    const int w = value_at<std::uint16_t>(quad, kSize), across = l.right - l.left;
     l.squeezed = across > 0 && across < w;
     const bool known = (caption ? chatfont::caption_letter(u, v, l.c, base) : chatfont::label_letter(u, v, l.c, base)) &&
-                       (across == w || (squeeze && l.squeezed)) && l.bottom - l.top == at<std::uint16_t>(quad, kSize + 2);
+                       (across == w || (squeeze && l.squeezed)) && l.bottom - l.top == value_at<std::uint16_t>(quad, kSize + 2);
     if (!known)
         l.c = 0;
     l.base = static_cast<short>(l.top + base);
@@ -205,8 +192,8 @@ void read_letter(const char* quad, bool caption, bool squeeze, Letter& l)
 // The search results' three dots (kDots), a texel to a unit as its letters are
 void read_dots(Letter& l)
 {
-    const int u = at<std::uint16_t>(l.quad, kPlace), v = at<std::uint16_t>(l.quad, kPlace + 2);
-    if (l.c == 0 && std::abs(u - kDotsU) <= 1 && std::abs(v - kDotsV) <= 1 && l.right - l.left == at<std::uint16_t>(l.quad, kSize))
+    const int u = value_at<std::uint16_t>(l.quad, kPlace), v = value_at<std::uint16_t>(l.quad, kPlace + 2);
+    if (l.c == 0 && std::abs(u - kDotsU) <= 1 && std::abs(v - kDotsV) <= 1 && l.right - l.left == value_at<std::uint16_t>(l.quad, kSize))
         l.c = kDots, l.base = static_cast<short>(l.top + kDotsBase);
 }
 
@@ -215,12 +202,12 @@ void read_dots(Letter& l)
 bool collect(Frame& f, const char* shape)
 {
     __try {
-        const int count = at<int>(shape, kCount);
-        const char* node = at<const char*>(shape, kList);
+        const int count = value_at<int>(shape, kCount);
+        const char* node = value_at<const char*>(shape, kList);
         if (count <= 0 || count > kQuadsMost)
             return false;
-        for (int i = 0; i < count && node != nullptr; ++i, node = at<const char*>(node, 0)) {
-            const char* quad = at<const char*>(node, kNodeQuad);
+        for (int i = 0; i < count && node != nullptr; ++i, node = value_at<const char*>(node, 0)) {
+            const char* quad = value_at<const char*>(node, kNodeQuad);
             if (quad == nullptr)
                 continue;
             if (std::memcmp(quad + kName, kBar, sizeof kBar - 1) == 0)
@@ -431,16 +418,6 @@ bool style_of(const Text& t, text::Style& style, bool& upper)
     return true;
 }
 
-// `style` `ratio` times its size: its letters and its outline that much (as listtext.cpp's texts are)
-void fit(text::Style& style, float ratio)
-{
-    if (ratio == 1.0f)
-        return;
-    style.size = std::max(1, static_cast<int>(std::lround(static_cast<float>(style.size) * ratio)));
-    style.exact_stroke *= ratio;
-    style.stroke = static_cast<int>(std::ceil(style.exact_stroke));
-}
-
 // `style` made smaller, its outline with it, until `shown` in it is no wider than `room` pixels (0 or less: no room told),
 // to half its size at most: a button's label that would run past its button (buttonfit.cpp). By half pixels (a font GDI
 // draws takes the whole pixels under them). How many times its size it's left.
@@ -530,7 +507,7 @@ void draw_text(void* device, unsigned width, unsigned height, float ratio, const
     if (!style_of(t, style, upper) || !uispace::to_pixels(tx, ty, width, height, px, py, scale))
         return;
     const text::Style own = style;
-    fit(style, ratio * s);
+    text::resize(style, ratio * s);
     std::wstring shown(t.text, t.text + std::strlen(t.text));
     std::replace(shown.begin(), shown.end(), static_cast<wchar_t>(kDots), kEllipsis);
     if (upper)
@@ -576,7 +553,7 @@ Window::Window(const void* window, const char* layout) : was_(g_now.window), was
                         : chatfont::action_menu_window(layout) ? VANA_FONT_ACTIONMENU
                         : chatfont::search_window(layout)      ? VANA_FONT_SEARCH
                                                                : VANA_FONT_BUTTONS;
-    if ((buttons == VANA_FONT_BUTTONS && !config_window(layout)) || gameui::veiled(window) || !read_rect(window, g_now.rect))
+    if ((buttons == VANA_FONT_BUTTONS && !config_window(layout)) || gameui::veiled(window) || !window_rect(window, g_now.rect))
         return;
     g_now.window = window, g_now.buttons = buttons;
     // (a window drawn at a scale of its own: its labels that many times their size about its point; read off the window and

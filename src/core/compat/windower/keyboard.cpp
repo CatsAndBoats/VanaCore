@@ -8,15 +8,18 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cctype>
 #include <cstring>
 #include <string_view>
+
+#include <vanacore/strings.hpp>
 
 #include "../../chat.hpp"
 #include "../../log.hpp"
 
 namespace vanacore::windower::keyboard {
 namespace {
+
+using strings::lower;
 
 // Hook.dll's own key names (the table its key handling builds, first name kept as std::map's insert does): each a
 // DirectInput key code. Windower's mmvolup and mmvoldown are the other way round from DirectInput's, as in Hook.dll.
@@ -52,14 +55,6 @@ std::array<std::atomic<bool>, 256> g_held{};
 std::atomic<bool> g_block_keyboard{false};
 std::atomic<bool> g_block_mouse{false};
 std::atomic<bool> g_any_held{false};
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 void say(const std::string& text, bool error)
 {

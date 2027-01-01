@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/files.hpp>
 #include <vanacore/version.hpp>
 
 #include "abtest.hpp"
@@ -141,6 +142,7 @@
 namespace vanacore::overlay {
 namespace {
 
+using files::written_at;
 using d3d8::call;
 namespace slot = d3d8::slot;
 
@@ -1288,13 +1290,6 @@ void log_style()
                text::hex(g_style.background).c_str());
 }
 
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
-}
-
 void check_settings()
 {
     if (g_ini.empty())
@@ -1309,7 +1304,7 @@ void check_settings()
     g_next_check = now + 500;
     window::poll(); // a character logging in: its own [window] position
     soundslots::watch(); // the loaded sound files, while a sound that can't load is being looked into
-    const FILETIME time = ini_time();
+    const FILETIME time = written_at(g_ini);
     if (CompareFileTime(&time, &g_ini_time) == 0)
         return;
     g_ini_time = time;
@@ -1427,7 +1422,7 @@ void install(const wchar_t* ini, std::wstring title, std::wstring logo)
         g_title = L"FINAL FANTASY XI";
     if (ini != nullptr && ini[0] != L'\0') {
         g_ini = ini;
-        g_ini_time = ini_time();
+        g_ini_time = written_at(g_ini);
         read_settings(ini);
         log_style();
     }

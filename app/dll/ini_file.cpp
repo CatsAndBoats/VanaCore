@@ -3,183 +3,53 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cstdint>
-#include <cstring>
 #include <cwchar>
+
+#include "../../src/shared/vanacore/strings.hpp"
+#include "../../src/shared/vanacore/settings_file.hpp" // (the game's own way of it: src\core\ini.cpp)
 
 namespace vcapp::ini_file {
 
 namespace {
 
+using vanacore::strings::trimmed;
+
 constexpr int kTries = 12;      // a write refused by another program is tried this often,
 constexpr DWORD kTryEvery = 40; // this many ms apart
-constexpr LONGLONG kMost = 16 << 20;
 
-bool busy(DWORD error)
-{
-    return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || error == ERROR_ACCESS_DENIED;
-}
-
-// VanaCore's lock of a settings file (src\core\ini.cpp's FileLock, the same name): held from the read to the write, so a
-// game's change isn't lost to the App's, nor the App's to a game's. Not to be had (2 seconds): written without it.
-class Lock {
-public:
-    explicit Lock(const std::wstring& path)
-    {
-        std::uint32_t hash = 2166136261u;
-        for (wchar_t c : path) {
-            c = c == L'/' ? L'\\' : c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c;
-            hash = (hash ^ (static_cast<std::uint32_t>(c) & 0xFF)) * 16777619u;
-            hash = (hash ^ (static_cast<std::uint32_t>(c) >> 8)) * 16777619u;
-        }
-        wchar_t name[64];
-        swprintf_s(name, L"Local\\VanaCore.ini.%08X", hash);
-        mutex_ = CreateMutexW(nullptr, FALSE, name);
-        if (mutex_ == nullptr) // (made by a game run as administrator)
-            mutex_ = OpenMutexW(SYNCHRONIZE, FALSE, name);
-        if (mutex_ != nullptr) {
-            const DWORD waited = WaitForSingleObject(mutex_, 2000);
-            held_ = waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED;
-        }
-    }
-    ~Lock()
-    {
-        if (held_)
-            ReleaseMutex(mutex_);
-        if (mutex_ != nullptr)
-            CloseHandle(mutex_);
-    }
-    Lock(const Lock&) = delete;
-    Lock& operator=(const Lock&) = delete;
-
-private:
-    HANDLE mutex_ = nullptr;
-    bool held_ = false;
-};
-
-// The file's bytes: 0, or why not (ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND: it isn't there)
-DWORD read(const std::wstring& path, std::string& bytes)
-{
-    bytes.clear();
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                    FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return GetLastError();
-    LARGE_INTEGER size{};
-    DWORD error = 0, got = 0;
-    if (!GetFileSizeEx(file, &size)) {
-        error = GetLastError();
-    } else if (size.QuadPart > kMost) {
-        error = ERROR_FILE_TOO_LARGE;
-    } else if (size.QuadPart > 0) {
-        bytes.resize(static_cast<std::size_t>(size.QuadPart));
-        if (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &got, nullptr))
-            error = GetLastError();
-        else if (got != bytes.size())
-            error = ERROR_LOCK_VIOLATION; // (cut short as it was read: again)
-    }
-    CloseHandle(file);
-    return error;
-}
+namespace file = vanacore::settings_file;
+using file::Encoding;
 
 bool missing(DWORD error)
 {
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
-DWORD put(HANDLE file, const std::string& bytes)
-{
-    DWORD written = 0;
-    if (!bytes.empty() && !WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr))
-        return GetLastError();
-    if (written != bytes.size())
-        return ERROR_DISK_FULL;
-    return SetEndOfFile(file) && FlushFileBuffers(file) ? 0 : GetLastError();
-}
-
-// A new file with `bytes`, on the disk before it's put in `path`'s place: 0, or why not (`path` is as it was)
-DWORD replace(const std::wstring& path, const std::string& bytes)
-{
-    const std::wstring fresh = path + L".saving";
-    const HANDLE file = CreateFileW(fresh.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return GetLastError();
-    DWORD error = put(file, bytes);
-    CloseHandle(file);
-    if (error == 0 && !ReplaceFileW(path.c_str(), fresh.c_str(), nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr) &&
-        !MoveFileExW(fresh.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        error = GetLastError();
-    if (error != 0)
-        DeleteFileW(fresh.c_str());
-    return error;
-}
-
-// Written where it is, for a file another program keeps open but lets be written: locked whole before anything's changed
-DWORD overwrite(const std::wstring& path, const std::string& bytes)
-{
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return GetLastError();
-    OVERLAPPED whole{};
-    DWORD error = LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &whole) ? 0 : GetLastError();
-    if (error == 0) {
-        error = put(file, bytes);
-        UnlockFileEx(file, 0, MAXDWORD, MAXDWORD, &whole);
-    }
-    CloseHandle(file);
-    return error;
-}
-
 // --- the text ----------------------------------------------------------------------------------------------------------
 // UTF-16 with its byte order mark, else bytes (the ANSI code page, as Windows' profile functions have it), here a wchar_t for
-// each byte: only what's written is encoded, the rest goes back as it was
+// each byte: only what's written is encoded, the rest goes back as it was. A file with UTF-8's mark is made UTF-16: Windows'
+// profile functions, which the App reads with, don't know the mark, and miss a section on its first line.
 
-bool wide(const std::string& bytes)
+std::wstring widened(const std::string& bytes)
 {
-    return bytes.size() >= 2 && static_cast<unsigned char>(bytes[0]) == 0xFF && static_cast<unsigned char>(bytes[1]) == 0xFE;
-}
-
-std::wstring text_of(const std::string& bytes)
-{
-    if (!wide(bytes)) {
-        std::wstring text(bytes.size(), L'\0');
-        std::transform(bytes.begin(), bytes.end(), text.begin(), [](char c) { return static_cast<wchar_t>(static_cast<unsigned char>(c)); });
-        return text;
-    }
-    std::wstring text((bytes.size() - 2) / 2, L'\0');
-    std::memcpy(text.data(), bytes.data() + 2, text.size() * 2);
+    std::wstring text(bytes.size(), L'\0');
+    std::transform(bytes.begin(), bytes.end(), text.begin(), [](char c) { return static_cast<wchar_t>(static_cast<unsigned char>(c)); });
     return text;
 }
 
 std::string bytes_of(const std::wstring& text, bool utf16)
 {
-    if (!utf16) {
-        std::string bytes(text.size(), '\0');
-        std::transform(text.begin(), text.end(), bytes.begin(), [](wchar_t c) { return static_cast<char>(static_cast<unsigned char>(c)); });
-        return bytes;
-    }
-    std::string bytes("\xFF\xFE", 2);
-    bytes.append(reinterpret_cast<const char*>(text.data()), text.size() * 2);
+    if (utf16)
+        return file::mark_of(Encoding::utf16) + file::encode(text, Encoding::utf16);
+    std::string bytes(text.size(), '\0');
+    std::transform(text.begin(), text.end(), bytes.begin(), [](wchar_t c) { return static_cast<char>(static_cast<unsigned char>(c)); });
     return bytes;
 }
 
 // `text` as the file's lines have it
 std::wstring encoded(const std::wstring& text, bool utf16)
 {
-    if (utf16 || text.empty())
-        return text;
-    const int size = WideCharToMultiByte(CP_ACP, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string bytes(static_cast<std::size_t>(std::max(size, 0)), '\0');
-    if (size > 0)
-        WideCharToMultiByte(CP_ACP, 0, text.c_str(), static_cast<int>(text.size()), bytes.data(), size, nullptr, nullptr);
-    return text_of(bytes);
-}
-
-std::wstring trimmed(const std::wstring& s)
-{
-    const std::size_t a = s.find_first_not_of(L" \t\r"), b = s.find_last_not_of(L" \t\r");
-    return a == std::wstring::npos ? std::wstring() : s.substr(a, b - a + 1);
+    return utf16 ? text : widened(file::encode(text, Encoding::ansi));
 }
 
 bool same(const std::wstring& a, const std::wstring& b)
@@ -285,11 +155,11 @@ void edit(Lines& lines, const Section& section, const std::wstring& newline, boo
 DWORD write_once(const std::wstring& path, const std::vector<Section>& sections, bool in_place)
 {
     std::string bytes;
-    const DWORD error = read(path, bytes);
+    const DWORD error = file::read(path, bytes);
     if (error != 0 && !missing(error))
         return error;
-    const bool utf16 = bytes.empty() || wide(bytes);
-    const std::wstring was = text_of(bytes);
+    const bool utf16 = bytes.empty() || file::encoding_of(bytes) != Encoding::ansi;
+    const std::wstring was = utf16 ? file::decode(bytes) : widened(bytes);
     const std::wstring newline = was.find(L'\n') != std::wstring::npos && was.find(L"\r\n") == std::wstring::npos ? L"\n" : L"\r\n";
     Lines lines = lines_of(was);
     for (const Section& section : sections)
@@ -300,7 +170,8 @@ DWORD write_once(const std::wstring& path, const std::vector<Section>& sections,
     if (now == was)
         return 0;
     const std::string out = bytes_of(now, utf16);
-    return in_place ? overwrite(path, out) : replace(path, out);
+    bool full = false;
+    return in_place ? file::overwrite(path, out, true) : file::replace(path, out, L".saving", true, full);
 }
 
 } // namespace
@@ -309,7 +180,7 @@ bool readable(const std::wstring& path, unsigned long wait)
 {
     std::string bytes;
     for (const ULONGLONG until = GetTickCount64() + wait;;) {
-        const DWORD error = read(path, bytes);
+        const DWORD error = file::read(path, bytes);
         if (error == 0 || missing(error))
             return true;
         if (GetTickCount64() >= until)
@@ -320,7 +191,7 @@ bool readable(const std::wstring& path, unsigned long wait)
 
 bool write(const std::wstring& path, const std::vector<Section>& sections)
 {
-    const Lock lock(path);
+    const file::Lock lock(path); // (not to be had in its 2 seconds, a game that has frozen with it: written without)
     DWORD error = 0;
     for (int i = 0; i < kTries; ++i) {
         if (i > 0)
@@ -328,10 +199,10 @@ bool write(const std::wstring& path, const std::vector<Section>& sections)
         error = write_once(path, sections, false);
         if (error == 0)
             return true;
-        if (!busy(error))
+        if (!file::busy(error))
             break;
     }
-    if (busy(error)) // (never on a full disk: what's there would be written over in part)
+    if (file::busy(error)) // (never on a full disk: what's there would be written over in part)
         error = write_once(path, sections, true);
     SetLastError(error);
     return error == 0;

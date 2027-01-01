@@ -5,7 +5,10 @@
 
 #include <lua.hpp>
 
+#include <vanacore/encoding.hpp>
+#include <vanacore/files.hpp>
 #include <vanacore/log_file.hpp>
+#include <vanacore/strings.hpp>
 
 #include <algorithm>
 #include <array>
@@ -76,6 +79,11 @@
 
 namespace vanacore::addons {
 namespace {
+
+using encoding::ansi;
+using files::this_module;
+using strings::lower;
+using strings::valid_name;
 
 #include "addon_errlog.h" // ErrorLog, note_error, due_errors: how much of an addon's errors is written
 
@@ -215,33 +223,6 @@ void enter_thread(const char* from)
     }
 }
 
-std::string ansi(const std::wstring& text)
-{
-    const int length = WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string out(length > 1 ? static_cast<size_t>(length) : 1, '\0');
-    WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    out.resize(out.size() - 1);
-    return out;
-}
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-void say(std::string_view text)
-{
-    chat::write(chat::kDefaultMode, chat::header() + std::string(text), "VanaCore");
-}
-
-void say_error(std::string_view text)
-{
-    say(chat::colour(chat::kError, text));
-}
-
 Addon* find(std::string_view name)
 {
     for (auto& addon : g_addons)
@@ -299,9 +280,9 @@ void report(Addon& addon, std::string_view what, std::string_view message, std::
                    std::string(details).c_str());
     const console::Mute mute; // (the console has it already)
     if (write == ErrorWrite::Full && !addon.error_log.quiet_said) // once it's said to keep erroring, the log only
-        say_error(addon.display + ": " + first_line);
+        chat::echo_error(addon.display + ": " + first_line);
     else if (write == ErrorWrite::HeldFirst)
-        say_error(addon.display + " keeps erroring: from now on its errors go to the log only, repeats as a count once a "
+        chat::echo_error(addon.display + " keeps erroring: from now on its errors go to the log only, repeats as a count once a "
                                   "minute (/vana stats lists them). The last: " + first_line);
     // A hardware exception: its Lua state can't run again, whatever kind of addon it is.
     if (addon.crashed && !addon.unload_requested) {
@@ -570,18 +551,10 @@ bool raise_packet(Addon& addon, bool incoming, std::uint16_t id, std::uint32_t s
     return blocked;
 }
 
-HMODULE self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&self), &module);
-    return module;
-}
-
 // Pushes one of the Lua scripts built into VanaCore.Core.dll as a function.
 bool load_script(lua_State* L, int id, const char* name, std::string& error)
 {
-    const HMODULE module = self();
+    const HMODULE module = this_module();
     const HRSRC found = FindResourceW(module, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10)); // RT_RCDATA
     const HGLOBAL data = found != nullptr ? LoadResource(module, found) : nullptr;
     const char* bytes = data != nullptr ? static_cast<const char*>(LockResource(data)) : nullptr;
@@ -656,7 +629,6 @@ struct Replacement {
     std::function<bool()> restore;
 };
 std::deque<Replacement> g_replacements; // addons updating themselves (replace_self), at the next frame
-bool valid_name(std::string_view name);
 
 const char* kind(Flavour flavour)
 {
@@ -886,7 +858,7 @@ void tell_notice(const Addon& addon)
     if (notice == g_notices.end() || std::find(g_told.begin(), g_told.end(), key) != g_told.end())
         return;
     g_told.push_back(key);
-    say(std::string("(") + kind(addon.context.flavour) + " Addon) " + addon.display + ": " + notice->why);
+    chat::echo(std::string("(") + kind(addon.context.flavour) + " Addon) " + addon.display + ": " + notice->why);
     log::write(L"Addons: %hs repeats a VanaCore feature: %hs", addon.display.c_str(), notice->why.c_str());
 }
 
@@ -895,19 +867,19 @@ bool load(const std::string& name, const Source* only = nullptr)
 {
     x87::pause(); // it may look for the game's code or patch it
     if (!valid_name(name)) {
-        say_error("\"" + name + "\" isn't an addon name");
+        chat::echo_error("\"" + name + "\" isn't an addon name");
         return false;
     }
     for (Held& held : g_held) {
         if (held.name == lower(name)) {
             held.wanted = true;
-            say(name + " isn't loaded: " + held.why);
+            chat::echo(name + " isn't loaded: " + held.why);
             log::write(L"Addons: %hs isn't loaded: %hs", name.c_str(), held.why.c_str());
             return false;
         }
     }
     if (Addon* loaded = find(name)) {
-        say(loaded->display + " is already loaded (" + kind(loaded->context.flavour) + "; /addon reload " + name +
+        chat::echo(loaded->display + " is already loaded (" + kind(loaded->context.flavour) + "; /addon reload " + name +
             " to restart it)");
         return false;
     }
@@ -915,10 +887,10 @@ bool load(const std::string& name, const Source* only = nullptr)
     const Source* source = locate(name, only, display);
     if (source == nullptr) {
         if (only != nullptr)
-            say_error(std::string("No ") + kind(only->kind) + " addon " + name + ": " + only->folder + name + "\\" + name +
+            chat::echo_error(std::string("No ") + kind(only->kind) + " addon " + name + ": " + only->folder + name + "\\" + name +
                       ".lua isn't there");
         else
-            say_error("No addon " + name + " in addons\\vanacore, addons\\ashita or addons\\windower");
+            chat::echo_error("No addon " + name + " in addons\\vanacore, addons\\ashita or addons\\windower");
         log::write(L"Addons: %hs not found under %hsaddons", name.c_str(), g_install.c_str());
         return false;
     }
@@ -926,7 +898,7 @@ bool load(const std::string& name, const Source* only = nullptr)
     const std::string file = folder + display + ".lua";
     std::string source_text;
     if (!read_file(file, source_text)) {
-        say_error(std::string("Couldn't read ") + source->folder + display + "\\" + display + ".lua");
+        chat::echo_error(std::string("Couldn't read ") + source->folder + display + "\\" + display + ".lua");
         return false;
     }
     if (source_text.starts_with("\xEF\xBB\xBF")) // UTF-8 byte order mark
@@ -939,7 +911,7 @@ bool load(const std::string& name, const Source* only = nullptr)
     created->source = source->kind;
     created->L = luaL_newstate();
     if (created->L == nullptr) {
-        say_error("Couldn't load " + display + ": out of memory");
+        chat::echo_error("Couldn't load " + display + ": out of memory");
         return false;
     }
     Addon& addon = *created;
@@ -961,12 +933,12 @@ bool load(const std::string& name, const Source* only = nullptr)
         loaded = addon.errors == 0 || addon.context.flavour == Flavour::Windower;
     } else {
         log::write(L"Addons: %hs failed to start: %hs", display.c_str(), error.c_str());
-        say_error(label + "Couldn't load " + display + ": " + console::error_text(error));
+        chat::echo_error(label + "Couldn't load " + display + ": " + console::error_text(error));
     }
     if (!loaded) {
         addon.state = 0;
         remove(addon);
-        say_error(display + " wasn't loaded");
+        chat::echo_error(display + " wasn't loaded");
         return false;
     }
     addon.state = 1;
@@ -997,7 +969,7 @@ bool load(const std::string& name, const Source* only = nullptr)
         addon_trace::loaded(addon.context.name, listens);
     }
     if (!g_silent)
-        say(label + chat::colour(chat::kSuccess, "Loaded: ") + display + details);
+        chat::echo(label + chat::colour(chat::kSuccess, "Loaded: ") + display + details);
     else // the console has it still
         console::add(console::Kind::Info, name, label + "Loaded: " + display + details);
     tell_notice(addon);
@@ -1041,7 +1013,7 @@ void unload(Addon& addon, bool quiet = false, std::string reason = {})
     addon_trace::unloaded(traced_name, reason);
     const std::string why = reason.empty() ? "" : " (" + reason + ")";
     if (!quiet && !g_silent)
-        say(label + chat::colour(chat::kSuccess, "Unloaded: ") + display + why);
+        chat::echo(label + chat::colour(chat::kSuccess, "Unloaded: ") + display + why);
     else if (!quiet) // the console has it still
         console::add(console::Kind::Info, traced_name, label + "Unloaded: " + display + why);
 }
@@ -1082,16 +1054,6 @@ void remove(Addon& addon)
             return;
         }
     }
-}
-
-bool valid_name(std::string_view name)
-{
-    if (name.empty() || name.size() > 64)
-        return false;
-    for (const char c : name)
-        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-' && c != '.')
-            return false;
-    return name.find("..") == std::string_view::npos;
 }
 
 // Unloads addons that asked to go (or broke) while Lua was running.
@@ -1146,7 +1108,7 @@ const char* state_name(const Addon& addon)
 void exec(Addon& addon, const std::string& code)
 {
     if (addon.crashed) {
-        say_error(addon.display + " crashed: its Lua can't run");
+        chat::echo_error(addon.display + " crashed: its Lua can't run");
         return;
     }
     const std::lock_guard lock(g_lock);
@@ -1159,7 +1121,7 @@ void exec(Addon& addon, const std::string& code)
         error.clear();
     }
     if (!error.empty())
-        say_error(addon.display + ": " + console::error_text(error));
+        chat::echo_error(addon.display + ": " + console::error_text(error));
     process_requests();
 }
 
@@ -1168,9 +1130,9 @@ void addon_info(Addon& addon)
 {
     const auto line = [](const char* label, const std::string& value) {
         if (!value.empty())
-            say(std::string(label) + value);
+            chat::echo(std::string(label) + value);
     };
-    say(std::string("Addon Information: ") + addon.display + " (" + kind(addon.context.flavour) + ")");
+    chat::echo(std::string("Addon Information: ") + addon.display + " (" + kind(addon.context.flavour) + ")");
     line("File: ", addon.context.folder + addon.display + ".lua");
     if (!addon.crashed) {
         line("Version: ", addon_field(addon, "version"));
@@ -1190,7 +1152,7 @@ void addon_link(Addon& addon)
 {
     const std::string link = addon.crashed ? std::string() : addon_field(addon, "link");
     if (link.rfind("http://", 0) != 0 && link.rfind("https://", 0) != 0) {
-        say_error("Addon '" + addon.display + "' does not have a homepage link.");
+        chat::echo_error("Addon '" + addon.display + "' does not have a homepage link.");
         return;
     }
     shellopen::open(std::wstring(link.begin(), link.end()));
@@ -1252,11 +1214,11 @@ bool write_script_file(const std::string& path, const std::string& contents)
 bool stays_as_is(const std::string& action, const std::string& name, bool loaded, bool typed)
 {
     if (action == "unload" && is_required(name, false)) {
-        say(name + " is required by CatsEyeXI and stays loaded (/addon reload " + name + " reloads it)");
+        chat::echo(name + " is required by CatsEyeXI and stays loaded (/addon reload " + name + " reloads it)");
         return true;
     }
     if (action == "unload" && is_always_on(name)) {
-        say(name + " is part of VanaCore and stays loaded (/addon reload " + name + " reloads it)");
+        chat::echo(name + " is part of VanaCore and stays loaded (/addon reload " + name + " reloads it)");
         return true;
     }
     return action == "load" && is_own_default(name) && loaded && !typed;
@@ -1284,7 +1246,7 @@ void addon_command(const std::vector<std::string>& parts, bool typed)
     const std::string action = parts.size() > 1 ? lower(parts[1]) : "";
     if (action == "silent") {
         g_silent = parts.size() > 2 ? parts[2] != "0" : !g_silent;
-        say(std::string("Silent addons is now: ") + (g_silent ? "Enabled" : "Disabled"));
+        chat::echo(std::string("Silent addons is now: ") + (g_silent ? "Enabled" : "Disabled"));
         return;
     }
     if (action == "unloadall") {
@@ -1295,17 +1257,17 @@ void addon_command(const std::vector<std::string>& parts, bool typed)
         for (auto it = going.rbegin(); it != going.rend(); ++it)
             unload(**it, false, "/addon unloadall");
         if (going.empty())
-            say("No addons to unload (VanaCore's own stay)");
+            chat::echo("No addons to unload (VanaCore's own stay)");
         return;
     }
     if (action == "exec" || action == "info" || action == "link" || action == "kill") {
         Addon* addon = parts.size() > 2 ? find(lower(parts[2])) : nullptr;
         if (parts.size() < 3 || (action == "exec" && parts.size() < 4)) {
-            say(action == "exec" ? "/addon exec <name> <lua>" : "/addon " + action + " <name>");
+            chat::echo(action == "exec" ? "/addon exec <name> <lua>" : "/addon " + action + " <name>");
             return;
         }
         if (addon == nullptr) {
-            say_error("Failed to locate addon: " + parts[2]);
+            chat::echo_error("Failed to locate addon: " + parts[2]);
             return;
         }
         if (action == "exec") {
@@ -1330,13 +1292,13 @@ void addon_command(const std::vector<std::string>& parts, bool typed)
     }
     if (action == "list") {
         if (g_addons.empty()) {
-            say("No addons are loaded");
+            chat::echo("No addons are loaded");
             return;
         }
         std::string names;
         for (const auto& addon : g_addons)
             names += (names.empty() ? "" : ", ") + addon->display + " (" + kind(addon->context.flavour) + ")";
-        say("Loaded: " + names);
+        chat::echo("Loaded: " + names);
         return;
     }
     std::vector<std::string> names;
@@ -1348,7 +1310,7 @@ void addon_command(const std::vector<std::string>& parts, bool typed)
         names.pop_back();
     vanacam_names(names);
     if ((action != "load" && action != "unload" && action != "reload") || names.empty()) {
-        say("/addon load <name> [vanacore|ashita|windower], /addon unload <name>, /addon reload <name>, /addon list, "
+        chat::echo("/addon load <name> [vanacore|ashita|windower], /addon unload <name>, /addon reload <name>, /addon list, "
             "/addon unloadall, /addon kill <name>, /addon exec <name> <lua>, /addon info <name>, /addon link <name>, "
             "/addon silent [0|1]");
         return;
@@ -1369,7 +1331,7 @@ void addon_command(const std::vector<std::string>& parts, bool typed)
             if (load(name, only) && typed)
                 persist_boot(name, true);
         } else if (addon == nullptr) {
-            say(name + " isn't loaded");
+            chat::echo(name + " isn't loaded");
             if (action == "reload")
                 load(name, only);
             else if (typed)
@@ -1557,7 +1519,7 @@ bool script_name(std::string& name)
 bool read_script(std::string name, std::string& text, bool quiet_if_missing)
 {
     if (!script_name(name)) {
-        say_error("\"" + name + "\" isn't a script name");
+        chat::echo_error("\"" + name + "\" isn't a script name");
         return false;
     }
     const std::string path = g_install + "scripts\\" + name;
@@ -1565,7 +1527,7 @@ bool read_script(std::string name, std::string& text, bool quiet_if_missing)
         if (!lower(name).ends_with(".txt"))
             name += ".txt";
         if (!quiet_if_missing)
-            say_error("No script scripts\\" + name);
+            chat::echo_error("No script scripts\\" + name);
         log::write(L"Scripts: %hsscripts\\%hs not found", g_install.c_str(), name.c_str());
         return false;
     }
@@ -1609,7 +1571,7 @@ bool queue_script_line(const std::string& line, const std::vector<std::string>& 
     if (command == "/include") {
         std::string included;
         if (parts.size() < 2 || depth >= 8) {
-            say_error(parts.size() < 2 ? "/include <script>" : "/include: scripts include each other too deep");
+            chat::echo_error(parts.size() < 2 ? "/include <script>" : "/include: scripts include each other too deep");
             return true;
         }
         return !read_script(parts[1], included, false) || queue_script_text(included, args, which, depth + 1, at, count);
@@ -1638,7 +1600,7 @@ bool queue_script_text(const std::string& text, const std::vector<std::string>& 
         line = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
         std::string error;
         if (!substitute_arguments(line, args, error)) {
-            say_error(error);
+            chat::echo_error(error);
             return false;
         }
         for (const std::string& command : binds::script_lines(line))
@@ -1740,7 +1702,7 @@ void run_script_string(const std::string& text, const std::vector<std::string>& 
         part = part.substr(first, part.find_last_not_of(" \t\r\n") - first + 1);
         std::string error;
         if (!substitute_arguments(part, args, error, "script string")) {
-            say_error(error);
+            chat::echo_error(error);
             break;
         }
         lines.push_back(std::move(part));
@@ -1784,7 +1746,7 @@ void lua_eval(std::string_view line)
     const std::vector<std::string> parts = words(line);
     const std::string code(line.substr(at));
     if (parts.size() < 4 || code.empty()) {
-        say("/vana lua <addon> <code>: runs the code in the addon's Lua and says what it returns");
+        chat::echo("/vana lua <addon> <code>: runs the code in the addon's Lua and says what it returns");
         return;
     }
     const std::lock_guard lock(g_lock);
@@ -1793,7 +1755,7 @@ void lua_eval(std::string_view line)
         if (lower(each->context.name) == lower(parts[2]))
             addon = each.get();
     if (addon == nullptr || addon->crashed || addon->unload_requested) {
-        say_error(parts[2] + " isn't loaded");
+        chat::echo_error(parts[2] + " isn't loaded");
         return;
     }
     enter_thread("/vana lua");
@@ -1803,14 +1765,14 @@ void lua_eval(std::string_view line)
     if (luaL_loadbuffer(L, expression.data(), expression.size(), "=/vana lua") != 0) {
         lua_pop(L, 1);
         if (luaL_loadbuffer(L, code.data(), code.size(), "=/vana lua") != 0) {
-            say_error(lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "doesn't compile");
+            chat::echo_error(lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "doesn't compile");
             lua_settop(L, top);
             return;
         }
     }
     std::string error;
     if (!call(*addon, 0, LUA_MULTRET, error)) {
-        say_error(error);
+        chat::echo_error(error);
         if (!addon->crashed)
             lua_settop(L, top);
         return;
@@ -1848,13 +1810,13 @@ return #out == 0 and '(nothing)' or table.concat(out, '   ')
     }
     lua_insert(L, top + 1);
     if (!call(*addon, results, 1, error)) {
-        say_error(error);
+        chat::echo_error(error);
         if (!addon->crashed)
             lua_settop(L, top);
         return;
     }
     const char* text = lua_tostring(L, -1);
-    say(text != nullptr ? text : "?");
+    chat::echo(text != nullptr ? text : "?");
     lua_settop(L, top);
     process_requests();
 }
@@ -1957,7 +1919,7 @@ void cancel_command(std::string_view line)
                       " (" + std::to_string(id) + ")";
             }
         }
-        say("/cancel <status name or id> takes an effect off you (/cancel invisible, /cancel 69). " +
+        chat::echo("/cancel <status name or id> takes an effect off you (/cancel invisible, /cancel 69). " +
             (on.empty() ? std::string("Nothing is on you now.") : "On you now: " + on + "."));
         return;
     }
@@ -1984,17 +1946,17 @@ void cancel_command(std::string_view line)
         if (id < 0 && prefixes == 1)
             id = prefix;
         if (id < 0) {
-            say_error(prefixes > 1 ? "/cancel: \"" + want + "\" starts more than one status name: give more of it."
+            chat::echo_error(prefixes > 1 ? "/cancel: \"" + want + "\" starts more than one status name: give more of it."
                                    : "/cancel: no status effect is called \"" + want + "\".");
             return;
         }
     }
     if (id <= 0 || id >= kStatusIds) {
-        say_error("/cancel: a status id is 1 to 1023.");
+        chat::echo_error("/cancel: a status id is 1 to 1023.");
         return;
     }
     if (!packets::ready()) {
-        say_error("/cancel: not in the game yet.");
+        chat::echo_error("/cancel: not in the game yet.");
         return;
     }
     const std::uint8_t packet[8] = {0xF1, 0x04, 0x00, 0x00, static_cast<std::uint8_t>(id & 0xFF),
@@ -2024,7 +1986,7 @@ bool freecam_command(const std::string& command, const std::vector<std::string>&
     if (window_word) {
         if (vanacam && find(window) == nullptr) {
             addon_command({"/addon", "load", window, "vanacore"}, true);
-            say("VanaCam is switched on now: " + command + " " + option + " again does it.");
+            chat::echo("VanaCam is switched on now: " + command + " " + option + " again does it.");
             return true;
         }
         return false;
@@ -2033,7 +1995,7 @@ bool freecam_command(const std::string& command, const std::vector<std::string>&
     if (float_word) {
         const std::string value = parts.size() > 2 ? lower(parts[2]) : "";
         const int floaty = camera::free_cam_float(value == "on" || value == "1" ? 1 : value == "off" || value == "0" ? 0 : -1);
-        say(floaty ? "Floaty free camera on: it glides and turns with some lag ([camera] freecam.lag sets how much). "
+        chat::echo(floaty ? "Floaty free camera on: it glides and turns with some lag ([camera] freecam.lag sets how much). "
                      "/freecam float again turns it off."
                    : "Floaty free camera off: it moves and turns at once.");
         return true;
@@ -2043,11 +2005,11 @@ bool freecam_command(const std::string& command, const std::vector<std::string>&
         addon_command({"/addon", "load", window, "vanacore"}, true);
     const int on = camera::free_cam(want);
     if (on == -1)
-        say_error("The free camera couldn't be found in the game.");
+        chat::echo_error("The free camera couldn't be found in the game.");
     else if (on == -2)
-        say_error("The free camera needs a character in the world.");
+        chat::echo_error("The free camera needs a character in the world.");
     else
-        say(on ? "Free camera on (your character stands still): W A S D fly, E or Space up, Q or C down, Shift fast, wheel "
+        chat::echo(on ? "Free camera on (your character stands still): W A S D fly, E or Space up, Q or C down, Shift fast, wheel "
                  "for speed, drag with either mouse button or the arrows to look. /freecam again returns."
                : "Free camera off.");
     return true;
@@ -2069,7 +2031,7 @@ bool vanacore_command(std::string_view line)
     }
     if (command == "//exec" || command == "/exec") {
         if (parts.size() < 2)
-            say("/exec <script> [args...]: runs scripts\\<script>.txt, %1% in it is the first argument");
+            chat::echo("/exec <script> [args...]: runs scripts\\<script>.txt, %1% in it is the first argument");
         else
             run_script(parts[1], false, Lines::All, std::vector<std::string>(parts.begin() + 2, parts.end()));
         return true;
@@ -2081,7 +2043,7 @@ bool vanacore_command(std::string_view line)
         std::string body = at == std::string_view::npos ? std::string() : std::string(line.substr(at));
         const size_t first = body.find_first_not_of(" \t\r\n");
         if (first == std::string::npos) {
-            say("/execstr <string> [args...]: runs the string as a script (\"%1%\" in it is the first argument)");
+            chat::echo("/execstr <string> [args...]: runs the string as a script (\"%1%\" in it is the first argument)");
             return true;
         }
         body.erase(0, first);
@@ -2108,7 +2070,7 @@ bool vanacore_command(std::string_view line)
         if (typed.empty())
             return true;
         if (!OpenClipboard(nullptr)) {
-            say_error("/copy: couldn't open the clipboard");
+            chat::echo_error("/copy: couldn't open the clipboard");
             return true;
         }
         EmptyClipboard();
@@ -2181,7 +2143,7 @@ bool vanacore_command(std::string_view line)
     // /camtrace: the camera's recent walls and lock to the log (camera.cpp)
     if (command == "//camtrace" || command == "/camtrace") {
         camera::dump_trace();
-        say("Camera trace written to vanacore.log.");
+        chat::echo("Camera trace written to vanacore.log.");
         return true;
     }
     // /freelook [on|off]: the camera turns without turning your character (camera.cpp); alone, the other way
@@ -2190,9 +2152,9 @@ bool vanacore_command(std::string_view line)
         const int want = option == "on" || option == "1" ? 1 : option == "off" || option == "0" ? 0 : -1;
         const int on = camera::free_look(want);
         if (on < 0)
-            say_error("Free look couldn't be found in the game.");
+            chat::echo_error("Free look couldn't be found in the game.");
         else
-            say(on ? "Free look on: you walk the way the camera faced; turn it freely. /freelook again turns it off."
+            chat::echo(on ? "Free look on: you walk the way the camera faced; turn it freely. /freelook again turns it off."
                    : "Free look off: you walk the way the camera faces.");
         return true;
     }
@@ -2214,7 +2176,7 @@ bool vanacore_command(std::string_view line)
         const bool typed = !g_command_injected;
         if (want == 0) {
             if (typed)
-                say(std::string("Fill mode: ") + kNames[graphics::fill_mode()] +
+                chat::echo(std::string("Fill mode: ") + kNames[graphics::fill_mode()] +
                     ". /fillmode alone switches between wireframe and solid; /fillmode solid, wireframe or point (or 3, 2, "
                     "1) draws the world that way. The interface stays as it is.");
             return true;
@@ -2222,13 +2184,13 @@ bool vanacore_command(std::string_view line)
         if (!graphics::set_fill_mode(want)) {
             static bool logged = false; // an addon's call on the game's own renderer: the log once, not the chat each time
             if (typed)
-                say_error("/fillmode needs VanaCore's renderer ([graphics] renderer=d3d12 or d3d11).");
+                chat::echo_error("/fillmode needs VanaCore's renderer ([graphics] renderer=d3d12 or d3d11).");
             else if (!logged) {
                 logged = true;
                 log::write(L"Addons: /fillmode from an addon, plugin or script needs VanaCore's renderer ([graphics] renderer=d3d12 or d3d11)");
             }
         } else if (typed) {
-            say(want == 2 ? "Fill mode: wireframe. The world is drawn as its triangles' edges; /fillmode again puts it back."
+            chat::echo(want == 2 ? "Fill mode: wireframe. The world is drawn as its triangles' edges; /fillmode again puts it back."
                 : want == 1
                     ? "Fill mode: point. The world is drawn as its triangles' corners, a pixel each; /fillmode again puts it back."
                     : "Fill mode: solid, as the game draws the world.");
@@ -2292,7 +2254,7 @@ bool vanacore_command(std::string_view line)
             return window::command(std::vector<std::string>(parts.begin() + 1, parts.end()));
     }
     if (command == "//wait") {
-        say("//wait <seconds> only works in scripts");
+        chat::echo("//wait <seconds> only works in scripts");
         return true;
     }
     return false;
@@ -3265,10 +3227,10 @@ void on_frame()
         g_next_cache_check = GetTickCount64() + 250;
         if (const std::uint32_t character = game::local_player_id(); character != 0) {
             g_caches_checked = true;
-            say("Thank you for using VanaCore! Type " + chat::colour(chat::kWarning, "/vana") + " in chat to get started.");
+            chat::echo("Thank you for using VanaCore! Type " + chat::colour(chat::kWarning, "/vana") + " in chat to get started.");
             const std::string caches = usercaches::duplicated(character);
             if (!caches.empty())
-                say_error("Possible inventory corruption (" + caches + "). If you see duplicated items, please message support on Discord.");
+                chat::echo_error("Possible inventory corruption (" + caches + "). If you see duplicated items, please message support on Discord.");
         }
     }
     run_scripts();

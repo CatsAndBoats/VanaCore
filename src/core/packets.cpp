@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <vanacore/files.hpp>
 #include <vanacore/log_file.hpp>
 
 #include <algorithm>
@@ -36,6 +37,8 @@
 
 namespace vanacore::packets {
 namespace {
+
+using files::written_at;
 
 // int __cdecl (uint8_t* out, uint32_t capacity, void* key, void* table, const uint8_t* in, uint32_t
 // size): decrypts and decompresses a buffer from the server into `out` (the 28-byte header, then
@@ -138,13 +141,6 @@ void forget_counters(std::uint16_t counter)
 }
 
 #include "packets_log.h"
-
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
-}
 
 void read_settings(bool first)
 {
@@ -595,7 +591,7 @@ void configure(const wchar_t* ini, const wchar_t* install_dir)
     g_ini = ini != nullptr ? ini : L"";
     if (g_ini.empty())
         return;
-    g_ini_time = ini_time();
+    g_ini_time = written_at(g_ini);
     read_settings(true);
 }
 
@@ -605,7 +601,7 @@ void on_frame()
         const ULONGLONG now = GetTickCount64();
         if (now >= g_next_check) {
             g_next_check = now + 500;
-            const FILETIME time = ini_time();
+            const FILETIME time = written_at(g_ini);
             if (CompareFileTime(&time, &g_ini_time) != 0) {
                 g_ini_time = time;
                 read_settings(false);
@@ -700,6 +696,13 @@ std::uint16_t player_zone(std::uint16_t listed)
         return listed;
     }
     return g_zone_in.zone;
+}
+
+std::uint16_t player_zone()
+{
+    game::PartyMember members[18];
+    game::Alliance alliance;
+    return player_zone(game::party(members, alliance) ? members[0].zone : 0);
 }
 
 bool in_mog_house()

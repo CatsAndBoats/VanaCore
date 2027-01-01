@@ -265,6 +265,22 @@ bool entity(unsigned index, Entity& out)
     return out.index == index;
 }
 
+bool entity_id(unsigned index, std::uint32_t& id)
+{
+    Entity found;
+    if (!entity(index, found))
+        return false;
+    id = found.id;
+    return true;
+}
+
+std::uint16_t listed_zone()
+{
+    PartyMember members[18];
+    Alliance alliance;
+    return party(members, alliance) && members[0].active ? members[0].zone : std::uint16_t{0xFFFF};
+}
+
 unsigned entity_index_by_id(std::uint32_t id)
 {
     resolve();

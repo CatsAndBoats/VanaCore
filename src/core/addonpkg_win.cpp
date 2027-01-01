@@ -35,6 +35,9 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/files.hpp>
+#include <vanacore/ellipsis.hpp>
+
 #include "image.hpp"
 #include "resource.hpp"
 
@@ -45,24 +48,18 @@ namespace vanacore::addonpkg {
 
 namespace {
 
+using files::this_module;
+
 constexpr wchar_t kExtension[] = L"Software\\Classes\\.vcaddon";
 constexpr wchar_t kProgId[] = L"VanaCore.AddonPackage";
 constexpr wchar_t kProgKey[] = L"Software\\Classes\\VanaCore.AddonPackage";
 constexpr wchar_t kScheme[] = L"Software\\Classes\\vanacore"; // vanacore:// links from a browser
 constexpr UINT kProgress = WM_APP + 1, kFetched = WM_APP + 2;
 
-HMODULE self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&self), &module);
-    return module;
-}
-
 std::wstring module_path()
 {
     wchar_t path[MAX_PATH * 2] = {};
-    GetModuleFileNameW(self(), path, static_cast<DWORD>(std::size(path)));
+    GetModuleFileNameW(this_module(), path, static_cast<DWORD>(std::size(path)));
     return path;
 }
 
@@ -94,16 +91,6 @@ std::wstring rundll32()
     return std::wstring(dir) + L"\\rundll32.exe";
 }
 
-std::wstring size_text(std::uint64_t bytes)
-{
-    wchar_t text[32];
-    if (bytes >= 1024 * 1024)
-        swprintf_s(text, L"%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
-    else
-        swprintf_s(text, L"%llu KB", (bytes + 1023) / 1024);
-    return text;
-}
-
 // Windows' common controls 6 (the Open dialog) through this DLL's own manifest, and per-monitor DPI for this thread (the
 // Open dialog crisp, VanaCore's window scaled to each screen); undone by the destructor
 struct DialogScope {
@@ -117,7 +104,7 @@ struct DialogScope {
         ACTCTXW ctx{};
         ctx.cbSize = sizeof ctx;
         ctx.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
-        ctx.hModule = self();
+        ctx.hModule = this_module();
         ctx.lpResourceName = MAKEINTRESOURCEW(IDR_ADDONPKG_MANIFEST);
         context = CreateActCtxW(&ctx);
         if (context != INVALID_HANDLE_VALUE)
@@ -610,20 +597,7 @@ float Card::text_width(const std::wstring& text, IDWriteTextFormat* format) cons
 // `text` cut to `room` with an ellipsis: at its end, or at its start (a path: its file's name shows)
 std::wstring Card::fit(const std::wstring& text, IDWriteTextFormat* format, float room, bool from_start) const
 {
-    if (text_width(text, format) <= room)
-        return text;
-    auto cut = [&](std::size_t keep) {
-        return from_start ? L"\x2026" + text.substr(text.size() - keep) : text.substr(0, keep) + L"\x2026";
-    };
-    std::size_t lo = 0, hi = text.size();
-    while (lo < hi) {
-        const std::size_t keep = (lo + hi + 1) / 2;
-        if (text_width(cut(keep), format) <= room)
-            lo = keep;
-        else
-            hi = keep - 1;
-    }
-    return cut(lo);
+    return vanacore::fit_text(text, room, from_start, [&](const std::wstring& cut) { return text_width(cut, format); });
 }
 
 void Card::text_mid(const std::wstring& text, IDWriteTextFormat* format, float x, float cy, D2D1_COLOR_F colour)
@@ -1231,7 +1205,7 @@ void Card::show()
     static const wchar_t kClass[] = L"VanaCore.AddonPackage.Window";
     WNDCLASSEXW wc{sizeof wc};
     wc.lpfnWndProc = &Card::proc;
-    wc.hInstance = self();
+    wc.hInstance = this_module();
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = kClass;
     RegisterClassExW(&wc);
@@ -1239,7 +1213,7 @@ void Card::show()
     POINT cursor{};
     GetCursorPos(&cursor); // made on the mouse's screen, so it has that screen's DPI from the start
     HWND made = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, kClass, L"VanaCore", WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
-                                cursor.x, cursor.y, 1, 1, nullptr, nullptr, self(), this);
+                                cursor.x, cursor.y, 1, 1, nullptr, nullptr, this_module(), this);
     if (made == nullptr) {
         fallback();
         return;

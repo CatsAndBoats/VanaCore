@@ -13,6 +13,7 @@
 #include "chatfont.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 #include "text.hpp"
 #include "textcache.hpp"
@@ -21,6 +22,8 @@
 
 namespace vanacore::macrotext {
 namespace {
+
+using mem::value_at;
 
 // The macro palette's own draw (its handler's slot 4, FUN_101A2280, inside the window's draw; read live 2026-11-12) prints each
 // of its ten macros' names at its key's place (GetButtonLocate of key i + 1: the key's left; its top + 4 or + 2):
@@ -77,13 +80,6 @@ bool g_bare = false;        // macrobar.prefix=0
 text::SpriteCache<64> g_sprites; // the texts' pictures, each made once and kept while it's drawn (textcache.hpp)
 text::MadeCache<64> g_shades;    // ... and their soft shadows (<area>.font.shadow), where their area has one (textshade.hpp)
 
-template <typename T> T at(const void* base, std::ptrdiff_t offset)
-{
-    T value;
-    std::memcpy(&value, static_cast<const char*>(base) + offset, sizeof value);
-    return value;
-}
-
 // The bar's palettes ("menu    mcr1pall", "mcr2pall", the long bar's "mcr1long", "mcr2long") and the rows Macros > Edit shows
 // in their place ("mcr1edit", "mcr2edit", the long bar's "mcr1edlo", "mcr2edlo"), whose keys and names are the palettes': left
 // to the game's letters there, the menu cursor beside a key gave some of its name back to the game's font ("SOLOPLAY" read
@@ -112,8 +108,8 @@ struct Label {
 // The number a "keytop" quad shows, by its place on the sheet; 0 none of them
 char digit_of(const char* quad)
 {
-    const int u = static_cast<int>(std::lround(at<float>(quad, kU) * 256.0f));
-    const int v = static_cast<int>(std::lround(at<float>(quad, kV) * 256.0f));
+    const int u = static_cast<int>(std::lround(value_at<float>(quad, kU) * 256.0f));
+    const int v = static_cast<int>(std::lround(value_at<float>(quad, kV) * 256.0f));
     if (std::abs(u - kZeroU) <= kNear && std::abs(v - kZeroV) <= kNear)
         return '0';
     for (int n = 1; n <= 9; ++n)
@@ -126,13 +122,13 @@ char digit_of(const char* quad)
 bool label_of(const char* shape, Label& label)
 {
     __try {
-        const int count = at<int>(shape, kCount);
-        const char* node = at<const char*>(shape, kList);
+        const int count = value_at<int>(shape, kCount);
+        const char* node = value_at<const char*>(shape, kList);
         bool any = false;
         if (count < 2 || count > kQuadsMost)
             return false;
-        for (int i = 0; i < count; ++i, node = at<const char*>(node, 0)) {
-            const char* quad = node != nullptr ? at<const char*>(node, kNodeQuad) : nullptr;
+        for (int i = 0; i < count; ++i, node = value_at<const char*>(node, 0)) {
+            const char* quad = node != nullptr ? value_at<const char*>(node, kNodeQuad) : nullptr;
             if (quad == nullptr)
                 return false;
             const bool letter = std::memcmp(quad + kName, kLetterSheet, kNameSize) == 0;

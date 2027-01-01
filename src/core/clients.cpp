@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <string>
 
+#include <vanacore/files.hpp>
+
 #include "game.hpp"
 #include "ini.hpp"
 #include "log.hpp"
@@ -14,6 +16,8 @@
 namespace vanacore::clients {
 namespace {
 
+using files::exists;
+
 std::wstring g_published;     // the name client.<pid>.ini says
 bool g_was_published = false; // it has been written
 ULONGLONG g_next = 0;         // the next look, GetTickCount64
@@ -21,11 +25,6 @@ ULONGLONG g_next = 0;         // the next look, GetTickCount64
 std::wstring numbered(const wchar_t* prefix, unsigned long pid)
 {
     return settings::folder() + L"\\" + prefix + std::to_wstring(pid) + L".ini";
-}
-
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
 // the character as the game has it (Shift-JIS), "" before it's in the world

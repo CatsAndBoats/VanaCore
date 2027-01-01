@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "../shared/vanacore/encoding.hpp" // (VanaCore App builds this file too, without src\shared on its path)
+
 namespace vanacore::support {
 
 namespace {
@@ -392,15 +394,7 @@ void read(const std::shared_ptr<Found>& found)
 
 // --- the file ------------------------------------------------------------------------------------------------------------
 
-std::string utf8(const std::wstring& text)
-{
-    if (text.empty())
-        return {};
-    const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 std::wstring stamp(const SYSTEMTIME& t)
 {
@@ -480,7 +474,7 @@ std::string windows_events()
         std::unique_lock lock(found->mutex);
         found->changed.wait_for(lock, kPatience, [&] { return found->done == kLogCount; });
         found->abandoned = true;
-        return utf8(write_up(*found));
+        return narrow(write_up(*found));
     } catch (const std::exception&) { // (no thread, no memory)
         return "Windows' logs couldn't be read: Windows was out of memory or threads.\r\n";
     }

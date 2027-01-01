@@ -8,10 +8,13 @@
 #include <cstring>
 
 #include "game.hpp"
+#include "mem.hpp"
 #include "menuplace.h"
 
 namespace vanacore::partyrows {
 namespace {
+
+using mem::ref_at;
 
 // The lists' rows are their windows' buttons (found 2026-11-07 from the PS2 client's YkWndPartyList and YkWndPartyRaid1
 // OnDrawPrimitive, and the PC's FUN_10202da3): row n is drawn at button n's place (GetButtonLocate, FUN_10118500, which
@@ -47,22 +50,17 @@ struct List {
 List g_lists[] = {{"party"}, {"alliance1"}, {"alliance2"}};
 int g_party = 0, g_alliance = 0; // [client] party.spacing, alliance.spacing
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
 // The window's frame part and its buttons 1-6 (null where there's none); false without a frame part
 bool parts_of(char* window, char*& frame, char* (&buttons)[kRows])
 {
     frame = nullptr;
     int count = 0;
-    for (char* node = at<char*>(window, kWinParts); node != nullptr && count < kPartsAtMost; node = at<char*>(node, 0), ++count) {
-        char* part = at<char*>(node, 0x10);
-        if (part == nullptr || at<std::uint8_t>(node, 0x14) != 0)
+    for (char* node = ref_at<char*>(window, kWinParts); node != nullptr && count < kPartsAtMost; node = ref_at<char*>(node, 0), ++count) {
+        char* part = ref_at<char*>(node, 0x10);
+        if (part == nullptr || ref_at<std::uint8_t>(node, 0x14) != 0)
             continue;
-        const short kind = at<short>(part, 0);
-        const int id = at<short>(part, kButtonId);
+        const short kind = ref_at<short>(part, 0);
+        const int id = ref_at<short>(part, kButtonId);
         if (kind == kFrameKind && frame == nullptr)
             frame = part;
         else if (kind == kButtonKind && id >= 1 && id <= kRows && buttons[id - 1] == nullptr)
@@ -74,9 +72,9 @@ bool parts_of(char* window, char*& frame, char* (&buttons)[kRows])
 // The height of the layout frame the window was last made from, 0 if there's none
 int layout_height(char* frame)
 {
-    char* layout = at<char*>(frame, kFrameLayout);
-    char* data = layout != nullptr ? at<char*>(layout, 0) : nullptr;
-    return data != nullptr ? at<short>(data, kLayoutHeight) : 0;
+    char* layout = ref_at<char*>(frame, kFrameLayout);
+    char* data = layout != nullptr ? ref_at<char*>(layout, 0) : nullptr;
+    return data != nullptr ? ref_at<short>(data, kLayoutHeight) : 0;
 }
 
 // The game's height and bottom for the window as it is now (`top`, `height`): a size other than ours is the game's (a
@@ -133,7 +131,7 @@ bool spread(List& list, char* (&buttons)[kRows], bool fresh, int spacing)
     for (int i = 0; i < kRows; ++i) {
         if (buttons[i] == nullptr)
             continue;
-        short* rect = &at<short>(buttons[i], kButtonRect);
+        short* rect = &ref_at<short>(buttons[i], kButtonRect);
         if (fresh || std::memcmp(rect, list.wrote[i], sizeof list.wrote[i]) != 0)
             std::memcpy(list.base[i], rect, sizeof list.base[i]);
         short want[4] = {list.base[i][0], static_cast<short>(list.base[i][1] + spacing * i), list.base[i][2],
@@ -162,7 +160,7 @@ void apply(List& list, char* window, Resize resize, bool moved)
     char* buttons[kRows] = {};
     if (!parts_of(window, frame, buttons) || buttons[0] == nullptr)
         return;
-    const short* win = &at<short>(window, kWinFrame);
+    const short* win = &ref_at<short>(window, kWinFrame);
     const int left = win[0], top = win[1], width = win[2] - win[0], height = win[3] - win[1];
     if (width <= 0 || height <= 0)
         return;

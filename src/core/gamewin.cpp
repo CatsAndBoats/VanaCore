@@ -21,12 +21,15 @@
 #include "gametext.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "numbers.hpp"
 #include "rowlabels.hpp"
 #include "scan.hpp"
 #include "searchtext.hpp"
 
 namespace vanacore::gamewin {
 namespace {
+
+using numbers::fnv;
 
 // The menu manager, found as gameevents.cpp finds its list of windows (mov ecx, <manager> where it walks them)
 constexpr char kManager[] = "32 DB B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 89 44 24 0C 74 3A 8D 44 24 0C B9 ?? ?? ?? ?? 50 E8";
@@ -570,14 +573,6 @@ void tell(const Name& name, const char* what)
     for (const Watcher& w : g_watchers)
         if (wanted_by(w, raw))
             addons::queue_window(w.key, word, what);
-}
-
-std::uint64_t fnv(std::uint64_t hash, const void* data, std::size_t size)
-{
-    const auto* bytes = static_cast<const std::uint8_t*>(data);
-    for (std::size_t i = 0; i < size; ++i)
-        hash = (hash ^ bytes[i]) * 1099511628211ull;
-    return hash;
 }
 
 // What a draw of the window showed, as one number: its place, cursor and rows as the game has them, and the text and pictures

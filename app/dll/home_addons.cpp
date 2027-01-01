@@ -9,42 +9,28 @@
 #include <shellapi.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <iterator>
 #include <set>
 #include <thread>
 
+#include "../../src/shared/vanacore/encoding.hpp"
+#include "../../src/shared/vanacore/files.hpp"
+#include "../../src/shared/vanacore/strings.hpp"
+
 namespace vcapp {
 
 namespace {
 
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
+using vanacore::files::exists;
+using vanacore::strings::lower;
 
 std::wstring plural(int n, const wchar_t* one, const wchar_t* many)
 {
     return std::to_wstring(n) + L" " + (n == 1 ? one : many);
 }
 
-std::string utf8(const std::wstring& text)
-{
-    if (text.empty())
-        return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
-
-std::string lower(std::string s)
-{
-    for (char& c : s)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
+using vanacore::encoding::narrow;
 
 std::wstring lower_wide(std::wstring s)
 {
@@ -223,7 +209,7 @@ std::vector<bool> Home::wanted_addons() const
     }
     std::vector<bool> out;
     for (const bundled::Addon& b : bundled::list())
-        out.push_back(b.always || loaded.count(utf8(b.name)) != 0);
+        out.push_back(b.always || loaded.count(narrow(b.name)) != 0);
     return out;
 }
 
@@ -293,10 +279,10 @@ void Home::load_addons()
             if (!load_line(line, plugin, names, kind))
                 continue;
             for (Addon& a : addons_) {
-                if (a.at_start || a.plugin != plugin || (!kind.empty() && kind != utf8(a.kind)))
+                if (a.at_start || a.plugin != plugin || (!kind.empty() && kind != narrow(a.kind)))
                     continue;
                 for (const std::string& n : names)
-                    if (lower(n) == lower(utf8(a.name)))
+                    if (lower(n) == lower(narrow(a.name)))
                         a.on = true;
             }
         }
@@ -322,7 +308,7 @@ void Home::toggle_addon(int index)
     const std::wstring path = dir_ + L"\\scripts\\" + boot_name(current());
     Script script = read_script(path);
     bool changed = false;
-    const std::string name = utf8(a.name), kind = utf8(a.kind), word = a.plugin ? "plugin" : "addon";
+    const std::string name = narrow(a.name), kind = narrow(a.kind), word = a.plugin ? "plugin" : "addon";
     if (a.on) {
         for (std::size_t i = script.lines.size(); i-- > 0;) {
             std::vector<std::string> names;

@@ -447,6 +447,11 @@ exit /b 0</Command>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\vanacore\boot_info.hpp" />
+    <ClInclude Include="..\shared\vanacore\ellipsis.hpp" />
+    <ClInclude Include="..\shared\vanacore\encoding.hpp" />
+    <ClInclude Include="..\shared\vanacore\files.hpp" />
+    <ClInclude Include="..\shared\vanacore\settings_file.hpp" />
+    <ClInclude Include="..\shared\vanacore\strings.hpp" />
     <ClInclude Include="..\shared\vanacore\tls.hpp" />
     <ClInclude Include="..\shared\vanacore\tls_bundled.hpp" />
     <ClInclude Include="..\shared\vanacore\version.hpp" />
@@ -458,6 +463,9 @@ exit /b 0</Command>
     <ClInclude Include="addonpkg_link.hpp" />
     <ClInclude Include="addonpkg_lua.hpp" />
     <ClInclude Include="addonpkg_moves.h" />
+    <ClInclude Include="mem.hpp" />
+    <ClInclude Include="menulists.hpp" />
+    <ClInclude Include="numbers.hpp" />
     <ClInclude Include="relief_pack.hpp" />
     <ClInclude Include="zipread.hpp" />
     <ClInclude Include="support.hpp" />
@@ -529,6 +537,8 @@ exit /b 0</Command>
     <ClInclude Include="buttonspace.hpp" />
     <ClInclude Include="outline.hpp" />
     <ClInclude Include="addonbox.hpp" />
+    <ClInclude Include="compat\file_redirects.h" />
+    <ClInclude Include="compat\plugin_list.hpp" />
     <ClInclude Include="compat\plugin_move.hpp" />
     <ClInclude Include="targetwin.hpp" />
     <ClInclude Include="mapwin.hpp" />

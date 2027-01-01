@@ -12,6 +12,8 @@
 #include <thread>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "console.hpp"
 #include "graphics.hpp"
 #include "ini.hpp"
@@ -150,13 +152,7 @@ void menu()
 
 // ---- the support files -----------------------------------------------------------------------------------------------
 
-std::string utf8(const std::wstring& text)
-{
-    const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 // On a thread of its own, so the game doesn't wait for it
 void make(const std::wstring& dir, const std::wstring& own)
@@ -178,7 +174,7 @@ void make(const std::wstring& dir, const std::wstring& own)
         console::add(console::Kind::Info, "VanaCore", "Made support\\support-files.zip: send it to whoever's helping you on Discord");
         shellopen::open(L"explorer.exe", L"/select,\"" + zip + L"\"");
     } else {
-        console::add(console::Kind::Error, "VanaCore", utf8(error));
+        console::add(console::Kind::Error, "VanaCore", narrow(error));
     }
     log::write(L"Support files: %ls", made ? zip.c_str() : error.c_str());
     g_packing = false;

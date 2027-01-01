@@ -100,7 +100,7 @@ int package_into(lua_State* L)
         CoUninitialize();
     if (dir.empty())
         return 0;
-    const std::string text = utf8(dir);
+    const std::string text = narrow(dir);
     lua_pushlstring(L, text.data(), text.size());
     lua_pushboolean(L, _wcsicmp(dir.c_str(), home().c_str()) == 0);
     return 2;
@@ -112,7 +112,7 @@ int package_waiting(lua_State* L)
     const std::wstring path = next_waiting();
     if (path.empty())
         return 0;
-    const std::string text = utf8(path);
+    const std::string text = narrow(path);
     lua_pushlstring(L, text.data(), text.size());
     return 1;
 }
@@ -136,7 +136,7 @@ int package_info(lua_State* L)
         return 2;
     }
     lua_newtable(L);
-    field(L, "path", utf8(p.path));
+    field(L, "path", narrow(p.path));
     field(L, "name", p.name);
     field(L, "title", p.title.empty() ? p.name : p.title);
     field(L, "version", p.version);
@@ -323,7 +323,7 @@ int package_pick(lua_State* L)
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&dialog))
         return 0;
-    const std::string text = utf8(picked);
+    const std::string text = narrow(picked);
     lua_pushlstring(L, text.data(), text.size());
     return 1;
 }

@@ -134,15 +134,6 @@ void install()
         log::write(L"Graphics: the bones' matrices weren't found in the game's draw of a character's pieces: no light sabers or trails");
 }
 
-bool there(unsigned index, std::uint32_t& id)
-{
-    game::Entity entity;
-    if (!game::entity(index, entity))
-        return false;
-    id = entity.id;
-    return true;
-}
-
 // The options table's colour (or its texture's own), strength, size and part; false when the colour isn't '#RRGGBB'
 bool read_look(lua_State* L, int options, Look& look)
 {
@@ -245,7 +236,7 @@ int lua_glow(lua_State* L)
         if (const char* const wrong = read_glow(L, 2, glow))
             return luaL_error(L, "vana.world.glow: %s", wrong);
     }
-    const bool found = there(index, glow.id);
+    const bool found = game::entity_id(index, glow.id);
     if (found && glow.slots != 0) {
         g_addons[lua_api::context(L).name][index] = glow;
         install();
@@ -321,7 +312,7 @@ void on_frame(const wchar_t* ini)
     for (auto addon = g_addons.begin(); addon != g_addons.end();) {
         for (auto glow = addon->second.begin(); glow != addon->second.end();) {
             std::uint32_t id = 0;
-            glow = there(glow->first, id) && id == glow->second.id ? std::next(glow) : addon->second.erase(glow);
+            glow = game::entity_id(glow->first, id) && id == glow->second.id ? std::next(glow) : addon->second.erase(glow);
         }
         addon = addon->second.empty() ? g_addons.erase(addon) : std::next(addon);
     }

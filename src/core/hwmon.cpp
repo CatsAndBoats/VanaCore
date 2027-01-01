@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "../dlss/hw_ipc.h"
 #include "../gfx/vanacore_gfx.h"
 #include "chat.hpp"
@@ -71,13 +73,7 @@ constexpr ULONGLONG kTouchHold = 5000;   // ms a touch holds the readings
 std::atomic<unsigned long long> g_vram_game{0}, g_vram_budget{0};
 ULONGLONG g_vram_tick = 0;
 
-std::string narrow(const std::wstring& text)
-{
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 // NVML's reasons the clocks are held down, in words; `limit` set for a reason that's a limit (not the card idling)
 std::string throttle_words(unsigned long long bits, bool& limit)

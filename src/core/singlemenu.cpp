@@ -16,12 +16,23 @@
 #include "chat.hpp"
 #include "configmenu.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "menubuttons.hpp"
+#include "menulists.hpp"
 #include "scan.hpp"
 #include "sortorder.hpp"
 
 namespace vanacore::singlemenu {
 namespace {
+
+using menulists::Look;
+using menulists::payload_of;
+using menulists::kHeader;
+using menulists::kWindowLayout;
+using menulists::kLayouts;
+using mem::ref_at;
+using scan::call_target;
+using scan::operand;
 
 // The game's menus, layouts, sprite sheets and the manager's lists are configmenu.cpp's (read its notes); the same
 // functions are found here by the same patterns, so the two settings stand apart.
@@ -116,18 +127,14 @@ constexpr char kSetCursor[] = "83 EC 08 56 57 8B 7C 24 14 8B F1 66 85 FF 7F 05 B
 constexpr int kSlots = 17, kOpenSlot = 1, kInputSlot = 6;
 
 // The manager's lists, a node, a layout, a window, a sheet, a handler (configmenu.cpp's)
-constexpr std::ptrdiff_t kWindows = 0, kLayouts = 0x1C;
-constexpr std::ptrdiff_t kNodeNext = 0, kNodeItem = 0x10, kNodeSkip = 0x14;
-constexpr std::ptrdiff_t kLayoutParse = 8, kLayoutName = 0x46;
-constexpr std::ptrdiff_t kWindowLayout = 4, kWindowCursor = 0x4C, kPartHasHelp = 0x4A, kPartHelp = 0x4C;
+constexpr std::ptrdiff_t kWindowCursor = 0x4C, kPartHasHelp = 0x4A, kPartHelp = 0x4C;
 constexpr std::ptrdiff_t kSheetName = 0x24;
 constexpr std::ptrdiff_t kHandlerWindow = 8;
-constexpr int kMaxNodes = 65536;
 // The events
 constexpr short kRight = 3, kLeft = 4, kSelect = 5, kCancel = 6, kMenuKey = 7, kMenuKeyAgain = 0x1C;
 
 // A layout's payload (configmenu.cpp's notes): the header (name, 1, the count of blocks after the window's), then blocks
-constexpr std::size_t kHeader = 0x20, kCountAt = 0x11;
+constexpr std::size_t kCountAt = 0x11;
 constexpr std::size_t kBlockX = 2, kBlockY = 4, kBlockWidth = 0xA, kBlockHeight = 0xC;
 constexpr std::size_t kWindowSprites = 0x14;
 constexpr std::size_t kItemId = 0x12, kItemLinks = 0x15, kItemSprites = 0x1B;
@@ -271,21 +278,6 @@ bool wanted() { return one_wanted() || any_buttons(false); }
 // ... and its page 2: Addons, or buttons there
 bool page2_wanted() { return !g_page2.failed && (g_store || any_buttons(true)); }
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
-template <typename T> T operand(std::uintptr_t site, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<const T*>(site + offset);
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    return call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1);
-}
-
 int u16(const std::uint8_t* p)
 {
     return p[0] | p[1] << 8;
@@ -337,64 +329,14 @@ bool make_sheet(std::uint8_t* to, std::size_t room, const char* name, int count,
 
 // ---- the game's lists (configmenu.cpp's) ----
 
-char* find(std::ptrdiff_t list, std::ptrdiff_t name_at, const char* name, char* owner)
-{
-    int count = 0;
-    for (char* node = at<char*>(owner, list); node != nullptr && count < kMaxNodes; node = at<char*>(node, kNodeNext), ++count) {
-        char* item = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
-        if (item != nullptr && std::memcmp(item + name_at, name, 16) == 0)
-            return item;
-    }
-    return nullptr;
-}
-
 char* find_sheet(const char* name)
 {
-    return find(0, kSheetName, name, g_sheets);
+    return menulists::find(0, kSheetName, name, g_sheets);
 }
 
-const std::uint8_t* payload_of(char* layout)
-{
-    char* parse = at<char*>(layout, kLayoutParse);
-    const auto* block = parse != nullptr ? at<const std::uint8_t*>(parse, 0) : nullptr;
-    return block != nullptr ? block - kHeader : nullptr;
-}
+Look look(const char* name, const std::uint8_t* payload = g_layout) { return menulists::look(g_manager, name, payload); }
 
-// The layouts of a name: the first (the one the game opens and the one taken off by name), ours (made from `payload`:
-// the one list's, or page 2's), and how many
-struct Look {
-    char* first = nullptr;
-    char* ours = nullptr;
-    int named = 0;
-};
-
-Look look(const char* name, const std::uint8_t* payload = g_layout)
-{
-    Look found;
-    int count = 0;
-    for (char* node = at<char*>(g_manager, kLayouts); node != nullptr && count < kMaxNodes; node = at<char*>(node, kNodeNext), ++count) {
-        char* layout = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
-        if (layout == nullptr || std::memcmp(layout + kLayoutName, name, 16) != 0)
-            continue;
-        if (found.first == nullptr)
-            found.first = layout;
-        ++found.named;
-        if (payload_of(layout) == payload)
-            found.ours = layout;
-    }
-    return found;
-}
-
-bool in_use(const char* layout)
-{
-    int count = 0;
-    for (char* node = at<char*>(g_manager, kWindows); node != nullptr && count < kMaxNodes; node = at<char*>(node, kNodeNext), ++count) {
-        char* window = at<char*>(node, kNodeItem);
-        if (window != nullptr && at<char*>(window, kWindowLayout) == layout)
-            return true;
-    }
-    return false;
-}
+bool in_use(const char* layout) { return menulists::in_use(g_manager, layout); }
 
 void call(Payload function, void* list, const void* payload)
 {
@@ -787,7 +729,7 @@ void set_table(bool ours)
     char* handler = *g_menu_handler;
     if (handler == nullptr)
         return;
-    void*& table = at<void*>(handler, 0);
+    void*& table = ref_at<void*>(handler, 0);
     if (ours && table == g_table)
         table = g_ours;
     else if (!ours && table == static_cast<void*>(g_ours))
@@ -808,11 +750,11 @@ void addons_help(char* window, int item)
 {
     const configmenu::Menus* menus = configmenu::menus();
     char* part = menus != nullptr && window != nullptr ? menus->window_part(window, item) : nullptr;
-    if (part == nullptr || (at<std::uint8_t>(part, kPartHasHelp) == 1 && at<const char*>(part, kPartHelp) == kAddonsHelp))
+    if (part == nullptr || (ref_at<std::uint8_t>(part, kPartHasHelp) == 1 && ref_at<const char*>(part, kPartHelp) == kAddonsHelp))
         return;
-    at<std::uint8_t>(part, kPartHasHelp) = 1;
-    at<const char*>(part, kPartHelp) = kAddonsHelp;
-    if (at<short>(window, kWindowCursor) == item)
+    ref_at<std::uint8_t>(part, kPartHasHelp) = 1;
+    ref_at<const char*>(part, kPartHelp) = kAddonsHelp;
+    if (ref_at<short>(window, kWindowCursor) == item)
         menus->window_help(window);
 }
 
@@ -829,14 +771,14 @@ bool store_loaded()
 // swapped
 bool ours_open(char* window, const std::uint8_t* payload = g_layout)
 {
-    char* layout = window != nullptr ? at<char*>(window, kWindowLayout) : nullptr;
+    char* layout = window != nullptr ? ref_at<char*>(window, kWindowLayout) : nullptr;
     return layout != nullptr && payload_of(layout) == payload;
 }
 
 // The cursor on a button an addon hid (the game starts it on the first, or the one last chosen): on the top one instead
 void keep_cursor_shown(char* window)
 {
-    const int at_item = at<short>(window, kWindowCursor);
+    const int at_item = ref_at<short>(window, kWindowCursor);
     if (g_set_cursor != nullptr && !g_shown.empty() && at_item >= 1 && at_item <= kPageBlocks + kPageItems && g_hidden[at_item])
         g_set_cursor(window, g_shown.front(), 0);
 }
@@ -845,7 +787,7 @@ void keep_cursor_shown(char* window)
 void __fastcall single_opened(char* handler, void*)
 {
     g_menu_opened(handler);
-    char* window = at<char*>(handler, kHandlerWindow);
+    char* window = ref_at<char*>(handler, kHandlerWindow);
     if (!ours_open(window))
         return;
     if (g_one && g_monstrosity() != 0)
@@ -858,7 +800,7 @@ void __fastcall single_opened(char* handler, void*)
 void __fastcall single_input(char* handler, void*, int event, int item)
 {
     const short e = static_cast<short>(event), chosen = static_cast<short>(item);
-    if (ours_open(at<char*>(handler, kHandlerWindow))) {
+    if (ours_open(ref_at<char*>(handler, kHandlerWindow))) {
         const int button = chosen - g_first_button;
         if (e == kSelect && button >= 0 && button < static_cast<int>(g_made.size())) {
             // one of the player's or addons' buttons: its command run at the next frame, and the menu closed
@@ -885,7 +827,7 @@ void __fastcall single_input(char* handler, void*, int event, int item)
             return; // (the arrows and title: a flip)
         if (e == kSelect && chosen > kOffset && chosen <= kOffset + kPageItems) {
             char* social = *g_social_handler;
-            const void* input = social != nullptr ? at<void**>(social, 0)[kInputSlot] : nullptr;
+            const void* input = social != nullptr ? ref_at<void**>(social, 0)[kInputSlot] : nullptr;
             if (social != nullptr && (input == reinterpret_cast<void*>(g_social_input) || input == g_page2.ours[kInputSlot]))
                 g_social_input(social, kSelect, chosen - kOffset);
             return;
@@ -1011,7 +953,7 @@ void page2_out(const Look& found, bool quiet)
 // menu; the rest as the game does it
 void __fastcall page2_input(char* handler, void*, int event, int item)
 {
-    if (static_cast<short>(event) == kSelect && ours_open(at<char*>(handler, kHandlerWindow), g_page2_layout)) {
+    if (static_cast<short>(event) == kSelect && ours_open(ref_at<char*>(handler, kHandlerWindow), g_page2_layout)) {
         const short chosen = static_cast<short>(item);
         const int button = chosen - g_page2.first_button;
         const bool ours = button >= 0 && button < static_cast<int>(g_page2.made.size());
@@ -1031,7 +973,7 @@ void __fastcall page2_input(char* handler, void*, int event, int item)
 void set_page2_table(bool ours)
 {
     char* handler = *g_social_handler;
-    void** table = handler != nullptr ? at<void**>(handler, 0) : nullptr;
+    void** table = handler != nullptr ? ref_at<void**>(handler, 0) : nullptr;
     if (table == nullptr)
         return;
     if (g_page2.table == nullptr && table[kInputSlot] == reinterpret_cast<void*>(g_social_input)) {
@@ -1040,9 +982,9 @@ void set_page2_table(bool ours)
         g_page2.ours[kInputSlot] = reinterpret_cast<void*>(&page2_input);
     }
     if (ours && table == g_page2.table)
-        at<void**>(handler, 0) = g_page2.ours;
+        ref_at<void**>(handler, 0) = g_page2.ours;
     else if (!ours && table == g_page2.ours)
-        at<void**>(handler, 0) = static_cast<void**>(g_page2.table);
+        ref_at<void**>(handler, 0) = static_cast<void**>(g_page2.table);
 }
 
 // ---- finding it all ----
@@ -1177,13 +1119,13 @@ bool let_go(const Look& list, bool& added, char*& added_at, const char* sheet, b
 void help_frame()
 {
     char* handler = g_found && g_added ? *g_menu_handler : nullptr;
-    char* window = handler != nullptr ? at<char*>(handler, kHandlerWindow) : nullptr;
+    char* window = handler != nullptr ? ref_at<char*>(handler, kHandlerWindow) : nullptr;
     if (ours_open(window) && !g_made.empty())
         menubuttons::help_lines(window, menubuttons::Menu::main, g_made, g_first_button);
     if (ours_open(window) && g_addons)
         addons_help(window, kAddonsOne);
     char* social = g_found && g_page2.added ? *g_social_handler : nullptr;
-    window = social != nullptr ? at<char*>(social, kHandlerWindow) : nullptr;
+    window = social != nullptr ? ref_at<char*>(social, kHandlerWindow) : nullptr;
     if (!ours_open(window, g_page2_layout))
         return;
     if (g_page2.addons)

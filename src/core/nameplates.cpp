@@ -21,6 +21,7 @@
 #include "gmicons.hpp"
 #include "log.hpp"
 #include "nameplates_debug.hpp"
+#include "numbers.hpp"
 #include "pivot.hpp"
 #include "plugins.hpp"
 #include "scan.hpp"
@@ -32,6 +33,9 @@
 
 namespace vanacore::nameplates {
 namespace {
+
+using numbers::game_colour;
+using scan::write_code;
 
 // FFXiMain.dll draws the names over characters' heads as screen-space quads in the 3D scene's picture
 // (xi-on-mac found it, 682def6). Its letters are sprites of the "font    fontshp" set, each a cell of a
@@ -335,17 +339,6 @@ SizeFn g_game_height = nullptr;
 float g_shown_w = 0.0f;           // the size the game's 3D scene is shown at, this frame
 float g_shown_h = 0.0f;
 float g_ui_scale = 0.0f;          // the screen's pixels per interface pixel down, as True Font's areas have it (0: not known yet)
-
-bool write_code(std::uintptr_t at, const void* bytes, std::size_t size)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-    return true;
-}
 
 const float* operand(std::uintptr_t offset)
 {
@@ -1080,15 +1073,6 @@ std::uint32_t scaled(std::uint32_t size)
     value *= g_names.size;
     std::memcpy(&size, &value, sizeof(size));
     return size;
-}
-
-// 0xRRGGBB in the game's colour scale (0x80 full)
-std::uint32_t game_colour(std::uint32_t rgb)
-{
-    std::uint32_t out = 0;
-    for (int shift = 0; shift < 24; shift += 8)
-        out |= ((rgb >> shift & 0xFF) * 128 + 127) / 255 << shift;
-    return out;
 }
 
 // `name` with the icons before it changed as the settings say, in g_text; nullptr if it stays as it is.

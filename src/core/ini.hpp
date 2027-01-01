@@ -1,5 +1,9 @@
 #pragma once
 
+#include <windows.h>
+
+#include <cwchar>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -86,5 +90,17 @@ void on_write(void (*written)());
 // sun_gate, [graphics] grass.rings.show, grass.cover.show, collision.show, collision.camera), so every game starts without one. settings.cpp leaves
 // them out of a new copy.
 bool session_only(const std::wstring& section, const std::wstring& key);
+
+// [client] `key` from the file at `ini`: `fallback` when it's unset or not a number, else between `low` and `high`
+inline double number(const std::wstring& key, double fallback, double low, double high, const wchar_t* ini)
+{
+    wchar_t text[32] = {};
+    GetPrivateProfileStringW(L"client", key.c_str(), L"", text, 32, ini);
+    if (text[0] == 0)
+        return fallback;
+    wchar_t* end = nullptr;
+    const double value = std::wcstod(text, &end);
+    return end != text ? std::clamp(value, low, high) : fallback;
+}
 
 } // namespace vanacore::ini

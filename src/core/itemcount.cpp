@@ -21,6 +21,8 @@
 namespace vanacore::itemcount {
 namespace {
 
+using scan::call_target;
+
 // YkDrawItemStack(count, size) in the PS2 client's names (FUN_101c9cf0), __cdecl: each frame a bag's window is open, the
 // count of what's in the bag and its size, on the title bar's right (g_pTkTitle's window): "/" with YkDrawString, the count
 // above it and the size below it right-aligned with YkDrawStringReverse in font 0 (small slanted digits), which takes a
@@ -117,13 +119,6 @@ struct Pending {
 Pending g_pending;
 text::Sprite g_count_sprite, g_total_sprite;
 void* g_device = nullptr;
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
 
 // 0xRRGGBB as the game's vertex colour: alpha 0x80, each channel halved (drawn doubled, so 0x80 is full)
 std::uint32_t game_colour(std::uint32_t rgb)

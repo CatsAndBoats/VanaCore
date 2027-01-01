@@ -32,6 +32,9 @@ Loaded by vana.lua with `local M = ...`; the functions are M.copy.
 
 local M = ...
 local copy = {}
+local files_of = M.addonsettings
+local norm, read_file, read_now, character, folders = files_of.norm, files_of.read, files_of.read_now, files_of.character, files_of.folders
+local ashita_folder, vanacore_folder = files_of.ashita_folder, files_of.vanacore_folder
 
 local FORMAT = 'VCC1'
 local ASK_WAIT = 6      -- seconds an Alt waits for the Main to answer
@@ -82,33 +85,9 @@ local function record(...)
     return table.concat(fields, '\t')
 end
 
-local function read_file(path)
-    local file = io.open(path, 'rb')
-    if file == nil then
-        return nil
-    end
-    local text = file:read('*a')
-    file:close()
-    return text
-end
-
--- a settings file as it is now: its text, nil when there's none, or false when it's there and can't be read
-local function read_now(path)
-    local text = read_file(path)
-    if text == nil and vana.fs.exists(path) then
-        return false
-    end
-    return text
-end
-
 -- the folder `path` is in
 local function folder_of(path)
     return path:match('^(.*)\\[^\\]+$') or path
-end
-
--- an addon's name as its spellings compare: lower case, letters and digits (the folder goldilox-ui, the settings Goldilox-UI)
-local function norm(name)
-    return ((name or ''):lower():gsub('[^%w]', ''))
 end
 
 -------------------------------------------------------------------------------
@@ -122,25 +101,6 @@ local function self_pid()
         end
     end
     return 0
-end
-
--- this game's character: { name, id } (the server id as text: it can be past an integer's 31 bits), nil before it's in
-local function character()
-    local name, id = vana.game.character()
-    if name == nil or name == '' or id == nil then
-        return nil
-    end
-    return { name = name, id = string.format('%.0f', id) }
-end
-
--- the folders an addon keeps a character's settings in: the Ashita settings library's and vana.settings'
-local function ashita_folder(char)
-    return char.name .. '_' .. char.id
-end
-
-local function vanacore_folder(char)
-    local folder = char.name:gsub('[^%w_%-]', '')
-    return folder ~= '' and folder or char.id
 end
 
 -- a file the Ashita settings library wrote (not one an addon wrote itself: a LuAshitacast job file, a hand-made config)
@@ -308,13 +268,6 @@ local function plan_addons(data, me)
         end
     end
     -- config\addons\<addon>\ and settings\addons\<Addon>\ in the Main's install, by the names as they compare
-    local function folders(path)
-        local by = {}
-        for _, name in ipairs(vana.fs.list(path, '', 'folders') or {}) do
-            by[norm(name)] = name
-        end
-        return by
-    end
     local ashita, own = folders(install .. '\\config\\addons'), folders(install .. '\\settings\\addons')
     for _, a in ipairs(data.addons) do
         local n = norm(a.name)

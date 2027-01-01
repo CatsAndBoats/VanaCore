@@ -25,8 +25,9 @@ struct Section {
 bool readable(const std::wstring& path, unsigned long wait);
 
 // The sections' keys in the file at `path`, all in one: a new file put in its place, under the lock VanaCore's own writes
-// take (src\core\ini.cpp), tried again while another program has it. Every other line is kept, byte for byte, in the file's
-// own encoding; a file that isn't there is made UTF-16, as VanaCore writes its own. False: nothing was written.
+// take (src\shared\vanacore\settings_file.hpp), tried again while another program has it. Every other line is kept, byte for
+// byte, in the file's own encoding; one that isn't there, or has UTF-8's byte order mark, is made UTF-16, as VanaCore writes
+// its own. False: nothing was written.
 bool write(const std::wstring& path, const std::vector<Section>& sections);
 
 } // namespace vcapp::ini_file

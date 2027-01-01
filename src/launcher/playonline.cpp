@@ -5,8 +5,12 @@
 #include <initializer_list>
 #include <utility>
 
+#include <vanacore/files.hpp>
+
 namespace vanacore::playonline {
 namespace {
+
+using files::is_file;
 
 const wchar_t* key_of(Region region)
 {
@@ -38,12 +42,6 @@ std::wstring read(Region region, const wchar_t* value)
     while (!path.empty() && (path.back() == L'\\' || path.back() == L'/'))
         path.pop_back();
     return path;
-}
-
-bool is_file(const std::wstring& path)
-{
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
 } // namespace

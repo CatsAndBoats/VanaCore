@@ -15,6 +15,10 @@
 namespace vanacore::spelllist {
 namespace {
 
+using scan::call_target;
+using scan::is_call;
+using scan::operand;
+
 // KaMenuMagicSel::Create (FUN_1022aa60, the PS2 client's name; __thiscall: category, rearranging, filter), which both
 // Magic lists are made by: it has the game add newly learned spells to its order of the character's spells
 // (KaMagicIndex, at g_pMagicIndex: a bit per spell known, then the spells' ids in the order listed, then how many),
@@ -49,22 +53,6 @@ Merge g_merge = nullptr; // the game's
 Table g_table = nullptr;
 Name g_name = nullptr;
 bool g_logged = false, g_logged_layout = false;
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
-
-template <typename T> T operand(std::uintptr_t at)
-{
-    T value{};
-    std::memcpy(&value, reinterpret_cast<const void*>(at), sizeof value);
-    return value;
-}
 
 // Where the index keeps its ids and count, and how many spells it holds, as the adding's code says now. Read each time
 // a list is made, not once at the hook: CatsEyeXI's cexislots.dll enlarges the index (4096 spells: ids +0x200, count

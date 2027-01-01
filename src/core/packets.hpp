@@ -63,6 +63,8 @@ unsigned long long server_silence();
 // zone the server's zone-in packet (0x00A) named, until the list has it. The list only catches up once the new zone has
 // loaded, seconds after the packet, so addons that wait a moment after 0x00A to read the zone (zonename) read the last one.
 std::uint16_t player_zone(std::uint16_t listed);
+// ... given the list as it is now
+std::uint16_t player_zone();
 
 // Whether the player is in their own Mog House, as the server's last zone-in packet (0x00A) said (its byte 0x80: 1 there, 2
 // elsewhere); false before one came, and in the Mog Garden, which it flags the same but is an outdoor zone. Any thread.

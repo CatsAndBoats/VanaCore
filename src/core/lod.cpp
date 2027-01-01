@@ -11,6 +11,10 @@
 namespace vanacore::lod {
 namespace {
 
+using scan::write_code;
+
+bool write_byte(std::uintptr_t at, std::uint8_t value) { return write_code(at, &value, sizeof value); }
+
 // [graphics] lod=high|game. FFXiMain.dll's zone renderer picks each object's mesh every frame from the
 // three its placement holds (xi-tools docs/zone/lod-draw-distance.md): the high-detail one within the
 // placement's near distance, the medium out to its mid distance, the low past it. So buildings and trees
@@ -54,28 +58,6 @@ std::uintptr_t g_lod_site[2] = {};
 std::uint8_t* g_lod_stubs = nullptr;               // lod=range's copies of the compares
 std::uint8_t g_lod_compare[2][2][kCompareSize] = {}; // the game's compares, as they were
 float g_lod_range_sq = 1.0f;                       // read by the stubs
-
-bool write_code(std::uintptr_t at, std::uint8_t value)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), 1, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    *reinterpret_cast<std::uint8_t*>(at) = value;
-    VirtualProtect(reinterpret_cast<void*>(at), 1, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), 1);
-    return true;
-}
-
-bool write_code(std::uintptr_t at, const std::uint8_t* bytes, std::size_t size)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-    return true;
-}
 
 // lod=range on (the compares through the stubs, kLodCompares) or off (the game's compares back).
 bool range_lod(bool on)
@@ -181,7 +163,7 @@ void apply()
     bool ok = true;
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < 2 && g_lod_site[i] != 0; ++j)
-            ok &= write_code(g_lod_site[i] + kLodSites[i].at[j], g_lod_high ? kHighMesh : kLodBytes[j]);
+            ok &= write_byte(g_lod_site[i] + kLodSites[i].at[j], g_lod_high ? kHighMesh : kLodBytes[j]);
     g_lod_applied = g_lod_high;
     log::write(!ok ? L"Graphics: couldn't change how the game picks zone objects' detail ([graphics] lod)"
                : g_lod_high ? L"Graphics: zone objects drawn in full detail at any distance ([graphics] lod=high)"

@@ -12,6 +12,8 @@
 namespace vanacore::fishing {
 namespace {
 
+using scan::call_target;
+
 // The fish fight (FFXiMain.dll, the 2025-12-26 client: FUN_10089660, each frame while a fish is on the line) reads the
 // player's direction once a frame through FUN_10089C50(0x3F, 4), which hands it to FUN_10089C90: that asks the game's
 // input actions (FUN_10123570, __cdecl (context, action), the answer in ST0: -1 left, 1 right, 0 neither) and keeps a
@@ -82,13 +84,6 @@ float __cdecl direction(int context, int action)
     if (menu != 0.0f && ++g_used == 1)
         log::write(L"Fishing: the D-pad (the menus' left and right) fights the fish ([input] fishing.dpad=1)");
     return menu;
-}
-
-std::uintptr_t call_target(std::uintptr_t at)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(at + 1), sizeof rel);
-    return at + 5 + rel;
 }
 
 bool write_call(std::uintptr_t at, std::uintptr_t to)

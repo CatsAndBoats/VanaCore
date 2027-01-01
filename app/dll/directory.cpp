@@ -1,6 +1,7 @@
 // The server directory: res\server_directory.json (directory.h)
 #include "directory.h"
 
+#include "../../src/shared/vanacore/files.hpp"
 #include "net.h"
 #include "signin.h"
 #include "../exe/json.h"
@@ -11,18 +12,12 @@ namespace vcapp::directory {
 
 namespace {
 
-HMODULE module_self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&module_self), &module);
-    return module;
-}
+using vanacore::files::this_module;
 
 std::vector<Listing> load()
 {
     std::vector<Listing> out;
-    const HMODULE module = module_self();
+    const HMODULE module = this_module();
     const HRSRC found = FindResourceW(module, L"SERVER_DIRECTORY", MAKEINTRESOURCEW(10)); // RT_RCDATA
     const HGLOBAL loaded = found != nullptr ? LoadResource(module, found) : nullptr;
     const char* bytes = loaded != nullptr ? static_cast<const char*>(LockResource(loaded)) : nullptr;

@@ -24,6 +24,8 @@
 namespace vanacore::gamesettings {
 namespace {
 
+using scan::call_target;
+
 // ---- the game's Gameplay window (FFXiMain 2025-12-26, ROM\119\51.DAT; read live 2026-11-23) ----
 //
 // Its layout, "menu    conf2win": a window 366 x 296 whose one picture is "menu    windowps" sprite 465 (the panel: its
@@ -154,13 +156,6 @@ template <typename T> T& field(void* base, std::ptrdiff_t offset)
 
 using configmenu::get16;
 using configmenu::set16;
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
 
 void say_failed(const wchar_t* what)
 {

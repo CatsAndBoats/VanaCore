@@ -72,4 +72,7 @@ std::string clicked();
 // `fill` (0: none) the screen under the lines, the same.
 void grid(int pixels, unsigned color, unsigned centre, unsigned fill = 0);
 
+// In ImGui's frame: an arrow key is held (a box nudged with them is kept once they're let go)
+bool arrow_down();
+
 } // namespace vanacore::outline

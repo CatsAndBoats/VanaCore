@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 
+#include <vanacore/encoding.hpp>
+
 // Addon packages: a .vcaddon file is a zip holding addon.json (the manifest) and one addon's folder, <name>\, with
 // <name>\<name>.lua in it, or one plugin's, with <name>\<name>.dll in it (below). A player opens one (a double-click, /vana > Addons > Install from file, or a file dropped in
 // <VanaCore>\addons\install\) and is asked, with what the manifest says and where the file came from, whether to install
@@ -122,7 +124,7 @@ void finish(const std::wstring& path);
 void release(const std::wstring& path);
 
 // Text between UTF-8 and UTF-16
-std::string utf8(const std::wstring& text);
-std::wstring wide(const std::string& text);
+using encoding::narrow;
+using encoding::wide;
 
 } // namespace vanacore::addonpkg

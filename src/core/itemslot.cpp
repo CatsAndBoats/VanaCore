@@ -30,6 +30,9 @@
 namespace vanacore::itemslot {
 namespace {
 
+using scan::call_target;
+using scan::is_call;
+
 // The game's drawing of one quad of a menu picture (FUN_1011e580, __thiscall on the quad, ret 18h: x, y, scale x, scale y,
 // colour, flags), which every window's frames, slots and buttons go through. The quad: the name of its texture at +0x32
 // ("menu    itemslot"), the game's texture (loaded by that name the first time it's drawn) at +0x4C, then its four
@@ -980,15 +983,6 @@ void __fastcall digit_hook(void* window, void*, int slot, int container, int x, 
     if (g_wardrobe)
         g_draw_digit(window, slot, container, x, y);
 }
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), sizeof rel);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
 
 void install_badge()
 {

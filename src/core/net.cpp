@@ -18,10 +18,15 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+#include <vanacore/strings.hpp>
+
 // WinHTTP does the TLS, the proxy and the redirects; it is loaded by name so VanaCore still starts on a Windows without
 // the WebSocket calls (Windows 7: requests work, sockets say so).
 namespace vanacore::net {
 namespace {
+
+using strings::lower_ascii;
 
 constexpr int kMaxWorkers = 6;                 // requests running at once; the rest wait their turn
 constexpr int kMaxRequestsPerOwner = 256;      // queued or running, per addon
@@ -35,35 +40,8 @@ constexpr auto kCloseWait = std::chrono::seconds(5);   // how long a socket wait
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Text
 
-std::wstring widen(const std::string& text, UINT codepage = CP_UTF8)
-{
-    if (text.empty())
-        return {};
-    const int length = MultiByteToWideChar(codepage, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring out(static_cast<size_t>(length), L'\0');
-    if (length > 0)
-        MultiByteToWideChar(codepage, 0, text.data(), static_cast<int>(text.size()), out.data(), length);
-    return out;
-}
-
-std::string narrow(const wchar_t* text, size_t size, UINT codepage = CP_UTF8)
-{
-    if (size == 0)
-        return {};
-    const int length = WideCharToMultiByte(codepage, 0, text, static_cast<int>(size), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(length), '\0');
-    if (length > 0)
-        WideCharToMultiByte(codepage, 0, text, static_cast<int>(size), out.data(), length, nullptr, nullptr);
-    return out;
-}
-
-std::string lower(std::string text)
-{
-    for (char& c : text)
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-    return text;
-}
+using encoding::narrow;
+using encoding::wide;
 
 bool token_char(unsigned char c)
 {
@@ -174,7 +152,7 @@ std::string describe(DWORD error)
     wchar_t text[256] = {};
     const DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                                         api().module, error, 0, text, 256, nullptr);
-    std::string message = narrow(text, length);
+    std::string message = narrow(std::wstring_view(text, length));
     while (!message.empty() && (message.back() == '\r' || message.back() == '\n' || message.back() == ' ' || message.back() == '.'))
         message.pop_back();
     if (message.empty())
@@ -277,7 +255,7 @@ bool parse_url(const std::string& url, bool socket, ParsedUrl& out, std::string&
         error = socket ? "the URL must start with ws:// or wss://" : "the URL must start with http:// or https://";
         return false;
     }
-    const std::string scheme = lower(url.substr(0, colon));
+    const std::string scheme = lower_ascii(url.substr(0, colon));
     if (scheme == "https" || scheme == "wss")
         out.secure = true;
     else if (scheme != "http" && scheme != "ws") {
@@ -349,8 +327,8 @@ bool parse_url(const std::string& url, bool socket, ParsedUrl& out, std::string&
         }
     }
     out.port = static_cast<INTERNET_PORT>(number);
-    out.host = widen(host);
-    out.path = widen(path);
+    out.host = wide(host);
+    out.path = wide(path);
     return true;
 }
 
@@ -366,7 +344,7 @@ bool header_text(const Headers& headers, std::string& out, std::string& error)
             error = "the " + name + " header has a line break in it";
             return false;
         }
-        const std::string key = lower(name);
+        const std::string key = lower_ascii(name);
         if (key == "content-length" || key == "transfer-encoding" || key == "connection")
             continue; // WinHTTP sets these itself
         out += name + ": " + value + "\r\n";
@@ -377,7 +355,7 @@ bool header_text(const Headers& headers, std::string& out, std::string& error)
 bool has_header(const Headers& headers, const char* wanted)
 {
     for (const auto& header : headers)
-        if (lower(header.first) == wanted)
+        if (lower_ascii(header.first) == wanted)
             return true;
     return false;
 }
@@ -618,7 +596,7 @@ void fetch(HttpJob& job, Event& out)
         return failed(GetLastError());
     if (!job.hold(Job::kConnection, connection))
         return cancelled();
-    const std::wstring method = widen(r.method);
+    const std::wstring method = wide(r.method);
     HINTERNET request = a.open_request(connection, method.c_str(), job.url.path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                        WINHTTP_DEFAULT_ACCEPT_TYPES, job.url.secure ? WINHTTP_FLAG_SECURE : 0);
     if (request == nullptr)
@@ -640,7 +618,7 @@ void fetch(HttpJob& job, Event& out)
     }
     a.set_timeouts(request, step, step, step, step);
 
-    std::wstring headers = widen(job.headers);
+    std::wstring headers = wide(job.headers);
     DWORD body_size = static_cast<DWORD>(r.body.size());
     if (!a.send_request(request, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
                         headers.empty() ? 0 : static_cast<DWORD>(-1), body_size == 0 ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(r.body.data()),
@@ -658,15 +636,15 @@ void fetch(HttpJob& job, Event& out)
     event.status = static_cast<int>(status);
     {
         const std::wstring reason = query_string(a, request, WINHTTP_QUERY_STATUS_TEXT);
-        event.text = narrow(reason.c_str(), reason.size());
+        event.text = narrow(reason);
         const std::wstring raw = query_string(a, request, WINHTTP_QUERY_RAW_HEADERS_CRLF);
-        event.headers = narrow(raw.c_str(), raw.size());
+        event.headers = narrow(raw);
         DWORD url_size = 0;
         a.query_option(request, WINHTTP_OPTION_URL, nullptr, &url_size);
         if (url_size > 0 && GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
             std::wstring final_url(url_size / sizeof(wchar_t) + 1, L'\0');
             if (a.query_option(request, WINHTTP_OPTION_URL, final_url.data(), &url_size))
-                event.url = narrow(final_url.c_str(), url_size / sizeof(wchar_t));
+                event.url = narrow(std::wstring_view(final_url.c_str(), url_size / sizeof(wchar_t)));
         }
         if (event.url.empty())
             event.url = r.url;
@@ -686,7 +664,7 @@ void fetch(HttpJob& job, Event& out)
     const bool to_file = !r.save.empty() && status >= 200 && status < 300;
     File file;
     if (to_file) {
-        file.final_path = widen(r.save, CP_ACP);
+        file.final_path = wide(r.save, CP_ACP);
         file.part = file.final_path + L".part";
         file.handle = CreateFileW(file.part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file.handle == INVALID_HANDLE_VALUE) {
@@ -915,7 +893,7 @@ void socket_run(const std::shared_ptr<SocketJob>& job, Closed& closed)
     }
     a.set_timeouts(request, step, step, step, step);
 
-    const std::wstring headers = widen(job->headers);
+    const std::wstring headers = wide(job->headers);
     if (!a.send_request(request, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(), headers.empty() ? 0 : static_cast<DWORD>(-1),
                         WINHTTP_NO_REQUEST_DATA, 0, 0, 0))
         return report_last(GetLastError());
@@ -927,7 +905,7 @@ void socket_run(const std::shared_ptr<SocketJob>& job, Closed& closed)
                     WINHTTP_NO_HEADER_INDEX);
     if (status != 101) {
         const std::wstring text = query_string(a, request, WINHTTP_QUERY_STATUS_TEXT);
-        return report("handshake", "the server answered " + std::to_string(status) + " " + narrow(text.c_str(), text.size()) + " instead of upgrading",
+        return report("handshake", "the server answered " + std::to_string(status) + " " + narrow(text) + " instead of upgrading",
                       static_cast<int>(status));
     }
     std::string protocol;
@@ -937,7 +915,7 @@ void socket_run(const std::shared_ptr<SocketJob>& job, Closed& closed)
         if (length > 0 && GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
             std::wstring text(length / sizeof(wchar_t) + 1, L'\0');
             if (a.query_headers(request, WINHTTP_QUERY_CUSTOM, L"Sec-WebSocket-Protocol", text.data(), &length, WINHTTP_NO_HEADER_INDEX))
-                protocol = narrow(text.c_str(), length / sizeof(wchar_t));
+                protocol = narrow(std::wstring_view(text.c_str(), length / sizeof(wchar_t)));
         }
     }
     HINTERNET socket = a.socket_upgrade(request, 0);

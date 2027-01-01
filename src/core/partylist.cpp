@@ -15,6 +15,8 @@
 namespace vanacore::partylist {
 namespace {
 
+using scan::call_target;
+
 // A member's row of the party list (VA 0x10200C50, tpbar.cpp) and of the alliance lists (VA 0x10200E40, __thiscall on the
 // list, ret 10h: a flag, x, y, the member) draw its name and numbers alike (found live 2026-11-06, MCP disassembly):
 //  - the HP number's colour comes from 0x10200AD0 (__thiscall on the list, ret 4: the member): the menu resources' colour 0
@@ -222,13 +224,6 @@ using TpHook = void(__fastcall*)(void*, void*, int, int, int);
 const HpHook kHpHooks[kLists] = {&party_hp, &alliance_hp};
 const NameHook kNameHooks[kLists] = {&party_name, &alliance_name};
 const TpHook kTpHooks[kLists] = {&party_tp, &alliance_tp};
-
-std::uintptr_t call_target(std::uintptr_t at)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(at + 1), 4);
-    return at + 5 + static_cast<std::uintptr_t>(rel);
-}
 
 // The call `p` finds, if it goes where the others of its kind do (`to`: 0 for the first found, which sets it)
 Call find_call(HMODULE game, const Pattern& p, std::uintptr_t& to)

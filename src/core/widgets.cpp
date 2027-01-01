@@ -25,6 +25,7 @@
 #include "hideui.hpp"
 #include "log.hpp"
 #include "lua_api.hpp"
+#include "lua_fields.hpp"
 #include "text.hpp"
 #include "ui.hpp"
 #include "weaponelements.hpp"
@@ -446,14 +447,6 @@ float field_number(lua_State* L, int table, const char* key, float fallback)
     return value;
 }
 
-bool field_flag(lua_State* L, int table, const char* key, bool fallback)
-{
-    lua_getfield(L, table, key);
-    const bool value = lua_type(L, -1) == LUA_TBOOLEAN ? lua_toboolean(L, -1) != 0 : fallback;
-    lua_pop(L, 1);
-    return value;
-}
-
 std::string field_text(lua_State* L, int table, const char* key)
 {
     lua_getfield(L, table, key);
@@ -469,7 +462,7 @@ void read_common(lua_State* L, int index, Place& place)
     place.dx = field_number(L, index, "x", place.dx);
     place.dy = field_number(L, index, "y", place.dy);
     place.scale = std::clamp(field_number(L, index, "scale", place.scale), 0.05f, 20.0f);
-    place.walls = field_flag(L, index, "walls", place.walls);
+    place.walls = lua_fields::get_bool(L, index, "walls", place.walls);
 }
 
 // A nameplate's own options: side, distance and (for update) the target's index. What's wrong with them, or nullptr.
@@ -488,7 +481,7 @@ const char* read_attach(lua_State* L, int index, Place& place)
         place.side = Side::over;
     else if (!side.empty())
         return "side is 'above', 'below', 'left', 'right' or 'over'";
-    place.follow = field_flag(L, index, "distance", place.follow);
+    place.follow = lua_fields::get_bool(L, index, "distance", place.follow);
     const float target = field_number(L, index, "index", static_cast<float>(place.index));
     if (!(target >= 0.0f && target <= 4095.0f))
         return "the target index is 0 to 4095";
@@ -521,7 +514,7 @@ const char* read_world(lua_State* L, int index, Place& place)
     place.up = field_number(L, index, "up", place.up);
     place.distance = std::max(0.0f, field_number(L, index, "distance", place.distance));
     place.range = std::max(0.0f, field_number(L, index, "range", place.range));
-    place.over_ui = field_flag(L, index, "over_ui", place.over_ui);
+    place.over_ui = lua_fields::get_bool(L, index, "over_ui", place.over_ui);
     const std::string pivot = field_text(L, index, "pivot");
     if (pivot == "bottom")
         place.pivot_x = 0.5f, place.pivot_y = 1.0f;

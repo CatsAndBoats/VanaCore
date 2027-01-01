@@ -17,6 +17,7 @@
 #include "compat/ashita/xiuiplus.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "menulog.hpp"
 #include "outline.hpp"
 #include "scan.hpp"
@@ -24,6 +25,9 @@
 
 namespace vanacore::macrobar {
 namespace {
+
+using mem::ref_at;
+using scan::call_target;
 
 // The macro controller's key handling (FsMacroController::onKeyDown in the PS2 client; VA 0x101A15E0 in FFXiMain.dll),
 // once a frame. For each of the controller's two palette keys (0x89 and 0x8A of group 0x3E, asked of GetKey 0x10123670;
@@ -174,14 +178,6 @@ void call_to(std::uint8_t* bytes, std::uintptr_t at, std::uintptr_t target)
     const auto rel = static_cast<std::int32_t>(target - (at + 5));
     bytes[0] = 0xE8;
     std::memcpy(bytes + 1, &rel, 4);
-}
-
-// Where the call at `at` goes
-std::uintptr_t call_target(std::uintptr_t at)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(at + 1), 4);
-    return at + 5 + static_cast<std::uintptr_t>(rel);
 }
 
 // The 32-bit immediate at `at`
@@ -355,11 +351,6 @@ bool g_open_tried = false;          // the manager's open was looked for and det
 Open g_open = nullptr;              // the game's open, past the detour
 bool g_open_logged = false;         // whether a palette was there to put as it opened, logged once
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
 bool place_found()
 {
     if (g_place_searched)
@@ -395,11 +386,11 @@ bool is_palette(const char* name)
 int find_palettes(char** found, int most)
 {
     int count = 0, seen = 0;
-    for (char* node = at<char*>(g_place_manager, 0); node != nullptr && seen < 512 && count < most; node = at<char*>(node, 0), ++seen) {
-        char* window = at<char*>(node, 0x10);
-        if (window == nullptr || at<std::uint8_t>(node, 0x14) != 0 || at<std::uint8_t>(window, kWinDeleting) != 0)
+    for (char* node = ref_at<char*>(g_place_manager, 0); node != nullptr && seen < 512 && count < most; node = ref_at<char*>(node, 0), ++seen) {
+        char* window = ref_at<char*>(node, 0x10);
+        if (window == nullptr || ref_at<std::uint8_t>(node, 0x14) != 0 || ref_at<std::uint8_t>(window, kWinDeleting) != 0)
             continue;
-        const char* layout = at<char*>(window, kWinLayout);
+        const char* layout = ref_at<char*>(window, kWinLayout);
         if (layout != nullptr && is_palette(layout + kLayoutName))
             found[count++] = window;
     }
@@ -417,10 +408,10 @@ char* find_palette()
 // The interface's area; false while it isn't known
 bool area(int& left, int& top, int& width, int& height)
 {
-    left = at<short>(g_place_manager, kAreaLeft);
-    top = at<short>(g_place_manager, kAreaLeft + 2);
-    width = at<short>(g_place_manager, kAreaLeft + 4) - left;
-    height = at<short>(g_place_manager, kAreaLeft + 6) - top;
+    left = ref_at<short>(g_place_manager, kAreaLeft);
+    top = ref_at<short>(g_place_manager, kAreaLeft + 2);
+    width = ref_at<short>(g_place_manager, kAreaLeft + 4) - left;
+    height = ref_at<short>(g_place_manager, kAreaLeft + 6) - top;
     return width > 0 && height > 0;
 }
 
@@ -441,12 +432,12 @@ void wanted(int wide, int high, int& x, int& y)
 // size or the interface's isn't known
 bool place(char* window)
 {
-    const int left = at<short>(window, kWinFrame), top = at<short>(window, kWinFrame + 2);
-    const int wide = at<short>(window, kWinFrame + 4) - left, high = at<short>(window, kWinFrame + 6) - top;
+    const int left = ref_at<short>(window, kWinFrame), top = ref_at<short>(window, kWinFrame + 2);
+    const int wide = ref_at<short>(window, kWinFrame + 4) - left, high = ref_at<short>(window, kWinFrame + 6) - top;
     if (wide <= 0 || high <= 0)
         return false;
     g_seen_w = wide, g_seen_h = high;
-    int x = at<short>(window, kWinOpened), y = at<short>(window, kWinOpened + 2);
+    int x = ref_at<short>(window, kWinOpened), y = ref_at<short>(window, kWinOpened + 2);
     if (g_move) {
         int area_left, area_top, width, height;
         if (!area(area_left, area_top, width, height))
@@ -989,8 +980,8 @@ bool outline(double* moved_x, double* moved_y)
             return false;
         char* window = find_palette();
         if (window != nullptr) {
-            box = {at<short>(window, kWinFrame), at<short>(window, kWinFrame + 2), at<short>(window, kWinFrame + 4),
-                   at<short>(window, kWinFrame + 6)};
+            box = {ref_at<short>(window, kWinFrame), ref_at<short>(window, kWinFrame + 2), ref_at<short>(window, kWinFrame + 4),
+                   ref_at<short>(window, kWinFrame + 6)};
         }
         if (window == nullptr || box.right <= box.left || box.bottom <= box.top) {
             // where macrobar.x and .y put it, at the size it last had (or the game's: off, its top left)

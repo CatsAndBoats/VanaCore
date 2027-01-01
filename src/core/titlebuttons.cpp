@@ -5,6 +5,7 @@
 #include "d3d8.hpp"
 #include "gui.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "sliders.hpp"
 #include "text.hpp"
 #include "textcache.hpp"
@@ -29,6 +30,8 @@
 // itself, its selected one in gold, a picked one's growing copies with a blending of their own (CIwLobbyMenu's draw).
 namespace vanacore::titlebuttons {
 namespace {
+
+using mem::value_at;
 
 constexpr std::ptrdiff_t kList = 4, kNodeQuad = 0x10, kCount = 0x14;                  // a shape's
 constexpr std::ptrdiff_t kSize = 0x08, kPlace = 0x0C, kBlendA = 0x2E, kName = 0x32;   // a quad's
@@ -103,13 +106,6 @@ float g_sx = 0.0f, g_sy = 0.0f; // the scale one was last drawn at, a picked one
 text::SpriteCache<48> g_labels;
 text::MadeCache<16> g_boxes, g_shades; // ... and the labels' soft shadows
 
-template <typename T> T at(const void* base, std::ptrdiff_t offset)
-{
-    T value;
-    std::memcpy(&value, static_cast<const char*>(base) + offset, sizeof value);
-    return value;
-}
-
 // (in any case: the menu files' "keytopHD" is "keytophd" in the shapes the game makes of them)
 template <std::size_t N> bool named(const char* quad, const char (&name)[N])
 {
@@ -128,26 +124,26 @@ bool near_to(int a, int b) { return std::abs(a - b) <= 1; }
 int pieces_of(const char* shape, Piece (&out)[kPiecesMost])
 {
     __try {
-        const int count = at<int>(shape, kCount);
+        const int count = value_at<int>(shape, kCount);
         if (count < kBars || count > kPiecesMost)
             return 0;
-        const char* node = at<const char*>(shape, kList);
+        const char* node = value_at<const char*>(shape, kList);
         int n = 0;
-        for (; n < count && node != nullptr; node = at<const char*>(node, 0)) {
-            const char* quad = at<const char*>(node, kNodeQuad);
+        for (; n < count && node != nullptr; node = value_at<const char*>(node, 0)) {
+            const char* quad = value_at<const char*>(node, kNodeQuad);
             if (quad == nullptr)
                 return 0;
             Piece& p = out[n++];
             p.kind = named(quad, kBar) ? Piece::Bar : named(quad, kLetters) ? Piece::Letter : named(quad, kWords) ? Piece::Words : Piece::Other;
             if (p.kind != Piece::Bar && n == 1)
                 return 0; // (a button starts with its bar: most shapes are done with here)
-            p.shadow = at<std::uint8_t>(quad, kBlendA) == kTakenAway;
-            p.left = std::min(at<short>(quad, kOwnX), at<short>(quad, kOwnX + 2));
-            p.right = std::max(at<short>(quad, kOwnX), at<short>(quad, kOwnX + 2));
-            p.top = std::min(at<short>(quad, kOwnY), at<short>(quad, kOwnY + 4));
-            p.bottom = std::max(at<short>(quad, kOwnY), at<short>(quad, kOwnY + 4));
-            p.u = at<std::uint16_t>(quad, kPlace), p.v = at<std::uint16_t>(quad, kPlace + 2), p.wide = at<std::uint16_t>(quad, kSize);
-            p.tint = at<std::uint32_t>(quad, kTint);
+            p.shadow = value_at<std::uint8_t>(quad, kBlendA) == kTakenAway;
+            p.left = std::min(value_at<short>(quad, kOwnX), value_at<short>(quad, kOwnX + 2));
+            p.right = std::max(value_at<short>(quad, kOwnX), value_at<short>(quad, kOwnX + 2));
+            p.top = std::min(value_at<short>(quad, kOwnY), value_at<short>(quad, kOwnY + 4));
+            p.bottom = std::max(value_at<short>(quad, kOwnY), value_at<short>(quad, kOwnY + 4));
+            p.u = value_at<std::uint16_t>(quad, kPlace), p.v = value_at<std::uint16_t>(quad, kPlace + 2), p.wide = value_at<std::uint16_t>(quad, kSize);
+            p.tint = value_at<std::uint32_t>(quad, kTint);
         }
         return n;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -514,7 +510,7 @@ bool on_quad(const char* quad, int x, int y, float sx, float sy, std::uint32_t c
     if (!g_on)
         return false;
     if (!g_now.is) // the black pieces under a window's buttons: left out while the buttons are VanaCore's
-        return g_ever && named(quad, kBar) && black(at<std::uint32_t>(quad, kTint)) && GetTickCount() - g_drawn < kRecent;
+        return g_ever && named(quad, kBar) && black(value_at<std::uint32_t>(quad, kTint)) && GetTickCount() - g_drawn < kRecent;
     if (!g_now.drawn && !g_now.left) {
         g_now.drawn = draw_button(quad, x, y, sx, sy, colour, flags);
         g_now.left = !g_now.drawn;

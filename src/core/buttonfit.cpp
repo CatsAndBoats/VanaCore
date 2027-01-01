@@ -11,10 +11,13 @@
 #include "../gfx/vanacore_gfx.h"
 #include "buttons.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::buttonfit {
 namespace {
+
+using mem::value_at;
 
 // A game window (CTkMenuCtrlData, buttonspace.cpp's): its pieces a list at +14h (a node's next at +0, its piece at +10h), its
 // rect on the screen at +3Ah (left, top, right, bottom: shorts, the interface's units). A piece's kind is the short at +0:
@@ -74,14 +77,6 @@ Window g_windows[kDepthAtMost] = {};
 int g_depth = 0;
 float g_room = 0.0f;
 
-template <typename T>
-T at(const void* base, std::ptrdiff_t offset)
-{
-    T value{};
-    std::memcpy(&value, static_cast<const char*>(base) + offset, sizeof value);
-    return value;
-}
-
 Window* now()
 {
     return g_depth > 0 && g_depth <= kDepthAtMost ? &g_windows[g_depth - 1] : nullptr;
@@ -96,10 +91,10 @@ float scale_of(float s)
 // kNear from the frame's own edge would be
 void reach(const char* piece, const short (&rect)[4], Window& w)
 {
-    const float scale[2] = {scale_of(at<float>(piece, kScale)), scale_of(at<float>(piece, kScale + 4))};
-    const int left = at<short>(piece, kPlace), top = at<short>(piece, kPlace + 2);
-    const int gaps[kSides] = {left - rect[0], top - rect[1], rect[2] - (left + at<short>(piece, kSize)),
-                              rect[3] - (top + at<short>(piece, kSize + 2))};
+    const float scale[2] = {scale_of(value_at<float>(piece, kScale)), scale_of(value_at<float>(piece, kScale + 4))};
+    const int left = value_at<short>(piece, kPlace), top = value_at<short>(piece, kPlace + 2);
+    const int gaps[kSides] = {left - rect[0], top - rect[1], rect[2] - (left + value_at<short>(piece, kSize)),
+                              rect[3] - (top + value_at<short>(piece, kSize + 2))};
     for (int side = 0; side < kSides; ++side) {
         const float s = scale[side % 2];
         const float pad = static_cast<float>(side % 2 == 0 ? w.look.pad_x : w.look.pad_y) * s;
@@ -114,14 +109,14 @@ void reach(const char* piece, const short (&rect)[4], Window& w)
 // top edge is its title, kept to be moved with it
 void part(const char* piece, const short (&rect)[4], Window& w)
 {
-    const void* shape = at<const void*>(piece, kShape);
-    if (shape == nullptr || at<char>(piece, kShown) == 0)
+    const void* shape = value_at<const void*>(piece, kShape);
+    if (shape == nullptr || value_at<char>(piece, kShown) == 0)
         return;
     if (buttons::has_bars(shape)) {
         reach(piece, rect, w);
         return;
     }
-    const int top = at<short>(piece, kPlace + 2), tall = at<short>(piece, kSize + 2);
+    const int top = value_at<short>(piece, kPlace + 2), tall = value_at<short>(piece, kSize + 2);
     if (std::abs(top - rect[1]) <= kTitleNear && tall <= kTitleTall && w.title_count < kTitlesAtMost)
         w.titles[w.title_count++] = shape;
 }
@@ -131,10 +126,10 @@ void part(const char* piece, const short (&rect)[4], Window& w)
 // hand stayed on the label
 float button_scale(const char* piece)
 {
-    const void* shape = at<const void*>(piece, kShape);
+    const void* shape = value_at<const void*>(piece, kShape);
     if (shape == nullptr || !buttons::has_bars(shape))
         return 0.0f;
-    return scale_of(at<float>(piece, kScale));
+    return scale_of(value_at<float>(piece, kScale));
 }
 
 // `window`'s pieces read into `w`: its cursor's piece and the button it stands on, and with a padded flat look its frame's
@@ -146,20 +141,20 @@ void read(const void* window, Window& w)
         std::memcpy(rect, static_cast<const char*>(window) + kWinRect, sizeof rect);
         const bool grows = (w.look.pad_x > 0 || w.look.pad_y > 0) && rect[2] > rect[0] && rect[3] > rect[1];
         // (the piece the cursor stands on; a window not drawn before has none yet: the piece of its cursor's id then)
-        const char* on = at<const char*>(window, kWinOn);
-        const short id = at<short>(window, kWinCursor);
+        const char* on = value_at<const char*>(window, kWinOn);
+        const short id = value_at<short>(window, kWinCursor);
         bool stands = false;
         float by_id = 0.0f;
-        const char* node = at<const char*>(window, kWinPieces);
-        for (int i = 0; node != nullptr && i < kPiecesAtMost; ++i, node = at<const char*>(node, kNodeNext)) {
-            const char* piece = at<const char*>(node, kNodeItem);
-            const short kind = piece != nullptr ? at<short>(piece, kKind) : short{-1};
+        const char* node = value_at<const char*>(window, kWinPieces);
+        for (int i = 0; node != nullptr && i < kPiecesAtMost; ++i, node = value_at<const char*>(node, kNodeNext)) {
+            const char* piece = value_at<const char*>(node, kNodeItem);
+            const short kind = piece != nullptr ? value_at<short>(piece, kKind) : short{-1};
             if (kind == kCursorKind) {
                 w.cursor = piece;
             } else if (kind == kPartKind) {
                 if (piece == on)
                     w.selected = button_scale(piece), stands = true;
-                else if (at<short>(piece, kId) == id)
+                else if (value_at<short>(piece, kId) == id)
                     by_id = button_scale(piece);
                 if (grows)
                     part(piece, rect, w);
@@ -180,7 +175,7 @@ bool cursor_shape(const Window& w, const void* shape)
     if (w.cursor == nullptr)
         return false;
     __try {
-        return shape == at<const void*>(w.cursor, kCursorShape) || shape == at<const void*>(w.cursor, kCursorOther);
+        return shape == value_at<const void*>(w.cursor, kCursorShape) || shape == value_at<const void*>(w.cursor, kCursorOther);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }

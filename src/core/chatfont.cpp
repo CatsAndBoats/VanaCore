@@ -37,6 +37,8 @@
 namespace vanacore::chatfont {
 namespace {
 
+using scan::call_target;
+
 // The game's letter widths: FFXiMain's pen advance (0x1011D440: `cmp ax, 440h / jae / movsx eax, ax / movsx ecx, byte ptr
 // [eax + table]`) and its character width (0x1011CAC0, which the line wrap adds up) read one signed byte per character code
 // below 0x440 from a table in .data (0x1036A430), the chat's add-line and its drawing alike. A code is the cell of the font
@@ -632,8 +634,6 @@ signed char g_game[kWidths] = {}; // the game's widths, as found
 signed char g_ours[kWidths] = {}; // with the chat font's in place of ASCII's
 bool g_ours_ready = false;
 int g_held = 0;
-
-std::uintptr_t call_target(std::uintptr_t call) { return call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1); }
 
 // The menu font's routines (g_menu_font: left out if they aren't found, and the macro menus' names stay the game's)
 bool find_menu_font(HMODULE game)

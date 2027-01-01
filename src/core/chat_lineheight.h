@@ -26,7 +26,6 @@ int g_line_height = kLineHeightDefault;
 // (`sub edi,8 ... shl edi,4` is (lines - 8) * 16). With another row spacing L the part per line is L: `imul edi,edi,L` and
 // `add edi,-128` take their places (the same bytes), so a full window is as tall as the lines in it.
 std::uintptr_t g_height_site = 0;
-void write_code(std::uintptr_t at, const void* bytes, size_t size);
 
 // The expanded log's rows (the log window's +0x58, set at 0x10137278 as it opens out): (screen height - 448) / 16 + 23, in
 // the game's 16 pixel rows. Spread to another spacing, fewer fit, and the game drew the rest above the window: scrolled up,

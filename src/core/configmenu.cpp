@@ -13,11 +13,22 @@
 #include "chat.hpp"
 #include "gameui.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "menufont.hpp"
+#include "menulists.hpp"
 #include "scan.hpp"
 
 namespace vanacore::configmenu {
 namespace {
+
+using menulists::Look;
+using menulists::payload_of;
+using menulists::kHeader;
+using menulists::kWindowLayout;
+using menulists::kLayouts;
+using mem::ref_at;
+using scan::call_target;
+using scan::operand;
 
 // FFXiMain's menus (2025-12-26) are layouts from the menu DAT (English: ROM\119\51.DAT, chunk type 0x30), registered with
 // the menu manager (CTkMenuMng, 0x105ECB98) as the DAT loads: each chunk's payload is parsed into a layout object (0x68
@@ -111,14 +122,10 @@ constexpr std::uint8_t kDrawCode[] = {0xC6, 0x41, 0x10, 0x01, 0xC3};
 // The manager: its windows (+0) and layouts (+0x1C). A list's node. A layout: its parse, its name. A window: its layout,
 // the item the cursor is on. An item's part: its help line. A sheet: its name. The handler: its
 // window (0 while it has none: the game clears it as the window goes).
-constexpr std::ptrdiff_t kWindows = 0, kLayouts = 0x1C;
-constexpr std::ptrdiff_t kNodeNext = 0, kNodeItem = 0x10, kNodeSkip = 0x14;
-constexpr std::ptrdiff_t kLayoutParse = 8, kLayoutName = 0x46;
-constexpr std::ptrdiff_t kWindowLayout = 4, kWindowCursor = 0x4C;
+constexpr std::ptrdiff_t kWindowCursor = 0x4C;
 constexpr std::ptrdiff_t kPartHasHelp = 0x4A, kPartHelp = 0x4C;
 constexpr std::ptrdiff_t kSheetName = 0x24;
 constexpr std::ptrdiff_t kHandlerWindow = 8;
-constexpr int kMaxNodes = 65536;
 constexpr int kSelect = 5; // a window's input events: 1 down, 2 up, 3 right, 4 left, 5 select
 
 // A layout's payload: its name (16), 1, the count of blocks after the window's, to +0x20; then blocks, a multiple of 16
@@ -128,7 +135,7 @@ constexpr int kSelect = 5; // a window's input events: 1 down, 2 up, 3 right, 4 
 // +0x20 its sprites, 20 bytes each (a slot, 16 bits; the sprite's number, 16 bits; the sheet's name), then the two
 // strings (the help line's and the title's text, as numbers of the game's texts; "-1" none). The parse puts the
 // language's sheet in for "menu    comwin" (the frame's), in the payload itself.
-constexpr std::size_t kHeader = 0x20, kCountAt = 0x11;
+constexpr std::size_t kCountAt = 0x11;
 constexpr std::size_t kBlockX = 2, kBlockY = 4, kBlockWidth = 0xA, kBlockHeight = 0xC;
 constexpr std::size_t kWindowSprites = 0x14;
 constexpr std::size_t kItemId = 0x12, kItemLinks = 0x15, kItemSprites = 0x1B, kItemStrings = 0x1D;
@@ -260,21 +267,6 @@ std::vector<std::string> g_items_help; // their help lines, kept while they're i
 bool g_added = false;       // our layout is on the game's list (as of the last look)
 char* g_added_at = nullptr; // the layout object the game made of it
 bool g_sheet_in = false;    // our sheet is on the game's list
-
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
-template <typename T> T operand(std::uintptr_t site, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<const T*>(site + offset);
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    return call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1);
-}
 
 int u16(const std::uint8_t* p)
 {
@@ -418,67 +410,14 @@ void make_sheet(int width, int height)
 
 // ---- the game's lists ----
 
-// The first item on a list of the game's (at `list` in `owner`) whose 16-character name (at `name_at` in the item) is
-// `name`, as the game's own lookups go: nodes set to skip passed over
-char* find(std::ptrdiff_t list, std::ptrdiff_t name_at, const char* name, char* owner)
-{
-    int count = 0;
-    for (char* node = at<char*>(owner, list); node != nullptr && count < kMaxNodes; node = at<char*>(node, kNodeNext), ++count) {
-        char* item = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
-        if (item != nullptr && std::memcmp(item + name_at, name, 16) == 0)
-            return item;
-    }
-    return nullptr;
-}
-
 char* find_sheet(const char* name)
 {
-    return find(0, kSheetName, name, g_sheets);
+    return menulists::find(0, kSheetName, name, g_sheets);
 }
 
-// The payload a layout was parsed from (its window block's place, less the header)
-const std::uint8_t* payload_of(char* layout)
-{
-    char* parse = at<char*>(layout, kLayoutParse);
-    const auto* block = parse != nullptr ? at<const std::uint8_t*>(parse, 0) : nullptr;
-    return block != nullptr ? block - kHeader : nullptr;
-}
+Look look() { return menulists::look(g_manager, kConfigName, g_layout); } // the Config list's
 
-// The Config list's layouts: the first of the name (the one the game opens, and the one taken off by name), and ours
-struct Look {
-    char* first = nullptr;
-    char* ours = nullptr;
-    int named = 0; // how many there are of the name
-};
-
-Look look()
-{
-    Look found;
-    int count = 0;
-    for (char* node = at<char*>(g_manager, kLayouts); node != nullptr && count < kMaxNodes; node = at<char*>(node, kNodeNext), ++count) {
-        char* layout = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
-        if (layout == nullptr || std::memcmp(layout + kLayoutName, kConfigName, 16) != 0)
-            continue;
-        if (found.first == nullptr)
-            found.first = layout;
-        ++found.named;
-        if (payload_of(layout) == g_layout)
-            found.ours = layout;
-    }
-    return found;
-}
-
-// A window (open, or closing) made from the layout: every node, skipped or not
-bool in_use(const char* layout)
-{
-    int count = 0;
-    for (char* node = at<char*>(g_manager, kWindows); node != nullptr && count < kMaxNodes; node = at<char*>(node, kNodeNext), ++count) {
-        char* window = at<char*>(node, kNodeItem);
-        if (window != nullptr && at<char*>(window, kWindowLayout) == layout)
-            return true;
-    }
-    return false;
-}
+bool in_use(const char* layout) { return menulists::in_use(g_manager, layout); }
 
 void call(Payload function, void* list, const void* payload)
 {
@@ -747,7 +686,7 @@ void set_table(bool ours)
     char* handler = *g_handler;
     if (handler == nullptr)
         return;
-    void*& table = at<void*>(handler, 0);
+    void*& table = ref_at<void*>(handler, 0);
     if (ours && table == g_table)
         table = g_ours;
     else if (!ours && table == static_cast<void*>(g_ours))
@@ -763,25 +702,25 @@ void set_table(bool ours)
 // title tab)
 bool ours_open(char* window)
 {
-    char* layout = window != nullptr ? at<char*>(window, kWindowLayout) : nullptr;
+    char* layout = window != nullptr ? ref_at<char*>(window, kWindowLayout) : nullptr;
     return layout != nullptr && payload_of(layout) == g_layout;
 }
 
 void __fastcall config_draw(char* handler, void*)
 {
     g_draw(handler);
-    char* window = at<char*>(handler, kHandlerWindow);
+    char* window = ref_at<char*>(handler, kHandlerWindow);
     if (!ours_open(window))
         return;
     // VanaCore's item's line, and each addon's item's (which addon it's from: the player sees whose button it is)
     for (int i = 0; i <= static_cast<int>(g_items.size()); ++i) {
         const char* text = i == 0 ? kHelpText : g_items_help[i - 1].c_str();
         char* part = g_window_part(window, kItem + i);
-        if (part == nullptr || (at<std::uint8_t>(part, kPartHasHelp) == 1 && at<const char*>(part, kPartHelp) == text))
+        if (part == nullptr || (ref_at<std::uint8_t>(part, kPartHasHelp) == 1 && ref_at<const char*>(part, kPartHelp) == text))
             continue;
-        at<std::uint8_t>(part, kPartHasHelp) = 1;
-        at<const char*>(part, kPartHelp) = text;
-        if (at<short>(window, kWindowCursor) == kItem + i)
+        ref_at<std::uint8_t>(part, kPartHasHelp) = 1;
+        ref_at<const char*>(part, kPartHelp) = text;
+        if (ref_at<short>(window, kWindowCursor) == kItem + i)
             g_window_help(window);
     }
 }
@@ -792,7 +731,7 @@ void __fastcall config_draw(char* handler, void*)
 void __fastcall config_input(char* handler, void*, int event, int item)
 {
     const short chosen = static_cast<short>(item);
-    if (static_cast<short>(event) == kSelect && chosen >= kItem && ours_open(at<char*>(handler, kHandlerWindow))) {
+    if (static_cast<short>(event) == kSelect && chosen >= kItem && ours_open(ref_at<char*>(handler, kHandlerWindow))) {
         if (chosen == kItem) {
             log::write(L"Config menu: VanaCore chosen: /vana open");
             chat::run(1, "/vana open");

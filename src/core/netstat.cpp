@@ -21,6 +21,9 @@
 namespace vanacore::netstat {
 namespace {
 
+using scan::call_target;
+using scan::is_call;
+
 // YkNetData::Draw(x, y) in the PS2 client's names (FUN_101ffa60), __thiscall, ret 8: the Network window's contents at
 // its top left corner, each frame it's shown (the main menu open). The window's arrows (animated, green, yellow or red
 // by the connection's quality) at the corner, the quality at +14h,+0Ah followed by a '%' from font 0, then "S" and the
@@ -127,15 +130,6 @@ text::Sprite g_dot;
 int g_dot_pixels = 0; // the sprite's: its size and colour
 std::uint32_t g_dot_rgb = 0;
 void* g_device = nullptr;
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
 
 // Anything the game's own look doesn't have: the window's drawn by VanaCore
 bool custom()

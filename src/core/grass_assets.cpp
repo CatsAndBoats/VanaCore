@@ -15,10 +15,11 @@
 #include <memory>
 #include <mutex>
 #include <set>
-#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <vanacore/encoding.hpp>
 
 #include "../gfx/vanacore_gfx.h"
 #include "dat_textures.hpp"
@@ -78,38 +79,8 @@ ULONGLONG g_capture_started = 0;
 std::shared_ptr<Search> g_search; // its sheets looked for in the game's DATs (a thread)
 std::string g_status;
 
-std::wstring widen(const std::string& s)
-{
-    if (s.empty())
-        return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(n > 0 ? n : 0, L'\0');
-    if (n > 0)
-        MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
-    return out;
-}
-
-std::string narrow(const std::wstring& s)
-{
-    if (s.empty())
-        return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(n > 0 ? n : 0, '\0');
-    if (n > 0)
-        WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
-
-bool read_text(const std::wstring& path, std::string& out)
-{
-    std::ifstream f(path, std::ios::binary);
-    if (!f)
-        return false;
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    out = ss.str();
-    return true;
-}
+using encoding::narrow;
+using encoding::wide;
 
 bool write_text(const std::wstring& path, const std::string& text)
 {
@@ -120,17 +91,11 @@ bool write_text(const std::wstring& path, const std::string& text)
     return static_cast<bool>(f);
 }
 
-// The zone's model DAT: file id 100 + the zone below 0x100, 0x147B3 + (zone - 0x100) from there (as zonelines.cpp).
-std::uint32_t zone_model(int zone)
-{
-    return zone < 0x100 ? 100u + zone : 0x147B3u + (zone - 0x100u);
-}
-
 // A recipe's DAT as a path under the FFXI folder ("ROM2\22\4.DAT"); empty unless it's ROM<n>\<folder>\<file>.DAT.
 std::wstring dat_path(const std::string& dat)
 {
     const auto digits = [](const wchar_t* from, const wchar_t* to) { return from < to && std::all_of(from, to, [](wchar_t c) { return c >= L'0' && c <= L'9'; }); };
-    std::wstring path = widen(dat);
+    std::wstring path = wide(dat);
     std::replace(path.begin(), path.end(), L'/', L'\\');
     int parts = 0;
     for (std::size_t at = 0; at <= path.size(); ++parts) {
@@ -182,7 +147,7 @@ void read_folder(const std::wstring& folder, bool shipped, std::vector<Asset>& o
             break;
         std::string text, error;
         json::Value v;
-        if (!read_text(folder + file, text) || !json::parse(text, v, error) || !v.is_object()) {
+        if (!json::read_text(folder + file, text) || !json::parse(text, v, error) || !v.is_object()) {
             log::write(L"Graphics: grass: %ls%ls isn't a catalogue entry (%hs)", folder.c_str(), file.c_str(), error.c_str());
             continue;
         }
@@ -289,7 +254,7 @@ void read_dirt()
     const std::wstring path = g_dir + L"\\addons\\vanacore\\vana\\data\\grass_dirt.json";
     std::string text, error;
     json::Value v;
-    if (!read_text(path, text)) {
+    if (!json::read_text(path, text)) {
         log::write(L"Graphics: grass: no %ls: every zone's dirt level is 50", path.c_str());
         return;
     }
@@ -349,7 +314,7 @@ void load()
                 continue;
             }
             if (!recipe_pixels(a, ffxi, read, px, why)) {
-                log::write(L"Graphics: grass: %ls: %hs %hs; left out", widen(a.info.id).c_str(), a.dat.c_str(), why.c_str());
+                log::write(L"Graphics: grass: %ls: %hs %hs; left out", wide(a.info.id).c_str(), a.dat.c_str(), why.c_str());
                 vanacore_gfx_grass_asset(static_cast<unsigned>(i), nullptr, 0, 0, nullptr, 0, 1.0f);
                 continue;
             }
@@ -359,8 +324,8 @@ void load()
                     rects[k] *= k % 2 == 0 ? static_cast<float>(px.width) / a.size_w : static_cast<float>(px.height) / a.size_h;
             ++recipes;
         } else {
-            if (!image::decode_file(a.folder + widen(a.picture), px) || px.width <= 0 || px.height <= 0) {
-                log::write(L"Graphics: grass: %ls's picture %hs can't be read; left out", widen(a.info.id).c_str(), a.picture.c_str());
+            if (!image::decode_file(a.folder + wide(a.picture), px) || px.width <= 0 || px.height <= 0) {
+                log::write(L"Graphics: grass: %ls's picture %hs can't be read; left out", wide(a.info.id).c_str(), a.picture.c_str());
                 vanacore_gfx_grass_asset(static_cast<unsigned>(i), nullptr, 0, 0, nullptr, 0, 1.0f);
                 continue;
             }
@@ -397,7 +362,7 @@ void send_weights()
             vanacore_gfx_grass_weight(static_cast<unsigned>(i), info.id == g_solo ? 100.0f : 0.0f);
             continue;
         }
-        const std::wstring key = L"grass.asset." + widen(info.id);
+        const std::wstring key = L"grass.asset." + wide(info.id);
         // until set, its file's default (the drawn blades' in drawn_blades): on with a share over 0
         const bool on = GetPrivateProfileIntW(L"graphics", key.c_str(), info.amount > 0.0f ? 1 : 0, g_ini.c_str()) != 0;
         wchar_t text[32] = {};
@@ -445,7 +410,7 @@ void search(std::shared_ptr<Search> s, int zone)
 {
     const std::wstring ffxi = dats::ffxi_folder();
     std::vector<std::wstring> files;
-    std::wstring zone_dat = dats::rom_path(zone_model(zone));
+    std::wstring zone_dat = dats::rom_path(dats::zone_model(zone));
     for (wchar_t& c : zone_dat)
         c = static_cast<wchar_t>(std::towlower(c));
     if (!zone_dat.empty())
@@ -497,7 +462,7 @@ void write_capture(const Search& s)
     for (int i = 0; i < count; ++i) {
         const Sheet& sh = s.sheets[i];
         const std::string stem = "z" + std::to_string(g_capture_zone) + "-" + hex16(sh.hash);
-        const std::wstring json_path = folder + widen(stem) + L".json";
+        const std::wstring json_path = folder + wide(stem) + L".json";
         if (GetFileAttributesW(json_path.c_str()) != INVALID_FILE_ATTRIBUTES) {
             ++known;
             continue;
@@ -512,7 +477,7 @@ void write_capture(const Search& s)
             v["dat"] = sh.dat;
             v["texture"] = sh.texture;
         } else {
-            if (!vanacore_gfx_write_png((folder + widen(stem) + L".png").c_str(), sh.argb.data(), sh.w, sh.h)) {
+            if (!vanacore_gfx_write_png((folder + wide(stem) + L".png").c_str(), sh.argb.data(), sh.w, sh.h)) {
                 ++failed;
                 continue;
             }

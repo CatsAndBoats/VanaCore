@@ -15,12 +15,17 @@
 #include "chat.hpp"
 #include "configmenu.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "menufont.hpp"
 #include "scan.hpp"
 #include "sortorder.hpp"
 
 namespace vanacore::menubuttons {
 namespace {
+
+using mem::ref_at;
+using scan::call_target;
+using scan::write_code;
 
 // ---- the buttons ----
 
@@ -276,18 +281,13 @@ alignas(16) std::uint8_t g_original[kPayloadMost];
 std::size_t g_original_size = 0;
 alignas(16) std::uint8_t g_sheet[kSheetMost];
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
 using configmenu::get16;
 using configmenu::set16;
 
 const std::uint8_t* parsed_from(char* layout)
 {
-    char* parse = at<char*>(layout, kLayoutParse);
-    const auto* window = parse != nullptr ? at<const std::uint8_t*>(parse, 0) : nullptr;
+    char* parse = ref_at<char*>(layout, kLayoutParse);
+    const auto* window = parse != nullptr ? ref_at<const std::uint8_t*>(parse, 0) : nullptr;
     return window != nullptr ? window - kHeader : nullptr;
 }
 
@@ -302,8 +302,8 @@ Found find_layouts(char* manager)
 {
     Found found;
     int nodes = 0;
-    for (char* node = at<char*>(manager, kLayouts); node != nullptr && nodes < kNodesMost; node = at<char*>(node, kNodeNext), ++nodes) {
-        char* layout = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
+    for (char* node = ref_at<char*>(manager, kLayouts); node != nullptr && nodes < kNodesMost; node = ref_at<char*>(node, kNodeNext), ++nodes) {
+        char* layout = ref_at<std::uint8_t>(node, kNodeSkip) == 0 ? ref_at<char*>(node, kNodeItem) : nullptr;
         if (layout == nullptr || std::memcmp(layout + kLayoutName, kActionName, 16) != 0)
             continue;
         found.first = found.first == nullptr ? layout : found.first;
@@ -317,9 +317,9 @@ Found find_layouts(char* manager)
 char* window_of(char* manager, const char* layout)
 {
     int nodes = 0;
-    for (char* node = at<char*>(manager, kWindows); node != nullptr && nodes < kNodesMost; node = at<char*>(node, kNodeNext), ++nodes) {
-        char* window = at<char*>(node, kNodeItem);
-        if (window != nullptr && layout != nullptr && at<char*>(window, kWindowLayout) == layout)
+    for (char* node = ref_at<char*>(manager, kWindows); node != nullptr && nodes < kNodesMost; node = ref_at<char*>(node, kNodeNext), ++nodes) {
+        char* window = ref_at<char*>(node, kNodeItem);
+        if (window != nullptr && layout != nullptr && ref_at<char*>(window, kWindowLayout) == layout)
             return window;
     }
     return nullptr;
@@ -329,8 +329,8 @@ char* window_of(char* manager, const char* layout)
 char* find_sheet(char* sheets)
 {
     int nodes = 0;
-    for (char* node = at<char*>(sheets, 0); node != nullptr && nodes < kNodesMost; node = at<char*>(node, kNodeNext), ++nodes) {
-        char* sheet = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
+    for (char* node = ref_at<char*>(sheets, 0); node != nullptr && nodes < kNodesMost; node = ref_at<char*>(node, kNodeNext), ++nodes) {
+        char* sheet = ref_at<std::uint8_t>(node, kNodeSkip) == 0 ? ref_at<char*>(node, kNodeItem) : nullptr;
         if (sheet != nullptr && std::memcmp(sheet + kSheetName, kActionSheet, 16) == 0)
             return sheet;
     }
@@ -470,16 +470,16 @@ void help_text(const Button& button, char (&out)[kHelpMost])
 // The handler's window, when it's one made from our layout; else nullptr
 char* our_window(char* handler)
 {
-    char* window = handler != nullptr ? at<char*>(handler, kHandlerWindow) : nullptr;
-    return window != nullptr && g_action.added_at != nullptr && at<char*>(window, kWindowLayout) == g_action.added_at ? window : nullptr;
+    char* window = handler != nullptr ? ref_at<char*>(handler, kHandlerWindow) : nullptr;
+    return window != nullptr && g_action.added_at != nullptr && ref_at<char*>(window, kWindowLayout) == g_action.added_at ? window : nullptr;
 }
 
 // The button at place `place` (1 on) of the handler's list, or -1 for one of the game's (or none)
 int our_button(char* handler, int place)
 {
-    if (handler == nullptr || place < 1 || place > at<std::uint8_t>(handler, kListCount))
+    if (handler == nullptr || place < 1 || place > ref_at<std::uint8_t>(handler, kListCount))
         return -1;
-    const int n = at<short>(handler, kListIds + (place - 1) * 2) - kOurId;
+    const int n = ref_at<short>(handler, kListIds + (place - 1) * 2) - kOurId;
     return n >= 0 && n < static_cast<int>(g_action.made.size()) ? n : -1;
 }
 
@@ -532,24 +532,24 @@ int put_in_order(short* ids, int count, int most, const sortorder::Action& order
 void __stdcall built(char* handler)
 {
     const configmenu::Menus* menus = configmenu::menus();
-    const char* window = handler != nullptr ? at<char*>(handler, kHandlerWindow) : nullptr;
+    const char* window = handler != nullptr ? ref_at<char*>(handler, kHandlerWindow) : nullptr;
     if (!g_action.patched || menus == nullptr || window == nullptr)
         return;
     const bool ours = our_window(handler) != nullptr;
     const int most = ours ? kGameFrames + g_action.frames : kGameFrames;
-    auto* ids = &at<short>(handler, kListIds);
-    int count = at<std::uint8_t>(handler, kListCount);
+    auto* ids = &ref_at<short>(handler, kListIds);
+    int count = ref_at<std::uint8_t>(handler, kListCount);
     if (ours) {
         char* sheet = find_sheet(menus->sheets);
-        g_action.sprites = sheet != nullptr ? at<void**>(sheet, kSheetSprites) : nullptr;
-        g_action.sprite_count = sheet != nullptr ? at<int>(sheet, kSheetSpriteCount) : 0;
+        g_action.sprites = sheet != nullptr ? ref_at<void**>(sheet, kSheetSprites) : nullptr;
+        g_action.sprite_count = sheet != nullptr ? ref_at<int>(sheet, kSheetSpriteCount) : 0;
         for (std::size_t i = 0; i < g_action.made.size() && i < kMost && count < kListMost; ++i, ++count)
             ids[count] = static_cast<short>(kOurId + i);
     }
     const sortorder::Action* order = sortorder::action();
     if (order != nullptr)
         count = put_in_order(ids, count, most, *order);
-    at<std::uint8_t>(handler, kListCount) = static_cast<std::uint8_t>(std::min(count, most));
+    ref_at<std::uint8_t>(handler, kListCount) = static_cast<std::uint8_t>(std::min(count, most));
 }
 
 // In place of the builder's mov eax,[ebp+8] / pop edi / test eax,eax: built first (ebp the handler), then those, the
@@ -585,7 +585,7 @@ void* __fastcall label_sprite(char* handler, int, int id)
 const char* __stdcall help_of(char* handler)
 {
     char* window = our_window(handler);
-    const int n = window != nullptr ? our_button(handler, at<short>(window, kWindowCursor)) : -1;
+    const int n = window != nullptr ? our_button(handler, ref_at<short>(window, kWindowCursor)) : -1;
     return n >= 0 && n < kMost ? g_help[index_of(Menu::action)][n] : nullptr;
 }
 
@@ -603,17 +603,6 @@ __declspec(naked) void help_line()
     }
 }
 
-bool write_code(std::uintptr_t to, const void* bytes, std::size_t size)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(to), size, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    std::memcpy(reinterpret_cast<void*>(to), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(to), size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(to), size);
-    return true;
-}
-
 // The code at `site` made a call of `to`, `size` bytes (5, then nops)
 bool call_at(std::uintptr_t site, const void* to, std::size_t size = 5)
 {
@@ -621,14 +610,6 @@ bool call_at(std::uintptr_t site, const void* to, std::size_t size = 5)
     const auto rel = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(to) - (site + 5));
     std::memcpy(code + 1, &rel, sizeof rel);
     return size >= 5 && size <= sizeof code && write_code(site, code, size);
-}
-
-// What the call at `site` calls
-std::uintptr_t called_by(std::uintptr_t site)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(site + 1), sizeof rel);
-    return site + 5 + static_cast<std::uintptr_t>(rel);
 }
 
 // The four places in the game's code asking here, once, and the menus' input dispatch hooked (a choice of ours, a press
@@ -648,8 +629,8 @@ bool patch_in()
     std::memcpy(g_frame_names, names, static_cast<std::size_t>(kGameFrames) * kFrameNameSize);
     for (int i = 0; i < kFramesMost; ++i)
         std::snprintf(g_frame_names[kGameFrames + i], kFrameNameSize, "menu    vcactm%d", kGameFrames + 1 + i);
-    g_game_label = reinterpret_cast<GameLabel>(called_by(label + kDrawLabelAt));
-    g_game_text = reinterpret_cast<GameText>(called_by(text + kHelpLineAt));
+    g_game_label = reinterpret_cast<GameLabel>(call_target(label + kDrawLabelAt));
+    g_game_text = reinterpret_cast<GameText>(call_target(text + kHelpLineAt));
     const char* table = g_frame_names[0];
     // each as the game's until the last (the list's end) is in: built adds nothing before
     g_action.patched = write_code(frames + kFrameNamesAt, &table, sizeof table) && call_at(label + kDrawLabelAt, &label_sprite) &&
@@ -667,8 +648,8 @@ bool patch_in()
 char* layout_named(char* manager, const char* name)
 {
     int nodes = 0;
-    for (char* node = at<char*>(manager, kLayouts); node != nullptr && nodes < kNodesMost; node = at<char*>(node, kNodeNext), ++nodes) {
-        char* layout = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
+    for (char* node = ref_at<char*>(manager, kLayouts); node != nullptr && nodes < kNodesMost; node = ref_at<char*>(node, kNodeNext), ++nodes) {
+        char* layout = ref_at<std::uint8_t>(node, kNodeSkip) == 0 ? ref_at<char*>(node, kNodeItem) : nullptr;
         if (layout != nullptr && std::memcmp(layout + kLayoutName, name, 16) == 0)
             return layout;
     }
@@ -955,11 +936,11 @@ void help_lines(char* window, Menu menu, const std::vector<Button>& made, int fi
         if (part == nullptr)
             continue;
         help_text(made[i], line);
-        if (at<std::uint8_t>(part, kPartHasHelp) == 1 && at<const char*>(part, kPartHelp) == line)
+        if (ref_at<std::uint8_t>(part, kPartHasHelp) == 1 && ref_at<const char*>(part, kPartHelp) == line)
             continue;
-        at<std::uint8_t>(part, kPartHasHelp) = 1;
-        at<const char*>(part, kPartHelp) = line;
-        if (at<short>(window, kWindowCursor) == item)
+        ref_at<std::uint8_t>(part, kPartHasHelp) = 1;
+        ref_at<const char*>(part, kPartHelp) = line;
+        if (ref_at<short>(window, kWindowCursor) == item)
             menus->window_help(window);
     }
 }
@@ -987,16 +968,16 @@ bool dispatch(const void* window, int event, int item)
     if (g_action.added_at == nullptr || window == nullptr || (event != kSelect && event != kPressLeft))
         return false;
     char* ctrl = const_cast<char*>(static_cast<const char*>(window));
-    if (at<char*>(ctrl, kWindowLayout) != g_action.added_at)
+    if (ref_at<char*>(ctrl, kWindowLayout) != g_action.added_at)
         return false;
-    char* handler = at<char*>(ctrl, kWindowHandler);
+    char* handler = ref_at<char*>(ctrl, kWindowHandler);
     const int n = our_button(handler, item);
     if (n < 0)
         return false;
     if (event == kSelect) {
         chosen(Menu::action, g_action.made[static_cast<std::size_t>(n)]);
         // the menu closed, as the player's cancel closes it
-        reinterpret_cast<Input>(at<void**>(handler, 0)[kInputSlot])(handler, kCancel, item);
+        reinterpret_cast<Input>(ref_at<void**>(handler, 0)[kInputSlot])(handler, kCancel, item);
     }
     return true; // a press left on ours: the game's would call its table's function for the id, which it hasn't
 }
@@ -1009,7 +990,7 @@ bool action_label(void* handler, int id, const char*& shape)
         searched = true;
         const std::uintptr_t draw = scan::find(game, kDrawLabel);
         if (draw != 0)
-            g_game_label = reinterpret_cast<GameLabel>(called_by(draw + kDrawLabelAt));
+            g_game_label = reinterpret_cast<GameLabel>(call_target(draw + kDrawLabelAt));
     }
     if (g_game_label == nullptr)
         return false;

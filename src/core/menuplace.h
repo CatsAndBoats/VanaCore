@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "log.hpp"
+#include "ini.hpp"
 #include "scan.hpp"
 
 namespace vanacore::menuplace {
@@ -23,17 +24,7 @@ constexpr std::ptrdiff_t kManagerAt = 7;
 constexpr char kSetLocate[] = "53 55 8B 6C 24 18 56 8B F1 57 33 FF 8D 5E 14 66 89 6E 52 8B CB 66 89 46 54";
 constexpr std::ptrdiff_t kSetLocatePrologue = 8, kResizeAt = 0x6C;
 
-// [client] `key` from `ini`: `fallback` when it's unset or not a number, else between `low` and `high`
-inline double number(const wchar_t* key, double fallback, double low, double high, const wchar_t* ini)
-{
-    wchar_t text[32] = {};
-    GetPrivateProfileStringW(L"client", key, L"", text, 32, ini);
-    if (text[0] == 0)
-        return fallback;
-    wchar_t* end = nullptr;
-    const double value = std::wcstod(text, &end);
-    return end != text ? std::clamp(value, low, high) : fallback;
-}
+using ini::number;
 
 // The manager and SetLocate, looked for once (`searched`); `missing` logged when they aren't found. Whether they were
 template <typename SetLocate> bool find(bool& searched, char*& manager, SetLocate& set_locate, const wchar_t* missing)

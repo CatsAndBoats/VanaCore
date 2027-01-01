@@ -19,13 +19,20 @@
 #include "d3d8.hpp"
 #include "game.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "nameplates.hpp"
+#include "numbers.hpp"
 #include "scan.hpp"
 #include "text.hpp"
 #include "window.hpp"
 
 namespace vanacore::damagetext {
 namespace {
+
+using mem::bits;
+using numbers::game_colour;
+using scan::call_target;
+using scan::write_code;
 
 // FFXiMain.dll floats a number (or "Miss!") over a character as it's hit: a popup object, made by the hit's
 // animation, holds the text the game printed for it ("%d", or ":" for a miss) and draws it each frame for its life
@@ -299,27 +306,9 @@ float g_shown_w = 0.0f, g_shown_h = 0.0f; // the size the 3D scene is shown at, 
 std::wstring g_state;
 unsigned g_crits_said = 0;
 
-bool write_code(std::uintptr_t at, const void* bytes, std::size_t size)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-    return true;
-}
-
-std::uintptr_t target_of(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
-
 bool redirect(std::uintptr_t call, const void* ours, void*& theirs)
 {
-    theirs = reinterpret_cast<void*>(target_of(call));
+    theirs = reinterpret_cast<void*>(call_target(call));
     const std::int32_t to = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(ours) - (call + 5));
     return write_code(call + 1, &to, 4);
 }
@@ -333,23 +322,6 @@ bool peek(std::uintptr_t at, void* out, std::size_t size)
 }
 
 #include "damagetext_life.h" // install_life, stretch_life, note_size, preview_cell, test_life: damage.duration
-
-// 0xRRGGBB in the game's colour scale (0x80 full)
-std::uint32_t game_colour(std::uint32_t rgb)
-{
-    std::uint32_t out = 0;
-    for (int shift = 0; shift < 24; shift += 8)
-        out |= ((rgb >> shift & 0xFF) * 128 + 127) / 255 << shift;
-    return out;
-}
-
-std::uint32_t bits(const std::uint8_t* packet, std::size_t at, unsigned count)
-{
-    std::uint32_t value = 0;
-    for (unsigned i = 0; i < count; ++i)
-        value |= static_cast<std::uint32_t>((packet[(at + i) / 8] >> ((at + i) % 8)) & 1) << i;
-    return value;
-}
 
 template <std::size_t N>
 bool listed(const std::uint32_t (&list)[N], std::uint32_t value)
@@ -1435,7 +1407,7 @@ bool install(HMODULE game)
         return false;
     }
     const std::uintptr_t call = site + kPopupCallAt;
-    const std::uintptr_t routine = target_of(call);
+    const std::uintptr_t routine = call_target(call);
     const std::uintptr_t glyph_site = scan::find(routine, kLayoutWithin, kGlyphCall);
     const std::uintptr_t draw_site = scan::find(routine, kLayoutWithin, kDrawCall);
     void* theirs = nullptr;

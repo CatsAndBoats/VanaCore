@@ -15,16 +15,10 @@
 namespace vanacore::zonelines {
 namespace {
 
-// The zone's model DAT: file id 100 + the zone below 0x100, 0x147B3 + (zone - 0x100) from there (xi-tools'
-// zone_file_id). Its lines, and the ground under them, are zonefloor's.
+// The zone's lines, and the ground under them, are zonefloor's, out of its model DAT
 constexpr unsigned kMaxLines = 64; // GFX_ZONELINES
 constexpr ULONGLONG kEvery = 500;  // how often the zone is looked at (ms)
 constexpr ULONGLONG kSideEvery = 100; // how often which side of each line the player is on is looked at (ms)
-
-std::uint32_t model_file(std::uint16_t zone)
-{
-    return zone < 0x100 ? 100u + zone : 0x147B3u + (zone - 0x100u);
-}
 
 // The key table that decrypts a zone's collision (zonefloor's, read once for the session)
 const std::uint8_t* key_table()
@@ -45,7 +39,7 @@ bool read_lines(std::uint16_t zone, std::vector<float>& out, unsigned& floors)
     out.clear();
     floors = 0;
     std::vector<std::uint8_t> dat;
-    if (!dats::read(model_file(zone), dat))
+    if (!dats::read(dats::zone_model(zone), dat))
         return false;
     zonefloor::read_lines(dat, kMaxLines, out);
     if (!out.empty())
@@ -61,15 +55,6 @@ ULONGLONG g_looked = 0, g_sided = 0;
 Settings g_sent;                 // what was last handed over
 bool g_sent_any = false;
 unsigned g_sent_count = 0;
-
-std::uint16_t current_zone()
-{
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    if (!game::party(members, alliance) || !members[0].active)
-        return 0xFFFF;
-    return members[0].zone;
-}
 
 // The player's place on the ground's plane (x, and the DAT's z: the entity's y). False without one.
 bool player_place(float& x, float& y)
@@ -143,7 +128,7 @@ void apply(const Settings& settings)
                    settings.height != g_sent.height || settings.size != g_sent.size || settings.fade != g_sent.fade;
     if (settings.on && now - g_looked >= kEvery) {
         g_looked = now;
-        const std::uint16_t zone = current_zone();
+        const std::uint16_t zone = game::listed_zone();
         if (zone != 0xFFFF && zone != g_zone) {
             g_zone = zone;
             unsigned floors = 0;
@@ -153,14 +138,14 @@ void apply(const Settings& settings)
             if (read) {
                 log::write(L"Zone lines: %u in zone %u (its DAT, file %u), the ground under %u of them from its collision "
                            L"([graphics] zonelines)",
-                           static_cast<unsigned>(g_lines.size() / zonefloor::kStride), zone, model_file(zone), floors);
+                           static_cast<unsigned>(g_lines.size() / zonefloor::kStride), zone, dats::zone_model(zone), floors);
                 for (std::size_t i = 0; i + zonefloor::kStride <= g_lines.size(); i += zonefloor::kStride)
                     log::write(L"Zone lines:   at %.1f, %.1f, %.1f (%.1f x %.1f x %.1f): the ground %.2f above its middle",
                                g_lines[i], g_lines[i + 1], g_lines[i + 2], g_lines[i + 4], g_lines[i + 5], g_lines[i + 6],
                                g_lines[i + 7]);
             } else
                 log::write(L"Zone lines: couldn't read zone %u's DAT (file %u); none shown ([graphics] zonelines)", zone,
-                           model_file(zone));
+                           dats::zone_model(zone));
             changed = true;
         }
     }

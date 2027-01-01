@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "../../chat.hpp"
 #include "../../console.hpp"
 #include "../../cutscene.hpp"
@@ -28,6 +30,8 @@
 
 namespace vanacore::windower {
 namespace {
+
+using encoding::ansi;
 
 std::recursive_mutex g_lock; // text and primitives: plugins may call from their own threads
 void* g_device = nullptr;
@@ -607,15 +611,6 @@ void copy(char* out, size_t size, std::string_view text)
     const size_t length = std::min(text.size(), size - 1);
     std::memcpy(out, text.data(), length);
     out[length] = '\0';
-}
-
-std::string ansi(const std::wstring& text)
-{
-    const int length = WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string out(length > 1 ? static_cast<size_t>(length) : 1, '\0');
-    WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    out.resize(out.size() - 1);
-    return out;
 }
 
 ConsoleImpl g_console;

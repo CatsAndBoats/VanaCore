@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
 #include <vanacore/plugin_api.h>
 #include <vanacore/version.hpp>
 
@@ -25,6 +26,7 @@
 #include "gui.hpp"
 #include "log.hpp"
 #include "maxhp_ask.hpp"
+#include "numbers.hpp"
 #include "ui.hpp"
 #include "uispace.hpp"
 
@@ -33,6 +35,8 @@
 
 namespace vanacore::pluginapi {
 namespace {
+
+using numbers::fnv;
 
 // A window read for a plugin (gameui_window): the strings and arrays its VanaCoreWindow points at, kept until the plugin
 // asks for the same window again, or goes
@@ -111,14 +115,7 @@ std::uint32_t copy_out(const std::string& text, char* out, std::uint32_t size)
     return static_cast<std::uint32_t>(text.size());
 }
 
-std::wstring wide(const char* utf8)
-{
-    const int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
-    std::wstring out(n > 1 ? static_cast<std::size_t>(n) : 1, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8, -1, out.data(), n);
-    out.resize(out.size() - 1);
-    return out;
-}
+using encoding::wide;
 
 // A hide or show done, in the log when it changes what the plugin has hidden
 void note_hide(Asker& asker, const char* element, bool hidden)
@@ -181,17 +178,9 @@ std::string utf8_of(const std::string& sjis)
     return gametext::to_utf8(sjis);
 }
 
-std::uint64_t mix(std::uint64_t hash, const void* data, std::size_t size)
-{
-    const auto* bytes = static_cast<const std::uint8_t*>(data);
-    for (std::size_t i = 0; i < size; ++i)
-        hash = (hash ^ bytes[i]) * 1099511628211ull;
-    return hash;
-}
-
 std::uint64_t mix(std::uint64_t hash, const gamewin::Rect& rect, const std::string& text, std::uint32_t number)
 {
-    return mix(mix(mix(hash, &rect, sizeof rect), text.data(), text.size()), &number, sizeof number);
+    return fnv(fnv(fnv(hash, &rect, sizeof rect), text.data(), text.size()), &number, sizeof number);
 }
 
 // What a read of the window found, as one number: its place on the screen, cursor, rows, text and pictures
@@ -199,7 +188,7 @@ std::uint64_t shown_of(const gamewin::Window& w, const Pixels& p)
 {
     const int head[] = {static_cast<int>(p.width), static_cast<int>(p.height), w.cursor, w.count, w.focused, w.closing,
                         w.hidden, w.drawn};
-    std::uint64_t h = mix(mix(1469598103934665603ull, head, sizeof head), w.rect, w.name, 0);
+    std::uint64_t h = mix(fnv(1469598103934665603ull, head, sizeof head), w.rect, w.name, 0);
     for (const gamewin::Row& r : w.rows) {
         const int flags = r.id << 8 | (r.cursor ? 1 : 0) | (r.disabled ? 2 : 0) | (r.drawn ? 4 : 0);
         h = mix(h, r.rect, r.text, static_cast<std::uint32_t>(r.state) ^ static_cast<std::uint32_t>(flags) << 4);

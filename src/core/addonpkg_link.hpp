@@ -7,6 +7,8 @@
 // vanacore:// links, outside the game (addonpkg_win.cpp): vanacore://install/<https URL> from a browser names a package
 // on the web, downloaded here and then asked about as a double-clicked .vcaddon is. WinHTTP is loaded only here.
 namespace vanacore::addonpkg {
+// A package's size in words: "3.2 MB", "214 KB"
+std::wstring size_text(std::uint64_t bytes);
 // `text` begins vanacore: (any case)
 bool is_link(const std::wstring& text);
 // The https URL a link names: vanacore://install/<URL>, the URL as it is or percent-encoded, or

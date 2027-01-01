@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "dats.hpp"
+
 // The zone's own meshes for the sun's shadows ([graphics.effects] sun_zone_mesh): read from the zone's model DAT on a thread
 // (zonemesh::read) and handed to the graphics (vanacore_gfx_set_zone_mesh, gfx/zonemesh.c), which give them to the sun's maps
 // in place of casters.cpp's pass.
@@ -11,6 +13,12 @@ namespace vanacore::zone_casters {
 // With the city's, the sun's and the lamps' shadows and the reflections in a Mog House were those of the city round its middle
 // (2026-12-01)
 constexpr int kRoom = 0x10000;
+
+// The file id of the model DAT of a zone, or of a room (kRoom + the room)
+constexpr std::uint32_t model_file(int zone)
+{
+    return zone >= kRoom ? 100u + static_cast<std::uint32_t>(zone - kRoom) : dats::zone_model(zone);
+}
 
 // Each frame, on the game's thread: the zone the player is in (0 none) and whether the sun's shadows are on. A new zone's
 // meshes are read on a thread and handed over once read; not wanted, they're let go. known_as: the zone's id as the renderer is given

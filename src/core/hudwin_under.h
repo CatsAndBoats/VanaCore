@@ -16,8 +16,8 @@ constexpr char kUnder[][2][16 + 1] = {{"menu    mcr2edit", "menu    mcr1edit"}, 
 // game's, a place in the top-left 512 x 448 would get Menu Content's shift as well, every frame
 void put_under(char* window, char* above)
 {
-    const int x = at<short>(above, kWinFrame), y = at<short>(above, kWinFrame + 6);
-    if (at<short>(window, kWinFrame) != x || at<short>(window, kWinFrame + 2) != y)
+    const int x = ref_at<short>(above, kWinFrame), y = ref_at<short>(above, kWinFrame + 6);
+    if (ref_at<short>(window, kWinFrame) != x || ref_at<short>(window, kWinFrame + 2) != y)
         vanacore::hudwin::place(window, x, y);
 }
 
@@ -45,7 +45,7 @@ char* below_of(char* window, int& height)
             continue;
         char* below = open_window(pair[0]);
         if (below != nullptr)
-            height = std::max(0, at<short>(below, kWinFrame + 6) - at<short>(below, kWinFrame + 2));
+            height = std::max(0, ref_at<short>(below, kWinFrame + 6) - ref_at<short>(below, kWinFrame + 2));
         return below;
     }
     return nullptr;

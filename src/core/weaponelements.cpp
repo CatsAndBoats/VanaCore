@@ -480,15 +480,6 @@ const char* read(lua_State* L, int options, Worn& worn)
     return wrong;
 }
 
-bool there(unsigned index, std::uint32_t& id)
-{
-    game::Entity entity;
-    if (!game::entity(index, entity))
-        return false;
-    id = entity.id;
-    return true;
-}
-
 } // namespace
 
 int lua_element(lua_State* L)
@@ -506,7 +497,7 @@ int lua_element(lua_State* L)
         if (const char* const wrong = read(L, 2, worn))
             return luaL_error(L, "vana.world.element: %s", wrong);
     }
-    const bool is = there(index, worn.id);
+    const bool is = game::entity_id(index, worn.id);
     if (is && worn.slots != 0) {
         Worn& before = g_asked[owner][index];
         for (int slot = 0; slot < kSlots; ++slot)
@@ -598,7 +589,7 @@ void on_frame(double now)
     for (auto addon = g_asked.begin(); addon != g_asked.end();) {
         for (auto one = addon->second.begin(); one != addon->second.end();) {
             std::uint32_t id = 0;
-            one = there(one->first, id) && id == one->second.id ? std::next(one) : addon->second.erase(one);
+            one = game::entity_id(one->first, id) && id == one->second.id ? std::next(one) : addon->second.erase(one);
         }
         addon = addon->second.empty() ? g_asked.erase(addon) : std::next(addon);
     }

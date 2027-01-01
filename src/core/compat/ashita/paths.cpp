@@ -14,6 +14,8 @@
 #include <string>
 #include <string_view>
 
+#include <vanacore/encoding.hpp>
+
 #include "../../d3d8_object.hpp"
 #include "../../imports.hpp"
 #include "../../log.hpp"
@@ -21,6 +23,9 @@
 
 namespace vanacore::ashita {
 namespace {
+
+using encoding::ansi;
+using encoding::from_ansi;
 
 constexpr size_t kNone = std::wstring_view::npos;
 constexpr size_t kLogged = 64;
@@ -100,24 +105,6 @@ bool rewrite(std::wstring_view text, bool command, std::wstring& out)
     return true;
 }
 
-std::wstring wide(const char* text)
-{
-    const int length = MultiByteToWideChar(CP_ACP, 0, text, -1, nullptr, 0);
-    std::wstring out(length > 1 ? static_cast<size_t>(length) : 1, L'\0');
-    MultiByteToWideChar(CP_ACP, 0, text, -1, out.data(), length);
-    out.resize(out.size() - 1);
-    return out;
-}
-
-std::string narrow(const std::wstring& text)
-{
-    const int length = WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string out(length > 1 ? static_cast<size_t>(length) : 1, '\0');
-    WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    out.resize(out.size() - 1);
-    return out;
-}
-
 void note(std::wstring_view from, const std::wstring& to)
 {
     static std::mutex lock;
@@ -133,11 +120,14 @@ void note(std::wstring_view from, const std::wstring& to)
                last ? L" (the rest aren't logged)" : L"");
 }
 
+// What's done with a path: a command line has paths in it
+enum class Use { read, change, command };
+
 // A path (or command line) as the caller gave it, and where VanaCore has it.
 struct WidePath {
-    WidePath(const wchar_t* text, bool command = false) : given(text)
+    explicit WidePath(const wchar_t* text, Use use = Use::change) : given(text)
     {
-        changed = text != nullptr && rewrite(text, command, moved);
+        changed = text != nullptr && rewrite(text, use == Use::command, moved);
         if (changed)
             note(text, moved);
     }
@@ -149,14 +139,14 @@ struct WidePath {
 };
 
 struct NarrowPath {
-    explicit NarrowPath(const char* text) : given(text)
+    explicit NarrowPath(const char* text, Use = Use::change) : given(text)
     {
         if (text == nullptr)
             return;
-        const std::wstring from = wide(text);
+        const std::wstring from = from_ansi(text);
         std::wstring to;
         if (rewrite(from, false, to)) {
-            moved = narrow(to);
+            moved = ansi(to);
             changed = true;
             note(from, to);
         }
@@ -167,134 +157,13 @@ struct NarrowPath {
     bool changed = false;
 };
 
-#define ORIGINAL(name) decltype(&::name) g_##name = &::name
+#include "../file_redirects.h" // g_CreateFileA and the others, create_file_a..., use_of, hook_files
 
-ORIGINAL(CreateFileA);
-ORIGINAL(CreateFileW);
-// Windows 8's, looked up so VanaCore.Core.dll loads on Windows 7 (hook() sets it from the import it replaces)
-decltype(&::CreateFile2) g_CreateFile2 =
-    reinterpret_cast<decltype(&::CreateFile2)>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateFile2"));
-ORIGINAL(GetFileAttributesA);
-ORIGINAL(GetFileAttributesW);
-ORIGINAL(GetFileAttributesExA);
-ORIGINAL(GetFileAttributesExW);
-ORIGINAL(FindFirstFileA);
-ORIGINAL(FindFirstFileW);
-ORIGINAL(FindFirstFileExA);
-ORIGINAL(FindFirstFileExW);
-ORIGINAL(CreateDirectoryA);
-ORIGINAL(CreateDirectoryW);
-ORIGINAL(RemoveDirectoryA);
-ORIGINAL(RemoveDirectoryW);
-ORIGINAL(DeleteFileA);
-ORIGINAL(DeleteFileW);
-ORIGINAL(MoveFileExA);
-ORIGINAL(MoveFileExW);
-ORIGINAL(CopyFileA);
-ORIGINAL(CopyFileW);
-ORIGINAL(SetFileAttributesA);
-ORIGINAL(SetFileAttributesW);
 ORIGINAL(LoadLibraryW);
 ORIGINAL(LoadLibraryExA);
 ORIGINAL(LoadLibraryExW);
 ORIGINAL(CreateProcessW);
 
-HANDLE WINAPI create_file_a(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags,
-                            HANDLE templ)
-{
-    return g_CreateFileA(NarrowPath(path).get(), access, share, security, disposition, flags, templ);
-}
-HANDLE WINAPI create_file_w(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags,
-                            HANDLE templ)
-{
-    return g_CreateFileW(WidePath(path).get(), access, share, security, disposition, flags, templ);
-}
-HANDLE WINAPI create_file_2(LPCWSTR path, DWORD access, DWORD share, DWORD disposition, LPCREATEFILE2_EXTENDED_PARAMETERS extended)
-{
-    return g_CreateFile2(WidePath(path).get(), access, share, disposition, extended);
-}
-DWORD WINAPI get_file_attributes_a(LPCSTR path)
-{
-    return g_GetFileAttributesA(NarrowPath(path).get());
-}
-DWORD WINAPI get_file_attributes_w(LPCWSTR path)
-{
-    return g_GetFileAttributesW(WidePath(path).get());
-}
-BOOL WINAPI get_file_attributes_ex_a(LPCSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID info)
-{
-    return g_GetFileAttributesExA(NarrowPath(path).get(), level, info);
-}
-BOOL WINAPI get_file_attributes_ex_w(LPCWSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID info)
-{
-    return g_GetFileAttributesExW(WidePath(path).get(), level, info);
-}
-HANDLE WINAPI find_first_file_a(LPCSTR path, LPWIN32_FIND_DATAA data)
-{
-    return g_FindFirstFileA(NarrowPath(path).get(), data);
-}
-HANDLE WINAPI find_first_file_w(LPCWSTR path, LPWIN32_FIND_DATAW data)
-{
-    return g_FindFirstFileW(WidePath(path).get(), data);
-}
-HANDLE WINAPI find_first_file_ex_a(LPCSTR path, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search, LPVOID filter,
-                                   DWORD flags)
-{
-    return g_FindFirstFileExA(NarrowPath(path).get(), level, data, search, filter, flags);
-}
-HANDLE WINAPI find_first_file_ex_w(LPCWSTR path, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search, LPVOID filter,
-                                   DWORD flags)
-{
-    return g_FindFirstFileExW(WidePath(path).get(), level, data, search, filter, flags);
-}
-BOOL WINAPI create_directory_a(LPCSTR path, LPSECURITY_ATTRIBUTES security)
-{
-    return g_CreateDirectoryA(NarrowPath(path).get(), security);
-}
-BOOL WINAPI create_directory_w(LPCWSTR path, LPSECURITY_ATTRIBUTES security)
-{
-    return g_CreateDirectoryW(WidePath(path).get(), security);
-}
-BOOL WINAPI remove_directory_a(LPCSTR path)
-{
-    return g_RemoveDirectoryA(NarrowPath(path).get());
-}
-BOOL WINAPI remove_directory_w(LPCWSTR path)
-{
-    return g_RemoveDirectoryW(WidePath(path).get());
-}
-BOOL WINAPI delete_file_a(LPCSTR path)
-{
-    return g_DeleteFileA(NarrowPath(path).get());
-}
-BOOL WINAPI delete_file_w(LPCWSTR path)
-{
-    return g_DeleteFileW(WidePath(path).get());
-}
-BOOL WINAPI move_file_ex_a(LPCSTR from, LPCSTR to, DWORD flags)
-{
-    return g_MoveFileExA(NarrowPath(from).get(), NarrowPath(to).get(), flags);
-}
-BOOL WINAPI move_file_ex_w(LPCWSTR from, LPCWSTR to, DWORD flags)
-{
-    return g_MoveFileExW(WidePath(from).get(), WidePath(to).get(), flags);
-}
-BOOL WINAPI copy_file_a(LPCSTR from, LPCSTR to, BOOL fail)
-{
-    return g_CopyFileA(NarrowPath(from).get(), NarrowPath(to).get(), fail);
-}
-BOOL WINAPI copy_file_w(LPCWSTR from, LPCWSTR to, BOOL fail)
-{
-    return g_CopyFileW(WidePath(from).get(), WidePath(to).get(), fail);
-}
-BOOL WINAPI set_file_attributes_a(LPCSTR path, DWORD attributes)
-{
-    return g_SetFileAttributesA(NarrowPath(path).get(), attributes);
-}
-BOOL WINAPI set_file_attributes_w(LPCWSTR path, DWORD attributes)
-{
-    return g_SetFileAttributesW(WidePath(path).get(), attributes);
-}
 // ffi.load and package.loadlib, both LoadLibraryExA
 HMODULE WINAPI load_library_w(LPCWSTR path)
 {
@@ -321,7 +190,7 @@ BOOL WINAPI create_process_w(LPCWSTR application, LPWSTR command, LPSECURITY_ATT
 {
     if ((flags & (CREATE_NEW_CONSOLE | DETACHED_PROCESS)) == 0 && GetConsoleWindow() == nullptr)
         flags |= CREATE_NO_WINDOW;
-    WidePath line(command, true);
+    WidePath line(command, Use::command);
     return g_CreateProcessW(WidePath(application).get(), command != nullptr ? line.writable() : nullptr, process, thread, inherit,
                             flags, environment, WidePath(folder).get(), startup, information);
 }
@@ -340,7 +209,7 @@ void install_layout(const std::string& install_dir)
     if (done || install_dir.empty())
         return;
     done = true;
-    g_root = wide(install_dir.c_str());
+    g_root = from_ansi(install_dir.c_str());
     if (!separator(g_root.back()))
         g_root += L'\\';
     g_root += L"addons";
@@ -357,30 +226,8 @@ void install_layout(const std::string& install_dir)
                                               "api-ms-win-core-processthreads-l1-1-0.dll"};
     int hooked = 0;
     for (const char* dll : kKernel) {
+        hooked += hook_files(self, dll);
 #define HOOK(name, replacement) hooked += imports::hook(self, dll, #name, &replacement, g_##name) ? 1 : 0
-        HOOK(CreateFileA, create_file_a);
-        HOOK(CreateFileW, create_file_w);
-        HOOK(CreateFile2, create_file_2);
-        HOOK(GetFileAttributesA, get_file_attributes_a);
-        HOOK(GetFileAttributesW, get_file_attributes_w);
-        HOOK(GetFileAttributesExA, get_file_attributes_ex_a);
-        HOOK(GetFileAttributesExW, get_file_attributes_ex_w);
-        HOOK(FindFirstFileA, find_first_file_a);
-        HOOK(FindFirstFileW, find_first_file_w);
-        HOOK(FindFirstFileExA, find_first_file_ex_a);
-        HOOK(FindFirstFileExW, find_first_file_ex_w);
-        HOOK(CreateDirectoryA, create_directory_a);
-        HOOK(CreateDirectoryW, create_directory_w);
-        HOOK(RemoveDirectoryA, remove_directory_a);
-        HOOK(RemoveDirectoryW, remove_directory_w);
-        HOOK(DeleteFileA, delete_file_a);
-        HOOK(DeleteFileW, delete_file_w);
-        HOOK(MoveFileExA, move_file_ex_a);
-        HOOK(MoveFileExW, move_file_ex_w);
-        HOOK(CopyFileA, copy_file_a);
-        HOOK(CopyFileW, copy_file_w);
-        HOOK(SetFileAttributesA, set_file_attributes_a);
-        HOOK(SetFileAttributesW, set_file_attributes_w);
         HOOK(LoadLibraryW, load_library_w);
         HOOK(LoadLibraryExA, load_library_ex_a);
         HOOK(LoadLibraryExW, load_library_ex_w);

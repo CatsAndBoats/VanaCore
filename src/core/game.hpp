@@ -61,6 +61,10 @@ struct Entity {
 
 // The entity at target index `index` (0 to entity_count() - 1). False if there isn't one.
 bool entity(unsigned index, Entity& out);
+// Whether there's one, and its server id
+bool entity_id(unsigned index, std::uint32_t& id);
+// The zone the game's party list has the player in; 0xFFFF before they're in one. (packets::player_zone: the newest known)
+std::uint16_t listed_zone();
 // The entities within `within` yalms of the player, up to `most`: 4 floats each into out, x, height (Entity's z), y, then
 // a character's (a player, NPC or monster: entity type 0 or 1) hitbox size, or -1 for a fixed model or a door (type 2 or
 // 3: a home point, a waypoint, a streetlamp). A character the game isn't drawing (hidden, or a mob whose body has faded) is

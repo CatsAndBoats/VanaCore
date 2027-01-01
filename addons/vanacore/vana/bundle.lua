@@ -22,6 +22,9 @@ Loaded by vana.lua with `local M = ...`; the functions are M.bundle.
 
 local M = ...
 local bundle = {}
+local files_of = M.addonsettings
+local norm, read_file, character, folders = files_of.norm, files_of.read, files_of.character, files_of.folders
+local ashita_folder, vanacore_folder = files_of.ashita_folder, files_of.vanacore_folder
 
 local FILE_MAX = 512 * 1024  -- a settings file longer than this isn't settings (a cache)
 local FILES_MAX = 400
@@ -33,34 +36,10 @@ local NOT_SETTINGS = { session = true, update = true, installed = true, catalog 
 local PRIVATE_KEYS = { 'password', 'passwd', 'token', 'secret', 'webhook', 'apikey', 'api_key', 'email', 'username', 'account', 'cookie' }
 local XML_CHARACTER = 'this-character' -- the character's part of a settings.xml, in place of the name
 
-local function norm(name)
-    return (tostring(name or ''):lower():gsub('[^%w]', ''))
-end
-
--- its text, or nil: there's none, or it can't be read
-local function read_file(path)
-    local file = io.open(path, 'rb')
-    if file == nil then
-        return nil
-    end
-    local text = file:read('*a')
-    file:close()
-    return text
-end
-
 -- a file's or a folder's name with nothing in it that leads elsewhere
 local function plain(name)
     return type(name) == 'string' and #name <= 80 and name:match('^[%w_][%w_ %-%.]*$') ~= nil and not name:find('..', 1, true)
            and name:match('[%. ]$') == nil
-end
-
--- this game's character: { name, id }, nil before it's in
-local function character()
-    local name, id = vana.game.character()
-    if name == nil or name == '' or id == nil then
-        return nil
-    end
-    return { name = name, ashita = string.format('%s_%.0f', name, id), own = (name:gsub('[^%w_%-]', '')) }
 end
 
 -------------------------------------------------------------------------------
@@ -382,15 +361,6 @@ end
 -- Out
 -------------------------------------------------------------------------------
 
--- the folders in `path` by their names as they compare
-local function folders(path)
-    local by = {}
-    for _, name in ipairs(vana.fs.list(path, '', 'folders') or {}) do
-        by[norm(name)] = name
-    end
-    return by
-end
-
 -- What's carried now: { addons = { { kind, name } }, files = { { kind, addon, store, character, folder, file, text } } }; or nil and
 -- why. `folder` is 'presets' or ''.
 function bundle.collect()
@@ -428,10 +398,10 @@ function bundle.collect()
             if own[n] ~= nil and n ~= 'vanastore' then -- (VanaStore's are what's installed here)
                 local root = install .. '\\settings\\addons\\' .. own[n]
                 take_json(addon, root, false)
-                take_json(addon, root .. '\\' .. me.own, true)
+                take_json(addon, root .. '\\' .. vanacore_folder(me), true)
             end
             if a.source == 'ashita' and config[n] ~= nil then
-                local root = install .. '\\config\\addons\\' .. config[n] .. '\\' .. me.ashita
+                local root = install .. '\\config\\addons\\' .. config[n] .. '\\' .. ashita_folder(me)
                 for _, file in ipairs(vana.fs.list(root, '.+\\.lua', 'files') or {}) do
                     if plain(file) and not private(file, names) then
                         take(addon, root .. '\\' .. file, { store = 'lua', character = true, folder = '', file = file }, scrub_lua)
@@ -509,13 +479,13 @@ local function place_file(f, name, me, own, config)
         if not ok or type(value) ~= 'table' or n == 'vanastore' then
             return nil
         end
-        return 'settings\\addons\\' .. (own[n] or name) .. '\\' .. (f.character and me.own .. '\\' or '')
+        return 'settings\\addons\\' .. (own[n] or name) .. '\\' .. (f.character and vanacore_folder(me) .. '\\' or '')
                .. (f.folder ~= '' and f.folder .. '\\' or '') .. f.file, f.text
     elseif f.store == 'lua' and f.kind == 'ashita' then
         if lua_lines(f.text) == nil then
             return nil
         end
-        return 'config\\addons\\' .. (config[n] or name) .. '\\' .. me.ashita .. '\\' .. f.file, f.text
+        return 'config\\addons\\' .. (config[n] or name) .. '\\' .. ashita_folder(me) .. '\\' .. f.file, f.text
     elseif f.store == 'xml' and f.kind == 'windower' then
         if xml_parts(f.text) == nil then
             return nil

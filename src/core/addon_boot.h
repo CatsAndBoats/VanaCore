@@ -119,5 +119,5 @@ void persist_boot(const std::string& name, bool on, bool plugin = false)
     }
     log::write(L"Addons: scripts\\%hs %hs %hs", boot.c_str(), on ? "now loads" : "no longer loads", name.c_str());
     if (!g_silent)
-        say(name + (on ? " is in scripts\\" + boot + ": it loads at the next start" : " is out of scripts\\" + boot));
+        chat::echo(name + (on ? " is in scripts\\" + boot + ": it loads at the next start" : " is out of scripts\\" + boot));
 }

@@ -319,15 +319,6 @@ float shows(const Print& print)
 
 // ---- asked for ----
 
-bool there(unsigned index, std::uint32_t& id)
-{
-    game::Entity entity;
-    if (!game::entity(index, entity))
-        return false;
-    id = entity.id;
-    return true;
-}
-
 // options[key] as one of those names; as it was when it isn't there. False when it's none of them
 template <std::size_t N>
 bool read_name(lua_State* L, const char* key, const char* const (&names)[N], int& value)
@@ -402,7 +393,7 @@ int lua_footprints(lua_State* L)
         if (const char* const wrong = read(L, look))
             return luaL_error(L, "vana.world.footprints: %s", wrong);
     }
-    const bool is = there(index, look.id);
+    const bool is = game::entity_id(index, look.id);
     if (is && asks) {
         g_asked[owner][index] = look;
     } else if (const auto one = g_asked.find(owner); one != g_asked.end()) {
@@ -520,7 +511,7 @@ void on_frame(double now)
     for (auto addon = g_asked.begin(); addon != g_asked.end();) {
         for (auto one = addon->second.begin(); one != addon->second.end();) {
             std::uint32_t id = 0;
-            one = there(one->first, id) && id == one->second.id ? std::next(one) : addon->second.erase(one);
+            one = game::entity_id(one->first, id) && id == one->second.id ? std::next(one) : addon->second.erase(one);
         }
         addon = addon->second.empty() ? g_asked.erase(addon) : std::next(addon);
     }

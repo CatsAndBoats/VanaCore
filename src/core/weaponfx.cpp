@@ -470,15 +470,6 @@ void hold(int slot)
 
 // ---- asked for ----
 
-bool there(unsigned index, std::uint32_t& id)
-{
-    game::Entity entity;
-    if (!game::entity(index, entity))
-        return false;
-    id = entity.id;
-    return true;
-}
-
 void tidy(const std::string& owner)
 {
     const auto one = g_asked.find(owner);
@@ -608,7 +599,7 @@ int ask(lua_State* L, std::map<unsigned, Kind> Asked::*of, const char* name)
         if (const char* const wrong = read(L, kind))
             return luaL_error(L, "vana.world.%s: %s", name, wrong);
     }
-    const bool is = there(index, kind.id);
+    const bool is = game::entity_id(index, kind.id);
     kind.slots &= (1u << kHeld) - 1;
     if (is && kind.slots != 0) {
         (g_asked[owner].*of)[index] = kind;
@@ -625,7 +616,7 @@ void drop_gone(std::map<unsigned, Kind>& all)
 {
     for (auto one = all.begin(); one != all.end();) {
         std::uint32_t id = 0;
-        one = there(one->first, id) && id == one->second.id ? std::next(one) : all.erase(one);
+        one = game::entity_id(one->first, id) && id == one->second.id ? std::next(one) : all.erase(one);
     }
 }
 
