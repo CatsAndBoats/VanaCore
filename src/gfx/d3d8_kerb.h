@@ -347,13 +347,19 @@ typedef struct UvwEntry
     /* "at <zone> <x> <y> <z> <radius> <tag>": the piece of that zone placed within <radius> of that point (its world matrix's
      * origin) is drawn with <hash>_<w>x<h>.<tag>.dds and its .n.dds and .h.dds in place of the texture's own, on the game's
      * coordinates. The game builds a guidestone from the same slab texture as the floor it stands on; this gives the
-     * guidestone a stone of its own (Jeuno's, 2027-01-01) */
+     * guidestone a stone of its own (Jeuno's, 2027-01-01).
+     * "... <tag> <height> <tag2>": and what of the piece stands above that height (the world's y, which counts down: above is
+     * less) with <tag2>'s textures - a guidestone's cross of a paler stone than its base. The game lays the base and the cross
+     * on the same part of the texture, so no one picture can tell them apart: the piece is drawn twice, each time cut at that
+     * height by a clip plane (relief_build_draw, alt_after) */
     struct UvwAlt
     {
         int zone;
         float at[3], r;
-        char tag[16];
-        GfxTex *col, *nrm, *hgt;
+        char tag[16], tag2[16];
+        float split;
+        int two;
+        GfxTex *col, *nrm, *hgt, *col2, *nrm2, *hgt2;
         int tried;
     } alt[8];
     uint32_t nalt;
@@ -402,9 +408,10 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
         if (!strncmp(line, "at ", 3))
         {
             struct UvwAlt piece = { 0 };
-            if (e.nalt < sizeof e.alt / sizeof e.alt[0] &&
-                sscanf(line, "at %d %f %f %f %f %15s", &piece.zone, &piece.at[0], &piece.at[1], &piece.at[2], &piece.r, piece.tag) == 6 &&
-                piece.r > 0.0f)
+            const int got = sscanf(line, "at %d %f %f %f %f %15s %f %15s", &piece.zone, &piece.at[0], &piece.at[1], &piece.at[2],
+                &piece.r, piece.tag, &piece.split, piece.tag2);
+            piece.two = got == 8;
+            if (e.nalt < sizeof e.alt / sizeof e.alt[0] && (got == 6 || got == 8) && piece.r > 0.0f)
                 e.alt[e.nalt++] = piece;
             continue;
         }
@@ -637,6 +644,9 @@ static void uvw_end(GfxDraw* d)
     }
 }
 
+static int g_alt_pass; /* 2: alt_after is drawing a two-stone piece's upper part */
+static int g_alt_two;  /* the draw just built is a two-stone piece's lower part: alt_after draws the upper */
+
 /* A pack's own texture for the piece being drawn ("at" lines): the entry, its textures read at its first draw, or NULL */
 static struct UvwAlt* uvw_alt(const Obj* t0)
 {
@@ -659,6 +669,17 @@ static struct UvwAlt* uvw_alt(const Obj* t0)
             a->nrm = a->col ? load_dds(p) : NULL;
             snprintf(p, sizeof p, "%s.%s.h.dds", e->base, a->tag);
             a->hgt = a->nrm ? load_dds(p) : NULL;
+            if (a->two && a->col)
+            {
+                snprintf(p, sizeof p, "%s.%s.dds", e->base, a->tag2);
+                a->col2 = load_dds(p);
+                snprintf(p, sizeof p, "%s.%s.n.dds", e->base, a->tag2);
+                a->nrm2 = a->col2 ? load_dds(p) : NULL;
+                snprintf(p, sizeof p, "%s.%s.h.dds", e->base, a->tag2);
+                a->hgt2 = a->nrm2 ? load_dds(p) : NULL;
+                if (!a->col2)
+                    a->two = 0; /* (its second texture isn't there: the whole piece with the first) */
+            }
             rt_log("[recomp] textures: %016llx's piece at %.1f %.1f %.1f in zone %d: %s.%s.dds %s (normal map %s, height map %s)\n",
                 (unsigned long long)e->hash, a->at[0], a->at[1], a->at[2], a->zone, e->base, a->tag, a->col ? "read" : "not there",
                 a->nrm ? "yes" : "no", a->hgt ? "yes" : "no");
@@ -666,6 +687,20 @@ static struct UvwAlt* uvw_alt(const Obj* t0)
         return a->col ? a : NULL;
     }
     return NULL;
+}
+
+/* After a draw (draw_packet): a two-stone piece's upper part, the same draw again with the other stone and the other side of
+ * the cut (relief_build_draw) */
+static void alt_after(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size, uint32_t up_data,
+    uint32_t up_stride)
+{
+    if (!g_alt_two || g_alt_pass || g_kerb_busy)
+        return;
+    g_alt_two = 0;
+    g_alt_pass = 2;
+    draw(prim, count, start, indices, index_size, up_data, up_stride);
+    g_alt_pass = 0;
+    g_alt_two = 0;
 }
 
 /* The device lost: the pieces' own textures go, to be read again */
@@ -676,7 +711,8 @@ static void uvw_alt_lost(void)
         {
             struct UvwAlt* a = &g_uvw[i].alt[k];
             gfx_tex_destroy(a->col), gfx_tex_destroy(a->nrm), gfx_tex_destroy(a->hgt);
-            a->col = a->nrm = a->hgt = NULL, a->tried = 0;
+            gfx_tex_destroy(a->col2), gfx_tex_destroy(a->nrm2), gfx_tex_destroy(a->hgt2);
+            a->col = a->nrm = a->hgt = a->col2 = a->nrm2 = a->hgt2 = NULL, a->tried = 0;
         }
 }
 
@@ -693,19 +729,41 @@ static int relief_build_draw(GfxDraw* d)
         g_dev.cur.rs[27] = 0; /* ALPHABLENDENABLE */
     /* a piece with a texture of its own keeps the game's coordinates for it (a guidestone's slabs are fitted to its shape) */
     struct UvwAlt* alt = g_relief ? uvw_alt(t0) : NULL;
+    /* a piece of two stones: this draw its part below the height (its base), alt_after's second draw the part above. A clip
+     * plane of the world's (Direct3D 8 keeps a plane's positive side; y counts down), set for this draw alone */
+    const int two = alt && alt->two && g_dev.cur.vs == 0x152;
+    const uint32_t clipping = g_dev.cur.rs[136], planes = g_dev.cur.rs[152];
+    float plane0[4];
+    g_alt_two = 0;
+    if (two)
+    {
+        memcpy(plane0, g_dev.cur.clip[0], sizeof plane0);
+        const float up = g_alt_pass == 2 ? -1.0f : 1.0f;
+        const float cut[4] = { 0.0f, up, 0.0f, -up * alt->split };
+        memcpy(g_dev.cur.clip[0], cut, sizeof cut);
+        g_dev.cur.rs[136] = 1, g_dev.cur.rs[152] = planes | 1;
+    }
     if (alt)
         g_uvw_on = 0;
     else
         uvw_begin();
     const int built = build_draw(d);
     uvw_end(built ? d : NULL);
+    if (two)
+    {
+        memcpy(g_dev.cur.clip[0], plane0, sizeof plane0);
+        g_dev.cur.rs[136] = clipping, g_dev.cur.rs[152] = planes;
+        g_alt_two = built && g_alt_pass != 2;
+    }
     if (built && alt && !d->fs.prog)
     {
-        d->tex[0] = alt->col;
+        const int top = two && g_alt_pass == 2;
+        GfxTex *col = top ? alt->col2 : alt->col, *nrm = top ? alt->nrm2 : alt->nrm, *hgt = top ? alt->hgt2 : alt->hgt;
+        d->tex[0] = col;
         if (d->tex[7])
-            d->tex[7] = alt->nrm ? alt->nrm : d->tex[7];
+            d->tex[7] = nrm ? nrm : d->tex[7];
         if (d->tex[6])
-            d->tex[6] = alt->hgt ? alt->hgt : d->tex[6];
+            d->tex[6] = hgt ? hgt : d->tex[6];
     }
     if (solid)
         g_dev.cur.rs[27] = blend0;
