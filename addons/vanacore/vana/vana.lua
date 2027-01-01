@@ -7094,6 +7094,9 @@ local function present()
     if M.layout ~= nil then
         M.layout.tick = M.layout.tick + 1
     end
+    if st.open and st.page ~= nil and st.page.id == 'mods' and M.dat_mods_changed() then
+        st.rebuild_wanted = true -- a DAT mod installed or removed with the page up (datmods.lua)
+    end
     -- a change that locks or unlocks others: every page's rows built again (the HUD Manager's too, /vana shut)
     if st.rebuild_wanted then
         st.rebuild_wanted = false

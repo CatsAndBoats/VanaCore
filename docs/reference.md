@@ -193,7 +193,7 @@ Unlike XIPivot, which only sees the `ROM*` folders' DATs and the sound files, an
 The log shows each overlay (`Pivot: 2=catseyexi: 318 files (...)`, and how many of its files an overlay before it already has), the FFXI folder once the game loads (`Pivot: the game's files under ...\FINAL FANTASY XI\ come from the overlays first`), and the first files served (`Pivot: FTABLE.DAT from catseyexi`).
 
 ### DAT mods
-Changed game files, such as a new map, that VanaStore's DAT Mods page downloads. Each has a switch in `/vana > Mods > DAT Mods`, off at first:
+Changed game files, such as a new map, that VanaStore's DAT Mods page downloads. Each has a switch in `/vana > Mods > DAT Mods`, off at first (the section is there once a mod is installed):
 ```ini
 [datmods]
 train=1   ; the folder's name in datmods; default 0
