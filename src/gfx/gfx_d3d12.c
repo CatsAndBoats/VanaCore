@@ -11125,7 +11125,7 @@ static struct
     int emit_any;                  /* a draw went into `emit` since it was cleared (el_clear, el_emit): with none, and no lamp's
                                     * or spell's light, el_run has nothing to lay over the scene */
     uint64_t ran_serial;           /* the frame el_run last lit a scene */
-    float focus[4], inside;        /* where the player stands (w 1: known), and how far indoors: their own light (pl_own) */
+    float focus[4], own;           /* where the player stands (w 1: known), and GfxScene.own_light: their own light (pl_own) */
     float clip_view[16];           /* its clip space back to its view space, and the casters' set it drew (CasterSet.gen; 0: none) */
     uint32_t casters_gen;
     float view[16];                /* the scene's view as el_note had it: the spell lights' world places into view space */
@@ -11183,7 +11183,7 @@ static void el_note(GfxTex* color, GfxTex* depth, int fmt, const GfxScene* s, in
         return;
     g_el.color = color, g_el.depth = depth, g_el.fmt = fmt;
     memcpy(g_el.view, s->view, sizeof g_el.view); /* the spell lights' world places into view space (el_run) */
-    memcpy(g_el.focus, s->focus, sizeof g_el.focus), g_el.inside = s->inside;
+    memcpy(g_el.focus, s->focus, sizeof g_el.focus), g_el.own = s->own_light;
     g_el.casters_gen = mat_inverse(g_el.clip_view, s->proj) ? g_set.gen : 0;
     g_el.present_w = s->present_w, g_el.present_h = s->present_h;
     g_el.warping = s->warping;
@@ -11243,12 +11243,12 @@ static GfxTex* el_part(int k)
 }
 
 /* Whether anything lights the scene from what the game draws into it: the glow effects (elight), and, with them off too (elight 0: el_run
- * adds none of their light), the lamps, the spells and, indoors (`inside`), the player's own light - they needed Glow Effects
+ * adds none of their light), the lamps, the spells and the player's own light (`own`: pl_own) - they needed Glow Effects
  * switched on, and did nothing with it off and nothing to say so */
-static int el_wanted(float inside)
+static int el_wanted(float own)
 {
     return (g_fxs.elight > 0.0f && g_fxs.elight_radius > 0.0f) || lamps_on() || g_fxs.elight_spell > 0.0f ||
-           (g_fxs.player_light > 0.0f && inside > 0.0f);
+           (g_fxs.player_light > 0.0f && own > 0.0f);
 }
 
 /* After a draw (gfx_draw): one of the game's that adds light into the noted scene - 3D, blended with the destination
@@ -11475,10 +11475,10 @@ static void lamp_chars(FxU* u, const GfxTex* depth)
     u->llc2[2] = 1.0f;
 }
 
-/* How dark round the player's pool by day (player_light_day): not indoors, where the player's light is one of its own (pl_own) */
+/* How dark round the player's pool by day (player_light_day): not where the player's light is one of its own (pl_own) */
 static float pool_day(const GfxScene* s)
 {
-    return g_fxs.player_light_day * (1.0f - s->inside);
+    return g_fxs.player_light_day * (1.0f - s->own_light);
 }
 
 /* The lights for this frame's scene (gfx_d3d12_lights.h): found (pl_gather), into view space (pl_upload), the colours of those that are
@@ -11509,7 +11509,7 @@ static void el_lights(FxU* u, GfxTex* depth, GfxTex* emit)
         float gone[GFX_SPELL_LIGHTS][4];
         gfx_spell_lights(gone);
     }
-    const int pl_on = g_fxs.player_light > 0.0f && g_el.inside > 0.0f;
+    const int pl_on = g_fxs.player_light > 0.0f && g_el.own > 0.0f;
     if (!(sl_on || ll_strength > 0.0f || pl_on) || !g_fx.pso[FX_ELS] || g_el.view[15] == 0.0f)
         return;
     /* where the camera is and which way it looks, in the world (the view's inverse of the origin and of straight ahead): a flame
@@ -15975,7 +15975,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         if (gathers)
             dlss_jitter_now(&u.hand[2]);
         g_night_now = s->night, g_day_night_now = s->day_night;
-        /* (indoors it is a light of its own, el_lights, and the pool the dark round it made isn't) */
+        /* (indoors or under a roof it is a light of its own, el_lights, and the pool the dark round it made isn't) */
         gfx_player_light(s, g_fxs.player_light, g_fxs.player_light_radius, g_fxs.player_light_warm,
                          pool_day(s), u.plight, u.plight2);
         if ((int)g_fxs.debug == 26 && grass_rings_shown()) /* Render visual 26: the rings' colours kept, their edge band shaded */
@@ -16686,7 +16686,7 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             if (!dof_late)
                 dof_run(color, &g_fx.src, depth, fmt, &u, vp);
             /* the light from the effects: their uniforms, for el_note once the scene is finished */
-            el_u = el_wanted(s->inside);
+            el_u = el_wanted(s->own_light);
             if (el_u)
                 memcpy(&g_el.u, &u, sizeof u);
             /* the zone lines' uniforms: the scene's as they are now, with the lines put back */

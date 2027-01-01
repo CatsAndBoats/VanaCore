@@ -145,6 +145,7 @@ static int rain_game_skip(const GfxDraw* d, uint32_t tex0), rain_game_tex(const 
 static void water_device_lost(void); /* the collision's water's buffer (d3d8_water.h) */
 static void rain_mask_lost(void);     /* the wet ground's mask (d3d8_rain.h) */
 static void cover_lost(void);         /* ... and the shelter's maps */
+static float roofs_own_light(const GfxScene* s); /* d3d8_roofs.h */
 
 /* --- formats ----------------------------------------------------------------------------------------- */
 static uint32_t fmt_block(uint32_t f) /* bytes per 4x4 block, or 0 */
@@ -4287,6 +4288,7 @@ static void scene_finish(const char* why)
         g_wf.slots = d3d8_sun_pick(&g_scene.s, g_scene.frame);
         env_pick(&g_scene.s, g_scene.frame); /* the ambient and fog its draws voted for (d3d8_env.h) */
         memcpy(g_scene.s.focus, g_focus, sizeof g_focus);
+        g_scene.s.own_light = roofs_own_light(&g_scene.s);
         memcpy(g_scene.s.zonelines, g_zonelines, sizeof(float) * 8 * g_nzonelines);
         g_scene.s.nzonelines = g_nzonelines;
         memcpy(g_scene.s.zoneline_color, g_zoneline_color, sizeof g_zoneline_color);

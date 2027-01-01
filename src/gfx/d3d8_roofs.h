@@ -67,6 +67,28 @@ static float roof_over(float x, float z)
     return y;
 }
 
+/* GfxScene.own_light: how far the player's own light ([graphics.effects] player_light) is a point light of its own and not the
+ * composite's night lamp. Whole indoors (GfxScene.inside) and in a town's house or shop; and under any other roof of an outdoor
+ * zone, a tunnel or a gatehouse, by how much is roofed within 2.5 yalms of them (an arch or an awning passed under is little of
+ * it), eased over a second; those less as the night comes in, when the composite's lamp lights (gfx_player_light). By day such a
+ * place had neither, and the light did nothing in Lower Jeuno's tunnels however dark they were */
+static float roofs_own_light(const GfxScene* s)
+{
+    static const float RING[9][2] = { { 0, 0 }, { 2.5f, 0 }, { -2.5f, 0 }, { 0, 2.5f }, { 0, -2.5f }, { 1.77f, 1.77f }, { -1.77f, 1.77f },
+        { 1.77f, -1.77f }, { -1.77f, -1.77f } };
+    static uint64_t was;
+    static float roofed;
+    const uint64_t now = gfx_now_ns();
+    const float step = was && now > was ? fminf((float)((double)(now - was) * 1e-9), 0.1f) : 0.0f;
+    was = now;
+    float n = 0.0f;
+    for (int k = 0; k < 9 && s->focus[3] != 0.0f; ++k) /* (y counts down: the roof over their head, not the one they stand on) */
+        n += s->focus[1] - 2.0f > roof_over(s->focus[0] + RING[k][0], s->focus[2] + RING[k][1]) ? 1.0f / 9.0f : 0.0f;
+    const float want = fminf(fmaxf((n - 0.4f) / 0.4f, 0.0f), 1.0f);
+    roofed += fminf(fmaxf(want - roofed, -step), step);
+    return fmaxf(s->inside, fmaxf(s->under_roof, roofed) * (1.0f - fminf(fmaxf(s->night_clock, 0.0f), 1.0f)));
+}
+
 /* grid k as the settling snow reads it: a texel 1 + the height's place over the lowest there can be, 0 open sky - as is anything
  * read off its edge - its low byte in red and its high in alpha, and in green the ground's slope. NULL with no grid, or until the whole of it is up */
 static GfxTex* roofs_tex(int k)

@@ -72,17 +72,17 @@ static void pl_set(uint32_t k, const float at[3], float reach, const float color
     p->carried = carried, p->id = id;
 }
 
-/* the player's light indoors ([graphics.effects] player_light): over their head, warm as it is set, its reach 1.6 of the pool's radius,
- * in the last slot (pl_gather leaves it free of the zone's while pl_own_on). Indoors night never comes, and the composite's light (gfx_player_light) lit
- * nothing. 1 if it took a slot that was off */
+/* the player's light indoors, and by day under a roof ([graphics.effects] player_light; GfxScene.own_light how far): over their head, warm as it is set, its reach 1.6 of the pool's radius,
+ * in the last slot (pl_gather leaves it free of the zone's while pl_own_on). There the composite's light (gfx_player_light), the night's,
+ * lights nothing. 1 if it took a slot that was off */
 static int pl_own_on(void)
 {
-    return fminf(fmaxf(g_fxs.player_light, 0.0f), 2.0f) * g_el.inside > 0.0f && g_el.focus[3] != 0.0f;
+    return fminf(fmaxf(g_fxs.player_light, 0.0f), 2.0f) * g_el.own > 0.0f && g_el.focus[3] != 0.0f;
 }
 
 static unsigned pl_own(void)
 {
-    const float k = fminf(fmaxf(g_fxs.player_light, 0.0f), 2.0f) * g_el.inside;
+    const float k = fminf(fmaxf(g_fxs.player_light, 0.0f), 2.0f) * g_el.own;
     if (!pl_own_on())
         return 0;
     const uint32_t i = GFX_POINT_LIGHTS - 1;
