@@ -785,13 +785,21 @@ static void emit_fs_signature(Sb* b, const GfxFsKey* k, const GfxVsKey* vk)
                      "    float3 fn = cross(float3(a.x, ddx(%s.t%d.z), a.y), float3(c.x, ddy(%s.t%d.z), c.y));\n"
                      "    uvr_flat = abs(fn.y) / (length(fn) + 1e-20); uvr_fn = fn;\n"
                      "    float2 g = frac(%s.t0.xy) + 1e-4; float m = 4e-3;\n"
+                     /* (a "keepfine" texture, the next slot's w 1.25: a piece the game lays finer than the map by half
+                      * again or more keeps the game's coordinates. Upper Jeuno's round doorsteps are the street's slab
+                      * stone at half its size; laid by the street's map their tops ran on as the street's own slabs, the
+                      * step a crack across them (2027-01-01). Coarser pieces still take the map: the same stone at 16 and
+                      * 31 yalms a repeat is what it is for) */
+                     "    float2 ka = ddx(%s.t0.xy), kc = ddy(%s.t0.xy), wa = a * g_uvr_r.zw, wc = c * g_uvr_r.zw;\n"
+                     "    bool fine = %sabs(%s.t%d.w - 1.25) < 0.1 && dot(ka, ka) + dot(kc, kc) > 2.25 * (dot(wa, wa) + dot(wc, wc));\n"
                      /* (a "fixedwalls" texture, the next slot's w 2 and over: a floor within about 41 degrees of level, a
                       * stair's sloping side with its landing; steeper, a wall's shoulder or coping, laid as a wall below.
                       * At 26 degrees the stairs' sides were walls, their rows by the height twice as long down the slope:
                       * one blurred block a flight) */
-                     "    g_uvr_in = uvr_flat > (%s.t%d.w > 1.5 ? 0.75 : 0.68) &&\n"
+                     "    g_uvr_in = !fine && uvr_flat > (%s.t%d.w > 1.5 ? 0.75 : 0.68) &&\n"
                      "      (%s(all(g >= g_uvr_r.xy - m) && all(g <= g_uvr_r.xy + g_uvr_r.zw + m))) ? 1.0 : 0.0; }\n",
-            v, us, v, us + 1, v, us, v, us, v, us + 1, v, us + 1, v, v, us + 1, force ? "true || " : "");
+            v, us, v, us + 1, v, us, v, us, v, us + 1, v, us + 1, v, v, v, force ? "false && " : "", v, us + 1, v, us + 1,
+            force ? "true || " : "");
         /* the gradients of both, before either is chosen: in a 2x2 block across the join of two pieces some pixels took the world's
          * coordinates and some the game's, and their difference made the gradient - a line of wrong mips and a bent normal map down
          * every join, crawling as the camera moved */

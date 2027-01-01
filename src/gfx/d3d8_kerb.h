@@ -311,6 +311,8 @@ typedef struct UvwEntry
                        * the game blends two thirds solid: the wall's joints showed through the sheet) - GfxFsKey.paper */
     int solid;        /* "solid": the game's see-through passes of it drawn opaque - laid by the world, the same stones as below */
     int glass;        /* "glass": its height map's red marks window panes (gfx_hlsl.c emit_glass): the sky and the sun in them */
+    int keepfine;     /* "keepfine": a floor piece the game lays finer than this map by half again or more (a doorstep's small
+                       * slabs on a street of big ones) keeps the game's coordinates - gfx_hlsl.c's floor test */
     int fixedwalls;   /* "fixedwalls": its walls at its zone line's own scale, not the game's for each wall (gfx_hlsl.c) */
 } UvwEntry;
 static UvwEntry* g_uvw;
@@ -321,7 +323,7 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
     FILE* f = fopen(path, "r");
     if (!f)
         return;
-    UvwEntry e = { hash, w, h, 0, { 0 }, { { 0 } }, { { 0 } }, 0, 0, 0, 0, 0 };
+    UvwEntry e = { hash, w, h, 0, { 0 }, { { 0 } }, { { 0 } }, 0, 0, 0, 0, 0, 0 };
     int z;
     float a, b, c, d, r[4];
     char line[256];
@@ -346,6 +348,11 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
         if (!strncmp(line, "fixedwalls", 10))
         {
             e.fixedwalls = 1;
+            continue;
+        }
+        if (!strncmp(line, "keepfine", 8))
+        {
+            e.keepfine = 1;
             continue;
         }
         if (!strncmp(line, "paper", 5))
@@ -522,7 +529,8 @@ static void uvw_begin(void)
          * as high has two: u's over v's rides in w past the 2, for the run along the wall) */
         const float su = sqrtf(m[0] * m[0] + m[1] * m[1]), sv = sqrtf(m[2] * m[2] + m[3] * m[3]);
         const int fixedw = o->uvw->fixedwalls && su > 0.0f && sv > 0.0f;
-        R[15] = fixedw ? 2.0f + su / sv : 1.0f;
+        /* ... "keepfine": 1.25 (not with fixedwalls, whose walls and tops are at the map's scale whatever the game's) */
+        R[15] = fixedw ? 2.0f + su / sv : o->uvw->keepfine ? 1.25f : 1.0f;
         const float sc = fixedw ? sv : sqrtf(fabsf(m[0] * m[3] - m[1] * m[2]));
         R[2] = Wp[1] * sc, R[6] = Wp[5] * sc, R[10] = Wp[9] * sc, R[14] = Wp[13] * sc;
         T[14] = rect[0], T[15] = rect[1];                /* this one's zw: its corner */
