@@ -260,9 +260,9 @@ void Home::draw_head()
     }
     if (view_ == kServerView) {
         title = s.name;
-        line = s.retail() ? L"PlayOnline as installed, with its own login"
+        line = s.retail() ? L"PlayOnline"
                           : s.host + L"  \x00B7  XI Loader " + (s.version.empty() ? L"Auto" : s.version) + L"  \x00B7  " +
-                                (s.own ? L"its own client" : L"the retail install");
+                                (s.own ? L"Own install" : L"Retail install");
     } else if (view_ == kAddView) {
         title = L"Add a server";
         line = L"From the directory, another launcher\x2019s install, or by hand";
@@ -642,22 +642,26 @@ void Home::press(int hit)
             load_logs();
     } else if (hit >= kTab && hit < kTab + kTabs) {
         tab_ = static_cast<Tab>(hit - kTab);
+        setup_.reset();
         note_.clear();
         if (field_ == kFieldFind) // (the Addons tab's search, left)
             field_ = -1;
         if (tab_ == kConfig) // (the server as it's saved: what was typed and not saved is let go)
             open_config(), field_ = -1;
+        if (tab_ == kOverview) // (its addon may have been installed since)
+            look_again();
         if (tab_ == kAddons)
             load_addons();
         if (tab_ == kPivot) // (overlays added since: found)
             load_pivot();
     } else if (hit >= kAddTab && hit < kAddTab + 3) {
         add_tab_ = hit - kAddTab;
+        setup_.reset();
     } else if (hit >= kAppTab && hit < kAppTab + kAppTabs) {
         app_tab_ = hit - kAppTab;
         if (app_tab_ == kAppLogs)
             load_logs();
-    } else if (!press_news(hit) && !press_servers(hit) && !press_settings(hit) && !press_bundled(hit) && !press_addons(hit) && !press_logs(hit)) {
+    } else if (!press_news(hit) && !press_setup(hit) && !press_servers(hit) && !press_settings(hit) && !press_bundled(hit) && !press_addons(hit) && !press_logs(hit)) {
         press_page(hit);
     }
     render();
@@ -890,6 +894,10 @@ LRESULT Home::handle(UINT message, WPARAM wparam, LPARAM lparam)
         canvas_.dpi_changed(HIWORD(wparam));
         render();
         return 0;
+    case WM_ACTIVATE:
+        if (LOWORD(wparam) != WA_INACTIVE)
+            look_again(), render();
+        break;
     case WM_CLOSE:
         if (!migration_->running)
             DestroyWindow(window_);

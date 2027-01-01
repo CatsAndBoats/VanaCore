@@ -193,7 +193,16 @@ void Home::ensure_boot(const Server& s, bool fresh, bool blank)
 // every server's), and VanaStore always
 std::vector<bool> Home::wanted_addons() const
 {
-    std::set<std::string> loaded;
+    const std::set<std::wstring> loaded = loaded_addons();
+    std::vector<bool> out;
+    for (const bundled::Addon& b : bundled::list())
+        out.push_back(b.always || loaded.count(b.name) != 0);
+    return out;
+}
+
+std::set<std::wstring> Home::loaded_addons() const
+{
+    std::set<std::wstring> loaded;
     std::set<std::wstring> read;
     for (const std::wstring& ini : settings_files(false)) {
         const std::wstring boot = boot_in(ini);
@@ -204,13 +213,10 @@ std::vector<bool> Home::wanted_addons() const
             std::string kind;
             if (load_line(line, false, names, kind) && (kind.empty() || kind == "vanacore"))
                 for (const std::string& name : names)
-                    loaded.insert(lower(name));
+                    loaded.insert(std::wstring(vanacore::encoding::wide(lower(name))));
         }
     }
-    std::vector<bool> out;
-    for (const bundled::Addon& b : bundled::list())
-        out.push_back(b.always || loaded.count(narrow(b.name)) != 0);
-    return out;
+    return loaded;
 }
 
 // The collection, each with whether the server's boot script loads it, the ones VanaCore comes with first (a bundled one there

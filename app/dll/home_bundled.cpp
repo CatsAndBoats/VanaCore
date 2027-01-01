@@ -140,6 +140,12 @@ std::wstring Home::bundled_line(float& share, bool& failed) const
     failed = false;
     const bool busy = bundled_->busy;
     std::lock_guard<std::mutex> lock(bundled_->mutex);
+    if (busy && bundled_->package.stage == Bundled::kDownloading)
+        return L"Downloading " + bundled_->package_title + L"\x2026";
+    if (!busy && bundled_->package.stage == Bundled::kFailed) {
+        failed = true;
+        return bundled_->package.note;
+    }
     for (std::size_t i = 0; i < bundled_->items.size(); ++i) {
         const Bundled::Item& item = bundled_->items[i];
         const bool downloading = item.stage == Bundled::kDownloading;

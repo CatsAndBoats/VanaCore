@@ -129,6 +129,7 @@ bool Home::write_ini(const std::wstring& ini, const std::vector<ini_file::Sectio
 void Home::detect()
 {
     install_ = {};
+    look_again();
     const Server& server = current();
     if (server.own) { // its own client: its FINAL FANTASY XI folder, PlayOnline beside it
         if (exists(server.folder + L"\\FFXiMain.dll")) {
@@ -352,14 +353,6 @@ float Home::t_of(int hit) const
     return hover_ != hit ? 0.0f : pressed_ == hit ? 1.0f : 0.6f;
 }
 
-// A fact: a tick (teal) or a cross (rose), a line, and a dimmer one under it
-void Home::fact(float x, float cy, bool ok, const std::wstring& title, const std::wstring& detail, float room)
-{
-    canvas_.glyph(ok ? ui::icon::check : ui::icon::cancel, ui::Font::IconBig, x + 12, cy, ui::rgb(ok ? ui::pal::teal : ui::pal::rose));
-    canvas_.text(canvas_.fit(title, ui::Font::Body, room - 36, false), ui::Font::Body, x + 36, cy - 9, ui::rgb(ui::pal::text));
-    canvas_.text(canvas_.fit(detail, ui::Font::Small, room - 36, true), ui::Font::Small, x + 36, cy + 10, ui::rgb(ui::pal::dim));
-}
-
 void Home::draw_page(const D2D1_RECT_F& r)
 {
     canvas_.fill(r.left, r.top, r.right - r.left, r.bottom - r.top, 8, ui::rgb(ui::pal::ink, 0.92f));
@@ -416,98 +409,160 @@ void Home::draw_page(const D2D1_RECT_F& r)
     }
 }
 
-// The server's overview: what to do next, its game files, its login and accounts (Retail: FFXI and VanaCore), and the game's
-// tools and the server's link at the page's foot
-void Home::page_overview(const D2D1_RECT_F& r)
+// A card of the Overview's or the set up page's: what it's about over what it has now, and a line on it; its state's icon at
+// its right (`state` a ui::pal colour: teal fine, amber or rose not). `path`: the line is one, its first
+// folders left out till it fits
+void Home::info_card(const D2D1_RECT_F& r, wchar_t icon, const std::wstring& label, const std::wstring& value, const std::wstring& detail, std::uint32_t state,
+                     bool path)
+{
+    const float w = r.right - r.left, h = r.bottom - r.top, cy = (r.top + r.bottom) / 2, x = r.left + 62, room = r.right - 14 - x;
+    canvas_.fill(r.left, r.top, w, h, 8, ui::rgb(ui::pal::white, 0.035f));
+    canvas_.outline(r.left, r.top, w, h, 8, ui::rgb(state == ui::pal::teal ? ui::pal::white : state, state == ui::pal::teal ? 0.07f : 0.3f));
+    icon_tile(icon, r.left + 14, cy - 18, state == ui::pal::teal ? ui::pal::accent : state);
+    canvas_.text(label, ui::Font::Label, x, cy - 21, ui::rgb(ui::pal::dim));
+    canvas_.glyph(state == ui::pal::teal ? ui::icon::check : state == ui::pal::rose ? ui::icon::cancel : ui::icon::error, ui::Font::Icon, r.right - 20,
+                  cy - 21, ui::rgb(state));
+    canvas_.text(canvas_.fit(value, ui::Font::Button, room, false), ui::Font::Button, x, cy - 1, ui::rgb(ui::pal::text));
+    std::wstring line = detail;
+    for (std::size_t at = detail.find(L'\\'); path && at != std::wstring::npos && canvas_.text_width(line, ui::Font::Small) > room; at = detail.find(L'\\', at + 1))
+        line = L"\x2026" + detail.substr(at);
+    canvas_.text(canvas_.fit(line, ui::Font::Small, room, path), ui::Font::Small, x, cy + 19, ui::rgb(ui::pal::dim));
+}
+
+std::wstring Home::upper(std::wstring text)
+{
+    std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towupper(c)); });
+    return text;
+}
+
+// An icon on a tile 36 square, tinted `tone`; 0: a person (the icon font has none)
+void Home::icon_tile(wchar_t icon, float x, float y, std::uint32_t tone)
+{
+    constexpr float kSide = 36;
+    canvas_.fill(x, y, kSide, kSide, 8, ui::rgb(tone, 0.14f));
+    const float cx = x + kSide / 2, cy = y + kSide / 2;
+    if (icon != 0) {
+        canvas_.glyph(icon, ui::Font::IconBig, cx, cy, ui::rgb(tone));
+        return;
+    }
+    canvas_.disc(cx, cy - 5, 4.5f, ui::rgb(tone));
+    canvas_.clip(D2D1::RectF(x, y, x + kSide, cy + 9));
+    canvas_.fill(cx - 8.5f, cy + 1.5f, 17, 16, 8, ui::rgb(tone));
+    canvas_.unclip();
+}
+
+// What the Overview says over its cards: a word on how things are, and the one thing to press next (hit 0: nothing)
+struct Home::Notice {
+    std::wstring title, text, label;
+    std::uint32_t tone = ui::pal::amber;
+    int hit = 0;
+    wchar_t icon = 0;
+};
+
+Home::Notice Home::overview_notice() const
 {
     const Server& s = current();
-    const float w = r.right - r.left, row = 46;
-    const bool found = !install_.ffxi.empty();
-    // the welcome: a word on VanaCore (amber, what's missing, while something keeps START from working)
-    std::wstring title = L"Welcome to VanaCore",
-                 next = L"Modern graphics, addons and a few comforts for FINAL FANTASY XI.";
-    bool ready = true;
-    if (!found)
-        title = L"FINAL FANTASY XI not found", ready = false,
-        next = s.own ? s.name + L"'s client isn't where it was: choose its folder again on the Config tab."
-                     : L"Show VanaCore where FINAL FANTASY XI is with Locate.";
-    else if (install_.partial)
-        title = L"FINAL FANTASY XI is missing a file", ready = false,
-        next = L"FFXiMain.dll isn't in its folder. START opens PlayOnline: Check Files there puts it back.";
-    else if (game_.empty())
-        title = updating() ? L"Installing VanaCore" : L"VanaCore not found", ready = false,
-        next = updating() ? L"VanaCore is being installed in the App's folder: START works once it's done."
-                          : L"VanaCore isn't in the App's folder yet: the Errors tab says why.";
-    else if (!s.retail() && s.accounts.empty() && !s.signin.empty())
-        title = signing_in() ? L"Signing in" : L"Sign in", ready = false,
-        next = signing_in() ? L"Finish signing in on " + s.signin.substr(8) + L" in your browser."
-                            : s.name + L" signs in on its website, as its own launcher does: press " + directory::button(s.host) + L".";
-    else if (!s.retail() && s.accounts.empty())
-        title = L"Add an account", ready = false, next = s.name + L" needs the account you log in with: add it on the Accounts tab.";
-    float cy = r.top + canvas_.callout(r.left, r.top, w, title, next, ready ? ui::pal::accent : ui::pal::amber) + 30;
-    // the game files: a tick and their folder, or a cross and Locate (the retail install's)
-    const float bw = canvas_.button_width(L"Locate\x2026", ui::icon::folder);
-    const bool locate_here = !found && !s.own;
+    const bool sets_up = setup_listing() >= 0;
+    if (install_.ffxi.empty() && !sets_up && !s.own)
+        return {L"FINAL FANTASY XI not found", L"Choose the folder it's installed in.", L"Locate\x2026", ui::pal::amber, kLocate, ui::icon::folder};
+    if (install_.ffxi.empty() && !sets_up)
+        return {L"Game not found", L"Choose the game folder on the Config tab."};
+    if (install_.partial)
+        return {L"FINAL FANTASY XI is missing a file", L"FFXiMain.dll is missing. Press START, then run Check Files."};
+    if (game_.empty())
+        return updating() ? Notice{L"Installing VanaCore", L"You can play when it's done.", L"", ui::pal::accent}
+                          : Notice{L"VanaCore not found", L"See the Errors tab."};
+    if (sets_up)
+        return {L"Set up " + s.name, L"Use your installed game and DATs, and download the maps.", L"Set Up", ui::pal::accent, kSetupOpen, ui::icon::check};
+    if (!s.retail() && s.accounts.empty() && !s.signin.empty())
+        return signing_in() ? Notice{L"Signing in", L"Finish in your browser.", L"", ui::pal::accent}
+                            : Notice{L"Not signed in", L"Sign in to play " + s.name + L".", directory::button(s.host), ui::pal::accent, kNewAccount};
+    if (!s.retail() && s.accounts.empty())
+        return {L"No account", L"Add your " + s.name + L" account to play.", L"Add Account", ui::pal::accent, kNewAccount, ui::icon::add};
     if (s.retail())
-        fact(r.left, cy, found && !install_.partial, found ? L"FINAL FANTASY XI" : L"FINAL FANTASY XI not found",
-             !found ? L"Not in the registry: show VanaCore where it is" : install_.partial ? install_.ffxi + L" (no FFXiMain.dll)" : install_.ffxi,
-             locate_here ? w - bw - 12 : w);
-    else
-        fact(r.left, cy, found, s.own ? L"Game files: its own client" : L"Game files: the retail install",
-             found ? install_.ffxi : s.own ? s.folder + L" isn't there" : L"Not in the registry: show VanaCore where it is",
-             locate_here ? w - bw - 12 : w);
-    if (locate_here) {
-        const D2D1_RECT_F b = D2D1::RectF(r.right - bw, cy - ui::kButtonH / 2, r.right, cy + ui::kButtonH / 2);
-        canvas_.button(b, L"Locate\x2026", ui::Button::Accent, t_of(kLocate), true, ui::icon::folder);
-        hits_.add(kLocate, b);
+        return {L"Welcome to VanaCore", L"Modern graphics, addons and a few comforts for FINAL FANTASY XI.", L"", ui::pal::accent};
+    return {L"Ready to play", L"Playing as " + s.accounts[s.account].user, L"", ui::pal::teal};
+}
+
+// The server's overview: what to do next, a card each for its game files, its account (Retail: VanaCore) and, set up from its
+// launcher's install, that install's game updates and its own addon; the game's tools and the server's link at the page's foot
+void Home::page_overview(const D2D1_RECT_F& r)
+{
+    if (setup_ != nullptr) { // (opened from here, for this server)
+        page_setup(r);
+        return;
     }
-    cy += row;
-    if (s.retail()) { // VanaCore beside the app
-        fact(r.left, cy, !game_.empty(), game_.empty() ? L"VanaCore not found" : L"VanaCore" + (vanacore_.empty() ? L"" : L" v" + vanacore_),
-             game_.empty() ? L"Put VanaCoreApp in VanaCore's folder" : game_, w);
-    } else { // its login, its accounts
-        fact(r.left, cy, true, L"Login: " + s.host,
-             L"XI Loader " + (s.version.empty() ? std::wstring(L"Auto: VanaCore's, or the one the server asks for") : s.version), w);
-        cy += row;
-        std::wstring names;
-        for (const Account& a : s.accounts)
-            names += (names.empty() ? L"" : L", ") + a.user;
-        if (!s.signin.empty()) { // (a website sign-in: signed in as, else its Sign In button)
-            const std::wstring label = signing_in() ? L"Signing In..." : directory::button(s.host);
-            const float sw = canvas_.compact_width(label);
-            fact(r.left, cy, !s.accounts.empty(), s.accounts.empty() ? L"Not signed in" : L"Signed in as " + s.accounts[s.account].user,
-                 L"On " + s.signin.substr(8) + L", in your browser", s.accounts.empty() ? w - sw - 12 : w);
-            if (s.accounts.empty()) {
-                const D2D1_RECT_F b = D2D1::RectF(r.right - sw, cy - ui::kCompactH / 2, r.right, cy + ui::kCompactH / 2);
-                canvas_.button(b, label, ui::Button::Glow, t_of(kNewAccount), !signing_in());
-                if (!signing_in())
-                    hits_.add(kNewAccount, b);
-            }
-        } else {
-            fact(r.left, cy, !s.accounts.empty(), s.accounts.size() == 1 ? L"1 account" : std::to_wstring(s.accounts.size()) + L" accounts",
-                 names.empty() ? L"None yet" : names, w);
-        }
+    if (extras_busy_ != updating()) // (its addon may have just been installed)
+        extras_busy_ = updating(), look_again();
+    const Server& s = current();
+    const float w = r.right - r.left;
+    const bool found = !install_.ffxi.empty();
+    const Notice n = overview_notice();
+    const float bh = canvas_.callout(r.left, r.top, w, n.title, L" ", n.tone);
+    float room = w - 24;
+    if (n.hit != 0) {
+        const bool site = n.hit == kNewAccount && n.icon == 0;
+        const float nw = canvas_.button_width(n.label, n.icon), cy = r.top + bh / 2;
+        const D2D1_RECT_F b = D2D1::RectF(r.right - 12 - nw, cy - ui::kButtonH / 2, r.right - 12, cy + ui::kButtonH / 2);
+        canvas_.button(b, n.label, site ? ui::Button::Glow : ui::Button::Accent, t_of(n.hit), true, n.icon);
+        hits_.add(n.hit, b);
+        room -= nw + 12;
     }
-    // the game's tools at the page's foot: its gamepad config, and its folder
+    canvas_.text(canvas_.fit(n.text, ui::Font::Small, room, false), ui::Font::Small, r.left + 12, r.top + 35, ui::rgb(ui::pal::text2));
+    // the cards, two to a row: at the left what's read from the install there is, at the right what VanaCore has
+    constexpr float kCardH = 78, kGap = 10;
+    const float cw = (w - kGap) / 2;
+    int card = 0;
+    const auto next = [&] {
+        const float x = r.left + (card % 2) * (cw + kGap), y = r.top + bh + 34 + (card / 2) * (kCardH + kGap);
+        ++card;
+        return D2D1::RectF(x, y, x + cw, y + kCardH);
+    };
+    const directory::Listing* const l = s.set_up ? directory::find(s.host) : nullptr;
+    const float hy = r.top + bh + 22;
+    canvas_.text(!s.own ? L"RETAIL INSTALL" : l != nullptr ? upper(l->name) + L" INSTALL" : L"GAME INSTALL", ui::Font::Label, r.left + 2,
+                 hy, ui::rgb(ui::pal::text2));
+    canvas_.text(L"VANACORE", ui::Font::Label, r.left + cw + kGap + 2, hy, ui::rgb(ui::pal::text2));
+    info_card(next(), ui::icon::gamepad, L"GAME", found ? L"FINAL FANTASY XI" : L"Not found",
+              install_.partial ? L"FFXiMain.dll is missing" : found ? parent(parent(install_.ffxi)) : s.own ? s.folder : L"Not installed",
+              !found ? ui::pal::rose : install_.partial ? ui::pal::amber : ui::pal::teal, !install_.partial);
+    if (s.retail()) {
+        info_card(next(), ui::icon::play, L"VERSION", game_.empty() ? L"Not found" : vanacore_.empty() ? L"Installed" : vanacore_,
+                  game_.empty() ? L"See the Errors tab" : dir_, game_.empty() ? ui::pal::rose : ui::pal::teal, !game_.empty());
+    } else {
+        const std::size_t count = s.accounts.size();
+        const std::wstring how = s.signin.empty() ? L"XI Loader " + (s.version.empty() ? std::wstring(L"Auto") : s.version) : s.signin.substr(8);
+        info_card(next(), 0, L"ACCOUNT",
+                  count != 0 ? s.accounts[s.account].user : s.signin.empty() ? L"No account" : L"Not signed in", count > 1 ? std::to_wstring(count) + L" accounts" : how, count == 0 ? ui::pal::amber : ui::pal::teal);
+    }
+    if (l != nullptr && !l->setup.addon.empty()) {
+        info_card(next(), ui::icon::sync, L"DATS", extras_overlay_ ? L"Installed" : L"Not installed",
+                  extras_overlay_ ? L"Update in the " + l->name + L" launcher" : L"Open Launcher to install them", extras_overlay_ ? ui::pal::teal : ui::pal::amber);
+        const bool there = !extras_addon_.empty();
+        info_card(next(), ui::icon::download, upper(l->setup.title), there ? L"Version " + extras_addon_ : updating() ? L"Downloading\x2026" : L"Not installed",
+                  there ? L"Updates automatically" : L"Restart the App to download it", there ? ui::pal::teal : ui::pal::amber);
+    }
+    // the game's tools at the page's foot: its gamepad config, its folder, its own launcher; the server's link at the right
     const float y = r.bottom - ui::kButtonH / 2, h = ui::kButtonH / 2;
-    const std::wstring pad = L"Gamepad Config", folder = L"Open Folder";
-    const float pw = canvas_.button_width(pad, ui::icon::gamepad), fw = canvas_.button_width(folder, ui::icon::folder);
-    const D2D1_RECT_F p = D2D1::RectF(r.left, y - h, r.left + pw, y + h);
-    canvas_.button(p, pad, ui::Button::Secondary, t_of(kPad), !install_.pad.empty(), ui::icon::gamepad);
-    if (!install_.pad.empty())
-        hits_.add(kPad, p);
-    const D2D1_RECT_F f = D2D1::RectF(p.right + 8, y - h, p.right + 8 + fw, y + h);
-    canvas_.button(f, folder, ui::Button::Secondary, t_of(kFfxiFolder), found, ui::icon::folder);
+    float x = r.left;
+    const auto tool = [&](int hit, const std::wstring& label, wchar_t icon) {
+        const D2D1_RECT_F b = D2D1::RectF(x, y - h, x + canvas_.button_width(label, icon), y + h);
+        canvas_.button(b, label, ui::Button::Secondary, t_of(hit), true, icon);
+        hits_.add(hit, b);
+        x = b.right + 8;
+    };
+    if (!launcher_.empty())
+        tool(kSetupLauncher, L"Open Launcher", ui::icon::open);
     if (found)
-        hits_.add(kFfxiFolder, f);
-    // the server's link at the right, purple (Retail: VanaCore's Discord)
+        tool(kFfxiFolder, L"Open Folder", ui::icon::folder);
+    if (!install_.pad.empty())
+        tool(kPad, L"Gamepad Config", ui::icon::gamepad);
     if (!s.retail() && s.link.empty())
         return;
-    const bool discord_link = s.retail() || s.link.find(L"discord") != std::wstring::npos;
+    const bool discord_link = s.retail() || s.link.find(L"discord") != std::wstring::npos; // (purple)
     const std::wstring label = discord_link ? L"Discord" : L"Website";
-    const float dw = canvas_.button_width(label, ui::icon::open);
-    const D2D1_RECT_F d = D2D1::RectF(r.right - dw, y - h, r.right, y + h);
-    canvas_.button(d, label, ui::Button::Purple, t_of(kDiscord), true, ui::icon::open);
+    const D2D1_RECT_F d = D2D1::RectF(r.right - canvas_.button_width(label, ui::icon::open), y - h, r.right, y + h);
+    canvas_.button(d, label, discord_link ? ui::Button::Purple : ui::Button::Secondary, t_of(kDiscord), true, ui::icon::open);
     hits_.add(kDiscord, d);
     tip(kDiscord, s.retail() ? L"VanaCore's Discord" : s.link);
 }
