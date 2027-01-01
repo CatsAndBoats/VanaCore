@@ -3590,12 +3590,9 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
         k.depth.zwrite = 0;
         if (k.depth.zenable)
             k.depth.zfunc = 4; /* D3DCMP_LESSEQUAL */
-        k.depth.stencil = k.depth.sfail = k.depth.szfail = k.depth.spass = k.depth.sfunc = k.depth.sread = k.depth.swrite = 0;
-        k.x8 = 0;
-        /* well in front of the wall it lies on, so this pass can't tie with the wall's depth at a shallow angle. It writes
-           only "nothing here", so a little too far forward costs nothing. (Added while a notice's bricks still came back as the
-           camera turned; what cured that was the late pass and the batches, draw_one below and d3d8_casters.h - whether this
-           bias alone ever mattered was not measured) */
+        k.depth.stencil = k.depth.sfail = k.depth.szfail = k.depth.spass = k.depth.sfunc = k.depth.sread = k.depth.swrite = 0, k.x8 = 0;
+        /* well in front of the wall it lies on, so this pass can't tie with the wall's depth at a shallow angle; it writes only
+           "nothing here", so too far forward costs nothing (whether the bias alone ever mattered was not measured) */
         k.zbias += 24;
     }
     else if (g_nout && k.lib.fs.nmap) /* the detail pass: the bent normal and z into the detail target, tested against the scene's depth */
@@ -4181,17 +4178,11 @@ static void draw_one(const GfxDraw* d)
         draw_encode(d);
         g_nout = 0, g_targets_bound = 0;
     }
-    /* A see-through piece of the world drawn over a normal-mapped surface, in no depth (a notice pinned to a wall): the wall's
-     * bent normal stayed in the detail target under it, and the effects that read it lit the paper as the wall's bricks - each
-     * joint and bevel through the notice, which came out a faint sheet of glass over the brickwork (Port Jeuno's notices on
-     * Stone Relief's walls, 2026-12-31). Drawn again into the detail target once it holds something, it leaves nothing there
-     * where it is more solid than clear (gfx_hlsl.c, nmap 9): the effects light it by the scene's plane, as any plain surface.
-     * A caster or not: in the game's late pass every mesh is one (d3d8_casters.h).
-     * Not one with a normal map of its own - a relief surface fading in at the draw distance over itself - which keeps what
-     * its solid pass wrote.
-     * A batch's too (ninst): two rows of the same notices in view at once go as one batch (gfx_d3d12_batch.h takes a blended
-     * piece that writes no depth), and left out here the wall's bricks came back through both whenever the camera saw both
-     * (Port Jeuno, 2027-01-01) */
+    /* A see-through piece drawn over a normal-mapped surface, in no depth (a notice pinned to a wall): the wall's bent normal
+     * stayed in the detail target under it and the effects lit the paper as the wall's bricks (Port Jeuno's notices on Stone
+     * Relief's walls). Drawn again into the detail target, it leaves nothing there where it is more solid than clear (nmap 9).
+     * A caster or not (d3d8_casters.h); not one with a normal map of its own, which keeps what its solid pass wrote. A batch's
+     * too (ninst): two rows of the same notices in view go as one batch, and left out here the bricks came back through both */
     else if (d->decal && !d->fs.nmap && !g_nout && g_nd_valid && g_fxs.fx != 0.0f && !g_rt_face && !g_rt_level &&
         depth_attachment() && nout_begin())
     {
@@ -5550,13 +5541,10 @@ static const char FX_HLSL_1[] =
      * find) each facet turned edge-on to the light came out lit on its own, a patchwork of lit triangles inside a room's
      * shadow. Ng: the normal from the depth (a normal map's would tilt a flat wall off its own plane); zq the depth's step
      * at P. No taps where the fade takes nothing anyway (sun_map's edge-on and steep test) */
-    /* The quarter unit is the surface's own, not the screen's: rp pixels is a quarter of a unit across the view, and along a
-     * wall seen at a shallow angle it is a unit or more - on a pier's side 60 pixels wide both steps left the wall from all of
-     * its middle, the fade took nothing there, and the maps' stripes stayed down it between two clean strips by its edges (Port
-     * Jeuno under a noon sun, sun_soft 0, 2026-12-31). Each axis steps by what a quarter unit of the plane through P covers
-     * along it (ra: the next pixel's ray met with that plane), never less than 2 pixels nor more than rp */
-    /* (edge-on and steep by the plane, Ng, as the stripes are the plane's: a normal map's bevel turned toward the light kept
-     * them on its own pixels) */
+    /* The quarter unit is the surface's own, not the screen's: along a wall seen at a shallow angle rp pixels is a unit or
+     * more, both steps left a narrow pier's side and the stripes stayed down its middle (Port Jeuno at noon, sun_soft 0).
+     * Each axis steps by what a quarter unit of the plane through P covers along it (ra), from 2 pixels to rp. Edge-on and
+     * steep are by the plane, Ng, as the stripes are the plane's: a normal map's bevel toward the light kept them */
     "float flank_ok(float2 px, float3 P, float3 Ng, float3 N, float dist, float zq) {\n"
     "  if (abs(dot(Ng, u.sunsh.xyz)) >= 0.25 || abs(dot(Ng, u.up.xyz)) >= 0.6) return 0.0;\n"
     "  float rp = max(0.25 * u.proj.y * 0.5 * u.vp.w / dist, 2.0), c = dot(Ng, P);\n"
