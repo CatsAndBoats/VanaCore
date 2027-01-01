@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+#include <vanacore/files.hpp>
+#include <vanacore/strings.hpp>
 #include <vanacore/version.hpp>
 
 #include "json.hpp"
@@ -39,6 +41,11 @@ std::string framework_dir(std::string_view framework)
 void register_association(const std::wstring& install_dir); // addonpkg_win.cpp
 
 namespace {
+
+using files::exists;
+using files::is_folder;
+using files::without_slash;
+using strings::lower_ascii;
 
 // publish_r2.py's limits (CatsAndBoats/cexi-addons): what the launcher publishes, a package may hold
 constexpr std::uint32_t kMaxFile = 32u * 1024 * 1024;
@@ -78,33 +85,6 @@ bool listed(const char* const (&list)[N], std::string_view word)
     return std::any_of(std::begin(list), std::end(list), [&](const char* each) { return word == each; });
 }
 
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
-
-std::wstring folder(std::wstring dir)
-{
-    while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/'))
-        dir.pop_back();
-    return dir;
-}
-
-bool is_dir(const std::wstring& path)
-{
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
-}
-
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
-
 bool read_small(const std::wstring& path, std::string& out, DWORD most)
 {
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -136,7 +116,7 @@ bool write_new(const std::wstring& path, const std::string& data, DWORD how = CR
 // Every folder of `path` made, its parents first
 bool make_dirs(const std::wstring& path)
 {
-    if (path.empty() || is_dir(path))
+    if (path.empty() || is_folder(path))
         return true;
     const size_t cut = path.find_last_of(L'\\');
     if (cut != std::wstring::npos && cut > 2 && !make_dirs(path.substr(0, cut)))
@@ -283,7 +263,7 @@ std::vector<std::string_view> split_path(std::string_view name)
 bool junk(const zipread::Entry& e)
 {
     for (const std::string_view part : split_path(e.name))
-        if (listed(kJunk, lower(part)))
+        if (listed(kJunk, lower_ascii(part)))
             return true;
     return split_path(e.name).back().starts_with("._"); // a Mac's resource fork beside a file
 }
@@ -297,7 +277,7 @@ std::string part_problem(std::string_view part)
         return "reaches outside its folder";
     if (part.back() == '.' || part.back() == ' ' || part.front() == ' ')
         return "has a name Windows can't hold";
-    const std::string stem = lower(part.substr(0, part.find('.')));
+    const std::string stem = lower_ascii(part.substr(0, part.find('.')));
     if (listed(kDevices, stem))
         return "is named for a Windows device (" + stem + ")";
     return {};
@@ -331,7 +311,7 @@ std::string entry_problem(const zipread::Entry& e, const std::string& name, bool
     if (parts.front() != name || (parts.size() < 2 && !e.directory()))
         return "is outside the " + what + "'s folder (" + name + "\\)";
     if (!e.directory()) {
-        const std::string file = lower(parts.back());
+        const std::string file = lower_ascii(parts.back());
         const size_t dot = file.rfind('.');
         const std::string type = dot == std::string::npos ? std::string() : file.substr(dot + 1);
         const bool ok = dot == std::string::npos ? listed(kBareNames, file) : listed(kExtensions, type) || (plugin && type == "dll");
@@ -569,7 +549,7 @@ bool check_entries(const zipread::Archive& a, Package& out)
             out.problem = "It can't be installed safely: " + clean(e.name, 120) + " " + why;
             return false;
         }
-        if (!seen.insert(lower(e.directory() ? e.name.substr(0, e.name.size() - 1) : e.name)).second) {
+        if (!seen.insert(lower_ascii(e.directory() ? e.name.substr(0, e.name.size() - 1) : e.name)).second) {
             out.problem = "It can't be installed safely: " + clean(e.name, 120) + " is in it twice (Windows' names ignore case)";
             return false;
         }
@@ -593,13 +573,13 @@ bool check_entries(const zipread::Archive& a, Package& out)
 
 std::wstring addon_dir(const std::wstring& install_dir, const std::string& name, const std::string& dir = "vanacore")
 {
-    return folder(install_dir) + L"\\addons\\" + wide(dir) + L"\\" + wide(name);
+    return without_slash(install_dir) + L"\\addons\\" + wide(dir) + L"\\" + wide(name);
 }
 
 // A plugin's folder, plugins\<place>\<name>: its DLL is the same path with ".dll" after it
 std::wstring plugin_dir(const std::wstring& install_dir, const Package& p)
 {
-    return folder(install_dir) + L"\\plugins\\" + wide(p.place) + L"\\" + wide(p.name);
+    return without_slash(install_dir) + L"\\plugins\\" + wide(p.place) + L"\\" + wide(p.name);
 }
 
 // The version the package that put `dir` there had (its .vcaddon.json), "?" when it doesn't say; empty when no package did
@@ -617,7 +597,7 @@ std::string packaged_version(const std::wstring& dir)
 // folder VanaCore loads Ashita's plugins from (plugins\vanacore, plugins\ashita), which this one takes the place of
 void check_plugin_here(const std::wstring& install_dir, Package& out)
 {
-    const std::wstring plugins = folder(install_dir) + L"\\plugins\\", name = wide(out.name);
+    const std::wstring plugins = without_slash(install_dir) + L"\\plugins\\", name = wide(out.name);
     const std::wstring own = plugins + L"vanacore\\" + name;
     if (exists(own + L".dll") && !exists(own + L"\\" + kMarker)) { // (no package put it there)
         out.problem = out.name + " comes with VanaCore: a package can't replace it";
@@ -673,23 +653,54 @@ void check_addon_here(const std::wstring& install_dir, Package& out)
         out.installed_version = "?";
 }
 
+// The version of the VanaCore in `install_dir`: this one's, or another folder's (the card's pencil), read from its DLL's
+// ProductVersion
+std::string vanacore_version(const std::wstring& install_dir)
+{
+    const std::wstring dll = without_slash(install_dir) + L"\\VanaCore.Core.dll";
+    std::string version = narrow(kVersion);
+    HMODULE self = nullptr;
+    wchar_t own[MAX_PATH * 2] = {};
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&vanacore_version), &self);
+    GetModuleFileNameW(self, own, static_cast<DWORD>(std::size(own)));
+    if (_wcsicmp(own, dll.c_str()) == 0)
+        return version;
+    HMODULE there = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
+    if (there == nullptr)
+        return version;
+    HRSRC found = FindResourceW(there, MAKEINTRESOURCEW(VS_VERSION_INFO), RT_VERSION);
+    HGLOBAL loaded = found != nullptr ? LoadResource(there, found) : nullptr;
+    if (const auto* text = loaded != nullptr ? static_cast<const wchar_t*>(LockResource(loaded)) : nullptr) {
+        const std::wstring_view all(text, SizeofResource(there, found) / sizeof(wchar_t));
+        const std::wstring_view key(L"ProductVersion");
+        const size_t at = all.find(key);
+        const size_t from = at == std::wstring_view::npos ? at : all.find_first_not_of(L'\0', at + key.size());
+        if (from != std::wstring_view::npos)
+            version = narrow(std::wstring(all.substr(from, all.find(L'\0', from) - from)));
+    }
+    FreeLibrary(there);
+    return version;
+}
+
 // What's there already, whatever put it there (a package, the launcher, a copy by hand): installed_version. And the problem
 // when a package can't go there. `own`: the addon's update of itself (install_own), whose name may be a reserved one.
 // `manifest`: the package has one
 void check_here(const std::wstring& install_dir, Package& out, bool own, bool manifest)
 {
     const std::string shown = out.title.empty() ? out.name : out.title;
-    if (!own && !out.plugin && out.dir == "vanacore" && listed(kReserved, lower(out.name))) {
+    if (!own && !out.plugin && out.dir == "vanacore" && listed(kReserved, lower_ascii(out.name))) {
         out.problem = out.name + " is one of VanaCore's own addons: a package can't replace it";
         return;
     }
-    if ((out.dir == "ashita" && listed(kReservedAshita, lower(out.name))) ||
-        (out.dir == "windower" && listed(kReservedWindower, lower(out.name)))) {
+    if ((out.dir == "ashita" && listed(kReservedAshita, lower_ascii(out.name))) ||
+        (out.dir == "windower" && listed(kReservedWindower, lower_ascii(out.name)))) {
         out.problem = out.name + " is one of " + (out.dir == "ashita" ? "Ashita's" : "Windower's") + " libraries: a package can't replace it";
         return;
     }
-    if (!out.min_vanacore.empty() && compare_versions(utf8(kVersion), out.min_vanacore) < 0) {
-        out.problem = shown + " needs VanaCore " + out.min_vanacore + " or newer; this is " + utf8(kVersion);
+    const std::string version = out.min_vanacore.empty() ? std::string() : vanacore_version(install_dir);
+    if (!out.min_vanacore.empty() && compare_versions(version, out.min_vanacore) < 0) {
+        out.problem = shown + " needs VanaCore " + out.min_vanacore + " or newer; this is " + version;
         return;
     }
     if (out.plugin) {
@@ -725,7 +736,7 @@ std::string origin(const std::wstring& path)
     if (read_small(path + L".from", from, 2048) && !clean(from, 600).empty())
         return clean(from, 600);
     from = downloaded_from(path);
-    return from.empty() ? utf8(path) : from;
+    return from.empty() ? narrow(path) : from;
 }
 
 // The package read and checked (a.k.a. inspect, keeping the archive for install)
@@ -772,7 +783,7 @@ bool read_package(const std::wstring& install_dir, const std::wstring& path, Pac
     if (o != nullptr && !o->sha256.empty()) {
         // (the bytes read, the ones every check below and the install use)
         const std::string got = sha256_hex(a.data);
-        if (got.empty() || lower(got) != lower(o->sha256)) {
+        if (got.empty() || lower_ascii(got) != lower_ascii(o->sha256)) {
             out.problem = got.empty() ? "Its SHA-256 can't be worked out" : "It isn't the file the site lists: its SHA-256 differs";
             return false;
         }
@@ -936,6 +947,23 @@ void carry_over(const std::wstring& from, const std::wstring& to)
     FindClose(find);
 }
 
+// MoveFileExW, waited for up to 3 seconds while another program has the file, or one in the folder, open: a virus scanner or
+// Windows' search reads a file just written, and Windows moves no folder with an open file in it (error 5)
+bool move_when_free(const std::wstring& from, const std::wstring& to, DWORD flags = 0)
+{
+    const ULONGLONG until = GetTickCount64() + 3000;
+    for (;;) {
+        if (MoveFileExW(from.c_str(), to.c_str(), flags))
+            return true;
+        const DWORD error = GetLastError();
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) || GetTickCount64() >= until) {
+            SetLastError(error);
+            return false;
+        }
+        Sleep(50);
+    }
+}
+
 // swap_in for a plugin: the unpacked folder put at plugins\<place>\<name>\ and its <name>.dll moved out beside it, where
 // the host loads it from; the old folder and DLL (if any) moved to backups\plugins first, and what the old folder had
 // that the package hasn't carried over. False with `error`, the old ones back in place.
@@ -943,39 +971,39 @@ bool swap_in_plugin(const std::wstring& install_dir, const Package& p, const std
                     std::wstring& kept)
 {
     const std::wstring dir = plugin_dir(install_dir, p), dll = dir + L".dll", file = L"\\" + wide(p.name) + L".dll";
-    const std::wstring backups = folder(install_dir) + L"\\backups\\plugins";
+    const std::wstring backups = without_slash(install_dir) + L"\\backups\\plugins";
     const bool had_dir = exists(dir), had_dll = exists(dll);
     std::wstring backup;
     if (had_dir || had_dll) {
         backup = backup_path(backups, p);
-        if (!make_dirs(backups) || !(had_dir ? MoveFileExW(dir.c_str(), backup.c_str(), 0) != 0 : make_dirs(backup))) {
+        if (!make_dirs(backups) || !(had_dir ? move_when_free(dir, backup) : make_dirs(backup))) {
             error = "the installed " + p.name + " can't be moved aside (a file in it is open?)";
             return false;
         }
     }
     const auto undo = [&] { // the new folder back where it was unpacked (the caller removes it), the old one in its place
-        MoveFileExW(dir.c_str(), staging.c_str(), 0);
+        move_when_free(dir, staging);
         if (had_dir)
-            MoveFileExW(backup.c_str(), dir.c_str(), 0);
+            move_when_free(backup, dir);
         else if (!backup.empty())
             RemoveDirectoryW(backup.c_str());
     };
-    if (!MoveFileExW(staging.c_str(), dir.c_str(), 0)) {
+    if (!move_when_free(staging, dir)) {
         error = "it can't be put in place (error " + std::to_string(GetLastError()) + ")";
         undo();
         return false;
     }
     if (had_dir)
         carry_over(backup, dir);
-    if (had_dll && !MoveFileExW(dll.c_str(), (backup + file).c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    if (had_dll && !move_when_free(dll, backup + file, MOVEFILE_REPLACE_EXISTING)) {
         error = "the installed " + p.name + ".dll can't be moved aside (the plugin is loaded?)";
         undo();
         return false;
     }
-    if (!MoveFileExW((dir + file).c_str(), dll.c_str(), 0)) {
+    if (!move_when_free(dir + file, dll)) {
         error = "its DLL can't be put in place (error " + std::to_string(GetLastError()) + ")";
         if (had_dll)
-            MoveFileExW((backup + file).c_str(), dll.c_str(), 0);
+            move_when_free(backup + file, dll);
         undo();
         return false;
     }
@@ -992,19 +1020,19 @@ bool swap_in(const std::wstring& install_dir, const Package& p, const std::wstri
              std::wstring& kept)
 {
     const std::wstring target = addon_dir(install_dir, p.name, p.dir);
-    const std::wstring backups = folder(install_dir) + L"\\backups\\addons" + (p.dir == "vanacore" ? std::wstring() : L"\\" + wide(p.dir));
+    const std::wstring backups = without_slash(install_dir) + L"\\backups\\addons" + (p.dir == "vanacore" ? std::wstring() : L"\\" + wide(p.dir));
     std::wstring backup;
     if (exists(target)) {
         backup = backup_path(backups, p);
-        if (!make_dirs(backups) || !MoveFileExW(target.c_str(), backup.c_str(), 0)) {
+        if (!make_dirs(backups) || !move_when_free(target, backup)) {
             error = "the installed " + p.name + " can't be moved aside (a file in it is open?)";
             return false;
         }
     }
-    if (!MoveFileExW(staging.c_str(), target.c_str(), 0)) {
+    if (!move_when_free(staging, target)) {
         error = "it can't be put in place (error " + std::to_string(GetLastError()) + ")";
         if (!backup.empty())
-            MoveFileExW(backup.c_str(), target.c_str(), 0);
+            move_when_free(backup, target);
         return false;
     }
     if (!backup.empty() && !own)
@@ -1026,7 +1054,7 @@ ULONGLONG g_next_look = 0;
 
 std::wstring running_name(const std::wstring& install_dir)
 {
-    std::wstring dir = folder(install_dir);
+    std::wstring dir = without_slash(install_dir);
     CharLowerBuffW(dir.data(), static_cast<DWORD>(dir.size()));
     unsigned long long h = 1469598103934665603ull;
     for (const wchar_t c : dir)
@@ -1072,26 +1100,6 @@ const char kInboxReadme[] =
 
 } // namespace
 
-std::string utf8(const std::wstring& text)
-{
-    if (text.empty())
-        return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(std::max(n, 0)), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
-
-std::wstring wide(const std::string& text)
-{
-    if (text.empty())
-        return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring out(static_cast<size_t>(std::max(n, 0)), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), n);
-    return out;
-}
-
 bool inspect(const std::wstring& install_dir, const std::wstring& path, Package& out, bool own, const Options* options)
 {
     zipread::Archive a;
@@ -1115,7 +1123,7 @@ bool install_as(const std::wstring& install_dir, const Package& package, std::st
         return false;
     }
     const std::wstring beside = p.plugin ? L"\\plugins\\" + wide(p.place) : L"\\addons\\" + wide(p.dir);
-    const std::wstring staging = folder(install_dir) + beside + L"\\." + wide(p.name) + L".installing";
+    const std::wstring staging = without_slash(install_dir) + beside + L"\\." + wide(p.name) + L".installing";
     if (exists(staging))
         remove_tree(staging);
     Aside other; // the copy in another folder, which this one takes the place of
@@ -1156,7 +1164,7 @@ bool install_own(const std::wstring& install_dir, const Package& package, std::w
 bool restore_own(const std::wstring& install_dir, const std::string& name, const std::wstring& backup)
 {
     const std::wstring target = addon_dir(install_dir, name);
-    const std::wstring failed = folder(install_dir) + L"\\addons\\vanacore\\." + wide(name) + L".failed";
+    const std::wstring failed = without_slash(install_dir) + L"\\addons\\vanacore\\." + wide(name) + L".failed";
     if (backup.empty() || !exists(backup))
         return false;
     if (exists(failed))
@@ -1177,7 +1185,7 @@ bool load_at_start(const std::wstring& install_dir, const std::string& name, con
 {
     const std::string load = host.empty() ? "/addon load " : "/plugin load ";
     const std::string word = host.empty() ? (dir.empty() ? std::string("vanacore") : dir) : host; // the line's last word
-    const std::wstring scripts = folder(install_dir) + L"\\scripts";
+    const std::wstring scripts = without_slash(install_dir) + L"\\scripts";
     const std::wstring path = scripts + L"\\" + std::wstring(boot.begin(), boot.end());
     std::string text;
     if (!read_script(path, text)) { // there, but not read whole: left as it is
@@ -1208,7 +1216,7 @@ bool load_at_start(const std::wstring& install_dir, const std::string& name, con
 
 std::wstring inbox(const std::wstring& install_dir)
 {
-    return folder(install_dir) + L"\\addons\\install";
+    return without_slash(install_dir) + L"\\addons\\install";
 }
 
 bool queue(const std::wstring& install_dir, const std::wstring& path, std::string& error)
@@ -1224,7 +1232,7 @@ bool queue(const std::wstring& install_dir, const std::wstring& path, std::strin
     write_new(target + L".from", origin(path), CREATE_ALWAYS);
     const std::wstring part = target + L".part";
     if (!CopyFileW(path.c_str(), part.c_str(), FALSE) || !MoveFileExW(part.c_str(), target.c_str(), 0)) {
-        error = "it can't be copied into " + utf8(dir) + " (error " + std::to_string(GetLastError()) + ")";
+        error = "it can't be copied into " + narrow(dir) + " (error " + std::to_string(GetLastError()) + ")";
         DeleteFileW(part.c_str());
         DeleteFileW((target + L".from").c_str());
         return false;
@@ -1234,7 +1242,7 @@ bool queue(const std::wstring& install_dir, const std::wstring& path, std::strin
 
 void start(const wchar_t* install_dir)
 {
-    g_install = folder(install_dir != nullptr ? install_dir : L"");
+    g_install = without_slash(install_dir != nullptr ? install_dir : L"");
     if (g_install.empty())
         return;
     g_running = CreateMutexW(nullptr, FALSE, running_name(g_install).c_str());

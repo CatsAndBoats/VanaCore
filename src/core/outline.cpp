@@ -117,12 +117,6 @@ void keep_in(const Box& limit, float& x0, float& y0, float bw, float bh, unsigne
     y0 = std::clamp(y0, top, std::max(top, bottom - bh));
 }
 
-bool arrow_down()
-{
-    return ImGui::IsKeyDown(ImGuiKey_LeftArrow) || ImGui::IsKeyDown(ImGuiKey_RightArrow) || ImGui::IsKeyDown(ImGuiKey_UpArrow) ||
-           ImGui::IsKeyDown(ImGuiKey_DownArrow);
-}
-
 // At the frame's first box: last frame's Shift + press given to the smallest box under it, held from now as if pressed
 // this frame (where in it it was taken, the click, and every picked box going with it, from where each was last drawn)
 void take_grab(int frame)
@@ -484,6 +478,12 @@ bool draw(const char* id, const Box& box, int cells, Drag& drag)
     // (how to use the boxes is in the HUD Manager window's foot, vana\hud.lua: no hint over them but a docked one's)
     g_corner[id] = ImVec2(x0, y0);
     return true;
+}
+
+bool arrow_down()
+{
+    return ImGui::IsKeyDown(ImGuiKey_LeftArrow) || ImGui::IsKeyDown(ImGuiKey_RightArrow) || ImGui::IsKeyDown(ImGuiKey_UpArrow) ||
+           ImGui::IsKeyDown(ImGuiKey_DownArrow);
 }
 
 } // namespace vanacore::outline

@@ -14,8 +14,8 @@ remove a pattern, change its row here in the same commit.
 - [How it survives retail](#how-it-survives-retail): what keeps a pattern working across builds
 - [Watch list](#watch-list): what the audit can't check, and what could break on the next patch
 - [Adding a signature](#adding-a-signature)
-- [The catalogue](#the-catalogue): every feature, its patterns and what it does with them (134 sections, 462
-  pattern rows: about 392 different patterns, some used by more than one feature or by Ashita's table too)
+- [The catalogue](#the-catalogue): every feature, its patterns and what it does with them (135 sections, 465
+  pattern rows: about 395 different patterns, some used by more than one feature or by Ashita's table too)
 
 ## How it works
 
@@ -408,6 +408,7 @@ under each.
 | [Item details pictures and type row (`src/core/tipicons.cpp`)](#item-details-pictures-and-type-row-srccoretipiconscpp) | 2 |
 | [Game window reading (`src/core/gamewin.cpp`)](#game-window-reading-srccoregamewincpp) | 4 |
 | [Jobs in the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)](#jobs-in-the-player-lists-srccoregamewin_playersh-included-by-gamewincpp) | 4 |
+| [Every line of the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)](#every-line-of-the-player-lists-srccoregamewin_playersh-included-by-gamewincpp) | 3 |
 | [Game UI input dispatch hook (`src/core/gameui.cpp`)](#game-ui-input-dispatch-hook-srccoregameuicpp) | 1 |
 
 **[Party, buttons, network, login and compat](#party-buttons-network-login-and-compat)**
@@ -2315,6 +2316,21 @@ Hard-coded mouse object fields: `+0x4D` state (5 camera drag, 3/6 scroll bars), 
 **Retail:** each matches once in the two retail builds checked (2026-12-28), the tests at the same distances. If any of the four is missing or elsewhere, neither function is hooked and `players` stays empty.
 **Hard-coded structure offsets:** the player: `+0` bit `0x40` jobs given, `+4` name, `+0x20` main job, `+0x21` sub job, `+0x22` main level, `+0x23` sub level, `+0x30` search flags (`0x4000` = `/anon`). Ids from 23 (Monstrosity) on have no picture.
 
+#### Every line of the player lists (`src/core/gamewin_players.h`, included by `gamewin.cpp`)
+
+**Setting:** Lua API `vana.gameui.window(...).all_players` (and `vana.gameui.watch`).
+**What it does:** Reads the list a window shows straight from the game's list object, every line the server has sent and not only those on screen. Nothing is hooked, written or asked of the server. It logs `Game windows: the player lists' lines found` or `NOT found` once.
+
+| Signature | Finds | Pattern | Then |
+|---|---|---|---|
+| `kListDraw` | a list's draw (0x101F5180), the same for every kind of list | `83 EC 08 56 8B F1 8A 4E 46 8B 06 51 8B CE FF 50 54 66 83 7E 20 00 75 42` | a window is a list when its owner's vtable `+0x10` is this |
+| `kListLines` | that draw's walk over the lines (0x101F52B3) | `8B 4E 38 57 56 03 CD E8 ?? ?? ?? ?? 0F BF 4E 16 47 3B F9 7C D3 0F BF 56 26 8B 44 24 14 03 DA 0F BF 4E 1C 40 83 C5 54` | must be at `kListDraw + 0x133` |
+| `kListCell` | a line's draw taking a column's value and type (0x101F3323, past the bytes `itemrarity.cpp` detours) | `8B 5C BE 28 85 DB 0F 84 ?? ?? ?? ?? 0F BE 04 37 48 83 F8 ?? 0F 87` | must be there |
+
+**CatsEyeXI address:** `FFXiMain.dll+0x1F5180` (kListDraw), `+0x1F52B3` (kListLines), `+0x1F3323` (kListCell).
+**Retail:** each matches once in the build of header 0x6B113B4B (checked offline), `kListLines` at the same distance. If any of the three is missing or elsewhere, `all_players` stays empty.
+**Hard-coded structure offsets:** the window's owner `+0xC`; the owner's window `+8`, draw in its vtable `+0x10`, count of lines `+0x20` (short), lines `+0x38` (`0x54` bytes each); a line's column types `+0` (8 bytes, `0x10` the jobs'), colours `+8`, values `+0x28`; the player's zone `+0x28` (short), the rest as above.
+
 #### Game UI input dispatch hook (`src/core/gameui.cpp`)
 
 **Setting:** Lua API `vana.gameui.on` and `catch` (installed when an addon adds a trigger).
@@ -2418,14 +2434,14 @@ Hard-coded mouse object fields: `+0x4D` state (5 camera drag, 3/6 scroll bars), 
 #### Search results' text (`src/core/searchtext.cpp`)
 
 **Setting:** `[client] search.font`.
-**What it does:** Detours the text draw that cuts to a room, the first time the search results' window (`menu    scresult`) is drawn with its True Font on. While that window is drawn a name is kept as VanaCore's own text and the game draws nothing; anywhere else the draw runs as before. Not undone. It logs `True Font: the search results' names' draw hooked` or `NOT found` once. The window's areas and its count come through `kCentredText` (`chatfont.cpp`), its jobs, races, flags and ranks through `kJobs` and `kJobsOther` (`gamewin_players.h`), and the small pictures after a name through the plain shape draw (`buttons.cpp`). All are kept until the window is drawn, then laid out a row at a time.
+**What it does:** Detours the text draw that cuts to a room, the first time the search results' window (`menu    scresult`) or the Link List (`menu    link12  `) is drawn with its True Font on. While either is drawn a name is kept as VanaCore's own text and the game draws nothing; anywhere else the draw runs as before. Not undone. It logs `True Font: the search results' names' draw hooked` or `NOT found` once. The window's areas and its count come through `kCentredText` (`chatfont.cpp`), its jobs, races, flags and ranks through `kJobs` and `kJobsOther` (`gamewin_players.h`), and the small pictures after a name through the plain shape draw (`buttons.cpp`). All are kept until the window is drawn, then laid out a row at a time.
 
 | Signature | Finds | Pattern | Then |
 |---|---|---|---|
 | `kRoomText` (`searchtext.cpp`) | the text draw that cuts to a room (cdecl: room, x, y, text, colour; its end back) | `8B 54 24 10 83 EC 10 85 D2 75 09 0F BF 44 24 18 83 C4 10 C3 53 55 56 57 6A 00 E8` | `detour(at, 7, room_text_hook)` |
 
 **CatsEyeXI address:** `FFXiMain.dll+0x1C84B0` (kRoomText); its call for the results' names is at `+0x1F41E5`.
-**Hard-coded:** the listed player's nation `+0x1C`, race `+0x1D`, rank `+0x1E`, main job `+0x20`, sub job `+0x21`, their levels `+0x22` and `+0x23`, the master level `+0x24` (bit 0 of `+0x25`: known), the search's flags `+0x30`; the window's columns (names 150, the small pictures 238 and 6 apart, areas 270 from its rows' left).
+**Hard-coded:** the listed player's nation `+0x1C`, race `+0x1D`, rank `+0x1E`, main job `+0x20`, sub job `+0x21`, their levels `+0x22` and `+0x23`, the master level `+0x24` (bit 0 of `+0x25`: known), the search's flags `+0x30`; the window's columns (names 150, the small pictures 238 and 6 apart, areas 270 from its rows' left); the Link List's columns (jobs 18, one small picture 156, names 160, areas 270, 3 in from the window; the game's table is at `+0x37D214`).
 
 #### Party member TP bar (`src/core/tpbar.cpp`)
 

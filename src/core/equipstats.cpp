@@ -671,12 +671,11 @@ void gear(std::vector<int>& sums)
 
 void ask()
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    if (!packets::ready() || !game::party(members, alliance) || !members[0].active || members[0].id == 0)
+    game::PartyMember me;
+    if (!packets::ready() || !game::local_member(me) || !me.active || me.id == 0)
         return;
     std::uint8_t packet[16] = {};
-    const std::uint32_t id = members[0].id, index = members[0].target_index;
+    const std::uint32_t id = me.id, index = me.target_index;
     std::memcpy(packet + 4, &id, 4);
     std::memcpy(packet + 8, &index, 4);
     packet[0x0C] = kCheckParam;

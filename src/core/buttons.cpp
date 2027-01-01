@@ -15,6 +15,7 @@
 #include "buttonfit.hpp"
 #include "chatfont.hpp"
 #include "d3d8.hpp"
+#include "greylabels.hpp"
 #include "imports.hpp"
 #include "itemslot.hpp"
 #include "jplabels.hpp"
@@ -827,6 +828,9 @@ bool on_quad(const char* quad, int& x, int& y, float sx, float sy, std::uint32_t
 {
     if (g_now.button) // (True Font's: a label that would run past its button is drawn smaller, buttonfit.cpp)
         buttonfit::set_room(room_of(x, sx));
+    const bool grey = greylabels::grey(quad); // (an option that can't be chosen: its own grey, under the cursor too)
+    if (grey)
+        colour = (colour & 0xFF000000) | kNeutral;
     if (!g_now.active)
         return false;
     if (starts(quad, kBar, sizeof kBar - 1)) {
@@ -845,7 +849,8 @@ bool on_quad(const char* quad, int& x, int& y, float sx, float sy, std::uint32_t
     }
     if (!starts(quad, kFont, sizeof kFont - 1))
         return false;
-    recolour_label(quad, colour, flags);
+    if (!grey)
+        recolour_label(quad, colour, flags);
     if (g_now.flat && !g_now.wells) { // buttons.text.x, .y: the label moved in its box (True Font's letters with it)
         x += static_cast<int>(std::lround(g_style->text_x * sx));
         y += static_cast<int>(std::lround(g_style->text_y * sy));

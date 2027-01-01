@@ -8,9 +8,12 @@
 #include <cstring>
 #include <mutex>
 #include <set>
+#include "scan.hpp"
 
 namespace vanacore::asm_text {
 namespace {
+
+using scan::write_code;
 
 // Caves are AsmJit's own executable memory, as Ashita's are: made and freed by its runtime.
 asmjit::JitRuntime& runtime()
@@ -38,18 +41,6 @@ bool parse(const std::string& text, asmjit::CodeHolder& code, std::uint64_t base
         return false;
     }
     return true;
-}
-
-// Writes `size` bytes at `address`, the page made writable for it, and has the processor see them as code.
-void write_code(std::uintptr_t address, const void* data, std::size_t size)
-{
-    auto* at = reinterpret_cast<void*>(address);
-    DWORD protect = 0;
-    if (!VirtualProtect(at, size, PAGE_EXECUTE_READWRITE, &protect))
-        return;
-    std::memcpy(at, data, size);
-    VirtualProtect(at, size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), at, size);
 }
 
 } // namespace

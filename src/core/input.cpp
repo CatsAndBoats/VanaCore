@@ -30,6 +30,7 @@
 #include "outline.hpp"
 #include "plugins.hpp"
 #include "registry.hpp"
+#include "rumble.hpp"
 #include "ui.hpp"
 #include "window.hpp"
 
@@ -168,6 +169,8 @@ HRESULT STDMETHODCALLTYPE enum_devices(IDirectInput8A* self, DWORD type, LPDIENU
         const bool by_game = pads_only && searched_by_game(callback);
         if (by_game && !g_is_xinput_tried.exchange(true))
             hook_is_xinput();
+        if (by_game)
+            recount_xinput(callback);
         const ULONGLONG retry_ms = g_retry_ms.load(std::memory_order_relaxed);
         if (!pads_only || retry_ms == 0)
             return g_enum_devices(self, type, callback, context, flags);
@@ -252,14 +255,6 @@ std::atomic<bool> g_logged_di_mouse{false};
 std::atomic<bool> g_logged_di_state{false};
 std::atomic<bool> g_logged_di_data{false};
 
-bool buttons_down()
-{
-    for (int key : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
-        if ((GetAsyncKeyState(key) & 0x8000) != 0)
-            return true;
-    return false;
-}
-
 // True when VanaCore's UI has the mouse: it's over a block_mouse box with no button held, or a press
 // that began over one is still held. A press that began over the game stays the game's.
 bool ui_has_mouse()
@@ -277,7 +272,7 @@ bool ui_has_mouse()
         }
         over = ui::blocks_mouse(at.x, at.y);
     }
-    const bool down = buttons_down();
+    const bool down = window::any_button_down();
     if (down && !g_was_down)
         g_press_on_ui = over;
     g_was_down = down;
@@ -293,7 +288,7 @@ bool press_taken()
 {
     if (!g_taken_press)
         return false;
-    if (!buttons_down()) {
+    if (!window::any_button_down()) {
         g_taken_press = false;
         return false;
     }
@@ -968,6 +963,8 @@ FARPROC WINAPI get_proc_address(HMODULE module, LPCSTR name)
         g_xinput_get_state = reinterpret_cast<XInputGetStateFn>(proc);
         return reinterpret_cast<FARPROC>(static_cast<XInputGetStateFn>(&xinput_read));
     }
+    if (std::strcmp(name, "XInputSetState_") == 0)
+        return rumble::wrap_set_state(proc);
     return proc;
 }
 
@@ -1490,6 +1487,7 @@ BOOL CALLBACK list_collect(LPCDIDEVICEINSTANCEA device, LPVOID context)
         listed.info.name = device->tszInstanceName;
         listed.info.product = device->tszProductName;
         listed.info.type = device->dwDevType;
+        listed.info.usb = listed.product;
         static_cast<std::vector<Listed>*>(context)->push_back(std::move(listed));
     }
     return DIENUM_CONTINUE;
@@ -1759,8 +1757,8 @@ bool apply_gamepad(const GamepadSettings& settings, std::string& why)
 namespace {
 
 // The mode setter's first read is MOV AL,[the gamepad switch] (A0, then the address, relocated with the module): the
-// switches' bytes, the gamepad's first and XInput's 4 on (FUN_10005490's 0x10453AC4 and 0x10453AC8)
-bool read_pad_switches(HMODULE game, const BYTE* code, bool& on, bool& xinput)
+// switches' bytes, the gamepad's first, XInput's 4 on and force feedback's 5 on (FUN_10005490's 0x10453AC4, AC8 and AC9)
+bool read_pad_switches(HMODULE game, const BYTE* code, GameGamepad& out)
 {
     __try {
         const auto base = reinterpret_cast<uintptr_t>(game);
@@ -1768,10 +1766,11 @@ bool read_pad_switches(HMODULE game, const BYTE* code, bool& on, bool& xinput)
         const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
         DWORD at = 0;
         std::memcpy(&at, code + 4, sizeof at);
-        if (at < base || at + 5 > base + nt->OptionalHeader.SizeOfImage)
+        if (at < base || at + 6 > base + nt->OptionalHeader.SizeOfImage)
             return false;
-        on = *reinterpret_cast<const volatile BYTE*>(at) != 0;
-        xinput = *reinterpret_cast<const volatile BYTE*>(at + 4) != 0;
+        out.on = *reinterpret_cast<const volatile BYTE*>(at) != 0;
+        out.xinput = *reinterpret_cast<const volatile BYTE*>(at + 4) != 0;
+        out.rumble = *reinterpret_cast<const volatile BYTE*>(at + 5) != 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1788,7 +1787,7 @@ GameGamepad game_gamepad()
         return out;
     const BYTE* code = reinterpret_cast<const BYTE*>(game) + kModeSetter.rva;
     if (pad_setter_known(code, kModeSetter))
-        out.known = read_pad_switches(game, code, out.on, out.xinput);
+        out.known = read_pad_switches(game, code, out);
     return out;
 }
 
@@ -1813,6 +1812,11 @@ void disable_gamepads(bool off)
 bool gamepads_disabled()
 {
     return pads_off();
+}
+
+bool gamepads_quiet()
+{
+    return controllers_quiet();
 }
 
 void install(const wchar_t* ini)
@@ -1914,10 +1918,15 @@ bool modal_quiet()
     const ULONGLONG until = g_modal_quiet_until;
     if (until == 0)
         return false;
-    if (GetTickCount64() < until || buttons_down())
+    if (GetTickCount64() < until || window::any_button_down())
         return true;
     g_modal_quiet_until = 0;
     return false;
+}
+
+void modal_frame()
+{
+    modal_quiet();
 }
 
 void hide_key(unsigned scan_code)

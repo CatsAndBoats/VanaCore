@@ -11,6 +11,8 @@
 // game files, server, XI Loader, Pivot overlays and Ashita / Windower addons found; the addons copied into VanaCore when it's
 // saved), or by hand. The same form edits one.
 #include "directory.h"
+#include "../../src/shared/vanacore/strings.hpp"
+#include "../../src/shared/vanacore/files.hpp"
 #include "home.h"
 #include "net.h"
 #include "signin.h"
@@ -42,6 +44,12 @@ namespace vcapp {
 
 namespace {
 
+using vanacore::files::exists;
+using vanacore::files::is_folder;
+using vanacore::files::this_module;
+using vanacore::strings::trimmed;
+using vanacore::files::parent;
+
 constexpr std::size_t kNameMost = 40, kHostMost = 128, kLinkMost = 200, kUserMost = 64, kPasswordMost = 128, kOtpMost = 400; // the fields' most (a One-Time Password key may be pasted as its otpauth:// link)
 
 // The XI Loader versions the form offers ("": Auto); VanaCore's login speaks 2.x and 3.x
@@ -55,46 +63,15 @@ constexpr LoginVersion kVersions[] = {{L"", L"Auto"},        {L"3.0.0", L"3.0.0"
 constexpr std::uint32_t kTiles[][2] = {{0x9B6BFF, 0xFFFFFF}, {0xEE6F78, 0xFFFFFF}, {0x5FD3B3, 0x0B1020},
                                        {0x7AA2F7, 0x0B1020}, {0xE8B45C, 0x1A1408}, {0x2F8F7A, 0xFFFFFF}};
 
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
-
-bool is_folder(const std::wstring& path)
-{
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
-}
-
 bool same(const std::wstring& a, const std::wstring& b)
 {
     return _wcsicmp(a.c_str(), b.c_str()) == 0;
-}
-
-std::wstring trimmed(const std::wstring& s)
-{
-    const std::size_t a = s.find_first_not_of(L" \t"), b = s.find_last_not_of(L" \t");
-    return a == std::wstring::npos ? std::wstring() : s.substr(a, b - a + 1);
-}
-
-std::wstring parent(const std::wstring& path)
-{
-    const std::size_t at = path.find_last_of(L"\\/");
-    return at == std::wstring::npos ? std::wstring() : path.substr(0, at);
 }
 
 std::wstring leaf(const std::wstring& path)
 {
     const std::size_t at = path.find_last_of(L"\\/");
     return at == std::wstring::npos ? path : path.substr(at + 1);
-}
-
-HMODULE module_self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&module_self), &module);
-    return module;
 }
 
 // The keys of a section of `ini`, in their numbers' order when they're numbers
@@ -902,7 +879,7 @@ void Home::close_form(bool save)
         if (!s.icon.empty() && _wcsnicmp(s.icon.c_str(), folder.c_str(), folder.size()) != 0) {
             const std::wstring stem = folder + L"icon-" + std::to_wstring(GetTickCount64());
             if (s.icon.rfind(L"res:", 0) == 0) {
-                const HMODULE module = module_self();
+                const HMODULE module = this_module();
                 const HRSRC found = FindResourceW(module, s.icon.c_str() + 4, MAKEINTRESOURCEW(10));
                 const HGLOBAL loaded = found != nullptr ? LoadResource(module, found) : nullptr;
                 const void* bytes = loaded != nullptr ? LockResource(loaded) : nullptr;
@@ -990,13 +967,16 @@ std::wstring& Home::field_text(int field)
         return account_user_;
     case kFieldOtp:
         return account_otp_;
+    case kFieldFind:
+        return addon_find_;
     default:
         return account_password_;
     }
 }
 
 // A key while a form's open (WM_KEYDOWN: Enter saves it, or goes to the first field still empty; Esc shuts it, Tab the next
-// field; WM_CHAR: the letters, Backspace, Ctrl+V into the field): true when it was the form's
+// field; WM_CHAR: the letters, Backspace, Ctrl+V into the field): true when it was the form's. The Addons tab's search is one
+// too: Enter leaves it, Esc empties it
 bool Home::form_key(UINT message, WPARAM wparam)
 {
     if (message == WM_KEYDOWN && wparam == VK_ESCAPE && view_ == kAddView) {
@@ -1005,15 +985,25 @@ bool Home::form_key(UINT message, WPARAM wparam)
     }
     const bool server_form = (view_ == kAddView && add_tab_ == kByHand) || (view_ == kServerView && tab_ == kConfig && !current().retail());
     const bool account_form = view_ == kServerView && tab_ == kAccounts && account_form_ != -2;
-    if (!server_form && !account_form)
+    const bool search = view_ == kServerView && tab_ == kAddons;
+    if (search && message == WM_KEYDOWN) {
+        const bool esc = wparam == VK_ESCAPE;
+        if (!(esc && !addon_find_.empty()) && !(field_ == kFieldFind && (esc || wparam == VK_RETURN)))
+            return false;
+        if (esc)
+            addon_find_.clear(), addons_scroll_ = 0;
+        field_ = -1;
+        return true;
+    }
+    if (!server_form && !account_form && !search)
         return false;
-    if (!server_form && form_graphics()) { // (no fields there: Enter is Done, Esc leaves)
+    if (account_form && form_graphics()) { // (no fields there: Enter is Done, Esc leaves)
         if (message == WM_KEYDOWN && (wparam == VK_RETURN || wparam == VK_ESCAPE))
             press_servers(wparam == VK_RETURN ? kFormSave : kFormCancel);
         return true;
     }
-    const int first = server_form ? kFieldName : kFieldUser;
-    const int last = server_form ? kFieldLink : !current().retail() ? kFieldPassword : account_slot_.empty() ? kFieldUser : kFieldOtp; // (a profile's password and One-Time Password key: with a slot)
+    const int first = search ? kFieldFind : server_form ? kFieldName : kFieldUser;
+    const int last = search ? kFieldFind : server_form ? kFieldLink : !current().retail() ? kFieldPassword : account_slot_.empty() ? kFieldUser : kFieldOtp; // (a profile's password and One-Time Password key: with a slot)
     if (message == WM_KEYDOWN) {
         if (wparam == VK_RETURN) {
             if (server_form) {
@@ -1039,8 +1029,10 @@ bool Home::form_key(UINT message, WPARAM wparam)
     }
     if (field_ < first || field_ > last)
         return true;
+    if (search)
+        addons_scroll_ = 0;
     std::wstring& text = field_text(field_);
-    const std::size_t most = field_ == kFieldName ? kNameMost : field_ == kFieldHost ? kHostMost : field_ == kFieldLink ? kLinkMost
+    const std::size_t most = field_ == kFieldName || search ? kNameMost : field_ == kFieldHost ? kHostMost : field_ == kFieldLink ? kLinkMost
                            : field_ == kFieldUser ? kUserMost : field_ == kFieldOtp ? kOtpMost : kPasswordMost;
     const auto add = [&](wchar_t c) { // (no bar in an account's name: server.ini's separator; no spaces in a host or link)
         if (c < 32 || c == 127 || text.size() >= most)
@@ -1364,20 +1356,23 @@ void Home::choose_icon()
 // A text field of a form: what's typed (a password's as dots; its end showing when it's longer than the field), `hint` faint
 // while it's empty, a caret when it's the field being typed in
 // kept: a password is saved, so an empty field's placeholder is six dots, as if it held one (typing replaces them)
-void Home::draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hint, bool secret, bool kept)
+// icon: one before the text (0: none)
+void Home::draw_text_field(int field, const D2D1_RECT_F& box, const wchar_t* hint, bool secret, bool kept, wchar_t icon)
 {
     const std::wstring& text = field_text(field);
-    const float w = box.right - box.left, cy = box.top + 15;
+    const float w = box.right - box.left, cy = box.top + 15, lead = icon != 0 ? 34.0f : 10.0f; // (lead: where the text starts)
     const bool typing = field_ == field, over = hover_ == kFormField + field;
     canvas_.fill(box.left, box.top, w, 30, 4, ui::rgb(over || typing ? ui::pal::hover : ui::pal::well, 0.95f));
     canvas_.outline(box.left, box.top, w, 30, 4, typing ? ui::rgb(ui::pal::accent, 0.8f) : ui::rgb(over ? ui::pal::accent_lo : ui::pal::well_edge));
-    const std::wstring shown = canvas_.fit(secret ? std::wstring(text.size(), L'\x2022') : text, ui::Font::Body, w - 24, true);
+    const std::wstring shown = canvas_.fit(secret ? std::wstring(text.size(), L'\x2022') : text, ui::Font::Body, w - 14 - lead, true);
+    if (icon != 0)
+        canvas_.glyph(icon, ui::Font::Icon, box.left + 18, cy, ui::rgb(typing ? ui::pal::text2 : ui::pal::dim));
     if (shown.empty())
-        canvas_.text(kept ? std::wstring(6, L'\x2022') : canvas_.fit(hint, ui::Font::Body, w - 20, false), ui::Font::Body, box.left + 10, cy - 1, ui::rgb(ui::pal::faint));
+        canvas_.text(kept ? std::wstring(6, L'\x2022') : canvas_.fit(hint, ui::Font::Body, w - 10 - lead, false), ui::Font::Body, box.left + lead, cy - 1, ui::rgb(ui::pal::faint));
     else
-        canvas_.text(shown, ui::Font::Body, box.left + 10, cy - 1, ui::rgb(ui::pal::white));
+        canvas_.text(shown, ui::Font::Body, box.left + lead, cy - 1, ui::rgb(ui::pal::white));
     if (typing) {
-        const float cx = box.left + 10 + (shown.empty() ? 0 : canvas_.text_width(shown, ui::Font::Body)) + 1;
+        const float cx = box.left + lead + (shown.empty() ? 0 : canvas_.text_width(shown, ui::Font::Body)) + 1;
         canvas_.line(cx, cy - 8, cx, cy + 8, ui::rgb(ui::pal::accent2), 1.5f);
     }
     hits_.add(kFormField + field, box);

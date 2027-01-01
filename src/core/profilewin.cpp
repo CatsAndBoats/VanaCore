@@ -12,13 +12,14 @@
 #include "../gfx/vanacore_gfx.h"
 #include "chatfont.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 #include "text.hpp"
 
 namespace vanacore::profilewin {
 namespace {
 
-template <typename T> T& at(char* base, std::ptrdiff_t offset) { return *reinterpret_cast<T*>(base + offset); }
+using mem::ref_at;
 
 // A window: its layout at +4 (named at +0x46); its pieces' list at +0x14 (a node: +0 the next, +0x10 the piece, +0x14 set
 // for one taken out); a frame piece (type 0) has its picture at +8: its quads' list at +4 (a node's quad at +0x10), their
@@ -263,18 +264,18 @@ bool named(const char* quad, const char (&name)[17]) { return std::memcmp(quad +
 template <typename Fn> void each_quad(char* window, Fn fn)
 {
     int pieces = 0;
-    for (char* node = at<char*>(window, kWinPieceList); node != nullptr && pieces < kListAtMost; node = at<char*>(node, 0), ++pieces) {
-        char* piece = at<char*>(node, kNodePiece);
-        char* shape = piece != nullptr && at<std::uint8_t>(node, kNodeOut) == 0 && at<short>(piece, 0) == kPieceFrame
-                          ? at<char*>(piece, kPiecePicture)
+    for (char* node = ref_at<char*>(window, kWinPieceList); node != nullptr && pieces < kListAtMost; node = ref_at<char*>(node, 0), ++pieces) {
+        char* piece = ref_at<char*>(node, kNodePiece);
+        char* shape = piece != nullptr && ref_at<std::uint8_t>(node, kNodeOut) == 0 && ref_at<short>(piece, 0) == kPieceFrame
+                          ? ref_at<char*>(piece, kPiecePicture)
                           : nullptr;
         if (shape == nullptr)
             continue;
-        const int quads = at<int>(shape, kShapeCount);
+        const int quads = ref_at<int>(shape, kShapeCount);
         int seen = 0;
-        for (char* part = at<char*>(shape, kShapeQuads); part != nullptr && seen < quads && seen < kListAtMost;
-             part = at<char*>(part, 0), ++seen)
-            if (char* quad = at<char*>(part, kNodePiece); quad != nullptr)
+        for (char* part = ref_at<char*>(shape, kShapeQuads); part != nullptr && seen < quads && seen < kListAtMost;
+             part = ref_at<char*>(part, 0), ++seen)
+            if (char* quad = ref_at<char*>(part, kNodePiece); quad != nullptr)
                 fn(quad);
     }
 }
@@ -288,7 +289,7 @@ void recolour(char* quad)
     bar.quad = quad;
     std::memcpy(bar.blend, quad + kBlend, sizeof bar.blend);
     for (int c = 0; c < 4; ++c) {
-        std::uint32_t& colour = at<std::uint32_t>(quad, kCorners + c * kCorner + kColour);
+        std::uint32_t& colour = ref_at<std::uint32_t>(quad, kCorners + c * kCorner + kColour);
         bar.colour[c] = colour;
         const std::uint32_t alpha = g_alpha >= 0 ? static_cast<std::uint32_t>(g_alpha) : colour >> 24;
         colour = alpha << 24 | (g_coloured ? g_colour : colour & 0xFFFFFF);
@@ -320,8 +321,8 @@ void move(const Letter& letter, int dx, int dy)
         return;
     Moved& moved = g_moved[g_moved_count++];
     moved.quad = letter.quad;
-    short* x = &at<short>(letter.quad, kQuadX);
-    short* y = &at<short>(letter.quad, kQuadY);
+    short* x = &ref_at<short>(letter.quad, kQuadX);
+    short* y = &ref_at<short>(letter.quad, kQuadY);
     std::memcpy(moved.x, x, sizeof moved.x);
     std::memcpy(moved.y, y, sizeof moved.y);
     for (int c = 0; c < 4; ++c) {
@@ -363,7 +364,7 @@ void lay_out(char* window)
     each_quad(window, [&](char* quad) {
         if (!named(quad, kLetterSheet) || count >= static_cast<int>(std::size(letters)))
             return;
-        const Letter letter{quad, at<short>(quad, kQuadX), at<short>(quad, kQuadX + 2), at<short>(quad, kQuadY)};
+        const Letter letter{quad, ref_at<short>(quad, kQuadX), ref_at<short>(quad, kQuadX + 2), ref_at<short>(quad, kQuadY)};
         const int row = row_of(letter.top);
         known = known && row != 0;
         if (row > 0)
@@ -393,7 +394,7 @@ void note_titles(char* window)
 {
     g_title_count = 0;
     each_quad(window, [](char* quad) {
-        if (g_title_count < static_cast<int>(std::size(g_titles)) && named(quad, kLetterSheet) && row_of(at<short>(quad, kQuadY)) < 0)
+        if (g_title_count < static_cast<int>(std::size(g_titles)) && named(quad, kLetterSheet) && row_of(ref_at<short>(quad, kQuadY)) < 0)
             g_titles[g_title_count++] = quad;
     });
 }
@@ -406,13 +407,13 @@ void note_bar_titles(char* window)
     g_title_count = 0;
     short bottom = -1;
     each_quad(window, [&bottom](char* quad) {
-        if (named(quad, kBarName) && at<short>(quad, kQuadY) <= kTitleTop)
-            bottom = std::max(bottom, at<short>(quad, kQuadY + 4)); // (its bottom left corner's y)
+        if (named(quad, kBarName) && ref_at<short>(quad, kQuadY) <= kTitleTop)
+            bottom = std::max(bottom, ref_at<short>(quad, kQuadY + 4)); // (its bottom left corner's y)
     });
     if (bottom < 0)
         return;
     each_quad(window, [bottom](char* quad) {
-        if (g_title_count < static_cast<int>(std::size(g_titles)) && named(quad, kLetterSheet) && at<short>(quad, kQuadY) < bottom)
+        if (g_title_count < static_cast<int>(std::size(g_titles)) && named(quad, kLetterSheet) && ref_at<short>(quad, kQuadY) < bottom)
             g_titles[g_title_count++] = quad;
     });
 }
@@ -444,7 +445,7 @@ bool change(const void* ctrl)
         char* window = static_cast<char*>(const_cast<void*>(ctrl));
         if (g_coloured || g_alpha >= 0)
             each_quad(window, [kind](char* quad) {
-                if (named(quad, kBarName) && (kind == Kind::Profile || at<short>(quad, kQuadY) <= kTitleTop))
+                if (named(quad, kBarName) && (kind == Kind::Profile || ref_at<short>(quad, kQuadY) <= kTitleTop))
                     recolour(quad);
             });
         if (kind == Kind::Profile && g_clean)
@@ -470,7 +471,7 @@ void put_back()
         for (int i = g_bar_count - 1; i >= 0; --i) {
             std::memcpy(g_bars[i].quad + kBlend, g_bars[i].blend, sizeof g_bars[i].blend);
             for (int c = 0; c < 4; ++c)
-                at<std::uint32_t>(g_bars[i].quad, kCorners + c * kCorner + kColour) = g_bars[i].colour[c];
+                ref_at<std::uint32_t>(g_bars[i].quad, kCorners + c * kCorner + kColour) = g_bars[i].colour[c];
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }

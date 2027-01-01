@@ -21,7 +21,9 @@
 #include "gmicons.hpp"
 #include "hudwin.hpp"
 #include "image.hpp"
+#include "ini.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "outline.hpp"
 #include "scan.hpp"
 #include "text.hpp"
@@ -31,6 +33,11 @@
 
 namespace vanacore::targetwin {
 namespace {
+
+using ini::number;
+using mem::ref_at;
+using scan::call_target;
+using scan::is_call;
 
 // The Target window is a window of the menu manager (CTkMenuMng, a global in FFXiMain.dll) whose layout is named in the
 // game's data: 16 characters at the layout's +0x46, a window's +4 being its layout.
@@ -244,31 +251,6 @@ std::uint32_t g_glow_rgb = 0;
 void* g_device = nullptr;
 bool g_space = false;
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
-
-double number(const wchar_t* key, double fallback, double low, double high, const wchar_t* ini)
-{
-    wchar_t text[32] = {};
-    GetPrivateProfileStringW(L"client", key, L"", text, 32, ini);
-    if (text[0] == 0)
-        return fallback;
-    wchar_t* end = nullptr;
-    const double value = std::wcstod(text, &end);
-    return end != text ? std::clamp(value, low, high) : fallback;
-}
-
 bool toggle(const wchar_t* key, bool fallback, const wchar_t* ini)
 {
     return GetPrivateProfileIntW(L"client", key, fallback ? 1 : 0, ini) != 0;
@@ -397,7 +379,7 @@ void __cdecl bar_hook(int x, int y, int max, void* hp)
     // width 0) when target.bar.mask=0 and when the window is another width, whose own outline (draw below) goes in its place.
     const float track = hide_track() ? 0.0f : g_bar_scale;
     const float fill = (kTrackWidth * g_bar_scale - 8.0f) / kFillWidth;
-    g_bar_draw(x + g_bar_x, y + g_bar_y, at<void*>(object, kResShapeB), at<void*>(object, kResShapeA), max, hp, fill, 1.0f,
+    g_bar_draw(x + g_bar_x, y + g_bar_y, ref_at<void*>(object, kResShapeB), ref_at<void*>(object, kResShapeA), max, hp, fill, 1.0f,
                track, 1.0f);
 }
 
@@ -411,10 +393,10 @@ bool is_named(const char* quad, const char (&name)[17])
 // Each quad of a shape (a window picture's, the lock's)
 template <typename Fn> void each_part(char* shape, Fn fn)
 {
-    const int count = at<int>(shape, kPartCount);
+    const int count = ref_at<int>(shape, kPartCount);
     int parts = 0;
-    for (char* part = at<char*>(shape, kParts); part != nullptr && parts < count && parts < 128; part = at<char*>(part, 0), ++parts) {
-        char* quad = at<char*>(part, kNodeItem);
+    for (char* part = ref_at<char*>(shape, kParts); part != nullptr && parts < count && parts < 128; part = ref_at<char*>(part, 0), ++parts) {
+        char* quad = ref_at<char*>(part, kNodeItem);
         if (quad != nullptr)
             fn(quad);
     }
@@ -428,7 +410,7 @@ bool window_frame(short (&frame)[4])
         if (window == nullptr)
             return false;
         for (int i = 0; i < 4; ++i)
-            frame[i] = at<short>(window, kWinFrame + 2 * i);
+            frame[i] = ref_at<short>(window, kWinFrame + 2 * i);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -454,8 +436,8 @@ int stretch_lock(char* shape, int wide, int tall, LockPiece (&saved)[kLockPieces
     each_part(shape, [&](char* quad) {
         if (is_named(quad, kLockGlowTexture))
             for (int i = 0; i < 4; ++i) {
-                span = std::max(span, static_cast<int>(at<short>(quad, kLocalX + 2 * i)));
-                span_h = std::max(span_h, static_cast<int>(at<short>(quad, kLocalY + 2 * i)));
+                span = std::max(span, static_cast<int>(ref_at<short>(quad, kLocalX + 2 * i)));
+                span_h = std::max(span_h, static_cast<int>(ref_at<short>(quad, kLocalY + 2 * i)));
             }
     });
     const int grow = wide - span, grow_h = tall - span_h;
@@ -467,12 +449,12 @@ int stretch_lock(char* shape, int wide, int tall, LockPiece (&saved)[kLockPieces
             return;
         LockPiece& piece = saved[count++];
         piece.quad = quad;
-        short* x = &at<short>(quad, kLocalX);
-        short* y = &at<short>(quad, kLocalY);
+        short* x = &ref_at<short>(quad, kLocalX);
+        short* y = &ref_at<short>(quad, kLocalY);
         std::copy(x, x + 4, piece.x);
         std::copy(y, y + 4, piece.y);
         for (int i = 0; i < 4; ++i)
-            piece.alpha[i] = at<std::uint8_t>(quad, kCorners + i * kCorner + kAlpha);
+            piece.alpha[i] = ref_at<std::uint8_t>(quad, kCorners + i * kCorner + kAlpha);
         const bool glow = is_named(quad, kLockGlowTexture), bar = is_named(quad, kLockBarTexture);
         const bool right = x[0] + x[1] + x[2] + x[3] > 2 * span; // (its middle right of the picture's)
         for (int i = 0; i < 4; ++i) {
@@ -483,7 +465,7 @@ int stretch_lock(char* shape, int wide, int tall, LockPiece (&saved)[kLockPieces
                 x[i] = static_cast<short>(x[i] + grow / 2 + g_lock_label_x);
                 y[i] = static_cast<short>(y[i] + grow_h + g_lock_label_y);
                 if (!g_lock_text)
-                    at<std::uint8_t>(quad, kCorners + i * kCorner + kAlpha) = 0;
+                    ref_at<std::uint8_t>(quad, kCorners + i * kCorner + kAlpha) = 0;
             }
         }
     });
@@ -519,10 +501,10 @@ void __fastcall lock_hook(void* shape, void*, int x, int y, std::uint32_t tint, 
     if (clip)
         vanacore_gfx_clip_to_corners(nullptr);
     for (int i = 0; i < pieces; ++i) {
-        std::copy(saved[i].x, saved[i].x + 4, &at<short>(saved[i].quad, kLocalX));
-        std::copy(saved[i].y, saved[i].y + 4, &at<short>(saved[i].quad, kLocalY));
+        std::copy(saved[i].x, saved[i].x + 4, &ref_at<short>(saved[i].quad, kLocalX));
+        std::copy(saved[i].y, saved[i].y + 4, &ref_at<short>(saved[i].quad, kLocalY));
         for (int c = 0; c < 4; ++c)
-            at<std::uint8_t>(saved[i].quad, kCorners + c * kCorner + kAlpha) = saved[i].alpha[c];
+            ref_at<std::uint8_t>(saved[i].quad, kCorners + c * kCorner + kAlpha) = saved[i].alpha[c];
     }
 }
 
@@ -760,11 +742,11 @@ bool hooks_wanted()
 char* find_window(const char (&name)[17])
 {
     int count = 0;
-    for (char* node = at<char*>(g_manager, 0); node != nullptr && count < 512; node = at<char*>(node, 0), ++count) {
-        char* window = at<char*>(node, 0x10);
-        if (window == nullptr || at<std::uint8_t>(node, 0x14) != 0 || at<std::uint8_t>(window, kWinDeleting) != 0)
+    for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && count < 512; node = ref_at<char*>(node, 0), ++count) {
+        char* window = ref_at<char*>(node, 0x10);
+        if (window == nullptr || ref_at<std::uint8_t>(node, 0x14) != 0 || ref_at<std::uint8_t>(window, kWinDeleting) != 0)
             continue;
-        const char* layout = at<char*>(window, kWinLayout);
+        const char* layout = ref_at<char*>(window, kWinLayout);
         if (layout != nullptr && std::memcmp(layout + kLayoutName, name, 16) == 0)
             return window;
     }
@@ -774,8 +756,8 @@ char* find_window(const char (&name)[17])
 // The window given a name and HP bar of its own by an event script (the hooked fish's): drawn whatever hides it
 bool scripted(char* window)
 {
-    char* owner = at<char*>(window, kWinOwner);
-    return owner != nullptr && at<std::uint8_t>(owner, kOwnerScripted) != 0;
+    char* owner = ref_at<char*>(window, kWinOwner);
+    return owner != nullptr && ref_at<std::uint8_t>(owner, kOwnerScripted) != 0;
 }
 
 // Where the game has the window, `wide` x `height`: its right edge on the party list's, its bottom 2 above the list's top
@@ -784,12 +766,12 @@ void game_place(char* window, int wide, int height, int& x, int& y)
 {
     char* party = find_window(kPartyLayout);
     if (party != nullptr) {
-        x = at<short>(party, kWinFrame + 4) - wide;
-        y = at<short>(party, kWinFrame + 2) - height - 2;
+        x = ref_at<short>(party, kWinFrame + 4) - wide;
+        y = ref_at<short>(party, kWinFrame + 2) - height - 2;
     } else {
-        const int open_l = at<short>(window, kWinOpened), open_w = at<short>(window, kWinOpened + 4) - open_l;
+        const int open_l = ref_at<short>(window, kWinOpened), open_w = ref_at<short>(window, kWinOpened + 4) - open_l;
         x = open_l + open_w - wide;
-        y = at<short>(window, kWinOpened + 2);
+        y = ref_at<short>(window, kWinOpened + 2);
     }
 }
 
@@ -797,10 +779,10 @@ void game_place(char* window, int wide, int height, int& x, int& y)
 // (vana.gameui.move('target_window', x, y): its x and y in place of target.x and .y while it holds it). Without either a wider window grows to the left (its right edge stays), as it's at the screen's edge.
 void place(char* window)
 {
-    const int left = at<short>(window, kWinFrame), top = at<short>(window, kWinFrame + 2);
-    const int width = at<short>(window, kWinFrame + 4) - left, height = at<short>(window, kWinFrame + 6) - top;
-    const int open_w = at<short>(window, kWinOpened + 4) - at<short>(window, kWinOpened);
-    const int open_h = at<short>(window, kWinOpened + 6) - at<short>(window, kWinOpened + 2);
+    const int left = ref_at<short>(window, kWinFrame), top = ref_at<short>(window, kWinFrame + 2);
+    const int width = ref_at<short>(window, kWinFrame + 4) - left, height = ref_at<short>(window, kWinFrame + 6) - top;
+    const int open_w = ref_at<short>(window, kWinOpened + 4) - ref_at<short>(window, kWinOpened);
+    const int open_h = ref_at<short>(window, kWinOpened + 6) - ref_at<short>(window, kWinOpened + 2);
     if (open_w <= 0 || width <= 0)
         return;
     double move_x = g_x, move_y = g_y;
@@ -817,8 +799,8 @@ void place(char* window)
     if (hide) {
         want_x = want_y = kHiddenAt;
     } else if (moved) {
-        const int area_left = at<short>(g_manager, kAreaLeft), area_top = at<short>(g_manager, kAreaLeft + 2);
-        const int area_w = at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = at<short>(g_manager, kAreaLeft + 6) - area_top;
+        const int area_left = ref_at<short>(g_manager, kAreaLeft), area_top = ref_at<short>(g_manager, kAreaLeft + 2);
+        const int area_w = ref_at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = ref_at<short>(g_manager, kAreaLeft + 6) - area_top;
         if (area_w <= 0 || area_h <= 0)
             return;
         want_x = area_left + static_cast<int>(std::lround(area_w * move_x / 100.0)) - wide / 2;
@@ -840,8 +822,8 @@ void place(char* window)
 void bar_scale(char* window)
 {
     constexpr float kTrack = 72.0f; // the bar's track picture's width in the menu resource
-    const int open_w = at<short>(window, kWinOpened + 4) - at<short>(window, kWinOpened);
-    const int wide = at<short>(window, kWinFrame + 4) - at<short>(window, kWinFrame) - 2 * g_pad_x; // (inside the padding)
+    const int open_w = ref_at<short>(window, kWinOpened + 4) - ref_at<short>(window, kWinOpened);
+    const int wide = ref_at<short>(window, kWinFrame + 4) - ref_at<short>(window, kWinFrame) - 2 * g_pad_x; // (inside the padding)
     float scale = 1.0f;
     if (wide > 0 && wide != open_w) {
         const float margin = std::max(4.0f, open_w - kBarLeft - kTrack); // what's right of the track in the game's width
@@ -854,11 +836,11 @@ void bar_scale(char* window)
 template <typename Fn> void each_quad(char* window, Fn fn)
 {
     int pictures = 0;
-    for (char* node = at<char*>(window, kWinPictures); node != nullptr && pictures < 16; node = at<char*>(node, 0), ++pictures) {
-        char* picture = at<char*>(node, kNodeItem);
-        if (picture == nullptr || at<short>(picture, 0) != 0)
+    for (char* node = ref_at<char*>(window, kWinPictures); node != nullptr && pictures < 16; node = ref_at<char*>(node, 0), ++pictures) {
+        char* picture = ref_at<char*>(node, kNodeItem);
+        if (picture == nullptr || ref_at<short>(picture, 0) != 0)
             continue;
-        if (char* shape = at<char*>(picture, 8))
+        if (char* shape = ref_at<char*>(picture, 8))
             each_part(shape, fn);
     }
 }
@@ -903,7 +885,7 @@ void quads(char* window)
     if (g_hidden.empty() && g_label && g_label_x == 0 && g_label_y == 0 && g_caption.empty() && g_width == 0 && !g_placed &&
         !recentre && g_pad_y == 0)
         return;
-    const int wide = at<short>(window, kWinFrame + 4) - at<short>(window, kWinFrame);
+    const int wide = ref_at<short>(window, kWinFrame + 4) - ref_at<short>(window, kWinFrame);
     std::vector<char*> caption;
     int lowest = 32767, highest = -32768;
     each_quad(window, [&](char* quad) {
@@ -911,7 +893,7 @@ void quads(char* window)
             return;
         caption.push_back(quad);
         for (int i = 0; i < 4; ++i) {
-            const int x = at<short>(quad, kLocalX + 2 * i);
+            const int x = ref_at<short>(quad, kLocalX + 2 * i);
             lowest = std::min(lowest, x);
             highest = std::max(highest, x);
         }
@@ -925,13 +907,13 @@ void quads(char* window)
         if (saved == g_caption.end()) {
             Moved entry{quad, {}, {}};
             for (int i = 0; i < 4; ++i)
-                entry.y[i] = at<short>(quad, kLocalY + 2 * i);
+                entry.y[i] = ref_at<short>(quad, kLocalY + 2 * i);
             g_caption.push_back(entry);
             saved = g_caption.end() - 1;
         }
         for (int i = 0; i < 4; ++i) {
-            at<short>(quad, kLocalX + 2 * i) = static_cast<short>(at<short>(quad, kLocalX + 2 * i) + shift);
-            at<short>(quad, kLocalY + 2 * i) = static_cast<short>(saved->y[i] + g_label_y + g_pad_y);
+            ref_at<short>(quad, kLocalX + 2 * i) = static_cast<short>(ref_at<short>(quad, kLocalX + 2 * i) + shift);
+            ref_at<short>(quad, kLocalY + 2 * i) = static_cast<short>(saved->y[i] + g_label_y + g_pad_y);
         }
         caption_alpha(quad, !g_label);
     }
@@ -940,7 +922,7 @@ void quads(char* window)
 bool locked()
 {
     char* target = g_target != nullptr ? *g_target : nullptr;
-    return target != nullptr && (at<std::uint8_t>(target, 0x5C) & 3) != 0;
+    return target != nullptr && (ref_at<std::uint8_t>(target, 0x5C) & 3) != 0;
 }
 
 bool needed()
@@ -962,8 +944,8 @@ void bare(char* window)
     }
     float rect[4] = {};
     if (window != nullptr) {
-        rect[0] = at<short>(window, kWinFrame), rect[1] = at<short>(window, kWinFrame + 2);
-        rect[2] = at<short>(window, kWinFrame + 4), rect[3] = at<short>(window, kWinFrame + 6);
+        rect[0] = ref_at<short>(window, kWinFrame), rect[1] = ref_at<short>(window, kWinFrame + 2);
+        rect[2] = ref_at<short>(window, kWinFrame + 4), rect[3] = ref_at<short>(window, kWinFrame + 6);
     }
     vanacore_gfx_set_hidden_windows(rect, window != nullptr ? 1 : 0);
     g_bare = window != nullptr;
@@ -993,18 +975,18 @@ void frame()
     const bool hidden = wants_hidden() && !scripted(window);
     if (g_lock == Lock::Glow && g_space && lock_seen && !hidden) {
         g_pending.set = true;
-        g_pending.left = at<short>(window, kWinFrame);
-        g_pending.top = at<short>(window, kWinFrame + 2);
-        g_pending.right = at<short>(window, kWinFrame + 4);
-        g_pending.bottom = at<short>(window, kWinFrame + 6);
+        g_pending.left = ref_at<short>(window, kWinFrame);
+        g_pending.top = ref_at<short>(window, kWinFrame + 2);
+        g_pending.right = ref_at<short>(window, kWinFrame + 4);
+        g_pending.bottom = ref_at<short>(window, kWinFrame + 6);
     }
     // the bar's own outline where the game's is left out for the window's width
     if (g_outline && g_mask && g_space && g_bar_scale != 1.0f && bar_seen && !hidden) {
         g_bar_pending.set = true;
         // the track is drawn at the bar's x, y; the fill (6 tall, 8 shorter than the track) 4 units in and 1 down from
         // it: the outline 3 units round the fill's sides and 2 above and below it
-        const float fill_left = static_cast<float>(at<short>(window, kWinFrame) + kBarLeft + g_pad_x + g_bar_x + 4);
-        const float fill_top = static_cast<float>(at<short>(window, kWinFrame + 2) + kBarTop + bar_down() + g_bar_y + 1);
+        const float fill_left = static_cast<float>(ref_at<short>(window, kWinFrame) + kBarLeft + g_pad_x + g_bar_x + 4);
+        const float fill_top = static_cast<float>(ref_at<short>(window, kWinFrame + 2) + kBarTop + bar_down() + g_bar_y + 1);
         g_bar_pending.left = fill_left - 3.0f;
         g_bar_pending.top = fill_top - 2.0f;
         g_bar_pending.right = fill_left + kTrackWidth * g_bar_scale - 8.0f + 3.0f;
@@ -1105,8 +1087,8 @@ bool hide(const void* ctrl)
             // an event script's own name and HP bar (the hooked fish's): drawn whatever hides the window, where the game has
             // it. A window hidden before the script took it (the fishing script opens it only if it isn't open) is put back
             // here: on_frame's place doesn't run for an addon's hide alone (needed() doesn't count it)
-            const int left = at<short>(window, kWinFrame), top = at<short>(window, kWinFrame + 2);
-            const int width = at<short>(window, kWinFrame + 4) - left, height = at<short>(window, kWinFrame + 6) - top;
+            const int left = ref_at<short>(window, kWinFrame), top = ref_at<short>(window, kWinFrame + 2);
+            const int width = ref_at<short>(window, kWinFrame + 4) - left, height = ref_at<short>(window, kWinFrame + 6) - top;
             if (left <= kHiddenAt && width > 0 && height > 0) {
                 int x = 0, y = 0;
                 game_place(window, width, height, x, y);
@@ -1115,7 +1097,7 @@ bool hide(const void* ctrl)
             }
             return true;
         }
-        if (at<short>(window, kWinFrame) > kHiddenAt) {
+        if (ref_at<short>(window, kWinFrame) > kHiddenAt) {
             if (!g_hide_logged) {
                 g_hide_logged = true;
                 log::write(L"Target window: put off the screen, the arrow over the target kept ([client] target.hide=1)");
@@ -1175,7 +1157,8 @@ void reload(const wchar_t* ini)
     g_spacing = static_cast<int>(number(L"target.spacing", 0, 0, 32, ini));
     g_title_own = false;
     for (const wchar_t* key : {L"target.title.font", L"target.title.font.family", L"target.title.font.size", L"target.title.font.bold",
-                               L"target.title.font.italic", L"target.title.font.uppercase", L"target.title.font.outline"}) {
+                               L"target.title.font.italic", L"target.title.font.uppercase", L"target.title.font.outline",
+                               L"everywhere.target.title.font", L"everywhere.target.title.font.family"}) { // (fonteverywhere.hpp)
         wchar_t text[8] = {};
         g_title_own = g_title_own || GetPrivateProfileStringW(L"client", key, L"", text, 8, ini) > 0;
     }
@@ -1316,8 +1299,8 @@ bool open_rect(outline::Box& box)
         char* window = find_window();
         if (window == nullptr)
             return false;
-        box = {at<short>(window, kWinFrame), at<short>(window, kWinFrame + 2), at<short>(window, kWinFrame + 4),
-               at<short>(window, kWinFrame + 6)};
+        box = {ref_at<short>(window, kWinFrame), ref_at<short>(window, kWinFrame + 2), ref_at<short>(window, kWinFrame + 4),
+               ref_at<short>(window, kWinFrame + 6)};
         return box.right > box.left && box.bottom > box.top;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1330,8 +1313,8 @@ bool outline(double* moved_x, double* moved_y)
 {
     if (!found() || g_manager == nullptr)
         return false;
-    const int area_left = at<short>(g_manager, kAreaLeft), area_top = at<short>(g_manager, kAreaLeft + 2);
-    const int area_w = at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = at<short>(g_manager, kAreaLeft + 6) - area_top;
+    const int area_left = ref_at<short>(g_manager, kAreaLeft), area_top = ref_at<short>(g_manager, kAreaLeft + 2);
+    const int area_w = ref_at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = ref_at<short>(g_manager, kAreaLeft + 6) - area_top;
     if (area_w <= 0 || area_h <= 0)
         return false;
     outline::Box box;

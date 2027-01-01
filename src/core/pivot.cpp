@@ -19,6 +19,9 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/files.hpp>
+#include <vanacore/strings.hpp>
+
 #include "addons.hpp"
 #include "client.hpp"
 #include "folders_make.h"
@@ -27,6 +30,9 @@
 
 namespace vanacore::pivot {
 namespace {
+
+using strings::lower;
+using files::is_folder;
 
 constexpr int kDepth = 16;     // folder levels listed under an overlay
 constexpr size_t kLogged = 20; // files logged as they're served, unless [pivot] log=1 (all of them)
@@ -98,14 +104,6 @@ void opened(std::wstring path)
         it = it->second < keep ? g_opened.erase(it) : std::next(it);
 }
 
-std::wstring lower(std::wstring_view text)
-{
-    std::wstring out(text);
-    for (wchar_t& c : out)
-        c = static_cast<wchar_t>(std::towlower(c));
-    return out;
-}
-
 std::wstring wide(const char* text)
 {
     const int length = MultiByteToWideChar(CP_ACP, 0, text, -1, nullptr, 0);
@@ -129,12 +127,6 @@ bool narrow(const std::wstring& text, std::string& out)
     WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
     out.pop_back();
     return true;
-}
-
-bool is_folder(const std::wstring& path)
-{
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
 // `value` as an absolute folder, from `base` when it's relative; no trailing backslash.

@@ -8,9 +8,9 @@
 // size's: no menu opened there matched it, and the second page stayed at the game's place (reported 2026-12-25)
 bool at_menu_slot(char* window, const Window& menu)
 {
-    const int top = at<short>(window, kWinFrame + 2), right = at<short>(window, kWinFrame + 4);
+    const int top = ref_at<short>(window, kWinFrame + 2), right = ref_at<short>(window, kWinFrame + 4);
     int area_left = 0, area_top = 0, area_w = 0, area_h = 0;
-    const char* layout = at<char*>(window, kWindowLayout);
+    const char* layout = ref_at<char*>(window, kWindowLayout);
     if (layout != nullptr && in_menu_slot(layout) && area(area_left, area_top, area_w, area_h) &&
         right == area_left + area_w - (kDesignW - kMenuSlotRight) && top == area_top + kMenuSlotTop)
         return true;
@@ -24,10 +24,10 @@ bool at_menu_slot(char* window, const Window& menu)
 void follow_menu(char* window)
 {
     Window* menu = window_named("mainmenu");
-    if (menu == nullptr || !menu->move || at<std::uint16_t>(window, kWinArea) != kMenuArea || !found() || g_manager == nullptr)
+    if (menu == nullptr || !menu->move || ref_at<std::uint16_t>(window, kWinArea) != kMenuArea || !found() || g_manager == nullptr)
         return;
-    const int left = at<short>(window, kWinFrame), top = at<short>(window, kWinFrame + 2);
-    const int right = at<short>(window, kWinFrame + 4), bottom = at<short>(window, kWinFrame + 6);
+    const int left = ref_at<short>(window, kWinFrame), top = ref_at<short>(window, kWinFrame + 2);
+    const int right = ref_at<short>(window, kWinFrame + 4), bottom = ref_at<short>(window, kWinFrame + 6);
     if (right - left <= 0 || bottom - top <= 0 || !at_menu_slot(window, *menu))
         return;
     const int menu_w = menu->seen_w > 0 ? menu->seen_w : menu->default_w;

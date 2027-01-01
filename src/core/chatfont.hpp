@@ -75,8 +75,10 @@ bool main_menu_window(const char* layout);
 // buttons.cpp's action.buttons.* go by them too)
 bool action_menu_window(const char* layout);
 
-// The layout (a window's +4; null none) is the search results' (search.font's window: searchtext.cpp)
+// The layout (a window's +4; null none) is the search results' or the Link List's (search.font's windows: searchtext.cpp), and
+// which: the Link List's
 bool search_window(const char* layout);
+bool link_list_window(const char* layout);
 
 // True Font draws the menus' labels (buttons.font or titles.font on, or an area's own whose labels they are): buttons.cpp then tells the graphics layer when a button's
 // shape is drawn, so its letters are the buttons' and the rest the titles'
@@ -149,6 +151,7 @@ bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_
 // .outline, .shadow: chatfont_title.h), on until it's set to game, at `sy` screen pixels to a unit of theirs: the letters with
 // their outline in one picture. False while it's off, or True Font is in every area ([client] truefont.disable, XIHDUI's).
 struct TitleLook {
+    explicit TitleLook(text::Style& letters) : style(letters) {}
     text::Style& style;
     bool upper = false;
     bool none = false; // its size 0: no letters

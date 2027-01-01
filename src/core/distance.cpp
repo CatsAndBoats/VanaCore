@@ -25,6 +25,8 @@
 namespace vanacore::distance {
 namespace {
 
+using scan::write_code;
+
 // FFXiMain.dll's draw distance (FUN_10187d70): how far the zone (kind 0) and the characters (kind 1)
 // are drawn, the area's distance times a multiplier the game keeps in two floats. The game sets them
 // from its own config, 0.5 to 1 (the launcher's drawdistance addon made them 5). Ashita's drawdistance
@@ -353,17 +355,6 @@ void keep(Multiplier& multiplier, float wanted)
     }
 }
 
-bool write_code(std::uintptr_t at, const void* bytes, std::size_t size)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-    return true;
-}
-
 struct Box {
     float lo[3], hi[3];
 };
@@ -454,14 +445,6 @@ void find_backdrops(Twins& t)
                    backdrops);
 }
 
-// The zone the player is in (the zone-in packet's until the party list has it)
-std::uint16_t player_zone()
-{
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    return packets::player_zone(game::party(members, alliance) ? members[0].zone : 0);
-}
-
 // kFillMin or more across
 bool big_piece(std::uintptr_t chunk)
 {
@@ -487,7 +470,7 @@ constexpr std::uint16_t kFarLampsZone = 190;
 void find_far_pieces(Twins& t)
 {
     const auto far_byte = [](std::uintptr_t chunk) { return *reinterpret_cast<const std::uint8_t*>(chunk + kChunkFar); };
-    const bool lamps = player_zone() == kFarLampsZone;
+    const bool lamps = packets::player_zone() == kFarLampsZone;
     const auto near_piece = [&](std::uintptr_t chunk) { return far_byte(chunk) == 0 || (lamps && !big_piece(chunk)); };
     std::vector<std::uintptr_t> without;
     for (const std::uintptr_t start : t.starts) {
@@ -513,7 +496,7 @@ void find_whole(Twins& t)
 {
     if (&t != &g_twins[0] || t.count <= 1 || t.list_count > 1)
         return;
-    const std::uint16_t zone = player_zone();
+    const std::uint16_t zone = packets::player_zone();
     t.whole = std::find(std::begin(kLargeZones), std::end(kLargeZones), zone) != std::end(kLargeZones);
     t.trimmed = std::find(std::begin(kTrimmedZones), std::end(kTrimmedZones), zone) != std::end(kTrimmedZones);
     if (t.trimmed)

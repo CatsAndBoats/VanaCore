@@ -20,12 +20,14 @@
 #include <cstring>
 #include <ctime>
 #include <cwchar>
-#include <cwctype>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include <vanacore/boot_info.hpp>
+#include <vanacore/encoding.hpp>
+#include <vanacore/files.hpp>
+#include <vanacore/strings.hpp>
 
 #include "../gfx/vanacore_gfx.h"
 #include "addons.hpp"
@@ -41,6 +43,7 @@
 #include "zonebatch.hpp"
 #include "dats.hpp"
 #include "distance.hpp"
+#include "fonteverywhere.hpp"
 #include "footprints.hpp"
 #include "gamesnow.hpp"
 #include "framerate.hpp"
@@ -82,6 +85,9 @@
 
 namespace vanacore::graphics {
 namespace {
+
+using files::written_at;
+using strings::lower;
 
 // FFXiMain.dll's camera object builds its projection (D3DX's PerspectiveFovRH, kept at +0x154 and sent
 // to the device) with the aspect 1 / (+0x2E8 * +0x2F0). The game sets +0x2F0 from the configured
@@ -218,13 +224,6 @@ struct Snapshotted {
     Snapshotted& operator=(const Snapshotted&) = delete;
 };
 
-std::wstring lower(std::wstring text)
-{
-    for (wchar_t& c : text)
-        c = static_cast<wchar_t>(std::towlower(c));
-    return text;
-}
-
 // The section's keys and values, as GetPrivateProfileString gives them (the first of a key, a value's quotes taken off)
 const std::unordered_map<std::wstring, std::wstring>& snapshot_section(const wchar_t* section)
 {
@@ -294,14 +293,7 @@ int read_int(const wchar_t* section, const wchar_t* key, int fallback)
     return negative ? -static_cast<int>(value) : static_cast<int>(value);
 }
 
-std::string narrow(const std::wstring& text, UINT codepage = CP_UTF8)
-{
-    const int length = WideCharToMultiByte(codepage, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string out(length > 0 ? length - 1 : 0, '\0');
-    if (length > 1)
-        WideCharToMultiByte(codepage, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 void log_line(const char* line)
 {
@@ -491,13 +483,6 @@ float game_shape()
     unsigned w = 0, h = 0;
     ui::game_screen(w, h);
     return w != 0 && h != 0 ? static_cast<float>(w) / static_cast<float>(h) : 0.0f;
-}
-
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
 }
 
 // antialias=off|fxaa: true for FXAA
@@ -725,6 +710,7 @@ void apply_glow(When when)
 #include "graphics_rain.h"
 #include "graphics_names.h"
 #include "graphics_sky.h"
+#include "graphics_relief.h"
 
 void apply_live(When when)
 {
@@ -844,12 +830,12 @@ void apply_live(When when)
     // damage.font=game | sharp: the numbers and "Miss!" over characters as they're hit, as VanaCore's own text
     // (damage.family, .bold, .italic, .textsize, .outline, kept between damage.min and damage.max pixels);
     // damage.crit: critical hits in damage.crit.color, damage.crit.size times bigger; damage.preview: samples on the screen
-    const std::wstring damage_font = read(L"graphics", L"damage.font", L"game");
+    const std::wstring damage_font = read_font(L"damage.font", L"game", L"sharp");
     g_want_sharp_damage = _wcsicmp(damage_font.c_str(), L"sharp") == 0;
     g_damage.sharp = g_want_sharp_damage && !xihdui::yielding;
     if (_wcsicmp(damage_font.c_str(), L"sharp") != 0 && _wcsicmp(damage_font.c_str(), L"game") != 0)
         log::write(L"Graphics: damage.font=%ls isn't game or sharp; game", damage_font.c_str());
-    const std::wstring damage_family = read(L"graphics", L"damage.family", L"Segoe UI");
+    const std::wstring damage_family = read_font(L"damage.family", L"Segoe UI", read(L"client", L"truefont.family").c_str());
     g_damage.family = damage_family.empty() ? L"Segoe UI" : damage_family;
     g_damage.bold = flag(L"damage.bold", true);
     g_damage.italic = flag(L"damage.italic", true);
@@ -1064,17 +1050,7 @@ void apply_live(When when)
         said = plain;
         vanacore_gfx_set_untextured(plain ? 1 : 0);
     }
-    // [graphics] relief=0|1 (Stone Relief, experimental): a texture pack's paving given depth (the parallax, from its .h.dds height
-    // maps, with [graphics.effects] pom), kerbs where one paving meets another (kerbs_<zone>.bin) and its paving laid by the world
-    // (<hash>_<w>x<h>.uv) - all of them off by default; the pack's textures and normal maps show either way
-    {
-        const bool relief = flag(L"relief", false);
-        static bool said = false;
-        if (relief != said && when != When::Quiet)
-            log::write(relief ? L"Graphics: stone relief on (relief)" : L"Graphics: stone relief off (relief)");
-        said = relief;
-        vanacore_gfx_set_relief(relief ? 1 : 0);
-    }
+    read_relief(when); // [graphics] relief: Stone Relief (graphics_relief.h)
     // [graphics] effects.grab=0|1 (on by default): the game's screen-grab particles (a spell's heat haze: Valor Minuet's) drawn from
     // one copy of the scene a frame, no render target changed for each (src/gfx/d3d8_grab.h); 0 as the game draws them
     {
@@ -1235,16 +1211,6 @@ void apply_live(When when)
                    changed.c_str());
 }
 
-// The window's shape (width over height), or 0 while it has no size.
-float window_shape()
-{
-    RECT client{};
-    const HWND window = window::handle();
-    if (window == nullptr || !GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0)
-        return 0.0f;
-    return static_cast<float>(client.right) / static_cast<float>(client.bottom);
-}
-
 // The character creator's scene, projected for 4:3, projected for `ratio` instead: its shape and what's worked out
 // from it, as its own field-of-view setter does. A shape the game sets again is taken up at the next frame.
 void fix_scene_aspect(float ratio)
@@ -1287,7 +1253,7 @@ void fix_aspect()
         else
             log::write(L"Graphics: aspect ratio: couldn't find the character creator's scene; it keeps its shape");
     }
-    const float ratio = g_aspect > 0 ? g_aspect : window_shape();
+    const float ratio = g_aspect > 0 ? g_aspect : window::shape();
     if (!(ratio > 0))
         return;
     auto* camera = g_aspect_global != 0 ? *reinterpret_cast<std::uint8_t* const*>(g_aspect_global) : nullptr;
@@ -1381,7 +1347,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
         if (!g_d3d11 && read_fsr(false, scale) >= 0)
             log::write(L"Graphics: [graphics] fsr is on but FSR needs renderer=d3d12 or d3d11; FSR stays off");
     }
-    g_ini_time = ini_time();
+    g_ini_time = written_at(g_ini);
     apply_live(When::Startup);
     if (!g_d3d12 && !g_d3d11) {
         if (g_ui_aspect > 0 || !read(L"graphics", L"textures").empty() || read_antialias() ||
@@ -1422,7 +1388,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     if (!drawlog.empty() && log::enabled())
         set_env("FFXI_DRAWLOG", narrow(resolve(drawlog), CP_ACP));
 
-    // tex_debug=<folder>: every texture the game uploads, as it goes up (see d3d8.c texture_replacement)
+    // tex_debug=<folder>: every texture the game uploads, as it goes up (see d3d8_packs.h texture_replacement)
     const std::wstring tex_debug = read(L"graphics", L"tex_debug");
     if (!tex_debug.empty()) {
         const std::wstring folder = resolve(tex_debug);
@@ -1438,12 +1404,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     if (!normalmap.empty())
         set_env("FFXI_NORMALMAP", narrow(normalmap, CP_ACP));
 
-    // Stone Relief's own textures (relief_pack.hpp), with relief on at the start: ahead of textures=, so its paving is drawn
-    if (flag(L"relief", false)) {
-        const std::wstring relief = relief_pack::folder(g_dir);
-        if (!relief.empty())
-            vanacore_gfx_texture_pack(narrow(relief, CP_ACP).c_str());
-    }
+    relief_at_start(); // Stone Relief's own textures: ahead of textures=, so its paving is drawn
     // textures=<folder>[;<folder>...]
     const std::wstring textures = read(L"graphics", L"textures");
     for (size_t start = 0; start < textures.size();) {
@@ -1986,9 +1947,11 @@ Waiting waiting()
     return out;
 }
 
+const char* relief_textures() { return relief_pack::state(g_dir); }
+
 void reload()
 {
-    g_ini_time = ini_time(); // this change is applied now: not again when on_frame sees the file changed
+    g_ini_time = written_at(g_ini); // this change is applied now: not again when on_frame sees the file changed
     apply_live(When::Quiet);
 }
 
@@ -2213,7 +2176,6 @@ void track_grass_centre()
 // Whether the zone is lit by a fixed light alone, as its model DAT says (zonefloor::fixed_light), read once a zone and handed
 // over each frame (vanacore_gfx_set_fixed_light). d3d8_sun.c otherwise judges by watching whether the zone's light moves with
 // the clock, and Palborough Mines, whose every environment is a fixed light's, had the sun's shadows (a player, 2026-11-04).
-// The model DAT as zonelines.cpp finds it: file id 100 + the zone below 0x100, 0x147B3 + (zone - 0x100) from there.
 // sky_lit: its DAT says the sky lights it, so a Mog House's patio isn't taken for a room of it (d3d8_sun.c in_room)
 bool track_fixed_light(unsigned zone, bool& sky_lit)
 {
@@ -2223,7 +2185,7 @@ bool track_fixed_light(unsigned zone, bool& sky_lit)
     if (zone != looked) {
         looked = zone;
         std::vector<std::uint8_t> dat;
-        const std::uint32_t file = zone >= zone_casters::kRoom ? 100u + zone - zone_casters::kRoom : zone < 0x100 ? 100u + zone : 0x147B3u + (zone - 0x100u);
+        const std::uint32_t file = zone_casters::model_file(static_cast<int>(zone));
         const int light = zone != 0 && dats::read(file, dat) ? zonefloor::fixed_light(dat) : -1;
         zonelights::set(dat, zone, g_dir); // the lamp lights'
         if ((light == 1) != (fixed != 0))
@@ -2250,16 +2212,15 @@ void track_focus()
     const ULONGLONG now = GetTickCount64();
     if (now >= next) {
         next = now + 500;
-        game::PartyMember members[18];
-        game::Alliance alliance;
-        const bool in = game::party(members, alliance) && members[0].active && members[0].target_index != 0;
-        index = in ? members[0].target_index : 0;
-        id = in ? members[0].id : 0;
+        game::PartyMember me;
+        const bool in = game::local_member(me) && me.active && me.target_index != 0;
+        index = in ? me.target_index : 0;
+        id = in ? me.id : 0;
         // a moment without the player in the party list (zoning, a lookup that fails once) keeps the zone: it goes to 0
         // (which makes the grass start over) only after five seconds of it
         static ULONGLONG lost_since = 0;
         if (in) {
-            zone = members[0].zone;
+            zone = me.zone;
             lost_since = 0;
         } else {
             if (lost_since == 0)
@@ -2353,6 +2314,7 @@ void on_frame()
     gamesnow::hide(g_snow_kept_out);
     crowd::apply(g_crowd);
     bumpmap::apply(g_bump);
+    relief_take();
     const bool sharp_names = g_want_sharp_names && !xihdui::yielding;
     const bool sharp_damage = g_want_sharp_damage && !xihdui::yielding;
     if (sharp_names != g_names.sharp || sharp_damage != g_damage.sharp) {
@@ -2360,7 +2322,7 @@ void on_frame()
         g_damage.sharp = sharp_damage;
         vanacore_gfx_fx_set("names_native", g_d3d12 && (sharp_names || sharp_damage) ? 1.0f : 0.0f);
     }
-    nameplates::apply(g_nameplates_fix, g_nameplates_spaced, g_nameplate_gap, window_shape(), g_names);
+    nameplates::apply(g_nameplates_fix, g_nameplates_spaced, g_nameplate_gap, window::shape(), g_names);
     damagetext::apply(g_damage);
     // the window's shape for [ui] aspect: the size it was made at, what Windows took of it for the title bar and borders
     // left out (window::made_size), so a windowed game whose title bar didn't fit the screen keeps its interface filling
@@ -2435,7 +2397,7 @@ void on_frame()
                         "VanaCore");
         }
     }
-    const FILETIME time = ini_time();
+    const FILETIME time = written_at(g_ini);
     if (CompareFileTime(&time, &g_ini_time) != 0) {
         g_ini_time = time;
         apply_live(When::Reload);

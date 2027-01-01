@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../gfx/vanacore_gfx.h"
+#include "fonteverywhere.hpp"
 #include "imports.hpp"
 #include "log.hpp"
 #include "scan.hpp"
@@ -19,6 +20,8 @@
 
 namespace vanacore::itemcount {
 namespace {
+
+using scan::call_target;
 
 // YkDrawItemStack(count, size) in the PS2 client's names (FUN_101c9cf0), __cdecl: each frame a bag's window is open, the
 // count of what's in the bag and its size, on the title bar's right (g_pTkTitle's window): "/" with YkDrawString, the count
@@ -116,13 +119,6 @@ struct Pending {
 Pending g_pending;
 text::Sprite g_count_sprite, g_total_sprite;
 void* g_device = nullptr;
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
 
 // 0xRRGGBB as the game's vertex colour: alpha 0x80, each channel halved (drawn doubled, so 0x80 is full)
 std::uint32_t game_colour(std::uint32_t rgb)
@@ -355,7 +351,7 @@ Face read_face(const wchar_t* ini)
 void read_true_font(const wchar_t* ini)
 {
     wchar_t text[128] = {};
-    GetPrivateProfileStringW(L"client", L"items.count.font.family", L"", text, 128, ini);
+    GetPrivateProfileStringW(L"client", fonteverywhere::key(fonteverywhere::on(ini), L"items.count.font.family").c_str(), L"", text, 128, ini);
     if (text[0] == L'\0')
         GetPrivateProfileStringW(L"client", L"truefont.family", L"Segoe UI", text, 128, ini);
     g_family = text[0] != L'\0' ? text : L"Segoe UI";

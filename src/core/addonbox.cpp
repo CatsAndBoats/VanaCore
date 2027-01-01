@@ -17,6 +17,7 @@
 
 #include "gui.hpp"
 #include "layout.hpp"
+#include "outline.hpp"
 
 namespace vanacore::addonbox {
 namespace {
@@ -84,12 +85,6 @@ ImVec2 on_grid(ImVec2 at, int pixels, ImVec2 display)
     return ImVec2(cx + std::round((at.x - cx) / step) * step, cy + std::round((at.y - cy) / step) * step);
 }
 
-bool arrow_down()
-{
-    return ImGui::IsKeyDown(ImGuiKey_LeftArrow) || ImGui::IsKeyDown(ImGuiKey_RightArrow) || ImGui::IsKeyDown(ImGuiKey_UpArrow) ||
-           ImGui::IsKeyDown(ImGuiKey_DownArrow);
-}
-
 float key_step(ImGuiKey plus, ImGuiKey minus)
 {
     return (ImGui::IsKeyPressed(plus) ? 1.0f : 0.0f) - (ImGui::IsKeyPressed(minus) ? 1.0f : 0.0f);
@@ -119,7 +114,7 @@ void frame_start(int frame)
         g_nudge = ImVec2(key_step(ImGuiKey_RightArrow, ImGuiKey_LeftArrow), key_step(ImGuiKey_DownArrow, ImGuiKey_UpArrow));
     if (g_nudge_release)
         g_nudged.clear(); // (let go last frame: a box not asked for then isn't released later)
-    g_nudge_release = !g_nudged.empty() && !arrow_down();
+    g_nudge_release = !g_nudged.empty() && !outline::arrow_down();
 }
 
 // A press on the box under the mouse: clicked's, and with Shift, held to be dragged. Not the addon window's under it, nor

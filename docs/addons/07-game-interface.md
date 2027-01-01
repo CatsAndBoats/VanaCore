@@ -247,6 +247,7 @@ The first window of that name that's up, as it stands, or `nil`:
 | `lines` | The text its last draw made, in runs: `{ text, x, y, w, h, color }` each |
 | `pictures` | The pictures its last draw made that aren't letters or button bars: `{ name, x, y, w, h, color }` each |
 | `players` | The players its last draw listed with their jobs: `{ name, main_job, main_job_level, sub_job, sub_job_level, x, y, w, h }` each |
+| `all_players` | Every player in that list, the ones not on screen too: `{ name, main_job, main_job_level, sub_job, sub_job_level, zone }` each |
 
 - **`rows`** are the window's buttons: the main menu's items, a Config page's, the Party menu's. `id` is the game's
   number for the row, the one `cursor`, `press` and `on`'s `e.item` use. `text` is the label the player sees on
@@ -271,6 +272,12 @@ The first window of that name that's up, as it stands, or `nil`:
   You get what the game shows the player: with `/anon` on, or no sub job, the ids and levels are 0. `name` is `''` in the
   few lists that don't have it there: match the line by `y`. Empty for every other window. VanaCore 0.9.102 and older
   have no `players` (`nil`).
+- **`all_players`** is the whole of that list, in its order, wherever it's scrolled to: everyone the server has sent for a
+  `/sea` or the linkshell list. No scrolling or `press` is needed, and nothing more is asked of the server. The jobs are as in
+  `players`; `zone` is the id of the zone they're in (`vana.gamedata.zones[p.zone].name`), 0 when the server gave none. It's
+  read from the list itself, so it's there whether the window is drawn or not (`drawn` false too), or hidden with `hide`. A long
+  answer comes in parts: the list grows as they arrive, and a `watch` hears `'change'` each time. Empty for every other window.
+  VanaCore 0.9.109 and older have no `all_players` (`nil`), and in 0.9.110 to 0.9.113 it's always empty.
 - **Reading starts the keeping.** `lines`, `pictures` and `players` come from the window's draws, which VanaCore keeps only for the
   windows addons watch (`watch`, below) or have asked about in the last 3 seconds. So the first `window()` of a window
   nobody watches has `drawn = false` and no lines. Use `watch` instead: its `e.window` is always whole.
@@ -283,7 +290,7 @@ The first window of that name that's up, as it stands, or `nil`:
 | `e.what` | When |
 |----------|------|
 | `'open'` | Its first draw since it opened (or since your watch began, when it was already up) |
-| `'change'` | A draw that shows anything else: it moved, the cursor moved, a row was greyed out or chosen, its text or pictures changed |
+| `'change'` | A draw that shows anything else: it moved, the cursor moved, a row was greyed out or chosen, its text or pictures changed, more players came into its list |
 | `'close'` | Once, when it starts to close or is gone |
 
 `e.name` is the window's name, `e.window` the same table `window(e.name)` gives, whole (`drawn` true: the draw it's
@@ -313,6 +320,20 @@ vana.gameui.watch('scresult', function (e)
         if p.main_job > 0 then
             print(('%s: job %d level %d, sub job %d level %d'):format(p.name, p.main_job, p.main_job_level, p.sub_job, p.sub_job_level))
         end
+    end
+end)
+```
+
+Everyone in the linkshell list, `'link12'`, with the zone they're in, the ones not on screen too (`'scresult'` works the same):
+
+```lua
+local members = {}
+vana.gameui.watch('link12', function (e)
+    if e.window == nil then return end   -- it closed: keep the last list
+    members = {}
+    for _, p in ipairs(e.window.all_players) do
+        local zone = vana.gamedata.zones[p.zone]
+        members[#members + 1] = { name = p.name, job = p.main_job, level = p.main_job_level, zone = zone and zone.name or '' }
     end
 end)
 ```

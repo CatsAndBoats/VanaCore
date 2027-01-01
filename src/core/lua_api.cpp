@@ -7,6 +7,7 @@
 
 #include <lua.hpp>
 
+#include <vanacore/encoding.hpp>
 #include <vanacore/version.hpp>
 
 #include <algorithm>
@@ -52,6 +53,7 @@
 #include "equipstats.hpp"
 #include "font_folder.hpp"
 #include "game.hpp"
+#include "game_config.hpp"
 #include "gametext.hpp"
 #include "gameui.hpp"
 #include "graphics.hpp"
@@ -71,6 +73,7 @@
 #include "lua_maxhp.hpp"
 #include "lua_preload.hpp"
 #include "luacore.hpp"
+#include "mem.hpp"
 #include "zoneload.hpp"
 #include "lua_gamewin.hpp"
 #include "lua_sort.hpp"
@@ -87,6 +90,7 @@
 #include "plugins.hpp"
 #include "raise.hpp"
 #include "registry.hpp"
+#include "rumble.hpp"
 #include "settings.hpp"
 #include "shellopen.hpp"
 #include "targetwin.hpp"
@@ -111,30 +115,13 @@
 namespace vanacore::lua_api {
 namespace {
 
+using mem::try_copy;
+
 const char kContextKey = 0; // registry key (its address): the state's Context*
 constexpr char kBoxType[] = "vana.ui.box";
 
-std::wstring widen(const char* text, UINT codepage = CP_UTF8)
-{
-    const int length = MultiByteToWideChar(codepage, 0, text, -1, nullptr, 0);
-    if (length <= 1)
-        return {};
-    std::wstring out(static_cast<size_t>(length), L'\0');
-    MultiByteToWideChar(codepage, 0, text, -1, out.data(), length);
-    out.resize(static_cast<size_t>(length) - 1);
-    return out;
-}
-
-std::string narrow(const std::wstring& text, UINT codepage = CP_UTF8)
-{
-    const int length = WideCharToMultiByte(codepage, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    if (length <= 1)
-        return {};
-    std::string out(static_cast<size_t>(length), '\0');
-    WideCharToMultiByte(codepage, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    out.resize(static_cast<size_t>(length) - 1);
-    return out;
-}
+using encoding::narrow;
+using encoding::wide;
 
 void set_function(lua_State* L, const char* name, lua_CFunction function)
 {
@@ -167,16 +154,6 @@ std::uintptr_t check_address(lua_State* L, int index)
 {
     const lua_Number n = luaL_checknumber(L, index);
     return static_cast<std::uintptr_t>(static_cast<std::uint32_t>(static_cast<std::int64_t>(n)));
-}
-
-bool copy_from(void* out, std::uintptr_t address, size_t size)
-{
-    __try {
-        std::memcpy(out, reinterpret_cast<const void*>(address), size);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
 }
 
 bool copy_to(std::uintptr_t address, const void* data, size_t size)
@@ -218,7 +195,7 @@ int read_value(lua_State* L)
 {
     const std::uintptr_t address = check_address(L, 1);
     T value{};
-    if (!copy_from(&value, address, sizeof(T)))
+    if (!try_copy(&value, address, sizeof(T)))
         value = T{};
     lua_pushnumber(L, static_cast<lua_Number>(value));
     return 1;
@@ -251,7 +228,7 @@ int read_string(lua_State* L)
     // Scratch space the GC owns, so nothing leaks if pushing the result fails.
     auto* buffer = static_cast<char*>(lua_newuserdata(L, static_cast<size_t>(size)));
     size_t length = 0;
-    while (length < static_cast<size_t>(size) && copy_from(buffer + length, address + length, 1) && buffer[length] != '\0')
+    while (length < static_cast<size_t>(size) && try_copy(buffer + length, address + length, 1) && buffer[length] != '\0')
         ++length;
     lua_pushlstring(L, buffer, length);
     return 1;
@@ -267,7 +244,7 @@ int read_array(lua_State* L)
         return 1;
     }
     auto* buffer = static_cast<unsigned char*>(lua_newuserdata(L, static_cast<size_t>(size)));
-    if (!copy_from(buffer, address, static_cast<size_t>(size))) {
+    if (!try_copy(buffer, address, static_cast<size_t>(size))) {
         lua_pushnil(L);
         return 1;
     }
@@ -289,7 +266,7 @@ int read_bytes(lua_State* L)
         return 1;
     }
     auto* buffer = static_cast<char*>(lua_newuserdata(L, static_cast<size_t>(size)));
-    if (copy_from(buffer, address, static_cast<size_t>(size)))
+    if (try_copy(buffer, address, static_cast<size_t>(size)))
         lua_pushlstring(L, buffer, static_cast<size_t>(size));
     else
         lua_pushnil(L);
@@ -951,7 +928,7 @@ int config_get(lua_State* L)
     {
         constexpr wchar_t kMissing[] = L"\x1F<none>\x1F";
         wchar_t value[1024] = {};
-        GetPrivateProfileStringW(widen(section).c_str(), widen(key).c_str(), kMissing, value, 1024,
+        GetPrivateProfileStringW(wide(section).c_str(), wide(key).c_str(), kMissing, value, 1024,
                                  context(L).settings_ini.c_str());
         found = std::wcscmp(value, kMissing) != 0;
         if (found) {
@@ -1015,11 +992,11 @@ int config_set(lua_State* L)
         lua_getglobal(L, "tostring");
         lua_pushvalue(L, 3);
         lua_call(L, 1, 1);
-        value = widen(lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "");
+        value = wide(lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "");
         lua_pop(L, 1);
     }
     const std::wstring& ini = context(L).settings_ini;
-    const bool ok = ini::set(ini, widen(section).c_str(), widen(key).c_str(), remove ? nullptr : value.c_str());
+    const bool ok = ini::set(ini, wide(section).c_str(), wide(key).c_str(), remove ? nullptr : value.c_str());
     if (ok)
         overlay::settings_changed(); // read again at the next frame, not the next half-second look
     lua_pushboolean(L, ok);
@@ -1387,14 +1364,14 @@ int open_url(lua_State* L)
 {
     const char* url = luaL_checkstring(L, 1);
     const bool web = _strnicmp(url, "http://", 7) == 0 || _strnicmp(url, "https://", 8) == 0;
-    lua_pushboolean(L, web && shellopen::open(widen(url)));
+    lua_pushboolean(L, web && shellopen::open(wide(url)));
     return 1;
 }
 
 // system.open_folder(path): a folder shown in Explorer; false when it isn't one.
 int open_folder(lua_State* L)
 {
-    const std::wstring path = widen(luaL_checkstring(L, 1), CP_ACP); // (as vana.fs takes paths)
+    const std::wstring path = wide(luaL_checkstring(L, 1), CP_ACP); // (as vana.fs takes paths)
     const DWORD attributes = GetFileAttributesW(path.c_str());
     const bool there = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     lua_pushboolean(L, there && shellopen::open(path));
@@ -1452,7 +1429,7 @@ bool read_colour(lua_State* L, int index, float (&colour)[4])
         text::argb_colour(static_cast<std::uint32_t>(static_cast<std::int64_t>(lua_tonumber(L, index))), colour);
         return true;
     }
-    return lua_type(L, index) == LUA_TSTRING && text::parse_colour(widen(lua_tostring(L, index)), colour);
+    return lua_type(L, index) == LUA_TSTRING && text::parse_colour(wide(lua_tostring(L, index)), colour);
 }
 
 // A text box's effects (ui.hpp): the picture drawn as a wave (`wave` the swing in pixels, `wave_length` crest to crest in
@@ -1508,7 +1485,7 @@ const char* set_property(lua_State* L, ui::Box& box, const char* key, int index)
     if (std::strcmp(key, "text") == 0) {
         if (lua_type(L, index) != LUA_TSTRING && lua_type(L, index) != LUA_TNUMBER)
             return "expected a string";
-        box.text = widen(lua_tostring(L, index));
+        box.text = wide(lua_tostring(L, index));
         return nullptr;
     }
     if (std::strcmp(key, "file") == 0) {
@@ -1517,7 +1494,7 @@ const char* set_property(lua_State* L, ui::Box& box, const char* key, int index)
         if (lua_type(L, index) != LUA_TSTRING)
             return "expected a file name";
         // relative to the addon's folder, or a full path
-        std::wstring file = widen(lua_tostring(L, index));
+        std::wstring file = wide(lua_tostring(L, index));
         const bool full = file.size() > 2 && (file[1] == L':' || (file[0] == L'\\' && file[1] == L'\\'));
         if (!full) {
             const std::string& folder = context(L).folder;
@@ -1596,7 +1573,7 @@ const char* set_property(lua_State* L, ui::Box& box, const char* key, int index)
     if (std::strcmp(key, "font") == 0) {
         if (lua_type(L, index) != LUA_TSTRING)
             return "expected a font name";
-        box.style.family = widen(lua_tostring(L, index));
+        box.style.family = wide(lua_tostring(L, index));
         return nullptr;
     }
     if (std::strcmp(key, "color") == 0 || std::strcmp(key, "colour") == 0)
@@ -1899,12 +1876,12 @@ int ui_icon(lua_State* L)
         lua_pushnil(L);
         return 1;
     }
-    std::wstring wide;
+    std::wstring letter;
     if (c >= 0x10000)
-        wide = {static_cast<wchar_t>(0xD800 + ((c - 0x10000) >> 10)), static_cast<wchar_t>(0xDC00 + ((c - 0x10000) & 0x3FF))};
+        letter = {static_cast<wchar_t>(0xD800 + ((c - 0x10000) >> 10)), static_cast<wchar_t>(0xDC00 + ((c - 0x10000) & 0x3FF))};
     else
-        wide = {static_cast<wchar_t>(c)};
-    const std::string text = narrow(wide), font = narrow(family);
+        letter = {static_cast<wchar_t>(c)};
+    const std::string text = narrow(letter), font = narrow(family);
     lua_pushlstring(L, text.data(), text.size());
     lua_pushlstring(L, font.data(), font.size());
     return 2;
@@ -1928,7 +1905,7 @@ std::wstring open_dialog(const wchar_t* title, const wchar_t* filter)
 // ui.open_file(title, pattern): Windows' Open dialog for a file of `pattern` (*.exe): its path; nil when it's cancelled
 int ui_open_file(lua_State* L)
 {
-    const std::wstring title = widen(luaL_checkstring(L, 1)), pattern = widen(luaL_checkstring(L, 2));
+    const std::wstring title = wide(luaL_checkstring(L, 1)), pattern = wide(luaL_checkstring(L, 2));
     const std::string path = narrow(open_dialog(title.c_str(), (pattern + L'\0' + pattern + L'\0').c_str()));
     if (path.empty())
         return 0;
@@ -1941,7 +1918,7 @@ int ui_open_file(lua_State* L)
 // game's thread waits in it). nil and why when it can't be used; nil alone when the dialog is cancelled.
 int ui_add_font(lua_State* L)
 {
-    std::wstring path = lua_isnoneornil(L, 1) ? std::wstring() : widen(luaL_checkstring(L, 1));
+    std::wstring path = lua_isnoneornil(L, 1) ? std::wstring() : wide(luaL_checkstring(L, 1));
     if (path.empty()) {
         path = open_dialog(L"Choose a font",
                            L"Fonts (*.ttf, *.otf, *.ttc, *.woff, *.woff2)\0*.ttf;*.otf;*.ttc;*.woff;*.woff2\0All files (*.*)\0*.*\0");
@@ -1962,7 +1939,7 @@ int ui_add_font(lua_State* L)
 // waits in it). nil and why when it can't be used; nil alone when the dialog is cancelled.
 int ui_add_image(lua_State* L)
 {
-    std::wstring path = lua_isnoneornil(L, 1) ? std::wstring() : widen(luaL_checkstring(L, 1));
+    std::wstring path = lua_isnoneornil(L, 1) ? std::wstring() : wide(luaL_checkstring(L, 1));
     if (path.empty()) {
         path = open_dialog(L"Choose a picture for the windows",
                            L"Pictures (*.png, *.jpg, *.jpeg, *.bmp, *.gif)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0All files (*.*)\0*.*\0");
@@ -1996,7 +1973,7 @@ int ui_fonts(lua_State* L)
 int ui_remove_font(lua_State* L)
 {
     std::wstring why;
-    if (fonts::remove(widen(luaL_checkstring(L, 1)), why)) {
+    if (fonts::remove(wide(luaL_checkstring(L, 1)), why)) {
         lua_pushboolean(L, 1);
         return 1;
     }
@@ -2112,7 +2089,7 @@ int game_party(lua_State* L)
 // vana.game.zoning(): true between zones (the server's zone-out came, the player isn't back): Ashita's login status is 1 then
 int game_zoning(lua_State* L)
 {
-    lua_pushboolean(L, packets::zoning(!game::local_player_name().empty()));
+    lua_pushboolean(L, packets::zoning());
     return 1;
 }
 
@@ -2623,15 +2600,12 @@ int game_character(lua_State* L)
 // status, the main target's index (0: none), hp, mp, tp, hpp and mpp.
 int game_self(lua_State* L)
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    game::Entity entity;
-    if (!game::party(members, alliance) || !members[0].active || members[0].id == 0 || members[0].target_index == 0 ||
-        !game::entity(members[0].target_index, entity)) {
+    game::PartyMember me;
+    game::EntityStatus entity;
+    if (!game::local_member(me) || !me.active || me.id == 0 || me.target_index == 0 || !game::entity_status(me.target_index, entity)) {
         lua_pushnil(L);
         return 1;
     }
-    const game::PartyMember& me = members[0];
     game::Target target;
     const unsigned target_index = game::target(target) && target.active ? target.index : 0;
     const std::uint32_t values[] = {me.id,     me.zone,    me.main_job, me.main_job_level, me.sub_job, me.sub_job_level, entity.status,
@@ -2642,6 +2616,7 @@ int game_self(lua_State* L)
 }
 
 #include "lua_api_target.h" // game.target(), set_target(), set_sub_target()
+#include "lua_api_options.h" // game.options(), set_options()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // vana.gamepad: the controllers Windows lists, for /vana > Client > Gamepads.
@@ -2678,16 +2653,17 @@ int gamepad_list(lua_State* L)
     return 3;
 }
 
-// vana.gamepad.game() -> { known, on, xinput }: the game's own gamepad switches as they are now (a controller's profile
+// vana.gamepad.game() -> { known, on, xinput, rumble }: the game's own gamepad switches as they are now (a controller's profile
 // or a pick in /vana changes them while it runs; the settings file has what it started with). known false: this client's
 // pad code isn't the one it was written for.
 int gamepad_game(lua_State* L)
 {
     const input::GameGamepad game = input::game_gamepad();
-    lua_createtable(L, 0, 3);
+    lua_createtable(L, 0, 4);
     set_bool(L, "known", game.known);
     set_bool(L, "on", game.on);
     set_bool(L, "xinput", game.xinput);
+    set_bool(L, "rumble", game.rumble);
     return 1;
 }
 
@@ -2788,6 +2764,7 @@ void open_gamepad(lua_State* L)
     set_function(L, "nav", &gamepad_nav);
     set_function(L, "bindings", &gamepad_bindings);
     set_function(L, "state", &gamepad_state);
+    rumble::add_lua(L); // rumble
     lua_setfield(L, -2, "gamepad");
 }
 
@@ -2810,6 +2787,8 @@ void open_game(lua_State* L)
     set_function(L, "target", &game_target);
     set_function(L, "self", &game_self);
     set_function(L, "character", &game_character);
+    set_function(L, "options", &game_options);
+    set_function(L, "set_options", &game_set_options);
     set_function(L, "abilities", &game_abilities);
     set_function(L, "spells", &game_spells);
     set_function(L, "key_items", &game_key_items);
@@ -2944,7 +2923,7 @@ int gameui_image(lua_State* L)
             result = gameui::unimage(gameui_key(L), element);
         } else {
             gameui::Picture picture;
-            picture.file = widen(luaL_checkstring(L, 2));
+            picture.file = wide(luaL_checkstring(L, 2));
             const bool full = picture.file.size() > 2 && (picture.file[1] == L':' || (picture.file[0] == L'\\' && picture.file[1] == L'\\'));
             if (!full) {
                 const std::string& folder = context(L).folder;
@@ -3852,7 +3831,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "game", &config_game);
     set_function(L, "reload", &config_reload);
     set_function(L, "info", &config_info);
-    lua_confighold::add(L); // hold, release
+    lua_confighold::add(L); // set_all, hold, release
     lua_setfield(L, -2, "config");
     discord::add_lua(L); // vana.discord
 
@@ -3884,6 +3863,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "birds_count", &graphics_birds_count);
     set_function(L, "sky_clouds", &graphics_sky_clouds);
     set_function(L, "sand_here", &graphics_sand_here);
+    set_function(L, "relief_textures", &graphics_relief_textures);
     lua_setfield(L, -2, "graphics");
 
     lua_newtable(L);

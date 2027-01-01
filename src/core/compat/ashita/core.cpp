@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/files.hpp>
+
 #include "../../addon_trace.hpp"
 #include "../../addons.hpp"
 #include "../../aliases.hpp"
@@ -38,13 +40,7 @@
 namespace vanacore::ashita {
 namespace {
 
-HMODULE self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&self), &module);
-    return module;
-}
+using files::this_module;
 
 std::string format(const char* text, va_list args)
 {
@@ -120,7 +116,7 @@ bool reads_overlays(std::string_view plugin)
 }
 
 struct CoreImpl {
-    static HMODULE GetHandle(void*) { return self(); }
+    static HMODULE GetHandle(void*) { return this_module(); }
     static const char* GetInstallPath(void*)
     {
         if (reads_overlays(calling()))

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -28,6 +27,7 @@
 #include "../../pluginapi.hpp"
 #include "../../stats.hpp"
 #include "../../window.hpp"
+#include "../plugin_list.hpp"
 #include "../plugin_move.hpp"
 #include "backend.hpp"
 #include "preboot.hpp"
@@ -169,11 +169,6 @@ using plugin_fault::describe;
 using plugin_fault::Fault;
 using plugin_fault::guarded;
 
-void say_error(const std::string& text)
-{
-    chat::write(chat::kDefaultMode, chat::header() + chat::colour(chat::kError, text), "VanaCore");
-}
-
 // Calls into `plugin` (as the plugin being called), guarded: a fault disables it.
 template <typename Call>
 bool call_plugin(Plugin& plugin, const char* what, Call call)
@@ -196,7 +191,7 @@ bool call_plugin(Plugin& plugin, const char* what, Call call)
         const std::string reason = fault.message[0] != '\0' ? fault.message : "a C++ exception";
         log::write(L"Ashita plugins: %hs failed in %hs: %hs (it carries on)", plugin.display.c_str(), what, reason.c_str());
         const console::As as(plugin.display, console::Origin::AshitaPlugin);
-        say_error("(Ashita Plugin) " + plugin.display + " failed in " + what + ": " + reason);
+        chat::echo_error("(Ashita Plugin) " + plugin.display + " failed in " + what + ": " + reason);
         return false;
     }
     if (!ok) {
@@ -207,30 +202,14 @@ bool call_plugin(Plugin& plugin, const char* what, Call call)
         log::write(L"Ashita plugins: %hs crashed in %hs: %hs; it's disabled (its DLL stays loaded)", plugin.display.c_str(),
                    what, details.c_str());
         const console::As as(plugin.display, console::Origin::AshitaPlugin, static_cast<int>(console::Kind::Crash));
-        say_error("(Ashita Plugin) " + plugin.display + " crashed (" + details + "): disabled until the game restarts");
+        chat::echo_error("(Ashita Plugin) " + plugin.display + " crashed (" + details + "): disabled until the game restarts");
     }
     return ok;
 }
 
-Plugin* find(std::string_view name)
-{
-    const std::string key = lower(name);
-    for (auto& plugin : g_plugins)
-        if (plugin->key == key && !plugin->unloading)
-            return plugin.get();
-    return nullptr;
-}
+Plugin* find(std::string_view name) { return plugin_list::find(g_plugins, name); }
 
-// The plugins to call now (a copy: a call can load or unload plugins).
-std::vector<Plugin*> snapshot()
-{
-    std::vector<Plugin*> out;
-    out.reserve(g_plugins.size());
-    for (auto& plugin : g_plugins)
-        if (!plugin->crashed && !plugin->unloading)
-            out.push_back(plugin.get());
-    return out;
-}
+std::vector<Plugin*> snapshot() { return plugin_list::to_call(g_plugins); }
 
 void count_draw_askers()
 {
@@ -280,14 +259,8 @@ void remove(Plugin& plugin)
 // Unloads plugins that asked to go while plugins were being called.
 void process_unloads()
 {
-    if (g_depth != 0)
-        return;
-    for (size_t i = 0; i < g_plugins.size();) {
-        if (g_plugins[i]->unloading)
-            remove(*g_plugins[i]);
-        else
-            ++i;
-    }
+    if (g_depth == 0)
+        plugin_list::remove_leaving(g_plugins, remove);
 }
 
 // A plugin with UseDirect3D given the game's device. False when it said no (the SDK: it's then not to be loaded) or crashed.
@@ -421,14 +394,6 @@ void release_addon(const std::string& name)
 bool same(std::string_view a, std::string_view b)
 {
     return a.size() == b.size() && _strnicmp(a.data(), b.data(), a.size()) == 0;
-}
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
 }
 
 void install(const std::string& install_dir, const std::wstring& ini)
@@ -621,7 +586,7 @@ void on_device(void* device)
             continue;
         plugin->unloading = true;
         log::write(L"Ashita plugins: %hs unloaded: its Direct3DInitialize failed", plugin->display.c_str());
-        say_error("(Ashita Plugin) Couldn't load " + plugin->display + ": its Direct3DInitialize failed");
+        chat::echo_error("(Ashita Plugin) Couldn't load " + plugin->display + ": its Direct3DInitialize failed");
     }
     process_unloads();
 }

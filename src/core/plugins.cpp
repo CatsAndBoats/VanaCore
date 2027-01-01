@@ -3,12 +3,14 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include <vanacore/encoding.hpp>
+#include <vanacore/strings.hpp>
 
 #include "addons.hpp"
 #include "binds.hpp"
@@ -27,6 +29,10 @@
 namespace vanacore::plugins {
 namespace {
 
+using encoding::ansi;
+using strings::lower;
+using strings::valid_name;
+
 std::string g_install; // VanaCore's folder, with a trailing backslash (ANSI)
 
 // Where plugins live: a folder per kind under <VanaCore>\plugins, searched in this order when a
@@ -40,33 +46,6 @@ constexpr Source kSources[] = {
     {"ashita", "plugins\\ashita\\", "Ashita"},
     {"windower", "plugins\\windower\\", "Windower"},
 };
-
-std::string ansi(const std::wstring& text)
-{
-    const int length = WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string out(length > 1 ? static_cast<size_t>(length) : 1, '\0');
-    WideCharToMultiByte(CP_ACP, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    out.resize(out.size() - 1);
-    return out;
-}
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-void say(std::string_view text)
-{
-    chat::write(chat::kDefaultMode, chat::header() + std::string(text), "VanaCore");
-}
-
-void say_error(std::string_view text)
-{
-    say(chat::colour(chat::kError, text));
-}
 
 // Ashita plugins that can't work anywhere but Ashita, and why.
 struct Refused {
@@ -88,16 +67,6 @@ const Source* source_named(std::string_view word)
     if (word == "vanacore") // plugins\vanacore: Ashita's too, and looked in before plugins\ashita (locate)
         return &kSources[0];
     return nullptr;
-}
-
-bool valid_name(std::string_view name)
-{
-    if (name.empty() || name.size() > 64)
-        return false;
-    for (const char c : name)
-        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-' && c != '.')
-            return false;
-    return name.find("..") == std::string_view::npos;
 }
 
 // VanaCore's own plugins folder: the Ashita plugins that ship with it (the build replaces those on every update), and
@@ -192,7 +161,7 @@ void tell_notice(const std::string& name)
     if (notice == g_notices.end() || std::find(g_told.begin(), g_told.end(), name) != g_told.end() || !loaded(name, details))
         return;
     g_told.push_back(name);
-    say(std::string("(") + details.source->label + " Plugin) " + details.display + ": " + notice->second);
+    chat::echo(std::string("(") + details.source->label + " Plugin) " + details.display + ": " + notice->second);
     log::write(L"Plugins: %hs repeats a VanaCore feature: %hs", details.display.c_str(), notice->second.c_str());
 }
 
@@ -240,34 +209,34 @@ bool load(const std::string& name_in, const std::string& kind, const std::string
     x87::pause(); // it may look for the game's code or patch it
     const std::string name = lower(name_in);
     if (!valid_name(name)) {
-        say_error("\"" + name_in + "\" isn't a plugin name");
+        chat::echo_error("\"" + name_in + "\" isn't a plugin name");
         return false;
     }
     for (Held& held : g_held) {
         if (held.name == name) {
             held.wanted = true, held.kind = kind, held.args = args;
-            say(name_in + " isn't loaded: " + held.why);
+            chat::echo(name_in + " isn't loaded: " + held.why);
             log::write(L"Plugins: %hs isn't loaded: %hs", name.c_str(), held.why.c_str());
             return false;
         }
     }
     const Source* only = kind.empty() ? nullptr : source_named(lower(kind));
     if (!kind.empty() && only == nullptr) {
-        say_error("\"" + kind + "\" isn't a plugin kind (ashita or windower)");
+        chat::echo_error("\"" + kind + "\" isn't a plugin kind (ashita or windower)");
         return false;
     }
     Loaded already;
     if (loaded(name, already)) {
-        say(already.display + " is already loaded (/plugin reload " + name + " to restart it)");
+        chat::echo(already.display + " is already loaded (/plugin reload " + name + " to restart it)");
         return false;
     }
     std::string display, folder;
     const Source* source = locate(name, only, display, folder);
     if (source == nullptr) {
         if (only != nullptr)
-            say_error(std::string("No ") + only->label + " plugin " + name + ": " + only->folder + name + ".dll isn't there");
+            chat::echo_error(std::string("No ") + only->label + " plugin " + name + ": " + only->folder + name + ".dll isn't there");
         else
-            say_error("No plugin " + name + " in plugins\\vanacore, plugins\\ashita or plugins\\windower");
+            chat::echo_error("No plugin " + name + " in plugins\\vanacore, plugins\\ashita or plugins\\windower");
         log::write(L"Plugins: %hs not found under %hsplugins", name.c_str(), g_install.c_str());
         return false;
     }
@@ -276,7 +245,7 @@ bool load(const std::string& name_in, const std::string& kind, const std::string
     const bool is_windower = std::string_view(source->word) == "windower";
     for (const Refused& refused : kRefused) {
         if (!is_windower && name == refused.name) {
-            say_error(label + "Not loading " + display + ": " + refused.reason);
+            chat::echo_error(label + "Not loading " + display + ": " + refused.reason);
             log::write(L"Plugins: %hs not loaded: %hs", display.c_str(), refused.reason);
             return false;
         }
@@ -293,14 +262,14 @@ bool load(const std::string& name_in, const std::string& kind, const std::string
     std::string error;
     if (is_windower ? !windower::load(display, path, error) : !ashita::load(display, path, args, error)) {
         log::write(L"Plugins: %hs wasn't loaded: %hs", display.c_str(), error.c_str());
-        say_error(label + "Couldn't load " + display + ": " + error);
+        chat::echo_error(label + "Couldn't load " + display + ": " + error);
         return false;
     }
     ++g_changes;
     Loaded details;
     loaded(name, details);
     if (!g_silent)
-        say(label + chat::colour(chat::kSuccess, "Loaded: ") + details.display + details.details);
+        chat::echo(label + chat::colour(chat::kSuccess, "Loaded: ") + details.display + details.details);
     tell_notice(name);
     return true;
 }
@@ -311,7 +280,7 @@ bool unload(const std::string& name_in)
     const std::string name = lower(name_in);
     Loaded details;
     if (!loaded(name, details)) {
-        say(name_in + " isn't loaded");
+        chat::echo(name_in + " isn't loaded");
         return false;
     }
     const console::As as(details.display);
@@ -322,7 +291,7 @@ bool unload(const std::string& name_in)
     layout::unloaded("plugin/" + details.display);
     ++g_changes;
     if (!g_silent)
-        say(std::string("(") + details.source->label + " Plugin) " + chat::colour(chat::kSuccess, "Unloaded: ") + details.display);
+        chat::echo(std::string("(") + details.source->label + " Plugin) " + chat::colour(chat::kSuccess, "Unloaded: ") + details.display);
     return true;
 }
 
@@ -349,7 +318,7 @@ void hold(const std::string& name_in, const std::string& why)
         ashita::unload(name);
     layout::unloaded("plugin/" + details.display);
     ++g_changes;
-    say(std::string("(") + details.source->label + " Plugin) " + details.display + " unloaded: " + why);
+    chat::echo(std::string("(") + details.source->label + " Plugin) " + details.display + " unloaded: " + why);
     log::write(L"Plugins: %hs unloaded: %hs", details.display.c_str(), why.c_str());
 }
 
@@ -437,7 +406,7 @@ void command(const std::vector<std::string>& parts)
                      version_text(plugin.interface_version) + (plugin.crashed ? ", crashed" : "") + ")";
         for (const windower::Info& plugin : windower::list())
             names += (names.empty() ? "" : ", ") + plugin.display + " (Windower" + (plugin.crashed ? ", crashed" : "") + ")";
-        say(names.empty() ? "No plugins are loaded" : "Loaded: " + names);
+        chat::echo(names.empty() ? "No plugins are loaded" : "Loaded: " + names);
         return;
     }
     std::vector<std::string> names(parts.size() > 2 ? parts.begin() + 2 : parts.end(), parts.end());
@@ -448,7 +417,7 @@ void command(const std::vector<std::string>& parts)
         names.pop_back();
     }
     if ((action != "load" && action != "unload" && action != "reload") || names.empty()) {
-        say("/plugin load <name> [ashita|windower], /plugin unload <name>, /plugin reload <name>, /plugin list");
+        chat::echo("/plugin load <name> [ashita|windower], /plugin unload <name>, /plugin reload <name>, /plugin list");
         return;
     }
     for (const std::string& name : names) {
@@ -456,7 +425,7 @@ void command(const std::vector<std::string>& parts)
             load(name, kind);
         } else if (action == "unload") {
             if (addons::required(lower(name), true)) {
-                say(lower(name) + " is required by CatsEyeXI and stays loaded (/plugin reload " + lower(name) + " reloads it)");
+                chat::echo(lower(name) + " is required by CatsEyeXI and stays loaded (/plugin reload " + lower(name) + " reloads it)");
                 continue;
             }
             unload(name);

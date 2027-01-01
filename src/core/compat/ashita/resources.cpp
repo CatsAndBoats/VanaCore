@@ -949,14 +949,6 @@ Entry* by_name(const std::vector<std::unique_ptr<Entry>>& entries, const char* n
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Entities by index and id.
 
-const FFXI::entity_t* entity_at(uint32_t index)
-{
-    const game::Addresses at = game::addresses();
-    if (at.entities == 0 || index >= at.entity_count)
-        return nullptr;
-    return reinterpret_cast<FFXI::entity_t**>(at.entities)[index];
-}
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Status icons: Ashita's status_icons DATs (file 87, ROM\119\57.DAT, in English; 12 in Japanese), a 0x1800-byte
 // record per status. A record's first 0x280 bytes are rotated right by an amount of its own (1 or 7 seen: the one its

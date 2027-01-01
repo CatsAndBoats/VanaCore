@@ -18,6 +18,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "log.hpp"
 #include "packets.hpp"
 #include "sigs.hpp"
@@ -84,13 +86,7 @@ std::uintptr_t g_own_base = 0;
 std::uintptr_t g_own_end = 0;
 bool g_own_loaded = false;
 
-std::string narrow(const std::wstring& text)
-{
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 std::string trim(std::string text)
 {

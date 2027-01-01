@@ -8,10 +8,13 @@
 
 #include "imports.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::noblink {
 namespace {
+
+using mem::value_at;
 
 // Each frame the game walks its entities and, for one whose look changed, deletes its actor and sets it up again (PS2
 // client: PutDisplayList; XiAtelBuff::ObjectDelete then ObjectNew): that's the blink. A gear change only sets the slot's
@@ -55,27 +58,19 @@ Step g_step = nullptr;   // the game's, through the trampoline
 Player g_player = nullptr;
 unsigned g_skipped = 0;
 
-template <typename T>
-T read(const std::uint8_t* at)
-{
-    T value;
-    std::memcpy(&value, at, sizeof(value));
-    return value;
-}
-
 // True for a gear change of the local character's that the game would answer by deleting and setting up its actor again
 bool hold(std::uint8_t* entity)
 {
     if (!g_on || entity == nullptr || g_player == nullptr || entity != g_player())
         return false;
-    if (read<std::uint32_t>(entity + kActor) == 0)
+    if (value_at<std::uint32_t>(entity + kActor) == 0)
         return false; // no actor yet: nothing to blink, the game builds it
-    const std::uint16_t update = read<std::uint16_t>(entity + kUpdateFlags);
+    const std::uint16_t update = value_at<std::uint16_t>(entity + kUpdateFlags);
     if (update == 0 || (update & kHairBit) != 0)
         return false; // nothing changed, or a hair or face change
     if (!g_weapons && (update & kWeaponBits) != 0)
         return false; // a weapon change, and weapons are left to blink: the whole rebuild goes through, held gear too
-    if ((read<std::uint32_t>(entity + kFlags) & kRaceBit) != 0)
+    if ((value_at<std::uint32_t>(entity + kFlags) & kRaceBit) != 0)
         return false; // a race change
     return true;
 }

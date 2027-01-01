@@ -52,11 +52,6 @@ struct Zone
 
 constexpr std::size_t kEnvBytes = 0xAC;
 
-std::uint32_t zone_model(int zone)
-{
-    return zone < 0x100 ? 100u + static_cast<std::uint32_t>(zone) : 0x147B3u + static_cast<std::uint32_t>(zone - 0x100);
-}
-
 int folder_weather(const char* id)
 {
     for (std::size_t i = 0; i < kFolders.size(); ++i) {
@@ -107,7 +102,7 @@ Frame read_frame(const unsigned char* d, int hour)
 std::shared_ptr<Zone> read_zone(int zone)
 {
     auto out = std::make_shared<Zone>();
-    const std::wstring path = dats::path(zone_model(zone));
+    const std::wstring path = dats::path(dats::zone_model(zone));
     if (path.empty())
         return out;
     unsigned char env[kEnvBytes];

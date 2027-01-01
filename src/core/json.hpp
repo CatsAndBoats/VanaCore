@@ -57,6 +57,9 @@ struct Value {
 // Reads `text` (one value, whitespace around it allowed). False with `error` if it isn't JSON.
 bool parse(std::string_view text, Value& out, std::string& error);
 
+// The file at `path` as it is, to parse. False when it can't be opened.
+bool read_text(const std::wstring& path, std::string& out);
+
 // The value as compact JSON.
 std::string dump(const Value& value);
 

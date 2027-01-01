@@ -183,6 +183,9 @@ A server lists itself with a pull request that adds an entry to `app\res\server_
 
 ## Addons tab
 
+At the top: a search box (by name, as you type; Esc or its X empties it), a filter button for the active ones only, a pencil
+that opens the server's boot script and a folder button for the addons folder. The search and the filter work together.
+
 **From Ashita** and **From Windower** bring a player's setup over: they pick the folder they played with (Ashita's or
 Windower's own, or the one it's in), are told what was found and asked, then it's copied in the background with a bar.
 Nothing VanaCore's folder has already is replaced, so running it again adds only what's new. A server with its own client

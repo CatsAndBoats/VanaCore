@@ -1,9 +1,12 @@
 #include "decorations.hpp"
 
 #include <cstring>
+#include "mem.hpp"
 
 namespace vanacore::decorations {
 namespace {
+
+using mem::value_at;
 
 constexpr std::size_t kHeader = 0x1C; // the buffer's header
 
@@ -37,14 +40,6 @@ bool holiday_model(std::uint16_t model)
     return false;
 }
 
-template <typename T>
-T at(const std::uint8_t* packet, std::size_t offset)
-{
-    T value;
-    std::memcpy(&value, packet + offset, sizeof(value));
-    return value;
-}
-
 // Bastok Mines, Bastok Markets, Port Bastok
 bool bastok(unsigned zone)
 {
@@ -68,23 +63,23 @@ bool blank_name(const std::uint8_t* packet, std::size_t length)
 
 unsigned zone_of(const std::uint8_t* packet)
 {
-    return (at<std::uint32_t>(packet, kId) >> 12) & 0xFFF;
+    return (value_at<std::uint32_t>(packet, kId) >> 12) & 0xFFF;
 }
 
 // One of the Starlight Celebration's
 bool starlight(const std::uint8_t* packet, std::size_t length)
 {
-    if (length < kName + sizeof(kBlank) || !decorated(zone_of(packet)) || at<std::uint16_t>(packet, kLook) != 0)
+    if (length < kName + sizeof(kBlank) || !decorated(zone_of(packet)) || value_at<std::uint16_t>(packet, kLook) != 0)
         return false;
-    const auto model = at<std::uint16_t>(packet, kModel);
+    const auto model = value_at<std::uint16_t>(packet, kModel);
     return model >= kFirstModel && model <= kLastModel && std::memcmp(packet + kName, kBlank, sizeof(kBlank)) == 0;
 }
 
 // One of CatsEyeXI's holiday event's
 bool holiday(const std::uint8_t* packet, std::size_t length)
 {
-    return length > kName && at<std::uint16_t>(packet, kLook) == 0 &&
-           holiday_model(at<std::uint16_t>(packet, kModel)) && blank_name(packet, length);
+    return length > kName && value_at<std::uint16_t>(packet, kLook) == 0 &&
+           holiday_model(value_at<std::uint16_t>(packet, kModel)) && blank_name(packet, length);
 }
 
 // The decorations there are, their server ids by their index: known from the first update with the model and the name, as
@@ -95,10 +90,10 @@ std::uint32_t g_placed[kEntities];
 
 void note(const std::uint8_t* packet, std::size_t length)
 {
-    const unsigned index = length > kSent ? at<std::uint16_t>(packet, kIndex) : kEntities;
+    const unsigned index = length > kSent ? value_at<std::uint16_t>(packet, kIndex) : kEntities;
     if (index >= kEntities)
         return;
-    const auto id = at<std::uint32_t>(packet, kId);
+    const auto id = value_at<std::uint32_t>(packet, kId);
     if ((packet[kSent] & kGone) == 0 && decoration(packet, length))
         g_placed[index] = id;
     else if ((packet[kSent] & kGone) != 0 || g_placed[index] != id)
@@ -110,13 +105,13 @@ void on_entity(std::uint8_t* packet, std::size_t length)
     note(packet, length);
     if (!starlight(packet, length) || (packet[kSent] & kPosition) == 0 || (packet[kSent] & kGone) != 0)
         return;
-    const auto flags = at<std::uint16_t>(packet, kFlags);
+    const auto flags = value_at<std::uint16_t>(packet, kFlags);
     if ((flags & kGroundFlag) != 0)
         return;
     const auto kept = static_cast<std::uint16_t>(flags | kGroundFlag);
     std::memcpy(packet + kFlags, &kept, sizeof(kept));
     if (bastok(zone_of(packet))) {
-        const float height = at<float>(packet, kHeight) - kLowered;
+        const float height = value_at<float>(packet, kHeight) - kLowered;
         std::memcpy(packet + kHeight, &height, sizeof(height));
     }
 }
@@ -143,7 +138,7 @@ void on_received(std::uint8_t* buffer, std::size_t size)
     if (buffer == nullptr)
         return;
     for (std::size_t offset = kHeader; offset + 4 <= size;) {
-        const auto head = at<std::uint16_t>(buffer, offset);
+        const auto head = value_at<std::uint16_t>(buffer, offset);
         const std::size_t length = static_cast<std::size_t>(head >> 9) * 4;
         if (length < 4 || offset + length > size)
             break;

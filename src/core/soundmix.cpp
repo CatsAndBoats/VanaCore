@@ -20,6 +20,8 @@
 namespace vanacore::soundmix {
 namespace {
 
+using scan::call_target;
+
 // The menus' sound call (FUN_10036d10, __thiscall, ret 8: the pan, the volume): sub esp,10h; movsx eax,word ptr [esp+14h];
 // mov edx,[esp+18h]; mov [esp+14h],eax; fild dword ptr [esp+14h]; lea eax,[esp]; push edx; push eax; ...; call <the
 // request>; add esp,10h; ret 8
@@ -104,13 +106,6 @@ std::uintptr_t g_loop_volumes[2] = {}; // where their volumes' calls return to
 // The weather loop as it plays, to put a new Ambient Sounds Volume on it at once: its handle, whether there's weather,
 // its volume before the share (a float) and the scale to 0-127
 std::uintptr_t g_weather_loop = 0, g_weather_on = 0, g_weather_level = 0, g_weather_scale = 0;
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
 
 bool is_call_to(std::uintptr_t call, std::uintptr_t target)
 {
@@ -408,9 +403,8 @@ void set(bool enabled, int world, int ambient, int ui)
             for (auto& token : table)
                 token.store(0);
     }
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    const int zone = game::party(members, alliance) && members[0].active ? members[0].zone : 0;
+    game::PartyMember me;
+    const int zone = game::local_member(me) && me.active ? me.zone : 0;
     if (zone != last_zone) {
         g_scenery.store(nullptr);
         last_zone = zone;

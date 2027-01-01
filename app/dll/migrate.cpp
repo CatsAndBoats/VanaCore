@@ -5,70 +5,29 @@
 
 #include <algorithm>
 #include <cwchar>
-#include <cwctype>
 #include <set>
+
+#include "../../src/shared/vanacore/encoding.hpp"
+#include "../../src/shared/vanacore/files.hpp"
+#include "../../src/shared/vanacore/strings.hpp"
 
 namespace vcapp::migrate {
 
 namespace {
 
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
-
-bool is_folder(const std::wstring& path)
-{
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
-}
+using vanacore::files::exists;
+using vanacore::files::is_folder;
+using vanacore::files::without_slash;
+using vanacore::strings::lower;
+using vanacore::strings::lower_ascii;
 
 bool same(const std::wstring& a, const std::wstring& b)
 {
     return _wcsicmp(a.c_str(), b.c_str()) == 0;
 }
 
-std::wstring lower(std::wstring s)
-{
-    for (wchar_t& c : s)
-        c = static_cast<wchar_t>(std::towlower(c));
-    return s;
-}
-
-std::string lower(std::string s)
-{
-    for (char& c : s)
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-    return s;
-}
-
-std::wstring no_slash(std::wstring path)
-{
-    while (!path.empty() && (path.back() == L'\\' || path.back() == L'/'))
-        path.pop_back();
-    return path;
-}
-
-std::string utf8(const std::wstring& s)
-{
-    if (s.empty())
-        return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
-
-std::wstring wide(const std::string& s)
-{
-    if (s.empty())
-        return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
-    return out;
-}
+using vanacore::encoding::narrow;
+using vanacore::encoding::wide;
 
 // A file's bytes (a UTF-8 BOM taken off); false when it can't be read
 bool read_file(const std::wstring& path, std::string& out)
@@ -162,13 +121,13 @@ std::string after_words(const std::string& line, int n)
 std::string load_key(const std::string& line)
 {
     const std::vector<std::string> parts = words(line);
-    if (parts.size() < 3 || lower(parts[1]) != "load")
+    if (parts.size() < 3 || lower_ascii(parts[1]) != "load")
         return {};
-    const std::string command = lower(parts[0]);
+    const std::string command = lower_ascii(parts[0]);
     if (command == "/addon" || command == "//addon")
-        return "a:" + lower(parts[2]);
+        return "a:" + lower_ascii(parts[2]);
     if (command == "/plugin" || command == "//plugin")
-        return "p:" + lower(parts[2]);
+        return "p:" + lower_ascii(parts[2]);
     return {};
 }
 
@@ -196,9 +155,9 @@ std::vector<std::string> script_lines(const std::string& text)
 void ashita_line(const std::string& line, const Found& f, Found& out)
 {
     const std::vector<std::string> parts = words(line);
-    const std::string command = lower(parts[0]);
+    const std::string command = lower_ascii(parts[0]);
     if (command == "/load" && parts.size() >= 2) {
-        const std::string name = lower(parts[1]);
+        const std::string name = lower_ascii(parts[1]);
         if (name == "addons")
             out.lines.push_back("# " + line + "   (Ashita's addon host: VanaCore runs Ashita addons itself)");
         else if (name == "sequencer")
@@ -207,17 +166,17 @@ void ashita_line(const std::string& line, const Found& f, Found& out)
             out.lines.push_back("/plugin load " + parts[1] + (listed(f.plugins, parts[1]) ? " ashita" : "")), ++out.loads;
         return;
     }
-    if (command == "/unload" || ((command == "/addon" || command == "/plugin") && parts.size() >= 2 && lower(parts[1]) == "unload")) {
+    if (command == "/unload" || ((command == "/addon" || command == "/plugin") && parts.size() >= 2 && lower_ascii(parts[1]) == "unload")) {
         out.lines.push_back("# " + line);
         return;
     }
-    if ((command == "/addon" || command == "//addon") && parts.size() >= 3 && lower(parts[1]) == "load") {
+    if ((command == "/addon" || command == "//addon") && parts.size() >= 3 && lower_ascii(parts[1]) == "load") {
         const std::string rest = after_words(line, 3);
         out.lines.push_back("/addon load " + parts[2] + (!rest.empty() ? " " + rest : listed(f.addons, parts[2]) ? " ashita" : ""));
         ++out.loads;
         return;
     }
-    if ((command == "/plugin" || command == "//plugin") && parts.size() >= 3 && lower(parts[1]) == "load") {
+    if ((command == "/plugin" || command == "//plugin") && parts.size() >= 3 && lower_ascii(parts[1]) == "load") {
         const std::string rest = after_words(line, 3);
         out.lines.push_back("/plugin load " + parts[2] + (!rest.empty() ? " " + rest : listed(f.plugins, parts[2]) ? " ashita" : ""));
         ++out.loads;
@@ -229,7 +188,7 @@ void ashita_line(const std::string& line, const Found& f, Found& out)
         out.lines.push_back(after_words(line, 1));
         return;
     }
-    if (command == "/bind" && parts.size() >= 4 && lower(parts[2]) == "/input") {
+    if (command == "/bind" && parts.size() >= 4 && lower_ascii(parts[2]) == "/input") {
         out.lines.push_back(parts[0] + " " + parts[1] + " " + after_words(line, 3));
         return;
     }
@@ -242,7 +201,7 @@ std::string windower_command(const std::string& command)
     const std::vector<std::string> parts = words(command);
     if (parts.empty())
         return {};
-    const std::string word = lower(parts[0]);
+    const std::string word = lower_ascii(parts[0]);
     if (word == "input")
         return after_words(command, 1);
     if (command[0] == '/')
@@ -274,8 +233,8 @@ void windower_convert(const std::string& line, const Found& f, Found& out)
     const std::vector<std::string> parts = words(line);
     if (parts.empty())
         return;
-    const std::string word = lower(parts[0]);
-    const std::string sub = parts.size() > 1 ? lower(parts[1]) : "";
+    const std::string word = lower_ascii(parts[0]);
+    const std::string sub = parts.size() > 1 ? lower_ascii(parts[1]) : "";
     if (word == "lua") {
         if ((sub == "load" || sub == "l") && parts.size() >= 3) {
             out.lines.push_back("/addon load " + parts[2] + (listed(f.addons, parts[2]) ? " windower" : ""));
@@ -440,7 +399,7 @@ bool write_file(const std::wstring& path, const std::string& text)
 bool is_wait(const std::string& line)
 {
     const std::vector<std::string> parts = words(line);
-    const std::string c = parts.empty() ? "" : lower(parts[0]);
+    const std::string c = parts.empty() ? "" : lower_ascii(parts[0]);
     return c == "/wait" || c == "/sleep" || c == "/pause" || c == "//wait";
 }
 
@@ -456,7 +415,7 @@ void add_to_boot(const Found& found, const std::wstring& vanacore, const std::ws
         const std::string key = load_key(line);
         if (!key.empty())
             keys.insert(key);
-        seen.insert(lower(line));
+        seen.insert(lower_ascii(line));
     }
     std::vector<std::string> add;
     int real = 0;
@@ -466,11 +425,11 @@ void add_to_boot(const Found& found, const std::wstring& vanacore, const std::ws
             continue;
         }
         const std::string key = load_key(line);
-        if ((!key.empty() && keys.count(key) != 0) || seen.count(lower(line)) != 0)
+        if ((!key.empty() && keys.count(key) != 0) || seen.count(lower_ascii(line)) != 0)
             continue;
         if (!key.empty())
             keys.insert(key), ++r.loads;
-        seen.insert(lower(line));
+        seen.insert(lower_ascii(line));
         add.push_back(line);
         ++real;
     }
@@ -484,7 +443,7 @@ void add_to_boot(const Found& found, const std::wstring& vanacore, const std::ws
         SHCreateDirectoryExW(nullptr, scripts.c_str(), nullptr);
     if (!text.empty() && text.back() != '\n')
         text += "\r\n";
-    text += "\r\n# From " + utf8(name_of(found.kind)) + " (" + utf8(found.script.empty() ? found.root : found.script) + "), " + utf8(today()) + "\r\n";
+    text += "\r\n# From " + narrow(name_of(found.kind)) + " (" + narrow(found.script.empty() ? found.root : found.script) + "), " + narrow(today()) + "\r\n";
     for (const std::string& line : add)
         text += line + "\r\n";
     if (!write_file(boot, text)) {
@@ -506,9 +465,9 @@ bool find(Kind kind, const std::wstring& picked, const std::wstring& vanacore, F
 {
     out = {};
     out.kind = kind;
-    const std::wstring at = no_slash(picked);
+    const std::wstring at = without_slash(picked);
     const wchar_t* name = name_of(kind);
-    if (same(at, no_slash(vanacore)) || exists(at + L"\\VanaCore.exe")) {
+    if (same(at, without_slash(vanacore)) || exists(at + L"\\VanaCore.exe")) {
         why = std::wstring(L"That's VanaCore's own folder. Pick the ") + name + L" folder you played with.";
         return false;
     }

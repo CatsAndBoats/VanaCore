@@ -22,7 +22,9 @@ using namespace weaponparts;
 
 struct Trail {
     Colour from, to;      // as it starts, and as it fades
-    float length = 1.1f, time = 0.3f, strength = 1;
+    float length = 0;     // how far from the hand its tip is taken to be, yalms; 0 as far as the weapon's own
+    float start = -1, finish = 1; // the part of the weapon that leaves it, 0 the end by the hand to 1 its tip; start under 0: from the hand
+    float time = 0.3f, strength = 1;
     bool follow = false;  // in the weapon's glow's colour instead, or its light saber's, where it has one
     int style = VANACORE_GFX_TRAIL_SOFT;
     int own = 0;          // ... and that's its textures' own: the hand, for the renderer (vanacore_gfx_trail). Of the frame's copy alone
@@ -32,14 +34,14 @@ struct Trails {
     unsigned slots = 0;   // a bit each, of the hands
     Trail each[kHeld];    // those hands'
 };
-struct Saber {
+struct Saber { // an array: each hand's
     std::uint32_t id = 0;
     unsigned slots = 0;
-    Colour colour[kHeld]; // each hand's
-    float length = 1.1f, width = 1, strength = 1.5f, resolution = 2;
-    int hilt[kHeld] = {VANACORE_GFX_HILT_CLASSIC, VANACORE_GFX_HILT_CLASSIC}; // each hand's, under 0 none
+    Colour colour[kHeld];
+    float length[kHeld] = {1.1f, 1.1f}, width[kHeld] = {1, 1}, strength[kHeld] = {1.5f, 1.5f}, resolution = 2;
+    int hilt[kHeld] = {VANACORE_GFX_HILT_CLASSIC, VANACORE_GFX_HILT_CLASSIC}; // under 0 none
     int shape[kHeld] = {weaponshapes::kPlain, weaponshapes::kPlain};
-    bool lit = true;
+    bool lit[kHeld] = {true, true};
 };
 struct Asked { // by target index
     std::map<unsigned, Trails> trails;
@@ -63,6 +65,8 @@ struct Shape { // which way the weapon points from the hand and how far it reach
     const void* vertices = nullptr;
     Vec along, side; // ... and a way across it
     float reach = 0;
+    float back = 0, tip = 0; // where on that way the weapon starts, under 0 behind the hand, and where it ends
+    Vec lean;        // how far to the side of that way its point is, a curved blade's
     unsigned bone = 0;
 };
 std::unordered_map<std::uintptr_t, Shape> g_shapes; // by mesh, kept while its vertices are where they were
@@ -90,23 +94,58 @@ float lies(const Vec& least, const Vec& most, Vec& along)
     return back ? behind : ahead;
 }
 
+struct Points { // a mesh's vertices on one bone
+    const std::uint8_t* at;
+    unsigned count;
+    std::size_t stride;
+    bool next(Vec& v)
+    {
+        for (; count > 0; --count, at += stride) {
+            std::memcpy(&v, at, sizeof v);
+            if (length(v) < 12.0f) {
+                --count, at += stride;
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+// Where along its way the weapon starts and ends. One that ends in a point has its line go there, off to the side as it may be (a great
+// katana's is a good hand's width); a wide head, as an axe's, has it go up the shaft
+void ends(const Points& points, Shape& shape)
+{
+    constexpr float kPoint = 0.06f; // as near together as a point's vertices are, yalms; and how much of the weapon is looked at for it
+    Vec v, middle;
+    for (Points all = points; all.next(v);)
+        shape.back = std::min(shape.back, dot(v, shape.along)), shape.tip = std::max(shape.tip, dot(v, shape.along));
+    const float from = shape.tip - kPoint * (shape.tip - shape.back);
+    const auto aside = [&](const Vec& a) { return a - shape.along * dot(a, shape.along); };
+    float n = 0, wide = 0;
+    for (Points all = points; all.next(v);)
+        if (dot(v, shape.along) >= from)
+            middle = middle + aside(v), n += 1;
+    middle = middle * (1 / std::max(n, 1.0f));
+    for (Points all = points; all.next(v);)
+        if (dot(v, shape.along) >= from)
+            wide = std::max(wide, length(aside(v) - middle));
+    if (wide < kPoint && shape.tip > 0.3f)
+        shape.lean = middle;
+}
+
 // The vertex farthest from the hand is the tip of any other. One lies along one of its bone's axes: that axis, when the tip is near it
 void measure(std::uintptr_t mesh, Shape& shape)
 {
+    Points points{};
     __try {
         const auto flags = *reinterpret_cast<const std::uint16_t*>(mesh + kFlags);
         const unsigned count = **reinterpret_cast<const std::uint16_t* const*>(mesh + kCounts);
         const unsigned first = **reinterpret_cast<const std::uint16_t* const*>(mesh + kReferences) & 0x7Fu;
         shape.bone = (flags & kBonesListed) != 0 ? (*reinterpret_cast<const std::uint16_t* const*>(mesh + kBones))[first] : first;
-        const auto* at = static_cast<const std::uint8_t*>(shape.vertices);
-        const std::size_t stride = (flags & kNoNormals) != 0 ? 12 : 24;
-        Vec least, most;
-        for (unsigned i = 0; i < count; ++i, at += stride) {
-            Vec v;
-            std::memcpy(&v, at, sizeof v);
+        points = {static_cast<const std::uint8_t*>(shape.vertices), count, (flags & kNoNormals) != 0 ? 12u : 24u};
+        Vec v, least, most;
+        for (Points all = points; all.next(v);) {
             const float l = length(v);
-            if (!(l < 12.0f))
-                continue;
             least = {0, std::min(least.y, v.y), std::min(least.z, v.z)}, most = {0, std::max(most.y, v.y), std::max(most.z, v.z)};
             if (l > shape.reach)
                 shape.reach = l, shape.along = v;
@@ -130,6 +169,11 @@ void measure(std::uintptr_t mesh, Shape& shape)
         }
     shape.along = along;
     shape.side = unit(cross(along, std::fabs(along.y) < 0.8f ? Vec{0, 1, 0} : Vec{0, 0, 1}));
+    __try {
+        ends(points, shape);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        shape.reach = 0;
+    }
 }
 
 const Shape* shape_of(std::uintptr_t mesh)
@@ -152,6 +196,10 @@ struct Held { // a weapon this frame, in the world
     Vec grip, along; // where the hand is; a yalm of it, longer on a bone that's scaled up
     Vec side;        // across it, 1 long: it turns with the hand
     float reach = 0; // its own length: of a weapon's several meshes the longest is it
+    float back = 0, tip = 0; // where it starts, under 0 behind the hand, and ends: all its meshes together
+    Vec lean;        // its point from the end of `along`'s line
+    // A place on it, so many yalms along from the hand
+    Vec at(float yalms) const { return grip + along * yalms + lean * (tip > 0.0f ? std::clamp(yalms / tip, 0.0f, 1.0f) : 0.0f); }
 };
 
 bool place(const Shape& shape, Held& out)
@@ -168,10 +216,11 @@ bool place(const Shape& shape, Held& out)
         out.along = turned(shape.along);
         const Vec way = unit(out.along), side = turned(shape.side);
         out.side = unit(side - way * dot(side, way));
+        out.lean = turned(shape.lean);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
-    out.reach = shape.reach;
+    out.reach = shape.reach, out.back = shape.back, out.tip = shape.tip;
     const float l = length(out.along), far_ = length(out.grip);
     return l > 0.05f && l < 20.0f && far_ < 1e5f; // (a NaN is neither)
 }
@@ -209,6 +258,14 @@ struct Glowing {
     Colour colour;
 };
 Glowing g_glowing[kHeld]; // ... and how those glow
+struct Long { // where a held weapon starts and ends on its way from the hand, this frame and the one before (part())
+    struct Ends {
+        float back = 0, tip = 0;
+    } now, before;
+    unsigned frame = 0;
+    std::uint32_t id = 0;
+};
+std::map<unsigned, Long> g_long; // by target index times kHeld and the hand
 bool g_struck = false;  // whether a blow is on its way to it
 Beams g_beams;
 
@@ -291,17 +348,16 @@ Trail coloured(Trail trail, const Saber* saber, int slot)
 
 constexpr float kRound = 520.0f; // the way starts again after this, a whole number of each picture's length (d3d8_weapon_trails.h)
 
-// far_: how far from the hand the blade's tip is; from: where on the way there the trail's other side is
-void follow(Blade& blade, const Held& held, const Trail& trail, float far_, float from, bool fresh)
+// grip, tip: where the part of the blade that leaves it starts and ends
+void follow(Blade& blade, const Trail& trail, const Vec& grip, const Vec& tip, bool fresh)
 {
     if (fresh)
         blade.path.clear();
-    const Vec tip = held.grip + held.along * far_;
     const float way = blade.path.empty() ? 0.0f : std::fmod(blade.path.front().way, kRound) + length(tip - blade.path.front().tip);
     if (!blade.path.empty() && way < blade.path.front().way)
         for (Across& across : blade.path)
             across.way -= kRound;
-    blade.path.push_front({held.grip + held.along * (from * far_), tip, g_now, blade.bright, way});
+    blade.path.push_front({grip, tip, g_now, blade.bright, way});
     while (blade.path.size() > kMostPath || g_now - blade.path.back().at > trail.time)
         blade.path.pop_back();
     send_trail(blade, trail);
@@ -312,7 +368,7 @@ constexpr float kBladeFrom = 0.13f; // where a light saber's blade starts, yalms
 float reach(const Saber& saber, int slot)
 {
     const int shape = saber.shape[slot];
-    return shape == weaponshapes::kPlain ? kBladeFrom + saber.length : weaponshapes::reach(shape, saber.length);
+    return shape == weaponshapes::kPlain ? kBladeFrom + saber.length[slot] : weaponshapes::reach(shape, saber.length[slot]);
 }
 
 // Its hilt, lit by as much of the blade as is out; one with a mouth to each side has a short blade there too
@@ -324,7 +380,7 @@ void hilt(const Blade& blade, const Held& held, const Saber& saber, int slot, fl
         return;
     const Vec& a = held.along;
     float one[VANACORE_GFX_HILT_FLOATS] = {held.grip.x, held.grip.y, held.grip.z, a.x, a.y, a.z, held.side.x, held.side.y, held.side.z,
-                                           saber.width, static_cast<float>(design), 0, blade.light * flicker * std::min(saber.strength, 1.5f) / 1.5f};
+                                           saber.width[slot], static_cast<float>(design), 0, blade.light * flicker * std::min(saber.strength[slot], 1.5f) / 1.5f};
     put_ink(one[11], ink(saber.colour[slot], 1));
     vanacore_gfx_hilts(one, 1);
     if (design != VANACORE_GFX_HILT_CROSS || blade.light <= 0.0f)
@@ -333,7 +389,7 @@ void hilt(const Blade& blade, const Held& held, const Saber& saber, int slot, fl
     const std::uint32_t core = ink(mix(colour, {}, 0.88f), 1), round = ink(colour, 0.85f * flicker);
     for (const float way : {-1.0f, 1.0f}) {
         const Vec out = cross(unit(a), held.side) * (way * w), from = held.grip + a * kArms + out * kArmFrom, to = from + out * (kArm * blade.light);
-        g_beams.add({from, to, 0.055f * w, 0.040f * w, VANACORE_GFX_BEAM_ADDED, 0.1f, round, round, 0.7f * saber.strength * flicker});
+        g_beams.add({from, to, 0.055f * w, 0.040f * w, VANACORE_GFX_BEAM_ADDED, 0.1f, round, round, 0.7f * saber.strength[slot] * flicker});
         g_beams.add({from, to, 0.016f * w, 0.010f * w, VANACORE_GFX_BEAM_OVER, 0.5f, core, core, 0});
     }
 }
@@ -341,23 +397,44 @@ void hilt(const Blade& blade, const Held& held, const Saber& saber, int slot, fl
 void light(Blade& blade, const Held& held, const Saber& saber, int slot, float dt)
 {
     const Vec yalm = held.along;
-    const float w = saber.width * length(yalm);
-    blade.light = std::clamp(blade.light + (saber.lit ? dt : -dt) / 0.28f, 0.0f, 1.0f);
+    const float w = saber.width[slot] * length(yalm);
+    blade.light = std::clamp(blade.light + (saber.lit[slot] ? dt : -dt) / 0.28f, 0.0f, 1.0f);
     const float flicker = 0.96f + 0.04f * static_cast<float>(std::sin(g_now * 61.0) * std::sin(g_now * 23.0 + slot));
     hilt(blade, held, saber, slot, w, flicker);
     if (saber.shape[slot] != weaponshapes::kPlain) {
         weaponshapes::show(saber.shape[slot], slot, {held.grip, held.along, held.side},
-                           {saber.colour[slot], saber.length, saber.width, saber.strength, blade.light, flicker, saber.hilt[slot] >= 0}, g_beams);
+                           {saber.colour[slot], saber.length[slot], saber.width[slot], saber.strength[slot], blade.light, flicker, saber.hilt[slot] >= 0}, g_beams);
         return;
     }
     if (blade.light <= 0.0f)
         return;
-    weaponelements::rod(slot, held.grip + yalm * kBladeFrom, held.grip + yalm * (kBladeFrom + saber.length * blade.light), 0.02f * w);
+    weaponelements::rod(slot, held.grip + yalm * kBladeFrom, held.grip + yalm * (kBladeFrom + saber.length[slot] * blade.light), 0.02f * w);
     const Colour colour = saber.colour[slot];
-    const Vec from = held.grip + yalm * kBladeFrom, to = from + yalm * (saber.length * blade.light);
-    g_beams.add({from, to, 0.085f * w, 0.075f * w, VANACORE_GFX_BEAM_ADDED, 0.1f, ink(colour, 0.85f * flicker), ink(colour, 0.85f * flicker), saber.strength * flicker});
+    const Vec from = held.grip + yalm * kBladeFrom, to = from + yalm * (saber.length[slot] * blade.light);
+    g_beams.add({from, to, 0.085f * w, 0.075f * w, VANACORE_GFX_BEAM_ADDED, 0.1f, ink(colour, 0.85f * flicker), ink(colour, 0.85f * flicker), saber.strength[slot] * flicker});
     const std::uint32_t core = ink(mix(colour, {}, 0.88f), 1);
     g_beams.add({from, to, 0.026f * w, 0.021f * w, VANACORE_GFX_BEAM_OVER, 0.5f, core, core, 0});
+}
+
+constexpr float kFromHand = 0.12f; // a trail from the hand starts this far along the way from there to the tip
+
+// The part of the weapon in that hand that leaves its trail, or of the light saber's blade
+void leave(Blade& blade, const Held& held, const Trail& trail, const Saber* saber, int slot, bool fresh)
+{
+    const float start = trail.start, finish = trail.finish;
+    if (saber != nullptr) {
+        const float tip = reach(*saber, slot), first = tip * (saber->shape[slot] != weaponshapes::kPlain ? weaponshapes::edge(saber->shape[slot]) : kFromHand);
+        const auto at = [&](float part) { return held.grip + held.along * (first + part * (tip - first)); };
+        follow(blade, trail, at(std::max(start, 0.0f)), at(finish), fresh);
+        return;
+    }
+    Held own = held;
+    own.tip = std::max(own.tip, 0.3f); // (what's worn on a fist hardly goes past it)
+    if (trail.length > 0.0f)
+        own.tip = trail.length, own.lean = {};
+    const float whole = own.tip - own.back, to = own.back + finish * whole;
+    const float from = start < 0.0f ? std::min(kFromHand * own.tip, to - kShortest * whole) : own.back + start * whole;
+    follow(blade, trail, own.at(from), own.at(to), fresh);
 }
 
 // What's in that hand this frame: the blade followed, and what's asked for on it given to the renderer
@@ -384,24 +461,14 @@ void hold(int slot)
         light(blade, held, *saber, slot, fresh ? 0.0f : dt);
     else
         blade.light = 0;
-    if (trail != nullptr && (saber == nullptr || saber->lit))
-        follow(blade, held, coloured(*trail, saber, slot), saber != nullptr ? reach(*saber, slot) : trail->length,
-               saber != nullptr && saber->shape[slot] != weaponshapes::kPlain ? weaponshapes::edge(saber->shape[slot]) : 0.12f, fresh);
+    if (trail != nullptr && (saber == nullptr || saber->lit[slot]))
+        leave(blade, held, coloured(*trail, saber, slot), saber, slot, fresh);
     else
         blade.path.clear();
     blade.id = g_id, blade.frame = g_frame, blade.at = g_now, blade.grip = held.grip, blade.along = tip;
 }
 
 // ---- asked for ----
-
-bool there(unsigned index, std::uint32_t& id)
-{
-    game::Entity entity;
-    if (!game::entity(index, entity))
-        return false;
-    id = entity.id;
-    return true;
-}
 
 void tidy(const std::string& owner)
 {
@@ -419,6 +486,7 @@ const char* read_one(lua_State* L, int options, Trail& trail)
     if (!read_colour(L, options, "color2", trail.to))
         wrong = "color2 isn't '#RRGGBB'";
     read_number(L, options, "length", 0.1f, 5, trail.length);
+    read_part(L, options, trail.start, trail.finish);
     read_number(L, options, "time", 0.05f, 2, trail.time);
     read_number(L, options, "strength", 0, 4, trail.strength);
     read_flag(L, options, "follow", trail.follow);
@@ -487,9 +555,14 @@ const char* read(lua_State* L, Saber& saber)
     saber.colour[kSub] = saber.colour[kMain];
     if (!read_colour(L, 2, "color2", saber.colour[kSub]))
         wrong = "color2 isn't '#RRGGBB'";
-    read_number(L, 2, "length", 0.2f, 5, saber.length);
-    read_number(L, 2, "width", 0.25f, 4, saber.width);
-    read_number(L, 2, "strength", 0, 4, saber.strength);
+    const auto each = [L](const char* key, const char* other, float least, float most, float (&value)[kHeld]) {
+        read_number(L, 2, key, least, most, value[kMain]);
+        value[kSub] = value[kMain];
+        read_number(L, 2, other, least, most, value[kSub]);
+    };
+    each("length", "length2", 0.2f, 5, saber.length);
+    each("width", "width2", 0.25f, 4, saber.width);
+    each("strength", "strength2", 0, 4, saber.strength);
     read_number(L, 2, "resolution", 1, 4, saber.resolution);
     bool known = read_hilt(L, "hilt", saber.hilt[kMain]);
     saber.hilt[kSub] = saber.hilt[kMain];
@@ -501,7 +574,9 @@ const char* read(lua_State* L, Saber& saber)
     known = read_name(L, "shape2", weaponshapes::kNames, saber.shape[kSub]) && known;
     if (!known)
         wrong = "shape isn't one there is";
-    read_flag(L, 2, "lit", saber.lit);
+    read_flag(L, 2, "lit", saber.lit[kMain]);
+    saber.lit[kSub] = saber.lit[kMain];
+    read_flag(L, 2, "lit2", saber.lit[kSub]);
     return wrong;
 }
 
@@ -524,7 +599,7 @@ int ask(lua_State* L, std::map<unsigned, Kind> Asked::*of, const char* name)
         if (const char* const wrong = read(L, kind))
             return luaL_error(L, "vana.world.%s: %s", name, wrong);
     }
-    const bool is = there(index, kind.id);
+    const bool is = game::entity_id(index, kind.id);
     kind.slots &= (1u << kHeld) - 1;
     if (is && kind.slots != 0) {
         (g_asked[owner].*of)[index] = kind;
@@ -541,7 +616,7 @@ void drop_gone(std::map<unsigned, Kind>& all)
 {
     for (auto one = all.begin(); one != all.end();) {
         std::uint32_t id = 0;
-        one = there(one->first, id) && id == one->second.id ? std::next(one) : all.erase(one);
+        one = game::entity_id(one->first, id) && id == one->second.id ? std::next(one) : all.erase(one);
     }
 }
 
@@ -630,8 +705,12 @@ bool held(std::uintptr_t mesh, int slot, const Colour* glow)
     Held held;
     if (shape == nullptr || !place(*shape, held))
         return false; // (drawn as it is)
-    if (held.reach > g_held[slot].reach)
-        g_held[slot] = held;
+    Held& longest = g_held[slot];
+    if (longest.reach > 0.0f)
+        held.back = std::min(held.back, longest.back), held.tip = std::max(held.tip, longest.tip);
+    if (held.reach > longest.reach)
+        longest = held;
+    longest.back = held.back, longest.tip = held.tip;
     if (glow != nullptr)
         g_glowing[slot].is = true, g_glowing[slot].colour = *glow;
     if (!saber && trail != nullptr && trail->follow && glow != nullptr && glow->r < 0.0f) {
@@ -639,6 +718,24 @@ bool held(std::uintptr_t mesh, int slot, const Colour* glow)
         g_glowing[slot].own = true;
     }
     return saber;
+}
+
+bool part(std::uintptr_t mesh, int slot, float start, float finish, Vec& from, Vec& to)
+{
+    if (g_id == 0 || slot >= kHeld || g_matrices == nullptr)
+        return false;
+    const Shape* const shape = shape_of(mesh);
+    Held held;
+    if (shape == nullptr || !place(*shape, held))
+        return false;
+    // A weapon of several meshes is as long as they are together: those drawn before this one, and the frame before's
+    Long& all = g_long[g_index * kHeld + static_cast<unsigned>(slot)];
+    if (all.frame != g_frame)
+        all.before = all.frame + 1 == g_frame && all.id == g_id ? all.now : Long::Ends{}, all.now = {}, all.frame = g_frame, all.id = g_id;
+    all.now = {std::min(all.now.back, held.back), std::max(all.now.tip, held.tip)};
+    const float back = std::min(all.now.back, all.before.back), whole = std::max(all.now.tip, all.before.tip) - back;
+    from = held.grip + held.along * (back + start * whole), to = held.grip + held.along * (back + finish * whole);
+    return whole > 0.01f;
 }
 
 int resolution()
@@ -663,6 +760,8 @@ void on_frame()
     }
     for (auto blade = g_blades.begin(); blade != g_blades.end();)
         blade = g_now - blade->second.at > 2.0 ? g_blades.erase(blade) : std::next(blade);
+    for (auto one = g_long.begin(); one != g_long.end();)
+        one = g_frame - one->second.frame > 2 ? g_long.erase(one) : std::next(one);
     if (g_now - g_measured > 3.0) // (another model may be loaded where one was)
         g_shapes.clear(), g_measured = g_now;
 }

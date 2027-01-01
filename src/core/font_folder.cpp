@@ -15,10 +15,13 @@
 #include <unordered_map>
 #include <vector>
 
+#include <vanacore/files.hpp>
 #include "log.hpp"
 
 namespace vanacore::fonts {
 namespace {
+
+using files::ends_with;
 
 // A loaded font file's bytes (OpenType, unpacked), its families (a .ttc holds several fonts: meiryo.ttc's are Meiryo and
 // Meiryo UI; none: it names none), and its icons: name -> character.
@@ -276,12 +279,6 @@ bool unpack(std::vector<std::uint8_t>& data, DWRITE_CONTAINER_TYPE type)
     }
     factory->Release();
     return ok;
-}
-
-bool ends_with(const std::wstring& text, const wchar_t* suffix)
-{
-    const std::size_t n = wcslen(suffix);
-    return text.size() >= n && _wcsicmp(text.c_str() + text.size() - n, suffix) == 0;
 }
 
 bool font_file(const std::wstring& name)

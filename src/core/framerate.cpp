@@ -302,11 +302,9 @@ int wanted_max()
 // The player's status as the server sent it and as the client has it; false without a player
 bool player_status(std::uint32_t& server, std::uint32_t& client)
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    game::Entity entity;
-    if (!game::party(members, alliance) || !members[0].active || members[0].target_index == 0 ||
-        !game::entity(members[0].target_index, entity))
+    game::PartyMember me;
+    game::EntityStatus entity;
+    if (!game::local_member(me) || !me.active || me.target_index == 0 || !game::entity_status(me.target_index, entity))
         return false;
     server = entity.status_server, client = entity.status;
     return true;

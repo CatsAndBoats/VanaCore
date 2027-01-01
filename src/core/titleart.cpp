@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/files.hpp>
+
 #include "d3d8.hpp"
 #include "gui.hpp"
 #include "image.hpp"
@@ -23,6 +25,7 @@
 namespace vanacore::titleart {
 namespace {
 
+using files::this_module;
 using d3d8::call;
 namespace slot = d3d8::slot;
 
@@ -64,14 +67,6 @@ ULONGLONG g_let_go = 0;           // when the pictures are let go, unless the ti
 bool g_early = false;             // they have been read ahead once, at the start
 bool g_said = false;
 
-HMODULE self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&self), &module);
-    return module;
-}
-
 // --- the pictures ---
 
 // `in` at half its size, each pixel the four under it averaged by their alpha
@@ -107,7 +102,7 @@ void read_pictures()
     bool ok = true;
     for (int i = 0; i < kPictures && ok; ++i) {
         image::Pixels pixels;
-        ok = image::decode_resource(self(), kResources[i], pixels);
+        ok = image::decode_resource(this_module(), kResources[i], pixels);
         while (ok) {
             const bool last = pixels.width == 1 && pixels.height == 1;
             image::Pixels next = last ? image::Pixels{} : halved(pixels);

@@ -12,11 +12,15 @@
 #include <cwctype>
 #include <vector>
 
+#include "../../src/shared/vanacore/strings.hpp"
 #include "version.h"
 
 namespace vcapp {
 
 namespace {
+
+using vanacore::strings::lower;
+using vanacore::strings::trimmed;
 
 // A row: a section's heading, a switch (on: its key isn't 0; unset: `fallback`), a drop-down (`drop`, home_pages.cpp's
 // choices), or the About facts. `needs`: the row (an index in kRows) that must be on for this one to do anything (faded and
@@ -65,19 +69,6 @@ constexpr int kRowCount = static_cast<int>(sizeof kRows / sizeof kRows[0]);
 constexpr float kHeading = 30, kLine = 32, kDropLine = 40, kFact = 22, kGap = 14, kColumnGap = 28;
 constexpr int kFacts = 4, kFactRows = 2; // (two columns of two)
 constexpr std::uint32_t kVersionColour = 0xF3DE9C; // VanaCore's version: the head's light yellow
-
-std::wstring trimmed(const std::wstring& s)
-{
-    const std::size_t a = s.find_first_not_of(L" \t"), b = s.find_last_not_of(L" \t");
-    return a == std::wstring::npos ? std::wstring() : s.substr(a, b - a + 1);
-}
-
-std::wstring lower(std::wstring s)
-{
-    for (wchar_t& c : s)
-        c = static_cast<wchar_t>(std::towlower(c));
-    return s;
-}
 
 } // namespace
 

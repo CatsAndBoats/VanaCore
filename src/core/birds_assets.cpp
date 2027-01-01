@@ -10,10 +10,11 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "../gfx/vanacore_gfx.h"
 #include "dat_textures.hpp"
 #include "dats.hpp"
-#include "gametext.hpp"
 #include "json.hpp"
 #include "log.hpp"
 #include "pivot.hpp"
@@ -45,7 +46,6 @@ struct Bird {
     unsigned ncurve[kPoses] = {};
 };
 
-using gametext::wide_of;
 
 std::uint16_t u16(const std::uint8_t* p) { return static_cast<std::uint16_t>(p[0] | p[1] << 8); }
 std::uint32_t u32(const std::uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | static_cast<std::uint32_t>(p[3]) << 24; }
@@ -133,7 +133,7 @@ bool read_curve(const std::vector<std::uint8_t>& dat, const std::string& name, u
 
 bool read_bird(const Recipe& r, const std::wstring& ffxi, Bird& b, std::string& why)
 {
-    std::wstring rel = wide_of(r.dat);
+    std::wstring rel = encoding::wide(r.dat);
     std::replace(rel.begin(), rel.end(), L'/', L'\\');
     std::vector<std::uint8_t> dat;
     if (!dats::read_file(pivot::resolve(ffxi + rel), dat) || dat.empty()) {
@@ -191,7 +191,7 @@ std::vector<Recipe> recipes(const std::wstring& folder)
             continue;
         }
         Recipe r;
-        r.id = gametext::utf8_of(std::wstring_view(file).substr(0, file.size() - 5));
+        r.id = encoding::narrow(std::wstring_view(file).substr(0, file.size() - 5));
         r.name = v.get_string("name", r.id), r.dat = v.get_string("dat"), r.mesh = v.get_string("mesh");
         if (const json::Value* poses = v.find("poses"); poses != nullptr && poses->is_array())
             for (const json::Value& p : poses->array)
@@ -219,7 +219,7 @@ void apply(bool enabled, const std::wstring& dir)
         Bird b;
         std::string why;
         if (r.dat.empty() || r.mesh.size() != 4 || !read_bird(r, ffxi, b, why)) {
-            log::write(L"Graphics: birds: %ls (%hs %hs) %hs; left out", wide_of(r.id).c_str(), r.dat.c_str(), r.mesh.c_str(),
+            log::write(L"Graphics: birds: %ls (%hs %hs) %hs; left out", encoding::wide(r.id).c_str(), r.dat.c_str(), r.mesh.c_str(),
                        why.empty() ? "names no DAT or mesh" : why.c_str());
             continue;
         }
@@ -230,8 +230,8 @@ void apply(bool enabled, const std::wstring& dir)
         m.curve = b.curve, m.ncurve = b.ncurve;
         m.scale = r.scale, m.beat = r.beat;
         vanacore_gfx_birds_model(&m);
-        log::write(L"Graphics: birds: the bird is %ls, %ls's %hs (%u poses, %u triangles, texture %ux%u)", wide_of(r.name).c_str(),
-                   wide_of(r.dat).c_str(), r.mesh.c_str(), b.nposes, b.nverts / 3, b.tex_w, b.tex_h);
+        log::write(L"Graphics: birds: the bird is %ls, %ls's %hs (%u poses, %u triangles, texture %ux%u)", encoding::wide(r.name).c_str(),
+                   encoding::wide(r.dat).c_str(), r.mesh.c_str(), b.nposes, b.nverts / 3, b.tex_w, b.tex_h);
         return;
     }
     log::write(L"Graphics: birds: no bird could be read from the game's files (addons\\vanacore\\vana\\birds): none fly");

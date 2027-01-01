@@ -11,10 +11,13 @@
 
 #include "buttons.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::buttonspace {
 namespace {
+
+using mem::value_at;
 
 // A game window (CTkMenuCtrlData) is made from its layout by SetResourceData (FUN_10117B40, hudwin.cpp's hook, which tells
 // made). Its pieces are a list at +14h (the first node; a node's next at +0, its piece at +10h). A piece's kind is the
@@ -84,14 +87,6 @@ constexpr int kWindowsAtMost = 48;
 Window g_windows[kWindowsAtMost] = {};
 unsigned g_draws = 0;
 
-template <typename T>
-T at(const void* base, std::ptrdiff_t offset)
-{
-    T value{};
-    std::memcpy(&value, static_cast<const char*>(base) + offset, sizeof value);
-    return value;
-}
-
 void put(void* base, std::ptrdiff_t offset, short value)
 {
     std::memcpy(static_cast<char*>(base) + offset, &value, sizeof value);
@@ -112,10 +107,10 @@ void find()
 // Whether `shape` has a button's bar
 bool bars_in(const char* shape)
 {
-    const int count = at<int>(shape, kShapeCount);
-    const char* node = at<const char*>(shape, kShapeList);
-    for (int i = 0; node != nullptr && i < count && i < kQuadsAtMost; ++i, node = at<const char*>(node, kNodeNext)) {
-        const char* quad = at<const char*>(node, kNodeItem);
+    const int count = value_at<int>(shape, kShapeCount);
+    const char* node = value_at<const char*>(shape, kShapeList);
+    for (int i = 0; node != nullptr && i < count && i < kQuadsAtMost; ++i, node = value_at<const char*>(node, kNodeNext)) {
+        const char* quad = value_at<const char*>(node, kNodeItem);
         if (quad != nullptr && std::memcmp(quad + kName, kBar, sizeof kBar - 1) == 0)
             return true;
     }
@@ -127,17 +122,17 @@ int parts_of(const void* window, Piece (&parts)[kPiecesAtMost], char*& frame)
 {
     __try {
         int count = 0;
-        const char* node = at<const char*>(window, kWinPieces);
-        for (int i = 0; node != nullptr && i < kPiecesAtMost * 2 && count < kPiecesAtMost; ++i, node = at<const char*>(node, kNodeNext)) {
-            char* piece = at<char*>(node, kNodeItem);
-            const short kind = piece != nullptr ? at<short>(piece, kKind) : short{-1};
+        const char* node = value_at<const char*>(window, kWinPieces);
+        for (int i = 0; node != nullptr && i < kPiecesAtMost * 2 && count < kPiecesAtMost; ++i, node = value_at<const char*>(node, kNodeNext)) {
+            char* piece = value_at<char*>(node, kNodeItem);
+            const short kind = piece != nullptr ? value_at<short>(piece, kKind) : short{-1};
             if (kind == kFrameKind)
                 frame = piece;
             if (kind != kPartKind)
                 continue;
-            const char* shape = at<const char*>(piece, kShape);
-            parts[count++] = {piece, shape != nullptr && bars_in(shape), at<short>(piece, kRect), at<short>(piece, kRect + 2),
-                              at<short>(piece, kRect + 4), at<short>(piece, kRect + 6)};
+            const char* shape = value_at<const char*>(piece, kShape);
+            parts[count++] = {piece, shape != nullptr && bars_in(shape), value_at<short>(piece, kRect), value_at<short>(piece, kRect + 2),
+                              value_at<short>(piece, kRect + 4), value_at<short>(piece, kRect + 6)};
         }
         return count;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -183,14 +178,14 @@ void keep(void* window, Window& w)
     for (int i = 0; i < count; ++i) {
         const Piece& p = parts[i];
         if (p.button && p.bottom > p.top && w.scale == 0.0)
-            w.scale = at<short>(p.at, kHeight) / static_cast<double>(p.bottom - p.top);
+            w.scale = value_at<short>(p.at, kHeight) / static_cast<double>(p.bottom - p.top);
         if (p.top < rows[0])
             continue; // above the buttons (the title tab, the page arrows put out of reach)
         const auto above = static_cast<short>(std::count_if(rows, rows + n, [&p](short r) { return r < p.top; }));
         w.parts[w.count++] = {p.at, p.top, p.bottom, above};
     }
     w.frame = frame;
-    w.frame_height = at<short>(frame, kFrameHeight);
+    w.frame_height = value_at<short>(frame, kFrameHeight);
     if (!(w.scale > 0.0))
         w.count = 0;
 }
@@ -223,18 +218,18 @@ void space(Window& w, int spacing)
         put(p.at, kRect + 6, static_cast<short>(p.bottom + shift));
         moved = std::max(moved, shift);
     }
-    const int was = at<short>(w.frame, kFrameHeight);
+    const int was = value_at<short>(w.frame, kFrameHeight);
     const int height = w.frame_height + static_cast<int>(std::lround(moved * w.scale));
     put(w.frame, kFrameHeight, static_cast<short>(height));
     w.applied = spacing;
-    const int top = at<short>(w.window, kWinFrame + 2);
-    g_set_locate(w.window, at<short>(w.window, kWinFrame), w.up ? top + was - height : top);
+    const int top = value_at<short>(w.window, kWinFrame + 2);
+    g_set_locate(w.window, value_at<short>(w.window, kWinFrame), w.up ? top + was - height : top);
 }
 
 // Whether `window` is an NPC's questions (chat.cpp's), left alone
 bool question(const void* window)
 {
-    const char* layout = at<const char*>(window, kWinLayout);
+    const char* layout = value_at<const char*>(window, kWinLayout);
     return layout != nullptr && (std::memcmp(layout + kLayoutName, kQueryName, 16) == 0 ||
                                  std::memcmp(layout + kLayoutName, kCustomName, 16) == 0);
 }
@@ -278,7 +273,7 @@ void drawing(void* window)
             return;
         w = &slot();
         keep(window, *w);
-        w->up = (at<std::uint32_t>(window, kWinFlags) & kWinOverAnchor) != 0;
+        w->up = (value_at<std::uint32_t>(window, kWinFlags) & kWinOverAnchor) != 0;
     }
     w->seen = g_draws;
     if (w->count == 0 || w->applied == want)

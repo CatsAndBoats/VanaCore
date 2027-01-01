@@ -18,6 +18,7 @@
 #include "../gfx/vanacore_gfx.h"
 #include "chatline.hpp"
 #include "chattext.hpp"
+#include "fonteverywhere.hpp"
 #include "gametext.hpp"
 #include "gamewin.hpp"
 #include "hudwin.hpp"
@@ -35,6 +36,8 @@
 
 namespace vanacore::chatfont {
 namespace {
+
+using scan::call_target;
 
 // The game's letter widths: FFXiMain's pen advance (0x1011D440: `cmp ax, 440h / jae / movsx eax, ax / movsx ecx, byte ptr
 // [eax + table]`) and its character width (0x1011CAC0, which the line wrap adds up) read one signed byte per character code
@@ -345,7 +348,8 @@ enum Which {
     kLists = VANA_FONT_LISTS, // Menu Lists: the font sheet text of the windows in kListWindows (the Merit Points menu's), the
                               // menus' keys until its own are set (key_for)
     kMacroNames = VANA_FONT_MACRO_NAMES, // the macro bar's macros' names, drawn whole by macrotext.cpp: the menus' keys until set (key_for)
-    kSearch = VANA_FONT_SEARCH, // the search results' window, drawn whole by searchtext.cpp: the titles' keys until set (key_for)
+    kSearch = VANA_FONT_SEARCH, // the search results' window and the Link List, drawn whole by searchtext.cpp: the titles' keys
+                                // until set (key_for)
     kTips = VANA_FONT_TIPS,
     kTipsTitle = VANA_FONT_TIPS_TITLE, // the tooltips' parts (VANA_TIP_*) in their font at their own sizes: read_part, not read_want
     kTipsType = VANA_FONT_TIPS_TYPE,
@@ -630,8 +634,6 @@ signed char g_game[kWidths] = {}; // the game's widths, as found
 signed char g_ours[kWidths] = {}; // with the chat font's in place of ASCII's
 bool g_ours_ready = false;
 int g_held = 0;
-
-std::uintptr_t call_target(std::uintptr_t call) { return call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1); }
 
 // The menu font's routines (g_menu_font: left out if they aren't found, and the macro menus' names stay the game's)
 bool find_menu_font(HMODULE game)
@@ -967,6 +969,8 @@ Want read_default(const wchar_t* ini)
     return want;
 }
 
+bool g_everywhere = false; // [client] truefont.everywhere, as read last (reload)
+
 // The key area `which` reads <prefix><suffix> from: its own, but the titles', the main menu's and the Action Menu's the buttons' and the party
 // list's and the alliance lists' the Status area's while their own isn't set (the labels were one area, buttons.font, until the
 // titles and the main menu were split off, and those the Status area's: what was set for both stays theirs). The clock's are
@@ -979,9 +983,12 @@ Want read_default(const wchar_t* ini)
 // The search results the titles' while theirs (search.font) aren't: their letters were the titles' until 2026-12-28
 // Menu Lists the menus' while its own (lists.font) aren't: the Merit Points menu's text was General's until 2026-11-08
 // The macro bar's macros' names the menus' while theirs (macrobar.name.font) aren't: they were the menus' until 2026-11-13
+// With the default font everywhere (fonteverywhere.hpp) the switch and the family are the ones kept apart for it
 std::wstring key_for(const wchar_t* ini, int which, const wchar_t* suffix)
 {
-    std::wstring key = std::wstring(kArea[which].prefix) + suffix;
+    const bool apart = g_everywhere && (*suffix == L'\0' || std::wcscmp(suffix, L".family") == 0);
+    const auto key_of = [&](int area) { return fonteverywhere::key(apart, std::wstring(kArea[area].prefix) + suffix); };
+    std::wstring key = key_of(which);
     wchar_t text[8] = {};
     const int from = which == kTitles || which == kMainMenu || which == kActionMenu ? kButtons
                      : which == kLists || which == kMacroNames                      ? kMenus
@@ -994,9 +1001,9 @@ std::wstring key_for(const wchar_t* ini, int which, const wchar_t* suffix)
     // buttons.cpp reads it): 1 their own keys alone, 0 the buttons' alone; never set, each the buttons' until its own is
     const wchar_t* enable = which == kMainMenu ? L"mainmenu.buttons" : which == kActionMenu ? L"action.buttons" : nullptr;
     if (enable != nullptr && GetPrivateProfileStringW(L"client", enable, L"", text, 8, ini) > 0)
-        return std::wcstol(text, nullptr, 10) != 0 ? key : std::wstring(kArea[from].prefix) + suffix;
+        return std::wcstol(text, nullptr, 10) != 0 ? key : key_of(from);
     if (from != which && GetPrivateProfileStringW(L"client", key.c_str(), L"", text, 8, ini) == 0)
-        key = from == kTitles ? key_for(ini, from, suffix) : std::wstring(kArea[from].prefix) + suffix; // (the titles' own follow)
+        key = from == kTitles ? key_for(ini, from, suffix) : key_of(from); // (the titles' own follow)
     return key;
 }
 
@@ -1029,6 +1036,14 @@ void read_outline(const wchar_t* ini, int which, Want& want)
     want.shadow_opacity = clamp(read_set(ini, key_for(ini, which, L".shadow.opacity"), 70.0f), 0.0f, 100.0f) / 100.0f;
 }
 
+// [client] equip.font=hide: the Equipment window's slot names left out
+bool slot_names_hidden(const wchar_t* ini)
+{
+    wchar_t slots[16] = {};
+    GetPrivateProfileStringW(L"client", kArea[kEquip].prefix, L"", slots, 16, ini);
+    return _wcsicmp(slots, L"hide") == 0;
+}
+
 // Area `which` from [client] <prefix> (sharp or game; all but the chat's and the menus' menu.font's until they're set), <prefix>.family (none: the default's), .size, .bold, .italic, .uppercase (not the tooltips': each part's capitals are moved by the game's widths, read_part), .outline (read_outline), .spacing (the chat's), on the default font `look`; the titles' the buttons' until set (key_for)
 void read_want(const wchar_t* ini, int which, const Want& look)
 {
@@ -1036,13 +1051,16 @@ void read_want(const wchar_t* ini, int which, const Want& look)
     Want& want = g_want[which];
     want = look;
     wchar_t menus[16] = {}, buttons[16] = {}, text[128] = {};
-    GetPrivateProfileStringW(L"client", kArea[kMenus].prefix, L"game", menus, 16, ini);
+    if (g_everywhere)
+        wcscpy_s(menus, L"sharp"); // (on until switched off itself: none follows the menus' switch then)
+    else
+        GetPrivateProfileStringW(L"client", kArea[kMenus].prefix, L"game", menus, 16, ini);
     // (the main menu's and the Action Menu's own switch unset with their Buttons tab's Enable on: the buttons' switch, not the
     // menus'. Buttons' True Font on left them the game's letters while General's was off, reported in game 2026-11-10)
-    GetPrivateProfileStringW(L"client", kArea[kButtons].prefix, menus, buttons, 16, ini);
-    const wchar_t* unset = which == kChat ? L"game" : which == kMainMenu || which == kActionMenu ? buttons : menus;
+    GetPrivateProfileStringW(L"client", key_for(ini, kButtons, L"").c_str(), menus, buttons, 16, ini);
+    const wchar_t* unset = which == kChat && !g_everywhere ? L"game" : which == kMainMenu || which == kActionMenu ? buttons : menus;
     GetPrivateProfileStringW(L"client", key_for(ini, which, L"").c_str(), unset, text, 128, ini);
-    want.on = _wcsicmp(text, L"sharp") == 0;
+    want.on = _wcsicmp(text, L"sharp") == 0 && !(g_everywhere && which == kEquip && slot_names_hidden(ini));
     GetPrivateProfileStringW(L"client", key_for(ini, which, L".family").c_str(), L"", text, 128, ini);
     if (text[0] != L'\0')
         want.family = text;
@@ -1076,50 +1094,7 @@ std::uint32_t colour_of(const wchar_t* text)
     return end == text + 6 ? 0xFF000000u | static_cast<std::uint32_t>(rgb & 0xFFFFFFu) : 0u;
 }
 
-// [client] tips.font.<part>.size: a tooltip part's rows (the item's name, its type, its stats, its jobs: d3d8_tips.h) in
-// their font at this size, its letters centred in the game's widths made as much wider; none (or the rows' size) leaves them
-// the rows'. .color: its letters' colour (#RRGGBB; none the game's); .space: the interface's pixels above it (not the title's);
-// .numbers.color: its numbers' colour, signs and % with them (none the part's); .opacity: how opaque its letters are, 0 to 100
-// (100), times tips.font.opacity's for every part; .bold, .italic and .outline (none the rows': tips.font's) its own font where
-// they aren't the rows'; .uppercase: its letters in capitals (d3d8_tips.h cf_tip_upper; none tips.font.uppercase, every part's).
-float read_opacity(const wchar_t* ini, const std::wstring& key)
-{
-    wchar_t text[32] = {}, * end = nullptr;
-    GetPrivateProfileStringW(L"client", key.c_str(), L"", text, 32, ini);
-    const float percent = std::wcstof(text, &end);
-    if (end == text || !(percent < 100.0f)) // (empty, not a number, a NaN: opaque)
-        return 1.0f;
-    return percent > 0.0f ? percent / 100.0f : 0.0f;
-}
-
-void read_part(const wchar_t* ini, int part)
-{
-    const Want& tips = g_want[kTips];
-    Want& own = g_want[kTipsTitle + part];
-    own = tips;
-    own.line = 1.0f, own.pad = own.pad_bottom = 0.0f; // (the rows' own: cf_spread reads them off the tooltips' font)
-    const std::wstring key = std::wstring(L"tips.font.") + kTipParts[part];
-    const float size = read_set(ini, key + L".size", -1.0f);
-    const bool gone = size >= 0.0f && size < 0.5f; // (0: the part's letters not drawn, as at opacity 0)
-    const bool sized = size >= 0.5f && std::fabs(size - tips.size) >= 0.5f;
-    own.bold = GetPrivateProfileIntW(L"client", (key + L".bold").c_str(), tips.bold ? 1 : 0, ini) != 0;
-    own.italic = GetPrivateProfileIntW(L"client", (key + L".italic").c_str(), tips.italic ? 1 : 0, ini) != 0;
-    const float outline = read_set(ini, key + L".outline", tips.outline);
-    own.outline = !(outline > 0.0f) ? 0.0f : outline > 4.0f ? 4.0f : outline;
-    own.on = tips.on && (sized || own.bold != tips.bold || own.italic != tips.italic || std::fabs(own.outline - tips.outline) >= 0.01f);
-    own.size = sized ? (size > 48.0f ? 48.0f : size) : tips.size;
-    own.widths = own.size / tips.size;
-    wchar_t text[32] = {};
-    GetPrivateProfileStringW(L"client", (key + L".color").c_str(), L"", text, 32, ini);
-    g_tip_parts[part].color = colour_of(text);
-    GetPrivateProfileStringW(L"client", (key + L".numbers.color").c_str(), L"", text, 32, ini);
-    g_tip_parts[part].numbers = colour_of(text);
-    const float space = part == VANA_TIP_TITLE ? 0.0f : read_float(ini, key + L".space", L"0");
-    g_tip_parts[part].space = !(space > 0.0f) ? 0.0f : space > 48.0f ? 48.0f : space;
-    g_tip_parts[part].fade = gone ? 1.0f : 1.0f - read_opacity(ini, L"tips.font.opacity") * read_opacity(ini, key + L".opacity");
-    const int every = static_cast<int>(GetPrivateProfileIntW(L"client", L"tips.font.uppercase", 0, ini));
-    g_tip_parts[part].upper = GetPrivateProfileIntW(L"client", (key + L".uppercase").c_str(), every, ini) != 0 ? 1u : 0u;
-}
+#include "chatfont_tips.h" // read_part: a tooltip part's own size, colour and look
 
 // [client] party.font.numbers.size (alliance.font.numbers.size): the list's numbers (HP, MP, TP: d3d8_chatfont.h cf_big_word)
 // in the list's font at this size, the names staying at the list's; none (or the names' size) leaves them the list's; 0 leaves
@@ -1152,12 +1127,21 @@ bool buttons_set(const wchar_t* ini, int which)
 
 #include "chatfont_title.h" // read_title: the title screen's buttons' own font
 
+// The Link List ("menu    link12  ", the linkshell's members) is the search results' font's while that's on (its lines are drawn
+// as theirs are: searchtext.cpp), else the main menu's with the Linkshell menu's other windows
+bool link_list(const char* layout)
+{
+    return std::memcmp(layout + 0x46, "menu    link12  ", 16) == 0;
+}
+
 // The area of the window of `layout`, by its name (16 letters at +0x46: "menu    " and its own 8). One kWindows doesn't
 // name is the main menu's if it's a list the main menu opens in its place, or one those open in theirs, however deep
 // (hudwin's main_menu_list: laid out where the main menu is, as mainmenu.background takes them): Config's Windows and
 // Log lists kept Global's buttons and the menus' font while Config's own list had the main menu's (reported 2026-11-10)
 int area_of(const char* layout)
 {
+    if (g_want[kSearch].on && link_list(layout))
+        return kSearch;
     const char* name = layout + 0x46;
     const char* own = name + 8;
     if (std::memcmp(name, "menu    ", 8) != 0)
@@ -1242,6 +1226,7 @@ void waiting(bool seen, float sx, float sy)
 
 void reload(const wchar_t* ini)
 {
+    g_everywhere = fonteverywhere::on(ini);
     const Want look = read_default(ini);
     for (int which = kChat; which <= kTips; ++which)
         read_want(ini, which, look);
@@ -1280,9 +1265,7 @@ void reload(const wchar_t* ini)
     // on unset: "still small" at 85% wide, 2026-11-09), else (0) its letters narrowed as the game's are, to 85% at most
     g_label_fixed = GetPrivateProfileIntW(L"client", L"mainmenu.font.fixed", 1, ini) != 0;
     vanacore_gfx_label_fixed(g_label_fixed ? 1 : 0);
-    wchar_t slots[16] = {}; // the Equipment window's slot names: game, sharp (True Font) or hide (left out)
-    GetPrivateProfileStringW(L"client", kArea[kEquip].prefix, L"", slots, 16, ini);
-    g_equip_hide = _wcsicmp(slots, L"hide") == 0;
+    g_equip_hide = slot_names_hidden(ini); // the Equipment window's slot names: game, sharp (True Font) or hide (left out)
     g_equip_whole = g_want[kEquip].on && !g_want[kEquip].none;
     // an area's letters left out: every one while its True Font size is 0 (Want.none: 2), the slot names' (1: left out, or drawn
     // whole by listtext.cpp)

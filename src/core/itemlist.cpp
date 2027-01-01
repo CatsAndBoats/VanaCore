@@ -19,6 +19,11 @@
 namespace vanacore::itemlist {
 namespace {
 
+using scan::call_target;
+using scan::is_call;
+using scan::operand;
+using scan::write_code;
+
 // The game's list windows (YkWndList in the PS2 client's names; the Items list is a YkWndItem, a storage's list in the
 // Mog House a YkWndBank, both on the same code) show 10 rows: the list object's rows a page (+18h, SetLine's) and its
 // window's menu resource, which lays out 10 button elements (one a row, 18 units apart) in a 190-unit frame, with the
@@ -297,22 +302,6 @@ char* const* g_bank_window = nullptr;    // (g_pYkWndBank): the two whose bags i
 int g_pitch = 18;                        // a row, in the interface's units
 bool g_logged[kEquipKind] = {};          // the first extension of each window logged
 
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
-
-template <typename T> T operand(std::uintptr_t at)
-{
-    T value{};
-    std::memcpy(&value, reinterpret_cast<const void*>(at), sizeof value);
-    return value;
-}
-
 template <typename T> T& field(char* base, std::ptrdiff_t offset) { return *reinterpret_cast<T*>(base + offset); }
 
 // Which list window `ctrl` is: 1 the inventory's, 2 a storage's, 3 the auction house's, 4 a shop's, 0 none of them
@@ -381,16 +370,6 @@ char* extended_window(const void* data)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     return nullptr;
-}
-
-void write_code(std::uintptr_t at, const void* bytes, size_t size)
-{
-    DWORD old = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &old))
-        return;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
 }
 
 // The storage list's colour window: the rows a page and the game's margin after the first drawn row (the game's 20)

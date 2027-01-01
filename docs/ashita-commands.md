@@ -65,7 +65,7 @@ The ones that matter most depend on `/raw` working, which is why Shorthand's out
 `/vana ...` (window, stats, graph, logs, lua, telemetry, abtest, debug), `/plugin`, `/keybinds apply`, `/abtest`,
 `//screenshot`, `/freelook [on|off]` (the camera turns without turning the character as it walks),
 `/freecam [on|off]` (the camera detached from the character and flown with W A S D and the mouse while it stands still),
-`/freecam [window|key|play|stop|rewind|seq]` (the free camera's window and keyframe sequencer, which open with it; the freecam addon),
+`/freecam [window|weather|time]` (the free camera's window, which opens with it, and a weather or an hour on your screen only; the freecam addon),
 `/cancel <status name or id>` (the status cancel packet 0x0F1, as the debuff addon's /cancel sends it; VanaCore's runs
 before the addon's, which does the same; alone, lists what's on you).
 

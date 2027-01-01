@@ -17,10 +17,13 @@
 #include "imports.hpp"
 #include "listtext.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::searchtext {
 namespace {
+
+using mem::window_rect;
 
 constexpr int kFont = VANA_FONT_SEARCH;
 constexpr std::ptrdiff_t kRect = 0x3A; // a window's left, top, right and bottom (shorts, the interface's units)
@@ -36,12 +39,21 @@ bool g_searched = false;
 
 // The labels' letters stand 10 below their draw's y (chatfont.cpp's kLabelSprites); a run's stand 14 below its own (its cell's)
 constexpr int kLetterBase = 10, kRunBase = 14;
+constexpr int kEdge = 6; // between the names' column and the areas' where these stay at the game's place
 constexpr std::uint32_t kWhite = 0x80808080;
 // The game's columns, from the window's left: a text left of the areas' (the title row's count) has room up to it, one in it up
-// to the window's right edge. The small pictures some players have (up to five, 6 apart) between the names and the areas, 3
-// below their row's texts.
-constexpr int kAreaColumn = 274, kEdge = 6, kIconColumn = 242, kIconStep = 6, kIconsMost = 5, kIconDown = 3;
-constexpr float kIconsWide = 32.0f;
+// to the window's right edge. The small pictures some players have (6 apart), so far below their row's texts, and the room theirs
+// are given between the names and the areas.
+struct Place {
+    int area, edge, icon, icons_most, icon_down;
+    float icons_wide;
+};
+constexpr int kIconStep = 6;
+// The search results' (up to five pictures, between the names and the areas), and the Link List's (0x101E35C0 fills a line, its
+// columns at 0x1037D214, 3 in from the window: the pearl 1, the jobs 18, one picture 156, the name 160, the area 270; its right
+// edge the scroll bar's, 356 of the window's 366: read live 2026-12-31). The pearl is left the game's, left of the row.
+constexpr Place kPlaces[] = {{274, 6, 242, 5, 3, 32.0f}, {270, 12, 159, 1, 0, 6.0f}};
+constexpr int kResults = 0, kLinkList = 1;
 
 // Between the columns of a row, at the least (the interface's units), and what each grows by at the most where there's room over
 // (what's left then goes before the areas). The flag's picture is 16 wide, drawn 8 in from where it's asked for.
@@ -85,6 +97,7 @@ struct Icon {
 };
 struct Now {
     bool on = false;
+    int which = kResults; // the window's place in kPlaces
     bool pinned = false; // an area is left to the game (one in Japanese): the areas' column stays at its place
     short rect[4] = {};
     std::vector<Row> rows;
@@ -93,6 +106,8 @@ struct Now {
 };
 Now g_now = {};
 
+const Place& place() { return kPlaces[g_now.which]; }
+
 // The widest name and area seen since the window opened (in the font's own size), and whether a player had pictures: the columns
 // don't move back and forth as the list is scrolled. Forgotten once the window hasn't been drawn a while, or the font changed.
 struct Seen {
@@ -100,7 +115,7 @@ struct Seen {
     float job, name, area;
     bool icons;
 };
-Seen g_seen = {};
+Seen g_seen[std::size(kPlaces)] = {};
 constexpr DWORD kForget = 250;
 
 // A row's columns, from its left (the interface's units), its words at `size` times the font's own size
@@ -124,15 +139,16 @@ float widest_job()
 // where they're over it, then the gaps, wider where there's room over. `other`: the master levels' view, "[M." and no race.
 Columns lay_out(float room, bool other)
 {
+    const Seen& seen = g_seen[g_now.which];
     float digit = 0.0f, race = 0.0f;
     for (char d[2] = "0"; d[0] <= '9'; ++d[0])
         digit = std::max(digit, wide(d));
     for (const char* name : kRaces)
         race = std::max(race, other ? 0.0f : wide(name));
-    const float job = g_seen.job, space = wide(kSpace), level = other ? std::max(2.0f * digit, wide(kNoMaster)) : 2.0f * digit;
+    const float job = seen.job, space = wide(kSpace), level = other ? std::max(2.0f * digit, wide(kNoMaster)) : 2.0f * digit;
     const float open = wide(other ? kOpenMaster : kOpen), slash = wide(kSlash), close = wide(kClose);
-    const float words = open + close + slash + 2.0f * (job + level) + 4.0f * space + race + 2.0f * digit + g_seen.name + g_seen.area;
-    const float icons = g_seen.icons ? kGap + kIconsWide : 0.0f;
+    const float words = open + close + slash + 2.0f * (job + level) + 4.0f * space + race + 2.0f * digit + seen.name + seen.area;
+    const float icons = seen.icons ? kGap + place().icons_wide : 0.0f;
     const float gaps = (other ? 3.0f : 4.0f) * kGap + kFlagWide + kRankGap + icons;
     Columns c = {};
     c.size = words > 0.0f ? std::clamp((room - gaps) / words, 0.1f, 1.0f) : 1.0f;
@@ -148,19 +164,9 @@ Columns lay_out(float room, bool other)
     c.flag = other ? c.race : c.race + race * s + gap;
     c.rank = c.flag + kFlagWide + kRankGap;
     c.name = c.rank + 2.0f * digit * s + gap;
-    c.area = room - g_seen.area * s;
+    c.area = room - seen.area * s;
     c.icons = c.area - icons;
     return c;
-}
-
-bool read_rect(const void* window, short (&rect)[4])
-{
-    __try {
-        std::memcpy(rect, static_cast<const char*>(window) + kRect, sizeof rect);
-        return rect[2] > rect[0] && rect[3] > rect[1];
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
 }
 
 bool read_player(const char* player, Player& out)
@@ -208,7 +214,7 @@ bool plain(const char* text)
 int take(int x, int y, const char* text, std::uint32_t colour, int room)
 {
     gamewin::label(x, y, text, colour, false);
-    g_now.texts.push_back({x, y, std::max(x, room), colour, x >= g_now.rect[0] + kAreaColumn, text});
+    g_now.texts.push_back({x, y, std::max(x, room), colour, x >= g_now.rect[0] + place().area, text});
     return x + static_cast<int>(std::lround(wide(text)));
 }
 
@@ -242,20 +248,21 @@ const Row* row_at(int y)
     return nullptr;
 }
 
-// The widest name and area of the rows, and whether they've pictures, into g_seen
+// The widest name and area of the rows, and whether they've pictures, into the window's g_seen
 void see()
 {
+    Seen& seen = g_seen[g_now.which];
     const DWORD now = GetTickCount();
     const float job = widest_job();
-    if (now - g_seen.when > kForget || job != g_seen.job)
-        g_seen = {now, job, 0.0f, 0.0f, false};
-    g_seen.when = now;
+    if (now - seen.when > kForget || job != seen.job)
+        seen = {now, job, 0.0f, 0.0f, false};
+    seen.when = now;
     for (const Kept& t : g_now.texts)
         if (row_at(t.y) != nullptr) {
-            float& widest = t.area ? g_seen.area : g_seen.name;
+            float& widest = t.area ? seen.area : seen.name;
             widest = std::max(widest, wide(t.text.c_str()));
         }
-    g_seen.icons = g_seen.icons || !g_now.icons.empty();
+    seen.icons = seen.icons || !g_now.icons.empty();
 }
 
 // A player's row but for the name and area: "[SMN 75 / BLM 25]  Hume  (flag) 10"
@@ -291,11 +298,12 @@ void write_row(const Row& row, const Columns& c)
 
 Window::Window(const void* window, const char* layout)
 {
-    if (g_now.on || window == nullptr || !chatfont::search_window(layout) || !chatfont::area_on(kFont) || !read_rect(window, g_now.rect))
+    if (g_now.on || window == nullptr || !chatfont::search_window(layout) || !chatfont::area_on(kFont) || !window_rect(window, g_now.rect))
         return;
     hook();
     gamewin::hook_players();
     g_now.rows.clear(), g_now.texts.clear(), g_now.icons.clear();
+    g_now.which = chatfont::link_list_window(layout) ? kLinkList : kResults;
     g_now.pinned = false;
     g_now.on = true;
     mine_ = true;
@@ -317,10 +325,10 @@ void Window::finish() const
     if (!g_now.rows.empty()) {
         see();
         if (g_now.pinned)
-            g_seen.area = 0.0f;
+            g_seen[g_now.which].area = 0.0f;
         const Line& first = g_now.rows.front().line;
         left = first.x;
-        const int right = g_now.pinned ? g_now.rect[0] + kAreaColumn - kEdge : g_now.rect[2] - kEdge;
+        const int right = g_now.pinned ? g_now.rect[0] + place().area - kEdge : g_now.rect[2] - place().edge;
         c = lay_out(static_cast<float>(std::max(1, right - left)), first.other);
     }
     for (const Row& row : g_now.rows)
@@ -334,7 +342,7 @@ void Window::finish() const
         write(t.text.c_str(), {x, x, t.y, t.colour, c.size});
     }
     for (Icon& icon : g_now.icons) {
-        icon.at[0] += static_cast<std::uint32_t>(left + static_cast<int>(std::lround(c.icons)) - g_now.rect[0] - kIconColumn);
+        icon.at[0] += static_cast<std::uint32_t>(left + static_cast<int>(std::lround(c.icons)) - g_now.rect[0] - place().icon);
         buttons::draw_plain(icon.shape, icon.at);
     }
 }
@@ -343,12 +351,12 @@ bool text(int x, int y, const char* text, std::uint32_t colour, int& end)
 {
     if (!g_now.on || listtext::run_window() < 0)
         return false;
-    const int left = static_cast<short>(x), areas = g_now.rect[0] + kAreaColumn;
+    const int left = static_cast<short>(x), areas = g_now.rect[0] + place().area;
     if (!plain(text)) {
         g_now.pinned = g_now.pinned || (left >= areas && text != nullptr && *text != '\0');
         return false;
     }
-    end = take(left, static_cast<short>(y), text, colour, left < areas ? areas : g_now.rect[2] - kEdge);
+    end = take(left, static_cast<short>(y), text, colour, left < areas ? areas : g_now.rect[2] - place().edge);
     return true;
 }
 
@@ -368,8 +376,8 @@ bool icon(void* shape, const std::uint32_t (&at)[5])
 {
     if (!g_now.on)
         return false;
-    const int x = static_cast<int>(at[0]) - g_now.rect[0] - kIconColumn, y = static_cast<int>(at[1]) - kIconDown;
-    if (x < 0 || x % kIconStep != 0 || x >= kIconsMost * kIconStep || row_at(y) == nullptr)
+    const int x = static_cast<int>(at[0]) - g_now.rect[0] - place().icon, y = static_cast<int>(at[1]) - place().icon_down;
+    if (x < 0 || x % kIconStep != 0 || x >= place().icons_most * kIconStep || row_at(y) == nullptr)
         return false;
     Icon kept = {shape, {}};
     std::copy(std::begin(at), std::end(at), kept.at);

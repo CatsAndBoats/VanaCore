@@ -16,6 +16,7 @@
 #include "gamewin.hpp"
 #include "hudwin.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "text.hpp"
 #include "textcache.hpp"
 #include "textshade.hpp"
@@ -23,6 +24,8 @@
 
 namespace vanacore::listtext {
 namespace {
+
+using mem::window_rect;
 
 constexpr std::ptrdiff_t kLayoutName = 0x46; // a layout's name, 16 letters
 constexpr std::ptrdiff_t kRect = 0x3A;       // a window's left, top, right and bottom (shorts, the interface's units)
@@ -163,16 +166,6 @@ text::SpriteCache<kMenuSprites> g_menu_sprites; // the other runs'
 // names' and stats'
 text::MadeCache<kMenuSprites> g_run_shades;
 text::MadeCache<128> g_text_shades;
-
-bool read_rect(const void* window, short (&rect)[4])
-{
-    __try {
-        std::memcpy(rect, static_cast<const char*>(window) + kRect, sizeof rect);
-        return rect[2] > rect[0] && rect[3] > rect[1];
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
 
 bool list_window(const char* layout)
 {
@@ -316,18 +309,8 @@ float layer_ratio(unsigned width, unsigned height)
     return std::fabs(ratio - 1.0f) < 0.03f ? 1.0f : std::clamp(ratio, 0.25f, 4.0f);
 }
 
-// `style` `ratio` times its size: its letters and its outline that much
-void fit_style(text::Style& style, float ratio)
-{
-    if (ratio == 1.0f)
-        return;
-    style.size = std::max(1, static_cast<int>(std::lround(static_cast<float>(style.size) * ratio)));
-    style.exact_stroke *= ratio;
-    style.stroke = static_cast<int>(std::ceil(style.exact_stroke));
-}
-
 // `look` for a layer `ratio` the frame's size
-void fit_look(Look& look, float ratio) { fit_style(look.style, ratio); }
+void fit_look(Look& look, float ratio) { text::resize(look.style, ratio); }
 
 // The Looks of the areas this frame's texts are in (the items', the stats'), each built once a frame at `ratio` (layer_ratio); none
 // for an area that's off
@@ -472,7 +455,7 @@ void draw_text(void* device, unsigned width, unsigned height, const Look& look, 
     const bool scaled = t.s > 0.0f && t.s != 1.0f;
     text::Style style = look.style;
     if (scaled)
-        fit_style(style, t.s);
+        text::resize(style, t.s);
     set_colour(style, t.colour);
     std::wstring shown(t.text, t.text + std::strlen(t.text));
     if (look.upper)
@@ -513,7 +496,7 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
     const float s = r.s * r.size * k.ws;
     text::Style style = look.style;
     if (s > 0.0f && s != 1.0f)
-        fit_style(style, s);
+        text::resize(style, s);
     set_colour(style, r.colour);
     std::wstring shown(k.text, k.n);
     if (look.upper)
@@ -529,7 +512,7 @@ void draw_run(void* device, unsigned width, unsigned height, const Look& look, c
     text::Sprite* sprite = chat ? &g_chat_sprites.get(shown, style) : &g_menu_sprites.get(shown, style);
     const float room = right - left;
     if (fit && room > 0.0f && static_cast<float>(sprite->advance()) > room + 1.0f) {
-        fit_style(style, std::max(r.area == VANA_FONT_SEARCH ? kFitSearch : kFitLeast, room / static_cast<float>(sprite->advance())));
+        text::resize(style, std::max(r.area == VANA_FONT_SEARCH ? kFitSearch : kFitLeast, room / static_cast<float>(sprite->advance())));
         sprite = &g_menu_sprites.get(shown, style);
     }
     // (a chat run longer than the game laid it: its letters closer, to its length. The game lays a row by the font's widths
@@ -728,7 +711,7 @@ Window::Window(const void* window, const char* layout)
                       runs_wanted(VANA_FONT_INPUT);
     const bool any = items || slots || stats || lists || runs || chatfont::labels_on(); // (labeltext.cpp's are cut by them too)
     g_veiled = window != nullptr && any && gameui::veiled(window);
-    if (window == nullptr || !any || g_veiled || !read_rect(window, rect))
+    if (window == nullptr || !any || g_veiled || !window_rect(window, rect))
         return;
     if (g_window_count == kWindowsMost) // (the interface hidden: nothing draws, so nothing takes them)
         g_window_count = 0, g_count = 0, g_square_count = 0, g_icon_count = 0, g_run_count = 0;
@@ -787,7 +770,7 @@ Window::~Window()
     g_veiled = was_veiled_;
     short rect[4];
     // (the rectangle as the draw left it: a window the game places as it draws is laid out inside its draw)
-    if (index_ >= 0 && index_ < g_window_count && g_windows[index_].window == window_ && read_rect(window_, rect))
+    if (index_ >= 0 && index_ < g_window_count && g_windows[index_].window == window_ && window_rect(window_, rect))
         std::memcpy(g_windows[index_].rect, rect, sizeof rect);
 }
 

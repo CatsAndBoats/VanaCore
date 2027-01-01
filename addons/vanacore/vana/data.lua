@@ -114,12 +114,39 @@ local function header(text) return { kind = 'header', text = text } end
 -- A slider that takes any number typed into its value box, beyond the slider's ends (the slider then shows its end); `low` and
 -- `high`, when given, are as far as the setting itself goes (what VanaCore reads from vanacore.ini)
 local function free(row, low, high) row.free = true; row.low = low; row.high = high; return row end
+-- The default font everywhere ([client] truefont.everywhere: True Font's page; src/core/fonteverywhere.hpp): every font's
+-- switch and family are read and written under their names after "everywhere." while it's on, so what each was is as it was
+-- once it's off. Unset, the switch is on and the family the default font. The pages are built again as it's switched
+function M.everywhere()
+    local function on(key) return (tonumber(vana.config.get('client', key) or '') or 0) ~= 0 end
+    return on('truefont.everywhere') and not on('truefont.disable')
+end
+function M.font_key(key) return M.everywhere() and 'everywhere.' .. key or key end
+-- whether the font switch section.key is on, one that follows no other
+function M.font_sharp(section, key)
+    local value = (vana.config.get(section, M.font_key(key)) or ''):lower()
+    return value == 'sharp' or value == '' and M.everywhere()
+end
+-- A line's font dropdown (font_line), of the switch `switch` (nil: it has none): its family's key as it is now, with the
+-- default font offered while it's everywhere; font.others the line's keys not shown, for its reset and the presets
+function M.every_font(font, switch)
+    local base = font.key
+    font.others = { 'everywhere.' .. base, switch ~= nil and 'everywhere.' .. switch or nil }
+    if M.everywhere() then
+        font.key, font.others[1] = 'everywhere.' .. base, base
+        if font.default ~= '' then
+            font.default = ''
+            table.insert(font.options, 1, { '', 'Default font' })
+        end
+    end
+    return font
+end
 -- A nameplate icon or star setting's default, `ours`, or the game's (`game`) with nameplates=stretched and the game's
 -- letters, as VanaCore reads it (graphics_names.h)
 function M.plate_default(ours, game)
     local mode = (vana.config.get('graphics', 'nameplates') or ''):lower()
     local stretched = mode == 'stretched' or mode == 'game' or mode == 'off'
-    return (stretched and (vana.config.get('graphics', 'nameplates.font') or ''):lower() ~= 'sharp') and game or ours
+    return (stretched and not M.font_sharp('graphics', 'nameplates.font')) and game or ours
 end
 -- A slider with more of its track for its low values (draw.lua M.slider's curve: the power its value goes up by along it), and
 -- that track longer than the rest, `wide` across with its value
@@ -348,6 +375,9 @@ local function font_line(font, size, italic, bold, upper, outline)
     for _, part in ipairs({ { size }, { italic }, { bold }, { upper }, { outline } }) do -- (a line with no size: Zone Name's)
         row.parts[#row.parts + 1] = part[1]
     end
+    for _, key in ipairs(font.others or {}) do -- (M.every_font: no reset arrow lights or takes out one that isn't shown)
+        row.parts[#row.parts + 1] = { section = font.section, key = key, other = true }
+    end
     if outline ~= nil then
         outline.short, outline.icon = 'Outline', 'outline' -- (its box a hollow A and "1.5" (draw.lua DRAWN.outline); the size's "16 px")
     end
@@ -370,9 +400,12 @@ local MENU_FOLLOWERS = { 'items.font', 'tips.font', 'help.font', 'buttons.font',
                          'phrases.font', 'trade.font', 'gil.font', 'profile.font', 'equip.font', 'equip.stats.font', 'buffs.font',
                          'lists.font', 'macrobar.name.font' }
 local function area_sharp(prefix, follows)
-    local value = vana.config.get('client', prefix) or ''
+    local value = vana.config.get('client', M.font_key(prefix)) or ''
     if value == '' and type(follows) == 'string' then
         return area_sharp(follows, FOLLOWS[follows] or true)
+    end
+    if M.everywhere() then
+        return value ~= 'game' and vana.config.get('client', prefix) ~= 'hide' -- (equip.font=hide: Hide slot names)
     end
     if value == '' and follows then
         value = vana.config.get('client', 'menu.font') or ''
@@ -391,18 +424,22 @@ local function area_switch(prefix, follows, pinned, section)
         key = prefix,
         get = function ()
             if section ~= nil then
-                return (vana.config.get(section, prefix) or '') == 'sharp'
+                return M.font_sharp(section, prefix)
             end
             return area_sharp(prefix, follows)
         end,
         set = function (on)
             local now = area_sharp(prefix, follows) and 'sharp' or 'game'
             for _, key in ipairs(type(pinned) == 'table' and pinned or { pinned }) do
+                key = M.font_key(key)
                 if (vana.config.get('client', key) or '') == '' then
                     vana.config.set('client', key, now)
                 end
             end
-            vana.config.set(section or 'client', prefix, on and 'sharp' or 'game')
+            if on and M.everywhere() and vana.config.get('client', prefix) == 'hide' then
+                vana.config.set('client', prefix, nil) -- (hidden slot names switched on: shown)
+            end
+            vana.config.set(section or 'client', M.font_key(prefix), on and 'sharp' or 'game')
             if section == 'graphics' then
                 vana.graphics.reload()
             end
@@ -411,17 +448,18 @@ local function area_switch(prefix, follows, pinned, section)
 end
 -- A part of an area's line that reads `from`'s key while its own isn't set (the titles' the buttons', the party list's the
 -- Status area's: chatfont.cpp key_for). `follows`: a row like it, reading another setting while its own key is unset, is
--- its default while unset, and its reset takes the key out so it follows again (vana.lua M.differs, M.put_back)
-local function follow_key(part, prefix, from)
-    local suffix = part.key:sub(#prefix + 1)
-    local own, theirs, plain = part.key, from .. suffix, {}
+-- its default while unset, and its reset takes the key out so it follows again (vana.lua M.differs, M.put_back).
+-- `lead`: what stands before each key (the font's while the default font is everywhere: "everywhere.")
+local function follow_key(part, prefix, from, lead)
+    local suffix = part.key:sub(#lead + #prefix + 1)
+    local own, theirs, plain = part.key, lead .. from .. suffix, {}
     for k, v in pairs(part) do
         plain[k] = v
     end
     local function set(key) return (vana.config.get('client', key) or '') ~= '' end
     part.get = function ()
         -- (`from`'s own following another while unset: FOLLOWS)
-        local followed = FOLLOWS[from] and not set(theirs) and FOLLOWS[from] .. suffix or theirs
+        local followed = FOLLOWS[from] and not set(theirs) and lead .. FOLLOWS[from] .. suffix or theirs
         plain.key = set(own) and own or followed
         return M.read(plain)
     end
@@ -518,6 +556,7 @@ local function shadow_row(prefix, follows)
             return value == '1'
         end,
         set = function (on) vana.config.set('client', prefix .. '.shadow', on and '1' or '0') end,
+        saved = { 'client', prefix .. '.shadow' }, -- (`saved`: the setting behind a switch or row that has no section and key, for the presets)
     }
     local sliders_reset = row.reset
     row.reset = function ()
@@ -533,23 +572,24 @@ end
 -- (area_switch, `pinned` its; off, the line greyed, still settable); `follows` a key: each part that area's until set
 -- (follow_key; the outline's outline_row's own)
 local function area_font(prefix, size, follows, pinned)
-    local fonts = font_list('client', prefix .. '.family')
+    local lead = M.font_key('') -- ("everywhere." or nothing)
+    local fonts = font_list('client', lead .. prefix .. '.family')
     table.insert(fonts, 1, { '', 'Default font' })
-    local theirs = type(follows) == 'string' and vana.config.get('client', follows .. '.family') or '' -- (followed, so in its list)
+    local theirs = type(follows) == 'string' and vana.config.get('client', lead .. follows .. '.family') or '' -- (followed, so in its list)
     for _, font in ipairs(fonts) do
         theirs = font[1] == theirs and '' or theirs
     end
     if theirs ~= '' then
         fonts[#fonts + 1] = { theirs, theirs }
     end
-    local parts = { dropdown('Font', 'client', prefix .. '.family', '', fonts),
+    local parts = { M.every_font(dropdown('Font', 'client', prefix .. '.family', '', fonts), prefix),
                     free(slider('Font size', 'client', prefix .. '.size', size, 0, 32, 1, '%d px'), 0, 48),
                     toggle('Italic', 'client', prefix .. '.italic', false),
                     toggle('Bold', 'client', prefix .. '.bold', false),
                     toggle('Uppercase', 'client', prefix .. '.uppercase', false) }
     parts[2].zero = 'Off' -- (size 0: its letters hidden)
-    for _, part in ipairs(type(follows) == 'string' and parts or {}) do
-        follow_key(part, prefix, follows)
+    for i, part in ipairs(type(follows) == 'string' and parts or {}) do
+        follow_key(part, prefix, follows, i == 1 and lead or '')
     end
     local row = font_line(parts[1], parts[2], parts[3], parts[4], parts[5], outline_row(prefix, type(follows) == 'string' and follows or nil))
     row.switch = area_switch(prefix, follows, pinned)
@@ -1936,12 +1976,15 @@ local function button_tabs()
                     for _, k in ipairs(FONT_KEYS) do
                         copy(font .. k, 'buttons.font' .. k)
                     end
+                    for _, k in ipairs({ '', '.family' }) do -- (and those the default font everywhere keeps apart)
+                        copy('everywhere.' .. font .. k, 'everywhere.buttons.font' .. k)
+                    end
                 end
                 vana.config.set('client', prefix, on and '1' or '0')
             end
             -- Enable is the banner's own switch (vana.lua's banner: row.switch): orange while off, green on (row.state)
             local banner = callout('Enable', '', 'warning')
-            banner.switch = { get = enable.get, set = enable.set }
+            banner.switch = { get = enable.get, set = enable.set, saved = { 'client', prefix } }
             banner.state = function ()
                 if enabled() then
                     return 'success', "On: these settings apply instead of Global's."
@@ -1970,6 +2013,7 @@ local function button_tabs()
             shadow.toggle = {
                 get = function () return (vana.config.get('client', (enabled() and font or 'buttons.font') .. '.shadow') or '') == '1' end,
                 set = function (on) vana.config.set('client', font .. '.shadow', on and '1' or '0') end,
+                saved = { 'client', font .. '.shadow' },
             }
             local sliders_reset = shadow.reset
             shadow.reset = function ()
@@ -2000,7 +2044,10 @@ local function button_tabs()
             local function area() return enabled() and font or 'buttons.font' end
             local line = area_font(font, 11, 'buttons.font')
             for _, part in ipairs(line.parts) do
-                mirror(part, font, 'buttons.font')
+                local lead = part == line.font and M.font_key('') or ''
+                if not part.other then
+                    mirror(part, lead .. font, lead .. 'buttons.font')
+                end
             end
             -- (its switch shows Global's while the tab's off, and the line's locked then; on, its own, Global's while unset, as
             -- chatfont.cpp read_want has it: not General's, which left the main menu the game's letters, reported 2026-11-10)
@@ -2109,6 +2156,7 @@ local function own_buttons(key, title)
         save(buttons)
     end
     local rows = { subheader(title) }
+    rows[1].saved = { 'client', key } -- (the buttons are one setting: a preset has them by it)
     local buttons = list()
     for i in ipairs(buttons) do
         -- one row: its name -> its command, and a bin (vana.lua's 'text_pair'). Each part its own key, so its own box (a key
@@ -3271,6 +3319,7 @@ TIPS.rows = {
     ['client.truefont.japanese'] = 'The font for kana, kanji and other full-width letters in every True Font area. Each area\'s font uses Windows\' Japanese font where it has none.',
     ['client.truefont.outline'] = 'A black outline round True Font\'s letters, this many pixels wide. 0 is none. Each area\'s own Outline (under its font) once that is moved.',
     ['client.truefont.outline.opacity'] = 'How dark the outline is (every area\'s).',
+    ['client.truefont.everywhere'] = 'Every text in the default font: menus, chat, nameplates, damage numbers and the zone name. A font picked for one area is then used over it. Turn it off and your own fonts are back as they were.',
     ['client.truefont.gdi'] = 'Every True Font letter drawn with Windows\' GDI, none with DirectWrite: a font installed in Windows is drawn as one in VanaCore\'s fonts folder always is. Letters sit on whole pixels, so their spacing is a little uneven at small sizes. Takes effect at the next start.',
     ['client.chat.font'] = 'What draws the chat\'s letters: the game\'s own font, or True Font, a font on your PC drawn at the screen\'s own size so it stays sharp.',
     ['client.chat.font.size'] = 'The font\'s size, in pixels at the interface\'s size. The chat\'s rows are 16 apart.',
@@ -3417,8 +3466,8 @@ TIPS.rows = {
     ['client.chat.border.solid'] = 'Draws the chat border as a plain line in the border colour. Off, the chat\'s corners stay square: cut or rounded corners need this line, or the border at 0%.',
     ['client.input.border.solid'] = 'Draws the chat input border as a plain line in the border colour. Off, its corners stay square: cut or rounded corners need this line, or the border at 0%.',
     ['client.input.hidetab'] = 'Hides the Say / Shout / Linkshell tab above the chat input.',
-    ['client.search.font'] = 'What draws the /sea results: the title, jobs, races, ranks, names and areas. Until set, the Titles\' letters.',
-    ['client.search.font.family'] = 'The search results\' own font, or the default font. Unset, the titles\' font.',
+    ['client.search.font'] = 'What draws the /sea results and the Link List: jobs, races, ranks, names and areas, and the /sea title. Until set, the Titles\' letters.',
+    ['client.search.font.family'] = 'The font of the search results and the Link List, or the default font. Unset, the titles\' font.',
     ['client.search.font.size'] = 'The font\'s size, in pixels at the interface\'s size. Each row is made smaller where it\'s too wide for the window. Unset, the titles\' size. 0 hides the letters.',
     ['client.chattabs.font'] = 'The tabs over the chat log when you open it to scroll (Window, Say, Tell...). True Font writes each tab\'s whole name in its tab, in the font below. Until set, the Titles\' letters.',
     ['client.chat.tabs.names'] = 'Full names (Linkshell 2, Party) or short ones (LS2, PT), which fit the narrow tabs.',
@@ -3771,7 +3820,10 @@ TIPS.rows = {
     ['client.autologin'] = 'Accepts the terms, picks Select Character, then the character picked here (1 is the first in the list) and Yes. Once per game start. Hold Shift at the title screen to stop it.',
     ['client.title.snow'] = 'Snow falling over the title screen and the character select, behind the menus, and lying on the ground (DirectX 12).',
     ['client.title.art'] = 'The CatsEyeXI picture on the title screen, moving: it floats, glows and turns a little with the mouse. Any other title picture is left as it is.',
-    ['client.title.buttons'] = 'The title screen\'s buttons, and those of its windows, drawn sharp with True Font labels. Their font is at Game Options > True Font.',
+    ['client.title.buttons'] = 'The title screen\'s buttons, and those of its windows, drawn sharp with True Font labels, in the font and colours below.',
+    ['client.title.buttons.color'] = 'The colour of the title screen\'s buttons, or the top of the gradient. The selected button is lighter, with a gold edge.',
+    ['client.title.buttons.color2'] = 'The bottom of the gradient.',
+    ['client.title.buttons.gradient'] = 'The buttons shade from the first colour to the second. Off, they are one colour, the first.',
     ['client.title.buttons.font'] = 'What draws the labels of the title screen\'s buttons. Off keeps the game\'s letters.',
     ['client.title.buttons.font.family'] = 'The title screen buttons\' own font, or the default font.',
     ['client.title.buttons.font.size'] = 'The font\'s size. A label too wide for its button is drawn smaller. 0 hides the letters.',
@@ -3907,7 +3959,7 @@ TIPS.panels = {
     ['Mass Birds'] = 'Flocks of birds cross the sky from time to time: gulls, geese, birds of prey and now and then a swarm. None indoors.',
     ['Portfix'] = 'voetre\'s fixes for graphics the PC port draws wrong, as on the PS2.',
     ['True Sky'] = 'Moving clouds in place of the game\'s, as many and as dark as the weather makes them. DirectX 12.',
-    ['Stone Relief (WIP)'] = 'Real depth in paved streets, kerbs where paving changes, and no seams between floor pieces. Its textures are a download from VanaStore; they show after a restart.',
+    ['Stone Relief (WIP)'] = 'Real depth in paved streets, kerbs where paving changes, and no seams between floor pieces. Its textures are a download from VanaStore. Off puts the game\'s own textures back at once.',
     ['Colour grade'] = 'Changes the picture\'s colours and light, like a photo filter. On DirectX 12 it is applied last, over every other effect and after DLSS or FSR.',
     ['Ink Lines'] = 'Cartoon-style outlines round things.',
     ['Brightness Bands'] = 'Flattens the light into steps, for a cartoon look.',
@@ -4407,6 +4459,57 @@ function M.settings_rows()
     return rows
 end
 
+-- Game Options > Title Screen (the switches on Client > Characters and the font on True Font till 2026-12-31): two of its
+-- buttons as they look now, their font and shadow, their colours, then its picture and snow
+function M.title_rows()
+    local prefix = 'title.buttons.font'
+    local function get(key) return vana.config.get('client', key) or '' end
+    local function sharp_off() return get('title.buttons') == '0' end
+    -- a switch no preset or Vanilla UI changed before it was on this page: a preset saved without it leaves it as it is
+    local function kept(row) row.preset_optional = true return row end
+
+    -- (its True Font is on until it's game, following none: chatfont_title.h)
+    local font = area_font(prefix, 16)
+    font.label = 'Button Font'
+    font.font.label = 'Title Screen Buttons font' -- (a search's: what the line was called)
+    font.tip = 'The title screen\'s buttons (Select Character, Config...) and its windows\' (OK, Yes, No). Only the settings here change it.'
+    font.switch = {
+        section = 'client',
+        key = prefix,
+        get = function () return get(M.font_key(prefix)) ~= 'game' end,
+        set = function (on) vana.config.set('client', M.font_key(prefix), on and 'sharp' or 'game') end,
+    }
+    font.lock_if = function () return sharp_off() or get('truefont.disable') == '1' end
+    font.shadow.lock_if = function () return font.lock_if() or not font.switch.get() end
+    local font_reset = font.reset
+    font.reset = function () -- (the page's Reset: the shadow is a row of its own only as it's drawn, vana.lua with_shadows)
+        font_reset()
+        font.shadow.reset()
+    end
+
+    local one = colour_pick('Button colour', 'client', 'title.buttons.color', '#183E5C')
+    local two = colour_pick('Button colour 2', 'client', 'title.buttons.color2', '#061626')
+    local grad = toggle('Gradient', 'client', 'title.buttons.gradient', true)
+    one.none, two.none = 'Default', 'Default'
+    two.lock_if = function () return get('title.buttons.gradient') == '0' end
+    local colours = { kind = 'colours', label = 'Button Colour', parts = { one, grad, two }, source = one.key, lock_if = sharp_off }
+    colours.reset = function ()
+        vana.config.set('client', one.key, nil)
+        vana.config.set('client', two.key, nil)
+    end
+
+    local rows = { header('Title Screen') }
+    if vana.ui.title_button ~= nil then -- (how they look, without logging out to see)
+        rows[2] = { kind = 'title_sample', show_if = function () return not sharp_off() end }
+    end
+    for _, row in ipairs({ kept(toggle('Sharp Title Buttons', 'client', 'title.buttons', true)), font, colours,
+                           kept(toggle('Animated Title Art', 'client', 'title.art', true)),
+                           kept(toggle('Title Screen Snow', 'client', 'title.snow', true)) }) do
+        rows[#rows + 1] = row
+    end
+    return rows
+end
+
 local TABS = {
     {
         -- Client's first sub-tab, VanaCore, not a page of its own (put there after TABS: /vana about or /vana vanacore
@@ -4532,9 +4635,7 @@ local TABS = {
                     end
                     vana.config.set('client', 'autologin', value ~= 'off' and '1' or '0')
                 end
-                local rows = { header('Characters'), login, toggle('Title Screen Snow', 'client', 'title.snow', true),
-                    toggle('Animated Title Art', 'client', 'title.art', true),
-                    toggle('Sharp Title Buttons', 'client', 'title.buttons', true) }
+                local rows = { header('Characters'), login }
                 if chars == nil then
                     return rows
                 end
@@ -4674,13 +4775,16 @@ local TABS = {
                 -- the picked controller's switches, as the game's gamepad config tool has them, used by the game at once
                 -- (not its first, the gamepad itself: a profile always has it on)
                 local target = saved
-                for at, label in ipairs({ 'Force feedback', 'Sliders', 'Hat switches', 'Works while the game is inactive',
+                for at, label in ipairs({ 'Game Rumble', 'Sliders', 'Hat switches', 'Works while the game is inactive',
                                           'XInput' }) do
                     local index = at + 1
                     local switch = toggle(label, 'gamepads', 'switch' .. index, false)
                     switch.get = function () return vana.gamepad.switch(target, index) end
                     switch.set = function (value) vana.gamepad.set_switch(target, index, value) end
                     switch.lock_if = off
+                    if index == 2 then -- (the game's own name for it: force feedback)
+                        switch.tip = "The game's own rumble: when a fish bites and pulls on the line, and with some effects.\nA PlayStation controller needs its USB cable."
+                    end
                     rows[#rows + 1] = switch
                 end
                 local camera = choice('Camera stick', 'gamepads', 'camera', 'xbox',
@@ -4715,6 +4819,11 @@ local TABS = {
                                                        end
                                                        return vana.gamepad.switch_text() or 'Set buttons'
                                                    end })
+                end
+                if M.rumble_rows ~= nil then -- Custom Rumble (rumble.lua)
+                    for _, row in ipairs(M.rumble_rows(off)) do
+                        rows[#rows + 1] = row
+                    end
                 end
                 -- what DirectInput calls a device: its type's low byte (DI8DEVTYPE_*), and its product's name when it isn't the
                 -- name shown (a dongle's name is often the product's)
@@ -6115,14 +6224,13 @@ local TABS = {
                 -- Stone Relief (src/gfx/d3d8_kerb.h, gfx_hlsl.c emit_pom): a texture pack's paving given depth, kerbs where one paving
                 -- meets another, its paving laid by the world ([graphics] relief, off by default; the pack's own files)
                 warn(needs_dx({ kind = 'header', text = 'Stone Relief (WIP)', section = 'graphics', key = 'relief',
-                                restart = true, -- its textures (src/core/relief_pack.hpp) are read only as the game starts
                                 switch = { get = function () return tonumber(vana.config.get('graphics', 'relief') or '') == 1 end,
                                            -- (on without its textures: VanaStore's Downloads, relief.lua)
                                            set = function (on)
                                                vana.config.set('graphics', 'relief', on and '1' or '0')
                                                if on and M.relief_on then M.relief_on() end
                                            end } })),
-                callout('In development', 'Its textures are a download from VanaStore (Downloads), and show after a restart. Towns and some dungeons so far; expect it to change.', 'warning'),
+                callout('In development', 'Its textures are a download from VanaStore (Downloads). Towns and some dungeons so far; expect it to change.', 'warning'),
                 needs_dx({ kind = 'info', label = 'Textures', chip = true, value = function () return M.relief_status() end,
                            tip = function () return M.relief_tip() end }),
                 needs_dx(toggle('Depth', FX, 'pom', true)), -- (its normal maps are its own: lit with Normals off, gfx_pom.h gfx_nmap_lit)
@@ -6259,7 +6367,7 @@ local TABS = {
             -- A kind of damage number's colours on one line (vana.lua kind 'colours'): its colour (`none` what it is unset),
             -- the gradient's second colour, then a Gradient checkbox; one colour, the first, while that's off (the second
             -- greyed). The gradient is True Font's alone; `locked` locks the whole line
-            local function sharp() return (vana.config.get('graphics', 'damage.font') or '') == 'sharp' end
+            local function sharp() return M.font_sharp('graphics', 'damage.font') end
             local function damage_colours(label, prefix, first, second, none, locked)
                 local one = colour_pick(label .. ' colour', 'graphics', prefix .. '.color', first)
                 local two = colour_pick(label .. ' colour 2', 'graphics', prefix .. '.color2', second)
@@ -6330,31 +6438,31 @@ local TABS = {
                     free(slider('Swing delay', 'camera', 'behind.delay', 1.5, 0, 5, 0.1, '%.1f s'), 0, 10)),
                 header('Damage Numbers'),
                 -- (cyan, name and switch, and first: asked for 2026-11-10)
-                (function (row) row.colour = M.P.cyan row.lock_if = function () return (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.colour = M.P.cyan row.lock_if = function () return not M.font_sharp('graphics', 'damage.font') end return row end)(
                     toggle('Show preview', 'graphics', 'damage.preview', false)),
                 free(slider('Time on screen', 'graphics', 'damage.duration', 2.5, 1, 6, 0.1, '%.1f s'), 0.5, 10),
                 subheader('Text'),
                 -- their True Font on one line: their own font (no default font), italic, bold, size a multiple of the game's
                 -- and outline, its switch (damage.font sharp or game; the rows locked by it unlock as it's built again)
                 (function (row) row.switch = area_switch('damage.font', nil, nil, 'graphics') return row end)(
-                    font_line(dropdown('Font', 'graphics', 'damage.family', 'Segoe UI', font_list('graphics', 'damage.family')),
+                    font_line(M.every_font(dropdown('Font', 'graphics', 'damage.family', 'Segoe UI', font_list('graphics', M.font_key('damage.family'))), 'damage.font'),
                               free(slider('Text size', 'graphics', 'damage.textsize', 1, 0.5, 2, 0.05, '%.2fx'), 0.5, 3),
                               toggle('Italic', 'graphics', 'damage.italic', true),
                               toggle('Bold', 'graphics', 'damage.bold', true), nil,
                               free(slider('Outline', 'graphics', 'damage.outline', 1, 0, 3, 0.5, '%.2fx'), 0, 4))),
-                (function (row) row.none = 'Black' row.lock_if = function () return (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.none = 'Black' row.lock_if = function () return not M.font_sharp('graphics', 'damage.font') end return row end)(
                     colour_pick('Outline colour', 'graphics', 'damage.outline.color', '#000000')),
-                (function (row) row.lock_if = function () return (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return not M.font_sharp('graphics', 'damage.font') end return row end)(
                     toggle('Commas (1,337)', 'graphics', 'damage.commas', false)),
-                (function (row) row.lock_if = function () return (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return not M.font_sharp('graphics', 'damage.font') end return row end)(
                     toggle('Capitalise MISS!', 'graphics', 'damage.misscaps', false)),
                 toggle('Always on top', 'graphics', 'damage.ontop', true),
                 subheader('Critical Hits'),
                 (function (row) row.rebuild = true return row end)( -- the critical hit rows lock and unlock by it
                     toggle('Critical hits', 'graphics', 'damage.crit', true)),
-                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.crit') == '0' or (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.crit') == '0' or not M.font_sharp('graphics', 'damage.font') end return row end)(
                     free(slider('Critical size', 'graphics', 'damage.crit.size', 1.3, 1, 2, 0.05, '%.2fx'), 1, 3)),
-                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.crit') == '0' or (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.crit') == '0' or not M.font_sharp('graphics', 'damage.font') end return row end)(
                     toggle('Critical !!', 'graphics', 'damage.crit.exclaim', false)),
                 subheader('Placement'),
                 (function (row) row.rebuild = true return row end)( -- Spread locks and unlocks by it
@@ -6393,22 +6501,22 @@ local TABS = {
                 (function (row) row.lock_if = function () return not sharp() end return row end)(
                     toggle('Heal +', 'graphics', 'damage.heal.plus', false)),
                 subheader('Multi-hit'),
-                (function (row) row.rebuild = true row.lock_if = function () return (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)( -- the icon rows lock and unlock by it
+                (function (row) row.rebuild = true row.lock_if = function () return not M.font_sharp('graphics', 'damage.font') end return row end)( -- the icon rows lock and unlock by it
                     toggle('Multi-hit icon', 'graphics', 'damage.multi', false)),
-                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.multi') ~= '1' or (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.multi') ~= '1' or not M.font_sharp('graphics', 'damage.font') end return row end)(
                     choice('Icon', 'graphics', 'damage.multi.icon', 'swords', { { 'swords', 'Crossed swords' }, { 'count', 'Hit count (x2)' } })),
-                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.multi') ~= '1' or (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.multi') ~= '1' or not M.font_sharp('graphics', 'damage.font') end return row end)(
                     free(slider('Icon size', 'graphics', 'damage.multi.size', 0.6, 0.3, 1.2, 0.05, '%.2fx'), 0.2, 2)),
                 subheader('Skill names'),
-                (function (row) row.rebuild = true row.lock_if = function () return (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.rebuild = true row.lock_if = function () return not M.font_sharp('graphics', 'damage.font') end return row end)(
                     toggle('Show skill name', 'graphics', 'damage.label', false)),
-                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.label') ~= '1' or (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return vana.config.get('graphics', 'damage.label') ~= '1' or not M.font_sharp('graphics', 'damage.font') end return row end)(
                     free(slider('Name size', 'graphics', 'damage.label.size', 0.5, 0.3, 1, 0.05, '%.2fx'), 0.2, 1.5)),
                 subheader('Size Limits'),
                 warning('Numbers shrink with distance and grow up close. 0 = no limit.', 'grey'),
-                (function (row) row.lock_if = function () return (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return not M.font_sharp('graphics', 'damage.font') end return row end)(
                     free(slider('Minimum size', 'graphics', 'damage.min', 0, 0, 48, 1, '%.0f px'), 0, 200)),
-                (function (row) row.lock_if = function () return (vana.config.get('graphics', 'damage.font') or '') ~= 'sharp' end return row end)(
+                (function (row) row.lock_if = function () return not M.font_sharp('graphics', 'damage.font') end return row end)(
                     free(slider('Maximum size', 'graphics', 'damage.max', 0, 0, 200, 2, '%.0f px'), 0, 400)),
                 header('NPC effects'),
                 -- the glow is VanaCore's renderer's (its targets made larger); the arrival effect any renderer's
@@ -6432,7 +6540,7 @@ local TABS = {
                 -- by, Preview plays it as it runs; the gradient is the letters' colours from the first to the second, left to right
                 subheader('Zone Name'),
                 toggle('Show the zone name', 'client', 'zonename', true),
-                font_line(dropdown('Font', 'client', 'zonename.family', 'Georgia', font_list('client', 'zonename.family')),
+                font_line(M.every_font(dropdown('Font', 'client', 'zonename.family', 'Georgia', font_list('client', M.font_key('zonename.family')))),
                           nil, -- (its size is the slider below, before Height)
                           toggle('Italic', 'client', 'zonename.italic', false),
                           toggle('Bold', 'client', 'zonename.bold', true),
@@ -6462,7 +6570,7 @@ local TABS = {
                 -- the region's name above the zone's (zonename.lua): its own switch and look (zonename.region.*), the animation shared
                 subheader('Region Name'),
                 toggle('Show the region name', 'client', 'zonename.region', false),
-                font_line(dropdown('Font', 'client', 'zonename.region.family', 'Georgia', font_list('client', 'zonename.region.family')),
+                font_line(M.every_font(dropdown('Font', 'client', 'zonename.region.family', 'Georgia', font_list('client', M.font_key('zonename.region.family')))),
                           nil, -- (its size is the slider below, before Position)
                           toggle('Italic', 'client', 'zonename.region.italic', false),
                           toggle('Bold', 'client', 'zonename.region.bold', false),
@@ -7253,6 +7361,9 @@ local TABS = {
             local FOLLOWING = { ['menu.font'] = MENU_FOLLOWERS, ['status.font'] = { 'target.font' },
                                 ['titles.font'] = { 'target.title.font', 'search.font' } }
             local function sharp(section, key, follows)
+                if M.everywhere() then
+                    return area_sharp(key, follows)
+                end
                 local value = get(section, key)
                 if value ~= '' or not follows then
                     return value == 'sharp'
@@ -7267,11 +7378,12 @@ local TABS = {
                     set = function (on)
                         local now = sharp(section, key, follows) and 'sharp' or 'game'
                         for _, other in ipairs(section == 'client' and FOLLOWING[key] or {}) do
+                            other = M.font_key(other)
                             if get('client', other) == '' then
                                 vana.config.set('client', other, now)
                             end
                         end
-                        vana.config.set(section, key, on and 'sharp' or 'game')
+                        vana.config.set(section, M.font_key(key), on and 'sharp' or 'game')
                     end,
                 }
             end
@@ -7285,8 +7397,11 @@ local TABS = {
                 -- 2026-11-08). Not the nameplates or damage numbers: they keep their own switches (2026-11-09). Nor a font
                 -- switched on in Game Options > Buttons (chatfont.cpp buttons_set, 2026-12-21). A row at the
                 -- just before Default Font, in a box of its own, as the Advanced Settings are (row.boxed: vana.lua's draw_section)
-                (function (row) row.colour, row.bold, row.boxed = M.P.rose, true, true return row end)(
-                    toggle('Disable True Font', 'client', 'truefont.disable', false)),
+                (function (row)
+                    row.colour, row.bold, row.boxed = M.P.rose, true, true
+                    row.rebuild, row.changed = true, function () vana.graphics.reload() end -- (the default font everywhere is off with it)
+                    return row
+                end)(toggle('Disable True Font', 'client', 'truefont.disable', false)),
                 subheader('Default Font'),
                 -- (the nameplates' too while theirs isn't set: [graphics], read with the graphics settings, graphics.cpp)
                 (function (row) row.changed = function () vana.graphics.reload() end return row end)(
@@ -7295,6 +7410,9 @@ local TABS = {
                 free(slider('Outline', 'client', 'truefont.outline', 0, 0, 3, 0.5, '%.2f px'), 0, 4),
                 slider('Outline opacity', 'client', 'truefont.outline.opacity', 100, 0, 100, 1, '%d%%'),
                 toggle('Draw all text with GDI', 'client', 'truefont.gdi', false, true),
+                -- (every font line is built again with the keys it has meanwhile: M.font_key)
+                (function (row) row.rebuild, row.changed = true, function () vana.graphics.reload() end return row end)(
+                    toggle('Use default font everywhere', 'client', 'truefont.everywhere', false)),
                 subheader('Custom Fonts'),
                 font_browse('client'),
             }
@@ -7323,7 +7441,7 @@ local TABS = {
             -- one line each, 2026-11-08): its name, its font (the default or its own), italic, bold, uppercase, size and
             -- outline (area_font), its switch at the end (off: the line greyed, still settable); `follows` a key, each of
             -- them that area's until set
-            rows[#rows + 1] = subheader('Fonts')
+            rows[#rows + 1] = subheader(M.everywhere() and 'Fonts (Override default)' or 'Fonts')
             local column = {} -- (their labels one column, the widest's: vana.lua draw_font_row)
             -- `tip`: what the area mostly draws, on its name (asked for 2026-11-08)
             local function area(title, prefix, size, follows, tip)
@@ -7351,26 +7469,6 @@ local TABS = {
                  'The Current Gil box wherever it shows (beside Equipment, Items, a trade, the delivery box): its title and amount. Only the settings here change it.')
             area('Status Timers', 'buffs.font', 13, true, -- (the status icons' timers, each centred under its icon)
                  'The timers under your status icons (29m, 3h), each centred under its icon.')
-            -- (the title screen's buttons', title.buttons.font: on until it's game, following none: chatfont_title.h)
-            area('Title Screen Buttons', 'title.buttons.font', 16, nil,
-                 'The title screen\'s buttons (Select Character, Config...) and its windows\' (OK, Yes, No). Only the settings here change it.\n'
-                 .. 'Needs Client > Characters > Sharp Title Buttons.')
-            do
-                local row = rows[#rows]
-                row.switch = {
-                    section = 'client',
-                    key = 'title.buttons.font',
-                    get = function () return get('client', 'title.buttons.font') ~= 'game' end,
-                    set = function (on) vana.config.set('client', 'title.buttons.font', on and 'sharp' or 'game') end,
-                }
-                row.shadow.lock_if = function () return not row.switch.get() end
-                row.lock_if = function () return get('client', 'title.buttons') == '0' end
-                if vana.ui.title_button ~= nil then -- (how they look, without logging out to see)
-                    row.sample = { kind = 'title_sample', show_if = function ()
-                        return row.switch.get() and get('client', 'title.buttons') ~= '0' and get('client', 'truefont.disable') ~= '1'
-                    end }
-                end
-            end
             -- (the Target window's title and name are on Game Options > Target and HUD > Target Window, not here: 2026-11-07)
             -- (the Equipment window's two, slot names and stats, are on Game Options > Equipment alone: 2026-11-06)
             for i = 5, #rows do -- (all but the heading, the notice, Default Font's own heading and Disable True Font locked while it's on)
@@ -7390,11 +7488,7 @@ local TABS = {
             local function full_screen(id) return (tonumber(vana.config.get('client', id .. '.fullscreen') or '') or 1) ~= 0 end
             -- the item tooltips' letters aren't True Font's: tips.font, the menus' (menu.font) until it's set, as VanaCore reads it
             local function tips_game()
-                local value = vana.config.get('client', 'tips.font') or ''
-                if value == '' then
-                    value = vana.config.get('client', 'menu.font') or ''
-                end
-                return value ~= 'sharp'
+                return not area_sharp('tips.font', true)
             end
             local function tips_locked(row) row.lock_if = tips_game return row end
             -- a tooltip part's size (tips.font.<part>.size): unset, the rows' size (tips.font.size), which it is then
@@ -7494,7 +7588,7 @@ local TABS = {
                 return row
             end
             local function no_stamps() return off('chat.timestamps') end
-            local function no_font() return (vana.config.get('client', 'chat.font') or '') ~= 'sharp' end
+            local function no_font() return not area_sharp('chat.font') end
             local function true_font() return not no_font() end
             -- a Chat tabs row (their names and backgrounds, drawn by chattabs.cpp), locked while the tabs are hidden or their
             -- letters are the game's, or while `when` ([client] chat.tabs.<key> is <value>, unset its `default`) isn't so
@@ -7537,7 +7631,7 @@ local TABS = {
                 free(slider('Window effects speed', 'client', 'window.effects.speed', 1, 1, 5, 0.25, '%.2fx'), 1, 25),
                 subheader('Help'), -- the help bar, spell details and comments: their letters and True Font
                 area_font('help.font', 15, true),
-                -- the search results' window (/sea), every word of it (search.font: the titles' until set, those the buttons':
+                -- the search results' window (/sea) and the Link List, every word of them (search.font: the titles' until set, those the buttons':
                 -- chatfont.cpp key_for), searchtext.cpp
                 subheader('Search Pages'),
                 area_font('search.font', 11, 'titles.font'),
@@ -7722,6 +7816,10 @@ local TABS = {
                           local value = vana.config.get('client', 'party.' .. key)
                           vana.config.set('client', 'alliance.' .. key, value ~= '' and value or nil)
                       end
+                      for _, key in ipairs({ 'font', 'font.family' }) do -- (and those the default font everywhere keeps apart)
+                          local value = vana.config.get('client', 'everywhere.party.' .. key)
+                          vana.config.set('client', 'everywhere.alliance.' .. key, value ~= '' and value or nil)
+                      end
                   end },
                 area_font('alliance.font', 11, 'status.font'),
                 free(slider('Row spacing', 'client', 'alliance.spacing', 0, 0, 20, 1, '%d px'), 0, 40),
@@ -7824,6 +7922,7 @@ local TABS = {
                     row.tip = "The grey square behind an item's icon (item details, equipment, lists, trade).\n"
                         .. 'Tinted: the game\'s square in Colour, with Brightness and Contrast.\n'
                         .. 'Solid colour: filled with Colour.\n'
+                        .. 'Hidden: only slots you put items into (Trade, Deliveries) keep an outline.\n'
                         .. 'Opacity: 100% is the item details window\'s own square.'
                     return row
                 end)(),
@@ -7984,7 +8083,7 @@ local TABS = {
                 -- switch nameplates.font (the Letter spacing row below is built by it)
                 (function (row) row.switch = area_switch('nameplates.font', nil, nil, 'graphics') return row end)(
                     (function ()
-                        local fonts = font_list('graphics', 'nameplates.family')
+                        local fonts = font_list('graphics', M.font_key('nameplates.family'))
                         table.insert(fonts, 1, { '', 'Default font' })
                         -- unset: the old Text size (nameplates.textsize, times the game's letters) times 18 px, as VanaCore
                         -- reads it (graphics.cpp); set, that's taken out
@@ -8001,13 +8100,13 @@ local TABS = {
                                 vana.graphics.reload()
                             end
                         end
-                        return font_line(dropdown('Font', 'graphics', 'nameplates.family', '', fonts), size,
+                        return font_line(M.every_font(dropdown('Font', 'graphics', 'nameplates.family', '', fonts), 'nameplates.font'), size,
                                          toggle('Italic', 'graphics', 'nameplates.italic', false),
                                          toggle('Bold', 'graphics', 'nameplates.bold', true),
                                          toggle('Uppercase', 'graphics', 'nameplates.uppercase', false))
                     end)()),
                 -- the sharp text's spacing or the game's letters', by Letters (the tab's built again when it changes)
-                (vana.config.get('graphics', 'nameplates.font') or '') == 'sharp'
+                M.font_sharp('graphics', 'nameplates.font')
                     and free(slider('Letter spacing', 'graphics', 'nameplates.textspacing', 0, -4, 8, 0.5, '%+.1f'), -8, 16)
                     or free(slider('Letter spacing', 'graphics', 'nameplates.gap', 3, -5, 5, 0.5, '%+.1f'), -8, 16),
                 subheader('Display'),
@@ -8277,14 +8376,17 @@ for _, graphics in ipairs(TABS) do
 end
 merge_tabs('Interface', 'True Font', 'Interface') -- True Font first: Game Options' top sub-tab
 merge_tabs('Game Options', 'Interface', 'Options')
--- Settings: Game Options' first sub-tab, under the HUD Manager's (M.settings_rows; Client > Game's Behaviour till 2026-12-06)
+-- Settings: Game Options' first sub-tab, under the HUD Manager's (M.settings_rows; Client > Game's Behaviour till 2026-12-06),
+-- and Title Screen (M.title_rows)
 for _, options in ipairs(TABS) do
     if options.name == 'Game Options' then
         local options_rows = options.rows
         options.rows = function ()
             local rows = M.settings_rows()
-            for _, row in ipairs(options_rows()) do
-                rows[#rows + 1] = row
+            for _, more in ipairs({ options_rows(), M.title_rows() }) do
+                for _, row in ipairs(more) do
+                    rows[#rows + 1] = row
+                end
             end
             return rows
         end
@@ -9217,7 +9319,7 @@ end
         return
     end
     local gp = vana.gamepad
-    local DEFAULT_MODE = '1,0,0,0,1,1' -- gamepad, force feedback, sliders, hat switches, works while inactive, XInput
+    local DEFAULT_MODE = '1,1,0,0,1,1' -- gamepad, force feedback, sliders, hat switches, works while inactive, XInput
 
     -- 'auto' stands for Automatic (no GUID); a GUID is kept as the ini names it (upper case)
     local function base(guid)
@@ -9239,7 +9341,15 @@ end
         if global ~= nil and global ~= '' and not (field == 'mode' and global:gsub('%s', '') == '0,0,0,0,0,0') then
             return global, false
         end
-        return field == 'mode' and DEFAULT_MODE or '', false
+        if field ~= 'mode' then
+            return '', false
+        end
+        -- (none kept here: the game has its own config tool's in the registry, whose force feedback may be off)
+        local game = global == nil and gp.game ~= nil and gp.game() or nil
+        if game ~= nil and game.known and game.on and not game.rumble then
+            return (DEFAULT_MODE:gsub('^1,1', '1,0')), false
+        end
+        return DEFAULT_MODE, false
     end
 
     local function put(guid, field, value)

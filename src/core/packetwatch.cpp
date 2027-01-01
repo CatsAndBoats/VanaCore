@@ -6,11 +6,17 @@
 #include <cstring>
 #include <string>
 
+#include <vanacore/files.hpp>
+
 #include "game.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 
 namespace vanacore::packetwatch {
 namespace {
+
+using files::written_at;
+using mem::bits;
 
 constexpr std::size_t kHeader = 0x1C; // the buffer's header: its counter first
 constexpr std::uint16_t kZoneIn = 0x00A, kZoneOut = 0x00B, kAction = 0x028;
@@ -71,14 +77,6 @@ std::uint32_t dword(const std::uint8_t* at)
     return value;
 }
 
-std::uint32_t bits(const std::uint8_t* packet, std::size_t at, unsigned count)
-{
-    std::uint32_t value = 0;
-    for (unsigned i = 0; i < count; ++i)
-        value |= static_cast<std::uint32_t>((packet[(at + i) / 8] >> ((at + i) % 8)) & 1) << i;
-    return value;
-}
-
 const char* category_name(std::uint32_t category)
 {
     switch (category) {
@@ -98,13 +96,6 @@ const char* category_name(std::uint32_t category)
     case 15: return "run ability";
     default: return "other";
     }
-}
-
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
 }
 
 void read_settings(bool first)
@@ -143,7 +134,7 @@ void install(const wchar_t* ini)
     g_ini = ini != nullptr ? ini : L"";
     if (g_ini.empty())
         return;
-    g_ini_time = ini_time();
+    g_ini_time = written_at(g_ini);
     read_settings(true);
 }
 
@@ -159,7 +150,7 @@ void on_frame()
     const ULONGLONG now = GetTickCount64();
     if (now >= g_next_check) {
         g_next_check = now + 500;
-        const FILETIME time = ini_time();
+        const FILETIME time = written_at(g_ini);
         if (CompareFileTime(&time, &g_ini_time) != 0) {
             g_ini_time = time;
             read_settings(false);

@@ -24,6 +24,25 @@ Jobs g_jobs = nullptr;
 JobsOther g_jobs_other = nullptr;
 bool g_jobs_searched = false;
 
+// Every player of a list, not the lines on screen alone (the window's `all_players`). The search server's whole answer is kept by
+// the game as it comes, a line made for each player, and the window draws the ten or so it's scrolled to. A list window's owner
+// (the window's +0xC; the owner's +8 the window) is the game's list: its virtual draw, vtable +0x10, is 0x101F5180 for every kind
+// of list; +0x20 how many lines it has so far (a short), +0x38 the lines, 0x54 bytes each. A line: a byte for each column's type,
+// at +8 each column's colour and at +0x28 each column's value; the jobs' column is type 0x10, its value the player as above. A
+// list of anything else (the auction house's, and the results' own heading) has no such column, so it gives no players.
+constexpr char kListDraw[] = "83 EC 08 56 8B F1 8A 4E 46 8B 06 51 8B CE FF 50 54 66 83 7E 20 00 75 42";
+// ... its walk over the lines (+0x38, 0x54 each) and a line's draw taking a column's value (+0x28) and type, for a build with
+// other places
+constexpr char kListLines[] = "8B 4E 38 57 56 03 CD E8 ?? ?? ?? ?? 0F BF 4E 16 47 3B F9 7C D3 0F BF 56 26 8B 44 24 14 03 DA 0F BF 4E 1C 40 83 C5 54";
+constexpr char kListCell[] = "8B 5C BE 28 85 DB 0F 84 ?? ?? ?? ?? 0F BE 04 37 48 83 F8 ?? 0F 87";
+constexpr std::uintptr_t kListLinesAt = 0x133;
+constexpr std::ptrdiff_t kOwner = 0xC, kOwnerWindow = 8, kOwnerDraw = 0x10, kLineCount = 0x20, kLines = 0x38;
+constexpr std::ptrdiff_t kLineSize = 0x54, kColumnValue = 0x28, kPlayerZone = 0x28;
+constexpr int kColumns = 8, kMostLines = 4096;
+constexpr std::uint8_t kJobsColumn = 0x10;
+std::uintptr_t g_list_draw = 0;
+bool g_list_searched = false;
+
 constexpr int kEveryPart = 1 | 2 | 4 | 8;
 constexpr int kFlagPart = 4;                      // the first draw's part that's the nation's flag alone, 8 right of its x
 constexpr std::uint32_t kFlagColour = 0x80808080; // (it draws the flag in this whatever it's given)
@@ -66,6 +85,76 @@ bool read_player(const char* player, RawPlayer& out)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+void find_lists()
+{
+    const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");
+    if (g_list_searched || game == nullptr)
+        return;
+    g_list_searched = true;
+    const std::uintptr_t draw = scan::find(game, kListDraw);
+    if (draw != 0 && scan::find(game, kListLines) == draw + kListLinesAt && scan::find(game, kListCell) != 0)
+        g_list_draw = draw;
+    log::write(L"Game windows: the player lists' lines %ls (vana.gameui.window's all_players)", g_list_draw != 0 ? L"found" : L"NOT found");
+}
+
+struct RawList {
+    const char* lines = nullptr;
+    int count = 0;
+};
+
+// The lines of the list `window` shows; none for a window that's no list
+RawList read_lines(const char* window)
+{
+    find_lists();
+    RawList out;
+    if (g_list_draw == 0)
+        return out;
+    __try {
+        const char* owner = *reinterpret_cast<const char* const*>(window + kOwner);
+        if (owner == nullptr || *reinterpret_cast<const char* const*>(owner + kOwnerWindow) != window)
+            return out;
+        const char* vtable = *reinterpret_cast<const char* const*>(owner);
+        if (*reinterpret_cast<const std::uintptr_t*>(vtable + kOwnerDraw) != g_list_draw)
+            return out;
+        const char* lines = *reinterpret_cast<const char* const*>(owner + kLines);
+        const int count = *reinterpret_cast<const short*>(owner + kLineCount);
+        if (lines != nullptr && count > 0)
+            out.lines = lines, out.count = std::min(count, kMostLines);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return out;
+}
+
+// The player on one line of a list, and their zone; false for a line without one
+bool read_line(const char* line, RawPlayer& out, std::uint16_t& zone)
+{
+    const char* player = nullptr;
+    __try {
+        for (int i = 0; i < kColumns && player == nullptr; ++i)
+            if (static_cast<std::uint8_t>(line[i]) == kJobsColumn)
+                player = *reinterpret_cast<const char* const*>(line + kColumnValue + i * 4);
+        if (player == nullptr)
+            return false;
+        std::memcpy(&zone, player + kPlayerZone, sizeof zone);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return read_player(player, out);
+}
+
+std::vector<Listed> all_players(const char* window)
+{
+    std::vector<Listed> out;
+    const RawList list = read_lines(window);
+    for (int i = 0; i < list.count; ++i) {
+        RawPlayer raw;
+        std::uint16_t zone = 0;
+        if (read_line(list.lines + i * kLineSize, raw, zone))
+            out.push_back({raw.name, raw.main_job, raw.main_level, raw.sub_job, raw.sub_level, zone});
+    }
+    return out;
 }
 
 void keep_player(int x, int y, const char* player, int wide)

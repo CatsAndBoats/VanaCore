@@ -48,6 +48,15 @@ bool find(HMODULE game)
 // renderer leaves it filling the window, and a point mapped as if it were squeezed lands away from the window it
 // belongs to (the Network window's dot 240 pixels under "Connected" with 21:9 and a 1920x1200 resolution.ui)
 namespace {
+// The interface's width and height in its own units; false while it has none
+bool ui_size(int& width, int& height)
+{
+    if (g_end == nullptr)
+        return false;
+    width = g_end[0] - g_origin[0], height = g_end[1] - g_origin[1];
+    return width > 0 && height > 0;
+}
+
 void squeeze(float w, float h, int ui_width, int ui_height, float& squeeze_x, float& squeeze_y)
 {
     squeeze_x = 1.0f, squeeze_y = 1.0f;
@@ -61,10 +70,8 @@ void squeeze(float w, float h, int ui_width, int ui_height, float& squeeze_x, fl
 
 bool to_pixels(float x, float y, unsigned width, unsigned height, float& px, float& py, float& scale)
 {
-    if (g_end == nullptr)
-        return false;
-    const int ui_width = g_end[0] - g_origin[0], ui_height = g_end[1] - g_origin[1];
-    if (ui_width <= 0 || ui_height <= 0 || width == 0 || height == 0)
+    int ui_width, ui_height;
+    if (!ui_size(ui_width, ui_height) || width == 0 || height == 0)
         return false;
     const float w = static_cast<float>(width), h = static_cast<float>(height);
     float squeeze_x, squeeze_y;
@@ -77,10 +84,8 @@ bool to_pixels(float x, float y, unsigned width, unsigned height, float& px, flo
 
 bool to_pixels_plain(float x, float y, unsigned width, unsigned height, float& px, float& py, float& scale)
 {
-    if (g_end == nullptr)
-        return false;
-    const int ui_width = g_end[0] - g_origin[0], ui_height = g_end[1] - g_origin[1];
-    if (ui_width <= 0 || ui_height <= 0 || width == 0 || height == 0)
+    int ui_width, ui_height;
+    if (!ui_size(ui_width, ui_height) || width == 0 || height == 0)
         return false;
     const float w = static_cast<float>(width), h = static_cast<float>(height);
     scale = h / ui_height;
@@ -91,10 +96,8 @@ bool to_pixels_plain(float x, float y, unsigned width, unsigned height, float& p
 
 bool to_units(float px, float py, unsigned width, unsigned height, float& x, float& y)
 {
-    if (g_end == nullptr)
-        return false;
-    const int ui_width = g_end[0] - g_origin[0], ui_height = g_end[1] - g_origin[1];
-    if (ui_width <= 0 || ui_height <= 0 || width == 0 || height == 0)
+    int ui_width, ui_height;
+    if (!ui_size(ui_width, ui_height) || width == 0 || height == 0)
         return false;
     const float w = static_cast<float>(width), h = static_cast<float>(height);
     float squeeze_x, squeeze_y;

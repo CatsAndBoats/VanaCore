@@ -17,6 +17,9 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+#include <vanacore/files.hpp>
+
 #include "addonbox.hpp"
 #include "backdrop.hpp"
 #include "camera.hpp"
@@ -49,6 +52,7 @@ void vanacore_imgui_assert(const char* expression, const char* file, int line)
 namespace vanacore::gui {
 namespace {
 
+using files::is_file;
 using d3d8::call;
 namespace slot = d3d8::slot;
 
@@ -145,22 +149,7 @@ void set_ime_data(ImGuiContext* context, ImGuiViewport* viewport, ImGuiPlatformI
     g_default_ime(context, viewport, &scaled);
 }
 
-std::string utf8(const std::wstring& text)
-{
-    const int length = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    if (length <= 1)
-        return {};
-    std::string out(static_cast<size_t>(length), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, out.data(), length, nullptr, nullptr);
-    out.pop_back();
-    return out;
-}
-
-bool exists(const std::wstring& file)
-{
-    const DWORD attributes = GetFileAttributesW(file.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
-}
+using encoding::narrow;
 
 // [client] imgui.font as the settings file has it: the file the text draws in instead of Agave ("" is Agave).
 std::wstring font_setting()
@@ -176,7 +165,7 @@ std::wstring font_setting()
 std::wstring find_font(const std::wstring& name)
 {
     if (name.find(L':') != std::wstring::npos || name.compare(0, 2, L"\\\\") == 0)
-        return exists(name) ? name : std::wstring();
+        return is_file(name) ? name : std::wstring();
     std::vector<std::wstring> folders = {g_install + L"fonts\\imgui\\", g_install + L"fonts\\"};
     wchar_t path[MAX_PATH] = {};
     const DWORD own = GetEnvironmentVariableW(L"LOCALAPPDATA", path, MAX_PATH);
@@ -186,7 +175,7 @@ std::wstring find_font(const std::wstring& name)
     if (windows > 0 && windows < MAX_PATH)
         folders.push_back(std::wstring(path) + L"\\Fonts\\");
     for (const std::wstring& folder : folders) {
-        if (exists(folder + name))
+        if (is_file(folder + name))
             return folder + name;
     }
     return {};
@@ -218,15 +207,15 @@ void add_fonts(ImGuiIO& io)
             ImFontConfig config;
             config.PixelSnapH = true;
             config.OversampleH = 1; // snapped to whole pixels: more would only grow the texture (3x)
-            std::snprintf(config.Name, sizeof config.Name, "%s, %.0fpx", utf8(stem).c_str(), size);
-            if (io.Fonts->AddFontFromFileTTF(utf8(text).c_str(), size, &config) == nullptr) {
+            std::snprintf(config.Name, sizeof config.Name, "%s, %.0fpx", narrow(stem).c_str(), size);
+            if (io.Fonts->AddFontFromFileTTF(narrow(text).c_str(), size, &config) == nullptr) {
                 if (size == 18.0f)
                     return false;
                 continue;
             }
             for (const Icons& set : icons) {
                 const std::wstring file = folder + set.file;
-                if (!exists(file))
+                if (!is_file(file))
                     continue;
                 ImFontConfig merge;
                 merge.MergeMode = true;
@@ -234,7 +223,7 @@ void add_fonts(ImGuiIO& io)
                 merge.OversampleH = 1;
                 merge.GlyphExtraAdvanceX = 4.0f;
                 merge.GlyphOffset = ImVec2(0.0f, 1.0f);
-                io.Fonts->AddFontFromFileTTF(utf8(file).c_str(), size, &merge, set.ranges);
+                io.Fonts->AddFontFromFileTTF(narrow(file).c_str(), size, &merge, set.ranges);
             }
         }
         return true;
@@ -249,7 +238,7 @@ void add_fonts(ImGuiIO& io)
         else
             log::write(L"ImGui: [client] imgui.font=%ls isn't a font file that can be loaded: Agave instead", setting.c_str());
     }
-    if (!added && exists(agave))
+    if (!added && is_file(agave))
         add_set(agave);
     if (io.Fonts->Fonts.empty()) {
         log::write(L"ImGui: no %ls: ImGui's own font (ProggyClean) instead", agave.c_str());
@@ -834,7 +823,7 @@ void install(const wchar_t* install_dir, const wchar_t* settings_ini)
     io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors | ImGuiBackendFlags_HasSetMousePos |
                        ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures |
                        ImGuiBackendFlags_HasGamepad;
-    g_ini_file = utf8(layout::imgui_file().empty() ? g_install + L"config\\imgui.ini" : layout::imgui_file());
+    g_ini_file = narrow(layout::imgui_file().empty() ? g_install + L"config\\imgui.ini" : layout::imgui_file());
     CreateDirectoryW((g_install + L"config").c_str(), nullptr);
     io.IniFilename = g_ini_file.c_str();
     // what goes wrong is logged (recovery_log), not drawn over the game or asserted

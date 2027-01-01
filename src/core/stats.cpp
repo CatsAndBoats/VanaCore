@@ -9,7 +9,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <cwctype>
 #include <deque>
 #include <functional>
 #include <map>
@@ -21,6 +20,8 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <vanacore/encoding.hpp>
+#include <vanacore/strings.hpp>
 #include <vanacore/version.hpp>
 
 #include "../gfx/vanacore_gfx.h"
@@ -1029,10 +1030,7 @@ int g_tops_drawn = 0;
 
 bool name_matches(const std::string& name)
 {
-    std::string lower = name;
-    for (char& c : lower)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return lower.find(g_filter) != std::string::npos;
+    return lower(name).find(g_filter) != std::string::npos;
 }
 
 bool subtree_matches(const Node& n)
@@ -1247,15 +1245,14 @@ std::string memory_words(double kb)
 // "D:\...\addons\ashita\trove\util.lua:12"
 std::string short_key(const std::string& key)
 {
-    std::string lower = key;
-    for (char& c : lower)
-        c = c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    size_t at = lower.rfind("\\addons\\");
+    std::string path = lower(key);
+    std::replace(path.begin(), path.end(), '/', '\\');
+    size_t at = path.rfind("\\addons\\");
     if (at == std::string::npos)
         return key;
     at += std::strlen("\\addons\\");
     for (const char* kind : {"ashita\\", "windower\\", "vanacore\\"}) {
-        if (lower.compare(at, std::strlen(kind), kind) == 0) {
+        if (path.compare(at, std::strlen(kind), kind) == 0) {
             at += std::strlen(kind);
             break;
         }
@@ -1723,7 +1720,7 @@ void reading_row(const char* name, const char* value, const char* narrow, double
 // game's own video memory against Windows' budget for it (DXGI: any card); no card until a reading has come in.
 void hardware_rows(const hwmon::Reading& r)
 {
-    char text[64], narrow[64];
+    char text[64], brief[64];
 
     heading("PC");
     const std::string held = cpu_held(r);
@@ -1743,12 +1740,12 @@ void hardware_rows(const hwmon::Reading& r)
     // the PC's memory with this game's: in whole GB when that doesn't fit beside the name
     if (r.ram_total_mb > 0) {
         std::snprintf(text, sizeof text, "%.1f of %.1f GB, game %.1f GB", r.ram_used_mb / 1024.0, r.ram_total_mb / 1024.0, r.ram_game_mb / 1024.0);
-        std::snprintf(narrow, sizeof narrow, "%.0f of %.0f GB, game %.1f", r.ram_used_mb / 1024.0, r.ram_total_mb / 1024.0, r.ram_game_mb / 1024.0);
+        std::snprintf(brief, sizeof brief, "%.0f of %.0f GB, game %.1f", r.ram_used_mb / 1024.0, r.ram_total_mb / 1024.0, r.ram_game_mb / 1024.0);
     } else {
         std::snprintf(text, sizeof text, "...");
-        std::snprintf(narrow, sizeof narrow, "...");
+        std::snprintf(brief, sizeof brief, "...");
     }
-    reading_row("Memory", text, narrow, r.ram_total_mb > 0 ? r.ram_used_mb / r.ram_total_mb : 0.0, false,
+    reading_row("Memory", text, brief, r.ram_total_mb > 0 ? r.ram_used_mb / r.ram_total_mb : 0.0, false,
                 "The PC's memory in use (every program's) against all of it, and this game's own\n"
                 "(its private memory, Task Manager's Commit size; /vana graph has it over time).");
     double used = 0.0;
@@ -2107,9 +2104,7 @@ void draw()
     {
         static char buffer[64] = "";
         search_box("##stats_search", "Search: an addon, a texture, a pass, a function...", buffer, sizeof buffer);
-        g_filter = buffer;
-        for (char& c : g_filter)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        g_filter = lower(std::string_view(buffer));
     }
 
     if (g_have) {

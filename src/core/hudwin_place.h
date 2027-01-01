@@ -12,7 +12,7 @@
 // off the screen (reported 2026-11-06). The other window is the open one holding the box's inner edge at its top
 int beside(char* window, int x, int y)
 {
-    const int width = at<short>(window, kWinFrame + 4) - at<short>(window, kWinFrame);
+    const int width = ref_at<short>(window, kWinFrame + 4) - ref_at<short>(window, kWinFrame);
     int area_left = 0, area_top = 0, area_w = 0, area_h = 0;
     if (width <= 0 || g_manager == nullptr || !area(area_left, area_top, area_w, area_h))
         return x;
@@ -21,12 +21,12 @@ int beside(char* window, int x, int y)
         return x;
     const int edge = off_left ? x + width - 1 : x;
     int count = 0;
-    for (char* node = at<char*>(g_manager, 0); node != nullptr && count < 256; node = at<char*>(node, 0), ++count) {
-        char* other = at<char*>(node, 0x10);
-        if (other == nullptr || other == window || at<std::uint32_t>(other, kWinState) == kWinClosed)
+    for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && count < 256; node = ref_at<char*>(node, 0), ++count) {
+        char* other = ref_at<char*>(node, 0x10);
+        if (other == nullptr || other == window || ref_at<std::uint32_t>(other, kWinState) == kWinClosed)
             continue;
-        const int left = at<short>(other, kWinFrame), top = at<short>(other, kWinFrame + 2);
-        const int right = at<short>(other, kWinFrame + 4), bottom = at<short>(other, kWinFrame + 6);
+        const int left = ref_at<short>(other, kWinFrame), top = ref_at<short>(other, kWinFrame + 2);
+        const int right = ref_at<short>(other, kWinFrame + 4), bottom = ref_at<short>(other, kWinFrame + 6);
         if (edge < left || edge >= right || y < top || y >= bottom || (off_left ? x >= left : x + width <= right))
             continue;
         return std::clamp(left + right - (x + width), area_left, std::max(area_left, area_left + area_w - width));
@@ -110,13 +110,13 @@ int raise(Raised (&out)[kRaisedAtMost])
     int raised = 0;
     __try {
         int count = 0;
-        for (char* node = at<char*>(g_manager, 0); node != nullptr && count < 256 && raised < kRaisedAtMost;
-             node = at<char*>(node, 0), ++count) {
-            char* window = at<char*>(node, 0x10);
-            if (window == nullptr || at<char*>(window, kWindowLayout) == nullptr)
+        for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && count < 256 && raised < kRaisedAtMost;
+             node = ref_at<char*>(node, 0), ++count) {
+            char* window = ref_at<char*>(node, 0x10);
+            if (window == nullptr || ref_at<char*>(window, kWindowLayout) == nullptr)
                 continue;
             const Window* table = table_window(window);
-            std::uint8_t& now = at<std::uint8_t>(window, kWinLayer);
+            std::uint8_t& now = ref_at<std::uint8_t>(window, kWinLayer);
             if (table == nullptr || (table->can & kOnTop) == 0 || !table->move || now >= kTopLayer)
                 continue;
             out[raised++] = {window, now};
@@ -133,11 +133,11 @@ void lower(const Raised* raised, int count)
 {
     __try {
         int walked = 0;
-        for (char* node = at<char*>(g_manager, 0); node != nullptr && walked < 256; node = at<char*>(node, 0), ++walked) {
-            char* window = at<char*>(node, 0x10);
+        for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && walked < 256; node = ref_at<char*>(node, 0), ++walked) {
+            char* window = ref_at<char*>(node, 0x10);
             for (int i = 0; window != nullptr && i < count; ++i)
-                if (raised[i].window == window && at<std::uint8_t>(window, kWinLayer) == kTopLayer)
-                    at<std::uint8_t>(window, kWinLayer) = raised[i].was;
+                if (raised[i].window == window && ref_at<std::uint8_t>(window, kWinLayer) == kTopLayer)
+                    ref_at<std::uint8_t>(window, kWinLayer) = raised[i].was;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }

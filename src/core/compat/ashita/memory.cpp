@@ -18,6 +18,14 @@
 #include "preboot.hpp"
 
 namespace vanacore::ashita {
+FFXI::entity_t* entity_at(std::uint32_t index)
+{
+    const game::Addresses at = game::addresses();
+    if (at.entities == 0 || index >= at.entity_count)
+        return nullptr;
+    return reinterpret_cast<FFXI::entity_t**>(at.entities)[index];
+}
+
 namespace {
 
 // A field's type, for a member path such as Movement.LocalPosition.X.
@@ -138,14 +146,6 @@ std::uintptr_t deref(std::uintptr_t global)
     return global != 0 ? *reinterpret_cast<const std::uintptr_t*>(global) : 0;
 }
 
-FFXI::entity_t* entity(std::uint32_t index)
-{
-    const game::Addresses at = game::addresses();
-    if (at.entities == 0 || index >= at.entity_count)
-        return nullptr;
-    return reinterpret_cast<FFXI::entity_t**>(at.entities)[index];
-}
-
 FFXI::party_t* party()
 {
     return reinterpret_cast<FFXI::party_t*>(game::addresses().party);
@@ -249,86 +249,86 @@ void copy_name(Char (&field)[N], const char* text, size_t limit = N)
 #define ENTITY(Name, field)                                                                                     \
     static VANACORE_FIELD_TYPE(FFXI::entity_t, field) Get##Name(void*, uint32_t i)                               \
     {                                                                                                           \
-        const FFXI::entity_t* e = entity(i);                                                                    \
+        const FFXI::entity_t* e = entity_at(i);                                                                 \
         return e != nullptr ? e->field : VANACORE_FIELD_TYPE(FFXI::entity_t, field){};                          \
     }                                                                                                           \
     static void Set##Name(void*, uint32_t i, VANACORE_FIELD_TYPE(FFXI::entity_t, field) value)                   \
     {                                                                                                           \
-        if (FFXI::entity_t* e = entity(i))                                                                      \
+        if (FFXI::entity_t* e = entity_at(i))                                                                   \
             e->field = value;                                                                                   \
     }
 
 struct EntityImpl {
-    static FFXI::entity_t* GetRawEntity(void*, uint32_t i) { return entity(i); }
+    static FFXI::entity_t* GetRawEntity(void*, uint32_t i) { return entity_at(i); }
     static uint32_t GetEntityMapSize(void*) { return game::addresses().entity_count; }
     static const char* GetName(void*, uint32_t i)
     {
-        const FFXI::entity_t* e = entity(i);
+        const FFXI::entity_t* e = entity_at(i);
         return e != nullptr ? reinterpret_cast<const char*>(e->Name) : nullptr;
     }
     static void SetName(void*, uint32_t i, const char* name)
     {
-        if (FFXI::entity_t* e = entity(i))
+        if (FFXI::entity_t* e = entity_at(i))
             copy_name(e->Name, name, 24); // the last 4 bytes are flags
     }
     static uintptr_t GetAttachment(void*, uint32_t i, uint32_t slot)
     {
-        const FFXI::entity_t* e = entity(i);
+        const FFXI::entity_t* e = entity_at(i);
         return e != nullptr && slot < 12 ? e->Attachments[slot] : 0;
     }
     static void SetAttachment(void*, uint32_t i, uint32_t slot, uintptr_t value)
     {
-        if (FFXI::entity_t* e = entity(i); e != nullptr && slot < 12)
+        if (FFXI::entity_t* e = entity_at(i); e != nullptr && slot < 12)
             e->Attachments[slot] = value;
     }
     static uint32_t GetAnimation(void*, uint32_t i, uint32_t slot)
     {
-        const FFXI::entity_t* e = entity(i);
+        const FFXI::entity_t* e = entity_at(i);
         return e != nullptr && slot < 10 ? e->Animations[slot] : 0;
     }
     static void SetAnimation(void*, uint32_t i, uint32_t slot, uint32_t value)
     {
-        if (FFXI::entity_t* e = entity(i); e != nullptr && slot < 10)
+        if (FFXI::entity_t* e = entity_at(i); e != nullptr && slot < 10)
             e->Animations[slot] = value;
     }
     static const char* GetMonstrosityName(void*, uint32_t i)
     {
-        const FFXI::entity_t* e = entity(i);
+        const FFXI::entity_t* e = entity_at(i);
         return e != nullptr ? reinterpret_cast<const char*>(e->MonstrosityName) : nullptr;
     }
     static void SetMonstrosityName(void*, uint32_t i, const char* name)
     {
-        if (FFXI::entity_t* e = entity(i))
+        if (FFXI::entity_t* e = entity_at(i))
             copy_name(e->MonstrosityName, name);
     }
     static const char* GetMonstrosityNameAbbr(void*, uint32_t i)
     {
-        const FFXI::entity_t* e = entity(i);
+        const FFXI::entity_t* e = entity_at(i);
         return e != nullptr ? reinterpret_cast<const char*>(e->MonstrosityNameAbbr) : nullptr;
     }
     static void SetMonstrosityNameAbbr(void*, uint32_t i, const char* name)
     {
-        if (FFXI::entity_t* e = entity(i))
+        if (FFXI::entity_t* e = entity_at(i))
             copy_name(e->MonstrosityNameAbbr, name);
     }
     static uint8_t* GetCustomProperties(void*, uint32_t i)
     {
-        FFXI::entity_t* e = entity(i);
+        FFXI::entity_t* e = entity_at(i);
         return e != nullptr ? e->CustomProperties : nullptr;
     }
     static void SetCustomProperties(void*, uint32_t i, uint8_t* data)
     {
-        if (FFXI::entity_t* e = entity(i); e != nullptr && data != nullptr)
+        if (FFXI::entity_t* e = entity_at(i); e != nullptr && data != nullptr)
             std::memcpy(e->CustomProperties, data, sizeof(e->CustomProperties));
     }
     static uint8_t* GetBallistaInfo(void*, uint32_t i)
     {
-        FFXI::entity_t* e = entity(i);
+        FFXI::entity_t* e = entity_at(i);
         return e != nullptr ? e->BallistaInfo : nullptr;
     }
     static void SetBallistaInfo(void*, uint32_t i, uint8_t* data)
     {
-        if (FFXI::entity_t* e = entity(i); e != nullptr && data != nullptr)
+        if (FFXI::entity_t* e = entity_at(i); e != nullptr && data != nullptr)
             std::memcpy(e->BallistaInfo, data, sizeof(e->BallistaInfo));
     }
 
@@ -701,7 +701,7 @@ struct PlayerImpl {
     static uint8_t GetLoginStatus(void*)
     {
         const FFXI::partymember_t* self = member(0);
-        const FFXI::entity_t* e = self != nullptr ? entity(self->TargetIndex) : nullptr;
+        const FFXI::entity_t* e = self != nullptr ? entity_at(self->TargetIndex) : nullptr;
         const bool in_world = e != nullptr && self->TargetIndex != 0 && e->ServerId == self->ServerId;
         const bool zoning = packets::zoning(in_world); // also what clears it once the player is back
         return in_world ? 2 : zoning ? 1 : 0;
@@ -1202,7 +1202,7 @@ bool target_entity(uint32_t index, bool sub)
     const char* target = static_cast<const char*>(*manager);
     if (sub && (*reinterpret_cast<const std::uint32_t*>(target + kSubChosen) == 0 || target[kSubParty] != 0))
         return false;
-    FFXI::entity_t* e = entity(index);
+    FFXI::entity_t* e = entity_at(index);
     const std::uintptr_t actor = e != nullptr ? e->ActorPointer : 0;
     // no actor (out of render range), or one that isn't this entity's (or is already gone)
     if (actor == 0 || !actor_of(actor, e))

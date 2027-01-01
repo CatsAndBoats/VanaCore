@@ -202,6 +202,9 @@ void raise_put();
 // In the full-screen modes, the size the frame is drawn at; 0 x 0 for the window's.
 void render_size(unsigned width, unsigned height);
 
+// Stone Relief's textures (relief_pack.hpp state): "none", "unread", "reading", "changed" or "ready".
+const char* relief_textures();
+
 // Every frame, on the game's thread, before the frame is presented: the 3D scene's aspect ratio,
 // and the settings again when vanacore.ini changed.
 void on_frame();

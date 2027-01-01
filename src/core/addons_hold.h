@@ -20,7 +20,7 @@ void hold(const std::string& name, const std::string& why)
     if (addon == nullptr || addon->unload_requested)
         return;
     held->wanted = true;
-    say(addon->display + " unloaded: " + why);
+    chat::echo(addon->display + " unloaded: " + why);
     if (g_depth == 0)
         unload(*addon, true);
     else

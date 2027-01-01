@@ -16,6 +16,8 @@
 #include <string>
 #include <utility>
 
+#include <vanacore/files.hpp>
+
 #include "addons.hpp"
 #include "binds.hpp"
 #include "chat.hpp"
@@ -32,6 +34,10 @@
 
 namespace vanacore::camera {
 namespace {
+
+using files::written_at;
+using scan::call_target;
+using scan::write_code;
 
 // FFXiMain.dll's camera (FUN_1001ec70; YmCameraManager::Follow in the PS2 client) keeps itself, each 60th of a second, between 3 and 6
 // units from the point it looks at: farther than 6 it's pulled in, nearer than 3 pushed out (and kept 3 out to the side, so it isn't over
@@ -420,24 +426,6 @@ bool g_world = false;                  // a character in the world as of the las
 bool g_look_on = false;                // mouse.look, with the game's code through ours (camera_mouselook.h)
 constexpr float kLookNearest = 0.35f;  // ... the game's 3 out to the side times this then, with True Zoom: 80 degrees up or down
 bool g_was_in_world = false;           // one has been: going out and in again (a zone, a logout) isn't said in the log
-
-bool write_code(std::uintptr_t at, const void* bytes, std::size_t size)
-{
-    DWORD protect = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &protect))
-        return false;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, protect, &protect);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-    return true;
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t offset = 0;
-    std::memcpy(&offset, reinterpret_cast<const void*>(call + 1), sizeof offset);
-    return call + 5 + offset;
-}
 
 // jmp or call (E9, E8) from `at` to `to`
 void branch(std::uint8_t* out, std::uint8_t opcode, std::uintptr_t at, std::uintptr_t to)
@@ -1556,7 +1544,7 @@ void free_frame()
 {
     if (!g_free_on)
         return;
-    if (packets::zoning(!game::local_player_name().empty())) {
+    if (packets::zoning()) {
         g_free_take = true;
         return;
     }
@@ -1752,13 +1740,6 @@ bool patch(bool on)
     return ok;
 }
 
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
-}
-
 std::wstring read(const wchar_t* key, const wchar_t* fallback)
 {
     wchar_t value[64] = {};
@@ -1920,7 +1901,7 @@ void install(const wchar_t* ini)
     g_ini = ini != nullptr ? ini : L"";
     if (g_ini.empty())
         return;
-    g_ini_time = ini_time();
+    g_ini_time = written_at(g_ini);
     read_settings(true);
 }
 
@@ -2201,7 +2182,7 @@ void on_frame()
     if (g_ini.empty())
         return;
     const ULONGLONG now = GetTickCount64();
-    const FILETIME time = ini_time(); // each frame: a change shows at once
+    const FILETIME time = written_at(g_ini); // each frame: a change shows at once
     if (CompareFileTime(&time, &g_ini_time) != 0) {
         g_ini_time = time;
         read_settings(false);

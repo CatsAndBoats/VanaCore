@@ -13,6 +13,8 @@
 namespace vanacore::walkline {
 namespace {
 
+using scan::call_target;
+
 // The player's step (CatsEyeXI FUN_100A6040, XiControlActor::StepControl in the PS2 client): the way
 // asked for (the keys' by the camera, auto-run's, /follow's) is laid along the ground by crossing it with the ground's normal,
 // twice: side = way x normal, way = normal x side, then put back to its length. What comes out is the way less its part along the
@@ -31,13 +33,6 @@ constexpr float kFlatEnough = 0.3f; // the normal's up and down (of 1) from whic
 using CrossFn = void(__cdecl*)(float* out, const float* a, const float* b);
 CrossFn g_cross = nullptr; // the game's cross product
 bool g_searched = false;
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t offset = 0;
-    std::memcpy(&offset, reinterpret_cast<const void*>(call + 1), sizeof offset);
-    return call + 5 + offset;
-}
 
 // normal x side into `way`, which still holds the way asked for (x, up and down, z), one long
 void __cdecl along_ground(float* way, const float* normal, const float* side)

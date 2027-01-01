@@ -1,9 +1,13 @@
 #include "json.hpp"
 
+#include <vanacore/encoding.hpp>
+
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 
 namespace vanacore::json {
 
@@ -83,24 +87,6 @@ struct Reader {
         return true;
     }
 
-    static void utf8(std::string& out, unsigned code)
-    {
-        if (code < 0x80) {
-            out += static_cast<char>(code);
-        } else if (code < 0x800) {
-            out += static_cast<char>(0xC0 | (code >> 6));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        } else if (code < 0x10000) {
-            out += static_cast<char>(0xE0 | (code >> 12));
-            out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (code >> 18));
-            out += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (code & 0x3F));
-        }
-    }
 
     bool hex4(unsigned& code)
     {
@@ -161,7 +147,7 @@ struct Reader {
                 } else if (code >= 0xD800 && code < 0xE000) {
                     code = 0xFFFD;
                 }
-                utf8(out, code);
+                encoding::append_utf8(out, code);
                 break;
             }
             default:
@@ -411,6 +397,17 @@ std::string dump(const Value& value)
     std::string out;
     write(out, value);
     return out;
+}
+
+bool read_text(const std::wstring& path, std::string& out)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f)
+        return false;
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    out = ss.str();
+    return true;
 }
 
 } // namespace vanacore::json

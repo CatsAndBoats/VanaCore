@@ -25,7 +25,9 @@
  * (grab_clear): the game wipes that target for more than its hazes. A spell's light on the ground is drawn into it, then laid
  * over the ground it falls on, and with the clear not seen here the held grab was drawn after it, under that light: a piece of
  * the scene laid on the ground with it, a hard-edged blaze of white round an avatar as it was summoned, whenever a haze was
- * drawn before the light (a player's report, 2026-12-11: at certain angles). */
+ * drawn before the light (a player's report, 2026-12-11: at certain angles).
+ *
+ * A fire's haze (a brazier's) writes its depth too, all of its shape, though its corners are blended at nothing: haze_no_depth. */
 #pragma once
 
 #define GRAB_VERTS 32  /* a fan's vertices at the most */
@@ -296,14 +298,30 @@ static int grab_fan(GfxDraw* d, const Obj* onto, uint32_t nverts)
     return 1;
 }
 
+/* A haze is the picture behind it, moved, and no surface: its depth isn't written, with effects.grab or without. The game's spells
+ * write none; a zone's fire can, and it is no effect that ends the world's scene then (scene_note), so where the game's order had
+ * it before the flames, VanaCore's effects took its whole diamond for a wall standing at the fire. The ground seen through it was lit
+ * by the fire's own light as if it were there: a bright, hard-edged diamond round a brazier (North Gustaberg, 2026-12-31). Its draw:
+ * onto a large target from a small one, blended over by an alpha that is none of the picture's */
+static void haze_no_depth(GfxDraw* d, const Obj* into)
+{
+    const Obj* from = obj(g_dev.cur.tex[0]);
+    if (!d->depth.zwrite || !d->pipe.blend || d->pipe.src != 5 || d->pipe.dst != 6 || d->pipe.op != 1 || d->vs.rhw || d->vs.prog ||
+        d->fs.prog || d->fs.nstages != 1 || !grab_stage(&d->fs.st[0]) || !into || into->width < 512 || into->height < 512)
+        return;
+    if (from && from != into && from->kind == O_TEXTURE && (from->usage & USAGE_RENDERTARGET) && from->width < 512 && from->height < 512)
+        d->depth.zwrite = 0;
+}
+
 /* draw_packet's, for each of the game's draws just before its targets are bound: 1 when the draw is taken here (a grab held,
  * or its fan drawn from the copy) and draw_packet is to send nothing for it */
 static int grab_draw(GfxDraw* d, uint32_t nverts)
 {
-    if (!g_grab.on && !g_grab.held)
-        return 0;
     const Obj* rt = obj(g_dev.rt);
     const Obj* into = rt ? pixels_of(rt) : NULL;
+    haze_no_depth(d, into);
+    if (!g_grab.on && !g_grab.held)
+        return 0;
     const uint32_t onto = into ? into->guest : 0;
     if (g_grab.held)
     {

@@ -6,12 +6,15 @@
 #include <cstdio>
 #include <vector>
 
+#include <vanacore/files.hpp>
+
 #include "playonline.hpp"
 #include "report.hpp"
 
 namespace vanacore::install {
 namespace {
 
+using files::is_file;
 using out::kGrey;
 using out::kRed;
 using out::kYellow;
@@ -30,12 +33,6 @@ const Code kCode[] = {
     {L"the profile server's port (2)", {0x66, 0xC7, 0x05, -1, -1, -1, -1, 0x14, 0xC8}}, // any build's (#13)
     {L"its IRC cipher", {0x6A, 0x01, 0x52, 0x8D, 0x43, 0x08, 0x57, 0x8D, 0x4C, 0x24, 0x1C, 0x50, 0x51, 0xE8}},
 };
-
-bool is_file(const std::wstring& path)
-{
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
-}
 
 void good(const std::wstring& line)
 {

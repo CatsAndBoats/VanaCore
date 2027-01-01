@@ -11,12 +11,15 @@
 #include <cwctype>
 #include <thread>
 
+#include "../../src/shared/vanacore/strings.hpp"
 #include "net.h"
 #include "version.h"
 
 namespace vcapp {
 
 namespace {
+
+using vanacore::strings::trimmed;
 
 constexpr wchar_t kReleases[] = L"https://api.github.com/repos/" VCAPP_GITHUB_REPO L"/releases?per_page=100"; // (GitHub's most)
 constexpr wchar_t kReleasesPage[] = L"https://github.com/" VCAPP_GITHUB_REPO L"/releases";
@@ -90,12 +93,6 @@ bool is_true(const std::string& text, const char* key)
 {
     const std::string quoted = std::string("\"") + key + "\"";
     return text.find(quoted + ":true") != std::string::npos || text.find(quoted + ": true") != std::string::npos;
-}
-
-std::wstring trimmed(const std::wstring& s)
-{
-    const std::size_t a = s.find_first_not_of(L" \t\r"), b = s.find_last_not_of(L" \t\r");
-    return a == std::wstring::npos ? std::wstring() : s.substr(a, b - a + 1);
 }
 
 // Markdown's ** and ` taken out

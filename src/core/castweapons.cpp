@@ -8,6 +8,7 @@
 #include "game.hpp"
 #include "imports.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 // An effect routine of the game's is a list of steps, and hiding a weapon is one of them (0x75, or 0xA3 to fade it). Every
@@ -16,6 +17,8 @@
 // A step left out leaves the weapon as it was: the game holds a drawn weapon in the hand for as long as they're engaged.
 namespace vanacore::castweapons {
 namespace {
+
+using mem::value_at;
 using Byte = unsigned char;
 using Step = int(__thiscall*)(Byte*);
 using Caster = Byte*(__thiscall*)(Byte*);
@@ -35,17 +38,9 @@ Step original;
 Caster caster;
 std::atomic<bool> casting; // the player's last action, but for melee, was a spell's
 
-template <typename T>
-T read(const Byte* at)
-{
-    T value;
-    std::memcpy(&value, at, sizeof value);
-    return value;
-}
-
 bool casting_routine(const Byte* task)
 {
-    const auto handle = read<const Byte* const*>(task + kRoutine);
+    const auto handle = value_at<const Byte* const*>(task + kRoutine);
     if (!handle || !*handle)
         return false;
     const char* name = reinterpret_cast<const char*>(*handle + kName);
@@ -55,24 +50,24 @@ bool casting_routine(const Byte* task)
 bool players_own(Byte* task)
 {
     const Byte* actor = caster(task);
-    const Byte* entity = actor ? read<const Byte*>(actor + kEntity) : nullptr;
-    if (!entity || read<const Byte*>(entity + kActor) != actor)
+    const Byte* entity = actor ? value_at<const Byte*>(actor + kEntity) : nullptr;
+    if (!entity || value_at<const Byte*>(entity + kActor) != actor)
         return false;
     const std::uint32_t id = game::local_player_id();
-    return id != 0 && read<std::uint32_t>(entity + kServerId) == id;
+    return id != 0 && value_at<std::uint32_t>(entity + kServerId) == id;
 }
 
 bool hides_weapon(const Byte* step)
 {
-    if (!step || (step[0] != kHideWeapon && step[0] != kFadeWeapon) || read<int>(step + kHides) == 0)
+    if (!step || (step[0] != kHideWeapon && step[0] != kFadeWeapon) || value_at<int>(step + kHides) == 0)
         return false;
-    const int weapon = read<std::int16_t>(step + kWeapon);
+    const int weapon = value_at<std::int16_t>(step + kWeapon);
     return weapon >= 0 && weapon <= kOffHand;
 }
 
 int __fastcall run_step(Byte* task, void*)
 {
-    if (enabled && casting && hides_weapon(read<const Byte*>(task + kStep)) && casting_routine(task) && players_own(task))
+    if (enabled && casting && hides_weapon(value_at<const Byte*>(task + kStep)) && casting_routine(task) && players_own(task))
         return 0; // (as the game returns once it's hidden: on to the next step)
     return original(task);
 }
@@ -111,13 +106,13 @@ void on_frame(const wchar_t* ini)
 void on_packet(bool incoming, const std::uint8_t* packet, std::size_t length)
 {
     // 0x028 is bit-packed from its 5th byte: the actor at bit 40, the category's 4 bits at 82
-    if (!incoming || length < 12 || (read<std::uint16_t>(packet) & 0x1FF) != kAction)
+    if (!incoming || length < 12 || (value_at<std::uint16_t>(packet) & 0x1FF) != kAction)
         return;
     const unsigned category = packet[10] >> 2 & 0xF;
     if (category == kMelee)
         return;
     const std::uint32_t id = game::local_player_id();
-    if (id != 0 && read<std::uint32_t>(packet + 5) == id)
+    if (id != 0 && value_at<std::uint32_t>(packet + 5) == id)
         casting = category == kCast || category == kCastBegins;
 }
 }

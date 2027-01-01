@@ -9,6 +9,8 @@
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "../ini.hpp"
 #include "../settings.hpp"
@@ -104,6 +106,28 @@ bool plain(const std::wstring& path)
     return !text.empty() && text.find(L';') == std::wstring::npos;
 }
 
+// Many keys in one call (a preset loaded) leave the file as one call each does
+void many_at_once(const std::wstring& folder)
+{
+    namespace ini = vanacore::ini;
+    const std::wstring laid_out = L"; a note\r\n[graphics]\r\neffects = 1 ; on\r\n;shadows=2\r\nbloom=3\r\n\r\n[client]\r\nchat.x=5\r\n";
+    const std::vector<ini::Change> many = {{L"graphics", L"effects", L"0"}, {L"graphics", L"shadows", L"1"},
+                                           {L"graphics", L"bloom", L"", true}, {L"graphics", L"fog", L"4"},
+                                           {L"client", L"chat.x", L"6"}, {L"client", L"chat.x", L"7"}, {L"vana", L"preset", L"A"},
+                                           {L"client", L"none", L"", true}};
+    const std::wstring once = folder + L"\\once.ini", each = folder + L"\\each.ini";
+    write_utf16(once, laid_out);
+    write_utf16(each, laid_out);
+    bool written = ini::set(once, many);
+    for (const ini::Change& change : many)
+        written = ini::set(each, change.section.c_str(), change.key.c_str(), change.gone ? nullptr : change.value.c_str()) && written;
+    check(written && read_text(once) == read_text(each) && value(once, L"client", L"chat.x") == L"7" &&
+              value(once, L"graphics", L"bloom") == L"<none>" && value(once, L"vana", L"preset") == L"A",
+          "many keys set at once are as each set alone");
+    DeleteFileW(once.c_str());
+    DeleteFileW(each.c_str());
+}
+
 // settings::tick looks once a second
 void next_look()
 {
@@ -112,6 +136,78 @@ void next_look()
 }
 
 } // namespace
+
+// 9. the settings file can't be written: read-only, or another program has it open
+void refused(const std::wstring& mine, const std::wstring& shared)
+{
+    namespace settings = vanacore::settings;
+    namespace ini = vanacore::ini;
+    const auto held = [&] { return CreateFileW(mine.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); };
+
+    write_utf16(mine, L"[graphics]\r\nbloom=1\r\n");
+    std::wstring copy = settings::install(mine, shared);
+    check(ini::set(copy, L"graphics", L"bloom", L"2"), "a change made while another program has the file");
+    HANDLE other = held();
+    check(!ini::save(true) && ini::waiting(), "it can't be saved: kept to try again");
+    check(!settings::reload(), "reload is refused meanwhile");
+    check(value(copy, L"graphics", L"bloom") == L"2", "and the game keeps the change");
+    CloseHandle(other);
+    check(settings::reload() && value(copy, L"graphics", L"bloom") == L"2" && value(mine, L"graphics", L"bloom") == L"2",
+          "with the file free, reload saves it first");
+
+    check(ini::set(copy, L"graphics", L"bloom", L"3"), "a change just before the game ends, the file held for half a second more");
+    other = held();
+    std::thread release([&] { Sleep(600); CloseHandle(other); });
+    settings::shutdown();
+    release.join();
+    check(value(mine, L"graphics", L"bloom") == L"3" && !exists(copy), "it's saved once the file is free");
+
+    copy = settings::install(mine, shared);
+    SetFileAttributesW(mine.c_str(), FILE_ATTRIBUTE_READONLY);
+    check(ini::set(copy, L"graphics", L"bloom", L"4"), "a change with the file read-only");
+    std::wstring told;
+    int times = 0;
+    for (const ULONGLONG until = GetTickCount64() + 22000; GetTickCount64() < until; Sleep(100)) {
+        settings::tick();
+        if (const std::wstring name = settings::unsaved(); !name.empty())
+            told = name, ++times;
+    }
+    check(times == 1 && told == mine.substr(mine.find_last_of(L'\\') + 1), "the player is to be told, once, with the file's name");
+    const ULONGLONG at = GetTickCount64();
+    settings::shutdown();
+    check(GetTickCount64() - at < 2500 && !exists(copy), "the game ends all the same, in under 2.5 seconds");
+    check(value(mine, L"graphics", L"bloom") == L"3", "a read-only file stays as it was");
+    SetFileAttributesW(mine.c_str(), FILE_ATTRIBUTE_NORMAL);
+
+    copy = settings::install(mine, shared);
+    check(ini::set(copy, L"graphics", L"bloom", L"5"), "a change with the file deleted");
+    DeleteFileW(mine.c_str());
+    settings::shutdown();
+    check(!exists(mine), "a deleted settings file stays deleted");
+}
+
+// 10. a settings file that isn't UTF-16: what's written is in the file's own encoding, every other byte as it was
+void encodings(const std::wstring& path)
+{
+    namespace ini = vanacore::ini;
+    const auto put = [&](const std::string& bytes) {
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        DWORD written = 0;
+        WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+        CloseHandle(file);
+    };
+    const std::vector<ini::Change> changes{{L"client", L"folder", L"caf\u00e9"}, {L"client", L"name", L"\u6771\u4eac"}, {L"new", L"key", L"\u00e9"}};
+    put("\xEF\xBB\xBF[client]\n; \xC3\xBC note\nfolder=x\n;name=y\n");
+    check(ini::set(path, changes), "a UTF-8 file (with its byte order mark) changed");
+    check(read_bytes(path) == "\xEF\xBB\xBF[client]\n; \xC3\xBC note\nfolder=caf\xC3\xA9\nname=\xE6\x9D\xB1\xE4\xBA\xAC\n\n[new]\nkey=\xC3\xA9\n",
+          "what's written is UTF-8, the rest as it was");
+    std::vector<ini::Value> values;
+    check(ini::load(path, values) && values.size() == 3 && values[0].value == L"caf\u00e9" && values[1].value == L"\u6771\u4eac", "and is read back");
+    put("[client]\r\n; \xFC\x81 note\r\nfolder=x");
+    check(ini::set(path, {{L"client", L"folder", L"y"}, {L"client", L"other", L"1"}}), "a file without a mark changed");
+    check(read_bytes(path) == "[client]\r\n; \xFC\x81 note\r\nfolder=y\r\nother=1\r\n", "the rest of it is as it was, byte for byte");
+    DeleteFileW(path.c_str());
+}
 
 int main()
 {
@@ -188,6 +284,8 @@ int main()
           "a key removed from the copy is its line taken out");
     ini::save(true);
     check(read_text(file).find(L";chat.color=#112233") != std::wstring::npos, "in vanacore.ini it's commented out where it was");
+
+    many_at_once(folder); // 3b
 
     // 4. ini.upstream=1 (set on the copy, so also in the file): the next look takes the file
     check(ini::set(copy, L"client", L"ini.upstream", L"1"), "ini.upstream=1 set");
@@ -281,6 +379,9 @@ int main()
     check(exists(mine), "the file stays");
     check(value(mine, L"graphics", L"bloom") == L"1", "the change waiting is saved as the game ends");
     check(!exists(copy2 + L".writing"), "no .writing file left");
+
+    refused(mine, file); // 9
+    encodings(mine); // 10
 
     // cleanup: temp files only
     for (const std::wstring& path : {file, mine, other})

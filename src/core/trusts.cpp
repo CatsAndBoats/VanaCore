@@ -8,9 +8,12 @@
 
 #include "game.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 
 namespace vanacore::trusts {
 namespace {
+
+using mem::bits;
 
 constexpr std::size_t kHeader = 0x1C; // the buffer's header
 
@@ -58,14 +61,6 @@ struct Summoning {
     ULONGLONG until;
 };
 std::vector<Summoning> g_summoning;
-
-std::uint32_t bits(const std::uint8_t* packet, std::size_t at, unsigned count)
-{
-    std::uint32_t value = 0;
-    for (unsigned i = 0; i < count; ++i)
-        value |= static_cast<std::uint32_t>((packet[(at + i) / 8] >> ((at + i) % 8)) & 1) << i;
-    return value;
-}
 
 Summoning* summoning(std::uint32_t caster)
 {

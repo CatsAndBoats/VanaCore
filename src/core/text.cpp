@@ -1082,6 +1082,15 @@ bool decode(const std::wstring& path, int& width, int& height, std::vector<std::
 
 } // namespace
 
+void resize(Style& style, float ratio)
+{
+    if (ratio == 1.0f)
+        return;
+    style.size = std::max(1, static_cast<int>(std::lround(static_cast<float>(style.size) * ratio)));
+    style.exact_stroke *= ratio;
+    style.stroke = static_cast<int>(std::ceil(style.exact_stroke));
+}
+
 bool load_image(const std::wstring& path, int& width, int& height, std::vector<std::uint32_t>& pixels)
 {
     bool ok = false;

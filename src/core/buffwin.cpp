@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "mem.hpp"
 #include "outline.hpp"
 #include "log.hpp"
 #include "menuplace.h"
@@ -16,6 +17,10 @@
 
 namespace vanacore::buffwin {
 namespace {
+
+using mem::ref_at;
+using scan::call_target;
+using scan::is_call;
 
 // The status icons are a window of the menu manager (CTkMenuMng, a global in FFXiMain.dll), found as targetwin.cpp finds
 // its window: by its layout's name, 16 characters at the layout's +0x46, a window's +4 being its layout. Proven live
@@ -105,24 +110,10 @@ MenuShapeDraw g_menu_shape_game = nullptr;
 char* g_window = nullptr; // the window as of the last frame: the draws scale from its corner
 const char* g_drawing = nullptr; // the window whose control the game is drawing now (enter_window)
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
 using menuplace::number;
 
 // A size in the interface's units as the scale makes it
 int scaled(int units) { return static_cast<int>(std::lround(units * g_scale)); }
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
 
 // A call's offset, written in one store (the game's thread runs this code)
 bool write_offset(std::uintptr_t call, std::uintptr_t target)
@@ -268,11 +259,11 @@ bool found()
 char* find_window()
 {
     int count = 0;
-    for (char* node = at<char*>(g_manager, 0); node != nullptr && count < 512; node = at<char*>(node, 0), ++count) {
-        char* window = at<char*>(node, 0x10);
-        if (window == nullptr || at<std::uint8_t>(node, 0x14) != 0 || at<std::uint8_t>(window, kWinDeleting) != 0)
+    for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && count < 512; node = ref_at<char*>(node, 0), ++count) {
+        char* window = ref_at<char*>(node, 0x10);
+        if (window == nullptr || ref_at<std::uint8_t>(node, 0x14) != 0 || ref_at<std::uint8_t>(window, kWinDeleting) != 0)
             continue;
-        const char* layout = at<char*>(window, kWinLayout);
+        const char* layout = ref_at<char*>(window, kWinLayout);
         if (layout != nullptr && std::memcmp(layout + kLayoutName, kLayout, 16) == 0)
             return window;
     }
@@ -290,11 +281,11 @@ int row_width(int frame_width)
 int buttons_of(char* window, char* (&buttons)[kButtons + 1])
 {
     int found = 0, count = 0;
-    for (char* node = at<char*>(window, kWinParts); node != nullptr && count < kPartsAtMost; node = at<char*>(node, 0), ++count) {
-        char* part = at<char*>(node, 0x10);
-        if (part == nullptr || at<std::uint8_t>(node, 0x14) != 0 || at<short>(part, 0) != kButtonKind)
+    for (char* node = ref_at<char*>(window, kWinParts); node != nullptr && count < kPartsAtMost; node = ref_at<char*>(node, 0), ++count) {
+        char* part = ref_at<char*>(node, 0x10);
+        if (part == nullptr || ref_at<std::uint8_t>(node, 0x14) != 0 || ref_at<short>(part, 0) != kButtonKind)
             continue;
-        const int id = at<short>(part, kButtonId);
+        const int id = ref_at<short>(part, kButtonId);
         if (id >= 1 && id <= kButtons && buttons[id] == nullptr) {
             buttons[id] = part;
             ++found;
@@ -311,13 +302,13 @@ void arrange(char* window)
     char* buttons[kButtons + 1] = {};
     if (buttons_of(window, buttons) == 0 || buttons[1] == nullptr)
         return;
-    const short* first = &at<short>(buttons[1], kButtonRect);
+    const short* first = &ref_at<short>(buttons[1], kButtonRect);
     const int left = first[0], top = first[1], width = first[2] - first[0], height = first[3] - first[1];
     bool moved = false;
     for (int id = 2; id <= kButtons; ++id) {
         if (buttons[id] == nullptr)
             continue;
-        short* rect = &at<short>(buttons[id], kButtonRect);
+        short* rect = &ref_at<short>(buttons[id], kButtonRect);
         const auto x = static_cast<short>(left + (id - 1) % g_columns * kPitch);
         const auto y = static_cast<short>(top + (id - 1) / g_columns * kPitch);
         if (rect[0] == x && rect[1] == y && rect[2] == x + width && rect[3] == y + height)
@@ -329,15 +320,15 @@ void arrange(char* window)
         moved = true;
     }
     if (moved)
-        g_set_locate(window, at<short>(window, kWinFrame), at<short>(window, kWinFrame + 2));
+        g_set_locate(window, ref_at<short>(window, kWinFrame), ref_at<short>(window, kWinFrame + 2));
     g_arranged = g_columns != kGameColumns;
 }
 
 // Where a window `width` wide goes for X and Y (percents of the area), its top-left corner; false if the area is empty
 bool wanted(double x, double y, int width, int& want_x, int& want_y)
 {
-    const int area_left = at<short>(g_manager, kAreaLeft), area_top = at<short>(g_manager, kAreaLeft + 2);
-    const int area_w = at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = at<short>(g_manager, kAreaLeft + 6) - area_top;
+    const int area_left = ref_at<short>(g_manager, kAreaLeft), area_top = ref_at<short>(g_manager, kAreaLeft + 2);
+    const int area_w = ref_at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = ref_at<short>(g_manager, kAreaLeft + 6) - area_top;
     if (area_w <= 0 || area_h <= 0 || width <= 0)
         return false;
     want_x = area_left + static_cast<int>(std::lround(area_w * x / 100.0));
@@ -351,9 +342,9 @@ void place(char* window)
 {
     if (!g_move && !g_placed)
         return;
-    const int left = at<short>(window, kWinFrame), top = at<short>(window, kWinFrame + 2);
-    const int width = scaled(row_width(at<short>(window, kWinFrame + 4) - left)); // the row as wide as it's drawn
-    int want_x = at<short>(window, kWinOpened), want_y = at<short>(window, kWinOpened + 2); // the game's own place
+    const int left = ref_at<short>(window, kWinFrame), top = ref_at<short>(window, kWinFrame + 2);
+    const int width = scaled(row_width(ref_at<short>(window, kWinFrame + 4) - left)); // the row as wide as it's drawn
+    int want_x = ref_at<short>(window, kWinOpened), want_y = ref_at<short>(window, kWinOpened + 2); // the game's own place
     if (g_move && !wanted(g_x, g_y, width, want_x, want_y))
         return;
     g_placed = g_move;
@@ -367,9 +358,9 @@ bool icons_at(int& left, int& top, int& width)
 {
     __try {
         if (char* window = find_window()) {
-            left = at<short>(window, kWinFrame);
-            top = at<short>(window, kWinFrame + 2);
-            width = at<short>(window, kWinFrame + 4) - left;
+            left = ref_at<short>(window, kWinFrame);
+            top = ref_at<short>(window, kWinFrame + 2);
+            width = ref_at<short>(window, kWinFrame + 4) - left;
             if (width < kIconHeight)
                 width = kGameWidth;
             width = scaled(row_width(width));
@@ -456,8 +447,8 @@ bool outline(double* moved_x, double* moved_y)
         return false;
     // dragged: the icons go where the box is taken to (buffs.move on) at once; the caller saves them when it's let go
     if (drag.held) {
-        const int area_left = at<short>(g_manager, kAreaLeft), area_top = at<short>(g_manager, kAreaLeft + 2);
-        const int area_w = at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = at<short>(g_manager, kAreaLeft + 6) - area_top;
+        const int area_left = ref_at<short>(g_manager, kAreaLeft), area_top = ref_at<short>(g_manager, kAreaLeft + 2);
+        const int area_w = ref_at<short>(g_manager, kAreaLeft + 4) - area_left, area_h = ref_at<short>(g_manager, kAreaLeft + 6) - area_top;
         if (area_w > 0 && area_h > 0) {
             g_move = true;
             g_x = std::clamp(std::round((drag.left - area_left) * 10000.0 / area_w) / 100.0, 0.0, 100.0);

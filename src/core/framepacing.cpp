@@ -10,14 +10,21 @@
 #include <initializer_list>
 #include <string>
 
+#include <vanacore/files.hpp>
+
 #include "framerate.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "plugins.hpp"
 #include "scan.hpp"
 #include "smoothfps.hpp"
 
 namespace vanacore::framepacing {
 namespace {
+
+using files::written_at;
+using mem::read;
+using scan::call_target;
 
 // FFXiMain.dll's tick (GameManager::CheckTick in XIClient's names): the 60ths of a second the frame stands for, at least 1.
 // At 60 FPS it's 1 whatever the frame took.
@@ -174,20 +181,6 @@ bool put_call(Patch& patch, const void* to)
     const auto offset = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(to) - (patch.at + 5));
     std::memcpy(bytes + 1, &offset, sizeof offset);
     return put(patch, bytes);
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t offset = 0;
-    std::memcpy(&offset, reinterpret_cast<const void*>(call + 1), sizeof offset);
-    return call + 5 + offset;
-}
-
-bool read(void* out, std::uintptr_t from, std::size_t size)
-{
-    SIZE_T got = 0;
-    return from != 0 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(from), out, size, &got) &&
-           got == size;
 }
 
 // ---- What the game's code calls in place of its own ---------------------------------------------------------------
@@ -369,13 +362,6 @@ void find()
 
 // ---- Settings and patches -------------------------------------------------------------------------------------------
 
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
-}
-
 void read_settings()
 {
     g_settings.motion = GetPrivateProfileIntW(L"client", L"framepacing", 1, g_ini.c_str()) != 0;
@@ -541,7 +527,7 @@ void install(const wchar_t* ini)
     g_ini = ini != nullptr ? ini : L"";
     if (g_ini.empty())
         return;
-    g_ini_time = ini_time();
+    g_ini_time = written_at(g_ini);
     read_settings();
     hold_framefix(any()); // before boot.txt's /plugin load framefix
 }
@@ -561,7 +547,7 @@ void on_frame()
     const ULONGLONG tick = GetTickCount64();
     if (tick >= g_next_check) {
         g_next_check = tick + 500;
-        const FILETIME time = ini_time();
+        const FILETIME time = written_at(g_ini);
         if (CompareFileTime(&time, &g_ini_time) != 0) {
             g_ini_time = time;
             read_settings();

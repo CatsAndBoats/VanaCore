@@ -18,10 +18,12 @@
 #include "compat/ashita/xiuiplus.hpp"
 #include "equipstats.hpp"
 #include "imports.hpp"
+#include "ini.hpp"
 #include "itemlist.hpp"
 #include "itemslot.hpp"
 #include "itemtips.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "outline.hpp"
 #include "partyrows.hpp"
 #include "scan.hpp"
@@ -30,6 +32,9 @@
 
 namespace vanacore::hudwin {
 namespace {
+
+using ini::number;
+using mem::ref_at;
 
 // The windows are the menu manager's (CTkMenuMng, a global in FFXiMain.dll), each found by its layout's name, 16
 // characters at the layout's +0x46, a window's +4 being its layout, as castbar.cpp finds the cast bar. Each is put before
@@ -415,22 +420,6 @@ Updated g_help_updated = nullptr; // the help line's handler's update (its slot 
 WinCalc g_win_calc = nullptr;
 DestroyMenu g_destroy_menu = nullptr;
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
-double number(const std::wstring& key, double fallback, double low, double high, const wchar_t* ini)
-{
-    wchar_t text[32] = {};
-    GetPrivateProfileStringW(L"client", key.c_str(), L"", text, 32, ini);
-    if (text[0] == 0)
-        return fallback;
-    wchar_t* end = nullptr;
-    const double value = std::wcstod(text, &end);
-    return end != text ? std::clamp(value, low, high) : fallback;
-}
-
 // The Linkshell menu's open and the button place it calls (kLinkOpened)
 void find_link_menu(HMODULE game)
 {
@@ -521,10 +510,10 @@ bool found()
 // The manager's area: false while it's empty
 bool area(int& left, int& top, int& width, int& height)
 {
-    left = at<short>(g_manager, kAreaLeft);
-    top = at<short>(g_manager, kAreaLeft + 2);
-    width = at<short>(g_manager, kAreaLeft + 4) - left;
-    height = at<short>(g_manager, kAreaLeft + 6) - top;
+    left = ref_at<short>(g_manager, kAreaLeft);
+    top = ref_at<short>(g_manager, kAreaLeft + 2);
+    width = ref_at<short>(g_manager, kAreaLeft + 4) - left;
+    height = ref_at<short>(g_manager, kAreaLeft + 6) - top;
     return width > 0 && height > 0;
 }
 
@@ -559,7 +548,7 @@ void above_plugin_chat(const Window& w, int width, int height, int left, int& to
     for (const char* id : kNotLifted)
         if (std::strcmp(w.id, id) == 0)
             return;
-    const unsigned right = at<std::uint16_t>(g_manager, kAreaLeft + 4), bottom = at<std::uint16_t>(g_manager, kAreaLeft + 6);
+    const unsigned right = ref_at<std::uint16_t>(g_manager, kAreaLeft + 4), bottom = ref_at<std::uint16_t>(g_manager, kAreaLeft + 6);
     top -= xiuiplus::chat_lift(right, bottom, left, top, left + width, top + height);
 }
 
@@ -605,7 +594,7 @@ bool wanted_at(const Window& w, bool move, int width, int height, int& left, int
     // With no Status window up, the game's place
     if (!move && (w.can & kStatus) != 0) {
         if (char* status = open_window(kStatusName); status != nullptr) {
-            corner(w, at<short>(status, kWinFrame), at<short>(status, kWinFrame + 6) + kUnderStatusGap, width, height, left, top);
+            corner(w, ref_at<short>(status, kWinFrame), ref_at<short>(status, kWinFrame + 6) + kUnderStatusGap, width, height, left, top);
             return true;
         }
     }
@@ -626,16 +615,16 @@ bool wanted_at(const Window& w, bool move, int width, int height, int& left, int
 // The title box moved: where its handler draws the page's name worked out again from where it is now, as its slot 1 does
 void title_moved(char* window)
 {
-    char* handler = at<char*>(window, kWinOwner);
-    if (handler == nullptr || g_window_rect == nullptr || at<char*>(handler, kOwnerWindow) != window ||
-        at<void**>(handler, 0)[1] != g_title_opened)
+    char* handler = ref_at<char*>(window, kWinOwner);
+    if (handler == nullptr || g_window_rect == nullptr || ref_at<char*>(handler, kOwnerWindow) != window ||
+        ref_at<void**>(handler, 0)[1] != g_title_opened)
         return;
-    short* rect = &at<short>(handler, kTitleRect);
+    short* rect = &ref_at<short>(handler, kTitleRect);
     g_window_rect(window, rect);
     const int left = rect[0] + 4, top = rect[1] + 8;
-    at<int>(handler, kTitleText) = left, at<int>(handler, kTitleText + 4) = top;
-    at<int>(handler, kTitleTextAgain) = left, at<int>(handler, kTitleTextAgain + 4) = top;
-    at<int>(handler, kTitleRoom) = rect[2] - rect[0] - 8;
+    ref_at<int>(handler, kTitleText) = left, ref_at<int>(handler, kTitleText + 4) = top;
+    ref_at<int>(handler, kTitleTextAgain) = left, ref_at<int>(handler, kTitleTextAgain + 4) = top;
+    ref_at<int>(handler, kTitleRoom) = rect[2] - rect[0] - 8;
 }
 
 // The Level / EXP window moved: its handler (CTkPersonaLevel) draws its rows and bar in the rect it took from the window
@@ -644,45 +633,45 @@ void title_moved(char* window)
 // where the window is now, as the help bar's title box's is. The handler is known by its window (+8) being this one
 void level_moved(char* window)
 {
-    char* handler = at<char*>(window, kWinOwner);
-    if (handler == nullptr || g_window_rect == nullptr || at<char*>(handler, kOwnerWindow) != window)
+    char* handler = ref_at<char*>(window, kWinOwner);
+    if (handler == nullptr || g_window_rect == nullptr || ref_at<char*>(handler, kOwnerWindow) != window)
         return;
-    g_window_rect(window, &at<short>(handler, kTitleRect));
+    g_window_rect(window, &ref_at<short>(handler, kTitleRect));
 }
 
 // The HP gauge moved: the rect its handler draws its bars in taken again from where the window is now (kGaugeOpened)
 void gauge_moved(char* window)
 {
-    char* handler = at<char*>(window, kWinOwner);
-    if (handler == nullptr || g_gauge_rect == nullptr || at<char*>(handler, kOwnerWindow) != window ||
-        at<void**>(handler, 0)[1] != g_gauge_opened)
+    char* handler = ref_at<char*>(window, kWinOwner);
+    if (handler == nullptr || g_gauge_rect == nullptr || ref_at<char*>(handler, kOwnerWindow) != window ||
+        ref_at<void**>(handler, 0)[1] != g_gauge_opened)
         return;
-    g_gauge_rect(window, &at<short>(handler, kGaugeRect));
+    g_gauge_rect(window, &ref_at<short>(handler, kGaugeRect));
 }
 
 // The Linkshell menu moved: where its handler draws the orange Unequip taken again from where that button is now, as its
 // slot 1 does (kLinkOpened). The handler is known by its window (+8) being this one and its slot 1 being that open
 void link_moved(char* window)
 {
-    char* handler = at<char*>(window, kWinOwner);
-    if (handler == nullptr || g_link_place == nullptr || at<char*>(handler, kOwnerWindow) != window ||
-        at<void**>(handler, 0)[1] != g_link_opened)
+    char* handler = ref_at<char*>(window, kWinOwner);
+    if (handler == nullptr || g_link_place == nullptr || ref_at<char*>(handler, kOwnerWindow) != window ||
+        ref_at<void**>(handler, 0)[1] != g_link_opened)
         return;
     short rect[4] = {};
-    g_link_place(window, rect, at<short>(handler, kLinkButton), 1, 1);
+    g_link_place(window, rect, ref_at<short>(handler, kLinkButton), 1, 1);
     if (rect[2] <= rect[0]) // no such button: left as it was
         return;
-    at<short>(handler, kLinkDrawn) = rect[0];
-    at<short>(handler, kLinkDrawn + 2) = rect[1];
+    ref_at<short>(handler, kLinkDrawn) = rect[0];
+    ref_at<short>(handler, kLinkDrawn + 2) = rect[1];
 }
 
 // The help line moved or resized: its handler's update run again, which takes the text's place and room from the window
 // as it is now (kHelpUpdated). The handler is known by its window (+8) being this one and its slot 5 being that update
 void help_moved(char* window)
 {
-    char* handler = at<char*>(window, kWinOwner);
-    if (handler == nullptr || g_help_updated == nullptr || at<char*>(handler, kOwnerWindow) != window ||
-        at<void**>(handler, 0)[kHelpUpdatedSlot] != reinterpret_cast<void*>(g_help_updated))
+    char* handler = ref_at<char*>(window, kWinOwner);
+    if (handler == nullptr || g_help_updated == nullptr || ref_at<char*>(handler, kOwnerWindow) != window ||
+        ref_at<void**>(handler, 0)[kHelpUpdatedSlot] != reinterpret_cast<void*>(g_help_updated))
         return;
     g_help_updated(handler);
 }
@@ -692,8 +681,8 @@ char* log_handler(const Window& w, char* window)
 {
     if (g_log_opened == nullptr || std::strcmp(w.id, "fulllog") != 0)
         return nullptr;
-    char* handler = at<char*>(window, kWinOwner);
-    if (handler == nullptr || at<char*>(handler, kOwnerWindow) != window || at<void**>(handler, 0)[1] != g_log_opened)
+    char* handler = ref_at<char*>(window, kWinOwner);
+    if (handler == nullptr || ref_at<char*>(handler, kOwnerWindow) != window || ref_at<void**>(handler, 0)[1] != g_log_opened)
         return nullptr;
     return handler;
 }
@@ -710,9 +699,9 @@ void log_resized(const Window& w, char* window, int height)
     const int grown = height - w.game_h;
     const int unit = std::max(1, chat::line_height()); // the game's 16, or chat.lineheight's (its rows then are too)
     const int rows = std::max(1, w.game_rows + (grown >= 0 ? grown / unit : -((-grown + unit - 1) / unit)));
-    at<int>(handler, kLogRows) = rows;
-    at<int>(handler, kLogRowsShown) = rows;
-    at<int>(handler, kLogHeight) = height;
+    ref_at<int>(handler, kLogRows) = rows;
+    ref_at<int>(handler, kLogRowsShown) = rows;
+    ref_at<int>(handler, kLogHeight) = height;
 }
 
 #include "hudwin_under.h" // kUnder: the macro bar's Alt row under its Ctrl row while it's edited
@@ -722,16 +711,16 @@ void log_resized(const Window& w, char* window, int height)
 // menus stay there as the next opens, and each taken as the one seen flipped the box's size every frame
 void place(Window& w, char* window)
 {
-    if (at<std::uint32_t>(window, kWinState) == kWinClosed || went_under(window))
+    if (ref_at<std::uint32_t>(window, kWinState) == kWinClosed || went_under(window))
         return;
-    const int left = at<short>(window, kWinFrame), top = at<short>(window, kWinFrame + 2);
-    const int width = at<short>(window, kWinFrame + 4) - left, height = at<short>(window, kWinFrame + 6) - top;
+    const int left = ref_at<short>(window, kWinFrame), top = ref_at<short>(window, kWinFrame + 2);
+    const int width = ref_at<short>(window, kWinFrame + 4) - left, height = ref_at<short>(window, kWinFrame + 6) - top;
     if (width <= 0 || height <= 0)
         return;
     int below_h = 0; // (what goes under it: in its box)
     char* below = below_of(window, below_h);
     w.seen_w = width, w.seen_h = height + below_h;
-    w.over_chat = (at<std::uint32_t>(window, kWinFlags) & kWinOverAnchor) != 0;
+    w.over_chat = (ref_at<std::uint32_t>(window, kWinFlags) & kWinOverAnchor) != 0;
     if (window != w.window) { // a new window, where the game puts it
         w.window = window;
         w.game_x = left + w.anchor_x * width;
@@ -740,7 +729,7 @@ void place(Window& w, char* window)
         w.seen_game = true;
         w.sized = false;
         char* log = log_handler(w, window);
-        w.game_rows = log != nullptr ? at<int>(log, kLogRows) : 0;
+        w.game_rows = log != nullptr ? ref_at<int>(log, kLogRows) : 0;
     }
     // the game's (and the other modules') to place: its box where it is now, not where it was first drawn. An item's
     // description put under the Equipment window's stats after that had its box left where it was (reported 2026-11-06)
@@ -814,9 +803,9 @@ bool window_open(const char* name)
     if (!found() || g_manager == nullptr)
         return false;
     int count = 0;
-    for (char* node = at<char*>(g_manager, 0); node != nullptr && count < 256; node = at<char*>(node, 0), ++count) {
-        char* window = at<char*>(node, 0x10);
-        const char* layout = window != nullptr ? at<char*>(window, kWindowLayout) : nullptr;
+    for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && count < 256; node = ref_at<char*>(node, 0), ++count) {
+        char* window = ref_at<char*>(node, 0x10);
+        const char* layout = window != nullptr ? ref_at<char*>(window, kWindowLayout) : nullptr;
         if (layout != nullptr && std::memcmp(layout + kLayoutName, name, 16) == 0)
             return true;
     }
@@ -829,11 +818,11 @@ char* open_window(const char* name)
     if (!found() || g_manager == nullptr)
         return nullptr;
     int count = 0;
-    for (char* node = at<char*>(g_manager, 0); node != nullptr && count < 256; node = at<char*>(node, 0), ++count) {
-        char* window = at<char*>(node, 0x10);
-        const char* layout = window != nullptr ? at<char*>(window, kWindowLayout) : nullptr;
+    for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && count < 256; node = ref_at<char*>(node, 0), ++count) {
+        char* window = ref_at<char*>(node, 0x10);
+        const char* layout = window != nullptr ? ref_at<char*>(window, kWindowLayout) : nullptr;
         if (layout != nullptr && std::memcmp(layout + kLayoutName, name, 16) == 0 &&
-            at<std::uint32_t>(window, kWinState) != kWinClosed)
+            ref_at<std::uint32_t>(window, kWinState) != kWinClosed)
             return window;
     }
     return nullptr;
@@ -842,7 +831,7 @@ char* open_window(const char* name)
 // The table's entry for `window`, by its layout's name, or null
 Window* table_window(char* window)
 {
-    const char* layout = at<char*>(window, kWindowLayout);
+    const char* layout = ref_at<char*>(window, kWindowLayout);
     if (layout == nullptr)
         return nullptr;
     for (auto& w : g_windows)
@@ -879,7 +868,7 @@ void close_orphan(char* window, const char* layout)
     const char* list = options_list(layout);
     if (list == nullptr || g_destroy_menu == nullptr || !found() || g_manager == nullptr)
         return;
-    if (at<std::uint32_t>(window, kWinState) != 0 || at<std::uint8_t>(window, kWinDestroyed) != 0 || window_open(list)) {
+    if (ref_at<std::uint32_t>(window, kWinState) != 0 || ref_at<std::uint8_t>(window, kWinDestroyed) != 0 || window_open(list)) {
         g_orphan = nullptr;
         return;
     }
@@ -891,15 +880,15 @@ void close_orphan(char* window, const char* layout)
         return;
     std::string others;
     int count = 0;
-    for (char* node = at<char*>(g_manager, 0); node != nullptr && count < 256; node = at<char*>(node, 0), ++count) {
-        char* other = at<char*>(node, 0x10);
-        const char* name = other != nullptr ? at<char*>(other, kWindowLayout) : nullptr;
+    for (char* node = ref_at<char*>(g_manager, 0); node != nullptr && count < 256; node = ref_at<char*>(node, 0), ++count) {
+        char* other = ref_at<char*>(node, 0x10);
+        const char* name = other != nullptr ? ref_at<char*>(other, kWindowLayout) : nullptr;
         if (name == nullptr || other == window)
             continue;
-        others += (others.empty() ? "" : ", ") + std::string(name + kLayoutName + 8, 8) + (at<std::uint32_t>(other, kWinState) == kWinClosed ? " (closed)" : "");
+        others += (others.empty() ? "" : ", ") + std::string(name + kLayoutName + 8, 8) + (ref_at<std::uint32_t>(other, kWinState) == kWinClosed ? " (closed)" : "");
     }
     log::write(L"Options menu: \"%.16hs\" was left open at %d, %d with no \"%.16hs\" list: closed (the windows up: %hs)",
-               layout + kLayoutName, at<short>(window, kWinFrame), at<short>(window, kWinFrame + 2), list, others.c_str());
+               layout + kLayoutName, ref_at<short>(window, kWinFrame), ref_at<short>(window, kWinFrame + 2), list, others.c_str());
     g_destroy_menu(g_manager, window, 1);
     g_orphan = nullptr;
 }
@@ -914,16 +903,16 @@ void close_orphan(char* window, const char* layout)
 bool closed(const void* ctrl)
 {
     char* window = static_cast<char*>(const_cast<void*>(ctrl));
-    if (g_win_calc == nullptr || at<std::uint32_t>(window, kWinState) != kWinClosed || at<short>(window, kWinCloseWait) > 0 ||
-        at<std::uint8_t>(window, kWinPieces) == 0)
+    if (g_win_calc == nullptr || ref_at<std::uint32_t>(window, kWinState) != kWinClosed || ref_at<short>(window, kWinCloseWait) > 0 ||
+        ref_at<std::uint8_t>(window, kWinPieces) == 0)
         return false;
     bool frame = false;
     int count = 0;
-    for (char* node = at<char*>(window, kWinPieceList); node != nullptr && !frame && count < 256;
-         node = at<char*>(node, 0), ++count) {
-        char* piece = at<char*>(node, kNodePiece);
-        frame = at<std::uint8_t>(node, kNodeOut) == 0 && piece != nullptr && at<short>(piece, 0) == kPieceFrame &&
-                at<std::uint8_t>(piece, kPieceUnseen) != 1;
+    for (char* node = ref_at<char*>(window, kWinPieceList); node != nullptr && !frame && count < 256;
+         node = ref_at<char*>(node, 0), ++count) {
+        char* piece = ref_at<char*>(node, kNodePiece);
+        frame = ref_at<std::uint8_t>(node, kNodeOut) == 0 && piece != nullptr && ref_at<short>(piece, 0) == kPieceFrame &&
+                ref_at<std::uint8_t>(piece, kPieceUnseen) != 1;
     }
     return frame;
 }
@@ -935,13 +924,13 @@ bool status_open()
 
 bool named(char* window, const char* name)
 {
-    const char* layout = at<char*>(window, kWindowLayout);
+    const char* layout = ref_at<char*>(window, kWindowLayout);
     return layout != nullptr && std::memcmp(layout + kLayoutName, name, 16) == 0;
 }
 
 bool in_world()
 {
-    const std::int32_t phase = at<std::int32_t>(g_manager, kManagerPhase);
+    const std::int32_t phase = ref_at<std::int32_t>(g_manager, kManagerPhase);
     return std::find(std::begin(kWorldPhases), std::end(kWorldPhases), phase) != std::end(kWorldPhases);
 }
 
@@ -954,15 +943,15 @@ bool in_world()
 // moved here, wherever Menu Content's box is
 bool over_anchor(char* window)
 {
-    return (at<std::uint32_t>(window, kWinFlags) & kWinOverAnchor) != 0;
+    return (ref_at<std::uint32_t>(window, kWinFlags) & kWinOverAnchor) != 0;
 }
 
 // A window Menu Content may move: not the lobby's (laid out in proportion), not one the layout stands over the chat, not
 // one with a Position of its own here, and not one another module moves
 bool content_window(char* window)
 {
-    const char* layout = at<char*>(window, kWindowLayout);
-    if (layout == nullptr || at<std::uint8_t>(window, kWinScaled) != 0 || over_anchor(window))
+    const char* layout = ref_at<char*>(window, kWindowLayout);
+    if (layout == nullptr || ref_at<std::uint8_t>(window, kWinScaled) != 0 || over_anchor(window))
         return false;
     for (const auto& w : g_windows) {
         if ((w.can & kContent) != 0 && !w.move)
@@ -989,7 +978,7 @@ void note_content(char* window, int x, int y, int width)
     }
     if (g_content.size() >= kContentAtMost && g_content.find(window) == g_content.end())
         g_content.clear(); // (windows come and go)
-    g_content[window] = at<char*>(window, kWindowLayout);
+    g_content[window] = ref_at<char*>(window, kWindowLayout);
 }
 
 bool content_member(const void* window, const char* layout)
@@ -1018,7 +1007,7 @@ void stayed(char* window, const wchar_t* why, int x, int y, int width, int heigh
 {
     static char said[16][16];
     static int count = 0;
-    const char* layout = at<char*>(window, kWindowLayout);
+    const char* layout = ref_at<char*>(window, kWindowLayout);
     if (layout == nullptr || count >= 16)
         return;
     for (int i = 0; i < count; ++i)
@@ -1026,8 +1015,8 @@ void stayed(char* window, const wchar_t* why, int x, int y, int width, int heigh
             return;
     std::memcpy(said[count++], layout + kLayoutName, 16);
     log::write(L"Menu content: \"%.16hs\" stays at %d, %d (%d x %d): %ls (phase %d, area %d x %d)", layout + kLayoutName, x, y,
-               width, height, why, at<std::int32_t>(g_manager, kManagerPhase), at<short>(g_manager, kAreaLeft + 4),
-               at<short>(g_manager, kAreaLeft + 6));
+               width, height, why, ref_at<std::int32_t>(g_manager, kManagerPhase), ref_at<short>(g_manager, kAreaLeft + 4),
+               ref_at<short>(g_manager, kAreaLeft + 6));
 }
 
 // The Status screen puts the Status window at 16, 16 (its layout's 16, 48 less 32: the top of the interface, with the main
@@ -1057,7 +1046,7 @@ bool content_shift(char* window, int x, int y, int width, int height, int& ax, i
         return false;
     }
     if (!content_window(window)) {
-        if (watch && at<std::uint8_t>(window, kWinScaled) != 0)
+        if (watch && ref_at<std::uint8_t>(window, kWinScaled) != 0)
             stayed(window, L"a scaled window", x, y, width, height);
         else if (watch && over_anchor(window))
             stayed(window, L"laid out over the chat (the Interaction Menu's, menus.*)", x, y, width, height);
@@ -1072,8 +1061,8 @@ bool content_shift(char* window, int x, int y, int width, int height, int& ax, i
         if (shifted != g_shifts.end()) {
             int dx = shifted->second.first, dy = shifted->second.second;
             // no room under the list (a tall one low on the screen): beside it instead, level with its top
-            const int list_top = at<short>(list, kWinFrame + 2), list_right = at<short>(list, kWinFrame + 4);
-            if (y + dy + height > area_top + area_h && list_right > at<short>(list, kWinFrame) && x + dx < list_right)
+            const int list_top = ref_at<short>(list, kWinFrame + 2), list_right = ref_at<short>(list, kWinFrame + 4);
+            if (y + dy + height > area_top + area_h && list_right > ref_at<short>(list, kWinFrame) && x + dx < list_right)
                 dx = list_right - x, dy = list_top - y;
             ax = std::clamp(x + dx, area_left, std::max(area_left, area_left + area_w - width)) - x;
             ay = std::clamp(y + dy, area_top, std::max(area_top, area_top + area_h - height)) - y;
@@ -1146,13 +1135,13 @@ void __fastcall place_frame_hook(char* part, void* edx, int x, int y, int scaled
         return;
     __try {
         int ax = 0, ay = 0;
-        note_content(window, at<short>(part, kPartX), at<short>(part, kPartX + 2), at<short>(part, kPartWidth));
-        const bool moved = content_shift(window, at<short>(part, kPartX), at<short>(part, kPartX + 2),
-                                         at<short>(part, kPartWidth), at<short>(part, kPartWidth + 2), ax, ay);
+        note_content(window, ref_at<short>(part, kPartX), ref_at<short>(part, kPartX + 2), ref_at<short>(part, kPartWidth));
+        const bool moved = content_shift(window, ref_at<short>(part, kPartX), ref_at<short>(part, kPartX + 2),
+                                         ref_at<short>(part, kPartWidth), ref_at<short>(part, kPartWidth + 2), ax, ay);
         shifted(window, ax, ay);
         if (moved)
             for (int k = 0; k < 4; ++k) // +0x1A, +0x1C, +0x1E, +0x20
-                at<short>(part, kPartX + 2 * k) = static_cast<short>(at<short>(part, kPartX + 2 * k) + (k & 1 ? ay : ax));
+                ref_at<short>(part, kPartX + 2 * k) = static_cast<short>(ref_at<short>(part, kPartX + 2 * k) + (k & 1 ? ay : ax));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -1161,7 +1150,7 @@ void __fastcall place_frame_hook(char* part, void* edx, int x, int y, int scaled
 void quest_page(QuestPage page, char* list, void* edx)
 {
     char* outer = g_quest_window;
-    g_quest_window = list != nullptr ? at<char*>(list, kListWindow) : nullptr;
+    g_quest_window = list != nullptr ? ref_at<char*>(list, kListWindow) : nullptr;
     page(list, edx);
     g_quest_window = outer;
 }
@@ -1185,10 +1174,10 @@ void __fastcall quest_text_hook(char* list, void* edx)
 // went
 bool quest_shift(char* handle, int& dx, int& dy)
 {
-    if (g_quest_window == nullptr || handle == nullptr || at<std::uint32_t>(handle, kHandleKind) != 1)
+    if (g_quest_window == nullptr || handle == nullptr || ref_at<std::uint32_t>(handle, kHandleKind) != 1)
         return false;
-    char* button = at<char*>(handle, kHandleButton);
-    if (button == nullptr || at<char*>(button, kButtonWindow) != g_quest_window)
+    char* button = ref_at<char*>(handle, kHandleButton);
+    if (button == nullptr || ref_at<char*>(button, kButtonWindow) != g_quest_window)
         return false;
     const auto shifted = g_shifts.find(g_quest_window);
     if (shifted == g_shifts.end())
@@ -1363,11 +1352,11 @@ void left_out(const void* ctrl)
         return;
     char* window = static_cast<char*>(const_cast<void*>(ctrl));
     __try {
-        if (at<std::uint32_t>(window, kWinState) != kWinClosed)
+        if (ref_at<std::uint32_t>(window, kWinState) != kWinClosed)
             return;
         g_win_calc(window); // (the game's own draw reads the window's input delay right after it, as here)
-        if (at<short>(window, kWinInputDelay) > 0)
-            --at<short>(window, kWinInputDelay);
+        if (ref_at<short>(window, kWinInputDelay) > 0)
+            --ref_at<short>(window, kWinInputDelay);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -1378,7 +1367,7 @@ std::uint8_t frameless(const void* ctrl)
         return 0;
     g_frameless = nullptr;
     __try {
-        std::uint8_t& pieces = at<std::uint8_t>(const_cast<void*>(ctrl), kWinPieces);
+        std::uint8_t& pieces = ref_at<std::uint8_t>(const_cast<void*>(ctrl), kWinPieces);
         const std::uint8_t was = pieces;
         pieces = 0;
         if (was != 0 && g_frameless_solid)
@@ -1399,7 +1388,7 @@ void frame_back(const void* ctrl, std::uint8_t pieces)
     if (ctrl == nullptr || pieces == 0)
         return;
     __try {
-        at<std::uint8_t>(const_cast<void*>(ctrl), kWinPieces) = pieces;
+        ref_at<std::uint8_t>(const_cast<void*>(ctrl), kWinPieces) = pieces;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -1409,20 +1398,20 @@ void frame_back(const void* ctrl, std::uint8_t pieces)
 void title_button(char* window, TitleBack& back)
 {
     short title = 0;
-    if ((at<std::uint32_t>(window, kWinFlags) & kWinTitled) != 0)
-        title = at<short>(window, kWinCount);
+    if ((ref_at<std::uint32_t>(window, kWinFlags) & kWinTitled) != 0)
+        title = ref_at<short>(window, kWinCount);
     else if (named(window, "menu    menuwind") || named(window, "menu    socialme"))
         title = kMainMenuTitle;
     if (title <= 0)
         return;
     int count = 0;
-    for (char* node = at<char*>(window, kWinPieceList); node != nullptr && count < 256; node = at<char*>(node, 0), ++count) {
-        char* piece = at<char*>(node, kNodePiece);
-        if (piece == nullptr || at<std::uint8_t>(node, kNodeOut) != 0 || at<short>(piece, 0) != kPieceButton ||
-            at<short>(piece, kPieceId) != title)
+    for (char* node = ref_at<char*>(window, kWinPieceList); node != nullptr && count < 256; node = ref_at<char*>(node, 0), ++count) {
+        char* piece = ref_at<char*>(node, kNodePiece);
+        if (piece == nullptr || ref_at<std::uint8_t>(node, kNodeOut) != 0 || ref_at<short>(piece, 0) != kPieceButton ||
+            ref_at<short>(piece, kPieceId) != title)
             continue;
-        std::uint8_t& shown = at<std::uint8_t>(piece, kPieceShown);
-        if (at<std::uint32_t>(piece, kPieceStatus) != kButtonInactive || shown == 0)
+        std::uint8_t& shown = ref_at<std::uint8_t>(piece, kPieceShown);
+        if (ref_at<std::uint32_t>(piece, kPieceStatus) != kButtonInactive || shown == 0)
             return;
         back.was = shown;
         back.shown = &shown;
@@ -1433,7 +1422,7 @@ void title_button(char* window, TitleBack& back)
 
 bool title_quad(char* quad)
 {
-    return at<short>(quad, kQuadY) <= 0 &&
+    return ref_at<short>(quad, kQuadY) <= 0 &&
            (std::memcmp(quad + kQuadName, kTitleTab, 16) == 0 || std::memcmp(quad + kQuadName, kTitleLetters, 16) == 0);
 }
 
@@ -1443,21 +1432,21 @@ void picture_title(char* window, TitleBack& back)
     if (named(window, kTargetName))
         return;
     int count = 0;
-    for (char* node = at<char*>(window, kWinPieceList); node != nullptr && count < 256; node = at<char*>(node, 0), ++count) {
-        char* piece = at<char*>(node, kNodePiece);
-        char* shape = piece != nullptr && at<std::uint8_t>(node, kNodeOut) == 0 && at<short>(piece, 0) == kPieceFrame
-                          ? at<char*>(piece, kPiecePicture)
+    for (char* node = ref_at<char*>(window, kWinPieceList); node != nullptr && count < 256; node = ref_at<char*>(node, 0), ++count) {
+        char* piece = ref_at<char*>(node, kNodePiece);
+        char* shape = piece != nullptr && ref_at<std::uint8_t>(node, kNodeOut) == 0 && ref_at<short>(piece, 0) == kPieceFrame
+                          ? ref_at<char*>(piece, kPiecePicture)
                           : nullptr;
         if (shape == nullptr)
             continue;
-        const int quads = at<int>(shape, kShapeCount);
+        const int quads = ref_at<int>(shape, kShapeCount);
         int seen = 0;
-        for (char* part = at<char*>(shape, kShapeQuads); part != nullptr && seen < quads && seen < 128 && back.quads < kTitleQuadsAtMost;
-             part = at<char*>(part, 0), ++seen) {
-            char* quad = at<char*>(part, kNodePiece);
+        for (char* part = ref_at<char*>(shape, kShapeQuads); part != nullptr && seen < quads && seen < 128 && back.quads < kTitleQuadsAtMost;
+             part = ref_at<char*>(part, 0), ++seen) {
+            char* quad = ref_at<char*>(part, kNodePiece);
             if (quad == nullptr || !title_quad(quad))
                 continue;
-            short* y = &at<short>(quad, kQuadY);
+            short* y = &ref_at<short>(quad, kQuadY);
             const int i = back.quads;
             std::memcpy(back.y[i], y, sizeof back.y[i]);
             back.quad[i] = quad;
@@ -1501,17 +1490,17 @@ bool faded(const void* ctrl)
         char* window = static_cast<char*>(const_cast<void*>(ctrl));
         bool frames = false, shown = false;
         int count = 0;
-        for (char* node = at<char*>(window, kWinPieceList); node != nullptr && count < 256; node = at<char*>(node, 0), ++count) {
-            char* piece = at<char*>(node, kNodePiece);
-            if (piece == nullptr || at<std::uint8_t>(node, kNodeOut) != 0)
+        for (char* node = ref_at<char*>(window, kWinPieceList); node != nullptr && count < 256; node = ref_at<char*>(node, 0), ++count) {
+            char* piece = ref_at<char*>(node, kNodePiece);
+            if (piece == nullptr || ref_at<std::uint8_t>(node, kNodeOut) != 0)
                 continue;
-            const short kind = at<short>(piece, 0);
+            const short kind = ref_at<short>(piece, 0);
             if (kind == kPieceButton)
                 return false; // (commands to draw: not just a frame)
             if (kind != kPieceFrame)
                 continue;
             frames = true;
-            shown = shown || (at<std::uint8_t>(piece, kPieceUnseen) != 1 && at<float>(piece, kPieceAlpha) > 0.0f);
+            shown = shown || (ref_at<std::uint8_t>(piece, kPieceUnseen) != 1 && ref_at<float>(piece, kPieceAlpha) > 0.0f);
         }
         return frames && !shown;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1529,11 +1518,11 @@ void locate(const void* window, int& x, int& y)
         auto* w = static_cast<char*>(const_cast<void*>(window));
         if (named(w, kPhraseList))
             return;
-        const int left = at<short>(w, kWinFrame), top = at<short>(w, kWinFrame + 2);
+        const int left = ref_at<short>(w, kWinFrame), top = ref_at<short>(w, kWinFrame + 2);
         // the EXP window (kStatus): its handler puts it back where it was made every frame; it goes where its element
         // says instead, under the Status window or at its X and Y (place puts it there before each draw as well)
         if (Window* table = table_window(w); table != nullptr && (table->can & kStatus) != 0) {
-            const int width = at<short>(w, kWinFrame + 4) - left, height = at<short>(w, kWinFrame + 6) - top;
+            const int width = ref_at<short>(w, kWinFrame + 4) - left, height = ref_at<short>(w, kWinFrame + 6) - top;
             int want_x = x, want_y = y;
             if (width > 0 && height > 0 && wanted(*table, table->move, width, height, want_x, want_y))
                 x = want_x, y = want_y;
@@ -1556,13 +1545,13 @@ void locate(const void* window, int& x, int& y)
             return;
         }
         int ax = 0, ay = 0;
-        const bool moved = content_shift(w, x, y, at<short>(w, kWinFrame + 4) - left, at<short>(w, kWinFrame + 6) - top, ax, ay);
+        const bool moved = content_shift(w, x, y, ref_at<short>(w, kWinFrame + 4) - left, ref_at<short>(w, kWinFrame + 6) - top, ax, ay);
         shifted(w, ax, ay);
         if (moved)
             x += ax, y += ay;
         x = beside(w, x, y); // (a window Menu Content moved is in the area already)
         if (const Window* table = table_window(w); table != nullptr && std::strcmp(table->id, "itemdetails") == 0 && !table->move)
-            y = equipstats::below(x, x + at<short>(w, kWinFrame + 4) - left, y); // (under the item list: below the stats too)
+            y = equipstats::below(x, x + ref_at<short>(w, kWinFrame + 4) - left, y); // (under the item list: below the stats too)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }

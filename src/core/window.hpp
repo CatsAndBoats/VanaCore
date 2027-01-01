@@ -32,6 +32,12 @@ void install(HWND window);
 // The game window, once install() has it (nullptr before).
 HWND handle();
 
+// Its width over its height; 0 while it has neither
+float shape();
+
+// Whether a button of the mouse is held
+bool any_button_down();
+
 // A mouse message for the game window as the game's message loop takes it from the queue (input.cpp's PeekMessageA), before
 // the loop acts on it: FFXiMain's loop hands each press, release and wheel turn to the game's mouse (FUN_100016C0) before it
 // dispatches the message, so what the window procedure kept from the game (an addon's or plugin's click or wheel turn, a

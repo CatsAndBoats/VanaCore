@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "chat.hpp"
 #include "d3d8.hpp"
 #include "game.hpp"
@@ -35,6 +37,7 @@
 namespace vanacore::screenshot {
 namespace {
 
+using encoding::ascii;
 using d3d8::call;
 namespace slot = d3d8::slot;
 
@@ -212,11 +215,10 @@ bool encode(const Frame& frame, const std::wstring& path, std::string& error)
 // The logged-in character's name, or "screenshot" (at the title screen, say).
 std::wstring shot_name()
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    if (game::party(members, alliance) && members[0].active && members[0].id != 0 && !members[0].name.empty()) {
+    game::PartyMember me;
+    if (game::local_member(me) && me.active && me.id != 0 && !me.name.empty()) {
         std::wstring name;
-        for (const char c : members[0].name)
+        for (const char c : me.name)
             name += (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ? static_cast<wchar_t>(c) : L'_';
         return name;
     }
@@ -287,14 +289,6 @@ bool copy_to_clipboard(const Frame& frame)
     return ok;
 }
 
-std::string narrow(const std::wstring& text)
-{
-    std::string out;
-    for (const wchar_t c : text)
-        out += c < 128 ? static_cast<char>(c) : '?';
-    return out;
-}
-
 // VanaCore's own drawing, which renderer=d3d12 keeps in a layer of the window's size over the frame:
 // laid over the frame at the frame's size (each pixel the average of the layer's it covers).
 void add_ui_layer(Frame& frame)
@@ -342,16 +336,6 @@ bool capture_frame(void* device, bool with_ui, Frame& frame, std::string& error)
         error = kNoMemory;
         return false;
     }
-}
-
-// The window's inside, width over height, or 0 while it has no size.
-float window_shape()
-{
-    RECT client{};
-    const HWND window = window::handle();
-    if (window == nullptr || !GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0)
-        return 0.0f;
-    return static_cast<float>(client.right) / static_cast<float>(client.bottom);
 }
 
 // `frame` given the shape it's shown at, `shape` (width over height), by its height: the back buffer is the game's
@@ -403,7 +387,7 @@ void save(Frame frame)
 {
     std::wstring relative;
     const std::wstring path = shot_path(relative);
-    const float shape = window_shape(); // (read here, on the game's thread)
+    const float shape = window::shape(); // (read here, on the game's thread)
     // Encoding a PNG takes a while: off the game's thread.
     const bool clipboard = g_copy_to_clipboard;
     std::thread([frame = std::move(frame), path, relative, clipboard, shape]() mutable {
@@ -415,7 +399,7 @@ void save(Frame frame)
         std::string problem;
         if (encode(frame, path, problem)) {
             log::write(L"Screenshot: %ls (%ux%u)", path.c_str(), frame.width, frame.height);
-            std::string message = "Screenshot saved: " + narrow(relative);
+            std::string message = "Screenshot saved: " + ascii(relative);
             if (clipboard) {
                 if (copy_to_clipboard(frame)) {
                     message += " (copied to the clipboard)";
@@ -625,7 +609,7 @@ void open_folder()
         return;
     CreateDirectoryW(g_folder.c_str(), nullptr); // so it opens before the first shot
     if (!shellopen::open(g_folder))
-        report("Screenshot folder couldn't be opened: " + narrow(g_folder));
+        report("Screenshot folder couldn't be opened: " + ascii(g_folder));
 }
 
 void reload(const wchar_t* ini)

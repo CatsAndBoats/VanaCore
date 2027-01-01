@@ -22,7 +22,6 @@ struct Look {
     float amount = 1, size = 1, strength = 1, speed = 1;
     float start = 0, finish = 1; // the part of what's held that has it: 0 the end by the hand, 1 its tip
 };
-constexpr float kShortest = 0.05f; // the least of a weapon that has it
 struct Worn {
     std::uint32_t id = 0; // whose: the server id the character had when it was asked for
     unsigned slots = 0;   // a bit each
@@ -463,10 +462,7 @@ const char* read_look(lua_State* L, int options, Look& look)
     read_number(L, options, "size", 0.5f, 2.5f, look.size);
     read_number(L, options, "strength", 0, 2, look.strength);
     read_number(L, options, "speed", 0.1f, 3, look.speed);
-    read_number(L, options, "start", 0, 1 - kShortest, look.start);
-    read_number(L, options, "finish", kShortest, 1, look.finish);
-    if (look.finish < look.start + kShortest)
-        look.finish = look.start + kShortest;
+    read_part(L, options, look.start, look.finish);
     return wrong;
 }
 
@@ -482,15 +478,6 @@ const char* read(lua_State* L, int options, Worn& worn)
         wrong = read_look(L, options, look);
     std::fill(std::begin(worn.looks), std::end(worn.looks), look);
     return wrong;
-}
-
-bool there(unsigned index, std::uint32_t& id)
-{
-    game::Entity entity;
-    if (!game::entity(index, entity))
-        return false;
-    id = entity.id;
-    return true;
 }
 
 } // namespace
@@ -510,7 +497,7 @@ int lua_element(lua_State* L)
         if (const char* const wrong = read(L, 2, worn))
             return luaL_error(L, "vana.world.element: %s", wrong);
     }
-    const bool is = there(index, worn.id);
+    const bool is = game::entity_id(index, worn.id);
     if (is && worn.slots != 0) {
         Worn& before = g_asked[owner][index];
         for (int slot = 0; slot < kSlots; ++slot)
@@ -602,7 +589,7 @@ void on_frame(double now)
     for (auto addon = g_asked.begin(); addon != g_asked.end();) {
         for (auto one = addon->second.begin(); one != addon->second.end();) {
             std::uint32_t id = 0;
-            one = there(one->first, id) && id == one->second.id ? std::next(one) : addon->second.erase(one);
+            one = game::entity_id(one->first, id) && id == one->second.id ? std::next(one) : addon->second.erase(one);
         }
         addon = addon->second.empty() ? g_asked.erase(addon) : std::next(addon);
     }

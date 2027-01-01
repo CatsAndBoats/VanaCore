@@ -110,6 +110,9 @@ int vanacore_gfx_models_wanted(void);
 /* The game's draws from here on are of a character's weapon an addon has glowing (vana.world.glow), in this colour (0 to 1 each; r under 0: each part in its texture's own) and this
  * strong (0 to 4); strength 0: of none. size: how far it reaches, times the usual (1; four sizes a frame). Round the game's draw of the weapon's mesh (core/weaponglow.cpp), on its thread */
 void vanacore_gfx_weapon_glow(float r, float g, float b, float strength, float size);
+/* After a vanacore_gfx_weapon_glow, until the next one: only what's between these two places of the weapon glows, cut across the line
+ * from one to the other (in the world as the game draws it, x, height, y) */
+void vanacore_gfx_weapon_glow_part(float x0, float y0, float z0, float x1, float y1, float z1);
 /* How finely those glows are blurred: levels finer than the usual (0), -1 to 2 */
 void vanacore_gfx_weapon_glow_finer(int finer);
 /* Beams of light for the frame being drawn (core/weaponfx.cpp: light sabers and sparks), in the world as the game draws it,
@@ -276,6 +279,9 @@ void vanacore_gfx_set_untextured(int on);
 /* [graphics] relief (Stone Relief, experimental): 1 gives a texture pack's paving its depth (the parallax from its height maps), its
  * kerbs where one paving meets another and its world-laid paving (d3d8_kerb.h); 0 (the default) none of them */
 void vanacore_gfx_set_relief(int on);
+/* ... its own texture pack's folder: ahead of the others (vanacore_gfx_texture_pack), and only while it's on. At the start, or
+ * while the game runs */
+void vanacore_gfx_relief_pack(const char* folder);
 /* [graphics] effects.grab: 1 (the default) draws the game's screen-grab particles - a spell's heat haze, each one the scene
  * under it copied into a small target and laid back bent - from one copy of the scene a frame, with no render target changed
  * for each (d3d8_grab.h: Valor Minuet has some 31 a target, and cost 3 ms of GPU a frame on 8); 0 as the game draws them */

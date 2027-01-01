@@ -174,13 +174,12 @@ void watch_logs_before()
 // The zone, the player's status (the server's and the client's: 4 in an event) and the log's chat.move, for a line
 void watch_context(int index, wchar_t* out, size_t size)
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    game::Entity entity;
+    game::PartyMember me;
+    game::EntityStatus entity;
     unsigned zone = 0, server = 0, client = 0;
-    if (game::party(members, alliance) && members[0].active) {
-        zone = members[0].zone;
-        if (members[0].target_index != 0 && game::entity(members[0].target_index, entity))
+    if (game::local_member(me) && me.active) {
+        zone = me.zone;
+        if (me.target_index != 0 && game::entity_status(me.target_index, entity))
             server = entity.status_server, client = entity.status;
     }
     swprintf_s(out, size, L"zone %u, status %u/%u, %ls.move %ls", zone, server, client, index == 0 ? L"chat" : L"chat2",

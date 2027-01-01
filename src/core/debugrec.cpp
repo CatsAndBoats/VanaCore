@@ -11,14 +11,19 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "../gfx/vanacore_gfx.h"
 #include "chat.hpp"
 #include "frametime.hpp"
 #include "graphics.hpp"
 #include "log.hpp"
+#include "numbers.hpp"
 
 namespace vanacore::debugrec {
 namespace {
+
+using numbers::percentile;
 
 std::wstring g_logs;  // the logs folder, with its closing backslash
 std::wstring g_stamp; // the recording's start, as its files' names carry it
@@ -65,13 +70,7 @@ std::string format(const char* pattern, ...)
     return buffer;
 }
 
-std::string narrow(const std::wstring& text)
-{
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 // To the player's own chat log alone (chat::echo: never sent to anyone).
 void echo(const std::string& text)
@@ -103,15 +102,6 @@ bool routine(const std::wstring& line)
         if (line.rfind(prefix, 0) == 0)
             return true;
     return false;
-}
-
-float percentile(std::vector<float> values, double share)
-{
-    if (values.empty())
-        return 0.0f;
-    const size_t at = std::min(values.size() - 1, static_cast<size_t>(share * static_cast<double>(values.size())));
-    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(at), values.end());
-    return values[at];
 }
 
 void finish();

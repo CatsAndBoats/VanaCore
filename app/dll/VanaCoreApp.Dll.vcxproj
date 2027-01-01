@@ -73,6 +73,11 @@
     <ClInclude Include="signin.h" />
     <ClInclude Include="directory.h" />
     <ClInclude Include="ini_file.h" />
+    <ClInclude Include="..\..\src\shared\vanacore\ellipsis.hpp" />
+    <ClInclude Include="..\..\src\shared\vanacore\encoding.hpp" />
+    <ClInclude Include="..\..\src\shared\vanacore\files.hpp" />
+    <ClInclude Include="..\..\src\shared\vanacore\settings_file.hpp" />
+    <ClInclude Include="..\..\src\shared\vanacore\strings.hpp" />
     <ClInclude Include="migrate.h" />
     <ClInclude Include="pivot_scan.h" />
     <ClInclude Include="steam_art.h" />

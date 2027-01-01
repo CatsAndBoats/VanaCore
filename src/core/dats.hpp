@@ -21,6 +21,13 @@ std::wstring rom_path(std::uint32_t file_id);
 // Reads DAT `file_id`. False if it isn't there.
 bool read(std::uint32_t file_id, std::vector<std::uint8_t>& out);
 
+// The file id of a zone's model DAT (its models, collision, lines and weather; xi-tools' zone_file_id): 100 + the zone below
+// 0x100, 0x147B3 + (zone - 0x100) from there. A Mog House's room has one of its own: zone_casters::model_file.
+constexpr std::uint32_t zone_model(int zone)
+{
+    return zone < 0x100 ? 100u + static_cast<std::uint32_t>(zone) : 0x147B3u + static_cast<std::uint32_t>(zone - 0x100);
+}
+
 // Reads the file at `path` (up to 256 MB) whole. False if it can't.
 bool read_file(const std::wstring& path, std::vector<std::uint8_t>& out);
 

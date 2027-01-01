@@ -3,10 +3,11 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cctype>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include <vanacore/strings.hpp>
 
 #include "binds.hpp"
 #include "chat.hpp"
@@ -15,6 +16,9 @@
 
 namespace vanacore::aliases {
 namespace {
+
+using strings::lower;
+using strings::next_word;
 
 struct Alias {
     std::string trigger; // as given (for listing)
@@ -34,14 +38,6 @@ std::vector<Alias> g_aliases; // in the order they were added
 bool g_silent = true;         // aliases.silent
 bool g_double = true;         // [client] doubleslash: //x and /x are triggers of their own
 bool g_logged_double = false;
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 // An alias's key: its trigger without the leading slashes, lower case. /dt, //dt and dt are the one alias, and a
 // line's first word is looked up the same way, so an alias added as "dt" runs when /dt is typed (Ashita's own help
@@ -92,27 +88,6 @@ bool own_command(std::string_view word)
     return std::find(std::begin(kOwn), std::end(kOwn), key) != std::end(kOwn) && commands::on("/" + key);
 }
 
-void say(const std::string& text)
-{
-    chat::write(chat::kDefaultMode, chat::header() + text, "VanaCore");
-}
-
-void say_error(const std::string& text)
-{
-    say(chat::colour(chat::kError, text));
-}
-
-// The next word of `line` from `at` (spaces between), moving `at` past it
-std::string next_word(std::string_view line, size_t& at)
-{
-    while (at < line.size() && (line[at] == ' ' || line[at] == '\t'))
-        ++at;
-    const size_t start = at;
-    while (at < line.size() && line[at] != ' ' && line[at] != '\t')
-        ++at;
-    return std::string(line.substr(start, at - start));
-}
-
 // Whether an alias's command is Windower's: a console command, as every alias's is there (Hook.dll 0x10045C30 hands it,
 // what was typed after it at its end, to its console again), so "input /attack" runs /attack and "sage queue" is Sage's.
 // So is one added with Windower's own alias (//alias, which an addon's send_command, a script's "alias ..." and /console
@@ -139,12 +114,12 @@ void list()
 {
     const std::lock_guard lock(g_lock);
     if (g_aliases.empty()) {
-        say("No aliases (/alias <trigger> <command>)");
+        chat::echo("No aliases (/alias <trigger> <command>)");
         return;
     }
-    say("Aliases:");
+    chat::echo("Aliases:");
     for (const Alias& alias : g_aliases)
-        say("  " + alias.trigger + ": " + alias.command);
+        chat::echo("  " + alias.trigger + ": " + alias.command);
 }
 
 // `windower`: added with Windower's alias (console_form)
@@ -155,14 +130,14 @@ void add(std::string_view line, size_t at, bool windower)
     alias.command = rest(line, at);
     alias.console = console_form(alias.command, windower);
     if (alias.trigger.empty() || alias.command.empty()) {
-        say_error("/alias " + (alias.trigger.empty() ? std::string("add") : alias.trigger) +
+        chat::echo_error("/alias " + (alias.trigger.empty() ? std::string("add") : alias.trigger) +
                   ": no command (/alias <trigger> <command>)");
         return;
     }
     alias.key = key_of(alias.trigger);
     alias.slashes = slashes_of(alias.trigger);
     if (alias.key.empty()) {
-        say_error("/alias " + alias.trigger + ": no trigger (/alias <trigger> <command>)");
+        chat::echo_error("/alias " + alias.trigger + ": no trigger (/alias <trigger> <command>)");
         return;
     }
     {
@@ -173,14 +148,14 @@ void add(std::string_view line, size_t at, bool windower)
     log::write(L"Aliases: %hs runs \"%hs\"%hs", alias.trigger.c_str(), alias.command.c_str(),
                own_command(alias.trigger) ? " (never: that's a command of VanaCore's own, which comes first, as Ashita's does)" : "");
     if (!g_silent)
-        say("Alias " + alias.trigger + " runs " + alias.command);
+        chat::echo("Alias " + alias.trigger + " runs " + alias.command);
 }
 
 void remove(std::string_view line, size_t at)
 {
     const std::string trigger = next_word(line, at);
     if (trigger.empty()) {
-        say_error("/alias delete <trigger>");
+        chat::echo_error("/alias delete <trigger>");
         return;
     }
     Alias which;
@@ -196,7 +171,7 @@ void remove(std::string_view line, size_t at)
     }
     log::write(L"Aliases: %hs %hs", trigger.c_str(), removed != 0 ? "removed" : "wasn't one");
     if (!g_silent)
-        say(removed != 0 ? "Removed the alias " + trigger : trigger + " isn't an alias");
+        chat::echo(removed != 0 ? "Removed the alias " + trigger : trigger + " isn't an alias");
 }
 
 // The alias a line's first word is, or null; `at` after that word. A command's line only: an alias is a command's name,
@@ -282,7 +257,7 @@ void clear()
     }
     log::write(L"Aliases: cleared");
     if (!g_silent)
-        say("Cleared every alias");
+        chat::echo("Cleared every alias");
 }
 
 } // namespace
@@ -319,7 +294,7 @@ bool command(std::string_view line)
     size_t after = at;
     const std::string sub = lower(next_word(line, after));
     if (sub.empty())
-        say_error("/alias add <trigger> <command>, /alias <trigger> <command>, /alias delete <trigger>, /alias clear, /alias list");
+        chat::echo_error("/alias add <trigger> <command>, /alias <trigger> <command>, /alias delete <trigger>, /alias clear, /alias list");
     else if (sub == "add")
         add(line, after, name == "//alias");
     else if (sub == "del" || sub == "delete" || sub == "remove" || sub == "rem")

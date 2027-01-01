@@ -8,10 +8,13 @@
 
 #include "imports.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::equipfirst {
 namespace {
+
+using mem::ref_at;
 
 // The equip sets' options box (FFXiMain 2025-12-26, read live 2026-11-09): the menu DAT's layout "menu    mcresmn", made
 // by 0x101A5A40 beside the sets' list at the chosen row. Its payload (singlemenu.cpp's notes on a layout) is the window's
@@ -72,11 +75,6 @@ Opened g_opened = nullptr; // the game's, through the hook (nullptr: not hooked,
 const char* g_layout = nullptr; // the box's layout, as found last
 const char* g_seen = nullptr;   // the box open last frame (its cursor put on Equip as it opened)
 
-template <typename T> T& at(void* base, std::ptrdiff_t offset)
-{
-    return *reinterpret_cast<T*>(static_cast<char*>(base) + offset);
-}
-
 // A block's 16-bit field (its size, place, size on screen, id: every one this box has is under 0x8000), and one set
 int field(const std::uint8_t* p)
 {
@@ -104,8 +102,8 @@ std::size_t room_of(const std::uint8_t* payload)
 char* box_layout()
 {
     int count = 0;
-    for (char* node = at<char*>(g_manager, kLayouts); node != nullptr && count < kMaxNodes; node = at<char*>(node, kNodeNext), ++count) {
-        char* layout = at<std::uint8_t>(node, kNodeSkip) == 0 ? at<char*>(node, kNodeItem) : nullptr;
+    for (char* node = ref_at<char*>(g_manager, kLayouts); node != nullptr && count < kMaxNodes; node = ref_at<char*>(node, kNodeNext), ++count) {
+        char* layout = ref_at<std::uint8_t>(node, kNodeSkip) == 0 ? ref_at<char*>(node, kNodeItem) : nullptr;
         if (layout != nullptr && std::memcmp(layout + kLayoutName, kName, 16) == 0)
             return layout;
     }
@@ -116,9 +114,9 @@ char* box_layout()
 char* box_open(const char* layout)
 {
     int count = 0;
-    for (char* node = at<char*>(g_manager, kWindows); node != nullptr && count < kMaxNodes; node = at<char*>(node, kNodeNext), ++count) {
-        char* window = at<char*>(node, kNodeItem);
-        if (window != nullptr && at<char*>(window, kWindowLayout) == layout && at<std::uint32_t>(window, kWindowState) != kClosing)
+    for (char* node = ref_at<char*>(g_manager, kWindows); node != nullptr && count < kMaxNodes; node = ref_at<char*>(node, kNodeNext), ++count) {
+        char* window = ref_at<char*>(node, kNodeItem);
+        if (window != nullptr && ref_at<char*>(window, kWindowLayout) == layout && ref_at<std::uint32_t>(window, kWindowState) != kClosing)
             return window;
     }
     return nullptr;
@@ -178,8 +176,8 @@ void apply()
     g_layout = layout;
     if (layout == nullptr || box_open(layout) != nullptr)
         return;
-    char* parse = at<char*>(layout, kLayoutParse);
-    auto* first = parse != nullptr ? at<std::uint8_t*>(parse, 0) : nullptr;
+    char* parse = ref_at<char*>(layout, kLayoutParse);
+    auto* first = parse != nullptr ? ref_at<std::uint8_t*>(parse, 0) : nullptr;
     if (first == nullptr)
         return;
     std::uint8_t* p = first - kHeader;
@@ -197,8 +195,8 @@ void apply()
 void __fastcall opened_hook(void* handler, void* edx)
 {
     g_opened(handler, edx);
-    char* window = handler != nullptr ? at<char*>(handler, kHandlerWindow) : nullptr;
-    if (g_laid && window != nullptr && at<char*>(window, kWindowLayout) == g_layout) {
+    char* window = handler != nullptr ? ref_at<char*>(handler, kHandlerWindow) : nullptr;
+    if (g_laid && window != nullptr && ref_at<char*>(window, kWindowLayout) == g_layout) {
         g_set_cursor(window, nullptr, kEquip, 0);
         g_seen = window;
     }

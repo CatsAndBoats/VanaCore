@@ -9,6 +9,9 @@
 #include <exception>
 #include <regex>
 
+#include "../shared/vanacore/files.hpp"
+#include "../shared/vanacore/encoding.hpp" // (VanaCore App builds this file too, without src\shared on its path)
+
 #include "support_events.hpp"
 #include "zipread.hpp" // (crc32)
 
@@ -147,25 +150,9 @@ void u32(std::string& s, std::uint32_t v)
     u16(s, v & 0xFFFF), u16(s, v >> 16);
 }
 
-std::string utf8(const std::wstring& w)
-{
-    if (w.empty())
-        return {};
-    const int size = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(size, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), size, nullptr, nullptr);
-    return out;
-}
-
-std::wstring wide(const std::string& s, UINT page)
-{
-    if (s.empty())
-        return {};
-    const int size = MultiByteToWideChar(page, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(size, L'\0');
-    MultiByteToWideChar(page, 0, s.data(), static_cast<int>(s.size()), out.data(), size);
-    return out;
-}
+using encoding::narrow;
+using encoding::wide;
+using files::ends_with;
 
 // A file open while in scope
 class File {
@@ -202,7 +189,7 @@ public:
     void begin(const std::wstring& name, FILETIME written)
     {
         entry_ = {};
-        entry_.path = utf8(name);
+        entry_.path = narrow(name);
         entry_.at = size_;
         FILETIME local{};
         if (FileTimeToLocalFileTime(&written, &local))
@@ -326,12 +313,6 @@ void add(Zip& zip, const std::wstring& name, Source& source)
     } while (source.left > 0);
 }
 
-bool ends_with(const std::wstring& s, const wchar_t* tail)
-{
-    const std::size_t n = wcslen(tail);
-    return s.size() >= n && _wcsicmp(s.c_str() + s.size() - n, tail) == 0;
-}
-
 bool recent(FILETIME written)
 {
     FILETIME now{};
@@ -380,7 +361,7 @@ std::string without_logins(const std::string& bytes)
             out += line + L"\n";
         at = end + 1;
     }
-    return utf8(out);
+    return narrow(out);
 }
 
 std::vector<std::wstring> folders_in(const std::wstring& folder)

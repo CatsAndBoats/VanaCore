@@ -6,11 +6,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cwchar>
-#include <cwctype>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#include <vanacore/strings.hpp>
 
 #include "imports.hpp"
 #include "ini.hpp"
@@ -19,6 +20,7 @@
 namespace vanacore::inicache {
 namespace {
 
+using strings::lower;
 using GetString = DWORD(WINAPI*)(LPCWSTR, LPCWSTR, LPCWSTR, LPWSTR, DWORD, LPCWSTR);
 using GetInt = UINT(WINAPI*)(LPCWSTR, LPCWSTR, INT, LPCWSTR);
 using GetSection = DWORD(WINAPI*)(LPCWSTR, LPWSTR, DWORD, LPCWSTR);
@@ -47,13 +49,6 @@ std::atomic<unsigned> g_changes{1};                     // changed()'s count; th
 unsigned g_read = 0;
 WIN32_FILE_ATTRIBUTE_DATA g_stamp{}; // the copy's on the disk as it was read
 ULONGLONG g_looked = 0;
-
-std::wstring lower(std::wstring text)
-{
-    for (wchar_t& c : text)
-        c = static_cast<wchar_t>(std::towlower(c));
-    return text;
-}
 
 bool ours(LPCWSTR file)
 {

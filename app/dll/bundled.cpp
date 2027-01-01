@@ -10,6 +10,8 @@
 #include <cwctype>
 #include <iterator>
 
+#include "../../src/shared/vanacore/files.hpp"
+#include "../../src/shared/vanacore/strings.hpp"
 #include "net.h"
 #include "../exe/json.h"
 
@@ -18,6 +20,9 @@
 namespace vcapp::bundled {
 
 namespace {
+
+using vanacore::files::exists;
+using vanacore::strings::lower;
 
 constexpr char kRepo[] = "CatsAndBoats/cexi-addons";
 constexpr wchar_t kRaw[] = L"https://raw.githubusercontent.com/CatsAndBoats/cexi-addons/main/";
@@ -29,18 +34,6 @@ constexpr std::size_t kMostUnpacked = 256u << 20;
 constexpr const char* kTypes[] = {".lua", ".json", ".xml", ".xaml", ".txt", ".md", ".csv", ".ini", ".cfg", ".yml", ".yaml", ".tbl", ".addon", ".png",
                                   ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".ttf", ".otf", ".wav", ".ogg", ".mp3", ".html", ".htm", ".css"};
 constexpr const char* kBareNames[] = {"license", "licence", "copying", "notice", "authors", "contributors", "changelog", "readme", "version"};
-
-bool exists(const std::wstring& path)
-{
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
-
-std::string lower(std::string s)
-{
-    for (char& c : s)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 std::string narrow(const std::wstring& s) // (an addon's name: ASCII)
 {

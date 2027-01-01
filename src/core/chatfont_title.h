@@ -18,9 +18,9 @@ void read_title(const wchar_t* ini, const Want& look, bool off)
     const auto flag = [&](const wchar_t* suffix) { return GetPrivateProfileIntW(L"client", key(suffix).c_str(), 0, ini) != 0; };
     Want want = look;
     wchar_t text[128] = {};
-    GetPrivateProfileStringW(L"client", kTitlePrefix, L"", text, 128, ini);
+    GetPrivateProfileStringW(L"client", fonteverywhere::key(g_everywhere, kTitlePrefix).c_str(), L"", text, 128, ini);
     want.on = !off && _wcsicmp(text, L"game") != 0;
-    GetPrivateProfileStringW(L"client", key(L".family").c_str(), L"", text, 128, ini);
+    GetPrivateProfileStringW(L"client", fonteverywhere::key(g_everywhere, key(L".family")).c_str(), L"", text, 128, ini);
     if (text[0] != L'\0')
         want.family = text;
     want.bold = flag(L".bold"), want.italic = flag(L".italic"), want.upper = flag(L".uppercase");

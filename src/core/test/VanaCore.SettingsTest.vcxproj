@@ -56,6 +56,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\ini.hpp" />
+    <ClInclude Include="..\..\shared\vanacore\settings_file.hpp" />
     <ClInclude Include="..\settings.hpp" />
     <ClInclude Include="..\log.hpp" />
   </ItemGroup>

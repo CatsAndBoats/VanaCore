@@ -2281,7 +2281,9 @@ local RAISED = {
     -- names Windower registers and never raises (LuaCore.dll has no code that does): nothing to do for them
     ['hpmax change'] = true, ['lose experience'] = true, ['moonp change'] = true,
 }
-local handlers = {} -- event name -> list of { id, fn }
+-- event name -> list of { id, fn }. A list is never changed: a handler added or removed makes a new one (as vana.events' own),
+-- so an event goes through the list it found while its handlers register and unregister others.
+local handlers = {}
 local handler_names = {} -- id -> event name
 local next_id = 0
 local noted = {}
@@ -2322,7 +2324,7 @@ local function raise_changing(name, e)
             note_zone_in(e.data)
         end
     end
-    for _, handler in ipairs({ unpack(list) }) do
+    for _, handler in ipairs(list) do
         received_buffer = name == 'incoming chunk' and e.vana_chunk or nil
         local finished, result = vana.tasks.spawn(handler.fn, how.args(e))
         received_buffer = nil
@@ -2370,7 +2372,7 @@ local function hear_keyboard()
         local pressed = bit.band(lparam, 0x80000000) == 0
         local flags = key_flags()
         local taken = false
-        for _, handler in ipairs({ unpack(list) }) do
+        for _, handler in ipairs(list) do
             local finished, result = vana.tasks.spawn(handler.fn, dik, pressed, flags, blocked or taken)
             if finished and result == true then
                 taken = true
@@ -2453,11 +2455,12 @@ function windower.register_event(...)
     for i = 1, count - 1 do
         local name = tostring((select(i, ...))):lower()
         next_id = next_id + 1
-        handlers[name] = handlers[name] or {}
         -- the texts and images libraries' own mouse handler (it drags their boxes): a plain left press doesn't reach it
         local source = name == 'mouse' and getinfo(fn, 'S').source:lower() or ''
         local drags = source:find('[\\/]libs[\\/]texts%.lua$') ~= nil or source:find('[\\/]libs[\\/]images%.lua$') ~= nil
-        table.insert(handlers[name], { id = next_id, fn = fn, drags = drags })
+        local list = { unpack(handlers[name] or {}) }
+        list[#list + 1] = { id = next_id, fn = fn, drags = drags }
+        handlers[name] = list
         if name == 'mouse' then
             find_own_mouse()
             if not drags and refresh_prims ~= nil then
@@ -2485,7 +2488,9 @@ function windower.unregister_event(...)
         if name ~= nil then
             for position, handler in ipairs(handlers[name]) do
                 if handler.id == id then
-                    table.remove(handlers[name], position)
+                    local list = { unpack(handlers[name]) }
+                    table.remove(list, position)
+                    handlers[name] = list
                     break
                 end
             end
@@ -2505,7 +2510,7 @@ local function raise(name, ...)
         return false
     end
     local handled = false
-    for _, handler in ipairs({ unpack(list) }) do
+    for _, handler in ipairs(list) do
         local fn = handler.fn
         if name == 'load' and login_hidden then
             fn = function (...) -- (send_command: a task that was told it's at the title screen)
@@ -2735,7 +2740,7 @@ hear_mouse = function ()
         -- to the texts and images libraries' dragging, so a click on a text box stays the game's
         if (type == 1 or type == 3) and bit.band(modifiers or 0, 1) == 0 then
             local taken = false
-            for _, handler in ipairs({ unpack(handlers['mouse'] or {}) }) do
+            for _, handler in ipairs(handlers['mouse'] or {}) do
                 if not handler.drags then
                     local finished, result = vana.tasks.spawn(handler.fn, type, x, y, 0, blocked)
                     taken = taken or (finished and result == true)

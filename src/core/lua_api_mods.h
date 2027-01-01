@@ -33,6 +33,14 @@ int graphics_sky_clouds(lua_State* L)
     return 1;
 }
 
+// graphics.relief_textures(): Stone Relief's downloaded textures: "none" (not downloaded), "unread", "reading" (being unpacked),
+// "changed" (other files than the ones read) or "ready" (the /vana panel's Textures)
+int graphics_relief_textures(lua_State* L)
+{
+    lua_pushstring(L, graphics::relief_textures());
+    return 1;
+}
+
 // graphics.sand_here(): true while Living Sand is on and the zone has sand ground (the /vana panel's "Sand here")
 int graphics_sand_here(lua_State* L)
 {

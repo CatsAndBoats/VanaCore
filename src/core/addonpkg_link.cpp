@@ -23,16 +23,6 @@ bool starts_with_i(const std::wstring& text, const wchar_t* prefix)
     return text.size() >= n && _wcsnicmp(text.c_str(), prefix, n) == 0;
 }
 
-std::wstring size_text(std::uint64_t bytes)
-{
-    wchar_t text[32];
-    if (bytes >= 1024 * 1024)
-        swprintf_s(text, L"%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
-    else
-        swprintf_s(text, L"%llu KB", (bytes + 1023) / 1024);
-    return text;
-}
-
 int hex_digit(wchar_t c)
 {
     if (c >= L'0' && c <= L'9')
@@ -175,6 +165,16 @@ std::wstring http_get(Http& h, const std::wstring& url)
 
 } // namespace
 
+std::wstring size_text(std::uint64_t bytes)
+{
+    wchar_t text[32];
+    if (bytes >= 1024 * 1024)
+        swprintf_s(text, L"%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+    else
+        swprintf_s(text, L"%llu KB", (bytes + 1023) / 1024);
+    return text;
+}
+
 bool is_link(const std::wstring& text)
 {
     return starts_with_i(text, L"vanacore:");
@@ -277,7 +277,7 @@ std::wstring download(const std::wstring& url, const std::wstring& path, const s
         DeleteFileW(path.c_str());
         return why;
     }
-    const std::string zone = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=" + utf8(url) + "\r\n";
+    const std::string zone = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=" + narrow(url) + "\r\n";
     HANDLE mark = CreateFileW((path + L":Zone.Identifier").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (mark != INVALID_HANDLE_VALUE) {
         DWORD written = 0;

@@ -229,6 +229,7 @@ Addons can read and write it:
 ```lua
 vana.config.get(section, key[, default])   -- the value as text (UTF-8), or `default` (nil) if the key isn't set
 vana.config.set(section, key, value)       -- writes it (value as text; nil removes the key); true if written
+vana.config.set_all(list)                  -- sets each { section, key, value } of `list` in one write; true if written
 vana.config.game(name)                     -- the game's own setting as the ini hands it to the game ('0001', 'padmode000'), or nil
 vana.config.reload()                       -- takes the file up now (below); true if it was
 vana.config.info()                         -- { upstream, changed, file }
@@ -241,7 +242,8 @@ Every key is optional: what the file hasn't is VanaCore's default, so `get` retu
 
 **How a change reaches the running game.** The game works from a copy of the settings file made at start. A `set`
 goes to the copy at once and to the file three seconds later, and what reads the setting sees it at the next frame.
-Graphics settings apply at once after `vana.graphics.reload()`. A change made to the **file** by something else (an
+Graphics settings apply at once after `vana.graphics.reload()`. Each `set` writes the whole copy (some 10 ms), so set more
+than a few keys with one `set_all`. A change made to the **file** by something else (an
 editor, the launcher) isn't taken up by the running game unless `[client] ini.upstream=1` is set, `vana.config.reload()`
 is called, or the game restarts; `vana.config.info().changed` is true while the file holds something the game hasn't
 taken up, and `.file` names the file (the launcher gives each account its own, `vanacore.<hash>.ini`).

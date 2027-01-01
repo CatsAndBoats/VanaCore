@@ -2,17 +2,20 @@
 
 #include <lua.hpp>
 
-#include <cctype>
 #include <deque>
 #include <mutex>
 #include <string_view>
 #include <utility>
+
+#include <vanacore/strings.hpp>
 
 #include "addons.hpp"
 #include "lua_api.hpp"
 
 namespace vanacore::addonmsg {
 namespace {
+
+using strings::lower;
 
 struct Message {
     std::string to, from, topic;
@@ -29,14 +32,6 @@ std::mutex g_lock; // the queues (an addon may send from an event raised off the
 std::deque<Message> g_messages;
 size_t g_queued_bytes = 0; // the messages' costs, summed (kMaxQueuedBytes)
 std::deque<Notice> g_notices;
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 // How much of the limits one message has used
 struct Budget {

@@ -31,6 +31,9 @@ void modal(bool open);
 // game gets no mouse buttons at all, from DirectInput or its window's messages (a double click on a file in an import's
 // dialog clicked the game, or left it holding a click).
 bool modal_quiet();
+// Each frame: ends modal_quiet() once its time is up and the buttons are. The window asks it only as a button is pressed, when
+// one is always down: without this it never ended, and no click on the world reached the game again.
+void modal_frame();
 
 // Hides the key with `scan_code` (a DirectInput key code) from the game's DirectInput keyboard until
 // it's released: a key a bind took, the V of a Ctrl+V that VanaCore pasted with, so the game's own V
@@ -59,6 +62,7 @@ struct Controller {
     std::string name;
     std::string product;
     unsigned type = 0;
+    unsigned long usb = 0; // its USB ids: MAKELONG(vendor, product)
     bool opened = false;
     bool reading = false;
     bool xinput = false;
@@ -81,6 +85,7 @@ struct GameGamepad {
     bool known = false;
     bool on = false;
     bool xinput = false;
+    bool rumble = false; // force feedback, its second
 };
 GameGamepad game_gamepad();
 
@@ -108,6 +113,8 @@ bool apply_gamepad(const GamepadSettings& settings, std::string& why);
 void disable_gamepads(bool off);
 // true while no controller works (gamepad.disable, or gamepad.disableenumeration from the start)
 bool gamepads_disabled();
+// true while the game's controllers read as let go: disabled, or the game in the background with "works while inactive" off
+bool gamepads_quiet();
 
 // [input] keyboard.windowskeyenabled read again from the settings file (overlay's reload): live, no restart
 void reload(const wchar_t* ini);

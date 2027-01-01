@@ -18,6 +18,11 @@ bool search_window(const char* layout)
     return layout != nullptr && area_of(layout) == kSearch;
 }
 
+bool link_list_window(const char* layout)
+{
+    return layout != nullptr && link_list(layout);
+}
+
 bool labels_on()
 {
     return g_want[kButtons].on || g_want[kTitles].on || g_want[kMainMenu].on || g_want[kActionMenu].on || g_want[kSearch].on;
@@ -45,9 +50,17 @@ bool area_shadow(int area, Shadow& shadow)
 }
 
 namespace {
+// Where a shadow's picture goes: its pixels, their size and its place (shadow_picture's)
+struct Shaded {
+    std::vector<std::uint32_t>& pixels;
+    int& width;
+    int& height;
+    int& x;
+    int& y;
+};
+
 // `text` in `font` as a soft shadow, `edge` (null none) drawn into it: shadow_picture's
-bool shade(text::Style font, const Shadow& sh, const std::wstring& text, const text::Sprite* edge, float edge_opacity,
-           std::vector<std::uint32_t>& pixels, int& width, int& height, int& x, int& y)
+bool shade(text::Style font, const Shadow& sh, const std::wstring& text, const text::Sprite* edge, float edge_opacity, const Shaded& out)
 {
     font.stroke = static_cast<int>(std::ceil(sh.thick)), font.exact_stroke = sh.thick; // (fatter by the shadow's thickness)
     text::Sprite letters;
@@ -56,11 +69,11 @@ bool shade(text::Style font, const Shadow& sh, const std::wstring& text, const t
     if (c.w <= 0 || c.h <= 0)
         return false;
     // (the cut's ink is white with its coverage, premultiplied: the shadow is black with that coverage, straight alpha)
-    pixels.resize(c.ink.size());
+    out.pixels.resize(c.ink.size());
     for (std::size_t i = 0; i < c.ink.size(); ++i)
-        pixels[i] = c.ink[i] & 0xFF000000u;
-    width = c.w, height = c.h;
-    x = static_cast<int>(std::lround(c.x)), y = static_cast<int>(std::lround(c.y));
+        out.pixels[i] = c.ink[i] & 0xFF000000u;
+    out.width = c.w, out.height = c.h;
+    out.x = static_cast<int>(std::lround(c.x)), out.y = static_cast<int>(std::lround(c.y));
     return true;
 }
 } // namespace
@@ -74,7 +87,7 @@ bool shadow_picture(int area, const std::wstring& text, std::vector<std::uint32_
         return false;
     text::Style font = style_of(g_built[area], g_built_sy[area]); // (the letters as the area's are made)
     font.spacing = with.spacing;
-    return shade(font, sh, text, edge, edge != nullptr ? g_built[area].outline_opacity : 0.0f, pixels, width, height, x, y);
+    return shade(font, sh, text, edge, edge != nullptr ? g_built[area].outline_opacity : 0.0f, {pixels, width, height, x, y});
 }
 
 bool title_look(float sy, TitleLook& look)
@@ -103,5 +116,5 @@ bool title_shadow(float sy, const std::wstring& text, const text::Style& style, 
     Shadow sh;
     sh.blur = g_title.shadow_blur * sy, sh.thick = g_title.shadow_thick * sy, sh.opacity = g_title.shadow_opacity;
     sh.x = static_cast<int>(std::lround(g_title.shadow_x * sy)), sh.y = static_cast<int>(std::lround(g_title.shadow_y * sy));
-    return !text.empty() && shade(style, sh, text, nullptr, 0.0f, pixels, width, height, x, y);
+    return !text.empty() && shade(style, sh, text, nullptr, 0.0f, {pixels, width, height, x, y});
 }

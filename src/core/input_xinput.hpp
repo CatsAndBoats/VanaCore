@@ -1,5 +1,6 @@
 /* The game's XInput check, asked once per controller product: is_xinput_device, hook_is_xinput and searched_by_game.
  * FFXiMain.dll's IsXInputDevice (a WMI query over every PnP device) found in its search callback and hooked with a cache.
+ * recount_xinput: the game's count of the XInput controllers a search lists, started afresh for each search.
  * input.cpp includes this inside its namespace just before the controller search (enum_devices), which calls
  * hook_is_xinput at the game's own first search. It is no file of its own. */
 #pragma once
@@ -83,4 +84,29 @@ bool searched_by_game(LPDIENUMDEVICESCALLBACKA callback)
            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                               reinterpret_cast<LPCWSTR>(callback), &module) &&
            module == game;
+}
+
+// The slot the game asks XInput for is its count of the XInput controllers its search listed up to the picked one (the pad
+// object's 0xC9C, -1 before the first). It starts the count again only when its pad settings change, not when it searches
+// again for a picked controller that isn't there yet: each of those searches (one every 90 frames) counted another XInput
+// pad on, so the picked one was read from a slot that isn't its own once it was plugged in. Set back before every search
+// the game makes. The object is found in the search callback's own code (FUN_100057d0), its bytes checked first.
+// Automatic sets the count to 0 itself.
+void recount_xinput(LPDIENUMDEVICESCALLBACKA callback)
+{
+    constexpr BYTE kPadObject[] = {0x8B, 0x0D};                         // MOV ECX,[the pad object's pointer]
+    constexpr BYTE kCountClear[] = {0x89, 0x81, 0x9C, 0x0C, 0x00, 0x00}; // MOV [ECX+0xC9C],EAX
+    constexpr BYTE kCountOn[] = {0xFF, 0x80, 0x9C, 0x0C, 0x00, 0x00};    // INC [EAX+0xC9C]
+    __try {
+        const auto* code = reinterpret_cast<const BYTE*>(callback);
+        if (std::memcmp(code + 0x1D, kPadObject, sizeof kPadObject) != 0 ||
+            std::memcmp(code + 0x23, kCountClear, sizeof kCountClear) != 0 ||
+            std::memcmp(code + 0xBD, kCountOn, sizeof kCountOn) != 0)
+            return;
+        BYTE* const* object = nullptr;
+        std::memcpy(&object, code + 0x1F, sizeof object);
+        if (*object != nullptr)
+            *reinterpret_cast<int*>(*object + 0xC9C) = -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
 }

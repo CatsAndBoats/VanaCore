@@ -472,10 +472,9 @@ void pace_counters(double seconds)
 // The local player's entity, which the cutscene move help (smooth.h, eventMoveValue) never moves
 void note_player()
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    const bool known = game::party(members, alliance) && members[0].active && members[0].target_index != 0;
-    tf::g_truefpsPlayerIndex = known ? static_cast<long>(members[0].target_index) : -1;
+    game::PartyMember me;
+    const bool known = game::local_member(me) && me.active && me.target_index != 0;
+    tf::g_truefpsPlayerIndex = known ? static_cast<long>(me.target_index) : -1;
 }
 
 void log_boosts()

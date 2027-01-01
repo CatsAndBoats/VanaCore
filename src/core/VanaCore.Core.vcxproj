@@ -82,6 +82,7 @@ exit /b 0</Command>
     <ClCompile Include="addons.cpp" />
     <ClCompile Include="addonmsg.cpp" />
     <ClCompile Include="addonpkg.cpp" />
+    <ClCompile Include="addonpkg_elsewhere.cpp" />
     <ClCompile Include="addonpkg_link.cpp" />
     <ClCompile Include="addonpkg_lua.cpp" />
     <ClCompile Include="addonpkg_win.cpp" />
@@ -110,6 +111,7 @@ exit /b 0</Command>
     <ClCompile Include="d3d8_object.cpp" />
     <ClCompile Include="stray_d3d8.cpp" />
     <ClCompile Include="fishing.cpp" />
+    <ClCompile Include="rumble.cpp" />
     <ClCompile Include="autologin.cpp" />
     <ClCompile Include="titleart.cpp" />
     <ClCompile Include="titlebuttons.cpp" />
@@ -242,6 +244,7 @@ exit /b 0</Command>
     <ClCompile Include="gmicons.cpp" />
     <ClCompile Include="graphics.cpp" />
     <ClCompile Include="grass_assets.cpp" />
+    <ClCompile Include="greylabels.cpp" />
     <ClCompile Include="birds_assets.cpp" />
     <ClCompile Include="bare_ground.cpp" />
     <ClCompile Include="grass_floors.cpp" />
@@ -444,6 +447,11 @@ exit /b 0</Command>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\vanacore\boot_info.hpp" />
+    <ClInclude Include="..\shared\vanacore\ellipsis.hpp" />
+    <ClInclude Include="..\shared\vanacore\encoding.hpp" />
+    <ClInclude Include="..\shared\vanacore\files.hpp" />
+    <ClInclude Include="..\shared\vanacore\settings_file.hpp" />
+    <ClInclude Include="..\shared\vanacore\strings.hpp" />
     <ClInclude Include="..\shared\vanacore\tls.hpp" />
     <ClInclude Include="..\shared\vanacore\tls_bundled.hpp" />
     <ClInclude Include="..\shared\vanacore\version.hpp" />
@@ -451,9 +459,13 @@ exit /b 0</Command>
     <ClInclude Include="addons_hold.h" />
     <ClInclude Include="addonmsg.hpp" />
     <ClInclude Include="addonpkg.hpp" />
+    <ClInclude Include="addonpkg_elsewhere.hpp" />
     <ClInclude Include="addonpkg_link.hpp" />
     <ClInclude Include="addonpkg_lua.hpp" />
     <ClInclude Include="addonpkg_moves.h" />
+    <ClInclude Include="mem.hpp" />
+    <ClInclude Include="menulists.hpp" />
+    <ClInclude Include="numbers.hpp" />
     <ClInclude Include="relief_pack.hpp" />
     <ClInclude Include="zipread.hpp" />
     <ClInclude Include="support.hpp" />
@@ -509,6 +521,7 @@ exit /b 0</Command>
     <ClInclude Include="dxvk.hpp" />
     <ClInclude Include="stray_d3d8.hpp" />
     <ClInclude Include="fishing.hpp" />
+    <ClInclude Include="rumble.hpp" />
     <ClInclude Include="autologin.hpp" />
     <ClInclude Include="titleart.hpp" />
     <ClInclude Include="titleart_scene.h" />
@@ -524,6 +537,8 @@ exit /b 0</Command>
     <ClInclude Include="buttonspace.hpp" />
     <ClInclude Include="outline.hpp" />
     <ClInclude Include="addonbox.hpp" />
+    <ClInclude Include="compat\file_redirects.h" />
+    <ClInclude Include="compat\plugin_list.hpp" />
     <ClInclude Include="compat\plugin_move.hpp" />
     <ClInclude Include="targetwin.hpp" />
     <ClInclude Include="mapwin.hpp" />
@@ -560,7 +575,10 @@ exit /b 0</Command>
     <ClInclude Include="jplabels_data.h" />
     <ClInclude Include="chatfont_wide.h" />
     <ClInclude Include="chatfont_shadow.h" />
+    <ClInclude Include="chatfont_tips.h" />
     <ClInclude Include="chatfont_title.h" />
+    <ClInclude Include="fonteverywhere.hpp" />
+    <ClInclude Include="titlebuttons_look.h" />
     <ClInclude Include="titlebuttons_sample.h" />
     <ClInclude Include="chatfont_whole.h" />
     <ClInclude Include="chat_lineheight.h" />
@@ -570,6 +588,7 @@ exit /b 0</Command>
     <ClInclude Include="lua_api_debug.h" />
     <ClInclude Include="lua_api_gradient.h" />
     <ClInclude Include="lua_api_clients.h" />
+    <ClInclude Include="lua_api_options.h" />
     <ClInclude Include="lua_api_target.h" />
     <ClInclude Include="lua_api_treasure.h" />
     <ClInclude Include="lua_api_mods.h" />
@@ -666,6 +685,7 @@ exit /b 0</Command>
     <ClInclude Include="gamewin_players.h" />
     <ClInclude Include="graphics.hpp" />
     <ClInclude Include="grass_assets.hpp" />
+    <ClInclude Include="greylabels.hpp" />
     <ClInclude Include="birds_assets.hpp" />
     <ClInclude Include="bare_ground.hpp" />
     <ClInclude Include="grass_floors.hpp" />

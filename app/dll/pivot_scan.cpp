@@ -4,10 +4,13 @@
 
 #include <algorithm>
 #include <cwctype>
+#include "../../src/shared/vanacore/files.hpp"
 
 namespace vcapp::pivot_scan {
 
 namespace {
+
+using vanacore::files::is_folder;
 
 constexpr int kDeep = 4;    // folders down from the root an overlay is looked for
 constexpr int kMost = 4000; // folders looked in, in all: a root that's a whole drive doesn't hold the window up for long
@@ -17,12 +20,6 @@ std::wstring lower(std::wstring text)
     for (wchar_t& c : text)
         c = c == L'/' ? L'\\' : static_cast<wchar_t>(std::towlower(c));
     return text;
-}
-
-bool is_folder(const std::wstring& path)
-{
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
 // `name` (lower case) is `stem` and a number or nothing: rom, rom2, sound9

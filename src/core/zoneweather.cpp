@@ -81,12 +81,6 @@ struct Read
 std::mutex g_lock;
 std::unordered_map<int, Read> g_read; // zone -> what its DAT says
 
-// The zone's model DAT: file id 100 + the zone below 0x100, 0x147B3 + (zone - 0x100) from there (as zonelines.cpp)
-std::uint32_t zone_model(int zone)
-{
-    return zone < 0x100 ? 100u + static_cast<std::uint32_t>(zone) : 0x147B3u + static_cast<std::uint32_t>(zone - 0x100);
-}
-
 int folder_weather(const std::array<char, 4>& id)
 {
     for (std::size_t i = 0; i < kFolders.size(); ++i) {
@@ -158,7 +152,7 @@ Read lookup(int zone)
         if (found != g_read.end())
             return found->second;
     }
-    const std::wstring path = dats::path(zone_model(zone));
+    const std::wstring path = dats::path(dats::zone_model(zone));
     if (path.empty())
         return {};
     Read out = read_weathers(path);

@@ -20,6 +20,8 @@
 namespace vanacore::casters {
 namespace {
 
+using scan::call_target;
+
 // Why: the sun's shadow maps are drawn from what the game drew this frame, and the game draws only what its camera sees. A building
 // beside or behind the camera, whose shadow falls into view, cast nothing until it had been in view once and the shadow cache kept
 // it: over Port Jeuno (2026-11-02), moving the camera up 3.5 units made the game draw a building it had left out (7 pieces at
@@ -472,13 +474,6 @@ bool hook_slot_end(std::uintptr_t site)
     VirtualProtect(reinterpret_cast<void*>(at), kSlotEndSize, protect, &protect);
     FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), kSlotEndSize);
     return true;
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
 }
 
 void install()

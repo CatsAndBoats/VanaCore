@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <commdlg.h>
+#include <objbase.h>
 
 #include <lua.hpp>
 
@@ -14,6 +15,7 @@
 #include <string>
 
 #include "addonpkg.hpp"
+#include "addonpkg_elsewhere.hpp"
 #include "addons.hpp"
 #include "lua_api.hpp"
 #include "plugins.hpp"
@@ -73,13 +75,44 @@ bool read_options(lua_State* L, int at, Options& o)
     return true;
 }
 
+// The options' `into`: another VanaCore's folder, for the package to go in (package_into's). Empty: this one.
+std::wstring read_into(lua_State* L, int at)
+{
+    std::wstring into;
+    if (lua_type(L, at) != LUA_TTABLE)
+        return into;
+    lua_getfield(L, at, "into");
+    if (lua_type(L, -1) == LUA_TSTRING)
+        into = wide(lua_tostring(L, -1));
+    lua_pop(L, 1);
+    return into;
+}
+
+// vana.addons.package_into([now]): Windows' folder dialog for the VanaCore a package is to go in, opened at `now` (this
+// one's folder by default; the game's thread waits in it): its folder, and true when it's this game's own; nil when none was
+// picked
+int package_into(lua_State* L)
+{
+    const std::wstring now = wide(luaL_optstring(L, 1, ""));
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const std::wstring dir = pick_install(GetForegroundWindow(), now.empty() ? home() : now);
+    if (SUCCEEDED(com))
+        CoUninitialize();
+    if (dir.empty())
+        return 0;
+    const std::string text = narrow(dir);
+    lua_pushlstring(L, text.data(), text.size());
+    lua_pushboolean(L, _wcsicmp(dir.c_str(), home().c_str()) == 0);
+    return 2;
+}
+
 // vana.addons.package_waiting(): the next package in addons\install\ (claimed by this game until package_done), or nil
 int package_waiting(lua_State* L)
 {
     const std::wstring path = next_waiting();
     if (path.empty())
         return 0;
-    const std::string text = utf8(path);
+    const std::string text = narrow(path);
     lua_pushlstring(L, text.data(), text.size());
     return 1;
 }
@@ -89,19 +122,21 @@ int package_waiting(lua_State* L)
 // when it can be installed), plugin (nil for an addon; a plugin's kind, "ashita" or "windower", '' when its DLL is
 // neither's), place (the plugins folder a plugin goes in: "vanacore", "ashita" or "windower"), dir (the addons folder an
 // addon goes in), moves_from (the folder a copy of it moves out of, to the backups; nil for none) }; nil and why when it isn't a package. `options` (VanaStore's): a
-// table of framework, name, root and sha256, as addonpkg.hpp's Options says.
+// table of framework, name, root and sha256, as addonpkg.hpp's Options says; and `into`, another VanaCore's folder: what's said
+// is then of that one (never loaded here), with `running` true while a game runs from it.
 int package_info(lua_State* L)
 {
     Package p;
     Options o;
     const Options* opts = read_options(L, 2, o) ? &o : nullptr;
-    if (!inspect(home(), wide(luaL_checkstring(L, 1)), p, false, opts)) {
+    const std::wstring into = read_into(L, 2);
+    if (!inspect(into.empty() ? home() : into, wide(luaL_checkstring(L, 1)), p, false, opts)) {
         lua_pushnil(L);
         lua_pushlstring(L, p.problem.data(), p.problem.size());
         return 2;
     }
     lua_newtable(L);
-    field(L, "path", utf8(p.path));
+    field(L, "path", narrow(p.path));
     field(L, "name", p.name);
     field(L, "title", p.title.empty() ? p.name : p.title);
     field(L, "version", p.version);
@@ -122,19 +157,54 @@ int package_info(lua_State* L)
     if (!p.moves_from.empty())
         field(L, "moves_from", p.moves_from);
     field(L, "dir", p.dir);
-    lua_pushboolean(L, loaded(p));
+    lua_pushboolean(L, into.empty() && loaded(p));
     lua_setfield(L, -2, "loaded");
+    lua_pushboolean(L, !into.empty() && game_running(into));
+    lua_setfield(L, -2, "running");
     return 1;
 }
 
+// package_install into another VanaCore, `into`
+int install_elsewhere(lua_State* L, const std::wstring& into, const Options* opts)
+{
+    const std::wstring path = wide(luaL_checkstring(L, 1));
+    lua_getfield(L, 2, "at_start");
+    const bool at_start = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    Package p;
+    std::string error;
+    const char* how = "installed";
+    if (!inspect(into, path, p, false, opts) || !p.problem.empty())
+        error = p.problem;
+    else if (game_running(into))
+        how = queue(into, path, error) ? "waiting" : "";
+    else if (install(into, p, error, opts)) {
+        error.clear();
+        if (at_start && load_at_start(into, p.name, start_script(into), p.host, p.dir))
+            how = "at_start";
+    }
+    if (!error.empty()) {
+        lua_pushnil(L);
+        lua_pushlstring(L, error.data(), error.size());
+        return 2;
+    }
+    lua_pushboolean(L, 1);
+    lua_pushstring(L, how);
+    return 2;
+}
+
 // vana.addons.package_install(path[, options]): installs it (the addon or plugin unloaded first: refused while it's
-// loaded). true, or nil and why. `options` as package_info's.
+// loaded). true, or nil and why. `options` as package_info's. With `into` it goes in that VanaCore, and `at_start` true has
+// its boot script load it: true and "installed" or "at_start" (the script does); or, a game running from there, it's left in
+// that game's inbox, where it asks: true and "waiting".
 int package_install(lua_State* L)
 {
     Package p;
     Options o;
     const Options* opts = read_options(L, 2, o) ? &o : nullptr;
     std::string error;
+    if (const std::wstring into = read_into(L, 2); !into.empty())
+        return install_elsewhere(L, into, opts);
     if (!inspect(home(), wide(luaL_checkstring(L, 1)), p, false, opts))
         error = p.problem;
     else if (!p.problem.empty())
@@ -253,7 +323,7 @@ int package_pick(lua_State* L)
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&dialog))
         return 0;
-    const std::string text = utf8(picked);
+    const std::string text = narrow(picked);
     lua_pushlstring(L, text.data(), text.size());
     return 1;
 }
@@ -295,6 +365,7 @@ void open_lua(lua_State* L)
         {"package_done", &package_done},       {"package_release", &package_release}, {"package_pick", &package_pick},
         {"load_at_start", &package_load_at_start}, {"package_update_self", &package_update_self},
         {"package_update_result", &package_update_result}, {"plugin_at_start", &package_plugin_at_start},
+        {"package_into", &package_into},
     };
     for (const luaL_Reg& f : functions) {
         lua_pushcfunction(L, f.func);

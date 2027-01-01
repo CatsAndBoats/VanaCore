@@ -11,10 +11,13 @@
 #include "graphics.hpp"
 #include "ini.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 
 namespace vanacore::game_config {
 namespace {
+
+using mem::read;
 
 // FsConfig::getConfig (FFXiMain.dll): mov ecx, [config]; test ecx, ecx; jz; push [esp+4]; call
 // findConfigSubject; ret. The global it reads is the config object: +4 its table of options.
@@ -33,6 +36,9 @@ using SetConfigFn = int(__cdecl*)(int option, int value);
 // The game's shadows (Config: Shadows): 0 Normal, 1 Off, 2 High
 constexpr int kShadowsOption = 58;
 constexpr int kShadowsOff = 1;
+
+// cnf.dat's own marks ("stak", 2, "shin"), which the game checks its layout by as it loads one: 161 to 163
+constexpr int kLayoutFirst = 161, kLayoutLast = 163;
 
 SetConfigFn g_set = nullptr;
 
@@ -58,13 +64,6 @@ bool g_searched = false;
 std::uintptr_t g_table = 0;         // the table last read
 std::vector<std::uint8_t> g_last;   // its bytes then
 ULONGLONG g_next_look = 0;
-
-bool read(void* out, std::uintptr_t from, std::size_t size)
-{
-    SIZE_T got = 0;
-    return from != 0 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(from), out, size, &got) &&
-           got == size;
-}
 
 std::int32_t field(const std::vector<std::uint8_t>& table, int option, std::size_t offset)
 {
@@ -127,6 +126,38 @@ void shadows(std::int32_t now)
 }
 
 } // namespace
+
+bool player_options(std::vector<Option>& out)
+{
+    out.clear();
+    if (!g_searched)
+        find();
+    std::uintptr_t object = 0, table = 0;
+    std::vector<std::uint8_t> bytes(kOptions * kEntry);
+    if (g_set == nullptr || !read(&object, g_config_global, sizeof object) || !read(&table, object + 4, sizeof table) ||
+        !read(bytes.data(), table, bytes.size()))
+        return false;
+    for (int i = 0; i < kOptions; ++i) {
+        const int number = field(bytes, i, 4);
+        if (number == i && field(bytes, i, 0xc) == kSavedType && number != kShadowsOption &&
+            (number < kLayoutFirst || number > kLayoutLast))
+            out.push_back({number, field(bytes, i, 8)});
+    }
+    return !out.empty();
+}
+
+int set_player_options(const std::vector<Option>& options)
+{
+    std::vector<Option> now;
+    if (!player_options(now))
+        return -1;
+    int changed = 0;
+    for (const Option& own : now)
+        for (const Option& wanted : options)
+            if (wanted.number == own.number && wanted.value != own.value && g_set(own.number, wanted.value) > 0)
+                ++changed;
+    return changed;
+}
 
 void install(const wchar_t* ini)
 {

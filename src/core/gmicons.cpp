@@ -3,7 +3,6 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -13,6 +12,9 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+
+#include <vanacore/files.hpp>
+#include <vanacore/strings.hpp>
 
 #include "client.hpp"
 #include "d3d8.hpp"
@@ -24,6 +26,9 @@
 
 namespace vanacore::gmicons {
 namespace {
+
+using files::this_module;
+using strings::lower;
 
 // The game's GM icon before an entity's name, as its status icon picker (FFXiMain.dll+0x97310) has it: the GM level
 // (+0x128 >> 11 & 7; none while +0x12C has 0x40000) and that level's glyph (the table at FFXiMain.dll+0x35962C in
@@ -77,21 +82,6 @@ struct Vertex {
     DWORD colour;
     float u, v;
 };
-
-HMODULE self()
-{
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&self), &module);
-    return module;
-}
-
-std::string lower(std::string text)
-{
-    for (char& c : text)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
 
 // This server's staff (client::server()) from GM_LIST into g_staff; false when it isn't listed
 bool read_staff()
@@ -159,7 +149,7 @@ void load()
                    client::server().empty() ? "none given" : client::server().c_str());
         return;
     }
-    const HMODULE module = self();
+    const HMODULE module = this_module();
     image::Pixels pixels[kIcons];
     std::thread([&] {
         for (int i = 0; i < kIcons; ++i)

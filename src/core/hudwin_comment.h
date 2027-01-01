@@ -5,6 +5,8 @@
 
 namespace {
 
+using vanacore::scan::call_target;
+
 // The Check window's cursor moved (its handler's slot 0x1C, 0x10133430, __thiscall; read 2026-11-09): on a row that's no
 // item (View Wares) it closes the item's details and opens the comment box (CreateDrawMenu "menu    comment ", 1, 0); on
 // an item it closes the comment box (DestroyDrawMenu, the comment's window, 1) and opens the item's details, so the
@@ -35,13 +37,6 @@ AreaHide g_area_hide = nullptr;
 bool g_keep_comment = false; // commentwin.keep
 bool g_comment_tried = false;
 
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), sizeof rel);
-    return call + 5 + rel;
-}
-
 // While commentwin.keep is on the comment box stays up as the cursor goes onto an item
 void __fastcall close_comment_hook(void* manager, void*, void* window, int wait)
 {
@@ -55,7 +50,7 @@ char* __fastcall open_comment_hook(void* manager, void*, const char* name, int a
 {
     if (g_keep_comment) {
         char* open = open_window(kCommentName);
-        if (open != nullptr && at<std::uint8_t>(open, kWinDestroyed) == 0)
+        if (open != nullptr && ref_at<std::uint8_t>(open, kWinDestroyed) == 0)
             return open;
     }
     return g_open_comment(manager, name, a, b);

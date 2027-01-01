@@ -1,5 +1,9 @@
 #pragma once
 
+#include <windows.h>
+
+#include <cwchar>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -46,8 +50,9 @@ bool set(const std::wstring& path, const wchar_t* section, const wchar_t* key, c
 bool set(const std::wstring& path, const std::vector<Change>& changes);
 
 // The copy's changes the file is still to get, written to it (all at once): once 3 seconds have passed since the last,
-// or now. Once a frame (settings::tick); drop_copy writes them first.
-void save(bool now = false);
+// or now. Once a frame (settings::tick); drop_copy writes them first. False when the file couldn't be written: they're kept,
+// and tried again 3 seconds later.
+bool save(bool now = false);
 
 // Whether the copy has changes the file is still to get.
 bool waiting();
@@ -73,8 +78,9 @@ bool hold(const std::vector<Change>& changes);
 int release();
 bool held(const std::wstring& section, const std::wstring& key);
 
-// Deletes the copy and forgets it, after the changes still to be saved are. For the end of the game.
-void drop_copy();
+// Deletes the copy and forgets it, after the changes still to be saved are (tried for a second and a half while the file
+// can't be written). For the end of the game. Returns the changes that couldn't be saved.
+std::vector<Change> drop_copy();
 
 // `written` is called after each file these functions write (set, save, store, drop_copy), once it's in place:
 // inicache.cpp reads the copy whole again then.
@@ -84,5 +90,17 @@ void on_write(void (*written)());
 // sun_gate, [graphics] grass.rings.show, grass.cover.show, collision.show, collision.camera), so every game starts without one. settings.cpp leaves
 // them out of a new copy.
 bool session_only(const std::wstring& section, const std::wstring& key);
+
+// [client] `key` from the file at `ini`: `fallback` when it's unset or not a number, else between `low` and `high`
+inline double number(const std::wstring& key, double fallback, double low, double high, const wchar_t* ini)
+{
+    wchar_t text[32] = {};
+    GetPrivateProfileStringW(L"client", key.c_str(), L"", text, 32, ini);
+    if (text[0] == 0)
+        return fallback;
+    wchar_t* end = nullptr;
+    const double value = std::wcstod(text, &end);
+    return end != text ? std::clamp(value, low, high) : fallback;
+}
 
 } // namespace vanacore::ini

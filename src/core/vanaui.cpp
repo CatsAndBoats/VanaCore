@@ -7,6 +7,8 @@
 #include <cmath>
 #include <string>
 
+#include <vanacore/encoding.hpp>
+
 #include "layout.hpp"
 
 namespace vanacore::vanaui {
@@ -35,13 +37,7 @@ Fonts g_fonts;
 
 namespace {
 
-std::string narrow(const std::wstring& text)
-{
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
 
 ImFont* add_font(const wchar_t* file)
 {

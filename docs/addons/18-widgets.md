@@ -303,6 +303,8 @@ the player's own game shows it. `index` is the character's target index: the pla
 - `match`: `true` for each part in its own texture's colours in place of `color`.
 - `strength`: 0 to 4 (1). 0 shows nothing.
 - `size`: how far it reaches, 0.25 to 3 times the usual (1). Up to four sizes show at once; any more go with the nearest of them.
+- `start`, `finish`: the part of a weapon in either hand that glows, from 0, the end by the hand, to 1, its tip (0 and 1: all of it).
+  At least 0.05 apart. Other pieces glow whole. Newer than the rest: there when `vana.world.weapon_parts` is `true`.
 - `resolution`: how finely the glow is drawn, 1 to 4 (2). Finer keeps closer to the shape and costs the graphics card more. It's
   one for the whole screen: the finest asked for.
 - `pieces`: a look for each piece in place of `slots`, by its name:
@@ -345,12 +347,17 @@ vana.world.trail(me)   -- off that character
 vana.world.trail()     -- off everyone this addon has one on
 ```
 
-A trail of light after a character's weapon as it swings; one that's carried, or held still, leaves none. It starts at the hand and
-goes the way the weapon points.
+A trail of light after a character's weapon as it swings; one that's carried, or held still, leaves none. It starts at the hand
+and goes to the tip of the weapon, as long as the one that's held is.
 
 - `slots`: `'main'`, `'sub'` or both (both).
 - `color`, `color2`: as it starts, and as it fades (`color`). `'#RRGGBB'`.
-- `length`: how long the weapon is, 0.1 to 5 yalms from the hand (1.1). On a light saber it's the saber's.
+- `start`, `finish`: the part of the weapon that leaves it, from 0, the end by the hand, to 1, its tip. Without `start` it's from the hand
+  itself, which on an axe or a polearm is some way up the shaft; without `finish` it's to the tip. At least 0.05 apart. On a light saber
+  they're parts of its blade.
+- `length`: how far from the hand the tip is taken to be, 0.1 to 5 yalms, in place of the weapon's own. On a light saber it's the saber's.
+- `start`, `finish` and the weapon's own length are there when `vana.world.weapon_parts` is `true`. A VanaCore from before takes every
+  weapon to be 1.1 yalms long without `length`.
 - `time`: seconds until it's gone, 0.05 to 2 (0.3).
 - `strength`: 0 to 4 (1).
 - `style`: what it looks like (`'soft'`):
@@ -397,6 +404,8 @@ A light saber in place of a character's weapon, which isn't drawn while it's on.
   or less makes all of it bigger or smaller. Those on a shaft keep the hilt where it's held, claws have none, and with `hilt` `false`
   the shaft is of light too. It came with the hilts, in 0.9.104.
 - `lit`: `false` draws the blade in, and `true` out again; its hilt stays (`true`).
+- `length2`, `width2`, `strength2`, `lit2`: the other hand's (those of the main hand). Newer than the rest: a VanaCore from before
+  them gives both hands the main hand's.
 
 ## Elements: `vana.world.element`
 

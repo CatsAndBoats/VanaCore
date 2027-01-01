@@ -6,6 +6,8 @@
 #include <cstring>
 #include <string>
 
+#include <vanacore/files.hpp>
+
 #include "log.hpp"
 #include "packets.hpp"
 #include "plugins.hpp"
@@ -13,6 +15,9 @@
 
 namespace vanacore::packetflow {
 namespace {
+
+using files::written_at;
+using scan::call_target;
 
 // FFXiMain.dll's check before it sends a buffer: mov eax,[esi+417Ch] (the wait); push eax; push 0; call check;
 // add esp,0Ch; test al,al; je (not yet). The call is 9 bytes in: it's sent to send_check() in place of the game's check.
@@ -57,13 +62,6 @@ bool __cdecl send_check(std::uint32_t first, std::int32_t wait, std::uint32_t th
     if (send)
         g_awaiting.store(true, std::memory_order_relaxed);
     return send;
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t offset = 0;
-    std::memcpy(&offset, reinterpret_cast<const void*>(call + 1), sizeof offset);
-    return call + 5 + offset;
 }
 
 void find()
@@ -117,13 +115,6 @@ void hold_plugin(bool on)
         plugins::release("packetflow");
 }
 
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
-}
-
 void read_settings()
 {
     g_enabled = GetPrivateProfileIntW(L"client", L"packetflow", 1, g_ini.c_str()) != 0;
@@ -141,7 +132,7 @@ void install(const wchar_t* ini)
     g_ini = ini != nullptr ? ini : L"";
     if (g_ini.empty())
         return;
-    g_ini_time = ini_time();
+    g_ini_time = written_at(g_ini);
     read_settings();
     hold_plugin(g_enabled); // before boot.txt's /load packetflow
 }
@@ -153,7 +144,7 @@ void on_frame()
     const ULONGLONG tick = GetTickCount64();
     if (tick >= g_next_check) {
         g_next_check = tick + 500;
-        const FILETIME time = ini_time();
+        const FILETIME time = written_at(g_ini);
         if (CompareFileTime(&time, &g_ini_time) != 0) {
             g_ini_time = time;
             read_settings();

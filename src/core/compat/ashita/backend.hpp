@@ -7,14 +7,20 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
+
+#include <vanacore/strings.hpp>
 
 #include "abi.hpp"
 
 namespace vanacore::ashita {
 
 namespace FFXI = sdk::Ashita::FFXI;
+
+// The game's entity at `index` of its table, or null (memory.cpp)
+FFXI::entity_t* entity_at(std::uint32_t index);
 
 // One interface version's objects, as plugins of that version see them. A singleton's context
 // points to its version's Links; a font's or primitive's to its own state (which points here).
@@ -150,6 +156,6 @@ bool drag_objects(int type, int x, int y);
 
 // Case-insensitive ASCII comparison.
 bool same(std::string_view a, std::string_view b);
-std::string lower(std::string_view text);
+using strings::lower;
 
 } // namespace vanacore::ashita

@@ -70,6 +70,7 @@ struct Seen {
     bool gave_valid = false;
     bool echo = false;      // last frame its addon asked for where it went the frame before (see addon_places)
     bool move = false;      // set() moved it: put at its entry's x, y at its next Begin
+    bool menu = false;      // a list or menu, open where its addon puts it whatever place it has here (opens_as_menu)
     int focus_frame = -10;  // the last frame its addon asked for the focus (SetNextWindowFocus)
     ImVec2 pos{}, size{};   // as the last frame it was drawn in ended
     ImGuiWindow* window = nullptr; // ImGui's, once begun
@@ -894,36 +895,39 @@ int before_begin(const char* name, const std::string& owner)
     bool addon_placed = false;
     const ImVec2 top_left = placed_at(window, addon_placed);
     attach(s, entry_of(name), addon_placed, top_left, next_size(window), appearing);
+    if (appearing)
+        s.menu = opens_as_menu(s, addon_placed, top_left, next_size(window));
     account_window(name, s, appearing);
     Entry* e = entry_of(name);
     const bool move = std::exchange(s.move, false);
+    Entry* place = s.menu ? nullptr : e; // what's set for where it goes
 
     // its place: what its addon gives moved by the offset; a placed one put back where it was set as it appears (or at
     // once, moved from the Layout tab), unless its addon places it every frame
     if (addon_placed) {
         ImGuiNextWindowData& next = g.NextWindowData;
-        const ImVec2 d = addon_places(name, s, e, top_left, next.PosVal);
+        const ImVec2 d = addon_places(name, s, place, top_left, next.PosVal);
         next.PosVal.x += d.x;
         next.PosVal.y += d.y;
     } else if (s.placed_frame < frame - 1) {
         s.gave_valid = false;
         s.pinned = false;
-        if (e != nullptr && !e->placed && !appearing && window != nullptr) {
+        if (place != nullptr && !place->placed && !appearing && window != nullptr) {
             // its addon stopped placing it: ImGui does now, from where it is
-            e->placed = true;
-            e->x = window->Pos.x;
-            e->y = window->Pos.y;
-            e->dx = e->dy = 0;
+            place->placed = true;
+            place->x = window->Pos.x;
+            place->y = window->Pos.y;
+            place->dx = place->dy = 0;
             touch(name, kPlace);
         }
     }
     g_begin_free = false;
-    if (e != nullptr && e->placed && (appearing || move) && !(addon_placed && s.pinned))
-        ImGui::SetNextWindowPos(whole(ImVec2(e->x, e->y)), ImGuiCond_Always);
+    if (place != nullptr && place->placed && (appearing || move) && !(addon_placed && s.pinned))
+        ImGui::SetNextWindowPos(whole(ImVec2(place->x, place->y)), ImGuiCond_Always);
     else
         note_free(name, window, appearing);
     const float scale = scale_of(s, e, window);
-    const ImVec2 moved = e != nullptr ? ImVec2(e->dx, e->dy) : ImVec2(0, 0);
+    const ImVec2 moved = place != nullptr ? ImVec2(place->dx, place->dy) : ImVec2(0, 0);
     widen_clip(name, scale, shown_from(s, ImVec2(top_left.x + moved.x, top_left.y + moved.y), scale));
     return flags_of(e);
 }

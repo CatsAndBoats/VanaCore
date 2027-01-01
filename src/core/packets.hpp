@@ -54,6 +54,8 @@ std::uintptr_t game_function(bool incoming);
 // (`in_world` false) yet. Ashita's login status reads 1 ("loading") then, not 0 (the title screen): addons such as FancyChat
 // treat 0 as a logout and reload themselves. Any thread.
 bool zoning(bool in_world);
+// The same for a caller that hasn't looked: the player is looked for only once a zone-out has come. Any thread.
+bool zoning();
 
 // How long ago (ms) the server's last packet came; 0 before the first. A connection that is lost keeps growing it (the game
 // itself gives up on the server after 90 s). Any thread.
@@ -63,6 +65,8 @@ unsigned long long server_silence();
 // zone the server's zone-in packet (0x00A) named, until the list has it. The list only catches up once the new zone has
 // loaded, seconds after the packet, so addons that wait a moment after 0x00A to read the zone (zonename) read the last one.
 std::uint16_t player_zone(std::uint16_t listed);
+// ... given the list as it is now
+std::uint16_t player_zone();
 
 // Whether the player is in their own Mog House, as the server's last zone-in packet (0x00A) said (its byte 0x80: 1 there, 2
 // elsewhere); false before one came, and in the Mog Garden, which it flags the same but is an outdoor zone. Any thread.

@@ -206,18 +206,23 @@ local controllers, xinput, xinput_reading = vana.gamepad.list([refresh])
 --   as padguid000; opened: the game made a device for it this session; reading: the game reads it now, through
 --   DirectInput; xinput: an XInput controller)
 -- xinput: { connected0, connected1, connected2, connected3 }; xinput_reading: the slots the game reads a pad from now
-vana.gamepad.game()              -- { known, on, xinput }: the game's gamepad switch and XInput switch as they are now
+vana.gamepad.game()              -- { known, on, xinput, rumble }: the game's gamepad, XInput and force feedback switches as they are now
 vana.gamepad.select(guid)        -- the game uses that controller now; true, or false and why
 vana.gamepad.apply({ mode = , buttons = , buttons_ex = , guid = })   -- the pad's settings as vanacore.ini's [ffxi] has them; fields left out stay
 vana.gamepad.bindings()          -- { xinput, confirm, cancel, menu, options }: the game's own buttons (-1 unset)
 vana.gamepad.state()             -- { present, idle }: a controller read lately, and seconds since it was used
 vana.gamepad.disable(off)        -- no controller works while `off` (not saved)
 vana.gamepad.disabled()          -- true while none works
+vana.gamepad.rumble(strength[, seconds])   -- both motors at 0 to 1, for 0.3 seconds (2 at most); false when no controller may be used
 vana.gamepad.nav(on)             -- your ImGui window has the controller for the next frame (say so each frame)
 ```
 
 `vana.gamepad.nav(true)` each frame while your window is open lets ImGui navigate it with the pad, and the game reads
 the controller at rest meanwhile.
+
+`vana.gamepad.rumble` rumbles the controller the game reads: an Xbox-style one, or a PlayStation one on its USB cable (not
+over Bluetooth). A weaker rumble doesn't cut a stronger one short. It returns false while gamepads are disabled, or the
+game is in the background and its gamepad doesn't work there.
 
 ## Is the game in front?
 

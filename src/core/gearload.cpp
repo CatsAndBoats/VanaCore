@@ -16,6 +16,8 @@
 namespace vanacore::gearload {
 namespace {
 
+using scan::call_target;
+
 // A gear part's DAT has loaded: FUN_100d0bd0, __cdecl (handle, request), the callback XiSkeletonActor::SetUp (FUN_100d2cb0)
 // gives the game's loader for each slot of a PC-look actor that isn't loaded yet (the PS2 client's _SetupPartsCallBack).
 // The request (0x20 bytes, freed by the callback): +0 the actor's setup stamp (actor+0x9EC when it was asked for), +4 a
@@ -88,13 +90,6 @@ struct Heap {
     bool read = false;
     std::uint32_t size = 0, free = 0, largest = 0, blocks = 0;
 };
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
-}
 
 std::uint32_t read32(std::uintptr_t at)
 {

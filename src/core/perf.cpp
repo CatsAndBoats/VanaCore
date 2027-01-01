@@ -19,6 +19,7 @@
 #include "graphics.hpp"
 #include "gui.hpp"
 #include "log.hpp"
+#include "numbers.hpp"
 #include "vanaui.hpp"
 
 namespace vanacore::perf {
@@ -26,6 +27,8 @@ namespace vanacore::perf {
 using namespace vanaui;
 
 namespace {
+
+using numbers::percentile;
 
 constexpr int kSamples = 120;                      // points: 1 minute, one every 500 ms
 constexpr double kInterval = 0.5;                  // s, a point
@@ -213,15 +216,6 @@ std::vector<float> series(int metric)
     for (int i = 0; i < g_count; ++i)
         out.push_back(g_values[metric][g_count < kSamples ? i : (g_head + i) % kSamples]);
     return out;
-}
-
-float percentile(std::vector<float> values, double share)
-{
-    if (values.empty())
-        return 0.0f;
-    const size_t at = std::min(values.size() - 1, static_cast<size_t>(share * static_cast<double>(values.size())));
-    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(at), values.end());
-    return values[at];
 }
 
 // ---- logs\graph-<date>-<time>.csv --------------------------------------------------------------------------------

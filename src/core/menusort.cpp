@@ -11,11 +11,14 @@
 
 #include "asm_text.hpp"
 #include "log.hpp"
+#include "mem.hpp"
 #include "scan.hpp"
 #include "sortorder.hpp"
 
 namespace vanacore::menusort {
 namespace {
+
+using mem::value_at;
 
 // The game lists spells and abilities the same way. It keeps an order of the character's own (KaMagicIndex, and one like
 // it for abilities: their ids as the menus' Rearrange left them, then how many; saved with the character's settings). A
@@ -78,13 +81,6 @@ struct Kind {
     const char* made_with = nullptr;    // and clears the global, so the list is there while that holds the same
 };
 
-template <typename T> T read(const void* at)
-{
-    T value{};
-    std::memcpy(&value, at, sizeof value);
-    return value;
-}
-
 // The rows put in the addon's order: by rank, what has none last, the rest of the way by their places, as the game has them
 // (all of them, with no order in force)
 void sort_rows(Kind& kind, const char* list, int rows)
@@ -92,11 +88,11 @@ void sort_rows(Kind& kind, const char* list, int rows)
     kind.now_at.clear();
     const sortorder::Order* order = sortorder::order(kind.list_id);
     const char* index = *kind.index;
-    auto* first = read<Row*>(list + kRowsAt);
-    if (index == nullptr || first == nullptr || rows < 2 || rows > read<int>(list + kRoomAt))
+    auto* first = value_at<Row*>(list + kRowsAt);
+    if (index == nullptr || first == nullptr || rows < 2 || rows > value_at<int>(list + kRoomAt))
         return;
-    const auto ids_at = read<std::int32_t>(reinterpret_cast<const void*>(kind.ids_operand));
-    const auto count = read<int>(index + read<std::int32_t>(reinterpret_cast<const void*>(kind.count_operand)));
+    const auto ids_at = value_at<std::int32_t>(reinterpret_cast<const void*>(kind.ids_operand));
+    const auto count = value_at<int>(index + value_at<std::int32_t>(reinterpret_cast<const void*>(kind.count_operand)));
     if (count < rows || count > kMostIds)
         return;
     struct Ranked {
@@ -108,7 +104,7 @@ void sort_rows(Kind& kind, const char* list, int rows)
     for (int i = 0; i < rows; ++i) {
         if (first[i].place >= static_cast<std::uint32_t>(count))
             return; // not a place in the order: not the rows VanaCore knows
-        const auto id = read<std::uint16_t>(index + ids_at + 2 * static_cast<std::ptrdiff_t>(first[i].place));
+        const auto id = value_at<std::uint16_t>(index + ids_at + 2 * static_cast<std::ptrdiff_t>(first[i].place));
         const int rank = order != nullptr ? order->ranks[id] : 0;
         sorted.push_back({rank != 0 ? rank : static_cast<int>(sortorder::kIds), i, first[i]});
     }
@@ -149,10 +145,10 @@ template <Kind& kind> void __fastcall row_hook(char* list, void* edx, int row)
 bool sort_open(Kind& kind)
 {
     char* list = kind.list;
-    if (list == nullptr || kind.made_with == nullptr || *kind.index != kind.made_with || read<char*>(list + kWindowAt) == nullptr)
+    if (list == nullptr || kind.made_with == nullptr || *kind.index != kind.made_with || value_at<char*>(list + kWindowAt) == nullptr)
         return false;
-    sort_rows(kind, list, read<int>(list + kCountAt));
-    const int row = read<int>(list + kCursorAt);
+    sort_rows(kind, list, value_at<int>(list + kCountAt));
+    const int row = value_at<int>(list + kCursorAt);
     if (row >= 0 && row < static_cast<int>(kind.now_at.size()))
         kind.set_row(list, nullptr, kind.now_at[static_cast<std::size_t>(row)]);
     return true;
@@ -169,7 +165,7 @@ void hook_abilities(std::uintptr_t end) { point_calls<g_abilities>(end); }
 
 std::uintptr_t call_target(std::uintptr_t call)
 {
-    return call + 5 + read<std::int32_t>(reinterpret_cast<const void*>(call + 1));
+    return call + 5 + value_at<std::int32_t>(reinterpret_cast<const void*>(call + 1));
 }
 
 void install(Kind& kind)

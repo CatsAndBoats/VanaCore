@@ -169,14 +169,6 @@ void add(std::uint32_t wanted, std::vector<Event>& out, const char* name, std::v
         out.push_back({name, std::move(fields)});
 }
 
-// The zone the player is in (the zone-in packet's until the party list has it)
-std::uint16_t current_zone()
-{
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    return packets::player_zone(game::party(members, alliance) ? members[0].zone : 0);
-}
-
 void poll_session(std::uint32_t wanted, bool in_world, std::vector<Event>& out)
 {
     const bool zoning = packets::zoning(in_world); // also what clears it once the player is back
@@ -198,7 +190,7 @@ void poll_session(std::uint32_t wanted, bool in_world, std::vector<Event>& out)
             g_session.name = game::local_player_name();
             g_session.id = game::local_player_id();
             add(wanted, out, "login",
-                {text("name", g_session.name), number("id", g_session.id), number("zone", current_zone())});
+                {text("name", g_session.name), number("id", g_session.id), number("zone", packets::player_zone())});
         }
         return;
     }
@@ -220,7 +212,7 @@ void poll_zone(std::uint32_t wanted, std::vector<Event>& out)
     packets::last(true, 0x00B, &zone_out_at);
     const bool logged_in = g_session.in;
     if (!g_zone.primed) {
-        g_zone = {true, zone_in_at, zone_out_at, logged_in ? current_zone() : std::uint16_t(0)};
+        g_zone = {true, zone_in_at, zone_out_at, logged_in ? packets::player_zone() : std::uint16_t(0)};
         return;
     }
     if (zone_out_at > g_zone.zone_out_at) {

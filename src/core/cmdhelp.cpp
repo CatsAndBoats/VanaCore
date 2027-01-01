@@ -4,11 +4,15 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/strings.hpp>
+
 #include "chat.hpp"
 #include "commands.hpp"
 
 namespace vanacore::cmdhelp {
 namespace {
+
+using strings::lower;
 
 // One line of a command's list: what follows the command, and what it does
 struct Line {
@@ -46,11 +50,8 @@ const std::vector<Entry>& entries()
          {{"", "turn the free camera on or off: W A S D fly, drag the mouse to look"},
           {" on|off", "turn it on or off"},
           {" float [on|off]", "the camera glides and turns with some lag"},
-          {" window", "open or close the camera window: keyframes and sequences"},
+          {" window", "open or close the camera window: view, effects and poses"},
           {" open|close", "open or close it"},
-          {" key", "add a keyframe where the camera is"},
-          {" play|stop|rewind", "play, stop or rewind the sequence"},
-          {" seq <name or number>", "pick a sequence"},
           {" weather <name|off>", "show a weather on your screen only (alone: the names)"},
           {" time <hour|off>", "show an hour of the day on your screen only (/freecam time dusk)"}},
          nullptr,
@@ -169,14 +170,6 @@ const std::vector<Entry>& entries()
          "actorscale"},
     };
     return kEntries;
-}
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
 }
 
 // The words of `line`, at most three (a third means it isn't "/name help")

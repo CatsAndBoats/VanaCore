@@ -14,7 +14,7 @@ std::wstring other_copy(const std::wstring& install_dir, const Package& p)
 {
     if (p.moves_from.empty())
         return {};
-    return folder(install_dir) + (p.plugin ? L"\\plugins\\" : L"\\addons\\") + wide(p.moves_from) + L"\\" + wide(p.name);
+    return without_slash(install_dir) + (p.plugin ? L"\\plugins\\" : L"\\addons\\") + wide(p.moves_from) + L"\\" + wide(p.name);
 }
 
 // An Aside put back as it was
@@ -36,7 +36,7 @@ bool set_aside(const std::wstring& install_dir, const Package& p, Aside& out, st
     const std::wstring dir = other_copy(install_dir, p);
     if (dir.empty())
         return true;
-    const std::wstring backups = folder(install_dir) + (p.plugin ? L"\\backups\\plugins" : L"\\backups\\addons\\" + wide(p.moves_from));
+    const std::wstring backups = without_slash(install_dir) + (p.plugin ? L"\\backups\\plugins" : L"\\backups\\addons\\" + wide(p.moves_from));
     const bool had_dir = exists(dir), had_dll = p.plugin && exists(dir + L".dll");
     if (!had_dir && !had_dll)
         return true;
@@ -73,7 +73,7 @@ bool read_load_line(const std::string& line, const std::string& load, LoadLine& 
     if (first == std::string::npos)
         return false;
     const size_t skip = first + (line.compare(first, 2, "//") == 0 ? 1 : 0);
-    if (lower(line.substr(skip, load.size())) != load)
+    if (lower_ascii(line.substr(skip, load.size())) != load)
         return false;
     out = {};
     for (size_t at = line.find_first_not_of(" \t\r", skip + load.size()); at != std::string::npos;) {
@@ -82,7 +82,7 @@ bool read_load_line(const std::string& line, const std::string& load, LoadLine& 
         at = line.find_first_not_of(" \t\r", end);
     }
     if (!out.names.empty())
-        if (const std::string last = lower(out.names.back()); last == "vanacore" || last == "ashita" || last == "windower") {
+        if (const std::string last = lower_ascii(out.names.back()); last == "vanacore" || last == "ashita" || last == "windower") {
             out.said = last;
             out.names.pop_back();
         }
@@ -92,7 +92,7 @@ bool read_load_line(const std::string& line, const std::string& load, LoadLine& 
 // Whether `line` names `name` (any case) among what it loads; those names taken out of it
 bool take_name(LoadLine& line, const std::string& name)
 {
-    const auto end = std::remove_if(line.names.begin(), line.names.end(), [&](const std::string& n) { return lower(n) == lower(name); });
+    const auto end = std::remove_if(line.names.begin(), line.names.end(), [&](const std::string& n) { return lower_ascii(n) == lower_ascii(name); });
     const bool there = end != line.names.end();
     line.names.erase(end, line.names.end());
     return there;
@@ -146,7 +146,7 @@ std::string repointed(const std::string& text, const std::string& name, const st
 // it from addons\vanacore now
 void repoint_boot(const std::wstring& install_dir, const std::string& name, const std::string& from)
 {
-    const std::wstring scripts = folder(install_dir) + L"\\scripts\\";
+    const std::wstring scripts = without_slash(install_dir) + L"\\scripts\\";
     WIN32_FIND_DATAW found{};
     HANDLE find = FindFirstFileW((scripts + L"boot*.txt").c_str(), &found);
     if (find == INVALID_HANDLE_VALUE)

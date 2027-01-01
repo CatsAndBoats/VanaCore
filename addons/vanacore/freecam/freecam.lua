@@ -1,59 +1,41 @@
 --[[
-freecam: the free camera's window, and a keyframe sequencer for camera shots. Loaded from its scripts\boot.txt line, as any addon is (taken out, it stays off).
+freecam: the free camera's window. Loaded from its scripts\boot.txt line, as any addon is (taken out, it stays off).
 
 The window opens with the free camera (/freecam) and closes with it again, unless you opened it yourself. The X in its title
 turns the free camera off, and the window goes with it; the minus beside it hides the window, the free camera staying on, and
-Escape shows it again (not while typing or with a game menu open). The commands the window's buttons stand for, for a bind of
-your own:
+Escape shows it again (not while typing or with a game menu open). The commands:
   /freecam window       opens or closes the window
-  /freecam key          records a keyframe at the camera's pose        (R while the free camera is on)
-  /freecam play         plays the sequence from the playhead, or stops it  (P while the free camera is on)
-  /freecam stop         stops it
-  /freecam rewind       playhead back to the start
-  /freecam seq <n|name> picks a sequence
   /freecam weather <name|0-19|off>  a weather on your screen only, for photos; off puts the zone's own back
   /freecam time <hour|hh:mm|noon|dusk|...|off>  an hour of the Vana'diel day on your screen only, held still; off: the zone's
 
 The window is drawn as /vana's windows are (it loads vana\draw.lua for the palette, fonts, icons and controls, and is sized by
-[vana] scale, times [freecam] scale). It has five tabs under its title, and opens on Sequencer:
+[vana] scale, times [freecam] scale). Its pages are a list down the left, as /vana's are, a page's parts under its name, and it
+opens on View:
 
-  Save / Load  the sequences (saved as they change): which one Sequencer shows and plays (picked, it's loaded), its name, New
-             and Delete
-  Sequencer  the toolbar (floaty, the sequence's switches; a power icon that starts the free camera, while it's off) and the sequencer: a
-             timeline of keyframes (the camera's position, yaw, tilt and roll), a playhead, and Play, which flies the camera through
-             them: a smooth curve through the keys, or straight lines, easing in and out at the ends. Keys are dragged to retime
-             them, clicked to select; double-click one to put the camera there. Click or drag the ruler to scrub. The playhead
-             and the keys land on every 0.25 s while Snap is on (Shift held, any time).
-  View & Effects  a photo mode, a list of its sections down the left and the one picked beside it: View (FOV, Weather,
-             Time, Facing, Nameplates, Far scenery, Grass follows); Animation (any of your race's animations played on your character, on this screen alone: a Category,
-             an Animation in it, a Clip of that; play or pause, Loop, Stop, the Frame it's at and its Speed; it ends with
-             the free camera: freecam\anim.lua, its list freecam\animdata.lua);
-             /vana's Depth of field (on or off, Strength, Focus distance, Sharp zone)
-             and Colour grade (on or off, Saturation, Contrast, Brightness, Warmth, Hue), changed for the free camera only: the user's
-             own come back when it goes off (restore_fx); Graphics: Ambient occlusion, Shadows, Sun strength, Reflections and Bloom, each
-             on or off and its strength, the same way. Each slider has a reset arrow.
-  Settings   the camera's Lag, the sequence's Playback speed and Auto Key Increment (how far Add key moves the playhead on).
-  Help       the keys, as keycaps beside what they do: the sequence's, the window's and flying's.
+  VanaCam    what VanaCam (the free camera's newer window, an addon of its own: CatsAndBoats/cexi-addons) has over this one, and a
+             button that opens VanaStore on it
+  View       Scene (FOV, Weather, Time, Facing, Nameplates, Far scenery, Grass follows) and Animation (any of your race's
+             animations played on your character, on this screen alone: a Category, an Animation in it, a Clip of that; play or
+             pause, Loop, Stop, the Frame it's at and its Speed; it ends with the free camera: freecam\anim.lua, its list
+             freecam\animdata.lua)
+  Effects    /vana's Depth of field (on or off, Strength, Focus, Focus distance, Sharp zone) and Colour grade (on or off,
+             Saturation, Contrast, Brightness, Warmth, Hue), and Graphics (Ambient occlusion, Shadows, Sun strength, Reflections
+             and Bloom, each on or off and its strength), changed for the free camera only: the user's own come back when it goes
+             off (restore_fx). Each slider has a reset arrow.
+  Settings   the camera's Floaty and its Lag.
+  Help       the keys, as keycaps beside what they do.
 
-The corner at the bottom right resizes the window ([freecam] width and height, at 100%, kept as it's let go): wider, the
-timeline is longer; taller, the timeline's lane takes the room. It starts 640 across, and goes down to 460 (MIN_W) and to what
-the tab holds.
+The corner at the bottom right resizes the window ([freecam] width and height, at 100%, kept as it's let go). It starts 600
+across, and goes down to 460 (MIN_W) and to what the page holds.
 
-View & Effects' View has Far scenery (Scenery detail: Farther and Draw the whole zone in view together; both go back to what they
+Scene has Far scenery (Scenery detail: Farther and Draw the whole zone in view together; both go back to what they
 were when the free camera is turned off) and Grass follows (/vana's Mass Grass Follow free camera, [graphics] grass.freecam: the
 grass grows round the free camera, not your character), Facing (your character turned on the spot, on your screen only, turned
 back when the free camera goes off) and Nameplates (the names over heads on or off, put back as they were when it goes off). Depth
 of field's Focus is Player (your character, wherever it is in the view), Centre (what's nearest at the middle of the view) or
-Free (a distance of your own). The space bar in the
-toolbar makes Space play and stop the sequence, in place of opening the chat line, while the free camera is on; Space is the game's
-again when it goes off.
+Free (a distance of your own).
 
-Hide UI plays with the interface hidden, as F11 does (and shows it again when the sequence ends or is stopped, unless you've
-shown it yourself). The window goes with the rest of the interface, and the sequence goes on playing; stop it with P, or show the
-interface with F11. R and P are binds that exist only while the free camera is on and the chat line is closed; [freecam] key.add
-and key.play in vanacore.ini name other keys (or off), and a key you've already bound is left alone.
-
-Weather, on View & Effects, shows any weather (rain, snow, fog, a sand storm, gloom...) on this screen alone, for photos:
+Weather shows any weather (rain, snow, fog, a sand storm, gloom...) on this screen alone, for photos:
 freecam\weather.lua hands the game the server's weather packet as if it had come from the server, and holds the server's own back
 while it's on. Nothing goes to the server. Zone's own (or /freecam weather off), the free camera going off and a zone change end
 it; the first two put the zone's weather back. The game fades into each over 2.4 seconds (the zone's own changes take 10 s or more).
@@ -63,14 +45,14 @@ sun, moon and light following as it moves, as a cutscene does (freecam\daytime.l
 Vana'diel clock). The time stands still till its reset arrow (or /freecam time off), the free camera going off or a zone
 change, which bring the zone's own hour back at once.
 
-Sequences are kept in settings\addons\freecam\sequences.json (a list of { name, mode, ends, loop, spacing, keys }, each key
-{ t, x, y, z, yaw, tilt, roll } with the angles in radians), so they can be copied between installs.
+It had a keyframe sequencer, which is VanaCam's now. The sequences made here are left in settings\addons\freecam\sequences.json,
+where VanaCam takes them over from the first time it runs.
 --]]
 
 addon.name    = 'freecam'
 addon.author  = 'Vekien'
-addon.version = '1.0'
-addon.desc    = 'The free camera window, and a keyframe sequencer for camera shots.'
+addon.version = '1.1'
+addon.desc    = 'The free camera window: view, weather, time, poses and effects for photos.'
 
 local imgui = vana.imgui
 local camera = vana.camera
@@ -156,10 +138,9 @@ end
 
 -- icons this window uses that /vana's list (kit.FA) hasn't: Font Awesome's code points, by name
 for name, code in pairs({
-    wind = 0xF72E, loop = 0xF363, play = 0xF04B, stop = 0xF04D, rewind = 0xF048, pin = 0xF3C5, curve = 0xF55B, route = 0xF4D7,
-    clock = 0xF017, hourglass = 0xF252, locate = 0xF601, video = 0xF03D, film = 0xF008, mouse = 0xF8CC, ease = 0xF1FE,
-    cloud_sun = 0xF6C4, bullseye = 0xF140, crosshairs = 0xF05B, arrows_h = 0xF07E, droplet = 0xF043, fire = 0xF06D,
-    water = 0xF773, lightbulb = 0xF0EB, pause = 0xF04C, person = 0xF183, list = 0xF03A,
+    wind = 0xF72E, loop = 0xF363, play = 0xF04B, stop = 0xF04D, clock = 0xF017, hourglass = 0xF252, locate = 0xF601, video = 0xF03D,
+    film = 0xF008, cloud_sun = 0xF6C4, bullseye = 0xF140, crosshairs = 0xF05B, arrows_h = 0xF07E, droplet = 0xF043, fire = 0xF06D,
+    water = 0xF773, lightbulb = 0xF0EB, pause = 0xF04C, person = 0xF183, list = 0xF03A, users = 0xF0C0,
 }) do
     kit.FA[name] = code
 end
@@ -185,43 +166,26 @@ end
 -------------------------------------------------------------------------------
 
 local DEG = 180 / math.pi
-local TWO_PI = 2 * math.pi
-local MIN_GAP = 0.01 -- seconds between two keys, at the least
-
 local state = {
     open = false,
     reported = {},
-    head = 0,                -- the playhead, seconds
-    playing = false,
-    pending_play = false,    -- play asked for with the free camera off: it starts once the camera has its pose
-    rate = 1.0,              -- playback speed
-    last = 0,                -- the clock at the last playing frame
-    scrub = false,           -- the playhead is being dragged: the camera follows it
-    driving = false,         -- the camera is held and set from the sequence this frame
-    selected = 1,
-    drag = nil,              -- { kind = 'head' | 'key', index, span, offset } while the mouse drags in the timeline
     status = '', status_until = 0,
     lag_value = nil, fov_value = nil, -- the sliders' values while they're held
-    key_time = { 0 },
-    name_buf = { '' }, name_for = nil,
-    confirm_delete = 0,      -- clock until which the Delete button asks "Sure?"
-    typing = false,          -- an ImGui text box has the keyboard (a key bind's /freecam key then waits)
-    bound = {},              -- the binds this addon made, for the free camera's time
-    binds_on = false,
+    typing = false,          -- an ImGui text box has the keyboard (Escape is its own then)
+    was_on = false,          -- the free camera was on at the last frame
     auto = false,            -- the window was opened by the free camera turning on (/freecam), so it closes when it goes off
-    quiet_on = false,        -- the camera is being turned on by Play: the window stays as it is
-    we_hid = false,          -- Play hid the interface (Hide UI): it's shown again when the sequence stops
     scenery = nil,           -- { lod, full }: [graphics] lod and drawdistance.full as they were before the tree was pressed
     hidden = false,          -- the window hidden by its minus, the free camera on: still open, not drawn; Escape shows it again
     hide_told = false,       -- the chat log has said so, once a game
-    shown = false,           -- the window was open at the last frame (opened, it's on Sequencer and not hidden)
+    shown = false,           -- the window was open at the last frame (opened, it's on View and not hidden)
     size = nil,              -- { w, h }: the window's size dragged at its resize corner, at 100% ([freecam] width, height); h 0: fit
     grab = nil,              -- { x, y }: the resize corner held, the mouse's distance from the window's corner
-    view_section = 'view',   -- View & Effects' section shown: 'view', 'anim', 'dof', 'grade' or 'graphics'
+    page = 'view',           -- the page shown (PAGES); View each time the window opens
+    sub = { view = 'scene', effects = 'dof' }, -- a page's part shown, by page
+    store_until = nil,       -- the clock till which VanaStore is waited for, switched on by the VanaCam page's button
     -- Animation: the category picked (0: Basic, the race's own motions), the animation in it (0 in Basic), the clip (its
     -- three letters; '': the game's own), Loop, Speed, and whether the animation's files have loaded (asked each frame)
     anim_cat = 0, anim_entry = 0, anim_stem = '', anim_loop = true, anim_speed = 1, anim_loaded = true,
-    tab = 'sequencer',       -- the tab shown: 'files' (Save / Load), 'sequencer', 'view', 'settings' or 'help'; Sequencer each time it opens
 }
 
 local function fail(where, err)
@@ -246,36 +210,14 @@ local function clamp(v, lo, hi)
     return v
 end
 
--- an angle in [-pi, pi)
-local function wrap(angle)
-    return angle - TWO_PI * math.floor((angle + math.pi) / TWO_PI)
-end
-
 -------------------------------------------------------------------------------
--- The sequences
+-- The user's own settings, kept while the free camera has them changed (fx_restore, below), so a game that ends with it on puts
+-- them back at the next start. They're in sequences.json, beside the sequences of when this window had a sequencer: VanaCam
+-- reads both from there the first time it runs. The sequences are left in it as they are.
 -------------------------------------------------------------------------------
 
-local store = vana.settings.register({
-    name = 'sequences',
-    defaults = { current = 1, sequences = {}, hide_ui = false, snap = true, help = false, space_play = false },
-})
+local store = vana.settings.register({ name = 'sequences', defaults = {} })
 local data = store.data
-
--- a time put on the timeline's grid (every 0.25 s) while Snap is on and `free` (Shift held) isn't, else to the hundredth
-local SNAP = 0.25
-
-local function snap_time(t, free)
-    if data.snap ~= false and not free then
-        return math.floor(t / SNAP + 0.5) * SNAP
-    end
-    return math.floor(t * 100 + 0.5) / 100
-end
-
-local version = 0 -- bumped by every change to a sequence's keys or options: the curve is built again
-
-local function touch()
-    version = version + 1
-end
 
 local function save()
     local ok, why = store:save()
@@ -284,432 +226,20 @@ local function save()
     end
 end
 
-local function new_sequence(name)
-    return { name = name, mode = 'spline', ends = true, loop = false, spacing = 2.0, keys = {} }
-end
-
--- what a file can lack (an older one, a hand edit)
-local function fix(seq)
-    if type(seq) ~= 'table' then
-        return new_sequence('Sequence')
-    end
-    if type(seq.keys) ~= 'table' then seq.keys = {} end
-    if type(seq.name) ~= 'string' then seq.name = 'Sequence' end
-    if seq.mode ~= 'linear' then seq.mode = 'spline' end
-    if type(seq.ends) ~= 'boolean' then seq.ends = true end
-    if type(seq.loop) ~= 'boolean' then seq.loop = false end
-    if type(seq.spacing) ~= 'number' or seq.spacing ~= seq.spacing then seq.spacing = 2.0 end
-    for i = #seq.keys, 1, -1 do
-        local k = seq.keys[i]
-        if type(k) ~= 'table' or type(k.t) ~= 'number' or type(k.x) ~= 'number' or type(k.y) ~= 'number'
-            or type(k.z) ~= 'number' or type(k.yaw) ~= 'number' or type(k.tilt) ~= 'number' then
-            table.remove(seq.keys, i)
-        elseif type(k.roll) ~= 'number' then
-            k.roll = 0 -- (a key from before the camera rolled)
-        end
-    end
-    return seq
-end
-
-local function sequences()
-    if type(data.sequences) ~= 'table' then
-        data.sequences = {}
-    end
-    if #data.sequences == 0 then
-        data.sequences[1] = new_sequence('Sequence 1')
-    end
-    return data.sequences
-end
-
-local fixed = {} -- sequences already through fix(), by identity
-
-local function current()
-    local list = sequences()
-    local n = math.floor(tonumber(data.current) or 1)
-    if n < 1 or n > #list then
-        n = 1
-    end
-    data.current = n
-    if not fixed[list[n]] then
-        list[n] = fix(list[n])
-        fixed[list[n]] = true
-    end
-    return list[n], n
-end
-
-local function sort_keys(seq)
-    local keys = seq.keys
-    table.sort(keys, function (a, b) return a.t < b.t end)
-    for i = 2, #keys do
-        if keys[i].t < keys[i - 1].t + MIN_GAP then
-            keys[i].t = keys[i - 1].t + MIN_GAP
-        end
-    end
-end
-
-local function index_of(seq, key)
-    for i, k in ipairs(seq.keys) do
-        if k == key then
-            return i
-        end
-    end
-    return 0
-end
-
--------------------------------------------------------------------------------
--- The curve: x, y, z, yaw, tilt and roll (yaw and roll unwrapped, so they turn the short way round), each through the keys by time
--------------------------------------------------------------------------------
-
-local curve = { seq = nil, version = -1, n = 0, t = {}, v = {}, m = {} }
-local CHANNELS = 6
-local out = { 0, 0, 0, 0, 0, 0 }
-
-local function build(seq)
-    local list = {}
-    for i, k in ipairs(seq.keys) do
-        list[i] = k
-    end
-    table.sort(list, function (a, b) return a.t < b.t end)
-    local n = #list
-    local t, v, m = {}, { {}, {}, {}, {}, {}, {} }, { {}, {}, {}, {}, {}, {} }
-    local yaw_before, roll_before
-    for i, k in ipairs(list) do
-        local at = k.t
-        if i > 1 and at < t[i - 1] + MIN_GAP then
-            at = t[i - 1] + MIN_GAP
-        end
-        t[i] = at
-        v[1][i], v[2][i], v[3][i], v[5][i] = k.x, k.y, k.z, k.tilt
-        local yaw = k.yaw
-        if yaw_before ~= nil then
-            yaw = yaw_before + wrap(yaw - yaw_before)
-        end
-        local roll = k.roll or 0
-        if roll_before ~= nil then
-            roll = roll_before + wrap(roll - roll_before)
-        end
-        v[4][i], v[6][i] = yaw, roll
-        yaw_before, roll_before = yaw, roll
-    end
-    -- a Catmull-Rom spline through the keys at their times (each key's slope the one between its neighbours'); the ends
-    -- rest, or run straight on, as the sequence says. Straight lines need no slopes.
-    local spline = seq.mode ~= 'linear' and n >= 2
-    for c = 1, CHANNELS do
-        local vc, mc = v[c], m[c]
-        for i = 1, n do
-            if not spline then
-                mc[i] = 0
-            elseif i == 1 then
-                mc[i] = seq.ends and 0 or (vc[2] - vc[1]) / (t[2] - t[1])
-            elseif i == n then
-                mc[i] = seq.ends and 0 or (vc[n] - vc[n - 1]) / (t[n] - t[n - 1])
-            else
-                mc[i] = (vc[i + 1] - vc[i - 1]) / (t[i + 1] - t[i - 1])
-            end
-        end
-    end
-    curve.seq, curve.version, curve.n, curve.t, curve.v, curve.m = seq, version, n, t, v, m
-    curve.spline = spline
-end
-
-local function ready(seq)
-    if curve.seq ~= seq or curve.version ~= version then
-        build(seq)
-    end
-end
-
-local function duration(seq)
-    ready(seq)
-    return curve.n > 0 and curve.t[curve.n] or 0
-end
-
--- the camera's x, y, z, yaw, tilt, roll at `at` seconds; nil without keys. Before the first key and after the last it stays on them.
-local function sample(seq, at)
-    ready(seq)
-    local n = curve.n
-    if n == 0 then
-        return nil
-    end
-    local t, v, m = curve.t, curve.v, curve.m
-    if n == 1 or at <= t[1] then
-        return v[1][1], v[2][1], v[3][1], v[4][1], v[5][1], v[6][1]
-    end
-    if at >= t[n] then
-        return v[1][n], v[2][n], v[3][n], v[4][n], v[5][n], v[6][n]
-    end
-    local i = 1
-    while i < n - 1 and at >= t[i + 1] do
-        i = i + 1
-    end
-    local dt = t[i + 1] - t[i]
-    local s = (at - t[i]) / dt
-    if curve.spline then
-        local s2 = s * s
-        local s3 = s2 * s
-        local h00, h10, h01, h11 = 2 * s3 - 3 * s2 + 1, s3 - 2 * s2 + s, -2 * s3 + 3 * s2, s3 - s2
-        for c = 1, CHANNELS do
-            out[c] = h00 * v[c][i] + h10 * dt * m[c][i] + h01 * v[c][i + 1] + h11 * dt * m[c][i + 1]
-        end
-    else
-        for c = 1, CHANNELS do
-            out[c] = v[c][i] + (v[c][i + 1] - v[c][i]) * s
-        end
-    end
-    return out[1], out[2], out[3], out[4], out[5], out[6]
-end
-
--------------------------------------------------------------------------------
--- Recording and playing
--------------------------------------------------------------------------------
-
-local function apply_head(seq)
-    local x, y, z, yaw, tilt, roll = sample(seq, state.head)
-    if x ~= nil then
-        camera.set_pose(x, y, z, yaw, tilt, roll)
-    end
-end
-
-local function go_to(key)
-    return camera.set_pose(key.x, key.y, key.z, key.yaw, key.tilt, key.roll or 0)
-end
-
-local function add_key()
-    local x, y, z, yaw, tilt, roll = camera.pose()
-    if x == nil then
-        say('Turn the free camera on first: a key records where the camera is.')
-        return false
-    end
-    local seq = current()
-    local at = snap_time(math.max(0, state.head), false)
-    local key
-    for _, k in ipairs(seq.keys) do
-        if math.abs(k.t - at) < 0.02 then
-            key = k
-            break
-        end
-    end
-    local added = key == nil
-    if added then
-        key = { t = at }
-        seq.keys[#seq.keys + 1] = key
-    end
-    key.x, key.y, key.z, key.yaw, key.tilt, key.roll = x, y, z, yaw, tilt, roll or 0
-    if added then
-        sort_keys(seq)
-        state.head = key.t + seq.spacing -- the next key goes after this one
-    end
-    state.selected = index_of(seq, key)
-    touch()
-    save()
-    say(string.format(added and 'Key %d recorded at %.2f s.' or 'Key %d recorded again at %.2f s.', state.selected, key.t))
-    return true
-end
-
--- Hide UI: Play hides the interface as F11 does (the window goes with it), and shows it again once the sequence is over, unless
--- the player has shown it already
-local function hide_interface()
-    if data.hide_ui and not state.we_hid and vana.ui.interface_hidden ~= nil and not vana.ui.interface_hidden() then
-        state.we_hid = vana.ui.set_interface_hidden(true)
-    end
-end
-
-local function show_interface()
-    if state.we_hid then
-        state.we_hid = false
-        if vana.ui.interface_hidden() then
-            vana.ui.set_interface_hidden(false)
-        end
-    end
-end
-
-local function begin_play()
-    local seq = current()
-    if state.head >= duration(seq) - 0.001 then
-        state.head = 0
-    end
-    state.playing = true
-    state.pending_play = false
-    state.last = vana.time.clock()
-    hide_interface()
-end
-
-local function stop_play()
-    state.playing = false
-    state.pending_play = false
-    show_interface()
-end
-
-local function toggle_play()
-    if state.playing or state.pending_play then
-        stop_play()
-        say('Stopped.')
-        return
-    end
-    local seq = current()
-    if #seq.keys < 2 then
-        say('Record at least two keys first.')
-        return
-    end
-    local camera_state = camera.state()
-    if not camera_state.on then
-        state.quiet_on = true
-        local ok, why = camera.free(true)
-        if not ok then
-            state.quiet_on = false
-            say("The free camera couldn't turn on: " .. tostring(why))
-            return
-        end
-        state.pending_play = true -- once the camera has taken its pose from the game's
-        return
-    end
-    begin_play()
-end
-
-local function rewind()
-    stop_play()
-    state.head = 0
-    if camera.state().have then
-        apply_head(current())
-    end
-end
-
--- Once a frame, window or not: playback, the camera held while the sequence sets it, the keys
-local function update(now)
-    local cs = camera.state()
-    local seq = current()
-    if state.pending_play then
-        if not cs.on then
-            state.pending_play = false
-        elseif cs.have then
-            begin_play()
-        end
-    end
-    local drive = false
-    if state.playing then
-        if not cs.have then
-            stop_play() -- the free camera went off (a zone)
-        else
-            state.head = state.head + (now - state.last) * state.rate
-            state.last = now
-            local length = duration(seq)
-            if state.head >= length then
-                if seq.loop and length > 0 then
-                    state.head = state.head % length
-                else
-                    state.head = length
-                    stop_play()
-                end
-            end
-            drive = true -- (the last frame too)
-        end
-    end
-    if state.scrub and cs.have then
-        drive = true
-    end
-    if drive then
-        if not cs.hold then
-            camera.hold(true)
-        end
-        apply_head(seq)
-    elseif state.driving then
-        camera.hold(false)
-    end
-    state.driving = drive
-end
-
--------------------------------------------------------------------------------
--- The keys R and P: binds that exist while the free camera is on
--------------------------------------------------------------------------------
-
-local BIND_ACTIONS = {
-    { 'key.add', 'r', '/freecam key' },
-    { 'key.play', 'p', '/freecam play' },
-}
-
-local function key_setting(name, default)
-    local value = tostring(vana.config.get('freecam', name, default) or default):lower():gsub('%s', '')
-    if value == '' or value == 'off' or value == 'none' or value == '0' then
-        return nil
-    end
-    return value
-end
-
--- a bind of the player's already on this key, bare (or only while the chat line is closed)
-local function bound_already(key)
-    for _, b in ipairs(vana.binds.list()) do
-        if b.key:lower() == key and not (b.ctrl or b.alt or b.shift or b.win or b.apps) and not b.up and b.when ~= 'open' then
-            return true
-        end
-    end
-    return false
-end
-
--- Space plays and stops the sequence (the toolbar's switch), for the free camera's time as R and P are. A bind, so the game doesn't
--- see the key, and the chat line it opens stays shut; typing in the chat line is left alone (the % bind waits while it's open).
--- It's one of state.bound, so it goes with the rest when the camera goes off: Space is the game's again. False when a bind of the
--- player's own already has Space (it's left alone).
-local SPACE = '%space'
-
-local function set_space_bind(want)
-    local at
-    for i, spec in ipairs(state.bound) do
-        if spec == SPACE then
-            at = i
-        end
-    end
-    if want and at == nil then
-        if bound_already('space') then
-            return false
-        end
-        if vana.binds.add(SPACE, '/freecam play') then
-            state.bound[#state.bound + 1] = SPACE
-        end
-    elseif not want and at ~= nil then
-        vana.binds.remove(SPACE)
-        table.remove(state.bound, at)
-    end
-    return true
-end
-
-local function set_binds(on)
-    state.binds_on = on
-    if on then
-        for _, action in ipairs(BIND_ACTIONS) do
-            local key = key_setting(action[1], action[2])
-            if key ~= nil and not bound_already(key) then
-                local spec = '%' .. key
-                if vana.binds.add(spec, action[3]) then
-                    state.bound[#state.bound + 1] = spec
-                end
-            end
-        end
-        set_space_bind(data.space_play == true)
-    else
-        for _, spec in ipairs(state.bound) do
-            vana.binds.remove(spec)
-        end
-        state.bound = {}
-    end
-end
-
 -------------------------------------------------------------------------------
 -- Drawing: on the window's draw list, as /vana's windows are. The window's height is needed before it's drawn, so each part
 -- says how tall it is (a *_height function beside its draw one); a part that ends elsewhere than it said is logged once.
 -------------------------------------------------------------------------------
 
-local WIN_W, PAD, TITLE_H, HEAD_H, ROW_H = 640, 18, 40, 30, 30
-local MIN_W = 460 -- the narrowest the resize corner takes it: the toolbar's icons still fit; the title's numbers, the key's
-                  -- buttons, Weather's tags and Save / Load's list make room
+local WIN_W, PAD, TITLE_H, HEAD_H, ROW_H = 600, 18, 40, 30, 30
+local MIN_W = 460 -- the narrowest the resize corner takes it: the title's numbers and Weather's tags make room
 local NOTE_LINE, NOTE_INSET = 18, 22  -- a line of wrapped text, and the icon's column before it
-local TL_RULER, TL_LANE = 22, 58      -- the timeline's ruler and the lane under it
-local COL_GAP = 24                    -- between the two halves of a row
+local COL_GAP = 24                    -- between Help's two columns
 local NOTE_SIZE = BODY - 1
-local TABS_H = 40                     -- the tabs under the title: Save / Load, Sequencer (the window opens on it), View & Effects, Settings, Help
-local TAB_IDS = { 'files', 'sequencer', 'view', 'settings', 'help' }
-local TAB_LABELS = { 'Save / Load', 'Sequencer', 'View & Effects', 'Settings', 'Help' }
-local LABEL_GAP = 28                  -- after the longest name on a tab, before the controls (label_col)
-local TAG_W = 84                      -- right of Settings' sliders: Time's ZONE while an hour is held
-local VALUE_W = 52                    -- a Settings slider's value
+local PAGE_TOP = 6                    -- from the title's line to a page's heading
+local LABEL_GAP = 28                  -- after the longest name on a page, before the controls (label_col)
+local TAG_W = 84                      -- right of View's sliders: Time's ZONE while an hour is held
+local VALUE_W = 52                    -- a slider's value
 local GRIP = 18                       -- the resize corner, bottom right (in the window's padding)
 
 local TIPS = {
@@ -721,21 +251,9 @@ local TIPS = {
     lag = 'How long the glide takes. Floaty only.',
     fov = 'Field of view: how wide the view is, in degrees; higher shows more.',
     fov_off = 'Field of view needs Use true zoom (/vana, Options, Camera): without it the game\'s zoom is the field of view, and the free camera\'s wheel sets its speed instead.',
-    hide_ui = 'Hide UI while playing: hides the interface when Play starts, as F11 does, and shows it again when the sequence ends or is stopped. P stops it; F11 shows the interface.',
-    smooth = 'Smooth curve: a curve through the keys, turning the short way round. Off, straight lines from one key to the next.',
-    ease = 'Ease in and out: rests at the first and last key, and speeds up and slows down between. Off, the path runs straight on past them. Smooth curve only.',
-    loop = 'Loop: starts again from the first key when it gets to the last.',
-    snap = 'Snap to 0.25 s: the playhead and the keys land on every 0.25 s as they are dragged (Add key too). Hold Shift to place one at any time.',
     scenery = 'Far scenery: turns on Scenery detail: Farther (buildings and trees keep their detailed meshes farther out) and Draw the whole zone in view (/vana, Graphics). Both go back to what they were when the free camera is turned off. The whole zone needs Extended draw distance on and a Scenery distance above 1x.',
     grass = 'Grass follows the free camera: while it\'s on, Mass Grass grows round the camera instead of your character (/vana, Experimental, Mass Grass: Follow free camera). Off, the grass stays round your character.',
-    rate = 'Playback: how fast the sequence plays, 0.25 to 4 times (1 is as recorded).',
-    space = 'Space plays the sequence and stops it, while the free camera is on, instead of opening the chat line (typing in the chat line is not touched). Space is the game\'s again when the free camera is turned off.',
-    spacing = 'Auto Key Increment: how far the playhead moves on after Add key (or R), so the next key lands later. This sequence\'s own.',
     resize = 'Drag to resize',
-    load = 'The sequence the Sequencer tab shows and plays: pick another to load it (/freecam seq <number or name>).',
-    name = 'This sequence\'s name, saved as you leave the box.',
-    new = 'Starts a new, empty sequence and loads it.',
-    seq_label = 'The sequence shown. Click to open Save / Load and pick another.',
     dof = 'Depth of field: blurs what is nearer or farther than the focus. For the free camera only: yours comes back when it goes off.',
     grade = 'Colour grade: Saturation, Contrast, Brightness, Warmth and Hue. For the free camera only: yours comes back when it goes off.',
     fx_off = "Needs VanaCore's effects running: /vana, Graphics > Effects (Direct3D 11 or 12).",
@@ -872,17 +390,12 @@ local function label_top(cy, label, label_font, label_size, value, value_font, v
     return math.floor(value_top + vb - lb + 0.5)
 end
 
-local function shift_down()
-    local got, io = pcall(imgui.GetIO)
-    return got and io ~= nil and io.KeyShift == true
-end
-
 -------------------------------------------------------------------------------
 -- Controls
 -------------------------------------------------------------------------------
 
 local TOOL_W, TOOL_H = 30, 26 -- a toolbar icon
-local BTN_H = 24              -- every button's height, as the drop-down's, the steppers' and the boxes' (kit's are 24)
+local BTN_H = 28              -- the VanaCam page's button
 
 -- an icon alone, no box, that toggles: the accent's blue while it's on, grey while it isn't (lighter under the mouse). Returns
 -- whether it was pressed.
@@ -902,7 +415,7 @@ local function icon_toggle(id, x, cy, icon, on, enabled, tip)
     return clicked and enabled
 end
 
--- an icon alone that acts when it's pressed, `colour` (`hover` under the mouse): exit and delete. Returns whether it was pressed.
+-- an icon alone that acts when it's pressed, `colour` (`hover` under the mouse): Animation's stop. Returns whether it was pressed.
 local function icon_press(id, x, cy, icon, colour, hover, tip)
     local w, h = S(TOOL_W), S(TOOL_H)
     local hovered, clicked = kit.hit(id, x, cy - h / 2, w, h)
@@ -914,39 +427,9 @@ local function icon_press(id, x, cy, icon, colour, hover, tip)
     return clicked
 end
 
--- a text or number box as /vana's search is: a well drawn here, ImGui's field in it see-through. `draw_input` makes the field
--- and returns whether it changed. Returns that, and whether it was let go after an edit.
-local function field(x, cy, w, draw_input)
-    local h = S(24)
-    local y = cy - h / 2
-    local dl = imgui.GetWindowDrawList()
-    kit.fill(dl, x, y, w, h, P.well, S(4))
-    kit.outline(dl, x, y, w, h, P.well_edge, S(4))
-    local text_h = S(SMALL + 1)
-    imgui.SetCursorScreenPos({ x + S(2), y + 1 })
-    imgui.SetNextItemWidth(w - S(4))
-    imgui.PushStyleColor(kit.COL.FrameBg, kit.rgba(P.well, 0))
-    imgui.PushStyleColor(kit.COL.FrameBgHovered, kit.rgba(P.well, 0))
-    imgui.PushStyleColor(kit.COL.FrameBgActive, kit.rgba(P.well, 0))
-    imgui.PushStyleVar(kit.VAR.FramePadding, { S(8), math.max(0, (h - 2 - text_h) / 2) })
-    imgui.PushStyleVar(kit.VAR.FrameRounding, S(4))
-    imgui.PushStyleVar(kit.VAR.FrameBorderSize, 0)
-    kit.push(fonts.text, SMALL + 1)
-    local changed = draw_input()
-    local active = imgui.IsItemActive()
-    local done = imgui.IsItemDeactivatedAfterEdit()
-    kit.pop()
-    imgui.PopStyleVar(3)
-    imgui.PopStyleColor(3)
-    if active then
-        kit.outline(dl, x, y, w, h, P.accent_lo, S(4))
-    end
-    return changed, done
-end
-
--- The names' column of the tab being drawn (pixels): its icon, its longest name and LABEL_GAP, set by names_column as a tab starts
+-- The names' column of the page being drawn (pixels): its icon, its longest name and LABEL_GAP, set by names_column as a page starts
 local label_col = 0
--- ... and the room right of its sliders (pixels): Time's ZONE, on View & Effects' View; none elsewhere
+-- ... and the room right of its sliders (pixels): Time's ZONE, on View's Scene; none elsewhere
 local tag_room = 0
 local function names_column(names)
     local widest = 0
@@ -956,7 +439,7 @@ local function names_column(names)
     label_col = S(24) + widest + S(LABEL_GAP)
 end
 
--- a Settings row's name: its icon (the accent's when `lit`) and its words, in the names' column (label_col), `tip` over them
+-- a row's name: its icon (the accent's when `lit`) and its words, in the names' column (label_col), `tip` over them
 local function setting_name(dl, x, cy, icon, label, lit, enabled, tip)
     local alpha = enabled and 1 or 0.45
     kit.icon_centred(dl, x + S(8), cy, icon, lit and P.accent or P.faint, 11, alpha)
@@ -966,7 +449,7 @@ local function setting_name(dl, x, cy, icon, label, lit, enabled, tip)
     end
 end
 
--- a Settings slider: from the names' column to tag_room short of the right, its reset arrow first (lit when `opts.can_reset`),
+-- a row's slider: from the names' column to tag_room short of the right, its reset arrow first (lit when `opts.can_reset`),
 -- its value VALUE_W wide, so every slider's track starts and ends in the same place. Returns kit.slider's.
 local function setting_slider(id, x, cy, w, value, min, max, step, enabled, opts)
     opts.width, opts.value_w, opts.reset = w - label_col - tag_room, S(VALUE_W), true
@@ -974,10 +457,8 @@ local function setting_slider(id, x, cy, w, value, min, max, step, enabled, opts
 end
 
 -------------------------------------------------------------------------------
--- The toolbar (the switches, as icons, on Sequencer), and Settings: Lag, FOV, Playback, Auto Key Increment, Weather and Time
+-- The rows: Far scenery's and the effects' settings, Weather, Time, Lag and FOV
 -------------------------------------------------------------------------------
-
-local TOOLBAR_H = 40
 
 -- The tree: Scenery detail: Farther ([graphics] lod=range) and Draw the whole zone in view ([graphics] drawdistance.full), the two
 -- a far view needs. What they were is kept in state.scenery the first time the tree is pressed, and put back by restore_scenery:
@@ -1025,7 +506,7 @@ local function restore_scenery()
     end
 end
 
--- View & Effects' depth of field and colour: /vana's own [graphics.effects] keys, changed for the free camera only. What each
+-- Effects' depth of field and colour: /vana's own [graphics.effects] keys, changed for the free camera only. What each
 -- was (its text, or false: not set) is kept the first time it's changed, in the sequences file (fx_restore: a game that ends
 -- with the free camera on gets them back at the next start), and put back by restore_fx: when the free camera goes off, when
 -- the window is shut with it off, and when the addon unloads. The renderer takes them up once a frame (fx_dirty), as /vana's
@@ -1260,73 +741,6 @@ local function draw_daytime(dl, x, cy, w)
     end
 end
 
-local function toolbar_height(ctx, w)
-    return S(TOOLBAR_H)
-end
-
-local function draw_toolbar(dl, x, y, w, ctx)
-    local cs, seq = ctx.cs, ctx.seq
-    local cy = y + S(TOOLBAR_H) / 2
-    local right = x + w
-    local gap = S(6)
-
-    -- the left: Floaty, a line, then the sequence's: Hide UI, Smooth curve, Ease in and out, Loop and Snap
-    local bx = x
-    if icon_toggle('##fc.t.float', bx, cy, 'wind', cs.float, true, TIPS.float) then
-        camera.float(not cs.float)
-    end
-    bx = bx + S(TOOL_W) + gap
-    kit.vline(dl, bx, cy - S(9), cy + S(9), P.line)
-    bx = bx + gap + S(1)
-    local smooth = seq.mode ~= 'linear'
-    if icon_toggle('##fc.t.hideui', bx, cy, 'eye_off', data.hide_ui == true, true, TIPS.hide_ui) then
-        data.hide_ui = not data.hide_ui
-        save()
-    end
-    bx = bx + S(TOOL_W) + gap
-    if icon_toggle('##fc.t.smooth', bx, cy, 'curve', smooth, true, TIPS.smooth) then
-        seq.mode = smooth and 'linear' or 'spline'
-        touch()
-        save()
-    end
-    bx = bx + S(TOOL_W) + gap
-    if icon_toggle('##fc.t.ease', bx, cy, 'ease', seq.ends, smooth, TIPS.ease) then
-        seq.ends = not seq.ends
-        touch()
-        save()
-    end
-    bx = bx + S(TOOL_W) + gap
-    if icon_toggle('##fc.t.loop', bx, cy, 'loop', seq.loop, true, TIPS.loop) then
-        seq.loop = not seq.loop
-        touch()
-        save()
-    end
-    bx = bx + S(TOOL_W) + gap
-    if icon_toggle('##fc.t.snap', bx, cy, 'magnet', data.snap ~= false, true, TIPS.snap) then
-        data.snap = data.snap == false
-        save()
-    end
-    bx = bx + S(TOOL_W) + gap
-    if icon_toggle('##fc.t.space', bx, cy, 'space', data.space_play == true, true, TIPS.space) then
-        data.space_play = data.space_play ~= true
-        save()
-        if state.binds_on and not set_space_bind(data.space_play) then
-            say('Space is already one of your own binds, so it is left as it is.')
-        end
-    end
-    -- (Far scenery and Grass follows are on View & Effects' View now: asked for)
-
-    -- the right: into the free camera, only while it's off (the window opened by /freecam window). On, the title's X is the
-    -- way out of it
-    if not cs.on and icon_press('##fc.start', right - S(TOOL_W), cy, 'power', P.accent, P.accent2, TIPS.start) then
-        local ok, why = camera.free(true)
-        if not ok then
-            say("The free camera couldn't turn on: " .. tostring(why))
-        end
-    end
-    return y + S(TOOLBAR_H)
-end
-
 -- Lag and FOV are the camera's own value until the slider is held, then the slider's (set as it moves, saved when it's let go);
 -- their reset arrows put back VanaCore's defaults (camera.cpp's: 0.35 s, and the game's 57.5 degrees). (How fast the camera
 -- flies is a number in the title: the wheel sets it.)
@@ -1377,31 +791,6 @@ local function draw_fov(dl, x, cy, w)
     end
 end
 
--- Playback: how fast a sequence plays, a log scale, 0.25 to 4, with 1 (real time) caught as it passes; reset, 1
-local function draw_rate(dl, x, cy, w)
-    setting_name(dl, x, cy, 'film', 'Playback', true, true, TIPS.rate)
-    local log_rate, moved, _, _, reset = setting_slider('##fc.rate', x, cy, w, math.log(clamp(state.rate, 0.25, 4)),
-                                                        math.log(0.25), math.log(4), nil, true, {
-        text = string.format('%g', state.rate) .. '\195\151', can_reset = state.rate ~= 1,
-    })
-    if reset then
-        state.rate = 1
-    elseif moved then
-        local rate = math.exp(log_rate)
-        state.rate = math.abs(rate - 1) < 0.04 and 1 or clamp(math.floor(rate * 20 + 0.5) / 20, 0.25, 4)
-    end
-end
-
--- Auto Key Increment: how far Add key moves the playhead on (the sequence's spacing), in Snap's steps
-local function draw_spacing(dl, x, cy, w, seq)
-    setting_name(dl, x, cy, 'pin', 'Auto Key Increment', true, true, TIPS.spacing)
-    local by = kit.arrows('##fc.spacing', x + label_col, cy, string.format('%g s', seq.spacing), true)
-    if by ~= 0 then
-        seq.spacing = clamp(math.floor((seq.spacing + by * SNAP) / SNAP + 0.5) * SNAP, SNAP, 60)
-        save()
-    end
-end
-
 -- A group's small heading, a hairline before it unless it's the first (S(8) more above it then); returns where its rows start
 local function group_heading(dl, x, y, w, title, first)
     if not first then
@@ -1412,36 +801,8 @@ local function group_heading(dl, x, y, w, title, first)
     return y + S(HEAD_H)
 end
 
-local function groups_height(rows_in_each)
-    local h = 0
-    for i, rows in ipairs(rows_in_each) do
-        h = h + (i > 1 and S(8) or 0) + S(HEAD_H) + S(ROW_H) * rows
-    end
-    return h
-end
-
--- Settings: the camera's (Lag) and the sequence's (Playback, Auto Key Increment), each under a small heading; each row a name
--- in the names' column and its control after it
-local function settings_height(ctx, w)
-    return groups_height({ 1, 2 }) + S(4)
-end
-
-local function draw_settings(dl, x, y, w, ctx)
-    names_column({ 'Lag', 'Playback', 'Auto Key Increment' })
-    local function row(draw_row, arg)
-        draw_row(dl, x, y + S(ROW_H) / 2, w, arg)
-        y = y + S(ROW_H)
-    end
-    y = group_heading(dl, x, y, w, 'CAMERA', true)
-    row(draw_lag, ctx.cs)
-    y = group_heading(dl, x, y, w, 'SEQUENCE')
-    row(draw_rate)
-    row(draw_spacing, ctx.seq)
-    return y + S(4)
-end
-
 -------------------------------------------------------------------------------
--- View & Effects: a photo mode. The view (FOV, Weather, Time), and /vana's depth of field and colour grade, changed for the
+-- Effects and View: a photo mode. The view (FOV, Weather, Time), and /vana's depth of field and colour grade, changed for the
 -- free camera only (fx_set; restore_fx puts the user's back when it goes off). A group's switch is in its heading's right; a
 -- slider moved while its group is off turns it on. Each reset arrow puts back the user's own value, lit while it's changed.
 -------------------------------------------------------------------------------
@@ -1827,9 +1188,7 @@ local function draw_anim(dl, x, y, w, title, now_clock)
     end
 end
 
--- View & Effects is a page: a list of its sections down the left (asked for), the one picked in the panel beside it, as
--- /vana's pages are. Each section: its name and icon in the list (a dot while its effect is on), and in the panel its heading
--- (with the effect's switch) and its rows. The page is as tall as its tallest section, so picking another doesn't move the window.
+-- View's Scene
 local VIEW_NAMES = { 'FOV', 'Weather', 'Time', 'Facing', 'Nameplates', 'Far scenery', 'Grass follows' }
 
 -- the nameplates' hide settings ([graphics] nameplates.<name>): hiding every name is all eight on; kept and put back as the
@@ -1912,18 +1271,6 @@ function ext.draw_grass(dl, x, cy)
         vana.graphics.reload() -- taken up at once, as /vana's graphics rows are
     end
 end
-local VIEW_SECTIONS = {
-    { id = 'view', label = 'View', icon = 'eye', title = 'VIEW', rows = #VIEW_NAMES },
-    { id = 'anim', label = 'Animation', icon = 'person', title = 'ANIMATION', rows = #ANIM_NAMES,
-      lit = function () return anim ~= nil and anim.playing() end },
-    { id = 'dof', label = 'Depth of field', icon = 'crosshairs', title = 'DEPTH OF FIELD', rows = #DOF_ROWS, list = DOF_ROWS,
-      switch = DOF_SWITCH, tip = 'dof' },
-    { id = 'grade', label = 'Colour', icon = 'palette', title = 'COLOUR', rows = #GRADE_ROWS, list = GRADE_ROWS,
-      switch = GRADE_SWITCH, tip = 'grade' },
-    { id = 'graphics', label = 'Graphics', icon = 'sliders', title = 'GRAPHICS', rows = #GFX_ROWS, list = GFX_ROWS },
-}
-local NAV_ITEM_H, NAV_PAD, NAV_GAP = 34, 6, 16 -- a section in the list, the list's padding, the gap before the panel
-
 -- a Graphics row: its name, its switch, then its strength (the reset arrow puts back the user's own); a strength moved while
 -- it's off turns it on. Greyed while VanaCore's effects aren't running, or (Reflections) the renderer isn't Direct3D 12.
 local function gfx_row(dl, x, cy, w, row, enabled, d3d12)
@@ -1956,544 +1303,153 @@ local function gfx_row(dl, x, cy, w, row, enabled, d3d12)
     end
 end
 
-local function view_height(ctx, w)
-    local h = S(NAV_PAD) * 2 + S(NAV_ITEM_H) * #VIEW_SECTIONS
-    for _, section in ipairs(VIEW_SECTIONS) do
-        h = math.max(h, S(HEAD_H) + S(ROW_H) * section.rows + S(4))
-    end
-    return h
-end
+-- Settings: Floaty (the camera glides) and its Lag
+local SETTING_NAMES = { 'Floaty', 'Lag' }
 
--- the list's width: its longest name, its icon, and room for the dot
-local function nav_width()
-    local widest = 0
-    for _, section in ipairs(VIEW_SECTIONS) do
-        widest = math.max(widest, kit.measure(section.label, fonts.text, BODY - 0.5))
-    end
-    return S(12) + S(24) + widest + S(26)
-end
-
-local function draw_view_nav(dl, x, y, nav_w, h, enabled)
-    kit.fill(dl, x, y, nav_w, h, P.side, S(6))
-    kit.outline(dl, x, y, nav_w, h, P.line, S(6))
-    local iy = y + S(NAV_PAD)
-    for _, section in ipairs(VIEW_SECTIONS) do
-        local ix, iw, ih = x + S(NAV_PAD), nav_w - S(NAV_PAD) * 2, S(NAV_ITEM_H)
-        local hovered, clicked = kit.hit('##fc.nav.' .. section.id, ix, iy, iw, ih)
-        if clicked then
-            state.view_section = section.id
-        end
-        local picked = state.view_section == section.id
-        local t = kit.ease('##fc.nav.' .. section.id, picked and 1 or 0)
-        if t > 0.01 then
-            kit.fill(dl, ix, iy, iw, ih, P.accent_bg, S(4), 0, t)
-            kit.fill(dl, ix, iy + S(9), S(3), ih - S(18), P.accent, S(1.5), 0, t)
-        elseif hovered then
-            kit.fill(dl, ix, iy, iw, ih, P.hover, S(4))
-        end
-        local cy = iy + ih / 2
-        kit.icon_centred(dl, ix + S(14), cy, section.icon, kit.mix(P.dim, P.accent, t), 11)
-        kit.text_mid(dl, ix + S(30), cy, section.label, kit.mix(hovered and P.text or P.text2, P.white, t), fonts.text, BODY - 0.5)
-        -- a dot while its effect is on (Animation: while a clip of its is playing or held)
-        if (section.switch ~= nil and enabled and fx_switched(section.switch)) or (section.lit ~= nil and section.lit()) then
-            kit.circle(dl, ix + iw - S(10), cy, S(3), P.accent)
-        end
-        iy = iy + ih
-    end
-end
-
-local function draw_view(dl, x, y, w, ctx)
-    local h = view_height(ctx, w) + (ctx.view_extra or 0) -- (the list to the window's bottom, when it's dragged taller)
-    -- depth of field and the colour grade: VanaCore's effects, greyed while they aren't running (/vana's Effects off, or the
-    -- game's own renderer)
-    local ok, info = pcall(vana.graphics.info)
-    local enabled = ok and type(info) == 'table' and info.effects == true
-    local nav_w = nav_width()
-    draw_view_nav(dl, x, y, nav_w, h, enabled)
-
-    local section = VIEW_SECTIONS[1]
-    for _, s in ipairs(VIEW_SECTIONS) do
-        if s.id == state.view_section then
-            section = s
-        end
-    end
-    local px, pw = x + nav_w + S(NAV_GAP), w - nav_w - S(NAV_GAP)
-    local py = y
-    if section.id == 'view' then
-        names_column(VIEW_NAMES)
-        -- Time's ZONE beside its slider while there's room for both (its slider kept at 220 or more)
-        tag_room = math.min(S(TAG_W), math.max(0, pw - label_col - S(220)))
-        py = group_heading(dl, px, py, pw, section.title, true)
-        for _, draw_row in ipairs({ draw_fov, draw_weather, draw_daytime, ext.draw_facing, ext.draw_nameplates, ext.draw_scenery, ext.draw_grass }) do
-            draw_row(dl, px, py + S(ROW_H) / 2, pw)
-            py = py + S(ROW_H)
-        end
-    elseif section.id == 'anim' then
-        draw_anim(dl, px, py, pw, section.title, ctx.now)
-    elseif section.id == 'graphics' then
-        local names = {}
-        for i, r in ipairs(section.list) do
-            names[i] = r.label
-        end
-        names_column(names)
-        tag_room = 0
-        py = group_heading(dl, px, py, pw, section.title, true)
-        local d3d12 = ok and type(info) == 'table' and info.running == 'd3d12'
-        for _, r in ipairs(section.list) do
-            gfx_row(dl, px, py + S(ROW_H) / 2, pw, r, enabled, d3d12)
-            py = py + S(ROW_H)
-        end
-    else
-        local names = {}
-        for i, r in ipairs(section.list) do
-            names[i] = r.label
-        end
-        names_column(names)
-        tag_room = 0
-        local on
-        py, on = fx_heading(dl, px, py, pw, section.title, section.switch, enabled,
-                            enabled and TIPS[section.tip] or TIPS.fx_off, true)
-        for _, r in ipairs(section.list) do
-            fx_row(dl, px, py + S(ROW_H) / 2, pw, r, section.switch, enabled, on)
-            py = py + S(ROW_H)
-        end
-    end
-    tag_room = 0
-    return y + h
-end
-
--------------------------------------------------------------------------------
--- The sequence: its picker, transport, the timeline and the selected key
--------------------------------------------------------------------------------
-
-local function view_span(seq)
-    local length = duration(seq)
-    return math.max(8, length + math.max(2, length * 0.2), state.head + 2)
-end
-
-local function finish_drag(seq)
-    local drag = state.drag
-    state.drag = nil
-    state.scrub = false
-    if drag ~= nil and drag.kind == 'key' then
-        local key = seq.keys[drag.index]
-        sort_keys(seq)
-        state.selected = index_of(seq, key)
-        touch()
-        save()
-    end
-end
-
-local function fmt_time(t, step)
-    if t >= 60 then
-        return string.format('%d:%02d', math.floor(t / 60), math.floor(t % 60))
-    end
-    return string.format(step < 1 and '%.1fs' or '%gs', t)
-end
-
-local function draw_timeline(dl, x0, y0, width, seq, lane_extra)
-    local ruler, lane = S(TL_RULER), S(TL_LANE) + (lane_extra or 0)
-    local height = ruler + lane
-    imgui.SetCursorScreenPos({ x0, y0 })
-    imgui.InvisibleButton('##fc.timeline', { width, height })
-    local hovered = imgui.IsItemHovered()
-    local clicked = imgui.IsItemClicked(0)
-    local mouse_x, mouse_y = imgui.GetMousePos()
-    local free = shift_down()
-
-    local drag = state.drag
-    local span = drag ~= nil and drag.span or view_span(seq)
-    local left, right = x0 + S(16), x0 + width - S(16)
-    local function px(t) return left + t / span * (right - left) end
-    local function tm(x) return (x - left) / (right - left) * span end
-    local keys = seq.keys
-    local lane_top = y0 + ruler
-    local cy = lane_top + lane / 2
-
-    -- the key under the mouse
-    local over = 0
-    if hovered and drag == nil then
-        local best = S(10)
-        for i, k in ipairs(keys) do
-            local d = math.abs(mouse_x - px(k.t))
-            if d <= best and mouse_y >= lane_top - S(6) then
-                best, over = d, i
-            end
-        end
-    end
-
-    -- a press: a key (selected, and dragged; twice, the camera goes there), or the playhead (the ruler, or the lane between keys)
-    if clicked then
-        if over > 0 then
-            state.selected = over
-            state.drag = { kind = 'key', index = over, span = span, offset = px(keys[over].t) - mouse_x }
-            drag = state.drag
-            if imgui.IsMouseDoubleClicked(0) then
-                go_to(keys[over])
-            end
-        else
-            stop_play()
-            state.head = snap_time(clamp(tm(mouse_x), 0, span), free)
-            state.scrub = true
-            state.drag = { kind = 'head', span = span, offset = 0 }
-            drag = state.drag
-        end
-    end
-    if drag ~= nil then
-        if imgui.IsMouseDown(0) then
-            local t = snap_time(clamp(tm(mouse_x + drag.offset), 0, drag.span), free)
-            if drag.kind == 'head' then
-                state.head = t
-            elseif keys[drag.index] ~= nil then
-                keys[drag.index].t = t
-                touch()
-            end
-        else
-            finish_drag(seq)
-            drag = nil
-        end
-    end
-
-    -- the ruler and the lane
-    local u32 = kit.u32
-    kit.fill(dl, x0, y0, width, height, P.well, S(6))
-    kit.fill(dl, x0, y0, width, ruler, P.side, S(6), kit.CORNERS.top)
-    kit.outline(dl, x0, y0, width, height, P.well_edge, S(6))
-    dl:PushClipRect({ x0, y0 }, { x0 + width, y0 + height }, true)
-
-    -- the grid: a tick at every 0.25 s while they're far enough apart, taller at each whole second
-    if (right - left) * SNAP / span >= S(6) then
-        for i = 0, math.floor(span / SNAP) do
-            local x = px(i * SNAP)
-            local whole = i % 4 == 0
-            dl:AddLine({ x, lane_top - S(whole and 6 or 3) }, { x, lane_top }, u32(P.faint, whole and 0.9 or 0.6), 1)
-        end
-    end
-    local steps = { 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300 }
-    local step = steps[#steps]
-    for _, candidate in ipairs(steps) do
-        if candidate / span * (right - left) >= S(64) then
-            step = candidate
-            break
-        end
-    end
-    for i = 0, math.floor(span / step) do
-        local t = i * step
-        local x = px(t)
-        dl:AddLine({ x, y0 + S(8) }, { x, lane_top }, u32(P.dim, 0.7), 1)
-        dl:AddLine({ x, lane_top }, { x, y0 + height }, u32(P.line, 0.8), 1)
-        kit.text(dl, x + S(4), y0 + S(3), fmt_time(t, step), P.dim, fonts.text, SMALL - 1.5)
-    end
-    dl:AddLine({ left, cy }, { right, cy }, u32(P.line), 1)
-
-    -- where a press would put the playhead
-    if hovered and drag == nil and over == 0 then
-        local gx = px(snap_time(clamp(tm(mouse_x), 0, span), free))
-        dl:AddLine({ gx, lane_top }, { gx, y0 + height }, u32(P.accent, 0.35), 1)
-    end
-
-    -- the path between keys, then the keys
-    for i = 1, #keys - 1 do
-        dl:AddLine({ px(keys[i].t), cy }, { px(keys[i + 1].t), cy }, u32(P.accent_lo), S(3))
-    end
-    for i, k in ipairs(keys) do
-        local x = px(k.t)
-        local r = S(i == state.selected and 9 or 7)
-        local colour = i == state.selected and P.amber or (i == over and P.accent2 or P.experimental)
-        local a, b, c, d = { x, cy - r }, { x + r, cy }, { x, cy + r }, { x - r, cy }
-        dl:AddQuadFilled(a, b, c, d, u32(colour))
-        dl:AddQuad(a, b, c, d, u32(P.bg), 1.5)
-        local label = tostring(i)
-        local w = kit.measure(label, fonts.text, SMALL - 1)
-        kit.text(dl, x - w / 2, cy + r + S(1), label, P.dim, fonts.text, SMALL - 1)
-    end
-
-    -- the playhead, and its time while it (or a key) is dragged
-    local hx = px(state.head)
-    local colour = u32(state.playing and P.green or P.amber)
-    dl:AddLine({ hx, y0 }, { hx, y0 + height }, colour, 2)
-    dl:AddTriangleFilled({ hx - S(6), y0 }, { hx + S(6), y0 }, { hx, y0 + S(10) }, colour)
-    if state.drag ~= nil then
-        local t = state.drag.kind == 'head' and state.head or (keys[state.drag.index] and keys[state.drag.index].t)
-        if t ~= nil then
-            local label = string.format('%.2f s', t)
-            local lw = kit.measure(label, fonts.semi, SMALL - 1) + S(12)
-            local bx = clamp(px(t) - lw / 2, x0 + S(2), x0 + width - lw - S(2))
-            kit.fill(dl, bx, y0 + S(3), lw, S(15), P.amber, S(4))
-            kit.text_centred(dl, bx, y0 + S(3), lw, S(15), label, P.ink, fonts.semi, SMALL - 1)
-        end
-    end
-    dl:PopClipRect()
-
-    if over > 0 then
-        local k = keys[over]
-        kit.tooltip(string.format('Key %d at %.2f s\nx %.1f  y %.1f  z %.1f\nyaw %.1f  tilt %.1f  roll %.1f deg\nDrag to retime, double-click to go there.',
-            over, k.t, k.x, k.y, k.z, k.yaw * DEG, k.tilt * DEG, (k.roll or 0) * DEG))
-    end
-end
-
--- the selected key's row: nothing while the sequence has no keys (by the keys it had at the start of the frame: a key made or
--- deleted in it shows in the next)
-local function key_height(ctx, w)
-    if ctx.n == 0 then
-        return 0
-    end
-    return S(ROW_H)
-end
-
-local function draw_keys(dl, x, y, w, ctx)
-    local seq, cs = ctx.seq, ctx.cs
-    local n = #seq.keys
-    if ctx.n == 0 or n == 0 then
-        return
-    end
-    local cy = y + S(ROW_H) / 2
-    state.selected = clamp(state.selected, 1, n)
-    local key = seq.keys[state.selected]
-    kit.text_mid(dl, x + S(2), cy, 'KEY', P.faint, fonts.semi, SMALL - 1.5)
-    local step = kit.arrows('##fc.key', x + S(30), cy, string.format('%d / %d', state.selected, n), true)
-    if step ~= 0 then
-        state.selected = step < 0 and (state.selected > 1 and state.selected - 1 or n) or (state.selected < n and state.selected + 1 or 1)
-        key = seq.keys[state.selected]
-    end
-    local fx = x + S(30) + S(kit.ARROWS_W) + S(10)
-    kit.text_mid(dl, fx, cy, 'at', P.dim, fonts.text, SMALL + 0.5)
-    fx = fx + kit.measure('at', fonts.text, SMALL + 0.5) + S(8)
-    state.key_time[1] = key.t
-    local changed, done = field(fx, cy, S(84), function ()
-        return imgui.DragFloat('##fc.keytime', state.key_time, 0.01, 0, 3600, '%.2f s')
-    end)
+function ext.draw_floaty(dl, x, cy, w, cs)
+    local turned, changed = ext.switch_row(dl, x, cy, '##fc.s.float', 'wind', 'Floaty', cs.float == true, true, TIPS.float)
     if changed then
-        key.t = math.max(0, state.key_time[1])
-        touch()
+        camera.float(turned)
     end
-    if done then
-        sort_keys(seq)
-        state.selected = index_of(seq, key)
-        touch()
-        save()
-    end
+end
 
-    -- Go to, Set to camera and Delete, from the right
-    local right = x + w
-    local trash = S(TOOL_W)
-    if icon_press('##fc.delkey', right - trash, cy, 'trash', P.rose, '#FFA7AE', 'Delete this key') then
-        table.remove(seq.keys, state.selected)
-        state.selected = clamp(state.selected, 1, #seq.keys)
-        touch()
-        save()
+-------------------------------------------------------------------------------
+-- VanaCam: the free camera's newer window, an addon of its own (CatsAndBoats/cexi-addons), and a button that gets it: VanaStore
+-- open on it (/store search), VanaStore switched on first when it's here but not loaded; without VanaStore, its page on the
+-- site VanaStore reads. Where VanaCam is installed already the button opens it (/photo on: VanaCore loads it, and it takes this
+-- window's place).
+-------------------------------------------------------------------------------
+
+local VANACAM_URL = 'https://ffxiprivateservers.com/addons/vanacam'
+local VANACAM_LEAD = 'The new version of Free camera: a studio for photos and video. It opens with /freecam in place of this window.'
+local VANACAM_POINTS = {
+    { 'film', 'Camera paths: fly the camera along a timeline of keys' },
+    { 'clock', 'Weather, time, zoom and animations that change along the path' },
+    { 'users', 'NPCs you record stay in view wherever the camera flies' },
+    { 'palette', 'Looks, framing guides, saved spots and a clean screenshot button' },
+}
+local VANACAM_KEPT = { 'save', 'The sequences you made here move over to it' }
+
+local function addon_here(name)
+    return vana.fs.exists(vana.paths.addons .. '\\vanacore\\' .. name .. '\\' .. name .. '.lua') == true
+end
+
+local function store_loaded()
+    local ok, list = pcall(vana.addons.loaded)
+    for _, a in ipairs(ok and type(list) == 'table' and list or {}) do
+        if tostring(a.name):lower() == 'vanastore' then
+            return true
+        end
+    end
+    return false
+end
+
+-- how VanaCam is had here, looked at once a second: 'installed', 'store' (VanaStore, loaded or not) or 'site'
+local function vanacam_route(now)
+    if state.route == nil or now >= state.route_at then
+        state.route_at = now + 1
+        state.route = addon_here('vanacam') and 'installed' or (store_loaded() or addon_here('vanastore')) and 'store' or 'site'
+    end
+    return state.route
+end
+
+local function open_vanacam_page()
+    if not vana.system.open_url(VANACAM_URL) then
+        say('VanaCam is at ' .. VANACAM_URL)
+    end
+end
+
+local function get_vanacam(route, now)
+    if route == 'installed' then
+        vana.chat.run('/photo on')
+    elseif route == 'site' then
+        open_vanacam_page()
+    elseif store_loaded() then
+        vana.chat.run('/store search VanaCam')
+    else
+        vana.chat.run('/addon load vanastore vanacore')
+        state.store_until = now + 5 -- (searched once it has loaded: wait_for_store)
+    end
+end
+
+-- each frame: VanaStore, switched on by the button, has loaded (or hasn't in 5 seconds: the site then)
+local function wait_for_store(now)
+    if state.store_until == nil then
         return
     end
-    -- (in a narrow window, icons alone, their names in their tooltips)
-    local set_w, go_w = kit.button_width('Set to camera', 'camera'), kit.button_width('Go to', 'locate')
-    local words = fx + S(84) + S(12) + go_w + S(8) + set_w + S(8) + trash <= right
-    local set_pressed, go_pressed
-    local function icon_only(id, at, icon, tip)
-        if cs.have ~= true then
-            kit.icon_centred(dl, at + S(TOOL_W) / 2, cy, icon, P.faint, 14, 0.5)
-            return false
-        end
-        return icon_press(id, at, cy, icon, P.text2, P.accent2, tip)
-    end
-    local set_x
-    if words then
-        set_x = right - trash - S(8) - set_w
-        set_pressed = kit.button('##fc.setkey', set_x, cy, 'Set to camera', 'camera', 'ghost', cs.have == true, nil, BTN_H)
-        go_pressed = kit.button('##fc.gokey', set_x - S(8) - go_w, cy, 'Go to', 'locate', 'ghost', cs.have == true, nil, BTN_H)
-    else
-        set_x = right - trash - S(4) - S(TOOL_W)
-        set_pressed = icon_only('##fc.setkey', set_x, 'camera', 'Set to camera: this key to where the camera is')
-        go_pressed = icon_only('##fc.gokey', set_x - S(4) - S(TOOL_W), 'locate', 'Go to: the camera to this key')
-    end
-    if set_pressed then
-        local px_, py_, pz_, yaw, tilt, roll = camera.pose()
-        if px_ ~= nil then
-            key.x, key.y, key.z, key.yaw, key.tilt, key.roll = px_, py_, pz_, yaw, tilt, roll or 0
-            touch()
-            save()
-            say(string.format('Key %d set to where the camera is.', state.selected))
-        end
-    end
-    if go_pressed then
-        go_to(key)
+    if store_loaded() then
+        state.store_until = nil
+        vana.chat.run('/store search VanaCam')
+    elseif now >= state.store_until then
+        state.store_until = nil
+        open_vanacam_page()
     end
 end
 
--- (the timeline's lane is taller by ctx.lane_extra: the window dragged taller than the tab holds)
-local function sequence_height(ctx, w)
-    return S(ROW_H) + S(4) + S(TL_RULER + TL_LANE) + ctx.lane_extra + S(4) + key_height(ctx, w)
-end
-
-local function seq_name(s, i)
-    return (type(s.name) == 'string' and s.name ~= '') and s.name or ('Sequence ' .. i)
-end
-
-local function draw_sequence(dl, x, y, w, ctx)
-    local seq = ctx.seq
-    local right = x + w
-    local cy = y + S(ROW_H) / 2
-
-    -- the transport: Play (Stop while it plays), Rewind, Add key, the sequence's name (Save / Load picks another), and where
-    -- the playhead is
-    local playing = state.playing or state.pending_play
-    local go, pw
-    local play_w = math.max(kit.button_width('Play', 'play'), kit.button_width('Stop', 'stop')) -- (so what's after it stays put)
-    if playing then
-        go, pw = kit.button('##fc.play', x, cy, 'Stop', 'stop', 'danger', true, nil, BTN_H, play_w)
-    else
-        go, pw = kit.button('##fc.play', x, cy, 'Play', 'play', 'accent', true, nil, BTN_H, play_w)
-    end
-    if go then
-        toggle_play()
-    end
-    local bx = x + pw + S(8)
-    local rewound, rw = kit.button('##fc.rewind', bx, cy, 'Rewind', 'rewind', 'ghost', true, nil, BTN_H)
-    if rewound then
-        rewind()
-    end
-    bx = bx + rw + S(8)
-    local added, aw = kit.button('##fc.addkey', bx, cy, 'Add key', 'pin', 'ghost', true, nil, BTN_H)
-    if added then
-        add_key()
-    end
-    bx = bx + aw + S(14)
-    local total = string.format(' / %.2f s', duration(seq))
-    local total_w = kit.measure(total, fonts.text, BODY - 0.5)
-    local head = string.format('%.2f', state.head)
-    kit.text_right_mid(dl, right, cy, total, P.dim, fonts.text, BODY - 0.5)
-    kit.text_right_mid(dl, right - total_w, cy, head, state.playing and P.green or P.white, fonts.semi, BODY + 1)
-    -- the sequence's name, small, when it fits between them; a click opens Save / Load
-    local name = seq_name(seq, ctx.index)
-    local name_w = kit.measure(name, fonts.text, SMALL)
-    if bx + name_w <= right - total_w - kit.measure(head, fonts.semi, BODY + 1) - S(14) then
-        local over, clicked = kit.hit('##fc.seqlabel', bx, cy - S(10), name_w, S(20))
-        kit.text_mid(dl, bx, cy, name, over and P.text or P.dim, fonts.text, SMALL)
-        if over then
-            kit.tooltip(TIPS.seq_label)
+-- what the page lists: the points, and the sequences made here when there are any
+local function vanacam_points()
+    if state.points == nil then
+        state.points = {}
+        for i, point in ipairs(VANACAM_POINTS) do
+            state.points[i] = point
         end
-        if clicked then
-            state.tab = 'files'
+        for _, seq in ipairs(type(data.sequences) == 'table' and data.sequences or {}) do
+            if type(seq) == 'table' and type(seq.keys) == 'table' and #seq.keys > 0 then
+                state.points[#state.points + 1] = VANACAM_KEPT
+                break
+            end
         end
     end
-    y = y + S(ROW_H) + S(4)
+    return state.points
+end
 
-    draw_timeline(dl, x, y, w, seq, ctx.lane_extra)
-    y = y + S(TL_RULER + TL_LANE) + ctx.lane_extra + S(4)
+local function vanacam_height(ctx, w)
+    local h = S(HEAD_H) + #wrap_text(VANACAM_LEAD, w, BODY - 0.5) * S(NOTE_LINE) + S(8)
+    for _, point in ipairs(vanacam_points()) do
+        h = h + note_height(w, point[2])
+    end
+    return h + S(8) + S(BTN_H) + S(4)
+end
 
-    draw_keys(dl, x, y, w, ctx)
-    return y + ctx.h.keys
+local VANACAM_BUTTON = {
+    installed = { 'Open VanaCam', 'video', 'Installed' },
+    store = { 'Get VanaCam', 'download', 'Free, in VanaStore' },
+    site = { 'Get VanaCam', 'download', 'Free, opens in your browser' },
+}
+
+local function draw_vanacam(dl, x, y, w, ctx)
+    y = group_heading(dl, x, y, w, 'VANACAM', true)
+    for _, line in ipairs(wrap_text(VANACAM_LEAD, w, BODY - 0.5)) do
+        kit.text_mid(dl, x, y + S(NOTE_LINE) / 2, line, P.text, fonts.text, BODY - 0.5)
+        y = y + S(NOTE_LINE)
+    end
+    y = y + S(8)
+    for _, point in ipairs(vanacam_points()) do
+        y = y + draw_note(dl, x, y, w, point[1], point[2], P.accent)
+    end
+    y = y + S(8)
+    local route = vanacam_route(ctx.now)
+    local button = VANACAM_BUTTON[route]
+    local cy = y + S(BTN_H) / 2
+    local clicked, bw = kit.button('##fc.vanacam', x, cy, button[1], button[2], 'accent', state.store_until == nil, nil, BTN_H)
+    kit.text_mid(dl, x + bw + S(12), cy, button[3], P.dim, fonts.text, SMALL)
+    if clicked then
+        get_vanacam(route, ctx.now)
+    end
+    return y + S(BTN_H) + S(4)
 end
 
 -------------------------------------------------------------------------------
--- Save / Load: the sequences, saved to sequences.json as they change (there's no Save to press). Which one the Sequencer tab
--- shows and plays (picked: loaded), with its keys and length; its name; New, and Delete (pressed twice); a note of where they're
--- kept.
--------------------------------------------------------------------------------
-
-local SAVED_NOTE = 'Sequences are saved as you change them, to settings\\addons\\freecam\\sequences.json in the VanaCore '
-    .. 'folder. Copy that file to another install to take them with you.'
-
-local function saveload_height(ctx, w)
-    return S(HEAD_H) + S(ROW_H) * 3 + S(6) + note_height(w, SAVED_NOTE) + S(4)
-end
-
-local function draw_saveload(dl, x, y, w, ctx)
-    names_column({ 'Sequence', 'Name' })
-    local seq, now = ctx.seq, ctx.now
-    local right = x + w
-    local cx = x + label_col
-    kit.text_mid(dl, x, y + S(HEAD_H) / 2 + S(2), 'SEQUENCES', P.faint, fonts.semi, SMALL - 1.5)
-    y = y + S(HEAD_H)
-
-    -- the one shown: picked, it's loaded into the Sequencer tab; its keys and length on the right
-    local cy = y + S(ROW_H) / 2
-    setting_name(dl, x, cy, 'folder', 'Sequence', true, true, TIPS.load)
-    local list = sequences()
-    local options = {}
-    for i, s in ipairs(list) do
-        options[i] = { i, seq_name(s, i) }
-    end
-    -- (narrower to leave its keys and length room, down to 140; past that they're left out)
-    local n = #seq.keys
-    local info = string.format('%d key%s, %.2f s', n, n == 1 and '' or 's', duration(seq))
-    local info_w = kit.measure(info, fonts.text, SMALL)
-    local list_w = math.max(S(140), math.min(S(220), right - cx - info_w - S(12)))
-    local picked, moved, list_right = kit.dropdown('##fc.pick', cx, cy, list_w, options, ctx.index, true, nil, true, true)
-    if moved then
-        data.current = picked
-        stop_play()
-        state.head, state.selected = 0, 1
-        save()
-    end
-    if right - info_w >= list_right + S(12) then
-        kit.text_right_mid(dl, right, cy, info, P.text2, fonts.text, SMALL)
-    end
-    y = y + S(ROW_H)
-
-    -- its name, saved as the box is left
-    cy = y + S(ROW_H) / 2
-    setting_name(dl, x, cy, 'pen', 'Name', true, true, TIPS.name)
-    if state.name_for ~= seq then
-        state.name_buf[1], state.name_for = seq.name, seq
-    end
-    local renamed, named = field(cx, cy, right - cx, function ()
-        return imgui.InputTextWithHint('##fc.seqname', 'Name', state.name_buf, 64)
-    end)
-    if renamed then
-        seq.name = state.name_buf[1]
-    end
-    if named then
-        save()
-    end
-    y = y + S(ROW_H)
-
-    -- New (an empty one, loaded) and Delete (asked twice)
-    cy = y + S(ROW_H) / 2
-    local new, nw = kit.button('##fc.new', cx, cy, 'New', 'plus', 'ghost', true, nil, BTN_H)
-    if kit.over(cx, cy - S(11), nw, S(22)) then
-        kit.tooltip(TIPS.new)
-    end
-    if new then
-        list[#list + 1] = new_sequence('Sequence ' .. (#list + 1))
-        data.current = #list
-        stop_play()
-        state.head, state.selected = 0, 1
-        touch()
-        save()
-    end
-    local bx = cx + nw + S(8)
-    local sure = now < state.confirm_delete
-    local del, dw = kit.button('##fc.delseq', bx, cy, sure and 'Sure?' or 'Delete', 'trash', sure and 'danger' or 'ghost', true, nil, BTN_H)
-    if kit.over(bx, cy - S(11), dw, S(22)) and not sure then
-        kit.tooltip('Deletes this sequence and its keys. Press twice.')
-    end
-    if del then
-        if sure then
-            table.remove(list, ctx.index)
-            data.current = clamp(ctx.index, 1, math.max(1, #list))
-            stop_play()
-            state.head, state.selected, state.confirm_delete = 0, 1, 0
-            touch()
-            save()
-        else
-            state.confirm_delete = now + 3
-        end
-    end
-    y = y + S(ROW_H) + S(6)
-    return y + draw_note(dl, x, y, w, 'info', SAVED_NOTE) + S(4)
-end
-
--------------------------------------------------------------------------------
--- Help: the keys, as keycaps with what they do, wrapped to their column. The Help tab.
+-- Help: the keys, as keycaps with what they do, wrapped to their column.
 -------------------------------------------------------------------------------
 
 -- the window's own keys
 local WINDOW_KEYS = {
     { caps = { 'Esc' }, text = 'Restores this window once its minus has hidden it' },
-    { caps = { 'F11' }, text = 'Hides the interface, this window too; the sequence plays on' },
+    { caps = { 'F11' }, text = 'Hides the interface, this window too, and shows it again' },
 }
 local WINDOW_NOTE = 'The X at the top right exits the free camera and closes this window. The minus beside it only hides '
-    .. 'the window: the free camera stays on. Press the ESCAPE key to restore it.'
+    .. 'the window: the free camera stays on.'
 
 local FLY = {
     { caps = { 'W', 'A', 'S', 'D' }, text = 'Fly forward, left, back and right' },
@@ -2504,37 +1460,6 @@ local FLY = {
     { caps = { 'Alt', 'Q', 'E' }, text = 'Alt with Q rolls it left, with E right; it stops at level' },
     { caps = { 'V' }, text = 'First person, the game\'s own view: it hides your character' },
 }
-
-local shortcut_cache = { at = -10, left = {}, note = '' } -- left: the left column's groups, each { title, items }
-
--- the keys for the sequence, from the settings once a second
-local function shortcuts()
-    local now = vana.time.clock()
-    if now - shortcut_cache.at >= 1 then
-        shortcut_cache.at = now
-        local add, play = key_setting('key.add', 'r'), key_setting('key.play', 'p')
-        local keys = {}
-        if add ~= nil then
-            keys[#keys + 1] = { caps = { add:upper() }, text = 'Records a key where the camera is' }
-        end
-        if play ~= nil then
-            keys[#keys + 1] = { caps = { play:upper() }, text = 'Plays the sequence, or stops it' }
-        end
-        if data.space_play == true then
-            keys[#keys + 1] = { caps = { 'Space' }, text = 'Plays the sequence, or stops it (the switch in the toolbar)' }
-        end
-        -- (the sequence's has no keys while both are off and Space isn't the toolbar's)
-        local left = { { 'WINDOW', WINDOW_KEYS } }
-        if #keys > 0 then
-            left[#left + 1] = { 'SEQUENCE', keys }
-        end
-        shortcut_cache.left = left
-        shortcut_cache.note = (add ~= nil or play ~= nil)
-            and 'Record and play are binds that exist only while the free camera is on and the chat line is shut. [freecam] key.add and key.play in vanacore.ini change them.'
-            or 'The buttons in the sequence do the same.'
-    end
-    return shortcut_cache
-end
 
 local function cap_width(label)
     return kit.measure(label, fonts.semi, SMALL - 0.5) + S(10)
@@ -2566,21 +1491,29 @@ local function column_height(items, column_w)
     return h
 end
 
-local GROUP_GAP = 8 -- between a column's groups
+-- FLYING and WINDOW (with its note under it) side by side, or one under the other in a narrow window
+local HELP_GROUPS = { { 'FLYING', FLY }, { 'WINDOW', WINDOW_KEYS, WINDOW_NOTE } }
 
-local function key_groups_height(groups, column_w)
-    local h = 0
-    for i, group in ipairs(groups) do
-        h = h + (i > 1 and S(GROUP_GAP) or 0) + column_height(group[2], column_w)
+-- the columns' count and width
+local function help_columns(w)
+    if w >= S(400) then
+        return 2, (w - S(COL_GAP)) / 2
     end
-    return h
+    return 1, w
+end
+
+local function group_height(group, column_w)
+    return column_height(group[2], column_w) + (group[3] ~= nil and S(4) + note_height(column_w, group[3]) or 0)
 end
 
 local function help_height(ctx, w)
-    local column_w = (w - S(COL_GAP)) / 2
-    local cache = shortcuts()
-    return math.max(key_groups_height(cache.left, column_w), column_height(FLY, column_w)) + S(4)
-        + note_height(w, WINDOW_NOTE) + note_height(w, cache.note)
+    local columns, column_w = help_columns(w)
+    local h = 0
+    for i, group in ipairs(HELP_GROUPS) do
+        local tall = group_height(group, column_w)
+        h = columns == 2 and math.max(h, tall) or h + (i > 1 and S(8) or 0) + tall
+    end
+    return S(PAGE_TOP) + h + S(4)
 end
 
 local function draw_column(dl, x, y, column_w, title, items)
@@ -2606,18 +1539,209 @@ local function draw_column(dl, x, y, column_w, title, items)
 end
 
 local function draw_help(dl, x, y, w, ctx)
-    local column_w = (w - S(COL_GAP)) / 2
-    local cache = shortcuts()
-    local gy = y
-    for i, group in ipairs(cache.left) do
-        gy = gy + (i > 1 and S(GROUP_GAP) or 0)
-        draw_column(dl, x, gy, column_w, group[1], group[2])
-        gy = gy + column_height(group[2], column_w)
+    local columns, column_w = help_columns(w)
+    y = y + S(PAGE_TOP)
+    local bottom = y
+    for i, group in ipairs(HELP_GROUPS) do
+        local gx, gy = x + (i - 1) * (column_w + S(COL_GAP)), y
+        if columns == 1 then
+            gx, gy = x, bottom + (i > 1 and S(8) or 0)
+        end
+        draw_column(dl, gx, gy, column_w, group[1], group[2])
+        if group[3] ~= nil then
+            draw_note(dl, gx, gy + column_height(group[2], column_w) + S(4), column_w, 'info', group[3])
+        end
+        bottom = math.max(bottom, gy + group_height(group, column_w))
     end
-    draw_column(dl, x + column_w + S(COL_GAP), y, column_w, 'FLYING', FLY)
-    y = y + math.max(key_groups_height(cache.left, column_w), column_height(FLY, column_w)) + S(4)
-    y = y + draw_note(dl, x, y, w, 'info', WINDOW_NOTE)
-    return y + draw_note(dl, x, y, w, 'info', cache.note)
+    return bottom + S(4)
+end
+
+-------------------------------------------------------------------------------
+-- The pages: a list down the window's left, as /vana's list of pages is, each page's parts under its name (in the accent's
+-- cyan, the one shown), and the one picked beside it. A part has a dot while its effect is on (Animation: while a clip of its is
+-- playing or held). The window is as tall as its tallest page but Help, so picking another doesn't resize it.
+-------------------------------------------------------------------------------
+
+local function rows_height(rows)
+    return S(HEAD_H) + S(ROW_H) * rows + S(4)
+end
+
+-- rows drawn one under another from `y`: each { fn }, given the row's middle
+local function draw_rows(dl, x, y, w, rows, arg)
+    for _, draw_row in ipairs(rows) do
+        draw_row(dl, x, y + S(ROW_H) / 2, w, arg)
+        y = y + S(ROW_H)
+    end
+    return y
+end
+
+local function list_names(list)
+    local names = {}
+    for i, row in ipairs(list) do
+        names[i] = row.label
+    end
+    names_column(names)
+    tag_room = 0
+end
+
+local function draw_scene(dl, x, y, w, ctx)
+    names_column(VIEW_NAMES)
+    -- Time's ZONE beside its slider while there's room for both (its slider kept at 220 or more)
+    tag_room = math.min(S(TAG_W), math.max(0, w - label_col - S(220)))
+    y = group_heading(dl, x, y, w, 'SCENE', true)
+    y = draw_rows(dl, x, y, w, { draw_fov, draw_weather, draw_daytime, ext.draw_facing, ext.draw_nameplates, ext.draw_scenery,
+                                 ext.draw_grass })
+    tag_room = 0
+    return y + S(4)
+end
+
+-- depth of field's and the colour grade's: a heading with the effect's switch, and its rows
+local function draw_effect(dl, x, y, w, ctx, part)
+    list_names(part.list)
+    local on
+    y, on = fx_heading(dl, x, y, w, part.title, part.switch, ctx.effects, ctx.effects and TIPS[part.tip] or TIPS.fx_off, true)
+    for _, row in ipairs(part.list) do
+        fx_row(dl, x, y + S(ROW_H) / 2, w, row, part.switch, ctx.effects, on)
+        y = y + S(ROW_H)
+    end
+    return y + S(4)
+end
+
+local function draw_graphics(dl, x, y, w, ctx, part)
+    list_names(part.list)
+    y = group_heading(dl, x, y, w, part.title, true)
+    for _, row in ipairs(part.list) do
+        gfx_row(dl, x, y + S(ROW_H) / 2, w, row, ctx.effects, ctx.d3d12)
+        y = y + S(ROW_H)
+    end
+    return y + S(4)
+end
+
+local function draw_animation(dl, x, y, w, ctx, part)
+    draw_anim(dl, x, y, w, part.title, ctx.now)
+end
+
+local function draw_settings(dl, x, y, w, ctx)
+    names_column(SETTING_NAMES)
+    y = group_heading(dl, x, y, w, 'CAMERA', true)
+    return draw_rows(dl, x, y, w, { ext.draw_floaty, draw_lag }, ctx.cs) + S(4)
+end
+
+-- each page: its name and icon in the list, and what's on it (draw, and its height or its count of rows), or its parts
+local PAGES = {
+    { id = 'vanacam', label = 'VanaCam', icon = 'star', draw = draw_vanacam, height = vanacam_height, line = true },
+    { id = 'view', label = 'View', icon = 'eye', parts = {
+        { id = 'scene', label = 'Scene', draw = draw_scene, rows = #VIEW_NAMES },
+        { id = 'anim', label = 'Animation', title = 'ANIMATION', draw = draw_animation, rows = #ANIM_NAMES,
+          lit = function () return anim ~= nil and anim.playing() end },
+    } },
+    { id = 'effects', label = 'Effects', icon = 'wand', parts = {
+        { id = 'dof', label = 'Depth of field', title = 'DEPTH OF FIELD', draw = draw_effect, rows = #DOF_ROWS, list = DOF_ROWS,
+          switch = DOF_SWITCH, tip = 'dof' },
+        { id = 'grade', label = 'Colour', title = 'COLOUR', draw = draw_effect, rows = #GRADE_ROWS, list = GRADE_ROWS,
+          switch = GRADE_SWITCH, tip = 'grade' },
+        { id = 'graphics', label = 'Graphics', title = 'GRAPHICS', draw = draw_graphics, rows = #GFX_ROWS, list = GFX_ROWS },
+    } },
+    { id = 'settings', label = 'Settings', icon = 'gear', draw = draw_settings, rows = #SETTING_NAMES },
+    { id = 'help', label = 'Help', icon = 'question', draw = draw_help, height = help_height },
+}
+local NAV_PAD, NAV_TOP, NAV_ROW, NAV_SUB, NAV_LINE = 12, 8, 27, 22, 11 -- the list's sides and top, a page, a part, a line's room
+
+-- the page shown, and its part (the page itself when it has none)
+local function shown_part()
+    for _, page in ipairs(PAGES) do
+        if page.id == state.page then
+            for _, part in ipairs(page.parts or {}) do
+                if part.id == state.sub[page.id] then
+                    return page, part
+                end
+            end
+            return page, page.parts ~= nil and page.parts[1] or page
+        end
+    end
+    return PAGES[2], PAGES[2].parts[1]
+end
+
+local function part_height(part, ctx, w)
+    return S(PAGE_TOP) + (part.height ~= nil and part.height(ctx, w) or rows_height(part.rows))
+end
+
+-- the list's width: its longest name, and room for the dot
+local function nav_width()
+    local widest = 0
+    for _, page in ipairs(PAGES) do
+        widest = math.max(widest, kit.measure(page.label, fonts.text, BODY + 0.5))
+        for _, part in ipairs(page.parts or {}) do
+            widest = math.max(widest, kit.measure(part.label, fonts.text, BODY - 0.5) + S(16))
+        end
+    end
+    return math.floor(S(NAV_PAD) + S(20) + widest + S(NAV_PAD))
+end
+
+local function nav_height()
+    local h = S(NAV_TOP) * 2
+    for _, page in ipairs(PAGES) do
+        h = h + S(NAV_ROW) + (page.line and S(NAV_LINE) or 0) + (page.parts ~= nil and S(NAV_SUB) * #page.parts + S(4) or 0)
+    end
+    return h
+end
+
+local function draw_nav(dl, x, y, w, h, ctx)
+    local radius = S(6)
+    -- shaded left to right, darker to lighter, its bottom left corner the window's
+    kit.fill(dl, x, y, radius * 2, h, P.side_l, radius, 64)
+    local l, r = kit.u32(P.side_l), kit.u32(P.side)
+    dl:AddRectFilledMultiColor({ x + radius, y }, { x + w, y + h }, l, r, r, l)
+    kit.vline(dl, x + w, y, y + h, '#000000')
+
+    local shown, shown_sub = shown_part()
+    local pad = S(NAV_PAD)
+    local ix = x + pad + S(5) -- the icons' middle
+    local ny = y + S(NAV_TOP)
+    for _, page in ipairs(PAGES) do
+        local ih = S(NAV_ROW)
+        local hovered, clicked = kit.hit('##fc.nav.' .. page.id, x, ny, w, ih)
+        if clicked then
+            state.page = page.id
+        end
+        local active = page == shown
+        if active and page.parts == nil then
+            kit.fill(dl, x, ny, w, ih, P.accent_bg, 0, 0, 0.9)
+            kit.fill(dl, x, ny, S(2), ih, P.accent)
+        elseif hovered and not active then
+            kit.fill(dl, x, ny, w, ih, P.hover, 0, 0, 0.7)
+        end
+        kit.icon_centred(dl, ix, ny + ih / 2, page.icon, (active or page.line) and P.accent or P.faint, 10.5)
+        kit.text_mid(dl, x + pad + S(20), ny + ih / 2, page.label, P.white, fonts.text, BODY + 0.5)
+        ny = ny + ih
+        if page.parts ~= nil then
+            local sh = S(NAV_SUB)
+            kit.vline(dl, ix, ny, ny + #page.parts * sh, P.line)
+            for _, part in ipairs(page.parts) do
+                local on = active and part == shown_sub
+                local over, pressed = kit.hit('##fc.nav.' .. page.id .. '.' .. part.id, x, ny, w, sh)
+                if pressed then
+                    state.page, state.sub[page.id] = page.id, part.id
+                end
+                if on then
+                    kit.fill(dl, ix - S(1), ny + S(4), S(3), sh - S(8), P.cyan, S(1.5))
+                elseif over then
+                    kit.fill(dl, x, ny, w, sh, P.hover, 0, 0, 0.7)
+                end
+                kit.text_mid(dl, x + pad + S(20), ny + sh / 2, part.label, on and P.cyan or (over and P.text or P.dim), fonts.text,
+                             BODY - 0.5)
+                if (part.switch ~= nil and ctx.effects and fx_switched(part.switch)) or (part.lit ~= nil and part.lit()) then
+                    kit.circle(dl, x + w - S(11), ny + sh / 2, S(2.5), P.accent)
+                end
+                ny = ny + sh
+            end
+            ny = ny + S(4)
+        end
+        if page.line then
+            kit.hline(dl, x + pad, x + w - pad, ny + S(5), P.border, 0.8)
+            ny = ny + S(NAV_LINE)
+        end
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -2645,37 +1769,26 @@ local function draw_status(dl, x, y, w, h)
     end
 end
 
--- each part's height, once a frame (a press in the frame that changes what a part holds is for the next one to show)
-local function measure_parts(ctx, w)
-    ctx.h = {
-        toolbar = toolbar_height(ctx, w), sequence = sequence_height(ctx, w), help = help_height(ctx, w),
-        settings = settings_height(ctx, w), files = saveload_height(ctx, w), view = view_height(ctx, w),
-        status = status_height(ctx, w), keys = key_height(ctx, w),
-    }
+-- each part's height, once a frame (a press in the frame that changes what a part holds is for the next one to show), and the
+-- page's: as tall as the list and every page but Help, or as Help when it's shown
+local function measure_parts(ctx, pw)
+    ctx.nav_w = nav_width()
+    ctx.w = pw - ctx.nav_w - S(PAD) * 2
+    ctx.page, ctx.part = shown_part()
+    ctx.part_h = part_height(ctx.part, ctx, ctx.w)
+    local h = math.max(nav_height(), ctx.part_h + S(PAD) - S(4))
+    for _, page in ipairs(PAGES) do
+        for _, part in ipairs(page.parts or { page }) do
+            if part.id ~= 'help' then
+                h = math.max(h, part_height(part, ctx, ctx.w) + S(PAD) - S(4))
+            end
+        end
+    end
+    ctx.body_h, ctx.status_h = h, status_height(ctx, ctx.w)
 end
 
--- as tall as the tab shown holds: Sequencer the toolbar, a hairline and the sequence; the others their rows. The status line
--- under any.
-local SEQ_GAP = 12 -- between the toolbar and the sequence, the hairline in it
-
 local function window_height(ctx)
-    local h = ctx.h
-    local total = S(TITLE_H) + S(TABS_H)
-    if ctx.tab == 'settings' then
-        total = total + h.settings
-    elseif ctx.tab == 'files' then
-        total = total + h.files
-    elseif ctx.tab == 'view' then
-        total = total + h.view
-    elseif ctx.tab == 'help' then
-        total = total + h.help
-    else
-        total = total + h.toolbar + S(SEQ_GAP) + h.sequence
-    end
-    if h.status > 0 then
-        total = total + S(8) + h.status
-    end
-    return total + S(PAD)
+    return S(TITLE_H) + ctx.body_h + (ctx.status_h > 0 and ctx.status_h + S(PAD) or 0)
 end
 
 -- where the camera is, small, in the title's right: X Y Z, where it looks, and how fast it flies (a number: the wheel sets it)
@@ -2719,9 +1832,6 @@ end
 -- opened by /freecam window), the window alone
 local function exit_freecam(ctx)
     state.open, state.auto, state.hidden = false, false, false
-    if state.drag ~= nil then
-        finish_drag(ctx.seq)
-    end
     if ctx.cs.on then
         camera.free(false)
     end
@@ -2729,14 +1839,18 @@ end
 
 -- the title's minus, there while the free camera is on: the window is left open and not drawn till Escape (the key event
 -- below), /freecam window or the free camera going off. The chat log says how to get it back, once a game
-local function hide_window(ctx)
+local function hide_window()
     state.hidden = true
-    if state.drag ~= nil then
-        finish_drag(ctx.seq)
-    end
     if not state.hide_told then
         state.hide_told = true
         print('Press ESCAPE key to restore the freecam window')
+    end
+end
+
+local function start_freecam()
+    local ok, why = camera.free(true)
+    if not ok then
+        say("The free camera couldn't turn on: " .. tostring(why))
     end
 end
 
@@ -2749,81 +1863,50 @@ local function draw_title(dl, x, y, pw, ctx)
     local on = ctx.cs.on
     if ctx.pose[1] ~= nil then
         local left = lx + S(18) + kit.measure(title, fonts.semi, BODY + 2) + S(16)
-        draw_pose(dl, x + pw - S(PAD) - S(on and 46 or 24), cy + S(1), ctx.pose, ctx.cs.speed, left)
+        draw_pose(dl, x + pw - S(PAD) - S(46), cy + S(1), ctx.pose, ctx.cs.speed, left)
     end
-    -- the minus hides the window (Escape shows it again: the free camera's own key, so only while it's on); the X exits
-    local hide, over_hide = false, false
+    -- the minus hides the window (Escape shows it again: the free camera's own key, so only while it's on); with the camera off
+    -- (the window opened by /freecam window) a power icon in its place turns it on; the X exits
+    local bx = x + pw - S(PAD) - S(22)
+    local pressed, over_left
     if on then
-        hide, over_hide = kit.icon_button('##fc.hide', x + pw - S(PAD) - S(22), cy, 'minus', 11, P.accent)
+        pressed, over_left = kit.icon_button('##fc.hide', bx, cy, 'minus', 11, P.accent)
+    else
+        pressed, over_left = kit.icon_button('##fc.start', bx, cy, 'power', 11, P.accent2, P.accent)
     end
     local exit, over_exit = kit.icon_button('##fc.close', x + pw - S(PAD), cy, 'close', 11, P.rose)
-    if over_hide then
-        kit.tooltip(TIPS.hide)
+    if over_left then
+        kit.tooltip(on and TIPS.hide or TIPS.start)
     elseif over_exit then
         kit.tooltip(on and TIPS.exit or TIPS.close)
     end
     if exit then
         exit_freecam(ctx)
-    elseif hide then
-        hide_window(ctx)
+    elseif pressed and on then
+        hide_window()
+    elseif pressed then
+        start_freecam()
     end
     kit.hline(dl, x, x + pw, y + S(TITLE_H), P.line)
 end
 
-local function draw_contents(dl, x, y, pw, ctx)
-    local lx, w = x + S(PAD), pw - S(PAD) * 2
+local function draw_contents(dl, x, y, pw, ph, ctx)
     draw_title(dl, x, y, pw, ctx)
-    local sy = y + S(TITLE_H)
+    local top = y + S(TITLE_H)
+    draw_nav(dl, x, top + 1, ctx.nav_w, y + ph - top - 1, ctx)
 
-    -- each part returns where it ended: a part that draws more or less than it said it would is logged (once)
-    local function expect(name, ended, from, height)
-        if ended ~= nil and math.abs(ended - (from + height)) > 1 then
-            fail('layout', string.format('%s ended %.1f pixels from where it said', name, ended - (from + height)))
-        end
+    -- a part returns where it ended: one that draws more or less than it said it would is logged (once)
+    local px, py = x + ctx.nav_w + S(PAD), top + S(PAGE_TOP)
+    local ended = ctx.part.draw(dl, px, py, ctx.w, ctx, ctx.part)
+    if ended ~= nil and math.abs(ended - (top + ctx.part_h)) > 1 then
+        fail('layout', string.format('%s ended %.1f pixels from where it said', ctx.part.id, ended - (top + ctx.part_h)))
     end
-
-    -- the tabs: the one picked shows from the next frame (each part's height was measured for this one)
-    local index = 2
-    for i, id in ipairs(TAB_IDS) do
-        if id == ctx.tab then
-            index = i
-        end
-    end
-    -- (the panel's own tab bar, as the Buttons page's: a lit pill with an accent edge for the one picked; its bar starts at lx)
-    local picked, moved = kit.tabs('##fc.tabs', lx - S(kit.TAB_PAD) + S(4), sy + (S(TABS_H) - S(kit.TABS_H)) / 2, lx + w, TAB_LABELS, index)
-    if moved and picked ~= index then
-        state.tab = TAB_IDS[picked]
-    end
-    sy = sy + S(TABS_H)
-
-    local h = ctx.h
-    if ctx.tab == 'settings' then
-        expect('settings', draw_settings(dl, lx, sy, w, ctx), sy, h.settings)
-        sy = sy + h.settings
-    elseif ctx.tab == 'files' then
-        expect('save / load', draw_saveload(dl, lx, sy, w, ctx), sy, h.files)
-        sy = sy + h.files
-    elseif ctx.tab == 'view' then
-        expect('view & effects', draw_view(dl, lx, sy, w, ctx), sy, h.view)
-        sy = sy + h.view
-    elseif ctx.tab == 'help' then
-        expect('help', draw_help(dl, lx, sy, w, ctx), sy, h.help)
-        sy = sy + h.help
-    else
-        expect('toolbar', draw_toolbar(dl, lx, sy, w, ctx), sy, h.toolbar)
-        sy = sy + h.toolbar
-        kit.hline(dl, lx, lx + w, sy + S(4), P.line)
-        sy = sy + S(SEQ_GAP)
-        expect('sequence', draw_sequence(dl, lx, sy, w, ctx), sy, h.sequence)
-        sy = sy + h.sequence
-    end
-
-    if h.status > 0 then
-        draw_status(dl, lx, sy + S(8), w, h.status)
+    if ctx.status_h > 0 then
+        draw_status(dl, px, top + ctx.body_h, ctx.w, ctx.status_h)
     end
 end
 
--- the window's size at 100%: [freecam] width and height (no height, or one under what the tab holds: as tall as that), read once
+-- the window's size at 100%: [freecam] width and height (no height, or one under what the page holds: as tall as that), read once
 local function saved_size()
     if state.size == nil then
         local w = tonumber(vana.config.get('freecam', 'width') or '') or WIN_W
@@ -2835,7 +1918,7 @@ end
 
 -- The resize corner, bottom right in the window's padding, as /vana's and API Explorer's: three short lines across it, lit under
 -- the mouse; dragged, the window's corner follows the mouse (taken at the next frame: no narrower than MIN_W, no shorter than
--- the tab holds), kept as it's let go
+-- the page holds), kept as it's let go
 local function resize_corner(dl, x, y, pw, ph, screen_w, screen_h)
     local g = S(GRIP)
     local hovered, _, active = kit.hit('##fc.resize', x + pw - g, y + ph - g, g, g)
@@ -2877,28 +1960,16 @@ local function draw(now)
         pcall(kit.load_fonts)
         return
     end
-    local seq, index = current()
-    local ctx = { now = now, cs = camera.state(), seq = seq, index = index, n = #seq.keys, pose = { camera.pose() },
-                  tab = state.tab, lane_extra = 0, view_extra = 0 }
+    -- (depth of field, the grade and Graphics are VanaCore's effects: greyed while they aren't running, /vana's Effects off, or
+    -- the game's own renderer)
+    local ok, info = pcall(vana.graphics.info)
+    info = ok and type(info) == 'table' and info or {}
+    local ctx = { now = now, cs = camera.state(), pose = { camera.pose() }, effects = info.effects == true,
+                  d3d12 = info.running == 'd3d12' }
     local size = saved_size()
     local pw = S(size[1])
-    measure_parts(ctx, pw - S(PAD) * 2)
-    local fit = window_height(ctx)
-    local want = S(size[2])
-    local ph = math.max(fit, want)
-    -- dragged taller than the tab holds: Sequencer's timeline lane takes the room, and View & Effects' list of sections reaches
-    -- down to the bottom (a message under either still adds its own, so they don't shrink while one shows)
-    local status = ctx.h.status > 0 and S(8) + ctx.h.status or 0
-    local extra = math.max(0, want - (fit - status))
-    if ctx.tab == 'sequencer' then
-        ctx.lane_extra = extra
-        ctx.h.sequence = ctx.h.sequence + extra
-        ph = fit + extra
-    elseif ctx.tab == 'view' then
-        ctx.view_extra = extra
-        ctx.h.view = ctx.h.view + extra
-        ph = fit + extra
-    end
+    measure_parts(ctx, pw)
+    local ph = math.max(window_height(ctx), S(size[2])) -- (dragged taller than the page holds: the list reaches the bottom)
 
     local dw, dh, k = kit.display(screen_w, screen_h) -- ImGui's pixels, where it's drawn k times its size
     imgui.SetNextWindowPos({ dw - (pw + S(40)) * k, S(120) * k }, kit.FIRST_USE_EVER)
@@ -2924,12 +1995,12 @@ local function draw(now)
         kit.fill(dl, x - 1, y, pw + 2, ph + 2, '#000000', radius + 1, 0, 0.35)
         kit.fill(dl, x, y, pw, ph, P.bg, radius)
         kit.outline(dl, x, y, pw, ph, P.border, radius)
-        local ok, err = pcall(draw_contents, dl, x, y, pw, ctx)
-        if not ok then
+        local fine, err = pcall(draw_contents, dl, x, y, pw, ph, ctx)
+        if not fine then
             fail('drawing the window', err)
         end
-        ok, err = pcall(resize_corner, dl, x, y, pw, ph, screen_w, screen_h)
-        if not ok then
+        fine, err = pcall(resize_corner, dl, x, y, pw, ph, screen_w, screen_h)
+        if not fine then
             fail('the resize corner', err)
         end
         if clipped then
@@ -2941,26 +2012,25 @@ local function draw(now)
 end
 
 -------------------------------------------------------------------------------
--- Events and /freecam's words for the window and the sequencer
+-- Events and /freecam's words for the window, the weather and the time
 -------------------------------------------------------------------------------
 
 vana.events.on('present', function ()
     local now = vana.time.clock()
     local ok, err = pcall(function ()
         local on = camera.state().on
-        if on ~= state.binds_on then
-            set_binds(on)
-            -- /freecam shows the window with the camera, and takes it away with it, unless Play turned the camera on
-            if on and not state.open and not state.quiet_on then
+        if on ~= state.was_on then
+            state.was_on = on
+            -- /freecam shows the window with the camera, and takes it away with it
+            if on and not state.open then
                 state.open, state.auto = true, true
             elseif not on and state.auto then
                 state.open, state.auto = false, false
             end
-            state.quiet_on = false
             if not on then
                 state.hidden = false -- (Escape shows a hidden window only with the camera on: one of the player's own comes back)
                 restore_scenery() -- the tree's far scenery goes with the free camera
-                restore_fx()      -- and View & Effects' depth of field and colour, the user's own put back
+                restore_fx()      -- and Effects' changes, the user's own put back
                 anim_off()        -- and its Animation: the game's own motion back, the files it added taken off
                 if weather ~= nil and weather.held() ~= nil then
                     set_weather(nil) -- and so does Weather's, the zone's own put back
@@ -2970,11 +2040,11 @@ vana.events.on('present', function ()
                 end
             end
         end
-        -- the window opens shown, not hidden; shut with the camera off, it takes the tree's far scenery and View & Effects'
+        -- the window opens shown, not hidden; shut with the camera off, it takes the tree's far scenery and Effects'
         -- changes with it (and at the start, those a game that ended with the free camera on left in vanacore.ini)
         if state.open and not state.shown then
             state.hidden = false
-            state.tab = 'sequencer' -- (it opens on Sequencer, whichever tab it was shut on)
+            state.page = 'view' -- (it opens on View, whichever page it was shut on)
         elseif not state.open and not on then
             restore_scenery()
             restore_fx()
@@ -2986,7 +2056,7 @@ vana.events.on('present', function ()
         -- Animation's files as they finish loading, and off again after Stop (each frame while anything of its is on the
         -- character, the window shown or not)
         state.anim_loaded = anim == nil or not anim.active() or anim.loaded()
-        update(now)
+        wait_for_store(now)
     end)
     if not ok then
         fail('present', err)
@@ -2997,7 +2067,7 @@ vana.events.on('present', function ()
             fail('drawing', err)
         end
     end
-    -- View & Effects' changes this frame, taken up by the renderer at once (as /vana's sliders are, once a frame)
+    -- Effects' changes this frame, taken up by the renderer at once (as /vana's sliders are, once a frame)
     if state.fx_dirty then
         state.fx_dirty = false
         pcall(vana.graphics.reload)
@@ -3006,8 +2076,8 @@ vana.events.on('present', function ()
     state.typing = got and io ~= nil and io.WantTextInput == true
 end)
 
--- Escape with the free camera on and its window hidden (its minus) or shut (/freecam close, or Play having turned the camera
--- on): the window again (one that was shut goes with the camera then, as /freecam's). Not while typing (the chat line, an
+-- Escape with the free camera on and its window hidden (its minus) or shut (/freecam close): the window again (one that was
+-- shut goes with the camera then, as /freecam's). Not while typing (the chat line, an
 -- ImGui box) or with a game menu open: Escape is the game's then, to shut it. Taken, so the game doesn't also have it.
 vana.events.on('key', function (wparam, lparam, blocked)
     if wparam ~= 0x1B or blocked or bit.band(lparam, 0xC0000000) ~= 0 then -- (a release, or a held key's repeat)
@@ -3055,37 +2125,6 @@ vana.events.on('command', function (e)
     elseif what == 'open' then
         state.open = true
         state.hidden = false
-    elseif what == 'key' or what == 'add' then
-        if not (e.injected and state.typing) then
-            add_key()
-        end
-    elseif what == 'play' then
-        if not (e.injected and state.typing) then
-            toggle_play()
-        end
-    elseif what == 'stop' then
-        stop_play()
-    elseif what == 'rewind' then
-        rewind()
-    elseif what == 'seq' then
-        local list = sequences()
-        local wanted = table.concat(words, ' ', 3)
-        local index = tonumber(wanted)
-        if index == nil then
-            for i, s in ipairs(list) do
-                if type(s.name) == 'string' and s.name:lower() == wanted:lower() then
-                    index = i
-                end
-            end
-        end
-        if index ~= nil and list[math.floor(index)] ~= nil then
-            data.current = math.floor(index)
-            stop_play()
-            state.head, state.selected = 0, 1
-            save()
-        else
-            print('Free camera: no sequence "' .. wanted .. '" (1 to ' .. #list .. ')')
-        end
     elseif what == 'weather' then
         -- /freecam weather <name|0-19|off>: a weather on this screen alone; alone, which it is and the names
         local wanted = table.concat(words, ' ', 3)
@@ -3147,7 +2186,6 @@ vana.events.on('command', function (e)
 end)
 
 vana.events.on('unload', function ()
-    stop_play()
     restore_scenery()
     restore_fx()
     anim_off()
@@ -3157,9 +2195,4 @@ vana.events.on('unload', function ()
     if daytime ~= nil then
         daytime.off()
     end
-    if state.driving then
-        camera.hold(false)
-        state.driving = false
-    end
-    set_binds(false)
 end)

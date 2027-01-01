@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/strings.hpp>
+
 #include "addons.hpp"
 #include "cutscene.hpp"
 #include "gamewin.hpp"
@@ -23,6 +25,8 @@
 
 namespace vanacore::gameui {
 namespace {
+
+using strings::lower;
 
 // The elements VanaCore can change for an addon, and the windows each is in the game's menu manager (for hide: their
 // layouts' names, 16 characters at a layout's +0x46, as alliancelist.cpp and targetwin.cpp find them; none for one its
@@ -117,13 +121,6 @@ constexpr std::size_t kLayoutWord = 8; // a layout's name after "menu    "
 // The elements those hides are of, for hidden() (chat.cpp asks it from the game's window draw and the chat windows' calc,
 // every frame: a list made at each change, not a search of the addons' asks)
 std::vector<std::string> g_hidden_elements;
-
-std::string lower(std::string text)
-{
-    for (char& c : text)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
 
 const Known* known(const std::string& id)
 {

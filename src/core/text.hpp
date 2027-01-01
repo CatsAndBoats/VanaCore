@@ -50,6 +50,9 @@ struct Style {
     bool operator==(const Style&) const = default;
 };
 
+// `style` `ratio` times its size: its letters and its outline that much
+void resize(Style& style, float ratio);
+
 // An image file (PNG, JPEG, BMP, GIF: whatever Windows' WIC reads) as straight-alpha ARGB, scaled
 // with a high-quality filter to `width` x `height` (0 for its own size; one of them 0 keeps its shape).
 // False if it can't be read.

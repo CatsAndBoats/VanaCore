@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include <vanacore/strings.hpp>
+
 #include "addons.hpp"
 #include "chat.hpp"
 #include "log.hpp"
@@ -17,6 +19,9 @@
 
 namespace vanacore::binds {
 namespace {
+
+using strings::lower;
+using strings::next_word;
 
 enum class When { Always, ChatClosed, ChatOpen };
 
@@ -122,14 +127,6 @@ bool mouse_release(UINT message)
     return message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP || message == WM_XBUTTONUP;
 }
 
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 #include "binds_ashita_keys.h" // kAshitaKeys: Ashita's own names, by DirectInput key code
 
 unsigned from_dik(unsigned dik);
@@ -208,27 +205,6 @@ bool parse_key(const std::string& text, Bind& out)
     return out.key != 0;
 }
 
-void say(const std::string& text)
-{
-    chat::write(chat::kDefaultMode, chat::header() + text, "VanaCore");
-}
-
-void say_error(const std::string& text)
-{
-    say(chat::colour(chat::kError, text));
-}
-
-// The next word of `line` from `at` (spaces between), moving `at` past it
-std::string next_word(std::string_view line, size_t& at)
-{
-    while (at < line.size() && (line[at] == ' ' || line[at] == '\t'))
-        ++at;
-    const size_t start = at;
-    while (at < line.size() && line[at] != ' ' && line[at] != '\t')
-        ++at;
-    return std::string(line.substr(start, at - start));
-}
-
 std::string rest(std::string_view line, size_t at)
 {
     while (at < line.size() && (line[at] == ' ' || line[at] == '\t'))
@@ -248,12 +224,12 @@ void list()
 {
     const std::lock_guard lock(g_lock);
     if (g_binds.empty()) {
-        say("No keys are bound (/bind <key> <command>)");
+        chat::echo("No keys are bound (/bind <key> <command>)");
         return;
     }
-    say("Bound keys:");
+    chat::echo("Bound keys:");
     for (const Bind& bind : g_binds)
-        say("  " + bind.name + (bind.up ? " (up)" : "") + ": " + bind.command);
+        chat::echo("  " + bind.name + (bind.up ? " (up)" : "") + ": " + bind.command);
 }
 
 // A press/release word (up, -up, -u; down, -down, -d): true if `word` is one, `up` then saying which
@@ -294,7 +270,7 @@ void bind(std::string_view line, size_t at)
         return;
     }
     if (!parse_key(word, bind)) {
-        say_error("/bind: \"" + word + "\" isn't a key VanaCore knows (f1, a, 1, numpad1, up, insert, mbutton, wheelup, ...)");
+        chat::echo_error("/bind: \"" + word + "\" isn't a key VanaCore knows (f1, a, 1, numpad1, up, insert, mbutton, wheelup, ...)");
         return;
     }
     // Windower's "bind <key> [down|up] <command>" (bind f9 up gs c x): a flag after the key when a command follows it
@@ -306,7 +282,7 @@ void bind(std::string_view line, size_t at)
     }
     bind.command = rest(line, at);
     if (bind.command.empty()) {
-        say_error("/bind " + word + ": no command (/bind <key> <command>)");
+        chat::echo_error("/bind " + word + ": no command (/bind <key> <command>)");
         return;
     }
     {
@@ -316,7 +292,7 @@ void bind(std::string_view line, size_t at)
     }
     log::write(L"Binds: %hs%hs runs \"%hs\"", bind.name.c_str(), bind.up ? " (up)" : "", bind.command.c_str());
     if (!g_silent)
-        say("Bound " + bind.name + (bind.up ? " (up)" : "") + " to " + bind.command);
+        chat::echo("Bound " + bind.name + (bind.up ? " (up)" : "") + " to " + bind.command);
 }
 
 void unbind(std::string_view line, size_t at, bool all)
@@ -328,7 +304,7 @@ void unbind(std::string_view line, size_t at, bool all)
             g_binds.clear();
         }
         if (!g_silent)
-            say("Unbound every key");
+            chat::echo("Unbound every key");
         return;
     }
     bool up = false;
@@ -336,7 +312,7 @@ void unbind(std::string_view line, size_t at, bool all)
         word = next_word(line, at);
     Bind key;
     if (word.empty() || !parse_key(word, key)) {
-        say_error("/unbind <key> [down|up] | all");
+        chat::echo_error("/unbind <key> [down|up] | all");
         return;
     }
     // Windower's "unbind <key> [down|up]"
@@ -350,7 +326,7 @@ void unbind(std::string_view line, size_t at, bool all)
         removed = std::erase_if(g_binds, [&](const Bind& other) { return same_key(other, key); });
     }
     if (!g_silent)
-        say(removed != 0 ? "Unbound " + word : word + " isn't bound");
+        chat::echo(removed != 0 ? "Unbound " + word : word + " isn't bound");
 }
 
 // What a bind runs: a command as typed (/ma "Cure" <t>, /addon x), or Windower's console form (input /x, gs c y). A server

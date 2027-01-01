@@ -18,6 +18,8 @@
 namespace vanacore::tipicons {
 namespace {
 
+using scan::call_target;
+
 // An item's details' draw (CTkItemInfo, 0x1013CA00, __thiscall; seen live 2026-11-05): sub esp,0A4h; push esi; mov esi,ecx;
 // mov ecx,[esi+1Ch]; test ecx,ecx; jz. Its calls (E8 rel32) redirected here, each known by the bytes before it:
 constexpr char kDetailsDraw[] = "81 EC A4 00 00 00 56 8B F1 8B 4E 1C 85 C9 0F 84";
@@ -169,13 +171,6 @@ void __fastcall badge_hook(void* shape, void* edx, int x, int y, std::uint32_t c
     }
     g_scaled(shape, edx, round_int(static_cast<float>(g_row_x) + static_cast<float>(x - g_row_x) * s),
              round_int(mid + (static_cast<float>(y) - mid) * s), s, s, colour, 0, blending, skip);
-}
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), sizeof rel);
-    return call + 5 + rel;
 }
 
 // A call (E8 rel32) at `at`, after `before`

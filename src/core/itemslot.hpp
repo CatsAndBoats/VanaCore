@@ -5,9 +5,9 @@
 // [client] items.slot: the grey bevelled square the game draws behind an item's icon (the item details window, the
 // equipment slots, trade, bazaar and the other windows built from the menu resources' "menu    itemslot" picture), left
 // as the game draws it (game), recoloured (tint: items.slot.color, .brightness, .contrast), filled with one colour
-// (solid: items.slot.color) or not drawn (hide; the trade and delivery windows keep a white outline, so their empty slots
-// can be found); items.slot.opacity fades it. The picture is one 32x32 DXT1 texture all
-// those windows share, recoloured in place; the fade is each draw's own.
+// (solid: items.slot.color) or not drawn (hide; the windows items are put into, trade, delivery, synthesis..., keep a
+// white outline, or the items.equip square when that's on, so their empty slots can be found); items.slot.opacity fades it.
+// The picture is one 32x32 DXT1 texture all those windows share, recoloured in place; the fade is each draw's own.
 // [client] items.equip=1: the Equipment window's squares drawn instead with VanaCore's own picture, a background
 // (items.equip.background, .background.opacity) inside a border (items.equip.border, .border.opacity, .border.size),
 // whatever items.slot does to the rest. items.equip.wardrobe=0 leaves out the wardrobe number on its slots. The Check
@@ -24,7 +24,7 @@ void reload(const wchar_t* ini);
 void on_frame();
 
 // The game's draw of a window's control, bracketing it (chat.cpp): the squares drawn inside it know their window. With
-// items.slot=hide the trade and delivery windows draw a white outline of each square, so empty slots can be found.
+// items.slot=hide the trade and delivery windows draw an outline of each square, so empty slots can be found.
 const void* enter_window(const void* ctrl);
 void leave_window(const void* outer);
 

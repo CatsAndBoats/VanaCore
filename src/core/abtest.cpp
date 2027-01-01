@@ -10,13 +10,18 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/encoding.hpp>
+
 #include "chat.hpp"
 #include "graphics.hpp"
 #include "ini.hpp"
 #include "log.hpp"
+#include "numbers.hpp"
 
 namespace vanacore::abtest {
 namespace {
+
+using numbers::percentile;
 
 std::wstring g_ini;
 std::wstring g_logs;     // the logs folder, with its closing backslash
@@ -49,21 +54,8 @@ struct Test {
 Test g_test;
 LARGE_INTEGER g_frequency{};
 
-std::wstring widen(const std::string& text)
-{
-    const int n = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring out(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), n);
-    return out;
-}
-
-std::string narrow(const std::wstring& text)
-{
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
+using encoding::narrow;
+using encoding::wide;
 
 // To the player's own chat log alone (chat::echo: never sent to anyone), and to the test's report file.
 void echo(const std::string& text)
@@ -105,16 +97,6 @@ std::string format(const char* pattern, ...)
     std::vsnprintf(buffer, sizeof buffer, pattern, args);
     va_end(args);
     return buffer;
-}
-
-// A mode's frames: frames a second (over the time timed), the average and the 50th, 95th and 99th percentile frame
-float percentile(std::vector<float> sorted, double share)
-{
-    if (sorted.empty())
-        return 0.0f;
-    const size_t at = std::min(sorted.size() - 1, static_cast<size_t>(share * static_cast<double>(sorted.size())));
-    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(at), sorted.end());
-    return sorted[at];
 }
 
 void report()
@@ -240,10 +222,10 @@ bool command(const std::vector<std::string>& parts)
     Test t;
     t.name = spec.substr(0, equals);
     const size_t slash = t.name.find('/');
-    t.section = slash == std::string::npos ? L"graphics" : widen(t.name.substr(0, slash));
-    t.key = widen(slash == std::string::npos ? t.name : t.name.substr(slash + 1));
-    t.values[0] = widen(spec.substr(equals + 1, comma - equals - 1));
-    t.values[1] = widen(spec.substr(comma + 1));
+    t.section = slash == std::string::npos ? L"graphics" : wide(t.name.substr(0, slash));
+    t.key = wide(slash == std::string::npos ? t.name : t.name.substr(slash + 1));
+    t.values[0] = wide(spec.substr(equals + 1, comma - equals - 1));
+    t.values[1] = wide(spec.substr(comma + 1));
     t.seconds = parts.size() > 2 ? std::clamp(std::atof(parts[2].c_str()), 3.0, 120.0) : 8.0;
     const int rounds = parts.size() > 3 ? std::clamp(std::atoi(parts[3].c_str()), 1, 20) : 2;
     t.settle = std::max(1.0, t.seconds / 4.0);

@@ -805,7 +805,7 @@ function Socket:_emit(name, ...)
         return false
     end
     local called = false
-    for _, fn in ipairs({ unpack(list) }) do
+    for _, fn in ipairs(list) do
         called = true
         protect('ws ' .. name, fn, ...)
     end
@@ -817,23 +817,22 @@ end
 function Socket:on(name, fn)
     assert(type(name) == 'string', 'socket:on: the event name must be a string')
     assert(type(fn) == 'function', 'socket:on: the handler must be a function')
-    local list = self.handlers[name]
-    if list == nil then
-        list = {}
-        self.handlers[name] = list
-    end
+    local list = { unpack(self.handlers[name] or {}) } -- a new list each time: _emit may be going through the old one
     list[#list + 1] = fn
+    self.handlers[name] = list
     return self
 end
 
 function Socket:off(name, fn)
     local list = self.handlers[name]
     if list ~= nil then
+        list = { unpack(list) }
         for i = #list, 1, -1 do
             if list[i] == fn then
                 table.remove(list, i)
             end
         end
+        self.handlers[name] = list
     end
     return self
 end

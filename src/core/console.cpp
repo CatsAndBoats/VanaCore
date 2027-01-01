@@ -17,6 +17,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <vanacore/strings.hpp>
+
 #include "addons.hpp"
 #include "binds.hpp"
 #include "chat.hpp"
@@ -31,6 +33,7 @@
 namespace vanacore::console {
 namespace {
 
+using strings::lower;
 using namespace vanaui;
 
 constexpr std::size_t kMaxLines = 2000;  // kept, the oldest going first
@@ -72,14 +75,6 @@ bool g_open = false;
 std::wstring g_ini;
 
 // ---- text ----------------------------------------------------------------------------------------------------------
-
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    for (char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 std::string trim(std::string_view text)
 {

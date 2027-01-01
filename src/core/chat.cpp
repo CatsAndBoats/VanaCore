@@ -50,6 +50,7 @@
 #include "labeltext.hpp"
 #include "listtext.hpp"
 #include "macrotext.hpp"
+#include "mem.hpp"
 #include "menulog.hpp"
 #include "mcp.hpp"
 #include "outline.hpp"
@@ -68,6 +69,10 @@
 
 namespace vanacore::chat {
 namespace {
+
+using mem::try_copy;
+using scan::call_target;
+using scan::write_code;
 
 // int __cdecl (const char* line, int mode): the game's command line. Everything typed into the
 // chat box, and every line a macro or menu runs, goes through it; it runs "/" commands and sends
@@ -754,24 +759,6 @@ void menu_follow_list(void* ctrl)
     const int have = rows_of(ctrl), want = rows_wanted(self);
     if (want != have)
         fit_rows(self, ctrl, have, want);
-}
-
-void write_code(std::uintptr_t at, const void* bytes, size_t size)
-{
-    DWORD old = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &old))
-        return;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-}
-
-// The target of the `call rel32` at `call`
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), 4);
-    return call + 5 + rel;
 }
 
 // Points the `call rel32` at `call` to `to`
@@ -1630,10 +1617,9 @@ bool g_chatlog_ini_read = false;
 
 void refresh_character_name()
 {
-    game::PartyMember members[18];
-    game::Alliance alliance;
-    if (game::party(members, alliance) && members[0].active && !members[0].name.empty())
-        g_chatlog_name = members[0].name;
+    game::PartyMember me;
+    if (game::local_member(me) && me.active && !me.name.empty())
+        g_chatlog_name = me.name;
 }
 
 // [client] window.corners / window.corners.size, read by chatlog_refresh
@@ -2680,6 +2666,11 @@ void echo(std::string_view text, std::string_view source)
     write(kDefaultMode, header(source) + std::string(text), source);
 }
 
+void echo_error(std::string_view text)
+{
+    write(kDefaultMode, header() + colour(kError, text), "VanaCore");
+}
+
 void run(int mode, std::string line)
 {
     g_commands.emplace_back(mode, std::move(line));
@@ -3059,22 +3050,12 @@ bool log_window(const void* ctrl)
 
 namespace {
 
-bool read(void* out, std::uintptr_t address, size_t size)
-{
-    __try {
-        std::memcpy(out, reinterpret_cast<const void*>(address), size);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
 } // namespace
 
 std::uintptr_t input_object()
 {
     std::uint32_t manager = 0;
-    if (g_input == nullptr || !read(&manager, reinterpret_cast<std::uintptr_t>(g_input), 4))
+    if (g_input == nullptr || !try_copy(&manager, reinterpret_cast<std::uintptr_t>(g_input), 4))
         return 0;
     return manager;
 }
@@ -3156,8 +3137,8 @@ int ui_bottom() { return g_ui_end != nullptr ? g_ui_end[1] : 0; }
 std::uint32_t input_state()
 {
     std::uint32_t manager = 0, state = 0;
-    if (g_input == nullptr || !read(&manager, reinterpret_cast<std::uintptr_t>(g_input), 4) || manager == 0 ||
-        !read(&state, manager + kInputState, 4))
+    if (g_input == nullptr || !try_copy(&manager, reinterpret_cast<std::uintptr_t>(g_input), 4) || manager == 0 ||
+        !try_copy(&state, manager + kInputState, 4))
         return 0;
     return state;
 }
@@ -3167,12 +3148,12 @@ bool input_line(bool& open, std::string& text)
     open = false;
     text.clear();
     std::uint32_t manager = 0, state = 0, length = 0;
-    if (g_input == nullptr || !read(&manager, reinterpret_cast<std::uintptr_t>(g_input), 4) || manager == 0 ||
-        !read(&state, manager + kInputState, 4) || !read(&length, manager + kInputLength, 4))
+    if (g_input == nullptr || !try_copy(&manager, reinterpret_cast<std::uintptr_t>(g_input), 4) || manager == 0 ||
+        !try_copy(&state, manager + kInputState, 4) || !try_copy(&length, manager + kInputLength, 4))
         return false;
     open = state == 4 || state == 5; // typing: the game's own check (FUN_101b43f0); 1, 2 and 3 are the line closed
     char buffer[kInputCapacity];
-    if (length > kInputCapacity || !read(buffer, manager + kInputText, length))
+    if (length > kInputCapacity || !try_copy(buffer, manager + kInputText, length))
         return true;
     text.assign(buffer, strnlen(buffer, length));
     return true;

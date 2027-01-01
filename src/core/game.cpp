@@ -187,6 +187,42 @@ void resolve()
                g_entity_count, at(g_party), at(g_player), at(g_target_pointer));
 }
 
+// A party slot's record (`member`, kMemberSize bytes of it)
+void read_member(const unsigned char* member, unsigned slot, PartyMember& out)
+{
+    using namespace member_field;
+    out.slot = slot;
+    out.active = member[kActive] != 0;
+    out.name = text(member, kName, kNameLength);
+    out.id = get<std::uint32_t>(member, kServerId);
+    out.target_index = get<std::uint32_t>(member, kTargetIndex);
+    out.hp = get<std::uint32_t>(member, kHp);
+    out.mp = get<std::uint32_t>(member, kMp);
+    out.tp = get<std::uint32_t>(member, kTp);
+    out.hpp = member[kHpp];
+    out.mpp = member[kMpp];
+    out.zone = get<std::uint16_t>(member, kZone);
+    out.flags = get<std::uint32_t>(member, kFlags);
+    std::memcpy(out.lots, member + kLots, sizeof(out.lots));
+    out.main_job = member[kMainJob];
+    out.main_job_level = member[kMainJobLevel];
+    out.sub_job = member[kSubJob];
+    out.sub_job_level = member[kSubJobLevel];
+}
+
+// Where the live entity at `index` is, the first N bytes of its record copied to `raw`; 0 if there isn't one. A slot the game
+// reuses keeps its index; anything else isn't a live entity.
+template <size_t N>
+std::uintptr_t live_record(unsigned index, unsigned char (&raw)[N])
+{
+    resolve();
+    std::uint32_t pointer = 0;
+    if (g_entities == 0 || index >= g_entity_count || !copy(&pointer, g_entities + index * 4, sizeof(pointer)) || pointer == 0 ||
+        !copy(raw, pointer, N) || get<std::uint32_t>(raw, entity_field::kTargetIndex) != index)
+        return 0;
+    return pointer;
+}
+
 // The record's fields past the first dozen (see Entity), `raw` its first kEntitySize bytes, `pointer` where it is
 void read_more(const unsigned char* raw, std::uintptr_t pointer, Entity& out)
 {
@@ -263,6 +299,33 @@ bool entity(unsigned index, Entity& out)
     read_more(raw, pointer, out);
     // A slot the game reuses keeps its index; anything else isn't a live entity.
     return out.index == index;
+}
+
+bool entity_id(unsigned index, std::uint32_t& id)
+{
+    EntityStatus found;
+    if (!entity_status(index, found))
+        return false;
+    id = found.id;
+    return true;
+}
+
+bool entity_status(unsigned index, EntityStatus& out)
+{
+    using namespace entity_field;
+    unsigned char raw[std::max({kTargetIndex, kServerId, kStatus, kStatusServer}) + 4];
+    if (live_record(index, raw) == 0)
+        return false;
+    out.id = get<std::uint32_t>(raw, kServerId);
+    out.status = get<std::uint32_t>(raw, kStatus);
+    out.status_server = get<std::uint32_t>(raw, kStatusServer);
+    return true;
+}
+
+std::uint16_t listed_zone()
+{
+    PartyMember me;
+    return local_member(me) && me.active ? me.zone : std::uint16_t{0xFFFF};
 }
 
 unsigned entity_index_by_id(std::uint32_t id)
@@ -409,37 +472,27 @@ unsigned ship_places(float* out, unsigned most)
     return n;
 }
 
+bool local_member(PartyMember& out)
+{
+    resolve();
+    unsigned char raw[kMemberSize];
+    if (g_party == 0 || !copy(raw, g_party, sizeof(raw)))
+        return false;
+    read_member(raw, 0, out);
+    return true;
+}
+
 bool party(PartyMember (&members)[18], Alliance& alliance)
 {
     resolve();
     unsigned char raw[kMemberSize * 18];
     if (g_party == 0 || !copy(raw, g_party, sizeof(raw)))
         return false;
-    using namespace member_field;
-    for (unsigned slot = 0; slot < 18; ++slot) {
-        const unsigned char* member = raw + slot * kMemberSize;
-        PartyMember& out = members[slot];
-        out.slot = slot;
-        out.active = member[kActive] != 0;
-        out.name = text(member, kName, kNameLength);
-        out.id = get<std::uint32_t>(member, kServerId);
-        out.target_index = get<std::uint32_t>(member, kTargetIndex);
-        out.hp = get<std::uint32_t>(member, kHp);
-        out.mp = get<std::uint32_t>(member, kMp);
-        out.tp = get<std::uint32_t>(member, kTp);
-        out.hpp = member[kHpp];
-        out.mpp = member[kMpp];
-        out.zone = get<std::uint16_t>(member, kZone);
-        out.flags = get<std::uint32_t>(member, kFlags);
-        std::memcpy(out.lots, member + kLots, sizeof(out.lots));
-        out.main_job = member[kMainJob];
-        out.main_job_level = member[kMainJobLevel];
-        out.sub_job = member[kSubJob];
-        out.sub_job_level = member[kSubJobLevel];
-    }
+    for (unsigned slot = 0; slot < 18; ++slot)
+        read_member(raw + slot * kMemberSize, slot, members[slot]);
     alliance = {};
     unsigned char info[0x18];
-    if (copy(info, get<std::uint32_t>(raw, kAlliance), sizeof(info))) {
+    if (copy(info, get<std::uint32_t>(raw, member_field::kAlliance), sizeof(info))) {
         alliance.leader = get<std::uint32_t>(info, alliance_field::kLeader);
         for (int i = 0; i < 3; ++i) {
             alliance.party_leaders[i] = get<std::uint32_t>(info, alliance_field::kPartyLeaders + i * 4);
@@ -487,24 +540,22 @@ bool player_max(std::uint32_t& hp_max, std::uint32_t& mp_max)
 
 std::string local_player_name()
 {
-    PartyMember members[18];
-    Alliance alliance;
-    Entity self;
-    if (!party(members, alliance) || !members[0].active || members[0].id == 0 || members[0].target_index == 0 ||
-        !entity(members[0].target_index, self) || self.id != members[0].id)
+    using namespace entity_field;
+    PartyMember me;
+    unsigned char raw[std::max({kTargetIndex + 4, kServerId + 4, kName + kNameLength})];
+    if (!local_member(me) || !me.active || me.id == 0 || me.target_index == 0 || live_record(me.target_index, raw) == 0 ||
+        get<std::uint32_t>(raw, kServerId) != me.id)
         return {};
-    return self.name;
+    return text(raw, kName, kNameLength);
 }
 
 std::uint32_t local_player_id()
 {
-    PartyMember members[18];
-    Alliance alliance;
-    Entity self;
-    if (!party(members, alliance) || !members[0].active || members[0].id == 0 || members[0].target_index == 0 ||
-        !entity(members[0].target_index, self) || self.id != members[0].id)
+    PartyMember me;
+    std::uint32_t id = 0;
+    if (!local_member(me) || !me.active || me.id == 0 || me.target_index == 0 || !entity_id(me.target_index, id) || id != me.id)
         return 0;
-    return members[0].id;
+    return id;
 }
 
 bool player(Player& out)

@@ -73,6 +73,7 @@ void d3d8_set_label(uint32_t id);
 /* the draws from here on are of a character's weapon glowing in this colour, strength 0 to 4, 0 of none, its reach times
  * size (vanacore_gfx_weapon_glow) */
 void d3d8_weapon_glow(float r, float g, float b, float strength, float size);
+void d3d8_weapon_glow_part(float x0, float y0, float z0, float x1, float y1, float z1); /* (vanacore_gfx_weapon_glow_part) */
 void d3d8_weapon_glow_finer(int finer);
 /* ... light sabers, sparks and trails, for the frame being drawn (vanacore_gfx_beams, vanacore_gfx_trail) */
 void d3d8_weapon_beams(const float* beams, uint32_t count);
@@ -110,6 +111,8 @@ void d3d8_set_fill_mode(int mode);
 void d3d8_set_untextured(int on);
 /* [graphics] relief: a pack's paving depth, kerbs and world-laid paving on (vanacore_gfx_set_relief) */
 void d3d8_set_relief(int on);
+/* ... its own texture pack: ahead of the others, and only while it's on. At the start or while the game runs (d3d8_relief.h) */
+void d3d8_relief_pack(const char* dir);
 /* [graphics] effects.grab: the game's screen-grab particles (a spell's heat haze) drawn from one copy of the scene a frame, no
  * render target changed for each (d3d8_grab.h; vanacore_gfx_set_grab); 0 as the game draws them */
 void d3d8_set_grab(int on);

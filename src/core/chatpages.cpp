@@ -19,6 +19,8 @@
 namespace vanacore::chatpages {
 namespace {
 
+using scan::write_code;
+
 // The page file's name (FFXiMain.dll VA 0x1018CC30, __cdecl: buffer, window, page), the only user of either format:
 //
 //   if (window == 0) return sprintf(buffer, "%d.log", page);    // mov [esp+8],fmt; jmp sprintf
@@ -33,16 +35,6 @@ constexpr std::size_t kPageFormat = 32;   // push imm32: "%d_%d.log"
 bool g_done = false;
 char g_single[32]; // "%d.<pid>.log"
 char g_page[32];   // "%d_%d.<pid>.log"
-
-void write_code(std::uintptr_t at, const void* bytes, std::size_t size)
-{
-    DWORD old = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(at), size, PAGE_EXECUTE_READWRITE, &old))
-        return;
-    std::memcpy(reinterpret_cast<void*>(at), bytes, size);
-    VirtualProtect(reinterpret_cast<void*>(at), size, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), size);
-}
 
 // The string an imm32 at `at` points to is `expected`
 bool points_to(std::uintptr_t at, const char* expected)

@@ -40,12 +40,7 @@ void shadows_stop()
     g_recording.shadows_file.clear();
 }
 
-std::wstring lower(std::wstring s)
-{
-    for (wchar_t& c : s)
-        c = static_cast<wchar_t>(towlower(c));
-    return s;
-}
+using strings::lower;
 
 // A key whose value isn't for a report: the account's name and password, tokens, anything secret. Three ways in, any one
 // enough: [server] keeps only its two known keys (the address, the login version), whatever else it holds is left out; a
@@ -125,10 +120,8 @@ std::string scrub_secrets(std::string text)
     const DWORD n = GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH);
     if (n > 3 && n < MAX_PATH) {
         const std::string p = narrow(profile);
-        std::string lowered = text;
-        std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        std::string lp = p;
-        std::transform(lp.begin(), lp.end(), lp.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::string lowered = lower(text);
+        const std::string lp = lower(p);
         for (size_t at = lowered.rfind(lp); at != std::string::npos; at = at == 0 ? std::string::npos : lowered.rfind(lp, at - 1)) {
             text.replace(at, p.size(), "%USERPROFILE%");
             if (at == 0)

@@ -30,6 +30,9 @@
 namespace vanacore::itemslot {
 namespace {
 
+using scan::call_target;
+using scan::is_call;
+
 // The game's drawing of one quad of a menu picture (FUN_1011e580, __thiscall on the quad, ret 18h: x, y, scale x, scale y,
 // colour, flags), which every window's frames, slots and buttons go through. The quad: the name of its texture at +0x32
 // ("menu    itemslot"), the game's texture (loaded by that name the first time it's drawn) at +0x4C, then its four
@@ -60,7 +63,11 @@ constexpr int kBlendOver = 0 | 1 << 2 | 1 << 6;
 // Hidden squares leave the windows where items are put into empty slots (a trade, a delivery, a synthesis' crystal and
 // ingredients: "menu    tskill1 ", and "tskill2" laid out under it, seen live 2026-10-23; the Mog House's delivery box as it's
 // received, "menu    post1   ": its 8 slots, read live 2026-11-06, where "delivery" is the box being sent) with nothing to aim
-// at: those draw a white outline of the square instead. The window being drawn (chat.cpp's draw of each window's control:
+// at: those draw a white outline of the square instead, or VanaCore's own square with items.equip on. Items handed to an NPC
+// go in a window of their own, "menu    handover", laid out as "trade" is (its empty slots were blank, reported 2026-12-31),
+// and the other side of a player's trade is "menu    gift    ". Every window whose slots are that picture is here
+// ("menu    keytops3" 51 in ROM\119\51.DAT's layouts), and the two whose slots are "menu    framesus" 127, the automaton's
+// attachments and Monstrosity's instincts. The window being drawn (chat.cpp's draw of each window's control:
 // its layout at +4, named at +0x46 as helpbar.cpp's) says which.
 constexpr std::ptrdiff_t kWindowLayout = 4;
 constexpr std::ptrdiff_t kLayoutName = 0x46;
@@ -70,6 +77,11 @@ constexpr char kOutlined[][16] = {
     {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'p', 'o', 's', 't', '1', ' ', ' ', ' '},
     {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 't', 's', 'k', 'i', 'l', 'l', '1', ' '},
     {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 't', 's', 'k', 'i', 'l', 'l', '2', ' '},
+    {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'h', 'a', 'n', 'd', 'o', 'v', 'e', 'r'},
+    {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'g', 'i', 'f', 't', ' ', ' ', ' ', ' '},
+    {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'p', 'o', 's', 't', ' ', ' ', ' ', ' '},
+    {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'a', 'u', 't', 'o', 'm', 'a', 't', 'o'},
+    {'m', 'e', 'n', 'u', ' ', ' ', ' ', ' ', 'm', 'p', '_', 'c', 's', 't', 'm', ' '},
 };
 constexpr int kOutlineTexels = 2;
 // The same picture is the box of a text field (the recipient's name, a macro's lines and name), which hidden squares must
@@ -346,8 +358,8 @@ std::vector<std::uint8_t> outline(const std::vector<std::uint8_t>& original)
 
 enum class Window { Other, Outlined, Field, Equip };
 
-// Which window the square is drawn in: the Equipment window, one whose squares hidden ones keep as an outline (trade,
-// delivery) or as the game has them (the recipient's field), or another
+// Which window the square is drawn in: the Equipment window, one whose squares hidden ones keep as an outline (kOutlined:
+// trade, delivery) or as the game has them (the recipient's field), or another
 Window window_kind()
 {
     if (g_window == nullptr)
@@ -570,6 +582,12 @@ bool equip_texture(void* game)
     d3d8::call(g_equip_texture, d3d8::slot::TextureUnlockRect, 0u);
     g_equip_dirty = false;
     return true;
+}
+
+// The equipment squares' picture shows: a background or a border that isn't fully see-through
+bool equip_visible()
+{
+    return g_equip_fill >> 24 != 0 || (g_equip_size > 0 && g_equip_border >> 24 != 0);
 }
 
 // An Equipment window square, drawn with the equipment picture: swapped into the game's texture for this one draw, the
@@ -900,6 +918,10 @@ void __fastcall draw_hook(char* quad, void*, int x, int y, float sx, float sy, s
         draw_equip(quad, x, y, sx, sy, colour, flags);
         return;
     }
+    if (g_style == Style::Hide && kind == Window::Outlined && g_equip && equip_visible()) {
+        draw_equip(quad, x, y, sx, sy, colour, flags); // an empty slot to aim at, as the Equipment window's
+        return;
+    }
     if (g_style == Style::Hide && kind != Window::Outlined && kind != Window::Field)
         return;
     sync_texture(quad);
@@ -961,15 +983,6 @@ void __fastcall digit_hook(void* window, void*, int slot, int container, int x, 
     if (g_wardrobe)
         g_draw_digit(window, slot, container, x, y);
 }
-
-std::uintptr_t call_target(std::uintptr_t call)
-{
-    std::int32_t rel = 0;
-    std::memcpy(&rel, reinterpret_cast<const void*>(call + 1), sizeof rel);
-    return call + 5 + rel;
-}
-
-bool is_call(std::uintptr_t at) { return *reinterpret_cast<const std::uint8_t*>(at) == 0xE8; }
 
 void install_badge()
 {

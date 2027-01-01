@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <vanacore/files.hpp>
 #include <vanacore/version.hpp>
 
 #include "abtest.hpp"
@@ -59,6 +60,7 @@
 #include "clients.hpp"
 #include "configmenu.hpp"
 #include "gamesettings.hpp"
+#include "gametext.hpp"
 #include "menubuttons.hpp"
 #include "menusort.hpp"
 #include "singlemenu.hpp"
@@ -110,6 +112,7 @@
 #include "mapwin.hpp"
 #include "buffwin.hpp"
 #include "buttons.hpp"
+#include "greylabels.hpp"
 #include "netstat.hpp"
 #include "statuswindow.hpp"
 #include "profilewin.hpp"
@@ -120,6 +123,7 @@
 #include "perf.hpp"
 #include "phraselist.hpp"
 #include "raise.hpp"
+#include "rumble.hpp"
 #include "hwmon.hpp"
 #include "stats.hpp"
 #include "plugins.hpp"
@@ -138,6 +142,7 @@
 namespace vanacore::overlay {
 namespace {
 
+using files::written_at;
 using d3d8::call;
 namespace slot = d3d8::slot;
 
@@ -1028,6 +1033,7 @@ void game_features()
     hudwin::raise_moved(); // [client] itemdetails.move: the item details drawn over every menu
     spelllist::on_frame();
     menusort::on_frame(); // vana.sort.magic, vana.sort.abilities
+    greylabels::on_frame(); // the labels of menu options that can't be chosen, grey
     buttons::on_frame(); // [client] buttons.*: the menu buttons' style hooked, their nudge and flash written
     itemslot::on_frame();
     itemrarity::on_frame();
@@ -1051,6 +1057,7 @@ void game_features()
     dxvk::on_frame(); // [graphics] dxvk.fixes: on DXVK's d3d8, the read-back and vertex cache lock that waited
     texplain::on_frame(g_ini.c_str()); // [client] texture.uncompressed: palette textures made without DXT encoding
     fishing::on_frame(); // [input] fishing.dpad: the fish fight's direction read patched
+    rumble::on_frame(); // the game's rumble on the controllers it can't rumble itself: its rumble step hooked
     autologin::on_frame(); // [client] autologin: the title screen's windows answered
     loginfade::on_frame(); // the fade to black after the character select left out: the game logs in sooner
     chatpages::on_frame(); // the chat log pages named after this process (two games, one install)
@@ -1082,6 +1089,10 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     const PresentScope in_present;
     if (settings::tick()) // before anything below looks at the ini: a change taken up is read this frame
         settings_changed();
+    if (const std::wstring file = settings::unsaved(); !file.empty())
+        chat::write(chat::kDefaultMode, chat::header() + "Your settings aren't being saved: " + gametext::from_wide(file) +
+                                            " is read-only or in use.", "VanaCore");
+    input::modal_frame(); // a file dialog or message box over the game that closed: its clicks are the game's again
     clients::tick(); // who this game is, and the settings another game handed over
     frametime::frame_start();
     widgets::on_present(); // the next names' pass draws the widgets in the world (once a frame)
@@ -1279,13 +1290,6 @@ void log_style()
                text::hex(g_style.background).c_str());
 }
 
-FILETIME ini_time()
-{
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data);
-    return data.ftLastWriteTime;
-}
-
 void check_settings()
 {
     if (g_ini.empty())
@@ -1300,7 +1304,7 @@ void check_settings()
     g_next_check = now + 500;
     window::poll(); // a character logging in: its own [window] position
     soundslots::watch(); // the loaded sound files, while a sound that can't load is being looked into
-    const FILETIME time = ini_time();
+    const FILETIME time = written_at(g_ini);
     if (CompareFileTime(&time, &g_ini_time) == 0)
         return;
     g_ini_time = time;
@@ -1418,7 +1422,7 @@ void install(const wchar_t* ini, std::wstring title, std::wstring logo)
         g_title = L"FINAL FANTASY XI";
     if (ini != nullptr && ini[0] != L'\0') {
         g_ini = ini;
-        g_ini_time = ini_time();
+        g_ini_time = written_at(g_ini);
         read_settings(ini);
         log_style();
     }

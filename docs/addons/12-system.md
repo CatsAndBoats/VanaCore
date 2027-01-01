@@ -261,12 +261,11 @@ end
 ```
 
 Yaw, tilt and roll are radians, yaw about the world's up from the world's x axis toward its z, tilt up from level (limited to 89
-degrees), roll its top leaning to its right (below 0: its left; `set_pose` without one puts it level). `hold` is dropped when the free camera goes off, by itself on a zone. The `freecam` addon (opened by `/freecam`) is a window and a
-keyframe sequencer over these calls, and a worked example. VanaCam (CatsAndBoats/cexi-addons, `addons\vanacore\vanacam`)
-is the same over a larger window, and takes the freecam addon's place where an install has it: `/freecam` and `/photo`
-open it.
+degrees), roll its top leaning to its right (below 0: its left; `set_pose` without one puts it level). `hold` is dropped when the free camera goes off, by itself on a zone. The `freecam` addon (opened by `/freecam`) is a window over
+the free camera, and a worked example. VanaCam (CatsAndBoats/cexi-addons, `addons\vanacore\vanacam`) is a larger one with
+camera paths over these calls, and takes the freecam addon's place where an install has it: `/freecam` and `/photo` open it.
 
-Its **Weather** (`/freecam weather <name|0-19|off>`) shows any weather on this screen only, for photos, with `vana.packets`
+The freecam addon's **Weather** (`/freecam weather <name|0-19|off>`) shows any weather on this screen only, for photos, with `vana.packets`
 alone (`addons\vanacore\freecam\weather.lua`). It hands the game the server's weather packet, incoming 0x057, as if received:
 
 ```lua
@@ -307,7 +306,7 @@ set_time(clock[0] - clock[0] % 5184000 + 18 * 216000) -- today at 18:00
 Nothing goes to the server. Never move the game's other clock instead (the server's time, which it keeps in step with each
 packet's): the game takes the jump for the server gone quiet and drops the connection.
 
-Its **Animation** (View & Effects; `addons\vanacore\freecam\anim.lua`) plays any of the race's animations on your
+Its **Animation** (View; `addons\vanacore\freecam\anim.lua`) plays any of the race's animations on your
 character, on this screen only, and pauses and moves them by the frame, with the game's own calls and memory:
 
 - An entity's actor is `[entity + 0xA0]`; its first model part `[actor + 0x6B8]` has seven motion layers from `part + 0x24`

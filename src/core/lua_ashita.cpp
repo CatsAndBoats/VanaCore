@@ -10,6 +10,8 @@
 #include <string>
 #include <string_view>
 
+#include <vanacore/encoding.hpp>
+
 #include "chat.hpp"
 #include "compat/ashita/host.hpp"
 #include "gui.hpp"
@@ -18,16 +20,7 @@
 namespace vanacore::lua_ashita {
 namespace {
 
-std::wstring widen(const char* text)
-{
-    const int length = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
-    if (length <= 1)
-        return {};
-    std::wstring out(static_cast<size_t>(length), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text, -1, out.data(), length);
-    out.resize(static_cast<size_t>(length) - 1);
-    return out;
-}
+using encoding::wide;
 
 void set_function(lua_State* L, const char* name, lua_CFunction function)
 {
@@ -236,7 +229,7 @@ int ashita_execute(lua_State* L)
 {
     const char* file = luaL_checkstring(L, 1);
     const char* parameters = luaL_optstring(L, 2, "");
-    lua_pushboolean(L, shellopen::open(widen(file), widen(parameters)));
+    lua_pushboolean(L, shellopen::open(wide(file), wide(parameters)));
     return 1;
 }
 

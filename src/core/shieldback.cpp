@@ -1,5 +1,6 @@
 #include "shieldback.hpp"
 #include "bonescale.hpp"
+#include "mem.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,8 @@
 // Up the back is the spine's X, out of it Y, across it Z, in every player's skeleton.
 namespace vanacore::shieldback {
 namespace {
+
+using mem::value_at;
 using bonescale::Byte;
 using bonescale::kMostBones;
 using bonescale::Matrix;
@@ -32,14 +35,6 @@ struct Vec {
     float x, y, z;
 };
 
-template <typename T>
-T read(const Byte* at)
-{
-    T value;
-    std::memcpy(&value, at, sizeof value);
-    return value;
-}
-
 // A model part's mesh. Vertices on one bone come first, then those between two; a reference is two 7-bit places in the bone
 // list (the vertex's, and its mirror image's on the body's other side) and the axis that is mirrored.
 struct Mesh {
@@ -50,9 +45,9 @@ struct Mesh {
     bool listed; // else a reference's places are the bones' own numbers
 
     explicit Mesh(const Byte* mesh)
-        : list(read<const std::uint16_t*>(mesh + 0x3c)), counts(read<const std::uint16_t*>(mesh + 0x42)),
-          references(read<const std::uint16_t*>(mesh + 0x48)), vertices(read<const Byte*>(mesh + 0x4e)),
-          bones(read<std::uint16_t>(mesh + 0x40)), flat((mesh[0x32] & 1) != 0),
+        : list(value_at<const std::uint16_t*>(mesh + 0x3c)), counts(value_at<const std::uint16_t*>(mesh + 0x42)),
+          references(value_at<const std::uint16_t*>(mesh + 0x48)), vertices(value_at<const Byte*>(mesh + 0x4e)),
+          bones(value_at<std::uint16_t>(mesh + 0x40)), flat((mesh[0x32] & 1) != 0),
           listed((mesh[0x32] & 0x80) != 0)
     {
     }
@@ -101,8 +96,8 @@ bool weapon(const Byte* mesh)
 Model model(const Byte* object, int shield_bone)
 {
     Model found;
-    for (auto part = read<const Byte*>(object + 0x20); part && found.count < kMostParts; part = read<const Byte*>(part + 4)) {
-        const auto handle = read<const Byte* const*>(part + 8);
+    for (auto part = value_at<const Byte*>(object + 0x20); part && found.count < kMostParts; part = value_at<const Byte*>(part + 4)) {
+        const auto handle = value_at<const Byte* const*>(part + 8);
         if (!handle || !*handle)
             continue;
         const Byte* mesh = *handle;
@@ -186,10 +181,10 @@ private:
         for (int i = 0; i < all; ++i) {
             Vec at{};
             const Byte* v = mesh.vertices + (i < one ? i * mesh.one_size() : one * mesh.one_size() + (i - one) * mesh.two_size());
-            bool on = i < one ? add_bone(mesh, i, 0, side, read<Vec>(v), 1.0f, at) : true;
+            bool on = i < one ? add_bone(mesh, i, 0, side, value_at<Vec>(v), 1.0f, at) : true;
             for (int k = 0; k < 2 && i >= one && on; ++k) { // the two bones' numbers by turns: x x y y z z, then the weights
                 const Byte* n = v + k * 4;
-                on = add_bone(mesh, i, k, side, {read<float>(n), read<float>(n + 8), read<float>(n + 16)}, read<float>(n + 24), at);
+                on = add_bone(mesh, i, k, side, {value_at<float>(n), value_at<float>(n + 8), value_at<float>(n + 16)}, value_at<float>(n + 24), at);
             }
             if (on)
                 points_.push_back(within(at));
@@ -243,7 +238,7 @@ Outline outline(const Byte* shield, const bonescale::Player& player)
     Outline out{1e9f, -1e9f, -1e9f, {}};
     for (std::size_t i = 0; i < points.size(); ++i) {
         points[i] = {};
-        add(points[i], read<Vec>(mesh.vertices + i * mesh.one_size()), 1.0f, turn);
+        add(points[i], value_at<Vec>(mesh.vertices + i * mesh.one_size()), 1.0f, turn);
         out.low = std::min(out.low, points[i].y);
         out.high = std::max(out.high, points[i].y);
         out.inner = std::max(out.inner, points[i].z);
@@ -315,15 +310,15 @@ void fit_shield(Fit& fit, const Pose& pose, const Model& model, const bonescale:
 // The three letters of the motion the legs are in: the first layer's first track
 bool in_motion(const Byte* object, const char* name)
 {
-    const auto track = read<const Byte*>(object + 0x28);
+    const auto track = value_at<const Byte*>(object + 0x28);
     return track && std::memcmp(track + 0x30, name, 3) == 0;
 }
 
 bool in_battle(const Byte* object, const Byte* actor)
 {
     if (actor)
-        if (const auto entity = read<const Byte*>(actor + 0x70); entity && read<const Byte*>(entity + 0xa0) == actor)
-            if (read<std::uint32_t>(entity + 0x170) == 1) // engaged
+        if (const auto entity = value_at<const Byte*>(actor + 0x70); entity && value_at<const Byte*>(entity + 0xa0) == actor)
+            if (value_at<std::uint32_t>(entity + 0x170) == 1) // engaged
                 return true;
     return in_motion(object, "btl");
 }
