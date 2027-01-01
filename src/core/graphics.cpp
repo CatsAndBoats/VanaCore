@@ -60,7 +60,9 @@
 #include "lod.hpp"
 #include "nameplates.hpp"
 #include "others.hpp"
+#include "moghousemap.hpp"
 #include "packets.hpp"
+#include "pivot.hpp"
 #include "registry.hpp"
 #include "relief_pack.hpp"
 #include "scan.hpp"
@@ -1448,6 +1450,7 @@ void* direct3d_create()
     void* d3d = vanacore_gfx_direct3d_create();
     if (d3d == nullptr) {
         log::write(L"Graphics: Direct3D %ls didn't come up; the game uses its own Direct3D 8", g_d3d11 ? L"11" : L"12");
+        pivot::without_mods();
         return nullptr;
     }
     g_d3d12_unsupported = flag(L"d3d12.unsupported", false);
@@ -2176,17 +2179,18 @@ void track_grass_centre()
 // Whether the zone is lit by a fixed light alone, as its model DAT says (zonefloor::fixed_light), read once a zone and handed
 // over each frame (vanacore_gfx_set_fixed_light). d3d8_sun.c otherwise judges by watching whether the zone's light moves with
 // the clock, and Palborough Mines, whose every environment is a fixed light's, had the sun's shadows (a player, 2026-11-04).
-// sky_lit: its DAT says the sky lights it, so a Mog House's patio isn't taken for a room of it (d3d8_sun.c in_room)
-bool track_fixed_light(unsigned zone, bool& sky_lit)
+// sky_lit: its DAT says the sky lights it, so a Mog House's patio isn't taken for a room of it (d3d8_sun.c in_room). moves: it
+// says its scenery moves past a ride (moghousemap.hpp). boat: its map is a boat's (graphics_rides.h ride_map)
+bool track_fixed_light(unsigned zone, bool& sky_lit, bool& moves, bool& boat)
 {
     static unsigned looked = ~0u;
     static int fixed = 0;
-    static bool sky = false;
+    static bool sky = false, rides = false, boats = false;
     if (zone != looked) {
         looked = zone;
         std::vector<std::uint8_t> dat;
         const std::uint32_t file = zone_casters::model_file(static_cast<int>(zone));
-        const int light = zone != 0 && dats::read(file, dat) ? zonefloor::fixed_light(dat) : -1;
+        const int light = zone != 0 && dats::read_without_models(file, dat) ? zonefloor::fixed_light(dat) : -1;
         zonelights::set(dat, zone, g_dir); // the lamp lights'
         if ((light == 1) != (fixed != 0))
             log::write(light == 1 ? L"Graphics: zone %u is lit by a fixed light alone (its DAT, file %u): the sun's shadows scaled by moghouse there"
@@ -2194,9 +2198,11 @@ bool track_fixed_light(unsigned zone, bool& sky_lit)
                        zone, file);
         fixed = light == 1 ? 1 : 0;
         sky = light == 0;
+        rides = moghousemap::scenery_moves(dat);
+        boats = zone != kAshuTalif && ride_map(dat);
     }
     vanacore_gfx_set_fixed_light(fixed);
-    sky_lit = sky;
+    sky_lit = sky, moves = rides, boat = boats;
     return fixed != 0;
 }
 
@@ -2229,7 +2235,12 @@ void track_focus()
                 zone = 0;
         }
     }
-    const bool airship = airship_zone(zone), ship = airship || ship_zone(zone), throne = zone == 165;
+    // a Mog House's own model DAT, not the city's whose zone id it has; none if the packet didn't say which room
+    const unsigned room = packets::mog_house_room();
+    const unsigned model = !packets::in_mog_house() ? zone : zone != 0 && room != 0 ? zone_casters::kRoom + room : 0;
+    bool sky_lit = false, room_moves = false, boat = false;
+    const bool fixed = track_fixed_light(model, sky_lit, room_moves, boat);
+    const bool airship = airship_zone(zone), ship = airship || ship_zone(zone) || boat, throne = zone == 165;
     if (ship != g_ship_zone || airship != g_airship) {
         g_ship_zone = ship, g_airship = airship;
         log::write(g_ship_zone ? L"Graphics: zone %u is a boat or airship ride, the whole zone moves: the zone's shadows are left out there (sun_casters)"
@@ -2242,11 +2253,6 @@ void track_focus()
         apply_live(When::Quiet);
     }
     track_refl_zone(zone);
-    // a Mog House's own model DAT, not the city's whose zone id it has; none if the packet didn't say which room
-    const unsigned room = packets::mog_house_room();
-    const unsigned model = !packets::in_mog_house() ? zone : zone != 0 && room != 0 ? zone_casters::kRoom + room : 0;
-    bool sky_lit = false;
-    const bool fixed = track_fixed_light(model, sky_lit);
     vanacore_gfx_set_moghouse(!packets::in_mog_house() ? 0 : sky_lit ? 2 : 1); // its rooms (1) have the sun's shadows scaled by moghouse, its patio (2) doesn't; no snow lies in either
     lights::place(model, g_dir); // the placed lights for here (data\lights.json)
     track_rain_weathers(zone); // rain in thunder weather only where the zone has rain (graphics_rain.h)
@@ -2257,12 +2263,12 @@ void track_focus()
         apply_grass(When::Quiet);
     }
     vanacore_gfx_set_grass_zone(static_cast<int>(zone));
-    vanacore_gfx_set_moving_scenery(packets::in_mog_house() ? 0 : moving_scenery(zone));
+    vanacore_gfx_set_moving_scenery(moving_scenery(zone, packets::in_mog_house(), room_moves));
     grass_assets::set_zone(static_cast<int>(zone));
     birds_assets::apply(g_birds_on, g_dir); // the bird, once the game's folder is known
     // a Mog House keeps the city's zone id but not its ground: no floors or collision there (the city's put its canals' water under
-    // the Mog House's floor, which the water then took for a pond)
-    const int floors_zone = packets::in_mog_house() ? 0 : static_cast<int>(zone);
+    // the Mog House's floor, which the water then took for a pond); one that's a ride has its own map's, as the ride's zone has
+    const int floors_zone = !packets::in_mog_house() ? static_cast<int>(zone) : room_moves ? static_cast<int>(model) : 0;
     grass_floors::update(floors_zone, g_grass_floors || g_snow_floors || g_sand_floors || g_water_floors || g_rain_shelter || (vanacore_gfx_floors_wanted() & 1) != 0); // (the rain's drops land on the floors)
     footprints::ground(floors_zone, g_ship_zone);
     grass_floors::update_sand(floors_zone, vanacore_gfx_sand_floors_wanted() != 0); // (Living Sand switched on mid-zone: its floors again)

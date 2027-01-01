@@ -15,6 +15,7 @@
 #include "../../src/shared/vanacore/files.hpp"
 #include "home.h"
 #include "net.h"
+#include "setup.h"
 #include "signin.h"
 #include "version.h"
 #include "../exe/json.h"
@@ -30,7 +31,6 @@
 #include <cctype>
 #include <cwchar>
 #include <cwctype>
-#include <deque>
 #include <iterator>
 #include <thread>
 
@@ -268,36 +268,6 @@ std::wstring quoted(const std::wstring& arg)
     }
     out.append(slashes * 2, L'\\');
     return out + L"\"";
-}
-
-// The first `name` (a file, or a folder with `folder`) under `root`, a level at a time down to `depth` (so a game's folder is
-// found before its ROM folders are walked), looking in 4000 folders at most; "" when there's none
-std::wstring find_under(const std::wstring& root, const wchar_t* name, int depth, bool folder = false)
-{
-    std::deque<std::pair<std::wstring, int>> queue{{root, 0}};
-    int looked = 0;
-    while (!queue.empty() && looked++ < 4000) {
-        const auto [at, level] = queue.front();
-        queue.pop_front();
-        const std::wstring here = at + L"\\" + name;
-        if (folder ? is_folder(here) : exists(here) && !is_folder(here))
-            return here;
-        if (level >= depth)
-            continue;
-        WIN32_FIND_DATAW found{};
-        const HANDLE find = FindFirstFileW((at + L"\\*").c_str(), &found);
-        if (find == INVALID_HANDLE_VALUE)
-            continue;
-        do {
-            const std::wstring sub = found.cFileName;
-            if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 || sub == L"." || sub == L".." ||
-                _wcsnicmp(sub.c_str(), L"ROM", 3) == 0 || same(sub, L"sound") || same(sub, L"node_modules") || sub[0] == L'.')
-                continue;
-            queue.push_back({at + L"\\" + sub, level + 1});
-        } while (FindNextFileW(find, &found));
-        FindClose(find);
-    }
-    return {};
 }
 
 // A folder name from `name`: lower case letters and digits, a dash for the rest
@@ -548,6 +518,8 @@ void Home::load_servers()
         s.icon = icon.empty() || icon.rfind(L"res:", 0) == 0 || icon.find(L':') != std::wstring::npos ? icon : server_dir(s) + L"\\" + icon;
         s.own = same(read_ini(file, L"server", L"files"), L"own");
         s.folder = trimmed(read_ini(file, L"server", L"folder"));
+        const std::wstring follow = trimmed(read_ini(file, L"server", L"follow")); // ("": not set up from an install)
+        s.set_up = !follow.empty(), s.follow = follow == L"1";
         s.signin = signin::origin_of(trimmed(read_ini(file, L"server", L"signin")));
         // what its directory listing has that it hasn't (one added before the App knew website sign-ins, or before its listing
         // had them): its website sign-in, its icon
@@ -605,6 +577,8 @@ void Home::load_servers()
     }
     if (!old.empty())
         save_servers();
+    follow_installs();
+    setup_.reset();
     view_ = kServerView;
     tab_ = kOverview;
     account_form_ = -2;
@@ -652,10 +626,11 @@ void Home::save_server(const Server& s)
     const std::wstring file = server_dir(s) + L"\\server.ini";
     const std::wstring folder = server_dir(s) + L"\\";
     const std::wstring icon = s.icon.size() > folder.size() && _wcsnicmp(s.icon.c_str(), folder.c_str(), folder.size()) == 0 ? s.icon.substr(folder.size()) : s.icon;
-    const std::wstring files = s.own ? L"own" : L"retail", account = std::to_wstring(s.account);
+    const std::wstring files = s.own ? L"own" : L"retail", account = std::to_wstring(s.account), follow = s.follow ? L"1" : L"0";
     const std::pair<const wchar_t*, const std::wstring*> keys[] = {{L"name", &s.name}, {L"host", &s.host},     {L"version", &s.version}, {L"link", &s.link},
                                                                    {L"icon", &icon},   {L"files", &files},    {L"folder", &s.folder},   {L"account", &account},
-                                                                   {L"signin", s.signin.empty() ? nullptr : &s.signin}};
+                                                                   {L"signin", s.signin.empty() ? nullptr : &s.signin},
+                                                                   {L"follow", s.set_up ? &follow : nullptr}};
     ini_file::Section server{L"server", {}}, accounts{L"accounts", {}, true}, own{L"accounts.files", {}, true};
     for (const auto& [key, value] : keys)
         server.keys.push_back({key, value != nullptr ? *value : L"", value == nullptr});
@@ -674,6 +649,7 @@ void Home::use_server(int index)
     if (index < 0 || index >= static_cast<int>(servers_.size()))
         return;
     server_ = index;
+    setup_.reset();
     ini_set(L"app", L"server", &current().id);
     menu_ = false;
     account_form_ = -2;
@@ -799,6 +775,7 @@ void Home::open_add()
     editing_ = -1;
     form_ = Server{};
     add_tab_ = kDirectory, dir_scroll_ = 0;
+    setup_.reset();
     source_.clear();
     import_.reset();
     field_ = -1;
@@ -844,6 +821,8 @@ void Home::close_form(bool save)
         } else {
             const Server& was = servers_[editing_];
             s.id = was.id, s.colour = was.colour, s.ink = was.ink, s.accounts = was.accounts, s.account = was.account;
+            s.set_up = was.set_up;
+            s.follow = was.follow && s.own && same(s.folder, was.folder) && same(s.host, was.host); // (another folder picked: kept)
         }
         CreateDirectoryW((dir_ + L"\\servers").c_str(), nullptr);
         CreateDirectoryW(server_dir(s).c_str(), nullptr);
@@ -864,7 +843,7 @@ void Home::close_form(bool save)
         set_in(ini, L"client", L"ffxi", s.own ? &s.folder : nullptr);
         // its addons: its own boot script, Retail's boot.txt copied to begin with (from another launcher's install, that
         // install's boot script instead: its lines go in below)
-        bool own_boot = false;
+        bool own_boot = fresh && import_ != nullptr && import_->blank;
         if (fresh && import_ != nullptr)
             for (const auto& found : import_->installs)
                 own_boot = own_boot || !found->lines.empty();
@@ -1581,9 +1560,14 @@ void Home::page_accounts(const D2D1_RECT_F& r)
                           [](const auto& h) { return h.first < kAccountRow || h.first >= kDrop || (h.first - kAccountRow) % kAccountParts != 0; });
 }
 
-// The directory: each listing's icon, name and host, Added when a server has its host, else Add (the form, filled in)
+// The directory: each listing's icon, name and host, Added when a server has its host, else Add (the form, filled in). One that
+// can be set up from its launcher's install has Set Up instead, till a server is (home_setup.cpp)
 void Home::page_directory(const D2D1_RECT_F& r)
 {
+    if (setup_ != nullptr) {
+        page_setup(r);
+        return;
+    }
     float y = r.top + 8;
     canvas_.text(L"DIRECTORY", ui::Font::Label, r.left, y, ui::rgb(ui::pal::dim));
     canvas_.text(L"Servers with their details ready to fill in", ui::Font::Small, r.left + 88, y, ui::rgb(ui::pal::faint));
@@ -1602,11 +1586,14 @@ void Home::page_directory(const D2D1_RECT_F& r)
         tile.icon = l.icon;
         tile.colour = ui::pal::accent_lo;
         server_tile(tile, D2D1::RectF(r.left, cy - 16, r.left + 32, cy + 16), 9);
-        const bool added = std::any_of(servers_.begin(), servers_.end(), [&](const Server& s) { return same(s.host, l.host); });
-        const std::wstring label = L"Add";
-        const float bw = canvas_.button_width(label, ui::icon::add), room = r.right - bw - 12 - (r.left + 46);
+        const bool sets_up = !l.setup.addon.empty();
+        const bool added = std::any_of(servers_.begin(), servers_.end(), [&](const Server& s) { return same(s.host, l.host) && (!sets_up || s.set_up); });
+        const std::wstring label = sets_up ? L"Set Up" : L"Add";
+        const float bw = canvas_.button_width(label, sets_up ? ui::icon::check : ui::icon::add), room = r.right - bw - 12 - (r.left + 46);
         canvas_.text(canvas_.fit(l.name, ui::Font::Body, room, false), ui::Font::Body, r.left + 46, cy - 9, ui::rgb(ui::pal::white));
-        canvas_.text(canvas_.fit(l.host + L"  \x00B7  " + (l.own ? L"its own client" : L"the retail install"), ui::Font::Small, room, false),
+        const bool there = !added && std::any_of(servers_.begin(), servers_.end(), [&](const Server& s) { return same(s.host, l.host); });
+        const std::wstring has = there ? L"Added, not set up yet" : l.own ? L"Own install" : L"Retail install";
+        canvas_.text(canvas_.fit(l.host + L"  \x00B7  " + has, ui::Font::Small, room, false),
                      ui::Font::Small, r.left + 46, cy + 10, ui::rgb(ui::pal::dim));
         if (added) {
             const std::wstring done = L"Added";
@@ -1615,7 +1602,7 @@ void Home::page_directory(const D2D1_RECT_F& r)
             canvas_.text(done, ui::Font::Small, r.right - dw, cy, ui::rgb(ui::pal::teal));
         } else {
             const D2D1_RECT_F b = D2D1::RectF(r.right - bw, cy - ui::kButtonH / 2, r.right, cy + ui::kButtonH / 2);
-            canvas_.button(b, label, ui::Button::Accent, t_of(kDirRow + i), true, ui::icon::add);
+            canvas_.button(b, label, ui::Button::Accent, t_of(kDirRow + i), true, sets_up ? ui::icon::check : ui::icon::add);
             hits_.add(kDirRow + i, b);
         }
         canvas_.line(r.left, cy + row / 2 - 0.5f, r.right, cy + row / 2 - 0.5f, ui::rgb(ui::pal::white, 0.05f));
@@ -1782,6 +1769,7 @@ bool Home::press_servers(int hit)
         return true;
     }
     if (hit == kNewAccount) {
+        tab_ = kAccounts; // (the Overview has it too)
         account_form_ = -1;
         account_user_.clear();
         account_password_.clear();
@@ -1937,6 +1925,10 @@ bool Home::press_servers(int hit)
     }
     if (hit >= kDirRow && hit < kDirRow + static_cast<int>(directory::list().size())) {
         const directory::Listing& l = directory::list()[hit - kDirRow];
+        if (!l.setup.addon.empty()) {
+            open_setup(hit - kDirRow);
+            return true;
+        }
         form_ = Server{};
         form_.name = l.name, form_.host = l.host, form_.version = l.version, form_.link = l.link, form_.icon = l.icon, form_.own = l.own;
         form_.signin = l.signin;

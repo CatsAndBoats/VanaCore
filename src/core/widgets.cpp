@@ -26,6 +26,7 @@
 #include "log.hpp"
 #include "lua_api.hpp"
 #include "lua_fields.hpp"
+#include "portrait.hpp"
 #include "text.hpp"
 #include "ui.hpp"
 #include "weaponelements.hpp"
@@ -872,7 +873,7 @@ constexpr luaL_Reg kFunctions[] = {{"attach", world_attach},       {"place", wor
                                    {"pick", world_pick},           {"camera", world_camera},   {"lights", lights::lua_set},
                                    {"glow", weaponglow::lua_glow}, {"trail", weaponfx::lua_trail}, {"saber", weaponfx::lua_saber},
                                    {"sparks", weaponsparks::lua_sparks}, {"element", weaponelements::lua_element},
-                                   {"footprints", footprints::lua_footprints}, {nullptr, nullptr}};
+                                   {"footprints", footprints::lua_footprints}, {"portrait", portrait::lua_portrait}, {nullptr, nullptr}};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Drawing

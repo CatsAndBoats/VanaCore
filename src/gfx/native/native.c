@@ -798,6 +798,19 @@ void vanacore_gfx_weapon_glow_finer(int finer)
     if (g_start_ok)
         IN_TURN(d3d8_weapon_glow_finer, (uint32_t)finer);
 }
+int vanacore_gfx_portraits(void) { return g_start_ok; }
+static void q_portrait(const uint32_t* a, const void* b) { d3d8_portrait(a[0], a[1], (const float*)b); }
+void vanacore_gfx_portrait(unsigned slot, const void* texture, const float* look)
+{
+    const uint32_t a[2] = { slot, (uint32_t)(uintptr_t)texture };
+    if (g_start_ok && !d3d8_fe_queue(q_portrait, a, 2, look, 4u * VANACORE_GFX_PORTRAIT_FLOATS))
+        d3d8_fe_sync(), d3d8_portrait(slot, a[1], look);
+}
+void vanacore_gfx_portrait_alone(int on) { IN_TURN(d3d8_portrait_alone, (uint32_t)on); }
+void vanacore_gfx_portrait_part(int part) { IN_TURN(d3d8_portrait_part, (uint32_t)part); }
+void vanacore_gfx_portrait_end(void) { IN_TURN0(d3d8_portrait_end); }
+void vanacore_gfx_portrait_drop(unsigned slot) { IN_TURN(d3d8_portrait_drop, slot); }
+void* vanacore_gfx_portrait_drawn(unsigned slot) { return (void*)(uintptr_t)d3d8_portrait_drawn(slot); } /* (no wait: a frame late at most) */
 static void q_beams(const uint32_t* a, const void* b) { d3d8_weapon_beams((const float*)b, a[0]); }
 void vanacore_gfx_beams(const float* beams, unsigned count)
 {
@@ -953,7 +966,7 @@ void vanacore_gfx_set_zone_sub_area(int sub, const VanaZoneMesh* in) { d3d8_fe_s
 void vanacore_gfx_set_roofs(int rooms, const VanaRoofs* in)
 {
     d3d8_fe_sync();
-    const RoofsIn r = { in->zone, in->open, in->y, in->nx, in->nz, { in->lo[0], in->lo[1] }, in->cell };
+    const RoofsIn r = { in->zone, in->open, in->y, in->nx, in->nz, { in->lo[0], in->lo[1] }, in->cell, in->slope };
     d3d8_set_roofs(rooms, &r); /* the rain's and the snow's shelter (d3d8_roofs.h) */
 }
 void vanacore_gfx_set_sub_area_places(const float* places, unsigned nplaces) { d3d8_fe_sync(); gfx_sub_places_set(places, nplaces); }

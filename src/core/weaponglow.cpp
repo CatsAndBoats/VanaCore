@@ -15,6 +15,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "lua_api.hpp"
+#include "portrait.hpp"
 #include "scan.hpp"
 #include "text.hpp"
 #include "weaponfx.hpp"
@@ -104,7 +105,9 @@ void light(std::uintptr_t mesh, int slot, const Look& look)
 
 std::uint32_t __fastcall draw(std::uintptr_t mesh, void* edx, Args args)
 {
-    const int slot = g_glows || weaponfx::any() ? slot_of(mesh) : kSlots;
+    const int slot = g_glows || weaponfx::any() || portrait::is_drawing() ? slot_of(mesh) : kSlots;
+    if (portrait::is_drawing())
+        portrait::part(slot);
     const Look* const look = slot < kSlots ? g_now[slot] : nullptr;
     if (look != nullptr)
         light(mesh, slot, *look);
@@ -258,6 +261,11 @@ bool any()
     return !g_addons.empty() || !g_own.empty() || weaponfx::any();
 }
 
+bool hooked()
+{
+    return g_draw != nullptr;
+}
+
 void drawing(unsigned index, std::uint32_t id)
 {
     std::fill(std::begin(g_now), std::end(g_now), nullptr);
@@ -317,7 +325,7 @@ void on_frame(const wchar_t* ini)
         addon = addon->second.empty() ? g_addons.erase(addon) : std::next(addon);
     }
     weaponfx::on_frame();
-    if (weaponfx::any())
+    if (weaponfx::any() || portrait::any())
         install();
     tell_resolution();
 }

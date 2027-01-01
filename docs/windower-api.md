@@ -120,14 +120,14 @@ names.
 | `cancel_buff(id)` | yes | packet 0x0F1 |
 | `drop_item(index, count)` | yes | packet 0x028 |
 | `follow(index)` | yes | the auto-follow structure; `follow()` or an index with no entity stops |
-| `get_abilities()` | yes | the game's ability bits (packet 0xAC's); `mounts` from 0x0AE |
+| `get_abilities()` | yes | the game's ability bits (packet 0xAC's); `mounts` from 0x0AE (64 bits), and from the mount key items until it has come |
 | `get_ability_recasts()` | yes | |
 | `get_bag_info([bag])` | yes | |
 | `get_info()` | yes | |
 | `get_item(bag, slot, count)` | yes | packet 0x029 |
 | `get_item_augments(id, extdata)` | yes | the game's own decoder, see [Findings](#get_item_augments) |
 | `get_items([bag[, slot]])` | yes | with `treasure`, the pool (0x0D2, 0x0D3) |
-| `get_key_items()` | yes | |
+| `get_key_items()` | yes | on a 0x055 being handled, with what that packet says, as Windower |
 | `get_map_data(…)` | yes | the game's own `<pos>` code, see [Findings](#the-map-grid-get_map_data-get_position) |
 | `get_mjob_data()` | yes | from the job data packet (0x044): blue magic (`spells` all 20 slots by slot, 512 an empty one, as Windower), the automaton, the Monstrosity species |
 | `get_mob_array()` | yes | the entity array; read once for all the `incoming chunk` handlers of one buffer from the server (the game takes the buffer in after them), each call with its own copy |
@@ -495,6 +495,10 @@ Left as they are:
 
 None of the 44: `get_item_augments`, `get_map_data` and `get_position`, the last three, call the game's own code
 (see [Findings](#findings)).
+
+`print` and `windower.console.write` go to VanaCore's log and `/logs`, and to the chat log as well while the addon is
+answering a command (`addon command`, `unhandled command`): Windower's console comes up over the game as something is
+written to it, so an addon's answers are seen there.
 
 Two stubs are deliberate: `windower.debug` (Windower's own debug log, which VanaCore has no window for) and
 `windower.console.visible` (there is no console window). LuaSec's `ssl.wrap` checks certificates as Windower's does

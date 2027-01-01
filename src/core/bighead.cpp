@@ -66,6 +66,8 @@ void on_frame(const wchar_t* ini)
         reload(ini);
         initialized = true;
     }
+    if (original)
+        shieldback::on_frame(shields);
     if ((!enabled && !weapons && !shields) || tried)
         return;
     const HMODULE game = GetModuleHandleW(L"FFXiMain.dll");

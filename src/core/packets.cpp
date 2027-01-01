@@ -26,6 +26,7 @@
 #include "log.hpp"
 #include "maxhp_ask.hpp"
 #include "mcp.hpp"
+#include "moghousemap.hpp"
 #include "others.hpp"
 #include "craftlog.hpp"
 #include "packetflow.hpp"
@@ -530,6 +531,7 @@ int __cdecl decrypt(std::uint8_t* out, std::uint32_t capacity, void* key, void* 
     // (other players left out before the plugins see them: they never hear of them, as the game doesn't)
     const size_t kept = others::on_received(out, static_cast<size_t>(result), capacity - static_cast<std::uint32_t>(result));
     const size_t length = process(true, out, kept, out, capacity);
+    moghousemap::on_received(out, length); // (after the zone-in has been looked at: it may be in the same buffer)
     plugins::on_received(out, length);
     damagetext::on_received(out, length); // the buffer as the game gets it (packets added to it too)
     packetwatch::on_delivered(out, length);

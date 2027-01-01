@@ -2,7 +2,9 @@
 
 #include <windows.h>
 
+#include <cstring>
 #include <mutex>
+#include <new>
 
 #include "log.hpp"
 #include "pivot.hpp"
@@ -13,6 +15,7 @@ namespace {
 // ROM folders a client can have: ROM (1) to ROM9 for retail's expansions, more for private
 // servers' own.
 constexpr int kRoms = 20;
+constexpr LONGLONG kMost = 256 * 1024 * 1024; // a file this size or more isn't read
 
 struct Table {
     int rom = 0;
@@ -26,21 +29,44 @@ std::vector<Table> g_tables; // ROM2 and up first (they're checked first), then 
 
 } // namespace
 
-bool read_file(const std::wstring& file, std::vector<std::uint8_t>& out)
+namespace {
+
+// Opens `file` to be read from start to end and hands its handle and size to `take`, whose answer it gives. False if it isn't
+// there, is 256 MB or more, or there isn't the memory for it: the game is a 32-bit program, and a zone's model DAT read whole
+// wants one free block its size, which it may not have (a 189 MB room with the largest block 177 MB, 2027-01-01: nothing caught
+// the exception and the game closed as the room came in).
+template <typename Take> bool with_file(const std::wstring& file, Take take)
 {
     const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                                       FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
         return false;
     LARGE_INTEGER size{};
-    bool ok = GetFileSizeEx(handle, &size) && size.QuadPart < 256 * 1024 * 1024;
-    if (ok) {
-        out.resize(static_cast<size_t>(size.QuadPart));
-        DWORD read = 0;
-        ok = out.empty() || (ReadFile(handle, out.data(), static_cast<DWORD>(out.size()), &read, nullptr) && read == out.size());
+    bool ok = GetFileSizeEx(handle, &size) && size.QuadPart < kMost;
+    try {
+        ok = ok && take(handle, static_cast<size_t>(size.QuadPart));
+    } catch (const std::bad_alloc&) {
+        log::write(L"DATs: not enough free memory in the game to read %ls (%lld MB)", file.c_str(), size.QuadPart >> 20);
+        ok = false;
     }
     CloseHandle(handle);
     return ok;
+}
+
+bool read_exactly(HANDLE handle, std::uint8_t* to, size_t count)
+{
+    DWORD read = 0;
+    return count == 0 || (ReadFile(handle, to, static_cast<DWORD>(count), &read, nullptr) && read == count);
+}
+
+} // namespace
+
+bool read_file(const std::wstring& file, std::vector<std::uint8_t>& out)
+{
+    return with_file(file, [&out](HANDLE handle, size_t size) {
+        out.resize(size);
+        return read_exactly(handle, out.data(), size);
+    });
 }
 
 namespace {
@@ -102,6 +128,71 @@ bool read(std::uint32_t file_id, std::vector<std::uint8_t>& out)
 {
     const std::wstring file = path(file_id);
     return !file.empty() && read_file(file, out);
+}
+
+bool read_without_models(std::uint32_t file_id, std::vector<std::uint8_t>& out)
+{
+    constexpr std::uint32_t kTexture = 0x20, kMesh = 0x2E;
+    out.clear();
+    const std::wstring file = path(file_id);
+    const bool ok = !file.empty() && with_file(file, [&out](HANDLE handle, size_t size) {
+        for (size_t at = 0; size - at >= 16;) {
+            const size_t to = out.size();
+            out.resize(to + 16);
+            if (!read_exactly(handle, out.data() + to, 16))
+                return false;
+            std::uint32_t info = 0;
+            std::memcpy(&info, out.data() + to + 4, 4);
+            const size_t length = static_cast<size_t>(info >> 7 & 0x7FFFF) * 16;
+            if (length < 16 || length > size - at)
+                return true; // not a section: kept as the last one, where whoever walks them stops, as in the file read whole
+            if ((info & 0x7F) == kTexture || (info & 0x7F) == kMesh) {
+                out.resize(to);
+                if (!SetFilePointerEx(handle, LARGE_INTEGER{{static_cast<DWORD>(length - 16), 0}}, nullptr, FILE_CURRENT))
+                    return false;
+            } else {
+                out.resize(to + length);
+                if (!read_exactly(handle, out.data() + to + 16, length - 16))
+                    return false;
+            }
+            at += length;
+        }
+        return true;
+    });
+    if (!ok)
+        out.clear();
+    return ok;
+}
+
+Pieces::Pieces(std::uint32_t file_id)
+{
+    const std::wstring file = path(file_id);
+    if (file.empty())
+        return;
+    const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(handle, &size) || size.QuadPart >= kMost) {
+        CloseHandle(handle);
+        return;
+    }
+    m_file = handle;
+    m_size = static_cast<size_t>(size.QuadPart);
+}
+
+Pieces::~Pieces()
+{
+    if (m_file != nullptr)
+        CloseHandle(m_file);
+}
+
+bool Pieces::get(std::size_t at, std::size_t length, std::vector<std::uint8_t>& out) const
+{
+    if (m_file == nullptr || at > m_size || length > m_size - at)
+        return false;
+    out.resize(length);
+    return SetFilePointerEx(m_file, LARGE_INTEGER{{static_cast<DWORD>(at), 0}}, nullptr, FILE_BEGIN) && read_exactly(m_file, out.data(), length);
 }
 
 } // namespace vanacore::dats

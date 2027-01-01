@@ -234,7 +234,8 @@ vana.config.game(name)                     -- the game's own setting as the ini 
 vana.config.reload()                       -- takes the file up now (below); true if it was
 vana.config.info()                         -- { upstream, changed, file }
 vana.config.hold(section, key, value)      -- sets it in the game's copy alone, and keeps it there (below); true if held
-vana.config.release()                      -- every held key back as the file has it; how many there were
+vana.config.hold_all(list)                 -- holds each { section, key, value } of `list` in one write; true if held
+vana.config.release()                      -- every held key back as the file has it; how many there were, or -1 (below)
 ```
 
 Every key is optional: what the file hasn't is VanaCore's default, so `get` returns `nil` for a default. The `[client]`,
@@ -251,6 +252,8 @@ taken up, and `.file` names the file (the launcher gives each account its own, `
 **Holding a setting.** `hold` sets a key in the copy alone (value `nil`: the default), never in the file, and from then on
 a `set` of that key goes to the copy alone too, until `release` puts every held key back as the file has it. The
 /vana window holds a zone's own lighting this way (Graphics > Lighting > Zone Lighting), so the file keeps the main settings.
-`hold` returns false, holding nothing, when the game reads the file itself (no copy).
+`hold` returns false, holding nothing, when the game reads the file itself (no copy) or the copy couldn't be written.
+`hold_all` holds a whole list in one write (each `hold` is one of its own), or none of it. `release` returns -1 when the keys
+couldn't be put back (another program has the file): they're all held still, so call it again a little later.
 
 `vana.config` is for VanaCore's settings. Your own settings belong in `vana.settings`.

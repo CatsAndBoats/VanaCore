@@ -6,11 +6,15 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <vanacore/settings_file.hpp>
 
 #include "../ini.hpp"
 #include "../settings.hpp"
@@ -209,6 +213,96 @@ void encodings(const std::wstring& path)
     DeleteFileW(path.c_str());
 }
 
+// 11. a zone's own lighting: keys held in the copy, and put back, with the copy or the file not to be had meanwhile
+void holding(const std::wstring& mine, const std::wstring& shared)
+{
+    namespace settings = vanacore::settings;
+    namespace ini = vanacore::ini;
+    const auto open = [](const std::wstring& path, DWORD share) { return CreateFileW(path.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, 0, nullptr); };
+    const std::vector<ini::Change> zone{{L"graphics", L"night", L"9"}, {L"graphics", L"haze", L"8"}, {L"graphics", L"moon", L"", true}};
+
+    write_utf16(mine, L"[graphics]\r\nnight=1\r\nmoon=2\r\n");
+    const std::wstring copy = settings::install(mine, shared);
+    const auto is = [&](const wchar_t* night, const wchar_t* haze, const wchar_t* moon) {
+        return value(copy, L"graphics", L"night") == night && value(copy, L"graphics", L"haze") == haze && value(copy, L"graphics", L"moon") == moon;
+    };
+    check(ini::release() == 0, "nothing held: none put back");
+    HANDLE other = open(copy, FILE_SHARE_READ);
+    check(!ini::hold(zone), "a zone's lighting can't be held while the copy can't be written");
+    CloseHandle(other);
+    check(is(L"1", L"<none>", L"2") && !ini::held(L"graphics", L"night"), "and none of it is");
+    check(ini::set(copy, L"graphics", L"night", L"3"), "so a change to one of its keys");
+    check(ini::save(true) && value(mine, L"graphics", L"night") == L"3", "is saved as any other");
+
+    check(ini::hold(zone) && is(L"9", L"8", L"<none>") && ini::held(L"Graphics", L"NIGHT"), "held all at once");
+    check(ini::set(copy, L"graphics", L"night", L"7") && ini::save(true) && value(mine, L"graphics", L"night") == L"3", "a change meanwhile is the zone's alone");
+    other = open(mine, 0);
+    check(ini::release() == -1 && is(L"7", L"8", L"<none>") && ini::held(L"graphics", L"night"), "the file can't be read: they stay held, as they are");
+    CloseHandle(other);
+    other = open(copy, FILE_SHARE_READ);
+    check(ini::release() == -1 && ini::held(L"graphics", L"haze"), "the copy can't be written: held still");
+    CloseHandle(other);
+    check(ini::release() == 3 && is(L"3", L"<none>", L"2") && !ini::held(L"graphics", L"night"), "then put back as the file has them");
+    check(ini::release() == 0, "once");
+
+    check(ini::set(copy, L"graphics", L"night", L"4") && ini::set(copy, L"graphics", L"moon", nullptr) && ini::hold(zone), "held with a change not saved yet");
+    other = open(mine, FILE_SHARE_READ);
+    check(ini::release() == 3 && is(L"4", L"<none>", L"<none>"), "put back as the file is to get them, the file held or not");
+    CloseHandle(other);
+    check(ini::save(true) && value(mine, L"graphics", L"night") == L"4" && value(mine, L"graphics", L"moon") == L"<none>", "and it gets them");
+    settings::shutdown();
+}
+
+// 12. the save during play doesn't keep a frame waiting, whatever has the file
+void no_frame_waits(const std::wstring& mine, const std::wstring& shared)
+{
+    namespace settings = vanacore::settings;
+    namespace ini = vanacore::ini;
+    write_utf16(mine, L"[graphics]\r\nbloom=1\r\n");
+    const std::wstring copy = settings::install(mine, shared);
+    // the longest settings::tick of `for_ms`
+    const auto longest = [](DWORD for_ms) {
+        ULONGLONG most = 0;
+        for (const ULONGLONG until = GetTickCount64() + for_ms; GetTickCount64() < until; Sleep(10)) {
+            const ULONGLONG at = GetTickCount64();
+            settings::tick();
+            most = (std::max)(most, GetTickCount64() - at);
+        }
+        return most;
+    };
+    std::atomic<int> step{0};
+    std::thread another([&] { // (a mutex is a thread's: another thread is another program)
+        const vanacore::settings_file::Lock lock(mine);
+        step = lock.held() ? 1 : -1;
+        while (step != 2)
+            Sleep(5);
+    });
+    while (step == 0)
+        Sleep(5);
+    check(step == 1 && ini::set(copy, L"graphics", L"bloom", L"2"), "a change while another program stopped with the file's lock");
+    ULONGLONG most = longest(3800);
+    printf("  (the longest frame: %llu ms)\n", most);
+    check(most < 100 && ini::waiting() && value(mine, L"graphics", L"bloom") == L"1", "no frame waits for it, and nothing is written without it");
+    check(ini::set(copy, L"graphics", L"bloom", L"3") && ini::set(mine, L"graphics", L"other", L"1") == false, "changed again meanwhile");
+    step = 2;
+    another.join();
+    check(ini::set(mine, L"graphics", L"other", L"1"), "another key changed in the file by something else");
+    longest(3800);
+    check(!ini::waiting() && value(mine, L"graphics", L"bloom") == L"3" && value(mine, L"graphics", L"other") == L"1", "the lock free, both are in the file");
+
+    const HANDLE file = CreateFileW(mine.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    OVERLAPPED whole{};
+    LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &whole);
+    check(ini::set(copy, L"graphics", L"bloom", L"4"), "a change while another program has the file's contents locked");
+    most = longest(3800);
+    printf("  (the longest frame: %llu ms)\n", most);
+    check(most < 100 && ini::waiting(), "no frame waits for that either");
+    CloseHandle(file);
+    longest(3800);
+    check(!ini::waiting() && value(mine, L"graphics", L"bloom") == L"4", "then it's saved");
+    settings::shutdown();
+}
+
 int main()
 {
     namespace settings = vanacore::settings;
@@ -382,6 +476,8 @@ int main()
 
     refused(mine, file); // 9
     encodings(mine); // 10
+    holding(mine, file); // 11
+    no_frame_waits(mine, file); // 12
 
     // cleanup: temp files only
     for (const std::wstring& path : {file, mine, other})

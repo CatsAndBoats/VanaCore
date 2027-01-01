@@ -1,5 +1,5 @@
-// The Updates tab: the newest VanaCore and VanaCore App releases' notes, from GitHub's releases (asked as the app opens, on a
-// thread; NEW on the tab while the newest is today's). VanaCore's are its patch notes (### New / Changed / Fixed, - **Label:** text); the App's are its commits.
+// The Updates tab: the newest VanaCore and VanaCore App releases' notes, a tab each (VanaCore, Launcher), from GitHub's releases
+// (asked as the app opens, on a thread; NEW on the tab while the newest is today's, and a dot on the one of its two that has it). VanaCore's are its patch notes (### New / Changed / Fixed, - **Label:** text); the App's are its commits.
 // The same list gives the Settings tab's VanaCore versions: every published one with its installer (0.9.10 on).
 #include "home.h"
 
@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cwctype>
+#include <iterator>
 #include <thread>
 
 #include "../../src/shared/vanacore/strings.hpp"
@@ -25,6 +26,7 @@ constexpr wchar_t kReleases[] = L"https://api.github.com/repos/" VCAPP_GITHUB_RE
 constexpr wchar_t kReleasesPage[] = L"https://github.com/" VCAPP_GITHUB_REPO L"/releases";
 constexpr std::size_t kMost = 4u << 20;
 constexpr int kVanaCore = 4, kApp = 4; // how many of each the tab shows: the latest
+constexpr wchar_t kCoreName[] = L"VanaCore", kAppName[] = L"VanaCore App"; // (Release::product)
 
 void append_utf8(std::string& out, unsigned code)
 {
@@ -158,9 +160,9 @@ void Home::fetch_news()
                 versions.push_back(tag.substr(1));
             Release r;
             if (_wcsnicmp(tag.c_str(), L"app-v", 5) == 0 && app < kApp)
-                r.product = L"VanaCore App", r.version = tag.substr(5), ++app;
+                r.product = kAppName, r.version = tag.substr(5), ++app;
             else if (core_tag && core < kVanaCore)
-                r.product = L"VanaCore", r.version = tag.substr(1), ++core;
+                r.product = kCoreName, r.version = tag.substr(1), ++core;
             else
                 continue;
             const std::string when = json_value(body, "published_at", from, to);
@@ -190,7 +192,7 @@ void Home::fetch_news()
                     }
                     n.text = plain(text);
                     const std::wstring own = L"VanaCore App: ";
-                    if (r.product == L"VanaCore App" && n.text.rfind(own, 0) == 0) { // (the App's own name before its commit's subject)
+                    if (r.product == kAppName && n.text.rfind(own, 0) == 0) { // (the App's own name before its commit's subject)
                         n.text = n.text.substr(own.size());
                         if (!n.text.empty())
                             n.text[0] = static_cast<wchar_t>(std::towupper(n.text[0]));
@@ -203,7 +205,6 @@ void Home::fetch_news()
             }
             out.push_back(r);
         }
-        std::stable_partition(out.begin(), out.end(), [](const Release& r) { return r.product == L"VanaCore"; }); // (VanaCore's first)
         std::stable_sort(versions.begin(), versions.end(), [](const std::wstring& a, const std::wstring& b) { return version_newer(a, b); });
         {
             std::lock_guard<std::mutex> lock(state->mutex);
@@ -215,7 +216,7 @@ void Home::fetch_news()
     }).detach();
 }
 
-bool Home::news_today() const
+bool Home::news_today(const wchar_t* product) const
 {
     std::lock_guard<std::mutex> lock(news_->mutex);
     if (news_->stage != News::kGot || news_->releases.empty())
@@ -223,8 +224,27 @@ bool Home::news_today() const
     SYSTEMTIME now{};
     GetLocalTime(&now);
     return std::any_of(news_->releases.begin(), news_->releases.end(), [&](const Release& r) {
-        return r.published.wYear == now.wYear && r.published.wMonth == now.wMonth && r.published.wDay == now.wDay;
+        return (product == nullptr || r.product == product) && r.published.wYear == now.wYear && r.published.wMonth == now.wMonth && r.published.wDay == now.wDay;
     });
+}
+
+// The Updates tab's own two, from `x` with their middle at `y`: VanaCore, and Launcher (the App)
+void Home::news_tabs(float x, float y)
+{
+    constexpr float kH = 24, kPad = 12;
+    for (const bool app : {false, true}) {
+        const std::wstring name = app ? L"Launcher" : L"VanaCore";
+        const int hit = app ? kNewsApp : kNewsCore;
+        const float w = canvas_.text_width(name, ui::Font::Small) + kPad * 2, top = y - kH / 2;
+        const bool picked = news_app_ == app, over = hover_ == hit;
+        canvas_.fill(x, top, w, kH, 6, picked ? ui::rgb(ui::pal::accent, 0.22f) : ui::rgb(ui::pal::white, over ? 0.08f : 0.035f));
+        canvas_.outline(x, top, w, kH, 6, picked ? ui::rgb(ui::pal::accent, 0.7f) : ui::rgb(ui::pal::white, 0.08f));
+        canvas_.text_centred(name, ui::Font::Small, x + w / 2, y, ui::rgb(picked ? ui::pal::white : over ? ui::pal::text : ui::pal::text2));
+        if (news_today(app ? kAppName : kCoreName)) // (a dot: one of its own is today's)
+            canvas_.disc(x + w - 2, top + 2, 3, ui::rgb(ui::pal::amber));
+        hits_.add(hit, D2D1::RectF(x, top, x + w, top + kH));
+        x += w + 6;
+    }
 }
 
 void Home::page_updates(const D2D1_RECT_F& r)
@@ -234,20 +254,19 @@ void Home::page_updates(const D2D1_RECT_F& r)
     {
         std::lock_guard<std::mutex> lock(news_->mutex);
         stage = news_->stage;
-        releases = news_->releases;
+        std::copy_if(news_->releases.begin(), news_->releases.end(), std::back_inserter(releases),
+                     [&](const Release& rel) { return rel.product == (news_app_ ? kAppName : kCoreName); });
     }
     if (stage == News::kNotAsked) {
         fetch_news();
         stage = News::kAsking;
     }
-    // the head: the tab's name, and every release on GitHub at its right
+    // the head: its two tabs, and every release on GitHub at its right
     float y = r.top + 8;
     const std::wstring all = L"All Releases";
     const float aw = canvas_.button_width(all, ui::icon::open);
     const D2D1_RECT_F a = D2D1::RectF(r.right - aw, y - ui::kButtonH / 2, r.right, y + ui::kButtonH / 2);
-    canvas_.text(L"UPDATES", ui::Font::Label, r.left, y, ui::rgb(ui::pal::dim));
-    canvas_.text(canvas_.fit(L"The latest from VanaCore and the VanaCore App", ui::Font::Small, a.left - 12 - (r.left + 76), false), ui::Font::Small, r.left + 76, y,
-                 ui::rgb(ui::pal::faint));
+    news_tabs(r.left, y);
     canvas_.button(a, all, ui::Button::Secondary, t_of(kNewsAll), true, ui::icon::open);
     hits_.add(kNewsAll, a);
     y += 24;
@@ -265,6 +284,10 @@ void Home::page_updates(const D2D1_RECT_F& r)
             canvas_.button(b, retry, ui::Button::Secondary, t_of(kNewsRetry), true, ui::icon::sync);
             hits_.add(kNewsRetry, b);
         }
+        return;
+    }
+    if (releases.empty()) {
+        canvas_.text_centred(L"No releases yet.", ui::Font::Body, (r.left + r.right) / 2, (area.top + area.bottom) / 2, ui::rgb(ui::pal::text2));
         return;
     }
     const float room = area.bottom - area.top;
@@ -306,6 +329,12 @@ void Home::page_updates(const D2D1_RECT_F& r)
 
 bool Home::press_news(int hit)
 {
+    if (hit == kNewsCore || hit == kNewsApp) {
+        if (news_app_ != (hit == kNewsApp))
+            news_scroll_ = 0;
+        news_app_ = hit == kNewsApp;
+        return true;
+    }
     if (hit == kNewsAll) {
         ShellExecuteW(window_, nullptr, kReleasesPage, nullptr, nullptr, SW_SHOWNORMAL);
         return true;

@@ -4,9 +4,10 @@ vana\zonelight.lua: a zone's own lighting (Graphics > Lighting's Zone Lighting r
 Save for Zone keeps every Lighting setting as it is now for the zone you're in, in [lighting.zone.<zone id>] of the settings
 file (the Mog House is one place for them all: [lighting.zone.mog]), each as <section>/<key>=<value> ('' where it was the
 default), with saved=1 and the zone's name. Use Zone Lighting under it (enabled=0) turns them off there, kept. Pressed again (Update Zone), it saves them again. Each time you come to a zone that
-has them they're held in the game's copy of the settings (vana.config.hold): what the game reads, while the settings file keeps
+has them they're held in the game's copy of the settings (vana.config.hold_all, one write): what the game reads, while the settings file keeps
 your main ones, so a Lighting setting changed there changes this zone's alone (till you leave, or for good with Update Zone).
-Leaving, they're released (vana.config.release) and the main ones are back. Reset Zone takes the zone's out: it follows the main
+Leaving, they're released (vana.config.release) and the main ones are back; when that can't be done (another program has the
+settings file) it's tried again, and the next zone's wait for it. Reset Zone takes the zone's out: it follows the main
 settings again.
 
 A setting added to Lighting goes in KEYS too. A key a zone hasn't saved (added since) is the main setting's there.
@@ -40,7 +41,10 @@ local KEYS = {
 
 local MOG_GARDEN = 280 -- the zone-in packet flags it as a Mog House too, but it's an outdoor zone with its own lighting
 
-local zl = { here = nil, name = nil } -- the place you're in ('245', 'mog'; nil before login) and its name
+-- here, name: the place you're in ('245', 'mog'; nil before login) and its name. settled: the settings are as they should be
+-- there; else tries: how many more times that's tried, and waiting: whether the next is on its way
+local zl = { here = nil, name = nil, settled = true, tries = 0, waiting = false }
+local TRIES, TRY_EVERY = 5, 2 -- (seconds; past them, at the next zone)
 
 local function section(where) return 'lighting.zone.' .. where end
 local function supported() return vana.config.hold ~= nil and vana.config.release ~= nil end
@@ -59,31 +63,72 @@ local function zone_name(zone)
     return ok and type(row) == 'table' and row.name or ('Zone ' .. tostring(zone))
 end
 
--- the main settings back, then this place's own lighting held, if it has some
-local function apply(where, name)
-    if not supported() then
-        return
+-- a place's own lighting, as { section, key, value } (no value: the default); none where it has none, or it's switched off
+local function own_lighting(where)
+    local list = {}
+    if not saved(where) or not enabled(where) then
+        return list
     end
-    zl.here, zl.name = where, name
+    for _, k in ipairs(KEYS) do
+        local value = vana.config.get(section(where), k[1] .. '/' .. k[2])
+        if value ~= nil then
+            list[#list + 1] = { k[1], k[2], value ~= '' and value or nil }
+        end
+    end
+    -- one saved with Bright night before Dark night was the default has no say on Dark night: it was off
+    local function own(key) return vana.config.get(section(where), FX .. '/' .. key) or '' end
+    if own('night') == '' and (tonumber(own('night_bright')) or 0) > 0 and tonumber(own('night_bright.enabled')) ~= 0 then
+        list[#list + 1] = { FX, 'night.enabled', '0' }
+    end
+    return list
+end
+
+local function hold_all(list)
+    if vana.config.hold_all ~= nil then
+        return vana.config.hold_all(list)
+    end
+    for _, e in ipairs(list) do -- (a VanaCore without it)
+        if not vana.config.hold(e[1], e[2], e[3]) then
+            return false
+        end
+    end
+    return true
+end
+
+-- the main settings back, then this place's own lighting held, if it has some. False when either couldn't be done
+local function settle()
     local released = vana.config.release()
-    local held = 0
-    if saved(where) and enabled(where) then
-        for _, k in ipairs(KEYS) do
-            local value = vana.config.get(section(where), k[1] .. '/' .. k[2])
-            if value ~= nil then
-                vana.config.hold(k[1], k[2], value ~= '' and value or nil)
-                held = held + 1
-            end
-        end
-        -- one saved with Bright night before Dark night was the default has no say on Dark night: it was off
-        local function own(key) return vana.config.get(section(where), FX .. '/' .. key) or '' end
-        if own('night') == '' and (tonumber(own('night_bright')) or 0) > 0 and tonumber(own('night_bright.enabled')) ~= 0 then
-            vana.config.hold(FX, 'night.enabled', '0')
-        end
+    if released < 0 then
+        return false -- (the last place's are held still: nothing goes over them)
     end
-    if released > 0 or held > 0 then
+    local list = own_lighting(zl.here)
+    local held = #list == 0 or hold_all(list)
+    if released > 0 or (held and #list > 0) then
         vana.graphics.reload()
     end
+    return held
+end
+
+local function try()
+    zl.settled = settle()
+    if not zl.settled and zl.tries > 0 and not zl.waiting then
+        zl.tries, zl.waiting = zl.tries - 1, true
+        vana.tasks.once(TRY_EVERY, function ()
+            zl.waiting = false
+            if not zl.settled then
+                try()
+            end
+        end)
+    end
+    return zl.settled
+end
+
+local function apply(where, name)
+    if not supported() then
+        return false
+    end
+    zl.here, zl.name, zl.tries = where, name, TRIES
+    return try()
 end
 
 local function arrive(zone)
@@ -113,12 +158,18 @@ function M.zonelight_save()
     if where == nil or not supported() then
         return
     end
-    for _, k in ipairs(KEYS) do
-        vana.config.set(section(where), k[1] .. '/' .. k[2], vana.config.get(k[1], k[2]) or '')
+    if not zl.settled and not apply(where, zl.name) then
+        return -- (the lighting now is the last place's)
     end
-    vana.config.set(section(where), 'name', zl.name or where)
-    vana.config.set(section(where), 'saved', '1')
-    apply(where, zl.name) -- held from now on: a change made here is this zone's
+    local list = {}
+    for _, k in ipairs(KEYS) do
+        list[#list + 1] = { section(where), k[1] .. '/' .. k[2], vana.config.get(k[1], k[2]) or '' }
+    end
+    list[#list + 1] = { section(where), 'name', zl.name or where }
+    list[#list + 1] = { section(where), 'saved', '1' }
+    if M.set_all(list) then
+        apply(where, zl.name) -- held from now on: a change made here is this zone's
+    end
 end
 
 -- Reset Zone: this place's own lighting taken out; it follows the main settings again
@@ -127,13 +178,13 @@ function M.zonelight_reset()
     if where == nil or not saved(where) then
         return
     end
+    local list = { { section(where), 'name' }, { section(where), 'saved' }, { section(where), 'enabled' } }
     for _, k in ipairs(KEYS) do
-        vana.config.set(section(where), k[1] .. '/' .. k[2], nil)
+        list[#list + 1] = { section(where), k[1] .. '/' .. k[2] }
     end
-    vana.config.set(section(where), 'name', nil)
-    vana.config.set(section(where), 'saved', nil)
-    vana.config.set(section(where), 'enabled', nil)
-    apply(where, zl.name)
+    if M.set_all(list) then
+        apply(where, zl.name)
+    end
 end
 
 -- The Lighting page's Zone Lighting row (data.lua): the zone's name, Save for Zone (Update Zone once it has its own), and

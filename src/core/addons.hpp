@@ -25,7 +25,8 @@ void reload(const wchar_t* ini);
 // each loads its own addons from the one addons folder), else boot.txt. Read at each call.
 std::string boot_script();
 
-// Whether `name` (lower case) is one of CatsEyeXI's required plugins (cexidats, cexislots) or addons (customcolors):
+// Whether the game is on CatsEyeXI and `name` (lower case) is one of its required plugins (cexidats, cexislots) or addons
+// (customcolors):
 // boot.txt loads them first, and /plugin unload and /addon unload leave them alone.
 bool required(std::string_view name, bool plugin);
 

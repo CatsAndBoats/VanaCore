@@ -115,6 +115,25 @@ void vanacore_gfx_weapon_glow(float r, float g, float b, float strength, float s
 void vanacore_gfx_weapon_glow_part(float x0, float y0, float z0, float x1, float y1, float z1);
 /* How finely those glows are blurred: levels finer than the usual (0), -1 to 2 */
 void vanacore_gfx_weapon_glow_finer(int finer);
+/* A character alone in a picture (core/portrait.cpp; d3d8_portrait.h), up to VANACORE_GFX_PORTRAITS of them. _portrait: the model the
+ * game is about to draw is in this one (each that it's in, before its draw), until _portrait_end after it. texture: an ordinary
+ * IDirect3DTexture8 (A8R8G8B8, one level), redrawn at the scene's end as large as it is, alpha 0 round the character. look,
+ * VANACORE_GFX_PORTRAIT_FLOATS: where the character stands (x, height, y, as the game draws it) and its heading; how far round it
+ * from its front the camera is, and above it (radians); its zoom; how bright its light is, times the usual; 1 for the head alone;
+ * and 1 to frame it anew, not ease from where it was. _portrait_alone: this draw of it is for its pictures and goes nowhere else
+ * (until _portrait_end). _portrait_part: which the model's next draws are of. _portrait_drop: before
+ * its texture is let go. _portrait_drawn: the texture the slot's picture is in, NULL with nothing drawn yet (or the device lost
+ * since). _portraits: whether there can be any (Direct3D 12 or 11). Game thread. */
+#define VANACORE_GFX_PORTRAITS 8
+#define VANACORE_GFX_PORTRAIT_FLOATS 10
+enum { VANACORE_GFX_PORTRAIT_BODY, VANACORE_GFX_PORTRAIT_HEAD, VANACORE_GFX_PORTRAIT_HELD };
+int vanacore_gfx_portraits(void);
+void vanacore_gfx_portrait(unsigned slot, const void* texture, const float* look);
+void vanacore_gfx_portrait_alone(int on);
+void vanacore_gfx_portrait_part(int part);
+void vanacore_gfx_portrait_end(void);
+void vanacore_gfx_portrait_drop(unsigned slot);
+void* vanacore_gfx_portrait_drawn(unsigned slot);
 /* Beams of light for the frame being drawn (core/weaponfx.cpp: light sabers and sparks), in the world as the game draws it,
  * each VANACORE_GFX_BEAM_FLOATS: from (x, height, y), to, its radius at each end, its kind (below), how much of it from its middle
  * line out is whole before it fades (0 to 1), its colour at each end (0xAARRGGBB, its bits as a float's) and how
@@ -421,6 +440,8 @@ typedef struct VanaRoofs
     const short* y;
     unsigned nx, nz;
     float lo[2], cell;
+    const unsigned char* slope; /* how level the ground drawn there is, for the settling snow: (nx + 1) / 2 by (nz + 1) / 2, each two by
+                                 * two cells', 1 upright to 255 level, 0 not known; NULL none */
 } VanaRoofs;
 void vanacore_gfx_set_roofs(int rooms, const VanaRoofs* roofs);
 /* Where each of the sub-area's own effects is (3 floats each: its lamps' flames and glows; none: 0), as vanacore_gfx_set_zone_lights'

@@ -652,6 +652,25 @@ Fixes section_fixes(const std::string& header, const std::wstring& vanacore)
     return old_comments(source, f);
 }
 
+// Without the fixes whose comment is in the part of `text` from `at` to the next header already: that line was brought over
+// as a comment, or put right before, so one that loads the same is the player's own (a plugin or addon switched on since,
+// in the game or here, adds its line at the script's end, which is this part). It was made a comment again at every start of
+// the App, and the plugin never loaded by itself (an init.txt with "// load FFXIDB").
+void drop_fixed(Fixes& fixes, const std::string& text, std::size_t at)
+{
+    while (at < text.size() && !fixes.empty()) {
+        std::size_t end = text.find('\n', at);
+        if (end == std::string::npos)
+            end = text.size();
+        const std::size_t a0 = text.find_first_not_of(" \t", at), a1 = text.find_last_not_of(" \t\r\n", end);
+        const std::string line = a0 >= end || a1 == std::string::npos || a1 < a0 ? std::string() : text.substr(a0, a1 - a0 + 1);
+        if (line.rfind("# From ", 0) == 0)
+            return;
+        fixes.erase(std::remove_if(fixes.begin(), fixes.end(), [&](const auto& each) { return each.second == line; }), fixes.end());
+        at = end + 1;
+    }
+}
+
 } // namespace
 
 int fix_windower_comments(const std::wstring& vanacore)
@@ -680,6 +699,7 @@ int fix_windower_comments(const std::wstring& vanacore)
             const std::string trimmed = a0 == std::string::npos ? std::string() : line.substr(a0, a1 - a0 + 1);
             if (trimmed.rfind("# From ", 0) == 0) {
                 fixes = trimmed.rfind("# From Windower (", 0) == 0 ? section_fixes(trimmed, vanacore) : Fixes{};
+                drop_fixed(fixes, text, start);
             } else if (!trimmed.empty()) {
                 const auto fix = std::find_if(fixes.begin(), fixes.end(), [&](const auto& each) { return each.first == trimmed; });
                 if (fix != fixes.end()) {

@@ -23,8 +23,8 @@ std::string boot_name()
 // scripts\boot.txt (the boot script: [addons] boot=) follows a typed /addon load or /addon unload, as it follows the /vana window's switches (vana.lua's
 // persist): on adds a `/addon load <name> <kind>` line unless one loads it already; off takes the name out of each line
 // that does. `name` is lower case. The ones that load at start by themselves (kOwnDefaults) and CatsEyeXI's required
-// addon aren't boot.txt's. `plugin`: the `/plugin load` lines instead (only off: a typed /plugin unload takes the plugin
-// out).
+// addon aren't boot.txt's. `plugin`: a typed /plugin load or /plugin unload, and the `/plugin load <name> <kind>` lines
+// instead.
 void persist_boot(const std::string& name, bool on, bool plugin = false)
 {
     if (!plugin && is_always_on(name))
@@ -38,8 +38,6 @@ void persist_boot(const std::string& name, bool on, bool plugin = false)
         if (on)
             return;
     }
-    if (plugin && on)
-        return;
     if (is_required(name, plugin))
         return;
     // [addons] boot.follow=0 (/vana > Client > Boot.txt): boot.txt is the player's alone, loads and unloads leave it as it
@@ -101,10 +99,17 @@ void persist_boot(const std::string& name, bool on, bool plugin = false)
         changed = true;
     }
     if (on && !listed) {
-        const Addon* addon = find(name);
-        if (addon == nullptr)
+        std::string load; // "<name> <kind>", the name as its file spells it
+        if (plugin) {
+            for (const auto& [display, kind] : plugins::loaded_list())
+                if (lower(display) == name)
+                    load = display + " " + kind;
+        } else if (const Addon* addon = find(name)) {
+            load = addon->display + " " + source_of(addon->source).word;
+        }
+        if (load.empty())
             return;
-        lines.push_back("/addon load " + addon->display + " " + source_of(addon->source).word);
+        lines.push_back("/" + word + " load " + load);
         changed = true;
     }
     if (!changed)
@@ -120,4 +125,22 @@ void persist_boot(const std::string& name, bool on, bool plugin = false)
     log::write(L"Addons: scripts\\%hs %hs %hs", boot.c_str(), on ? "now loads" : "no longer loads", name.c_str());
     if (!g_silent)
         chat::echo(name + (on ? " is in scripts\\" + boot + ": it loads at the next start" : " is out of scripts\\" + boot));
+}
+
+// A /plugin load or /plugin unload typed in the chat box, once it has run: boot.txt follows each plugin named (a kind last
+// isn't one). One that didn't load, or crashed as it did, isn't added.
+void persist_plugins(const std::vector<std::string>& parts)
+{
+    const std::string action = parts.size() > 2 ? lower(parts[1]) : "";
+    if (action != "load" && action != "unload")
+        return;
+    size_t end = parts.size();
+    if (end > 3 && source_named(lower(parts[end - 1])) != nullptr)
+        --end;
+    for (size_t i = 2; i < end; ++i) {
+        const std::string name = lower(parts[i]);
+        plugins::Details details;
+        if (action == "unload" || (plugins::details(name, details) && !details.crashed))
+            persist_boot(name, action == "load", true);
+    }
 }

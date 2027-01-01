@@ -6,7 +6,7 @@
 // (a private server's; Retail's profile, or Multi-Account with two or more) and START.
 // The pages: home_pages.cpp (Overview, Pivot, an account's Graphics), home_servers.cpp (the servers, Accounts, Add a server: Directory,
 // From an install, By hand), home_addons.cpp, home_settings.cpp and home_profiles.cpp (VanaCore's Settings and Logs; Errors),
-// home_bundled.cpp (the bundled addons, on the Addons tab), home_autostart.cpp (Multi-Account: the Multi Start profiles at once).
+// home_setup.cpp (a server set up from its own launcher's install), home_bundled.cpp (the bundled addons, on the Addons tab), home_autostart.cpp (Multi-Account: the Multi Start profiles at once).
 
 #include <windows.h>
 
@@ -15,13 +15,17 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "app_api.h"
 #include "bundled.h"
+#include "directory.h"
+#include "game_update.h"
 #include "ini_file.h"
 #include "migrate.h"
+#include "setup.h"
 #include "ui.h"
 
 namespace vcapp {
@@ -105,6 +109,14 @@ private:
         kOtpGuide = 5930,     // Retail's profile form's Open Instructions: the One-Time Password key's setup page (GitHub)
         kFormDetails = 5935,  // an account's or profile's two pages: its name and login, its graphics
         kFormGraphics,
+        kSetupChoose = 5940,  // a server's set up page: its folder picked, its website, Cancel, Continue
+        kSetupSite,
+        kSetupCancel,
+        kSetupGo,
+        kSetupLauncher, // and the Overview's: its launcher opened, this page opened there
+        kSetupOpen,
+        kNewsCore, // the Updates tab's two: VanaCore's releases, the App's
+        kNewsApp,
         kScrollBar = 5950,  // a scroll bar under the mouse: + its place in bars_
         kLogRow = 6000,     // the Logs tab's rows: + the log
         kRail = 8000,       // the rail's servers: + the server (0 Retail)
@@ -168,6 +180,7 @@ private:
     struct Server {
         std::wstring id, name, host, version, link, icon, folder, signin;
         bool own = false;
+        bool set_up = false, follow = false; // set up from its launcher's install (home_setup.cpp); follow: pointed at it again when it has moved
         std::vector<Account> accounts;
         int account = 0;
         bool multi = false; // Retail: Multi-Account picked ([app] multi=1; `account` stays the one whose settings the tabs show)
@@ -203,6 +216,19 @@ private:
         std::vector<Release> releases;
         std::vector<std::wstring> versions; // every published VanaCore with its VanaCoreInstaller.exe, newest first ("0.9.40")
     };
+    // Whether the game files a server's launcher updates are the newest (shared with its thread, which alone has `seen`)
+    struct GameUpdate {
+        std::mutex mutex;
+        bool busy = false;
+        std::wstring overlay; // the overlay it's about
+        game_update::Answer answer = game_update::Answer::Unknown;
+        ULONGLONG at = 0; // when that was answered (0: not yet)
+        game_update::Cache seen;
+    };
+    struct GameNow {
+        game_update::Answer answer = game_update::Answer::Unknown;
+        bool first = false; // the first look at them is under way
+    };
     // Something wrong, on the Errors tab: a line, more about it, and what fixes it (a hit, kNone: nothing to press)
     struct Error {
         std::wstring title, detail;
@@ -228,6 +254,7 @@ private:
         std::vector<std::wstring> overlays;
         std::vector<std::shared_ptr<migrate::Found>> installs; // its Ashita and Windower, their addons copied after Save
         int addons = 0, plugins = 0;
+        bool blank = false; // its boot script starts empty (home_setup.cpp's)
     };
 
     void draw_rail();
@@ -273,7 +300,11 @@ private:
     void page_overview(const D2D1_RECT_F& r);
     void page_graphics(const D2D1_RECT_F& r);
     void page_pivot(const D2D1_RECT_F& r);
-    void fact(float x, float cy, bool ok, const std::wstring& title, const std::wstring& detail, float room);
+    void info_card(const D2D1_RECT_F& r, wchar_t icon, const std::wstring& label, const std::wstring& value, const std::wstring& detail, std::uint32_t state,
+                   bool path = false);
+    void icon_tile(wchar_t icon, float x, float y, std::uint32_t tone);
+    struct Notice;
+    Notice overview_notice() const;
     bool press_page(int hit);
     std::wstring drop_value(int d) const;
     std::vector<Choice> choices(int d) const;
@@ -308,6 +339,8 @@ private:
         };
         std::mutex mutex;
         std::vector<Item> items = std::vector<Item>(bundled::list().size());
+        Item package; // the servers' own addons (home_setup.cpp): the one being seen to, or that failed
+        std::wstring package_title;
         std::set<std::wstring> not_for_retail; // (bundled.h; empty till addons.json is read)
         std::atomic<bool> busy{false};
     };
@@ -321,6 +354,7 @@ private:
                                 const std::wstring& dir, HWND window);
     static Bundled::Item update_bundled(net::Http& http, const json::Value& catalogue, const std::wstring& dir, std::size_t index, const std::function<bool(const Bundled::Item&)>& set);
     static void run_bundled(const std::shared_ptr<Bundled>& state, const std::wstring& dir, const std::vector<bool>& wanted, HWND window);
+    std::set<std::wstring> loaded_addons() const; // the VanaCore addons any server's or profile's boot script loads, lower case
     std::vector<bool> wanted_addons() const; // of bundled::list(): those any server or profile loads, and VanaStore
     static constexpr float kShareBusy = 2.0f;        // a bar's share while installing: no amount, the bar a marquee
     static constexpr UINT_PTR kMarqueeTimer = 2;     // (home.cpp's kTipTimer is 1)
@@ -384,9 +418,34 @@ private:
     void signin_finished();
     bool launch_signed_in(const Server& s, const std::string& user, const std::string& token);
 
+    // home_setup.cpp: a server set up from its own launcher's install (setup.h), and its own addon kept up to date (package.h)
+    struct Setup {
+        int listing = 0;     // in directory::list()
+        int server = -1;     // the server already there that's set up, on its Overview; -1: from Add a server
+        setup::Found found;
+        std::wstring launcher; // its .exe, "" when it isn't installed
+        bool picked = false; // its folder was picked by hand: not followed when the launcher's moves
+    };
+    std::vector<std::wstring> inis_of(const Server& s) const;
+    bool point_at(const Server& s, const directory::Setup& how, const setup::Found& found, bool fresh);
+    void open_setup(int listing, int server = -1);
+    int setup_listing() const;
+    int setup_target() const;
+    static std::wstring upper(std::wstring text);
+    void page_setup(const D2D1_RECT_F& r);
+    bool press_setup(int hit);
+    void set_up_server();
+    void look_again();
+    void check_game(const directory::Setup& how); // its game files looked at for an update, on a thread, unless they just were
+    GameNow game_now() const;
+    void follow_installs();
+    std::vector<int> wanted_packages(const std::set<std::wstring>& loaded) const;
+    static void run_packages(const std::shared_ptr<Bundled>& state, const std::wstring& dir, const std::vector<int>& wanted, HWND window);
+
     // home_news.cpp: the Updates tab, the newest VanaCore and VanaCore App releases' notes (GitHub's releases), scrolled
     void fetch_news();
-    bool news_today() const; // a release shown is today's: NEW on the tab
+    bool news_today(const wchar_t* product = nullptr) const; // a release shown (of `product`'s) is today's: NEW on the tab
+    void news_tabs(float x, float y);
     void page_updates(const D2D1_RECT_F& r);
     bool press_news(int hit);
 
@@ -471,6 +530,7 @@ private:
     std::shared_ptr<News> news_ = std::make_shared<News>();
     int news_scroll_ = 0;     // the Updates tab scrolled this many DIPs (clamped when drawn), its content's height
     float news_height_ = 0;
+    bool news_app_ = false;   // its Launcher tab picked, not VanaCore's
     Install install_;
     std::wstring ffxi_date_; // FFXiMain.dll's date, "" without it
     std::wstring pivot_root_;
@@ -495,6 +555,13 @@ private:
     int editing_ = -1;
     std::wstring source_;
     std::shared_ptr<Scan> scan_, import_; // From an install: what was found; what Use These brought to the form
+    std::wstring launcher_;               // the server picked's own launcher's .exe, "" when it has none here
+    bool extras_overlay_ = false;         // ... its game updates are there; the version of its addon, "" when that isn't; as of the
+    std::wstring extras_addon_;           // last look (look_again), with updates running or not
+    bool extras_busy_ = false;
+    std::wstring overlay_;                // ... where those game updates are, "" when there's no list to check them with
+    std::shared_ptr<GameUpdate> game_update_ = std::make_shared<GameUpdate>();
+    std::unique_ptr<Setup> setup_;        // the directory's set up page (null: the list)
     std::shared_ptr<SignIn> signin_;      // the website sign-in under way (null: none)
     // the account form: -2 shut, -1 a new account, else the account being edited; its name and password (plain, till saved)
     int account_form_ = -2;

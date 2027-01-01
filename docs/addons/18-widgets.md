@@ -14,7 +14,7 @@ waymarks](#rings-of-light-on-the-ground-vanaworldmarks) drawn on the ground by t
 ground under a pixel](#where-is-a-point-vanaworldto_screen-vanaworldvisible-and-vanaworldpick) for putting one down with the
 mouse (`vana.world.pick`), [where a name is](#where-a-name-is-vanaworldname_at) on the screen (`vana.world.name_at`),
 [lights of your own](#lights-of-your-own-vanaworldlights) lighting the world round them (`vana.world.lights`), and [a glow on
-a character's weapons and armour](#a-glow-on-weapons-and-armour-vanaworldglow) (`vana.world.glow`), [weapon trails](#weapon-trails-vanaworldtrail), [light sabers](#light-sabers-vanaworldsaber), [elements](#elements-vanaworldelement) and [sparks](#sparks-vanaworldsparks).
+a character's weapons and armour](#a-glow-on-weapons-and-armour-vanaworldglow) (`vana.world.glow`), [a character in a window of yours](#a-character-in-a-window-vanaworldportrait) (`vana.world.portrait`), [weapon trails](#weapon-trails-vanaworldtrail), [light sabers](#light-sabers-vanaworldsaber), [elements](#elements-vanaworldelement) and [sparks](#sparks-vanaworldsparks).
 
 ```lua
 local star = vana.ui.text({ text = '*', size = 18, color = '#FFD040', background = '#00000000' })
@@ -337,6 +337,46 @@ settings. An option that's wrong (a slot not in the list above, a `color` that i
 stays. It needs the renderer `d3d12` or `d3d11`; with any other nothing shows. **VanaCore 0.9.90 or later**
 (`vana.world.glow` is `nil` before). `match`, `size`, `resolution`, `pieces` and the armour's slots are newer: they're there when
 `vana.world.trail` is.
+
+## A character in a window: `vana.world.portrait`
+
+```lua
+local imgui = vana.imgui
+vana.on('present', function()
+    local party = vana.game.party()
+    local me = party and party.members[1]
+    if me == nil or not me.active then return end
+    if imgui.Begin('Character portrait') then
+        local picture = vana.world.portrait(me.target_index, 300, 460, { pose = 'idle', angle = 20 })
+        local x, y = imgui.GetCursorScreenPos()
+        if picture then
+            imgui.GetWindowDrawList():AddImage(picture, { x, y }, { x + 300, y + 460 })
+        end
+        imgui.Dummy({ 300, 460 })
+    end
+    imgui.End()
+end, 'portrait')
+```
+
+A picture of one character alone, with what they wear and hold, as a texture for ImGui's `AddImage`. It's the character as the game
+draws them, so a change of gear shows at once. What's round them is see-through: draw your own background first. The light is the
+same day and night. `index` is the character's target index: the player's own, or anyone else's in range.
+
+- `width`, `height`: the size you draw it at, in pixels, 16 to 1024. The texture is finer than that where there's room.
+- `view`: `'body'` (all of them) or `'head'`. The camera frames either by itself, for any race.
+- `angle`: how far round them it's seen from, in degrees: 0 from the front, 90 from their right, 180 from behind.
+- `pitch`: how far from above, in degrees, -60 to 60 (0).
+- `zoom`: 0.25 to 8 (1). `light`: how bright, 0 to 3 (1).
+- `pose`: `'live'` follows everything they do; the camera stays on them, and is far enough back for a run or a swing to fit.
+  `'idle'` shows them standing idle, breathing, whatever they're doing: running, fighting, riding, casting or sitting, with no weapon
+  drawn and no mount. It's a drawing of its own, in what they wear at that moment. A monster or an NPC that isn't a player's race shows as it is
+  until it has been seen standing idle once.
+
+Call it every frame you show it, and use what it returns in that frame only. Without a picture it returns `nil` and why: not drawn yet
+(the first frame or two), nobody there, the renderer isn't `d3d12` or `d3d11`, or too many at once. An addon can have 4 pictures, and all
+of them 8; one character has a picture for each `view` and `pose`. One not asked for is let go after a few seconds, and all of an
+addon's when it unloads. Each costs about what drawing that character once more does, and an idle one about twice that. In an addon for older versions too, look for
+`vana.world.portrait` first: it's `nil` there.
 
 ## Weapon trails: `vana.world.trail`
 

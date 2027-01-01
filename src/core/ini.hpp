@@ -51,7 +51,7 @@ bool set(const std::wstring& path, const std::vector<Change>& changes);
 
 // The copy's changes the file is still to get, written to it (all at once): once 3 seconds have passed since the last,
 // or now. Once a frame (settings::tick); drop_copy writes them first. False when the file couldn't be written: they're kept,
-// and tried again 3 seconds later.
+// and tried again 3 seconds later. Only `now` waits for another program that has the file.
 bool save(bool now = false);
 
 // Whether the copy has changes the file is still to get.
@@ -73,7 +73,9 @@ bool store(const std::wstring& path, const std::vector<Value>& values, bool crea
 
 // Keys held in the session copy: hold writes `changes` to the copy alone, and set() then writes those keys to the copy
 // alone too, never to the file, until release puts each back as the file has it (all of them; how many there were). A
-// zone's own lighting (vana\zonelight.lua): the file keeps the main settings. False, nothing held, without a copy.
+// zone's own lighting (vana\zonelight.lua): the file keeps the main settings. hold is false, and nothing of it held, without a
+// copy or when the copy couldn't be written; release is -1, and they're all held still (to be called again), when the file
+// couldn't be read or the copy written.
 bool hold(const std::vector<Change>& changes);
 int release();
 bool held(const std::wstring& section, const std::wstring& key);

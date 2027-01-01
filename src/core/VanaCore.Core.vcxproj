@@ -229,6 +229,7 @@ exit /b 0</Command>
     <ClCompile Include="bumpmap.cpp" />
     <ClCompile Include="casters.cpp" />
     <ClCompile Include="modelcasters.cpp" />
+    <ClCompile Include="moghousemap.cpp" />
     <ClCompile Include="sight.cpp" />
     <ClCompile Include="tall_trees.cpp" />
     <ClCompile Include="distance.cpp" />
@@ -365,6 +366,8 @@ exit /b 0</Command>
     <ClCompile Include="footground.cpp" />
     <ClCompile Include="footmotes.cpp" />
     <ClCompile Include="footprints.cpp" />
+    <ClCompile Include="idlepose.cpp" />
+    <ClCompile Include="portrait.cpp" />
     <ClCompile Include="weaponfx.cpp" />
     <ClCompile Include="weaponshapes.cpp" />
     <ClCompile Include="weaponglow.cpp" />
@@ -424,13 +427,6 @@ exit /b 0</Command>
   <Target Name="AsmJitObjects" BeforeTargets="ClCompile">
     <MakeDir Directories="$(IntDir)asmjit" />
   </Target>
-  <!-- stb_image's zlib decoder alone (third_party\stb\stb_zlib.c), as it is: addon packages' zips (zipread.cpp) -->
-  <ItemGroup>
-    <ClCompile Include="..\..\third_party\stb\stb_zlib.c">
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>false</SDLCheck>
-    </ClCompile>
-  </ItemGroup>
   <!-- x87sse (third_party\x87sse), as it is: the game's x87 code turned into SSE2 ([client] cpu.x87, x87.cpp) -->
   <ItemGroup>
     <ClCompile Include="..\..\third_party\x87sse\x87sse.c">
@@ -463,7 +459,9 @@ exit /b 0</Command>
     <ClInclude Include="addonpkg_link.hpp" />
     <ClInclude Include="addonpkg_lua.hpp" />
     <ClInclude Include="addonpkg_moves.h" />
+    <ClInclude Include="shelter_slope.h" />
     <ClInclude Include="mem.hpp" />
+    <ClInclude Include="moghousemap.hpp" />
     <ClInclude Include="menulists.hpp" />
     <ClInclude Include="numbers.hpp" />
     <ClInclude Include="relief_pack.hpp" />
@@ -757,6 +755,7 @@ exit /b 0</Command>
     <ClInclude Include="packetwatch.hpp" />
     <ClInclude Include="packets.hpp" />
     <ClInclude Include="pivot.hpp" />
+    <ClInclude Include="pivot_mods.h" />
     <ClInclude Include="plugin_fault.hpp" />
     <ClInclude Include="plugin_memory.hpp" />
     <ClInclude Include="folders.hpp" />
@@ -813,6 +812,8 @@ exit /b 0</Command>
     <ClInclude Include="footground.hpp" />
     <ClInclude Include="footmotes.hpp" />
     <ClInclude Include="footprints.hpp" />
+    <ClInclude Include="idlepose.hpp" />
+    <ClInclude Include="portrait.hpp" />
     <ClInclude Include="weaponfx.hpp" />
     <ClInclude Include="weaponshapes.hpp" />
     <ClInclude Include="weaponmotes.hpp" />

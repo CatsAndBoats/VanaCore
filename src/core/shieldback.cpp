@@ -1,6 +1,10 @@
 #include "shieldback.hpp"
 #include "bonescale.hpp"
+#include "game.hpp"
+#include "imports.hpp"
+#include "log.hpp"
 #include "mem.hpp"
+#include "scan.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -387,3 +391,5 @@ void carry(Byte* object, const Byte* actor)
     lay_on_back(fit, *player, pose.matrices[spine], pose.matrices[player->shield]);
 }
 }
+
+#include "shieldback_motion.h"

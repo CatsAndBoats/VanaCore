@@ -28,6 +28,8 @@ void release(const std::string& owner);
 void reload(const wchar_t* ini);
 // Any glow asked for: modelcasters.cpp then says whose model is being drawn
 bool any();
+// Whether the game's draws of a character's pieces are heard of (portrait.cpp)
+bool hooked();
 // The model about to be drawn is this entity's (its target index and server id), and 0, 0 after it
 void drawing(unsigned index, std::uint32_t id);
 // Each frame: the glows of the characters that have gone (or whose index is another's now) are dropped, and VanaCore's own put on

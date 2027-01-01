@@ -1,4 +1,4 @@
-/* stb_image.h's zlib decoder alone, for VanaCore's zip reader (src/core/zipread.cpp): no image format, no stdio. */
+/* stb_image.h's zlib decoder alone, for VanaCore's zip reader (src/core/zipread.cpp) and packed models (src/gfx/packed_mesh.h): no image format, no stdio. */
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_ZLIB
 #define STBI_SUPPORT_ZLIB

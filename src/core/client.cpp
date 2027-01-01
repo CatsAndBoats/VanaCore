@@ -128,6 +128,11 @@ const std::string& server()
     return g_server;
 }
 
+bool catseyexi()
+{
+    return !g_retail && (g_server == "catseyexi.com" || g_server.ends_with(".catseyexi.com"));
+}
+
 void set_server_name(const std::string& name)
 {
     {

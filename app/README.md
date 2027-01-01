@@ -159,6 +159,26 @@ icons as `SERVER_*` resources; a listing's `signin` makes its servers sign in on
 configs' `--server`, `polplugins\DATs` overlays for Pivot, and its Ashita and Windower addons, copied over by
 `migrate.h` when it's saved), or by hand.
 
+A listing with a `setup` (Unbound XI's) has **Set Up** in place of Add (`home_setup.cpp`, `setup.cpp`). It finds the
+install of the server's own launcher (the folder in the launcher's settings, else the usual one, else **Choose...**) and
+shows what's installed already and what will be. **Continue** then:
+
+- plays from its FINAL FANTASY XI, and points Pivot at the overlays folder in it with the server's own overlay first.
+  Nothing in the install is changed or copied, so the launcher's updates are used as they are;
+- has the server's boot script load the server's own VanaCore addon, which is downloaded and installed then, and brought
+  up to date each time the App opens (`package.cpp`: VanaCore's own package checks, `src\core\addonpkg.cpp`). It waits while
+  a game runs, a linked folder is left alone, and when the download fails the version there stays in use;
+- a server already added for that host has Set Up on its Overview, till it's set up and again if its game goes missing. It
+  is set up in place: its accounts, its addons and its other overlays are kept.
+
+The server's Overview says when its launcher has an update for the server's own game files, with Open Launcher beside it
+(`game_update.cpp`). It is the launcher's own check: its public list of those files against the ones there, by size and
+SHA-256, as the App opens or comes to the front again, in the background and never while a game runs. The launcher is what
+installs it. When the list can't be had or read, the card says Installed, as if there were no check, and START never waits.
+
+The server is pointed at the install again when its launcher moves it (`[server] follow=1` in its `server.ini`; `0` once its
+folder was picked by hand). **Open Launcher**, there and on the server's Overview, opens the launcher while it's installed.
+
 Addons: one collection for every server (`addons\ashita`, `addons\windower`, `addons\vanacore`, `plugins\...`), and each
 server picks what loads at its start. Its settings file's `[addons] boot=boot.<id>.txt` names its own boot script
 (`scripts\boot.<id>.txt`, made as a copy of Retail's `boot.txt`; for a server added From an install with Ashita or Windower,
@@ -180,6 +200,15 @@ A server lists itself with a pull request that adds an entry to `app\res\server_
 - `signin`: only for a server whose launcher signs in on its website instead of a name and password. `site` is the
   website's origin, which serves `/api/launcher/session/start`, `status`, `play` and `logout` as Unbound XI's does. `button`
   is the Sign In button's label, for example `"Sign in with Discord"`.
+- `setup`: only for a server with its own launcher and client, for Set Up. Paths may have `%APPDATA%` and the like in them.
+  - `settings`, `key`: the launcher's settings (a JSON file) and the text in it that is the game's folder.
+  - `folder`: where the launcher puts the game unless it's told otherwise.
+  - `launcher`: the launcher's `.exe`, where its installer puts it.
+  - `overlays`, `overlay`: the Pivot overlays' folder in the game's folder, and the server's own overlay in it.
+  - `updates`, `realm`: the launcher's list of that overlay's files (`game-updates-v2.json`, as Unbound XI's is: schema 1 or
+    2), and where the server says which of the list's profiles it has (`meritProfile`). Without `updates` there's no check.
+  - `addon`: the server's VanaCore addon. `name` is its folder's, `title` what the App calls it, `package` the https address
+    of its `.vcaddon`. Raise the version in its `addon.json` for players to get a new one.
 
 ## Addons tab
 
@@ -224,6 +253,6 @@ again).
 | Folder | What's in it |
 |---|---|
 | `exe/` | VanaCoreApp.exe: `main.cpp` (start, update check, loading the DLL), `splash.cpp` |
-| `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the addon updates), `steam_art.cpp` (the pictures in a Steam library) |
+| `dll/` | VanaCoreApp.dll: `exports.cpp` (`VanaCoreAppApi`, `VanaCoreAppRun`), `home.cpp` (the first view), `home_addons.cpp` + `migrate.cpp` (the Addons tab), `home_servers.cpp` (the Servers tab), `home_setup.cpp` + `setup.cpp` + `package.cpp` (Set Up from a server's own launcher's install, and its addon), `home_settings.cpp` (the Settings tab), `home_bundled.cpp` + `bundled.cpp` (the addon updates), `steam_art.cpp` (the pictures in a Steam library) |
 | `shared/` | `app_api.h` (exe and DLL), `ui.cpp` (the .vcaddon card's look, compiled into both), `version.h` |
 | `res/` | VanaCore's icon and logo, and `themes\` (the backgrounds, one picked at random each start: `make_themes.py` makes them and `themes.rc` from `assets\appthemes`, so a picture added there is in after running it and rebuilding), and `steam\` (the pictures for a Steam library, made from `assets\` by `make_steam.py`) |

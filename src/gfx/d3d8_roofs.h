@@ -8,6 +8,7 @@
 typedef struct Roofs
 {
     int16_t* y; /* a cell's height, the world's y (down) in 1/32 yalms; INT16_MAX open sky; odd: water's (the snow's alone) */
+    uint8_t* slope; /* how level the ground is over each two by two cells, (nx + 1) / 2 a row: 1 upright to 255, 0 not known (the snow's) */
     uint32_t nx, nz;
     float lo[2], cell; /* the grid's corner in the world (x, z) and a cell's side */
     int zone;          /* whose they are, 0 none */
@@ -33,7 +34,7 @@ void d3d8_set_roofs(int rooms, const RoofsIn* in)
 {
     Roofs* r = &g_roofs[rooms != 0];
     gfx_tex_destroy(r->tex);
-    free(r->y);
+    free(r->y), free(r->slope);
     memset(r, 0, sizeof *r);
     ++g_roofs_gen;
     if (!in || !in->zone)
@@ -43,6 +44,9 @@ void d3d8_set_roofs(int rooms, const RoofsIn* in)
     if (!in->y || !n || in->nx > ROOFS_WIDE || !(in->cell > 0.0f) || (r->y = (int16_t*)malloc(n * sizeof(int16_t))) == NULL)
         return;
     memcpy(r->y, in->y, n * sizeof(int16_t));
+    const size_t half = (size_t)((in->nx + 1) / 2) * ((in->nz + 1) / 2);
+    if (in->slope && (r->slope = (uint8_t*)malloc(half)) != NULL)
+        memcpy(r->slope, in->slope, half);
     r->nx = in->nx, r->nz = in->nz, r->lo[0] = in->lo[0], r->lo[1] = in->lo[1], r->cell = in->cell;
 }
 
@@ -64,15 +68,15 @@ static float roof_over(float x, float z)
 }
 
 /* grid k as the settling snow reads it: a texel 1 + the height's place over the lowest there can be, 0 open sky - as is anything
- * read off its edge. NULL with no grid, or until the whole of it is up */
+ * read off its edge - its low byte in red and its high in alpha, and in green the ground's slope. NULL with no grid, or until the whole of it is up */
 static GfxTex* roofs_tex(int k)
 {
-    static uint16_t px[8][ROOFS_WIDE];
+    static uint32_t px[8][ROOFS_WIDE];
     Roofs* r = &g_roofs[k];
     if (!r->y)
         return NULL;
     if (!r->tex)
-        r->tex = gfx_tex_create(GFX_TEX_2D, 51u /* D3DFMT_A8L8: the low byte in red, the high in alpha */, r->nx, r->nz, 1, GFX_USE_SAMPLE), r->row = 0;
+        r->tex = gfx_tex_create(GFX_TEX_2D, 21u /* D3DFMT_A8R8G8B8 */, r->nx, r->nz, 1, GFX_USE_SAMPLE), r->row = 0;
     for (int n = 0; r->tex && r->row < r->nz && n < ROOFS_ROWS; n += 8)
     {
         const uint32_t rows = r->nz - r->row < 8 ? r->nz - r->row : 8;
@@ -80,7 +84,9 @@ static GfxTex* roofs_tex(int k)
             for (uint32_t a = 0; a < r->nx; ++a)
             {
                 const int v = r->y[(size_t)(r->row + b) * r->nx + a];
-                px[b][a] = v == INT16_MAX ? 0 : (uint16_t)(v + 32768 > 0 ? v + 32768 : 1);
+                const uint32_t h = v == INT16_MAX ? 0u : (uint32_t)(v + 32768 > 0 ? v + 32768 : 1);
+                const uint32_t up = r->slope ? r->slope[(size_t)((r->row + b) / 2) * ((r->nx + 1) / 2) + a / 2] : 0u;
+                px[b][a] = (h >> 8) << 24 | (h & 255u) << 16 | up << 8;
             }
         gfx_tex_upload_rect(r->tex, 0, 0, 0, r->row, r->nx, rows, px, sizeof px[0]);
         r->row += rows;

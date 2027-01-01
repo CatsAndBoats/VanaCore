@@ -39,6 +39,12 @@ enum Kind : std::uint8_t {
     kFilled   // given its roof by a cell beside it
 };
 
+// What is seen of a cell from straight above: which way its triangle faces (the world's, turned to the sky), and how many times the
+// cell's own ground it covers. cover 0: nothing drawn there
+struct Facing {
+    float x = 0, up = 0, z = 0, cover = 0;
+};
+
 // what the surfaces cast through each of a band's cells come to (y counts down: the topmost is the least)
 struct Band {
     std::vector<float> top;     // the topmost that can be seen
@@ -47,7 +53,9 @@ struct Band {
     std::vector<float> lowest;  // the lowest of all
     std::vector<float> water;   // the topmost of the floors the game's footsteps splash on
     std::vector<float> dry;     // ... and how near the topmost that can be seen any other floor lies
-    int j0 = 0, rows = 0;
+    std::vector<Facing> face;   // which way the topmost that can be seen faces
+    int j0 = 0, rows = 0;       // its first row and how many, with those laid again beside it for the slopes' sake
+    int skip = 0, own = 0;      // ... and which of them are its own
 };
 
 struct Frame {
@@ -141,12 +149,14 @@ bool lay_out(const zonemesh::Mesh& mesh, const zonefloor::Floors& collision, Fra
     return true;
 }
 
+#include "shelter_slope.h"
+
 // Every surface cast through the band's cells
 void lay_band(const Frame& f, const zonemesh::Mesh& mesh, const zonefloor::Floors& collision, Band& b)
 {
     const std::size_t n = static_cast<std::size_t>(b.rows) * static_cast<std::size_t>(f.nx);
     b.top.assign(n, kNone), b.ceiling.assign(n, kNone), b.leaf.assign(n, kNone), b.lowest.assign(n, -kNone);
-    b.water.assign(n, kNone), b.dry.assign(n, kNone);
+    b.water.assign(n, kNone), b.dry.assign(n, kNone), b.face.assign(n, Facing{});
     const float z0 = f.lo[1] + static_cast<float>(b.j0) * f.cell, z1 = z0 + static_cast<float>(b.rows) * f.cell;
     const bool facing = mesh.nrm.size() == mesh.pos.size() / 3 * 4;
     for (const zonemesh::Range& r : mesh.ranges) {
@@ -159,7 +169,10 @@ void lay_band(const Frame& f, const zonemesh::Mesh& mesh, const zonefloor::Floor
             const float* a = &from[v * step];
             // (which way it faces, by its corners' normals: y counts down, so a ceiling's are over 0. The game draws both sides)
             const bool down = solid && facing && mesh.nrm[v * 4 + 1] + mesh.nrm[v * 4 + 5] + mesh.nrm[v * 4 + 9] > 0.05f;
+            const Facing face = solid ? facing_of(a, a + step, a + 2 * step) : Facing{};
             cast(f, b, a, a + step, a + 2 * step, [&](std::size_t k, float y) {
+                if (solid && y < b.top[k])
+                    b.face[k] = face;
                 std::vector<float>& top = solid ? b.top : b.leaf;
                 top[k] = std::min(top[k], y);
                 if (down)
@@ -204,8 +217,9 @@ bool wet(const Band& b, std::size_t k)
 // The band's cells into the grid: its roof's height, else its own top's (kOpen, for what follows); and the water's into `out`
 void settle_band(const Frame& f, const Band& b, std::vector<std::int16_t>& y, std::vector<std::uint8_t>& kind, std::vector<std::int16_t>& out)
 {
-    const std::size_t n = static_cast<std::size_t>(b.rows) * static_cast<std::size_t>(f.nx), at = static_cast<std::size_t>(b.j0) * static_cast<std::size_t>(f.nx);
-    for (std::size_t k = 0; k < n; ++k) {
+    const auto wide = static_cast<std::size_t>(f.nx);
+    const std::size_t at = static_cast<std::size_t>(b.j0) * wide, end = static_cast<std::size_t>(b.skip + b.own) * wide;
+    for (std::size_t k = static_cast<std::size_t>(b.skip) * wide; k < end; ++k) {
         const float top = b.top[k];
         if (top >= kNone) {
             y[at + k] = kSky, kind[at + k] = kEmpty;
@@ -426,15 +440,18 @@ void finish(const Work& w, bool rooms, std::vector<std::int16_t>& out)
 
 // Every cell of the grid
 void lay(const Frame& f, const zonemesh::Mesh& mesh, const zonefloor::Floors& collision, std::vector<std::int16_t>& y, std::vector<std::uint8_t>& kind,
-         std::vector<std::int16_t>& out)
+         Grid& out)
 {
     const std::size_t n = static_cast<std::size_t>(f.nx) * static_cast<std::size_t>(f.nz);
-    y.assign(n, kSky), kind.assign(n, kEmpty), out.assign(n, kSky);
+    y.assign(n, kSky), kind.assign(n, kEmpty), out.y.assign(n, kSky);
+    out.slope.assign(static_cast<std::size_t>((f.nx + 1) / 2) * static_cast<std::size_t>((f.nz + 1) / 2), 0);
     Band band;
     for (int j = 0; j < f.nz; j += kBand) {
-        band.j0 = j, band.rows = std::min(kBand, f.nz - j);
+        band.j0 = std::max(j - kSlopeReach, 0), band.skip = j - band.j0, band.own = std::min(kBand, f.nz - j);
+        band.rows = std::min(j + band.own + kSlopeReach, f.nz) - band.j0;
         lay_band(f, mesh, collision, band);
-        settle_band(f, band, y, kind, out);
+        settle_band(f, band, y, kind, out.y);
+        slope_band(f, band, out.slope);
     }
 }
 
@@ -448,7 +465,7 @@ bool build(const zonemesh::Mesh& mesh, const zonefloor::Floors& collision, bool 
         return false;
     std::vector<std::int16_t> y;
     std::vector<std::uint8_t> kind;
-    lay(f, mesh, collision, y, kind, out.y);
+    lay(f, mesh, collision, y, kind, out);
     const Work w{f.nx, f.nz, f.cell, y, kind};
     fill_walls(w, kWall);
     close_gaps(w);

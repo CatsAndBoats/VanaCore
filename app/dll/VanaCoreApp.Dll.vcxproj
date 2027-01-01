@@ -50,6 +50,13 @@
     <ClCompile Include="home_pages.cpp" />
     <ClCompile Include="home_profiles.cpp" />
     <ClCompile Include="home_servers.cpp" />
+    <ClCompile Include="home_setup.cpp" />
+    <ClCompile Include="setup.cpp" />
+    <ClCompile Include="game_update.cpp" />
+    <!-- VanaCore's own package installer (addonpkg.cpp), and what it needs: C++20, as VanaCore.Core builds it -->
+    <ClCompile Include="package.cpp"><LanguageStandard>stdcpp20</LanguageStandard><AdditionalIncludeDirectories>..\..\src\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <ClCompile Include="..\..\src\core\addonpkg.cpp"><LanguageStandard>stdcpp20</LanguageStandard><AdditionalIncludeDirectories>..\..\src\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <ClCompile Include="..\..\src\core\json.cpp"><LanguageStandard>stdcpp20</LanguageStandard><AdditionalIncludeDirectories>..\..\src\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><ObjectFileName>$(IntDir)core_json.obj</ObjectFileName></ClCompile>
     <ClCompile Include="signin.cpp" />
     <ClCompile Include="directory.cpp" />
     <ClCompile Include="home_news.cpp" />
@@ -80,6 +87,9 @@
     <ClInclude Include="..\..\src\shared\vanacore\strings.hpp" />
     <ClInclude Include="migrate.h" />
     <ClInclude Include="pivot_scan.h" />
+    <ClInclude Include="setup.h" />
+    <ClInclude Include="game_update.h" />
+    <ClInclude Include="package.h" />
     <ClInclude Include="steam_art.h" />
     <ClInclude Include="..\exe\json.h" />
     <ClInclude Include="..\shared\app_api.h" />

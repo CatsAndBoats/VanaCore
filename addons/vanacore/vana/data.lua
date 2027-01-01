@@ -1434,9 +1434,9 @@ local function extension_rows(what)
     if loaded == nil then
         return { header(plural), note("This VanaCore can't say what is loaded: update it.") }
     end
-    -- first in their list whatever the name; vana (always on) and the ones CatsEyeXI requires have no switch
+    -- first in their list whatever the name; vana (always on) and, on CatsEyeXI, the ones it requires have no switch
+    -- (addons.lua's M.extension_fixed)
     local first = { addon = { vana = 1, keybinds = 2, customcolors = 3 }, plugin = { cexidats = 1, cexislots = 2 } }
-    local fixed = { addon = { vana = true, customcolors = true }, plugin = { cexidats = true, cexislots = true } }
     local wanted = query[what]:lower()
     local on, off = {}, {}
     for _, entry in ipairs(folder_extensions(what)) do
@@ -1446,7 +1446,7 @@ local function extension_rows(what)
                           on = loaded[entry.source .. '\0' .. lower] == true,
                           icon = what == 'addon' and 'extension' or 'power',
                           rank = first[what][lower] or 99,
-                          fixed = fixed[what] ~= nil and fixed[what][lower] == true }
+                          fixed = M.extension_fixed(what, lower) }
             table.insert(row.on and on or off, row)
         end
     end
@@ -3811,7 +3811,7 @@ TIPS.rows = {
     ['graphics.damage.label'] = 'Writes the name of the weapon skill, spell or ability above the number it did.',
     ['graphics.damage.label.size'] = 'How big the skill name is next to the number.',
     -- Other
-    ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you /addon load, /addon unload or /plugin unload, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
+    ['addons.boot.follow'] = 'Adds or removes the line in scripts\\boot.txt when you load or unload an addon or plugin by command, or flip a switch on the Addons page. Off: boot.txt only changes when you edit it.',
     ['addons.hide.cutscenes'] = 'Hides addon and plugin windows while a cutscene has the camera, and brings them back as it ends. Talking to an NPC hides nothing.\nRight-click an addon or plugin, or click its name, for Keep visible during cutscene. It starts on for FancyChat and Balloon, which show what is being said.',
     ['addons.layout.account'] = 'Keeps every addon and plugin where this account has it, whichever character you play and whatever the addon\'s own settings say. Saved a few seconds after you move one.\nOff: each account still keeps what you move here, but an addon\'s own saved place for each character comes first.',
     ['addons.windows.scale'] = 'How big every addon and plugin is drawn. Each one\'s own Scale works on top of it.',

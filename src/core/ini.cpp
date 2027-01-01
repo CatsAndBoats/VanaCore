@@ -336,15 +336,21 @@ DWORD read_file(const std::wstring& path, std::string& bytes)
     return error == ERROR_FILE_NOT_FOUND ? 0 : error;
 }
 
+// How a file is written. durable: on the disk before it's done. wait: for another program to be done with it, and with its
+// lock; else one go and no sleep, for what's tried again later (the save during play, on the game's own frame)
+struct How {
+    bool durable = true, wait = true;
+};
+
 // The new contents whole, or written over the old where another program has the file open; not where the new ones couldn't be
 // written (a full disk): the old would be left half written over. 0, or why not.
 // The session copy isn't durable (a file of the session's own, gone when the game ends): the flush and ReplaceFile were some
 // 32 of the 41 ms each change took, and a /vana slider dragged changes it every frame.
-DWORD replace_file(const std::wstring& path, const std::string& bytes, bool durable)
+DWORD replace_file(const std::wstring& path, const std::string& bytes, How how)
 {
     bool full = false;
-    const DWORD error = settings_file::replace(path, bytes, L".writing", durable, full);
-    return error == 0 || full ? error : settings_file::overwrite(path, bytes, durable);
+    const DWORD error = settings_file::replace(path, bytes, L".writing", how.durable, full);
+    return error == 0 || full ? error : settings_file::overwrite(path, bytes, how.durable, how.wait ? 100 : 20);
 }
 
 std::atomic<void (*)()> g_written{nullptr}; // on_write's
@@ -355,9 +361,9 @@ void written()
         call();
 }
 
-DWORD write_file(const std::wstring& path, const std::string& bytes, bool durable = true)
+DWORD write_file(const std::wstring& path, const std::string& bytes, How how = {})
 {
-    const DWORD error = replace_file(path, bytes, durable);
+    const DWORD error = replace_file(path, bytes, how);
     written();
     return error;
 }
@@ -382,9 +388,9 @@ std::wstring bare(const std::wstring& value)
     return text;
 }
 
-// The keys set in one file, as the file's own encoding has it, in one read and one write (no lock of ours, no retries);
-// durable as write_file. 0, or why not
-DWORD edit_file(const std::wstring& path, const std::vector<Change>& changes, bool plain, bool durable)
+// The keys set in one file, as the file's own encoding has it, in one read and one write (no lock of ours, no retries).
+// 0, or why not
+DWORD edit_file(const std::wstring& path, const std::vector<Change>& changes, bool plain, How how)
 {
     std::string bytes;
     if (const DWORD error = read_file(path, bytes); error != 0)
@@ -393,23 +399,23 @@ DWORD edit_file(const std::wstring& path, const std::vector<Change>& changes, bo
     const std::string mark = settings_file::mark_of(encoding); // (kept out of the way of the first line)
     if (encoding == Encoding::utf16) {
         std::wstring text = settings_file::decode(bytes);
-        return edit(text, changes, plain, encoding) ? write_file(path, mark + settings_file::encode(text, encoding), durable) : 0;
+        return edit(text, changes, plain, encoding) ? write_file(path, mark + settings_file::encode(text, encoding), how) : 0;
     }
     std::string text = bytes.substr(mark.size());
-    return edit(text, changes, plain, encoding) ? write_file(path, mark + text, durable) : 0;
+    return edit(text, changes, plain, encoding) ? write_file(path, mark + text, how) : 0;
 }
 
 // edit_file under the file's cross-process lock, and tried again (3 x 20 ms) while another program has the file
-bool set_keys(const std::wstring& path, const std::vector<Change>& changes, bool plain, bool durable = true)
+bool set_keys(const std::wstring& path, const std::vector<Change>& changes, bool plain, How how = {})
 {
     for (int attempt = 0;; ++attempt) {
         DWORD error = ERROR_LOCK_FAILED;
         {
-            const settings_file::Lock lock(path);
+            const settings_file::Lock lock(path, how.wait ? 2000 : 0);
             if (lock.held())
-                error = edit_file(path, changes, plain, durable);
+                error = edit_file(path, changes, plain, how);
         }
-        if (error == 0 || !settings_file::busy(error) || attempt >= 3)
+        if (error == 0 || !how.wait || !settings_file::busy(error) || attempt >= 3)
             return error == 0;
         Sleep(20);
     }
@@ -440,12 +446,14 @@ void queue(Change change)
 }
 
 // The pending changes written to the file (g_mutex held): once their time has come, or `now`. Kept to try again later
-// if the file can't be written (false); a file that isn't there is left that way.
+// if the file can't be written (false); a file that isn't there is left that way. Waits for another program to be done with
+// the file only with `now`: once their time has come it's the game's own frame that writes them, and another game or the App
+// stopped with the file's lock froze it for 2 seconds, every 5.
 bool save_pending(bool now)
 {
     if (g_pending.empty() || (!now && GetTickCount64() < g_save_at))
         return true;
-    if (!exists(g_file) || set_keys(g_file, g_pending, g_plain)) {
+    if (!exists(g_file) || set_keys(g_file, g_pending, g_plain, {.wait = now})) {
         g_pending.clear();
         return true;
     }
@@ -471,7 +479,7 @@ bool set(const std::wstring& path, const std::vector<Change>& asked)
     // The session copy: the copy now (what the game reads), and the file later, these keys only (it keeps whatever else was
     // changed in it, and the copy takes none of that): kSaveAfter after the last change, so a slider dragged writes it
     // once. A file that isn't there is left that way, not made out of one key.
-    if (!set_keys(g_copy, changes, true, false))
+    if (!set_keys(g_copy, changes, true, {.durable = false}))
         return false;
     if (exists(g_file)) {
         for (Change& change : changes)
@@ -518,10 +526,13 @@ bool hold(const std::vector<Change>& asked)
     for (const Change& change : asked) {
         if (change.section.empty() || change.key.empty())
             continue;
-        g_held.emplace(held_id(change.section, change.key), std::make_pair(change.section, change.key));
         changes.push_back({change.section, change.key, change.gone ? std::wstring() : bare(change.value), change.gone});
     }
-    return changes.empty() || set_keys(g_copy, changes, true, false);
+    if (!changes.empty() && !set_keys(g_copy, changes, true, {.durable = false}))
+        return false;
+    for (const Change& change : changes) // (held once they are: a key held that isn't there would never be saved again)
+        g_held.emplace(held_id(change.section, change.key), std::make_pair(change.section, change.key));
+    return true;
 }
 
 int release()
@@ -529,23 +540,24 @@ int release()
     std::lock_guard lock(g_mutex);
     if (g_held.empty() || g_copy.empty())
         return 0;
-    save_pending(true); // the file as the game has it, before its values are read back
     std::vector<Value> file;
-    std::unordered_map<std::wstring, const Value*> by_id;
-    if (load(g_file, file))
-        for (const Value& value : file)
-            by_id.emplace(held_id(value.section, value.key), &value);
+    if (!load(g_file, file))
+        return -1;
+    // each as the file has it, or is to get it (changed just before it was held, and not saved yet)
+    std::unordered_map<std::wstring, Change> by_id;
+    for (const Value& value : file)
+        by_id.emplace(held_id(value.section, value.key), Change{value.section, value.key, bare(value.value), false});
+    for (const Change& change : g_pending)
+        by_id.insert_or_assign(held_id(change.section, change.key), change);
     std::vector<Change> changes;
     for (const auto& [id, names] : g_held) {
         const auto found = by_id.find(id);
-        if (found != by_id.end())
-            changes.push_back({names.first, names.second, bare(found->second->value), false});
-        else
-            changes.push_back({names.first, names.second, std::wstring(), true});
+        changes.push_back(found != by_id.end() ? found->second : Change{names.first, names.second, std::wstring(), true});
     }
+    if (!set_keys(g_copy, changes, true, {.durable = false}))
+        return -1;
     const int count = static_cast<int>(g_held.size());
     g_held.clear();
-    set_keys(g_copy, changes, true, false);
     return count;
 }
 

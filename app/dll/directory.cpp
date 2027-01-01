@@ -36,6 +36,18 @@ std::vector<Listing> load()
         l.own = s["client"].str() == "own";
         l.signin = signin::origin_of(net::wide(s["signin"]["site"].str()));
         l.button = net::wide(s["signin"]["button"].str());
+        const json::Value& setup = s["setup"];
+        l.setup.settings = net::wide(setup["settings"].str());
+        l.setup.key = setup["key"].str();
+        l.setup.folder = net::wide(setup["folder"].str());
+        l.setup.launcher = net::wide(setup["launcher"].str());
+        l.setup.overlays = net::wide(setup["overlays"].str());
+        l.setup.overlay = net::wide(setup["overlay"].str());
+        l.setup.updates = net::wide(setup["updates"].str());
+        l.setup.realm = net::wide(setup["realm"].str());
+        l.setup.addon = net::wide(setup["addon"]["name"].str());
+        l.setup.title = net::wide(setup["addon"]["title"].str());
+        l.setup.package = net::wide(setup["addon"]["package"].str());
         out.push_back(std::move(l));
     }
     return out;

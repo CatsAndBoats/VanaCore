@@ -1,5 +1,5 @@
 {
-  "about": "The App's server directory (Add a server > Directory), built into VanaCoreApp.dll. Each server: name, host (its login), version (its XI Loader's, \"\" for Auto), link (its site or Discord), icon (an RCDATA resource in VanaCoreApp.Dll.rc, \"\" for initials), client (\"own\": its launcher installs its own client; \"retail\": the retail install), and signin when its launcher signs in on its website instead of a name and password: site (the website's origin, which serves /api/launcher/session/...) and button (the Sign In button's label).",
+  "about": "The App's server directory (Add a server > Directory), built into VanaCoreApp.dll. Each server: name, host (its login), version (its XI Loader's, \"\" for Auto), link (its site or Discord), icon (an RCDATA resource in VanaCoreApp.Dll.rc, \"\" for initials), client (\"own\": its launcher installs its own client; \"retail\": the retail install), and signin when its launcher signs in on its website instead of a name and password: site (the website's origin, which serves /api/launcher/session/...) and button (the Sign In button's label); and setup when VanaCore sets itself up from its launcher's install: settings (the launcher's settings, a JSON file) and key (the game folder's in it), folder (where the game is otherwise), launcher (its .exe, where its installer puts it), overlays and overlay (the Pivot folder in the game folder, and the server's own overlay in that) and addon (the server's own VanaCore addon: name, title, and package, its .vcaddon's https address).",
   "servers": [
     {
       "name": "CatsEyeXI",
@@ -19,6 +19,21 @@
       "signin": {
         "site": "https://www.unboundxi.net",
         "button": "Sign in with Discord"
+      },
+      "setup": {
+        "settings": "%APPDATA%\\Unbound XI\\settings.json",
+        "key": "installDir",
+        "folder": "%LOCALAPPDATA%\\UnboundXI\\Game",
+        "launcher": "%LOCALAPPDATA%\\Programs\\Unbound XI\\Unbound XI.exe",
+        "overlays": "polplugins\\DATs",
+        "overlay": "UnboundXI",
+        "updates": "https://play.unboundxi.net/downloads/game-updates-v2.json",
+        "realm": "https://www.unboundxi.net/api/realm-status",
+        "addon": {
+          "name": "unboundxi_maps",
+          "title": "Maps addon",
+          "package": "https://www.unboundxi.net/static/unboundxi_maps.vcaddon"
+        }
       }
     }
   ]

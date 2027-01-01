@@ -381,6 +381,10 @@ typedef struct GfxDraw
     const GfxInst* inst;
 } GfxDraw;
 
+/* an indexed draw whose indices the card alone has: a packed model's (d3d8_packed.h). Its cpu[] is the 8 corners of its box, not the
+ * vertices its indices name, so no copy can be made of it */
+static __inline int gfx_draw_boxed(const GfxDraw* d) { return d->ibuf && !d->indices; }
+
 /* isfinite for a float, inline: MSVC's isfinite is a call into the CRT (_fdtest), and the sun's casters run it some 25 times
  * each a frame (sbox_basis, sbox_world, caster_at): at the outpost in the Sanctuary of Zi'Tah, about a millisecond a frame
  * (2026-12-02). Finite: the exponent's bits not all set */

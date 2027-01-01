@@ -5,7 +5,7 @@
  *
  *   - the facing, two ways: the slope from the depth (snow_face: the triangle's own), and the scene's smooth normal (smooth_at:
  *     the model's, as the game lights it), else a normal-mapped draw's (normal_det). The world's snow lies by the smooth one,
- *     which is even across a rock's facets, and no more than the slope allows: a spire's sides, a rock's foot and a far model's
+ *     which is even across a rock's facets, and no more than the slope allows (the zone's own, snow_slope; the picture's where that isn't known): a spire's sides, a rock's foot and a far model's
  *     few triangles have vertex normals that lean to the sky, and wore snow up their sides ("we need some slope detection").
  *     With the smooth normals drawn and neither at the pixel, no snow: VanaCore's water, its grass, a zone shader with no
  *     normal - the depth's own facing would lay it on a lake. With none drawn at all (the sun's shading off), the depth's;
@@ -80,6 +80,12 @@ static float g_snow_relief;
     "  return 0.0;\n" \
     "}\n" \
     "#define SNOW_GRID(s, c) snow_grid(s, c)\n" \
+    /* (how level the ground is there, two by two cells the same: 0 not known, 1 upright to 255) */ \
+    "float snow_gridup(float s, int2 c) {\n" \
+    "  [branch] if (s > 0.5) return tx2[(uint)s - 1].Load(int3(c, 0)).g * 255.0;\n" \
+    "  return 0.0;\n" \
+    "}\n" \
+    "#define SNOW_SLOPE(s, c) snow_gridup(s, c)\n" \
     "float snow_tops(int2 c) {\n" \
     "  [branch] if (u.snowmix.z > 0.5) return tx2[(uint)u.snowmix.z - 1].Load(int3(c, 0)).r;\n" \
     "  return 1.0;\n" \
@@ -288,6 +294,24 @@ static float g_snow_relief;
     "  float gu = dot(G, -u.snowy.xyz); bank *= smoothstep(-0.1, -0.04, gu) * smoothstep(0.015, 0.035, abs(gu));\n" \
     "  return s / n;\n" \
     "}\n" \
+    /* how level the zone's own ground is round the world's point W by grid g, worked out from its triangles as the zone was read \
+     * (core/shelter_slope.h): the four nearest of its cells (each two by two of the roofs'), less a little, as it is no more than \
+     * the snow may lie by. Under 0: not known. None of a cell turned far from the surface's own facing (fg, how level it is): the \
+     * ground's for a wall or a tree that stands on it, the trunk's for the ground. With none left it goes by its own facing, and next to \
+     * upright by that at any rate: snow ran up the steepest rock in smears. Past 150 to 300 yalms the depth tells no facing, and all four count */ \
+    "float snow_slope(float4 g, float3 W, float3 P, float fg) {\n" \
+    "  if (g.w < 0.5) return -1.0;\n" \
+    "  float2 tc = (W.xz - g.xy) * g.z * 0.5 - 0.5, tb = floor(tc); float s = 0.0, sw = 0.0, any_ = 0.0, off = smoothstep(150.0, 300.0, length(P));\n" \
+    "  [loop] for (int k = 0; k < 4; ++k) {\n" \
+    "    float2 c = tb + float2(k & 1, k >> 1), t = 1.0 - abs(tc - c);\n" \
+    "    float v = any(c < 0.0) ? 0.0 : SNOW_SLOPE(g.w, int2(c) * 2), w = v > 0.5 ? t.x * t.y : 0.0, up = (v - 1.0) / 254.0;\n" \
+    "    any_ += w; w *= max(smoothstep(0.15, 0.4, up * fg + sqrt(saturate((1.0 - up * up) * (1.0 - fg * fg)))), off);\n" \
+    "    s += w * up; sw += w;\n" \
+    "  }\n" \
+    "  if (any_ < 0.01) return -1.0;\n" \
+    "  s = sw > 0.01 ? s / sw : 1.0; fg = max(fg, 0.0);\n" \
+    "  return sw > 0.01 ? lerp(min(s, fg), s, max(smoothstep(0.1, 0.3, fg), off)) : fg;\n" \
+    "}\n" \
     /* how much of the snow the thin patches leave (u.snowmix.w, weather.snow.patches, 0 none): by noises some thirty and nine \
      * yalms wide and the snow's own finer one (p, snow_pat), a drift here and the ground through it there. Open country, level \
      * and with no relief, was one flat white sheet (Tahrongi Canyon, 2026-12-23). A cover over 1 fills them in, as the relief's */ \
@@ -384,10 +408,12 @@ static float g_snow_relief;
      * is lit as level too: a deck's, its boards' normals leaning out at the rim, had its triangles in two shades. Not where rock \
      * slopes away beside it (snow_round): there the normals are the rock's own curve, and a triangle whitened whole against them \
      * ended the snow in straight lines and points along a canyon's walls and ledges, Tahrongi Canyon, 2026-12-23) */ \
+    "  float far_ = smoothstep(70.0, 120.0, length(P)), zs = cut ? -1.0 : snow_slope(u.snowg, W, P, fg);\n" \
+    "  if (zs < 0.0 && !cut) zs = snow_slope(u.snowf, W, P, fg);\n" \
     "  float lev = cut ? 0.0 : smoothstep(0.9, 0.97, fg) * (paved ? smoothstep(0.25, 0.4, fg - fs) : smoothstep(0.08, 0.2, fg - fs));\n" \
     "  float bank = 0.0;\n" \
     "  [branch] if (lev > 0.0) {\n" \
-    "    lev *= smoothstep(0.76, 0.97, snow_round(dk, fpx, G, P, W, bank));\n" \
+    "    lev *= smoothstep(0.76, 0.97, zs >= 0.0 ? zs : snow_round(dk, fpx, G, P, W, bank));\n" \
     "    fs = lerp(fs, max(fs, fg), lev);\n" \
     "    if (!paved) N = normalize(lerp(N, G, lev));\n" \
     "  }\n" \
@@ -397,12 +423,18 @@ static float g_snow_relief;
      * quarter more than that it still ran up rock 65 degrees steep between two ledges, in smears (Giddeus, 2026-12-24): a \
      * twentieth, thinning out over a longer run, so neither the taps' grain nor the triangles show in it, and the drift at the \
      * foot over that. It takes snow away only, all of it from no difference up, so it starts at no triangle's edge. Not \
-     * asked where it is bare by the normals already, most of a cliff) */ \
-    "  float far_ = smoothstep(70.0, 120.0, length(P)), am = paved ? snow_paved(amt) : amt, k = snow_cut(am, fs, pat.x);\n" \
-    "  [branch] if (!cut && fs > fg + 0.05 && far_ < 1.0 && k > 0.0) {\n" \
-    "    float m = smoothstep(0.05, 0.15, fs - fg) * (1.0 - far_), r = snow_round(dk, fpx, G, P, W, bank) + 0.05;\n" \
-    "    k = lerp(min(k, snow_cut(am, lerp(fs, min(fs, r), m), pat.x, 0.3)), k, bank);\n" \
+     * asked where it is bare by the normals already, most of a cliff. By the zone's own slope (snow_slope) at any distance, so a \
+     * cliff's snow is the same from afar, near by and from every side: read off the picture, it went as one came up to it (Lufaise \
+     * Meadows, issue 114). Off the picture still where that isn't known, and for the drift, within 120 yalms) */ \
+    "  float am = paved ? snow_paved(amt) : amt, k = snow_cut(am, fs, pat.x);\n" \
+    "  float km = k;\n" \
+    "  [branch] if (!cut && zs >= 0.0 && fs > zs + 0.01) km = min(k, snow_cut(am, lerp(fs, zs - 0.04, smoothstep(0.01, 0.11, fs - zs)), pat.x, 0.3));\n" \
+    "  [branch] if (!cut && far_ < 1.0 && (zs >= 0.0 ? k > km + 0.01 : k > 0.0 && fs > fg + 0.05)) {\n" \
+    "    float r = snow_round(dk, fpx, G, P, W, bank) + 0.05;\n" \
+    "    if (zs < 0.0) km = min(k, snow_cut(am, lerp(fs, min(fs, r), smoothstep(0.05, 0.15, fs - fg) * (1.0 - far_)), pat.x, 0.3));\n" \
+    "    km = lerp(km, k, bank * (1.0 - far_));\n" \
     "  }\n" \
+    "  k = km;\n" \
     "  if (paved && u.snowm.w > 0.0) {\n" \
     "    float4 nd = detail_at(fpx);\n" \
     "    float dep = saturate(2.0 * (1.0 - sqrt(dot(nd.xyz, nd.xyz)))), dr = 0.0;\n" \
