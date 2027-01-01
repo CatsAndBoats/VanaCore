@@ -6036,9 +6036,13 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
         if (!(u.ao[1] > 0.0f || u.smap[0] > 0.0f))
             g_fx.tr_hist = 0;
         const DXGI_FORMAT RGBA = DXGI_FORMAT_R16G16B16A16_FLOAT;
-        if (fx_tex(&g_fx.src, color->dxfmt, color->w, color->h) && fx_tex(&g_fx.ao0, RGBA, aw, ah) && fx_tex(&g_fx.ao1, RGBA, aw, ah) &&
-            fx_tex(&g_fx.b1a, RGBA, bw, bh) && fx_tex(&g_fx.b1b, RGBA, bw, bh) && fx_tex(&g_fx.b2a, RGBA, (bw + 1) / 2, (bh + 1) / 2) &&
-            fx_tex(&g_fx.b2b, RGBA, (bw + 1) / 2, (bh + 1) / 2) && fx_tex(&g_fx.ra, RGBA, bw, bh) && fx_tex(&g_fx.rb, RGBA, bw, bh))
+        /* bloom's and the god rays' targets: made when first drawn, then kept; without room for them, that effect alone is left out */
+        if (u.bloom[1] > 0.0f && !(fx_tex(&g_fx.b1a, RGBA, bw, bh) && fx_tex(&g_fx.b1b, RGBA, bw, bh) &&
+                                   fx_tex(&g_fx.b2a, RGBA, (bw + 1) / 2, (bh + 1) / 2) && fx_tex(&g_fx.b2b, RGBA, (bw + 1) / 2, (bh + 1) / 2)))
+            u.bloom[1] = 0.0f;
+        if (u.rays[0] > 0.0f && !(fx_tex(&g_fx.ra, RGBA, bw, bh) && fx_tex(&g_fx.rb, RGBA, bw, bh)))
+            u.rays[0] = 0.0f;
+        if (fx_tex(&g_fx.src, color->dxfmt, color->w, color->h) && fx_tex(&g_fx.ao0, RGBA, aw, ah) && fx_tex(&g_fx.ao1, RGBA, aw, ah))
         {
             g_fx.tr_ran = 1;
             /* the scene as it was, which the passes read while the last one draws over it */
@@ -6047,6 +6051,8 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
             if (u.ao[1] > 0.0f || u.smap[0] > 0.0f)
             {
                 const int sunm = u.smap[0] > 0.0f;
+                if (!sunm)
+                    u.aoc[2] = 0.0f; /* no shadows to smooth */
                 /* the world without VanaCore's grass (its depth before the grass, gfx_scene_world_depth: this scene's), and the
                  * depth with it last (fx_ao) */
                 GfxTex* world = g_fx.wdepth && g_fx.wdepth_of == depth && g_fx.wdepth_serial == g_serial ? g_fx.wdepth : depth;
@@ -6066,8 +6072,12 @@ void gfx_scene_done(GfxTex* color, const GfxScene* s)
                     g_snap_depth->h == depth->h && g_snap_depth->srv) /* input 9: the depth before the water (fx_ao's water mask) */
                     ao_in[9] = g_snap_depth->srv, u.aoc2[2] = (float)((uint32_t)u.aoc2[2] | 512u);
                 fx_pass(&g_fx.ao0, FX_AO, &u, ao_in, 10, 0, 0);
-                fx_pass(&g_fx.ao1, FX_BLUR, NULL, &g_fx.ao0.srv, 1, 1, 0);
-                fx_pass(&g_fx.ao0, FX_BLUR, NULL, &g_fx.ao1.srv, 1, 0, 1);
+                /* (no occlusion, and hard shadows nothing smooths: fx_blur would give back what it read) */
+                if (u.ao[1] > 0.0f || u.aoq[1] == 0.0f || u.aoc[2] > 0.0f || g_fxs.debug != 0.0f)
+                {
+                    fx_pass(&g_fx.ao1, FX_BLUR, NULL, &g_fx.ao0.srv, 1, 1, 0);
+                    fx_pass(&g_fx.ao0, FX_BLUR, NULL, &g_fx.ao1.srv, 1, 0, 1);
+                }
                 if (g_fxs.temporal > 0.0f && !gathers && fx_tex(&g_fx.hist[0], RGBA, aw, ah) && fx_tex(&g_fx.hist[1], RGBA, aw, ah))
                 {
                     int to_i = g_fx.hist_at ^ 1;

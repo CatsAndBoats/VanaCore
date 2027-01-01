@@ -27,7 +27,7 @@ static struct Backdrops
 
 void gfx_present_layer_below(GfxTex* layer) { g_bd.below = layer; }
 
-static FxU g_bd_zero; /* the gaussian and the shrink read no constants, but their root view is set */
+static FxU g_bd_zero; /* g_bd.comp reads no constants, but its root view is set (the gaussian's and the shrink's isn't: fx_pass) */
 
 /* the rectangles for this Present: copies of the valid ones. 1 when backdrops are drawn (the pipeline is there) */
 int gfx_present_backdrops(const float* rects, int n)

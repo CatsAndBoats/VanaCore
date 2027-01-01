@@ -231,6 +231,7 @@
     <ClInclude Include="gfx_thread_other.h" />
     <ClInclude Include="gfx_thread_glow.h" />
     <ClInclude Include="gfx_gear.h" />
+    <ClInclude Include="gfx_d3d12_scene_passes.h" />
     <ClInclude Include="gfx_d3d12_gear.h" />
     <ClInclude Include="gfx_d3d12_gear_hlsl.h" />
     <ClInclude Include="gfx_d3d12_slight_hlsl.h" />
