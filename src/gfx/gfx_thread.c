@@ -1430,6 +1430,11 @@ static int th_shutdown(void)
     return r;
 }
 
+/* VanaCore's ImGui viewports: the game's thread's own (not the front end's queue: these don't touch a frame's recording) */
+static void th_viewport_present(const GfxVpDraw* d, void* hwnd, uint32_t w, uint32_t h) { g_real->viewport_present(d, hwnd, w, h); }
+static void th_viewport_forget(void* hwnd) { g_real->viewport_forget(hwnd); }
+static int th_viewports_ready(void) { return g_real->viewports_ready(); }
+
 const GfxBackend gfx_thread_backend = { th_init, th_set_vsync, th_adapter_name, th_video_memory, th_resize, th_buf_create,
     th_buf_destroy, th_buf_upload, th_tex_create, th_tex_destroy, th_tex_upload, NULL /* (gfx_thread_upload_rect) */, th_tex_read,
     th_tex_read_async, th_sight, NULL /* (gfx_thread_copy) */, th_set_targets, th_clear, th_draw, th_batch, th_scene_done, th_scene_world_depth,
@@ -1438,7 +1443,7 @@ const GfxBackend gfx_thread_backend = { th_init, th_set_vsync, th_adapter_name, 
     th_scene_snow_prints, th_seek_reach, th_sun_record, th_glow, th_glow_over_grass, th_sky, th_sky_copy, th_work_part,
     th_dlss_set, th_dlss_jitter, th_dlss_state, th_dlss_framegen, th_dlss_framegen_state, th_waiting, th_wait_progress,
     th_wait_step, th_fx_set, th_fx_rebuild, th_trace_dump, th_frame, th_present, th_present_layer, th_present_backdrops,
-    th_present_layer_below, th_finish, th_set_sync_pipelines, th_failures, th_lost, th_shutdown };
+    th_present_layer_below, th_viewport_present, th_viewport_forget, th_viewports_ready, th_finish, th_set_sync_pipelines, th_failures, th_lost, th_shutdown };
 
 /* --- gfx_shared.c's ------------------------------------------------------------------------------------------------------ */
 

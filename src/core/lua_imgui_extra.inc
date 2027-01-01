@@ -104,8 +104,22 @@ int GetPlatformIO(lua_State* L)
     push_object(L, &ImGui::GetPlatformIO(), &view_ImGuiPlatformIO());
     return 1;
 }
-int GetBackgroundDrawList(lua_State* L) { return gui::in_frame() ? push_draw_list(L, ImGui::GetBackgroundDrawList(opt_viewport(L, 1))) : 0; }
-int GetForegroundDrawList(lua_State* L) { return gui::in_frame() ? push_draw_list(L, ImGui::GetForegroundDrawList(opt_viewport(L, 1))) : 0; }
+int GetBackgroundDrawList(lua_State* L)
+{
+    if (!gui::in_frame())
+        return 0;
+    // no viewport named: the one of the window being drawn (Ashita's default is the main one, which kept a second screen
+    // panel's glow, frame and backdrop in the game's window)
+    ImGuiViewport* vp = absent(L, 1) ? static_cast<ImGuiViewport*>(layout::current_viewport()) : opt_viewport(L, 1);
+    return push_draw_list(L, ImGui::GetBackgroundDrawList(vp));
+}
+int GetForegroundDrawList(lua_State* L)
+{
+    if (!gui::in_frame())
+        return 0;
+    ImGuiViewport* vp = absent(L, 1) ? static_cast<ImGuiViewport*>(layout::current_viewport()) : opt_viewport(L, 1);
+    return push_draw_list(L, ImGui::GetForegroundDrawList(vp));
+}
 int GetFontBaked(lua_State* L)
 {
     if (!gui::in_frame())

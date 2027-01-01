@@ -871,6 +871,9 @@ int before_begin(const char* name, const std::string& owner)
 {
     if (name == nullptr || GImGui == nullptr)
         return 0;
+    ImGuiWindow* first = ImGui::FindWindowByName(name);
+    if (detached_window(first) || viewports_before_begin(name, first))
+        return 0;
     restore_clip(); // (an End-less Begin before)
     own_padding();
     ImGuiContext& g = *GImGui;
@@ -958,6 +961,7 @@ void after_begin()
     if (GImGui == nullptr)
         return;
     ImGuiWindow* window = GImGui->CurrentWindow;
+    if (detached_window(window)) return;
     const auto found = window != nullptr && (window->Flags & kNotTopLevel) == 0 ? g_seen.find(window->Name) : g_seen.end();
     if (found == g_seen.end()) {
         mousespace::leave_to(g_pending_mouse); // (as what it was begun in has it)
@@ -1003,7 +1007,7 @@ void window_pos(const char* name, float& x, float& y, int cond)
     if (GImGui == nullptr || (cond != 0 && (cond & ImGuiCond_Always) == 0))
         return;
     ImGuiWindow* window = name != nullptr ? ImGui::FindWindowByName(name) : GImGui->CurrentWindow;
-    if (window == nullptr || (window->Flags & kNotTopLevel) != 0)
+    if (window == nullptr || (window->Flags & kNotTopLevel) != 0 || detached_window(window))
         return;
     const auto found = g_seen.find(window->Name);
     if (found == g_seen.end())
@@ -1166,6 +1170,7 @@ void end_frame()
 
 void visual_rect(const ImGuiWindow* window, float& x0, float& y0, float& x1, float& y1)
 {
+    if (detached_window(window)) return;
     const Place in = place_of(window);
     if (in.scaled == nullptr && !in.own)
         return;

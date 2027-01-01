@@ -1367,6 +1367,31 @@ int vanacore_gfx_dlss_crash_test(int kind, char* why, int size);
  * 2 the far one, 3 none) into out, at most max; how many. 0 with the view off or no maps drawn this last quarter second */
 int vanacore_gfx_sun_balls(float* out, int max);
 const char* vanacore_gfx_scope_name(int i);
+/* VanaCore's ImGui viewports (gui.cpp): a window of the game's on its own monitor, drawn by Direct3D 12's back end.
+ * One viewport's draw data, vertices already in clip space; a command per texture and clip rectangle (the window's client
+ * pixels). vanacore_gfx_viewports_ready: 1 when Direct3D 12 is the renderer and its device is up. texture_gpu: the
+ * back end's texture behind a Direct3D 8 texture a plugin (or ImGui) holds, NULL when there is none. */
+typedef struct VanaVpVert { float x, y, u, v, r, g, b, a; } VanaVpVert;
+typedef struct VanaVpCmd
+{
+    float clip[4];
+    uint32_t idx_offset, elem_count, vtx_offset;
+    void* tex;
+} VanaVpCmd;
+typedef struct VanaVpDraw
+{
+    const VanaVpVert* verts;
+    uint32_t nverts, vtx_stride;
+    const uint16_t* indices;
+    uint32_t nindices;
+    const VanaVpCmd* cmds;
+    uint32_t ncmds;
+    float clear[4];
+} VanaVpDraw;
+int vanacore_gfx_viewports_ready(void);
+void vanacore_gfx_viewport_present(const VanaVpDraw* d, void* hwnd, uint32_t w, uint32_t h);
+void vanacore_gfx_viewport_forget(void* hwnd);
+void* vanacore_gfx_texture_gpu(void* d3d8_texture);
 
 #ifdef __cplusplus
 }

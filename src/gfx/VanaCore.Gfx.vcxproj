@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <!-- The graphics library (static, C): Direct3D 8 for the game on Direct3D 12, ported from xi-on-mac
      (runtime/portable: d3d8.c, gfx_d3d12.c, gfx_hlsl*.c) with native/ in place of its recompiler
      runtime. Linked into VanaCore.Core. -->
@@ -72,7 +72,9 @@
     <ClCompile Include="d3d8.c" />
     <ClCompile Include="d3d8_sun.c" />
     <ClCompile Include="gfx_d3d11.c" />
+    <ClCompile Include="gfx_d3d11_viewport.c" />
     <ClCompile Include="gfx_d3d12.c" />
+    <ClCompile Include="gfx_d3d12_viewport.c" />
     <ClCompile Include="gfx_dispatch.c" />
     <ClCompile Include="gfx_thread.c" />
     <ClCompile Include="gfx_hlsl.c" />

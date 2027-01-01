@@ -713,6 +713,9 @@ void gfx_present_layer_below(GfxTex* layer)
     quads_flush();
     g_backend->present_layer_below(layer);
 }
+void gfx_viewport_present(const GfxVpDraw* d, void* hwnd, uint32_t w, uint32_t h) { g_backend->viewport_present(d, hwnd, w, h); }
+void gfx_viewport_forget(void* hwnd) { g_backend->viewport_forget(hwnd); }
+int gfx_viewports_ready(void) { return g_backend->viewports_ready(); }
 void gfx_finish(void)
 {
     quads_flush();

@@ -284,8 +284,8 @@ static bool IsRectVisible(void*, const ImVec2& a0) { return ImGui::IsRectVisible
 static bool IsRectVisible(void*, const ImVec2& a0, const ImVec2& a1) { return ImGui::IsRectVisible(in(a0), in(a1)); }
 static double GetTime(void*) { return ImGui::GetTime(); }
 static int GetFrameCount(void*) { return ImGui::GetFrameCount(); }
-static ImDrawList* GetBackgroundDrawList(void*) { return reinterpret_cast<ImDrawList*>(ImGui::GetBackgroundDrawList()); }
-static ImDrawList* GetForegroundDrawList(void*) { return reinterpret_cast<ImDrawList*>(ImGui::GetForegroundDrawList()); }
+static ImDrawList* GetBackgroundDrawList(void*) { return reinterpret_cast<ImDrawList*>(ImGui::GetBackgroundDrawList(static_cast<::ImGuiViewport*>(layout::current_viewport()))); }
+static ImDrawList* GetForegroundDrawList(void*) { return reinterpret_cast<ImDrawList*>(ImGui::GetForegroundDrawList(static_cast<::ImGuiViewport*>(layout::current_viewport()))); }
 static ImDrawListSharedData* GetDrawListSharedData(void*) { return reinterpret_cast<ImDrawListSharedData*>(ImGui::GetDrawListSharedData()); }
 static const char* GetStyleColorName(void*, ImGuiCol a0) { return ImGui::GetStyleColorName(legacy::in_ImGuiCol(a0)); }
 static void SetStateStorage(void*, ImGuiStorage* a0) { ImGui::SetStateStorage(in(a0)); }

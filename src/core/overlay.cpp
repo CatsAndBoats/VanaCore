@@ -97,6 +97,7 @@
 #include "gui.hpp"
 #include "cutscene.hpp"
 #include "layout.hpp"
+#include "viewports.hpp"
 #include "hideui.hpp"
 #include "imports.hpp"
 #include "input.hpp"
@@ -1178,6 +1179,7 @@ HRESULT __stdcall present(void* device, const RECT* source, const RECT* dest, HW
     frametime::present_start();
     const HRESULT result = g_present(device, source, dest, window, dirty);
     frametime::present_end();
+    gui::present_viewports(); // detached ImGui viewports, in their own windows (Direct3D 12's renderer, [client] imgui.viewports)
     footprints::draw(); // the prints on the ground, for the frame that starts here: they're there with no character in sight too
     uiscale::after_present(); // [ffxi] resolution.ui changed: the menus made again at its size, between frames
     return result;
@@ -1326,6 +1328,7 @@ void check_settings()
     hideui::reload(g_ini.c_str());
     cutscene::reload(g_ini.c_str());
     layout::reload(g_ini.c_str());
+    gui::viewports_reload(g_ini.c_str()); // [client] imgui.viewports: the second screen opens/closes now
     itemcount::reload(g_ini.c_str());
     itemlist::reload(g_ini.c_str());
     spelllist::reload(g_ini.c_str());

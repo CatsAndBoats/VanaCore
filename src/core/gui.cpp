@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <unordered_map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -22,12 +24,14 @@
 
 #include "addonbox.hpp"
 #include "backdrop.hpp"
+#include "../gfx/vanacore_gfx.h"
 #include "camera.hpp"
 #include "cutscene.hpp"
 #include "d3d8.hpp"
 #include "hideui.hpp"
 #include "imgui_legacy.hpp"
 #include "layout.hpp"
+#include "viewports.hpp"
 #include "mapwin.hpp"
 #include "log.hpp"
 #include "mousespace.hpp"
@@ -58,7 +62,6 @@ namespace slot = d3d8::slot;
 
 std::wstring g_install;     // VanaCore's folder, trailing backslash
 std::wstring g_settings;    // the settings file the game reads ([client] imgui.font)
-std::string g_ini_file;     // config\imgui.ini or the account's own (layout_own.h), UTF-8 (ImGui keeps the pointer)
 ImGuiContext* g_context = nullptr;
 bool g_visible = true;
 bool g_in_frame = false;
@@ -104,6 +107,7 @@ std::atomic<bool> g_wants_keyboard{false};
 std::atomic<int> g_gamepad_frames{0}; // frames left of vana.gamepad.nav(true)
 std::atomic<bool> g_nav_hidden{false}; // the window it moves in is hidden by a cutscene: the controller is the game's
 
+
 // (x, y), in the game's pixels, over a game window drawn over ImGui's and not over one of VanaCore's own there. The lock held.
 bool over_game_window(float x, float y)
 {
@@ -132,6 +136,16 @@ void (*g_default_ime)(ImGuiContext*, ImGuiViewport*, ImGuiPlatformImeData*) = nu
 void set_ime_data(ImGuiContext* context, ImGuiViewport* viewport, ImGuiPlatformImeData* data)
 {
     ImGuiPlatformImeData scaled = *data;
+    if (g_viewports && viewport != nullptr && viewport->ID != ImGui::GetMainViewport()->ID) {
+        // a secondary window: ImGui's units to its client pixels (the default handler takes viewport -> Pos off again)
+        const float ux = g_vp_unit_x > 0 ? g_vp_unit_x : 1.0f, uy = g_vp_unit_y > 0 ? g_vp_unit_y : 1.0f;
+        scaled.InputPos = ImVec2(viewport->Pos.x + (data->InputPos.x - viewport->Pos.x) / ux,
+                                 viewport->Pos.y + (data->InputPos.y - viewport->Pos.y) / uy);
+        scaled.InputLineHeight = data->InputLineHeight / uy;
+        if (g_default_ime != nullptr)
+            g_default_ime(context, viewport, &scaled);
+        return;
+    }
     RECT client{};
     const HWND window = static_cast<HWND>(viewport->PlatformHandleRaw);
     const ImVec2 size = context->IO.DisplaySize;
@@ -394,7 +408,7 @@ void publish()
     if (shown()) {
         const ImGuiContext& g = *g_context;
         for (const ImGuiWindow* window : g.Windows) {
-            if (!window->Active || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs) != 0)
+            if (!window->Active || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs) != 0 || vp_detached(window))
                 continue;
             const float edge = (window->Flags & ImGuiWindowFlags_NoResize) == 0 && g.IO.ConfigWindowsResizeFromEdges ? 4.0f : 0.0f;
             ImRect r = window->Rect();
@@ -746,7 +760,7 @@ void raise_own_windows()
     std::vector<ImGuiWindow*> own;
     std::vector<ImGuiWindow*> picked;
     for (ImGuiWindow* window : g.Windows) {
-        if (!window->Active || (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip)) != 0)
+        if (!window->Active || (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip)) != 0 || vp_detached(window))
             continue;
         if (own_window(window))
             own.push_back(window);
@@ -757,7 +771,7 @@ void raise_own_windows()
     // 2026-11-17: YGO's gear list and export prompt, begun after its End, were raised under its window every frame)
     for (const ImGuiPopupData& popup : g.OpenPopupStack)
         if (popup.Window != nullptr && popup.Window->Active && g_picked_addon != 0 && !own_window(popup.Window) &&
-            order_root(popup.Window)->ID == g_picked_addon)
+            order_root(popup.Window)->ID == g_picked_addon && !vp_detached(popup.Window))
             picked.push_back(popup.Window);
     if (g_picked_addon != 0 && picked.empty())
         g_picked_addon = 0; // closed
@@ -779,6 +793,8 @@ void hide_addon_windows()
     for (ImGuiWindow* window : g.Windows) {
         if (!window->Active || window->Hidden)
             continue;
+        if (vp_detached(window))
+            continue; // (a window of its own: hidden with the game's interface, not with a cutscene)
         const ImGuiWindow* root = order_root(window->RootWindow != nullptr ? window->RootWindow : window);
         if (!own_window(root) && cutscene::hides(layout::owner_of(root->Name)))
             window->Hidden = true;
@@ -839,6 +855,11 @@ void install(const wchar_t* install_dir, const wchar_t* settings_ini)
         platform.Platform_SetImeDataFn = &set_ime_data;
     }
     QueryPerformanceFrequency(&g_frequency);
+    {
+        wchar_t value[16] = {};
+        GetPrivateProfileStringW(L"client", L"imgui.viewports", L"", value, 16, g_settings.c_str());
+        g_viewports_asked = _wtoi(value) != 0;
+    }
     log::write(L"ImGui %hs: for Ashita plugins and addons (settings in %hs)", ImGui::GetVersion(), g_ini_file.c_str());
 }
 
@@ -863,6 +884,13 @@ void begin_frame(void* device, HWND window, unsigned width, unsigned height, uns
         release();
         g_device = device;
     }
+    vp_live(io); // [client] imgui.viewports=0 while the game runs: close the screen
+    if (!g_viewports_decided)
+        vp_decide(io);
+    if (g_viewports)
+        vp_frame_geometry(window, width, height);
+    if (g_viewports)
+        io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable; // (a plugin may have written ConfigFlags without it)
     // the IME's window, placed at the text box being typed in
     ImGui::GetMainViewport()->PlatformHandle = ImGui::GetMainViewport()->PlatformHandleRaw = window;
     if (!g_fonts_added)
@@ -886,6 +914,13 @@ void begin_frame(void* device, HWND window, unsigned width, unsigned height, uns
     if (camera::fly_dragging() || (g_taken == 0 && covered(mouse.x, mouse.y)))
         mouse = ImVec2(-FLT_MAX, -FLT_MAX);
     const ImVec2 on_screen = mouse; // (the HUD Manager's Addon View boxes are where they're drawn)
+    // Over a window of its own (the second screen), the mouse in that window's units: its scale is pixels per unit, so
+    // the game-window conversion above (right for the game's own pixels) put every hover at the wrong place there
+    {
+        ImVec2 in_vp(0.0f, 0.0f);
+        if (vp_mouse_units(in_vp))
+            mouse = in_vp;
+    }
     layout::before_new_frame(mouse.x, mouse.y); // over a scaled window: in its own pixels
     io.AddMousePosEvent(mouse.x, mouse.y);
     update_cursor(io);
@@ -906,7 +941,13 @@ void begin_frame(void* device, HWND window, unsigned width, unsigned height, uns
         const float keep = std::max(48.0f, std::floor(static_cast<float>(height) / 20.0f));
         ImGui::GetStyle().DisplayWindowPadding = ImVec2(keep, keep);
     }
+    if (g_viewports) {
+        vp_monitors_maybe();
+        vp_frame_hovered();
+    }
     ImGui::NewFrame();
+    if (g_viewports)
+        vp_screen_frame();
     layout::after_new_frame();
     addonbox::after_new_frame(on_screen.x, on_screen.y); // over an addon's box (Addon View), its window doesn't have the mouse
     if (g_gamepad_frames > 0)
@@ -930,6 +971,8 @@ void end_frame()
     const ImVec2 mouse = std::exchange(io.MousePos, mousespace::on_screen());
     ImGui::Render();
     io.MousePos = mouse;
+    if (g_viewports)
+        ImGui::UpdatePlatformWindows();
     g_in_frame = false;
     publish();
 }
@@ -1243,7 +1286,7 @@ void shown_windows(const char* prefix, std::vector<RECT>& out)
     for (const ImGuiWindow* window : g.Windows) {
         // the last frame's: Active until the next frame begins, then WasActive
         const bool was_shown = g_in_frame ? window->WasActive : window->Active;
-        if (!was_shown || window->Hidden || window->Name == nullptr || std::strncmp(window->Name, prefix, length) != 0)
+        if (!was_shown || window->Hidden || window->Name == nullptr || std::strncmp(window->Name, prefix, length) != 0 || vp_detached(window))
             continue;
         ImRect r = window->Rect();
         layout::visual_rect(window, r.Min.x, r.Min.y, r.Max.x, r.Max.y); // as it's drawn (Addons > Layout's scale)
@@ -1259,7 +1302,7 @@ void shown_windows_of(const std::vector<std::string>& owners, std::vector<RECT>&
     const ImGuiContext& g = *g_context;
     for (const ImGuiWindow* window : g.Windows) {
         const bool was_shown = g_in_frame ? window->WasActive : window->Active;
-        if (!was_shown || window->Hidden || window->Name == nullptr || (window->Flags & ImGuiWindowFlags_ChildWindow) != 0)
+        if (!was_shown || window->Hidden || window->Name == nullptr || (window->Flags & ImGuiWindowFlags_ChildWindow) != 0 || vp_detached(window))
             continue;
         const std::string owner = owner_of_window(window);
         if (std::find(owners.begin(), owners.end(), owner) == owners.end())
@@ -1295,6 +1338,11 @@ void want_gamepad(bool on)
 bool wants_gamepad()
 {
     return g_gamepad_frames > 0 && !g_nav_hidden && shown();
+}
+
+void vp_key_event(ImGuiIO& io, WPARAM wparam, LPARAM lparam, bool down)
+{
+    key_event(io, wparam, lparam, down);
 }
 
 } // namespace vanacore::gui

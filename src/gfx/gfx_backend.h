@@ -86,6 +86,9 @@
     X(void, present_layer, (GfxTex * layer), (layer))                                                                  \
     X(int, present_backdrops, (const float* rects, int n), (rects, n))                                                 \
     X(void, present_layer_below, (GfxTex * layer), (layer))                                                            \
+    X(void, viewport_present, (const GfxVpDraw* d, void* hwnd, uint32_t w, uint32_t h), (d, hwnd, w, h))               \
+    X(void, viewport_forget, (void* hwnd), (hwnd))                                                                     \
+    X(int, viewports_ready, (void), ())                                                                                \
     X(void, finish, (void), ())                                                                                        \
     X(void, set_sync_pipelines, (int on), (on))                                                                        \
     X(uint32_t, failures, (void), ())                                                                                  \

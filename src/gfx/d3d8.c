@@ -7106,3 +7106,23 @@ void d3d8_setup(void)
     g_vtbl[O_IB] = make_vtbl("IDirect3DIndexBuffer8", kIB);
     g_vtbl[O_SURFACE] = make_vtbl("IDirect3DSurface8", kSurface);
 }
+
+/* The back end's GPU texture behind a Direct3D 8 texture or surface a plugin (ImGui's font atlas too) holds, for the ImGui
+ * viewports (gui.cpp): NULL when it has none (a system-memory texture, or an object that isn't a texture). */
+GfxTex* d3d8_texture_gpu(uint32_t p)
+{
+    Obj* o = obj(p);
+    if (!o)
+        return NULL;
+    uint32_t tp = p;
+    if (o->container) {
+        tp = o->container;
+        o = obj(tp);
+    }
+    if (!o || (o->kind != O_TEXTURE && o->kind != O_CUBE) || !o->gpu)
+        return NULL;
+    /* what the game wrote since its last draw goes up now (the map DATs an addon fills through CreateTexture and
+     * LockRect are never drawn by the game); a texture pack's replacement comes back from here too */
+    int kind = 0;
+    return texture_for_draw(tp, &kind);
+}

@@ -329,8 +329,8 @@ static ImVec2 GetItemRectMin(void*) { return std::bit_cast<ImVec2>(ImGui::GetIte
 static ImVec2 GetItemRectMax(void*) { return std::bit_cast<ImVec2>(ImGui::GetItemRectMax()); }
 static ImVec2 GetItemRectSize(void*) { return std::bit_cast<ImVec2>(ImGui::GetItemRectSize()); }
 static ImGuiViewport* GetMainViewport(void*) { return reinterpret_cast<ImGuiViewport*>(ImGui::GetMainViewport()); }
-static ImDrawList* GetBackgroundDrawList(void*, ImGuiViewport* a0) { return reinterpret_cast<ImDrawList*>(ImGui::GetBackgroundDrawList(in(a0))); }
-static ImDrawList* GetForegroundDrawList(void*, ImGuiViewport* a0) { return reinterpret_cast<ImDrawList*>(ImGui::GetForegroundDrawList(in(a0))); }
+static ImDrawList* GetBackgroundDrawList(void*, ImGuiViewport* a0) { return reinterpret_cast<ImDrawList*>(ImGui::GetBackgroundDrawList(a0 != nullptr ? in(a0) : static_cast<::ImGuiViewport*>(layout::current_viewport()))); }
+static ImDrawList* GetForegroundDrawList(void*, ImGuiViewport* a0) { return reinterpret_cast<ImDrawList*>(ImGui::GetForegroundDrawList(a0 != nullptr ? in(a0) : static_cast<::ImGuiViewport*>(layout::current_viewport()))); }
 static bool IsRectVisible(void*, const ImVec2& a0) { return ImGui::IsRectVisible(in(a0)); }
 static bool IsRectVisible(void*, const ImVec2& a0, const ImVec2& a1) { return ImGui::IsRectVisible(in(a0), in(a1)); }
 static double GetTime(void*) { return ImGui::GetTime(); }

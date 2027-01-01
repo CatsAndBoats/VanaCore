@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -250,7 +250,9 @@ exit /b 0</Command>
     <ClCompile Include="bare_ground.cpp" />
     <ClCompile Include="grass_floors.cpp" />
     <ClCompile Include="gui.cpp" />
+    <ClCompile Include="viewports.cpp" />
     <ClCompile Include="layout.cpp" />
+    <ClCompile Include="layout_viewports.cpp" />
     <ClCompile Include="layout_saved.cpp" />
     <ClCompile Include="objectscale.cpp" />
     <ClCompile Include="mousespace.cpp" />

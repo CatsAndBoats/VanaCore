@@ -17263,11 +17263,51 @@ static int g_shaders_failed;
 int gfx12_shaders_failed(void) { return g_shaders_failed; }
 int gfx12_device_refused(void) { return g_device_refused; }
 
+/* --- VanaCore's ImGui viewports: the second screen's window (gui.cpp), its swap chains and pipeline in
+ * gfx_d3d12_viewport.c; the device, queue and heaps it draws with are handed over here ------------------------- */
+#ifdef VANACORE
+#include "gfx_d3d12_viewport.h"
+static Gfx12VpEnv vp12_env_make(int32_t i) { Gfx12VpEnv e; memset(&e, 0, sizeof e); e.dev = g_dev; return e; }
+static int32_t vp12_rtv_alloc(void) { return heap_alloc(&g_rtv); }
+static void vp12_rtv_free(int32_t slot) { heap_free(&g_rtv, slot); }
+static D3D12_CPU_DESCRIPTOR_HANDLE vp12_rtv_cpu(int32_t slot) { return heap_cpu(&g_rtv, slot); }
+static int vp12_tex_srv(const GfxTex* t) { return t ? t->srv : -1; }
+static uint64_t vp12_submit(ID3D12GraphicsCommandList* l)
+{
+    ID3D12CommandQueue* q = present_queue();
+    ID3D12CommandQueue_Wait(q, g_fence, g_fence_value); /* the main frame's textures and uploads have run */
+    ID3D12CommandList* cl = (ID3D12CommandList*)l;
+    ID3D12CommandQueue_ExecuteCommandLists(q, 1, &cl);
+    ID3D12CommandQueue_Signal(q, g_pfence, ++g_pvalue);
+    return g_pvalue;
+}
+static void vp12_env(void)
+{
+    Gfx12VpEnv e = vp12_env_make(0);
+    e.dev = g_dev, e.factory = g_factory, e.root = g_root, e.lost = g_lost_said;
+    e.queue = present_queue(), e.fence = g_fence, e.fence_value = g_fence_value, e.pfence = g_pfence;
+    e.srv_heap = g_srv.heap, e.samp_heap = g_samp.heap, e.srv_gpu = g_srv.gpu, e.samp_gpu = g_samp.gpu, e.present_samp = g_present_samp;
+    e.compile = &compile, e.wait_fence = &pfence_wait, e.idle = &pqueue_idle, e.gpu_log = &gpu_log_line, e.gpu_lost = &gpu_lost;
+    e.tex_srv = &vp12_tex_srv, e.rtv_alloc = &vp12_rtv_alloc, e.rtv_free = &vp12_rtv_free, e.rtv_cpu = &vp12_rtv_cpu, e.submit = &vp12_submit;
+    gfx12_vp_set_env(&e);
+}
+int gfx12_viewports_ready(void) { vp12_env(); return gfx12_vp_ready(); }
+void gfx12_viewport_forget(void* hwnd) { gfx12_vp_forget(hwnd); }
+void gfx12_viewport_present(const GfxVpDraw* d, void* hwnd, uint32_t w, uint32_t h) { vp12_env(); gfx12_vp_present(d, hwnd, w, h); }
+#else
+static void gfx12_viewport_present(const GfxVpDraw* d, void* hwnd, uint32_t w, uint32_t h) { (void)d, (void)hwnd, (void)w, (void)h; }
+static void gfx12_viewport_forget(void* hwnd) { (void)hwnd; }
+static int gfx12_viewports_ready(void) { return 0; }
+#endif
+
 /* what gfx_init made, let go when it fails partway (nothing has drawn with any of it yet), and the last of gfx_shutdown's
  * teardown: the device's count left, 0 once it's gone */
 static ULONG unmake_device(void)
 {
     ULONG held = 0;
+#ifdef VANACORE
+    gfx12_vp_release_all();
+#endif
     if (g_dummy)
         ID3D12Resource_Release(g_dummy), g_dummy = NULL;
     Heap* heaps[] = { &g_srv, &g_samp, &g_rtv, &g_dsv };

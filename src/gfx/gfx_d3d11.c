@@ -6470,4 +6470,30 @@ int gfx_init(void* window, int vsync)
     return 1;
 }
 
+/* --- VanaCore's ImGui viewports: the second screen's window (gui.cpp), its swap chains and pipeline in
+ * gfx_d3d11_viewport.c; the device, context and states it draws with are handed over here ------------------------ */
+#ifdef VANACORE
+#include "gfx_d3d11_viewport.h"
+static ID3D11ShaderResourceView* vp11_tex_srv(const GfxTex* t) { return t ? t->srv : NULL; }
+static void vp11_env(void)
+{
+    static Gfx11VpEnv env;
+    env.dev = g_dev, env.ctx = g_ctx, env.factory = g_factory;
+    env.raster_scissor = g_raster_scissor, env.depth_off = g_depth_off, env.blend_alpha = g_blend_alpha, env.linear = g_linear;
+    env.tex_slot = T_TEX2D;
+    env.bound_forget = &bound_forget, env.removed = &removed, env.targets_bound = &g_targets_bound, env.compile = &compile, env.tex_srv = &vp11_tex_srv;
+    gfx11_vp_set_env(&env);
+}
+int gfx11_viewports_ready(void) { vp11_env(); return gfx11_vp_ready(); }
+void gfx11_viewport_forget(void* hwnd) { gfx11_vp_forget(hwnd); }
+void gfx11_viewport_present(const GfxVpDraw* d, void* hwnd, uint32_t w, uint32_t h) { vp11_env(); gfx11_vp_present(d, hwnd, w, h); }
+#else
+void gfx11_viewport_present(const GfxVpDraw* d, void* hwnd, uint32_t w, uint32_t h)
+{
+    (void)d, (void)hwnd, (void)w, (void)h;
+}
+void gfx11_viewport_forget(void* hwnd) { (void)hwnd; }
+int gfx11_viewports_ready(void) { return 0; }
+#endif
+
 GFX_BACKEND_TABLE(gfx11_backend)
