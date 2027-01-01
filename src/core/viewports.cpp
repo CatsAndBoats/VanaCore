@@ -1206,6 +1206,68 @@ void present_viewports()
     }
 }
 
+// Turning [client] imgui.viewports off while the game runs: close the screen and put every panel back in the game,
+// where it last rested there; the saved panel list (config\viewports.ini) stays, so turning it on again brings them
+// back. Called at the start of a frame (begin_frame), before NewFrame.
+void vp_screen_teardown()
+{
+    ImGuiViewport* main_vp = ImGui::GetMainViewport();
+    const ImGuiID sid = layout::screen_viewport();
+    ImGuiViewportP* svp = nullptr;
+    for (ImGuiViewport* v : GImGui->Viewports)
+        if (v != nullptr && ((sid != 0 && v->ID == sid) || vp_is_screen(v)))
+            svp = static_cast<ImGuiViewportP*>(v);
+    const std::set<std::string> names = layout::screen_names();
+    for (const std::string& nm : names) {
+        const char* name = nm.c_str();
+        if (ImGuiWindow* w = ImGui::FindWindowByName(name)) {
+            float lx = 0.0f, ly = 0.0f;
+            if (layout::last_main_pos(nm, lx, ly))
+                w->Pos = ImVec2(lx, ly);
+            if (main_vp != nullptr && w->Viewport != nullptr && w->Viewport != main_vp)
+                ImGui::SetWindowViewport(w, static_cast<ImGuiViewportP*>(main_vp));
+        }
+        layout::screen_set(name, false);
+    }
+    ImGuiWindow* host = ImGui::FindWindowByName(kVpScreenName);
+    if (host != nullptr && main_vp != nullptr && host->Viewport != nullptr && host->Viewport != main_vp)
+        ImGui::SetWindowViewport(host, static_cast<ImGuiViewportP*>(main_vp));
+    if (svp != nullptr && svp->PlatformWindowCreated)
+        ImGui::DestroyPlatformWindow(svp);
+    layout::screen_viewport(0);
+    g_vp_screen_loaded = false;
+    g_vp_save_due = 0;
+}
+
+void vp_live_impl(ImGuiIO& io)
+{
+    if (!g_viewports || g_viewports_asked)
+        return;
+    vp_screen_teardown();
+    g_viewports = false;
+    g_viewports_decided = true;
+    io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
+    io.BackendFlags &= ~(ImGuiBackendFlags_PlatformHasViewports | ImGuiBackendFlags_RendererHasViewports |
+                         ImGuiBackendFlags_HasMouseHoveredViewport);
+    log::write(L"ImGui viewports: off ([client] imgui.viewports=0): the second screen is closed, its panels are back in the game");
+}
+
+// [client] imgui.viewports was read again after vanacore.ini changed (/vana, the launcher): on applies from the
+// next frame (vp_decide), off from the next frame's start (vp_live_impl). Any thread that may change the ini.
+void viewports_reload(const wchar_t* ini)
+{
+    if (ini == nullptr || gui_ctx() == nullptr)
+        return;
+    const bool asked = GetPrivateProfileIntW(L"client", L"imgui.viewports", 0, ini) != 0;
+    if (asked == g_viewports_asked)
+        return;
+    g_viewports_asked = asked;
+    if (asked) {
+        g_viewports_decided = false;
+        g_vp_wait = 0;
+    }
+}
+
 } // namespace vp_detail
 
 bool vp_detached(const ImGuiWindow* window) { return vp_detail::vp_detached(window); }
@@ -1216,5 +1278,7 @@ void vp_frame_hovered() { vp_detail::vp_frame_hovered(); }
 bool vp_mouse_units(ImVec2& out) { return vp_detail::vp_mouse_units(out); }
 void vp_screen_frame() { vp_detail::vp_screen_frame(); }
 void present_viewports() { vp_detail::present_viewports(); }
+void vp_live(ImGuiIO& io) { vp_detail::vp_live_impl(io); }
+void viewports_reload(const wchar_t* ini) { vp_detail::viewports_reload(ini); }
 
 } // namespace vanacore::gui

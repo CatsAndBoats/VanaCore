@@ -879,15 +879,16 @@ void begin_frame(void* device, HWND window, unsigned width, unsigned height, uns
                           static_cast<float>(game_height)); // VanaCore's addons: in the interface's pixels
     width = game_width;
     height = game_height;
-    if (g_viewports)
-        vp_frame_geometry(window, width, height);
     ImGuiIO& io = ImGui::GetIO();
     if (device != g_device) {
         release();
         g_device = device;
     }
+    vp_live(io); // [client] imgui.viewports=0 while the game runs: close the screen
     if (!g_viewports_decided)
         vp_decide(io);
+    if (g_viewports)
+        vp_frame_geometry(window, width, height);
     if (g_viewports)
         io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable; // (a plugin may have written ConfigFlags without it)
     // the IME's window, placed at the text box being typed in

@@ -26,5 +26,7 @@ void vp_frame_hovered();
 bool vp_mouse_units(ImVec2& out);
 void vp_screen_frame();
 void vp_key_event(ImGuiIO& io, WPARAM wparam, LPARAM lparam, bool down);
+void vp_live(ImGuiIO& io);
+void viewports_reload(const wchar_t* ini);
 
 } // namespace vanacore::gui

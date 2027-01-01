@@ -39,7 +39,7 @@ constexpr Row kRows[] = {
     // /vana's Client > ImGui: read once as the game starts, so it's set here
     {Row::kDropDown, L"client", L"imgui.font", L"", L"Addon windows font", L"The font addons' and plugins' windows use, from the game's next start", -1, 6},
     // VanaCore.Core.dll's second screen (src\core\gui.cpp): one window of its own for addon panels, on another monitor
-    {Row::kSwitch, L"client", L"imgui.viewports", L"0", L"Second screen window", L"A window of its own, on another monitor: add an addon's panel to it from its \"add panel...\" menu, and \"back\" to bring it into the game again (Direct3D 12 or 11). From the game's next start"},
+    {Row::kSwitch, L"client", L"imgui.viewports", L"0", L"Second screen window", L"A window of its own, on another monitor: add an addon's panel to it from its \"add panel...\" menu, and \"back\" to bring it into the game again (Direct3D 12 or 11). Applies while the game is running"},
     // as /vana's Client > Developer > Logging has them (GPU crash data is there only: it reduces FPS), and Game Options > Chat's
     // Save chat logs
     {Row::kHeading, nullptr, nullptr, nullptr, L"Logging", nullptr},

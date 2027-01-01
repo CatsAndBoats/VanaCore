@@ -97,6 +97,7 @@
 #include "gui.hpp"
 #include "cutscene.hpp"
 #include "layout.hpp"
+#include "viewports.hpp"
 #include "hideui.hpp"
 #include "imports.hpp"
 #include "input.hpp"
@@ -1325,6 +1326,7 @@ void check_settings()
     hideui::reload(g_ini.c_str());
     cutscene::reload(g_ini.c_str());
     layout::reload(g_ini.c_str());
+    gui::viewports_reload(g_ini.c_str()); // [client] imgui.viewports: the second screen opens/closes now
     itemcount::reload(g_ini.c_str());
     itemlist::reload(g_ini.c_str());
     spelllist::reload(g_ini.c_str());
