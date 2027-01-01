@@ -111,6 +111,8 @@ void d3d8_set_fill_mode(int mode);
 void d3d8_set_untextured(int on);
 /* [graphics] relief: a pack's paving depth, kerbs and world-laid paving on (vanacore_gfx_set_relief) */
 void d3d8_set_relief(int on);
+/* ... its own texture pack: ahead of the others, and only while it's on. At the start or while the game runs (d3d8_relief.h) */
+void d3d8_relief_pack(const char* dir);
 /* [graphics] effects.grab: the game's screen-grab particles (a spell's heat haze) drawn from one copy of the scene a frame, no
  * render target changed for each (d3d8_grab.h; vanacore_gfx_set_grab); 0 as the game draws them */
 void d3d8_set_grab(int on);

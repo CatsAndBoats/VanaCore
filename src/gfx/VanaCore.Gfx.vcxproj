@@ -98,6 +98,7 @@
     <ClInclude Include="d3d8_build.h" />
     <ClInclude Include="d3d8_fe.h" />
     <ClInclude Include="d3d8_fethread.h" />
+    <ClInclude Include="d3d8_packs.h" />
     <ClInclude Include="d3d8_parts.h" />
     <ClInclude Include="d3d8_casters.h" />
     <ClInclude Include="d3d8_scene_early.h" />
@@ -126,6 +127,7 @@
     <ClInclude Include="d3d8_water_tris.h" />
     <ClInclude Include="d3d8_chatfont.h" />
     <ClInclude Include="d3d8_kerb.h" />
+    <ClInclude Include="d3d8_relief.h" />
     <ClInclude Include="d3d8_sight.h" />
     <ClInclude Include="gfx_d3d11_sight.h" />
     <ClInclude Include="gfx_d3d12_sight.h" />

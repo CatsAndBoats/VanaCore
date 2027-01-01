@@ -710,6 +710,7 @@ void apply_glow(When when)
 #include "graphics_rain.h"
 #include "graphics_names.h"
 #include "graphics_sky.h"
+#include "graphics_relief.h"
 
 void apply_live(When when)
 {
@@ -1049,17 +1050,7 @@ void apply_live(When when)
         said = plain;
         vanacore_gfx_set_untextured(plain ? 1 : 0);
     }
-    // [graphics] relief=0|1 (Stone Relief, experimental): a texture pack's paving given depth (the parallax, from its .h.dds height
-    // maps, with [graphics.effects] pom), kerbs where one paving meets another (kerbs_<zone>.bin) and its paving laid by the world
-    // (<hash>_<w>x<h>.uv) - all of them off by default; the pack's textures and normal maps show either way
-    {
-        const bool relief = flag(L"relief", false);
-        static bool said = false;
-        if (relief != said && when != When::Quiet)
-            log::write(relief ? L"Graphics: stone relief on (relief)" : L"Graphics: stone relief off (relief)");
-        said = relief;
-        vanacore_gfx_set_relief(relief ? 1 : 0);
-    }
+    read_relief(when); // [graphics] relief: Stone Relief (graphics_relief.h)
     // [graphics] effects.grab=0|1 (on by default): the game's screen-grab particles (a spell's heat haze: Valor Minuet's) drawn from
     // one copy of the scene a frame, no render target changed for each (src/gfx/d3d8_grab.h); 0 as the game draws them
     {
@@ -1397,7 +1388,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     if (!drawlog.empty() && log::enabled())
         set_env("FFXI_DRAWLOG", narrow(resolve(drawlog), CP_ACP));
 
-    // tex_debug=<folder>: every texture the game uploads, as it goes up (see d3d8.c texture_replacement)
+    // tex_debug=<folder>: every texture the game uploads, as it goes up (see d3d8_packs.h texture_replacement)
     const std::wstring tex_debug = read(L"graphics", L"tex_debug");
     if (!tex_debug.empty()) {
         const std::wstring folder = resolve(tex_debug);
@@ -1413,12 +1404,7 @@ void install(const wchar_t* ini, const wchar_t* install_dir)
     if (!normalmap.empty())
         set_env("FFXI_NORMALMAP", narrow(normalmap, CP_ACP));
 
-    // Stone Relief's own textures (relief_pack.hpp), with relief on at the start: ahead of textures=, so its paving is drawn
-    if (flag(L"relief", false)) {
-        const std::wstring relief = relief_pack::folder(g_dir);
-        if (!relief.empty())
-            vanacore_gfx_texture_pack(narrow(relief, CP_ACP).c_str());
-    }
+    relief_at_start(); // Stone Relief's own textures: ahead of textures=, so its paving is drawn
     // textures=<folder>[;<folder>...]
     const std::wstring textures = read(L"graphics", L"textures");
     for (size_t start = 0; start < textures.size();) {
@@ -1961,6 +1947,8 @@ Waiting waiting()
     return out;
 }
 
+const char* relief_textures() { return relief_pack::state(g_dir); }
+
 void reload()
 {
     g_ini_time = written_at(g_ini); // this change is applied now: not again when on_frame sees the file changed
@@ -2326,6 +2314,7 @@ void on_frame()
     gamesnow::hide(g_snow_kept_out);
     crowd::apply(g_crowd);
     bumpmap::apply(g_bump);
+    relief_take();
     const bool sharp_names = g_want_sharp_names && !xihdui::yielding;
     const bool sharp_damage = g_want_sharp_damage && !xihdui::yielding;
     if (sharp_names != g_names.sharp || sharp_damage != g_damage.sharp) {

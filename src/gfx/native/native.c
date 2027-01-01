@@ -884,6 +884,12 @@ void vanacore_gfx_set_hide_game_shadows(int on) { IN_TURN(d3d8_set_hide_game_sha
 void vanacore_gfx_set_fill_mode(int mode) { IN_TURN(d3d8_set_fill_mode, (uint32_t)mode); }
 void vanacore_gfx_set_untextured(int on) { IN_TURN(d3d8_set_untextured, (uint32_t)on); }
 void vanacore_gfx_set_relief(int on) { IN_TURN(d3d8_set_relief, (uint32_t)on); }
+static void q_relief_pack(const uint32_t* a, const void* b) { (void)a; d3d8_relief_pack((const char*)b); }
+void vanacore_gfx_relief_pack(const char* folder)
+{
+    if (!d3d8_fe_queue(q_relief_pack, NULL, 0, folder, (uint32_t)strlen(folder) + 1u))
+        d3d8_fe_sync(), d3d8_relief_pack(folder);
+}
 void vanacore_gfx_set_grab(int on) { IN_TURN(d3d8_set_grab, (uint32_t)on); }
 void vanacore_gfx_set_grass(const VanaGrass* in)
 {

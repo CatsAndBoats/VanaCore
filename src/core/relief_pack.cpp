@@ -3,9 +3,13 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <exception>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "log.hpp"
@@ -16,6 +20,12 @@ namespace {
 
 constexpr std::size_t kMaxZip = 128u << 20; // a part is about 40 MB: well over that is not one of ours
 constexpr std::size_t kMaxEntries = 4096;
+
+enum { kIdle, kReading, kDone };
+std::atomic<int> g_reading{kIdle}; // start's thread
+std::mutex g_lock;                 // what it leaves, below
+std::wstring g_found;
+std::string g_read; // the stamp of the zips read (folder), empty before
 
 struct Zip {
     std::wstring name;
@@ -133,6 +143,12 @@ bool unpack(const std::wstring& zip, const std::wstring& to, unsigned& files)
     return true;
 }
 
+void note_read(const std::string& stamp)
+{
+    const std::lock_guard<std::mutex> hold(g_lock);
+    g_read = stamp;
+}
+
 } // namespace
 
 std::wstring folder(const std::wstring& vanacore_dir)
@@ -151,8 +167,10 @@ std::wstring folder(const std::wstring& vanacore_dir)
     CreateDirectoryW(to.c_str(), nullptr);
     const std::wstring stamp_path = to + L"\\.unpacked";
     const std::string stamp = stamp_of(list);
-    if (read_file(stamp_path) == stamp)
+    if (read_file(stamp_path) == stamp) {
+        note_read(stamp);
         return to;
+    }
     // new or changed zips: the folder emptied (no file of an older pack left behind) and unpacked again, the stamp last,
     // so one cut short is unpacked again at the next start
     const DWORD t0 = GetTickCount();
@@ -165,9 +183,53 @@ std::wstring folder(const std::wstring& vanacore_dir)
             return {};
         }
     write_file(stamp_path, stamp);
+    note_read(stamp);
     log::write(L"Graphics: Stone Relief: %u files unpacked from %u zips into %ls (%lu ms)", files,
                static_cast<unsigned>(list.size()), to.c_str(), static_cast<unsigned long>(GetTickCount() - t0));
     return to;
+}
+
+void start(const std::wstring& vanacore_dir)
+{
+    int idle = kIdle;
+    if (!g_reading.compare_exchange_strong(idle, kReading))
+        return;
+    std::thread([vanacore_dir] {
+        std::wstring found;
+        try { // (a zip is read whole, and a game long under way may have no 40 MB in one piece left)
+            found = folder(vanacore_dir);
+        } catch (const std::exception& e) {
+            log::write(L"Graphics: Stone Relief: its textures couldn't be unpacked now (%hs); the next start tries again", e.what());
+        }
+        {
+            const std::lock_guard<std::mutex> hold(g_lock);
+            g_found = found;
+        }
+        g_reading = kDone;
+    }).detach();
+}
+
+bool take(std::wstring& found)
+{
+    if (g_reading != kDone)
+        return false;
+    {
+        const std::lock_guard<std::mutex> hold(g_lock);
+        found.swap(g_found);
+    }
+    g_reading = kIdle;
+    return true;
+}
+
+const char* state(const std::wstring& vanacore_dir)
+{
+    if (g_reading != kIdle)
+        return "reading";
+    const std::vector<Zip> list = zips(vanacore_dir + L"\\textures\\stone-relief");
+    if (list.empty())
+        return "none";
+    const std::lock_guard<std::mutex> hold(g_lock);
+    return g_read.empty() ? "unread" : g_read == stamp_of(list) ? "ready" : "changed";
 }
 
 } // namespace vanacore::relief_pack

@@ -279,6 +279,9 @@ void vanacore_gfx_set_untextured(int on);
 /* [graphics] relief (Stone Relief, experimental): 1 gives a texture pack's paving its depth (the parallax from its height maps), its
  * kerbs where one paving meets another and its world-laid paving (d3d8_kerb.h); 0 (the default) none of them */
 void vanacore_gfx_set_relief(int on);
+/* ... its own texture pack's folder: ahead of the others (vanacore_gfx_texture_pack), and only while it's on. At the start, or
+ * while the game runs */
+void vanacore_gfx_relief_pack(const char* folder);
 /* [graphics] effects.grab: 1 (the default) draws the game's screen-grab particles - a spell's heat haze, each one the scene
  * under it copied into a small target and laid back bent - from one copy of the scene a frame, with no render target changed
  * for each (d3d8_grab.h: Valor Minuet has some 31 a target, and cost 3 ms of GPU a frame on 8); 0 as the game draws them */

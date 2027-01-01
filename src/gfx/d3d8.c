@@ -458,6 +458,7 @@ typedef struct PackEntry
     char* path;
     GfxTex* tex;
     uint8_t tried; /* loaded, or failed to */
+    uint8_t relief; /* Stone Relief's own pack's (relief_off) */
 } PackEntry;
 
 static PackEntry* g_pack;
@@ -486,6 +487,7 @@ typedef struct NormEntry
     GfxTex* tex;
     uint8_t tried;
     uint8_t height; /* a height map (.h.dds: DXT5, the height in its alpha, 1 the top), not a normal map */
+    uint8_t relief; /* as PackEntry's */
 } NormEntry;
 static NormEntry* g_nrm;
 static uint32_t g_nnrm;
@@ -499,6 +501,9 @@ static int normal_map_mode(void)
     return g_nmap_mode;
 }
 static int g_texlog = -1;
+static int g_relief; /* [graphics] relief (Stone Relief, experimental): its own pack, the parallax, kerbs and world-laid paving (d3d8_kerb.h) */
+static int g_relief_reading; /* d3d8_texture_pack is reading that pack (d3d8_relief.h) */
+static int relief_off(uint8_t relief) { return relief && !g_relief; } /* an entry of that pack's while relief is off: not there */
 
 void d3d8_texture_pack(const char* dir)
 {
@@ -533,7 +538,7 @@ void d3d8_texture_pack(const char* dir)
             char* np = (char*)malloc(pn);
             snprintf(np, pn, "%s%c%s", dir, plat_path_sep, name);
             g_nrm = (NormEntry*)realloc(g_nrm, (g_nnrm + 1) * sizeof *g_nrm);
-            g_nrm[g_nnrm++] = (NormEntry){ hash, w, h, np, NULL, 0, (uint8_t)(ext[0] == 'h') };
+            g_nrm[g_nnrm++] = (NormEntry){ hash, w, h, np, NULL, 0, (uint8_t)(ext[0] == 'h'), (uint8_t)g_relief_reading };
             continue;
         }
         if (strcmp(ext, "dds") || strlen(name) < 16)
@@ -542,7 +547,7 @@ void d3d8_texture_pack(const char* dir)
         size_t n = strlen(dir) + strlen(name) + 2;
         char* path = (char*)malloc(n);
         snprintf(path, n, "%s%c%s", dir, plat_path_sep, name);
-        PackEntry e = { hash, w, h, pad, pad_min, NULL, 0, path, NULL, 0 };
+        PackEntry e = { hash, w, h, pad, pad_min, NULL, 0, path, NULL, 0, (uint8_t)g_relief_reading };
         char gp[1100];
         snprintf(gp, sizeof gp, "%.*s.glyphs", (int)(strlen(path) - 4), path);
         FILE* gf = fopen(gp, "r");
@@ -561,128 +566,7 @@ void d3d8_texture_pack(const char* dir)
     rt_log("[recomp] textures: %u replacement%s from %s\n", added, added == 1 ? "" : "s", dir);
 }
 
-/* A DDS file's texture: DXT1/3/5 only, every level in the file. NULL if it is not one. */
-static GfxTex* load_dds(const char* path)
-{
-    size_t size = 0;
-    unsigned char* f = plat_read_file(path, &size);
-    GfxTex* t = NULL;
-    uint32_t fmt = 0, w = 0, h = 0, levels = 0;
-    if (f && size >= 128 && !memcmp(f, "DDS ", 4) && (f[80] & 4))
-    {
-        h = (uint32_t)f[12] | f[13] << 8 | f[14] << 16 | (uint32_t)f[15] << 24;
-        w = (uint32_t)f[16] | f[17] << 8 | f[18] << 16 | (uint32_t)f[19] << 24;
-        levels = (uint32_t)f[28] | f[29] << 8;
-        fmt = FOURCC(f[84], f[85], f[86], f[87]);
-    }
-    uint32_t blk = fmt_block(fmt);
-    if (blk && w && h && w <= 16384 && h <= 16384)
-    {
-        levels = levels ? levels : 1;
-        size_t off = 128, need = 0;
-        for (uint32_t l = 0; l < levels; ++l)
-            need += (size_t)((((w >> l) ? (w >> l) : 1) + 3) / 4) * ((((h >> l) ? (h >> l) : 1) + 3) / 4) * blk;
-        if (off + need <= size && (t = gfx_tex_create(GFX_TEX_2D, fmt, w, h, levels, GFX_USE_SAMPLE)))
-            for (uint32_t l = 0; l < levels; ++l)
-            {
-                uint32_t lw = (w >> l) ? (w >> l) : 1, lh = (h >> l) ? (h >> l) : 1;
-                gfx_tex_upload(t, 0, l, f + off, (lw + 3) / 4 * blk);
-                off += (size_t)((lw + 3) / 4) * ((lh + 3) / 4) * blk;
-            }
-    }
-    if (!t)
-        rt_log("[recomp] textures: %s is not a DXT1/3/5 DDS with its levels; not used\n", path);
-    free(f);
-    return t;
-}
-
-/* The replacement for a texture whose first level was just uploaded, or NULL; *pad its entry's, *fwd its kForward steps. */
-static GfxTex* texture_replacement(const Obj* t, const Obj* level0, uint32_t* pad, uint32_t* pad_min, const PackEntry** entry,
-    GfxTex** nrm, GfxTex** hgt, uint8_t* fwd)
-{
-    *pad = *pad_min = 0, *entry = NULL, *nrm = *hgt = NULL, *fwd = 0;
-    if (g_texlog < 0)
-        g_texlog = getenv("FFXI_TEXLOG") && getenv("FFXI_TEXLOG")[0] == '1';
-    if (t->kind != O_TEXTURE)
-        return NULL;
-    int sized = g_texlog;
-    for (uint32_t i = 0; i < g_npack && !sized; ++i)
-        sized = g_pack[i].w == t->width && g_pack[i].h == t->height;
-    for (uint32_t i = 0; i < g_nnrm && !sized; ++i)
-        sized = g_nrm[i].w == t->width && g_nrm[i].h == t->height;
-    for (size_t i = 0; i < sizeof kForward / sizeof kForward[0] && !sized; ++i)
-        sized = kForward[i].w == t->width && kForward[i].h == t->height;
-    if (!sized)
-        sized = uvw_sized(t->width, t->height); /* a world mapping alone (.uv): hashed for uvw_upload */
-    if (!sized)
-        return NULL;
-    uint32_t pitch = fmt_pitch(level0->format, level0->width), blk = fmt_block(level0->format);
-    size_t n = (size_t)pitch * (blk ? (level0->height + 3) / 4 : level0->height);
-    const uint8_t* p = GUEST_PTR(level0->mem);
-    uint64_t hash = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < n; ++i)
-        hash = (hash ^ p[i]) * 0x100000001b3ull;
-    g_repl_hash = hash;
-    for (size_t i = 0; i < sizeof kForward / sizeof kForward[0]; ++i)
-        if (kForward[i].hash == hash && kForward[i].w == t->width && kForward[i].h == t->height)
-        {
-            *fwd = (uint8_t)kForward[i].steps;
-            rt_log("[recomp] textures: %ux%u %016llx drawn %u ZBIAS steps nearer\n", t->width, t->height, (unsigned long long)hash,
-                kForward[i].steps);
-        }
-    for (uint32_t i = 0; i < g_nnrm && normal_map_mode(); ++i)
-    {
-        NormEntry* e = &g_nrm[i];
-        GfxTex** slot = e->height ? hgt : nrm; /* (a normal map and a height map: both) */
-        if (*slot || e->hash != hash || e->w != t->width || e->h != t->height)
-            continue; /* the first pack's that loads, as the replacements below: a later pack's never over it */
-        if (!e->tried)
-        {
-            e->tried = 1;
-            e->tex = load_dds(e->path);
-            if (e->tex)
-                rt_log("[recomp] textures: %ux%u %016llx has the %s map %s\n", t->width, t->height, (unsigned long long)hash,
-                    e->height ? "height" : "normal", e->path);
-        }
-        *slot = e->tex;
-        if (*nrm && *hgt)
-            break;
-    }
-    for (uint32_t i = 0; i < g_npack; ++i)
-    {
-        PackEntry* e = &g_pack[i];
-        if (e->hash != hash || e->w != t->width || e->h != t->height)
-            continue;
-        if (!e->tried)
-        {
-            e->tried = 1;
-            e->tex = load_dds(e->path);
-            if (e->tex)
-                rt_log("[recomp] textures: %ux%u %016llx replaced by %s\n", t->width, t->height, (unsigned long long)hash, e->path);
-        }
-        *pad = e->pad, *pad_min = e->pad_min, *entry = e;
-        return e->tex;
-    }
-    if (g_texlog)
-        rt_log("[recomp] textures: %ux%u format %08x hash %016llx texture %08x (no replacement)\n", t->width, t->height,
-            t->format, (unsigned long long)hash, t->guest);
-    if (g_texlog && getenv("FFXI_TEXDUMP")) /* ... and the level itself, to make a replacement from */
-    {
-        char dp[512];
-        snprintf(dp, sizeof dp, "%s/%016llx.bin", getenv("FFXI_TEXDUMP"), (unsigned long long)hash);
-        FILE* df = fopen(dp, "rb");
-        if (df) /* dumped already */
-            fclose(df);
-        else if ((df = fopen(dp, "wb")) != NULL)
-        {
-            fwrite(p, 1, n, df), fclose(df);
-            snprintf(dp, sizeof dp, "%s/index.txt", getenv("FFXI_TEXDUMP"));
-            if ((df = fopen(dp, "a")) != NULL)
-                fprintf(df, "%016llx %ux%u %08x\n", (unsigned long long)hash, t->width, t->height, t->format), fclose(df);
-        }
-    }
-    return NULL;
-}
+#include "d3d8_packs.h" /* load_dds, texture_replacement: what a texture pack has for a texture the game uploaded */
 
 /* A texture about to be drawn with: levels written since their last upload go up first. */
 static GfxTex* texture_for_draw(uint32_t p, int* kind)
@@ -870,7 +754,6 @@ static int g_fill_mode;
 /* [graphics] untextured (d3d8_set_untextured): the world's opaque draws take a plain white texel for their base texture
  * (world_look); g_plain is that texel's texture, made at the first such draw and let go with the device */
 static int g_untextured;
-static int g_relief; /* [graphics] relief (Stone Relief, experimental): the parallax, kerbs and world-laid paving (d3d8_kerb.h) */
 static GfxTex* g_plain;
 /* ... into this layer of the window's size (ui_layer_bound) */
 static GfxTex* g_ui_layer;
@@ -6037,7 +5920,6 @@ void d3d8_set_hide_game_shadows(int on) { g_hide_game_shadows = on; }
 void d3d8_set_fill_mode(int mode) { g_fill_mode = mode == 1 || mode == 2 ? mode : 0; }
 
 void d3d8_set_untextured(int on) { g_untextured = on != 0; }
-void d3d8_set_relief(int on) { g_relief = on != 0; }
 
 static uint32_t g_seek;   /* the piece the caster pass is drawing (d3d8_set_seek), 0 none */
 static uint16_t g_seek_n; /* ... the draws of it so far */
@@ -6119,6 +6001,7 @@ static void window_look(GfxDraw* d, int window_scaled, int window_tinted)
 
 #include "d3d8_chatfont.h" /* chatfont_keep, _cover, _laid: [client] chat.font's glyphs, at the screen's own pixels */
 #include "d3d8_kerb.h"     /* kerb_after: VanaCore's kerbs where the paving changes, drawn after the frame's first relief paving */
+#include "d3d8_relief.h"   /* d3d8_set_relief, d3d8_relief_pack: Stone Relief's own textures, on and off while the game runs */
 #include "d3d8_sundisc.h"  /* sundisc_after: [graphics.effects] sun_disc, a disc drawn after the game's sun glow */
 #include "d3d8_glow_depth.h" /* glow_depth: a solid glowing or see-through body's depth into the world's */
 #include "d3d8_ride_trees.h" /* ride_tree_depth: a ride's trees into the scene's depth */

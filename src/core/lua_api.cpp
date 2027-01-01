@@ -3863,6 +3863,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "birds_count", &graphics_birds_count);
     set_function(L, "sky_clouds", &graphics_sky_clouds);
     set_function(L, "sand_here", &graphics_sand_here);
+    set_function(L, "relief_textures", &graphics_relief_textures);
     lua_setfield(L, -2, "graphics");
 
     lua_newtable(L);
