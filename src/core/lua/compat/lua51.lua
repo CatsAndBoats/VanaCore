@@ -7,16 +7,18 @@
 -- Each 5.1 function becomes a function whose registers are locals and whose jumps are gotos. A register that a closure
 -- captures (the MOVE after a CLOSURE) is a one-slot table instead, which the closure keeps: CLOSE gives the register a
 -- new table holding the same value, as 5.1 closes its open upvalues there, so the closure keeps the old value and the
--- register goes on alone. Results that run to the top of the stack (CALL with C = 0, VARARG with B = 0) go straight
--- into the instruction after that takes them (CALL, TAILCALL, RETURN or SETLIST with B = 0), as luac always places
--- them; anything else gets them through a table. Functions are made inside the function that makes them, so a
--- closure's environment is its maker's, as in 5.1. A chunk without line information (luac -s) is loaded without its
--- own, as LuaJIT's stripped bytecode, so its errors carry no made-up line numbers, as in Windower.
+-- register goes on alone. A function may have 60 upvalues in both Luas, and the helpers below would be one more, so in
+-- a chunk with such a function every box holds them too, and that function takes them from its first. Results that run
+-- to the top of the stack (CALL with C = 0, VARARG with B = 0) go straight into the instruction after that takes them
+-- (CALL, TAILCALL, RETURN or SETLIST with B = 0), as luac always places them; anything else gets them through a table.
+-- Functions are made inside the function that makes them, so a closure's environment is its maker's, as in 5.1. A chunk
+-- without line information (luac -s) is loaded without its own, as LuaJIT's stripped bytecode, so its errors carry no
+-- made-up line numbers, as in Windower.
 --
 -- Returns { load = function (bytes, chunkname) -> function | nil, error } (compat\windower.lua's load_chunk calls it).
 
 local byte, sub, fmt, gsub, find = string.byte, string.sub, string.format, string.gsub, string.find
-local concat, floor, ldexp, huge = table.concat, math.floor, math.ldexp, math.huge
+local concat, floor, ldexp, huge, max, min = table.concat, math.floor, math.ldexp, math.huge, math.max, math.min
 local select, unpack, tonumber, error, pcall = select, unpack, tonumber, error, pcall
 local loadstring, getfenv, dump, tostring, ipairs = loadstring, getfenv, string.dump, tostring, ipairs
 
@@ -33,6 +35,7 @@ local UNM, NOT, LEN, CONCAT, JMP, EQ, LT, LE, TEST, TESTSET, CALL, TAILCALL, RET
 local ARITH = { [ADD] = '+', [SUB] = '-', [MUL] = '*', [DIV] = '/', [MOD] = '%', [POW] = '^' }
 local COMPARE = { [EQ] = '==', [LT] = '<', [LE] = '<=' }
 local FIELDS_PER_FLUSH = 50 -- LFIELDS_PER_FLUSH
+local MAX_UPVALUES = 60 -- LUAI_MAXUPVALUES, and LuaJIT's LJ_MAX_UPVAL
 
 local KEYWORDS = {}
 for word in ('and break do else elseif end false for function goto if in local nil not or repeat return then true ' ..
@@ -164,12 +167,14 @@ local function string_literal(s)
     end) .. '"'
 end
 
-local function read_function(r, globals)
+-- seen: what the chunk has: its globals' names, and full, whether a function has all the upvalues LuaJIT allows
+local function read_function(r, seen)
     local f = { k = {}, name = {}, p = {} }
     r.string() -- source
     r.int() -- linedefined
     r.int() -- lastlinedefined
     f.nups, f.numparams, f.is_vararg, f.maxstack = r.byte(), r.byte(), r.byte(), r.byte()
+    seen.full = seen.full or f.nups >= MAX_UPVALUES
     local n = r.int()
     if n * 4 > r.left() then
         error('unexpected end', 0)
@@ -195,7 +200,7 @@ local function read_function(r, globals)
         end
     end
     for i = 0, r.int() - 1 do
-        f.p[i] = read_function(r, globals)
+        f.p[i] = read_function(r, seen)
     end
     n = r.int() -- line info
     f.lines = n > 0
@@ -214,7 +219,7 @@ local function read_function(r, globals)
         if op == GETGLOBAL or op == SETGLOBAL then
             local name = f.name[floor(code[pc] / 16384)]
             if name ~= nil then
-                globals[#globals + 1] = name
+                seen[#seen + 1] = name
             end
         end
     end
@@ -241,16 +246,23 @@ end
 
 local write_function
 
--- P: the prefix of every made name (no global starts with it)
-write_function = function (f, P)
+-- P: the prefix of every made name (no global starts with it). full: every box holds the helpers as its second item
+write_function = function (f, P, full)
     local code, k = f.code, f.k
     local n = #code
     local H = P .. 'H'
+    local function box(value) -- a new box holding it ('' for nil)
+        if full then
+            return '{' .. (value ~= '' and value or 'nil') .. ', ' .. H .. '}'
+        end
+        return '{' .. value .. '}'
+    end
 
     -- Which words are data (the upvalue words after CLOSURE, the C word after SETLIST), where jumps land and which
     -- registers a closure captures
     local data, target, boxed = {}, {}, {}
     local open_results = false
+    local widest = 0 -- the most registers one instruction lists: each takes another slot in LuaJIT
     local pc = 1
     while pc <= n do
         local op, a, b, c, bx, sbx = decode(code[pc])
@@ -287,13 +299,19 @@ write_function = function (f, P)
         elseif (op == CALL and c == 0) or (op == VARARG and b == 0) then
             open_results = true
         end
+        if op == CONCAT then
+            widest = max(widest, c - b + 1)
+        elseif op == CALL or op == TAILCALL or op == RETURN then
+            widest = max(widest, b, op == CALL and c or 0)
+        end
         pc = pc + 1
     end
 
-    -- Register r's variable: a local, or past 150 registers a field of one table (LuaJIT allows 200 locals); a captured
-    -- one holds its box
+    -- Register r's variable: a local, or a field of one table past 150 registers, or past as many as leave room for
+    -- the widest instruction (LuaJIT allows 200 locals and 250 slots); a captured one holds its box
     local np = f.numparams
-    local spill = f.maxstack > 150 and 150 or 256
+    local room = max(np, min(150, 235 - widest))
+    local spill = f.maxstack > room and room or 256
     if np > spill then
         error('too many parameters', 0)
     end
@@ -345,6 +363,9 @@ write_function = function (f, P)
         params[#params + 1] = '...'
     end
     put('function(' .. concat(params, ', ') .. ')')
+    if f.nups >= MAX_UPVALUES then
+        put('local ' .. H .. ' = ' .. P .. 'u0[2]') -- for the functions in it too
+    end
     local names, values = {}, {}
     local function declare(name, value)
         names[#names + 1], values[#values + 1] = name, value
@@ -355,7 +376,7 @@ write_function = function (f, P)
             value = '{n = ' .. H .. '.select("#", ...), ...}'
         end
         if boxed[r] then
-            declare(slot(r), r < np and '{' .. P .. 'r' .. r .. '}' or '{' .. (value ~= 'nil' and value or '') .. '}')
+            declare(slot(r), box(r < np and P .. 'r' .. r or value ~= 'nil' and value or ''))
         elseif r >= np then
             declare(slot(r), value)
         end
@@ -371,7 +392,7 @@ write_function = function (f, P)
     end
     for r = spill, f.maxstack - 1 do
         if boxed[r] then
-            put(slot(r) .. ' = {}')
+            put(slot(r) .. ' = ' .. box(''))
         end
     end
 
@@ -539,12 +560,12 @@ write_function = function (f, P)
             elseif op == CLOSE then
                 for r = a, f.maxstack - 1 do
                     if boxed[r] then
-                        put(slot(r) .. ' = {' .. slot(r) .. '[1]}')
+                        put(slot(r) .. ' = ' .. box(slot(r) .. '[1]'))
                     end
                 end
             elseif op == CLOSURE then
                 local child = f.p[bx]
-                local text = write_function(child, P)
+                local text = write_function(child, P, full)
                 if child.nups == 0 then
                     put(R(a) .. ' = ' .. text)
                 else
@@ -598,10 +619,10 @@ local function translate(bytes)
     if sub(bytes, 1, #HEADER) ~= HEADER then
         error('bad header', 0)
     end
-    local globals = {}
-    local main = read_function(reader(bytes), globals)
-    local P = prefix(globals)
-    return 'local ' .. P .. 'H = ...\nreturn ' .. write_function(main, P), not main.lines
+    local seen = { full = false }
+    local main = read_function(reader(bytes), seen)
+    local P = prefix(seen)
+    return 'local ' .. P .. 'H = ...\nreturn ' .. write_function(main, P, seen.full), not main.lines
 end
 
 local M = {}

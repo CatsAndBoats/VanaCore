@@ -318,9 +318,69 @@ local function huge_constructor()
     return 'local huge = {' .. table.concat(items, ',') .. '}\np(#huge, huge[1], huge[25551], huge[25700])'
 end
 
+-- A function with 60 upvalues, 5.1's and LuaJIT's most, that needs lua51.lua's helpers and holds functions that do: as
+-- a local function, in a loop, with a captured parameter, with varargs and in a coroutine
+local function many_upvalues()
+    local lines = {'do'}
+    local sum = {}
+    for i = 1, 60 do sum[i] = 'u' .. i end
+    for i = 1, 60, 10 do
+        lines[#lines + 1] = 'local ' .. table.concat(sum, ', ', i, i + 9) .. ' = ' ..
+            ('%d, %d, %d, %d, %d, %d, %d, %d, %d, %d'):format(i, i + 1, i + 2, i + 3, i + 4, i + 5, i + 6, i + 7, i + 8, i + 9)
+    end
+    local all = table.concat(sum, ' + ')
+    lines[#lines + 1] = ([[
+local function full(a, ...)
+    local t = {a, a = 1, ...}
+    local got = {}
+    for i = 1, 3 do got[i] = function (...) u1 = u1 + i a = a + 1 return {n = select('#', ...), ...}, a end end
+    local packed, now = got[2](...)
+    local inner = function (...)
+        local list = {...}
+        for i = 1, 2 do list[#list + 1] = i end
+        return #list, u60, ALL
+    end
+    return #t, t.a, packed.n, now, a, select('#', ...), inner(...)
+end
+p(full(1))
+p(full(5, 'x', nil, 'z'))
+p(u1, u60)
+u60 = 1000
+p(full(7, 8))
+p(coroutine.wrap(function (...) coroutine.yield(full(...)) end)(1, 2, 3))
+local function old() local function f(...) return arg.n + u2 end return f(1, 2, 3) + ALL end
+p(old())
+p((pcall(function () for i = 1, {} do u3 = ALL end end)))
+end]]):gsub('ALL', all)
+    return table.concat(lines, '\n')
+end
+
+-- Instructions that list nearly all 250 of 5.1's registers: a call, its results, a return and a concatenation, each with
+-- a captured register too
+local function wide_lists()
+    local names, strings = {}, {}
+    for i = 1, 180 do names[i], strings[i] = 'w' .. i, '"' .. i % 10 .. '"' end
+    local given = table.concat(strings, ', ')
+    local lines = {
+        'do',
+        'local function pass(...) return ... end',
+        'p(pass(' .. given .. '))',
+        'local function results() local ' .. table.concat(names, ', ') .. ' = pass(' .. given .. ') ' ..
+            'local get = function () return w3 .. w179 end return get(), w1, w90, w180 end',
+        'p(results())',
+        'local function joined(a) local get = function () return a end return ' .. table.concat(strings, ' .. ') ..
+            ' .. a .. get() end',
+        'p(joined("end"))',
+        'local function returned(a) return ' .. given .. ', a end',
+        'p(select("#", returned(1)), (select(181, returned("last"))))',
+        'end',
+    }
+    return table.concat(lines, '\n')
+end
+
 if mode == 'gen' then
     write(arg[2] .. '\\cases.lua', CASES .. '\n' .. many_constants() .. '\n' .. many_locals() .. '\n' ..
-        huge_constructor() .. '\n')
+        many_upvalues() .. '\n' .. wide_lists() .. '\n' .. huge_constructor() .. '\n')
     return
 end
 

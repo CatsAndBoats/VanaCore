@@ -406,10 +406,19 @@ does the same, instruction for instruction (registers as locals, jumps as `goto`
 table that `CLOSE` replaces), and LuaJIT compiles that; a chunk without line information is loaded without its own.
 `compat/windower.lua` sends a chunk there from `loadstring`, `load`, `loadfile`, `dofile`, `require`'s file searcher
 and the main file. Tables are made with 5.1's sizes (`NEWTABLE`'s, and `SETLIST` growing the array part) so `#` finds
-5.1's border (`{...}` with a nil in it). `tools\luatest\run.cmd`, with `VANACORE_WINDOWER` set, runs
-`tools\luatest\lua51_test.lua`'s program (every instruction, closures in loops, varargs, more than 255 constants,
-190 locals, a 25,700-item constructor) under Windower's own Lua from source and under VanaCore from the chunk, plain
-and stripped: the three outputs must be the same.
+5.1's border (`{...}` with a nil in it).
+
+Windower's Lua lets a function capture 60 variables (the 61st fails to compile, tried in its `LuaCore.dll`), and so does
+LuaJIT. The made source calls a few helpers (`NEWTABLE`, varargs, `FORPREP`), which were one captured variable more, so a
+function with 60 didn't load ("has more than 60 upvalues": Sage 2.0.0's `prerender` handler). In a chunk with such a
+function each captured register's table holds the helpers as its second item, and the function takes them from its first
+one. 5.1 also lets one instruction list up to 250 registers (a call's arguments, a long `..`), where LuaJIT needs a
+second slot for each, so a function with a wide one keeps fewer registers as locals and the rest in a table.
+
+`tools\luatest\run.cmd`, with `VANACORE_WINDOWER` set, runs `tools\luatest\lua51_test.lua`'s program (every instruction,
+closures in loops, varargs, more than 255 constants, 190 locals, 60 captured variables, calls and `..` of 180 items, a
+25,700-item constructor) under Windower's own Lua from source and under VanaCore from the chunk, plain and stripped: the
+three outputs must be the same.
 
 ### `arg` in functions that take `...`
 
