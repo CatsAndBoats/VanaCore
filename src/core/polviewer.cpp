@@ -10,6 +10,7 @@
 #include "imports.hpp"
 #include "log.hpp"
 #include "mcp.hpp"
+#include "pollist.hpp"
 #include "pollogin.hpp"
 #include "polsound.hpp"
 #include "scan.hpp"
@@ -170,6 +171,7 @@ void patch_background(HMODULE module)
 // app.dll (or appEU.dll) as it loads, before its DllMain
 void on_app(HMODULE module)
 {
+    pollist::on_app(module); // the saved logins, kept whole with several PlayOnlines up
     patch_frame(module);
     if (g_background)
         patch_background(module);

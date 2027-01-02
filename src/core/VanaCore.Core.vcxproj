@@ -261,6 +261,7 @@ exit /b 0</Command>
     <ClCompile Include="pollogin.cpp" />
     <ClCompile Include="polviewer.cpp" />
     <ClCompile Include="polsound.cpp" />
+    <ClCompile Include="pollist.cpp" />
     <ClCompile Include="pollocks.cpp" />
     <ClCompile Include="polnet.cpp" />
     <ClCompile Include="priority.cpp" />
@@ -778,6 +779,7 @@ exit /b 0</Command>
     <ClInclude Include="pollogin.hpp" />
     <ClInclude Include="polviewer.hpp" />
     <ClInclude Include="polsound.hpp" />
+    <ClInclude Include="pollist.hpp" />
     <ClInclude Include="pollocks.hpp" />
     <ClInclude Include="polnet.hpp" />
     <ClInclude Include="priority.hpp" />
