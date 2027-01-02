@@ -2,6 +2,11 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.120
+
+### Fixed
+- Key binds on a keyboard that isn't a US one should now be on the same keys as in Ashita and Windower. Both know a key by where it is on the keyboard, and name it as a US keyboard does; VanaCore went by the character the layout gives it, so a bind on ; or [ ran from another key, or from none. Every bind now goes by the key's place: boot.txt's (those brought over from Ashita or Windower with them), addons' and plugins', and the keybinds window's. Binds an older VanaCore saved in the keybinds window are renamed once, at the next start, and stay on the keys they were on, but for one that changed a bind boot.txt or an addon makes, which goes where that one goes. A key set inside an addon's own settings isn't renamed. The keybinds window shows each key as the player's own keyboard prints it, and addons can ask for that with vana.binds.printed. The table of vana.binds is made in a function of its own. (src/core/binds.cpp, binds.hpp, binds_places.h (new), addons.cpp, lua_api.cpp, VanaCore.Core.vcxproj, addons/vanacore/keybinds/keybinds.lua, apiexplorer/reference.lua, docs/reference.md, docs/addons/09-input.md, 15-api-reference.md)
+
 ## 0.9.119
 
 ### Fixed
