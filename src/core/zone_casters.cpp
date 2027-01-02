@@ -226,6 +226,7 @@ void read(std::shared_ptr<Job> job)
             walls = zonefloor::Floors{};
         std::vector<std::uint8_t>().swap(dat);
         shelter::build(job->mesh, walls, false, job->roofs);
+        job->mesh.paint = zonemesh::Paint{}; // (for the roofs alone)
     } catch (const std::exception&) {
         job->roofs = shelter::Grid{};
     }

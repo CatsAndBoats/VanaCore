@@ -16,6 +16,7 @@
 // The zone's water is in it too, for the settling snow alone, which lies on none: most of the game's rivers and ponds are painted on
 // the ground (West Ronfaure's, its ron_riv texture on a bed the player wades on), which no draw of the game's tells from its banks, so
 // with VanaCore's own water off the snow lay over the whole of a river. The collision tells it: the floors that splash.
+// Where it has none under a river or a pond, as no one walks there, the ground's own paint does (zonemesh::Paint).
 // No Windows calls: it can be tested apart from the game.
 namespace vanacore::shelter {
 

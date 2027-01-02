@@ -29,6 +29,10 @@ constexpr float kWaterUp = 0.3f;    // no snow lies from this far over the water
 constexpr float kShore = 1.0f;      // ... and as far as this past its edge, on what lies as low: the bank itself stands higher
 constexpr float kWaterDeep = 1.0f;  // ... nor on what is drawn up to this far over that floor, as the water's surface
 
+constexpr float kPaintOn = 0.3f;    // a blended part this near the topmost surface lies on it
+constexpr float kPaintWet = 0.1f;   // ground painted as water is water where this much of the zone's is over the floors that splash
+constexpr int kTile = 32;           // ... and where it is no higher than the water near it: squares of this many cells a side
+
 constexpr float kNone = 1e9f;
 
 enum Kind : std::uint8_t {
@@ -53,6 +57,7 @@ struct Band {
     std::vector<float> lowest;  // the lowest of all
     std::vector<float> water;   // the topmost of the floors the game's footsteps splash on
     std::vector<float> dry;     // ... and how near the topmost that can be seen any other floor lies
+    std::vector<float> paint;   // how much of the topmost is painted as water (Mesh::paint), 0 to 1; empty in a zone with none
     std::vector<Facing> face;   // which way the topmost that can be seen faces
     int j0 = 0, rows = 0;       // its first row and how many, with those laid again beside it for the slopes' sake
     int skip = 0, own = 0;      // ... and which of them are its own
@@ -63,10 +68,10 @@ struct Frame {
     float lo[2] = {0, 0}, cell = kCell;
 };
 
-// The cells of the band whose middle lies in the triangle (a, b, c), each with its height there: put(k, y). Not one so near upright
-// (within a degree) that its height there says nothing
+// The cells of the band whose middle lies in the triangle (a, b, c), each with how much of each corner is in it: put(k, wa, wb, wc). Not
+// one so near upright (within a degree) that its height there says nothing
 template <class Put>
-void cast(const Frame& f, const Band& band, const float* a, const float* b, const float* c, const Put& put)
+void cover(const Frame& f, const Band& band, const float* a, const float* b, const float* c, const Put& put)
 {
     const float z0 = std::min({a[2], b[2], c[2]}), z1 = std::max({a[2], b[2], c[2]});
     const int j0 = std::max(band.j0, static_cast<int>(std::ceil((z0 - f.lo[1]) / f.cell - 0.5f)));
@@ -90,8 +95,15 @@ void cast(const Frame& f, const Band& band, const float* a, const float* b, cons
             const float area = d0 + d1 + d2;
             if (std::fabs(area) > 1e-9f)
                 put(static_cast<std::size_t>(j - band.j0) * static_cast<std::size_t>(f.nx) + static_cast<std::size_t>(i),
-                    (a[1] * d1 + b[1] * d2 + c[1] * d0) / area);
+                    d1 / area, d2 / area, d0 / area);
         }
+}
+
+// ... with its height there: put(k, y)
+template <class Put>
+void cast(const Frame& f, const Band& band, const float* a, const float* b, const float* c, const Put& put)
+{
+    cover(f, band, a, b, c, [&](std::size_t k, float wa, float wb, float wc) { put(k, a[1] * wa + b[1] * wb + c[1] * wc); });
 }
 
 // The collision's triangles in the world, each with its ground (zonefloor::Floors::terrain): each(a, b, c, terrain)
@@ -203,6 +215,30 @@ void lay_band(const Frame& f, const zonemesh::Mesh& mesh, const zonefloor::Floor
             b.top[k] = b.leaf[k];
 }
 
+// How much of what is under it a blended part covers where its texture is at (u, v): 0 to 1
+float covers(const zonemesh::Paint::Sheet& s, float u, float v)
+{
+    const auto at = [](float t, unsigned n) { return std::min(static_cast<unsigned>((t - std::floor(t)) * static_cast<float>(n)), n - 1); };
+    return static_cast<float>(s.alpha[std::size_t{at(v, s.height)} * s.width + at(u, s.width)]) / 128.0f;
+}
+
+// Which of the band's cells are painted as water
+void lay_paint(const Frame& f, const zonemesh::Paint& paint, Band& b)
+{
+    b.paint.assign(paint.parts.empty() ? 0 : b.top.size(), 0.0f);
+    for (const zonemesh::Paint::Part& part : paint.parts)
+        for (std::size_t i = part.first; i + 3 <= std::size_t{part.first} + part.count; i += 3) {
+            const float *p = &paint.at[i * 6], *q = p + 6, *s = p + 12;
+            cover(f, b, p, q, s, [&](std::size_t k, float wp, float wq, float ws) {
+                const auto mix = [&](int n) { return p[n] * wp + q[n] * wq + s[n] * ws; };
+                if (std::fabs(mix(1) - b.top[k]) >= kPaintOn)
+                    return;
+                const float a = part.sheet < 0 ? 1.0f : mix(5) * covers(paint.sheets[static_cast<std::size_t>(part.sheet)], mix(3), mix(4));
+                b.paint[k] += std::min(a, 1.0f) * ((part.water ? 1.0f : 0.0f) - b.paint[k]);
+            });
+        }
+}
+
 std::int16_t height(float y) { return static_cast<std::int16_t>(std::clamp(y * kUnits, -32767.0f, 32766.0f)); }
 
 // Whether what is seen from above in the band's cell k is water: a floor of it over all that is drawn there (a sheet that lets the bed
@@ -214,8 +250,67 @@ bool wet(const Band& b, std::size_t k)
     return b.water[k] < kNone && over < kWaterDeep && (over < 0.0f || over <= b.dry[k]);
 }
 
+// The cells painted as water that are over no floor that splashes, how many are over one, and the highest such floor in each square of
+// kTile cells (kSky: none)
+struct Painted {
+    std::vector<std::uint32_t> dry;
+    std::vector<std::int16_t> level;
+    std::size_t wet = 0;
+    int nx = 0, nz = 0; // squares
+
+    explicit Painted(const Frame& f) : level(), nx((f.nx + kTile - 1) / kTile), nz((f.nz + kTile - 1) / kTile)
+    {
+        level.assign(static_cast<std::size_t>(nx) * static_cast<std::size_t>(nz), kSky);
+    }
+    std::size_t tile(std::size_t cell, int wide) const
+    {
+        const auto w = static_cast<std::size_t>(wide);
+        return cell / w / kTile * static_cast<std::size_t>(nx) + cell % w / kTile;
+    }
+    void over(std::size_t cell, int wide, std::int16_t floor)
+    {
+        std::int16_t& l = level[tile(cell, wide)];
+        l = l == kSky ? floor : std::min(l, floor);
+        ++wet;
+    }
+    // the highest in the square i, j and those round it
+    std::int16_t highest(const std::vector<std::int16_t>& of, int i, int j) const
+    {
+        std::int16_t l = kSky;
+        for (int b = std::max(j - 1, 0); b <= std::min(j + 1, nz - 1); ++b)
+            for (int a = std::max(i - 1, 0); a <= std::min(i + 1, nx - 1); ++a) {
+                const std::int16_t o = of[static_cast<std::size_t>(b) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(a)];
+                l = l == kSky ? o : o == kSky ? l : std::min(l, o);
+            }
+        return l;
+    }
+    // Each square's level taken on to the squares beside it that have paint and none of their own, and on from those: a river's along
+    // it. What is joined to no such floor (a pond no one walks in) keeps none
+    void spread(int wide)
+    {
+        std::vector<std::uint8_t> has(level.size(), 0);
+        for (const std::uint32_t k : dry)
+            has[tile(k, wide)] = 1;
+        for (bool more = true; more;) {
+            more = false;
+            const std::vector<std::int16_t> from = level;
+            for (int j = 0; j < nz; ++j)
+                for (int i = 0; i < nx; ++i) {
+                    const std::size_t t = static_cast<std::size_t>(j) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i);
+                    if (from[t] == kSky && has[t] && (level[t] = highest(from, i, j)) != kSky)
+                        more = true;
+                }
+        }
+        const std::vector<std::int16_t> own = level;
+        for (int j = 0; j < nz; ++j)
+            for (int i = 0; i < nx; ++i)
+                level[static_cast<std::size_t>(j) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i)] = highest(own, i, j);
+    }
+};
+
 // The band's cells into the grid: its roof's height, else its own top's (kOpen, for what follows); and the water's into `out`
-void settle_band(const Frame& f, const Band& b, std::vector<std::int16_t>& y, std::vector<std::uint8_t>& kind, std::vector<std::int16_t>& out)
+void settle_band(const Frame& f, const Band& b, std::vector<std::int16_t>& y, std::vector<std::uint8_t>& kind, std::vector<std::int16_t>& out,
+                 Painted& painted)
 {
     const auto wide = static_cast<std::size_t>(f.nx);
     const std::size_t at = static_cast<std::size_t>(b.j0) * wide, end = static_cast<std::size_t>(b.skip + b.own) * wide;
@@ -228,9 +323,35 @@ void settle_band(const Frame& f, const Band& b, std::vector<std::int16_t>& y, st
         const bool water = wet(b, k);
         if (water)
             out[at + k] = static_cast<std::int16_t>(height(std::min(b.water[k], top) - kWaterUp) | 1);
+        if (!b.paint.empty() && b.paint[k] > 0.5f) {
+            if (water)
+                painted.over(at + k, f.nx, height(b.water[k]));
+            else
+                painted.dry.push_back(static_cast<std::uint32_t>(at + k));
+        }
         const bool roof = (b.lowest[k] - top >= kDeep && !water) || (b.ceiling[k] < kNone && b.lowest[k] - b.ceiling[k] >= kLow);
         const bool back = b.ceiling[k] - top < 0.02f; // (a plank, a slab has a top of its own over it)
         y[at + k] = roof || !back ? height(top) : kSky, kind[at + k] = roof ? (back ? kCeiling : kRoof) : back ? kEmpty : kOpen;
+    }
+}
+
+// The collision doesn't have all of a zone's water: half of Lufaise Meadows' lagoon and long stretches of its river have a floor that is
+// no water, or none, and its ponds have none at all, where no one walks. The snow lay on those beds, under the water, up to a straight
+// edge (issue 114). So what is painted as water there is water too, where the same paint is over the floors that splash elsewhere in
+// the zone. A bed is no roof, whatever lies under it. But a river's gravel goes on up its banks (Misareaux Coast's, half a yalm to one and a
+// half over the water), and those stayed bare of snow: what stands over the water near it is dry land
+void wet_painted(const Frame& f, Painted& painted, const std::vector<std::int16_t>& y, std::vector<std::uint8_t>& kind, std::vector<std::int16_t>& out)
+{
+    if (static_cast<float>(painted.wet) < kPaintWet * static_cast<float>(painted.wet + painted.dry.size()))
+        return;
+    painted.spread(f.nx);
+    for (const std::uint32_t k : painted.dry) {
+        const std::int16_t level = painted.level[painted.tile(k, f.nx)];
+        if (y[k] == kSky || (level != kSky && y[k] < int{level} - static_cast<int>(kWaterUp * kUnits)))
+            continue;
+        out[k] = static_cast<std::int16_t>(std::max(int{y[k]} - static_cast<int>(kWaterUp * kUnits), -32767) | 1);
+        if (kind[k] == kRoof)
+            kind[k] = kOpen;
     }
 }
 
@@ -446,13 +567,16 @@ void lay(const Frame& f, const zonemesh::Mesh& mesh, const zonefloor::Floors& co
     y.assign(n, kSky), kind.assign(n, kEmpty), out.y.assign(n, kSky);
     out.slope.assign(static_cast<std::size_t>((f.nx + 1) / 2) * static_cast<std::size_t>((f.nz + 1) / 2), 0);
     Band band;
+    Painted painted(f);
     for (int j = 0; j < f.nz; j += kBand) {
         band.j0 = std::max(j - kSlopeReach, 0), band.skip = j - band.j0, band.own = std::min(kBand, f.nz - j);
         band.rows = std::min(j + band.own + kSlopeReach, f.nz) - band.j0;
         lay_band(f, mesh, collision, band);
-        settle_band(f, band, y, kind, out.y);
+        lay_paint(f, mesh.paint, band);
+        settle_band(f, band, y, kind, out.y, painted);
         slope_band(f, band, out.slope);
     }
+    wet_painted(f, painted, y, kind, out.y);
 }
 
 } // namespace

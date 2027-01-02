@@ -638,6 +638,55 @@ void list_ranges(const Buckets& buckets, Mesh& out)
     }
 }
 
+// Mesh::paint: what of the zone is painted as water. A pond's rim is both ways round by turns: its bed with the grass blended over it,
+// and the grass with the bed blended over that, by the textures' alpha
+constexpr const char* kPaint = "riv";
+
+struct Painter {
+    const Textures& dat;
+    Paint& out;
+    std::unordered_map<std::string, std::int32_t> known;
+
+    static bool water(const Part& part) { return part.texture.find(kPaint) != std::string::npos; }
+
+    std::int32_t sheet_of(const std::string& name)
+    {
+        const auto [it, fresh] = known.try_emplace(name, -1);
+        dat_textures::Header h;
+        std::vector<std::uint32_t> argb;
+        if (fresh && dat.decode(name, h, argb) && h.width && h.height) {
+            Paint::Sheet s{h.width, h.height, {}};
+            s.alpha.reserve(argb.size());
+            for (const std::uint32_t c : argb)
+                s.alpha.push_back(static_cast<std::uint8_t>(c >> 24));
+            it->second = static_cast<std::int32_t>(out.sheets.size());
+            out.sheets.push_back(std::move(s));
+        }
+        return it->second;
+    }
+    void lay(const Part& part, const Place& pl)
+    {
+        const std::int32_t sheet = part.blended ? sheet_of(part.texture) : -1;
+        if (part.blended && sheet < 0)
+            return;
+        out.parts.push_back({static_cast<std::uint32_t>(out.at.size() / 6), static_cast<std::uint32_t>(part.tris.size() / 5), sheet, water(part)});
+        for (std::size_t i = 0; i + 5 <= part.tris.size(); i += 5) {
+            const float alpha = i / 5 < part.col.size() ? static_cast<float>(part.col[i / 5] >> 24) / 128.0f : 1.0f;
+            float w[3];
+            pl.at(&part.tris[i], w);
+            out.at.insert(out.at.end(), {w[0], w[1], w[2], part.tris[i + 3], part.tris[i + 4], alpha});
+        }
+    }
+    void mesh(const MeshDef& m, const Place& pl, bool blended)
+    {
+        if (std::none_of(m.parts.begin(), m.parts.end(), water))
+            return;
+        for (const Part& part : m.parts)
+            if (part.blended == blended && (blended || water(part)))
+                lay(part, pl);
+    }
+};
+
 // the triangles of what stands still, blended parts apart
 std::size_t still_triangles(const std::vector<Placed>& placed)
 {
@@ -753,6 +802,11 @@ bool read(const Source& dat, const std::uint8_t* table1, const std::uint8_t* tab
     for (std::size_t i = 0, k = 0; i < placed.size(); ++i)
         for (const Place pl = place_of(b, placed[i].record); k < ends[i]; ++k)
             lay(pieces[k], pl, out, shade);
+    Painter painter{sheets, out.paint, {}};
+    for (const bool blended : {false, true})
+        for (const Placed& p : placed)
+            if (!p.moving)
+                painter.mesh(*p.m, place_of(b, p.record), blended);
     list_ranges(buckets, out);
     if (out.ranges.empty()) {
         why = "nothing placed";

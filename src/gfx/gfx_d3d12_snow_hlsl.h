@@ -167,6 +167,18 @@ static float g_snow_relief;
     "  float m = lerp(snow_noise(r * 2.6 + 41.0), 0.5, smoothstep(0.15, 0.5, foot * 2.6));\n" \
     "  return float2(a * 0.55 + b * 0.3 + m * 0.15, m);\n" \
     "}\n" \
+    /* ... on the world's ground at W, N its normal there: laid from above where it is level, and from the sides the steeper it is. From \
+     * above alone it hardly changes down a slope that faces some ways, and the snow's edge ran down those in long smears (Lufaise \
+     * Meadows, issue 114) */ \
+    "float2 snow_pat3(float3 W, float3 N, float foot) {\n" \
+    "  float3 w = max(abs(float3(dot(N, u.snowx.xyz), dot(N, u.snowy.xyz), dot(N, u.snowz.xyz))) - 0.35, 0.0);\n" \
+    "  w *= w; w /= max(w.x + w.y + w.z, 1e-5); float2 p = 0.0;\n" \
+    "  if (w.x + w.z < 0.01) w = float3(0.0, 1.0, 0.0);\n" \
+    "  [branch] if (w.y > 0.0) p += w.y * snow_pat(W.xz + W.y * float2(0.37, -0.29), foot);\n" \
+    "  [branch] if (w.x > 0.0) p += w.x * snow_pat(W.zy + 13.0, foot);\n" \
+    "  [branch] if (w.z > 0.0) p += w.z * snow_pat(W.xy + 29.0, foot);\n" \
+    "  return p;\n" \
+    "}\n" \
     /* (under: how far below its line the coat has thinned to none) */ \
     /* how much of the coat lies at a pixel: amt how far it has built (0 none, 1 whole on level ground; over 1, to 2, only a \
      * little further up the slopes), f how level the pixel is, p snow_pat's x. It spreads in patches, and as much more ground \
@@ -392,7 +404,11 @@ static float g_snow_relief;
     "    if (Ns.w > 0.0) { float4 nd = detail_at(fpx); cut = dot(nd.xyz, nd.xyz) > 12.25; }\n" \
     "    else { Ns = normal_det(1.0, fpx, P); paved = Ns.w > 0.0; }\n" \
     "    if (Ns.w <= 0.0) { if (!snow_bump(fpx)) return -1.0; Ns = float4(G, 1.0); }\n" \
-    "    N = (cut ? dot(Ns.xyz, up) < 0.0 : dot(Ns.xyz, P) > 0.0) ? -Ns.xyz : Ns.xyz;\n" \
+    /* (the side the camera sees, by the triangle's own facing. By the normal alone, the edge of a cliff whose normal leans over the \
+     * edge, away from the camera, was taken for an underside and bare from there and white from elsewhere (Lufaise Meadows, issue \
+     * 114). Far off, where the depth tells no facing, only one that leans well away) */ \
+    "    float pl = length(P), seen = lerp(dot(Ns.xyz, G), 0.35 - dot(Ns.xyz, P) / max(pl, 1e-3), smoothstep(150.0, 300.0, pl));\n" \
+    "    N = (cut ? dot(Ns.xyz, up) : seen) < 0.0 ? -Ns.xyz : Ns.xyz;\n" \
     "  }\n" \
     "  float fs = dot(N, up);\n" \
     /* (a two-sided cut-out - a tree's leaves and branch cards, its smooth normal four or five long - goes by its face to the \
@@ -417,7 +433,7 @@ static float g_snow_relief;
     "    fs = lerp(fs, max(fs, fg), lev);\n" \
     "    if (!paved) N = normalize(lerp(N, G, lev));\n" \
     "  }\n" \
-    "  float2 pat = snow_pat(W.xz + W.y * float2(0.37, -0.29), foot);\n" \
+    "  float2 pat = snow_pat3(W, paved || cut ? up : N, foot);\n" \
     "  lump = pat.y;\n" \
     /* (no more than the slope round the pixel allows, whatever its normals say: a spire's side is as steep all round. By a \
      * quarter more than that it still ran up rock 65 degrees steep between two ledges, in smears (Giddeus, 2026-12-24): a \

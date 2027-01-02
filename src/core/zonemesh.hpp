@@ -35,6 +35,23 @@ struct Texture {
     std::vector<std::uint32_t> argb; // rows top first; alpha as the DAT has it (0x80 is solid)
 };
 
+// The ground painted as water, for the settling snow (shelter.cpp): of each mesh with a river's texture on it those parts, then what is
+// blended over the ground beside them, in the order they're drawn
+struct Paint {
+    struct Sheet {
+        unsigned width = 0, height = 0;
+        std::vector<std::uint8_t> alpha; // 0x80 is solid
+    };
+    struct Part {
+        std::uint32_t first = 0, count = 0; // corners in `at`
+        std::int32_t sheet = -1;            // the texture whose alpha it is blended by, in `sheets`; -1 solid
+        bool water = false;                 // else it covers what is
+    };
+    std::vector<float> at; // 6 a corner: x, y, z, u, v and the vertex's own alpha (1 solid)
+    std::vector<Part> parts;
+    std::vector<Sheet> sheets;
+};
+
 struct Mesh {
     std::vector<float> pos; // 3 floats a vertex, solid
     // 4 floats for each of pos's vertices: its normal in the world, as the DAT has it for the game's own smooth lighting, and
@@ -49,6 +66,7 @@ struct Mesh {
     std::vector<std::int32_t> tex;
     std::vector<Range> ranges;
     std::vector<Texture> textures;
+    Paint paint;
     // what was read and left out, for the log
     unsigned placements = 0, placed = 0, stand_ins = 0, moving = 0, unfound = 0, meshes = 0, blended = 0;
     std::uint64_t triangles = 0;
