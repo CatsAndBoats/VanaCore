@@ -767,6 +767,23 @@ bool command(std::string_view line, bool quiet)
     return true;
 }
 
+bool may_be_spell(std::string_view line)
+{
+    size_t at = 0;
+    const std::string name = lower(next_word(line, at));
+    if (name == "/sleep" || name == "//sleep")
+        return true;
+    if (name != "/bind" && name != "//bind")
+        return false;
+    const std::string word = next_word(line, at);
+    const std::string after = lower(rest(line, at));
+    if (after.empty() || after.starts_with("<wait"))
+        return true;
+    Bind key;
+    bool up = false;
+    return !parse_key(word, key) && !flag_word(word, up);
+}
+
 unsigned key_code(std::string_view name)
 {
     const unsigned key = key_named(std::string(name));

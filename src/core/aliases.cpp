@@ -88,6 +88,13 @@ bool own_command(std::string_view word)
     return std::find(std::begin(kOwn), std::end(kOwn), key) != std::end(kOwn) && commands::on("/" + key);
 }
 
+// Whether `line`, which starts with an own_command, still runs `alias`: one of Windower's, whose console looks at its aliases
+// for a bind that binds nothing and for sleep, which it has none of (binds::may_be_spell): alias sleep input /ma "Sleep" <t>
+bool spell_alias(std::string_view line, const Alias& alias)
+{
+    return alias.console && binds::may_be_spell(line);
+}
+
 // Whether an alias's command is Windower's: a console command, as every alias's is there (Hook.dll 0x10045C30 hands it,
 // what was typed after it at its end, to its console again), so "input /attack" runs /attack and "sage queue" is Sage's.
 // So is one added with Windower's own alias (//alias, which an addon's send_command, a script's "alias ..." and /console
@@ -146,7 +153,7 @@ void add(std::string_view line, size_t at, bool windower)
         g_aliases.push_back(alias);
     }
     log::write(L"Aliases: %hs runs \"%hs\"%hs", alias.trigger.c_str(), alias.command.c_str(),
-               own_command(alias.trigger) ? " (never: that's a command of VanaCore's own, which comes first, as Ashita's does)" : "");
+               own_command(alias.trigger) && !spell_alias("/" + alias.key, alias) ? " (never: that's a command of VanaCore's own, which comes first, as Ashita's does)" : "");
     if (!g_silent)
         chat::echo("Alias " + alias.trigger + " runs " + alias.command);
 }
@@ -180,15 +187,16 @@ void remove(std::string_view line, size_t at)
 const Alias* alias_of(std::string_view line, size_t& at)
 {
     const std::string word = next_word(line, at);
-    if (word.empty() || word[0] != '/' || own_command(word))
+    if (word.empty() || word[0] != '/')
         return nullptr;
+    const bool own = own_command(word);
     const auto find = [](const std::string& trigger) {
         return std::find_if(g_aliases.rbegin(), g_aliases.rend(), [&](const Alias& each) { return triggers(trigger, each); });
     };
     auto alias = find(word);
     if (alias == g_aliases.rend() && g_double && slashes_of(word) == 2)
         alias = find(word.substr(1));
-    return alias != g_aliases.rend() ? &*alias : nullptr;
+    return alias != g_aliases.rend() && (!own || spell_alias(line, *alias)) ? &*alias : nullptr;
 }
 
 // An alias's command as the lines it runs: itself, or several split at each ;. One in Windower's console form is made the

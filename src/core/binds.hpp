@@ -51,6 +51,13 @@ void set_silent(bool on);
 // `quiet` (an addon's, a script's or a bind's line): no "Bound ..." lines in the chat log, as keyboard.silentbinds; errors still show
 bool command(std::string_view line, bool quiet = false);
 
+// Whether `line` is a /bind, //bind, /sleep or //sleep that can be a spell's: an addon or plugin may take it first (Windower's
+// Shortcuts casts Bind for //bind, //bind <t> and /bind <t>, Sleep for //sleep), and VanaCore's command runs only when
+// none did. A bind is one with fewer than two words after it, as Windower's own test is (Hook.dll 0x10042484 makes bind its
+// keyboard_bind only with two or more; any other goes on to its aliases, plugins and addons), or whose first is no key
+// (a macro's /bind <t> <wait 3>). /sleep only waits in a script or a bind (addons.cpp wait_of); Windower has no sleep.
+bool may_be_spell(std::string_view line);
+
 // A key message from the game's window (WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP): true if a bind took it (its
 // command run on a press, or on a release for an up bind; the key kept from the game either way).
 //   on_queued_key  as the game's loop takes it from the queue (PeekMessageA), before the loop acts on it: the loop opens

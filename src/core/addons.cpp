@@ -1545,14 +1545,17 @@ bool read_script(std::string name, std::string& text, bool quiet_if_missing)
 }
 
 // How long a wait line holds up the lines after it, in milliseconds, as Ashita has them: "/wait <seconds>", "/sleep" and
-// "/pause" alike (a second with no number), Windower's "//wait <seconds>". -1 when the line isn't one, or is /sleep or
-// /pause switched off (Client > Commands: commands.hpp), which then run as any other line
+// "/pause" alike (a second with no number), Windower's "//wait <seconds>". -1 when the line isn't one (/sleep <t> and
+// /sleep 2 <t> are the spell's: binds::may_be_spell), or is /sleep or /pause switched off (Client > Commands:
+// commands.hpp), which then run as any other line
 LONGLONG wait_of(const std::vector<std::string>& parts)
 {
     if (parts.empty())
         return -1;
     const std::string command = lower(parts[0]);
     if ((command != "//wait" && command != "/wait" && command != "/sleep" && command != "/pause") || !commands::on(command))
+        return -1;
+    if (command == "/sleep" && parts.size() > 1 && (parts[1].starts_with('<') || (parts.size() > 2 && parts[2].starts_with('<'))))
         return -1;
     const double seconds = parts.size() > 1 ? std::atof(parts[1].c_str()) : 1.0;
     return static_cast<LONGLONG>((seconds > 0 ? seconds : 0) * 1000);
@@ -2267,7 +2270,7 @@ bool vanacore_command(std::string_view line)
 bool run_line(std::string_view line)
 {
     g_command_injected = true; // a script's line (this doesn't come through on_command)
-    if (vanacore_command(line))
+    if (!(chat::ready() && binds::may_be_spell(line)) && vanacore_command(line))
         return true;
     if (!chat::ready()) {
         log::write(L"Scripts: can't run \"%hs\": FFXI's command line isn't hooked", std::string(line).c_str());
@@ -2325,6 +2328,17 @@ void unknown_command(std::string_view text)
         log::write(L"Commands: %hs: nothing loaded takes it, so it's dropped (as in Windower)", name.c_str());
 }
 
+// VanaCore's own commands run between the addons' calls (one unloading an addon would close the Lua that's running).
+// A bind touches no addon, and a line an addon runs at once from its own code (ExecuteScriptString not queued, as
+// statustimers' key navigation makes its binds with "/bind <key> /statustimers nav <action>") comes here inside its
+// call: Ashita binds it there and then, so /bind and /unbind are taken at any depth. They went on to the game as
+// unknown commands, and no key of such an addon did anything (issue 86).
+bool own_command(std::string_view text, bool injected)
+{
+    g_command_injected = injected;
+    return g_depth == 0 ? vanacore_command(text) : binds::command(text, injected);
+}
+
 // Every command line the game is about to run: VanaCore's commands, then each addon's 'command'
 // event (e.command, e.mode, e.injected; a handler sets e.blocked = true, or returns true, to keep
 // it from the game).
@@ -2345,12 +2359,9 @@ bool on_command(const std::string& line, int mode, bool injected)
         addon_trace::command_line(line, mode, injected, "/alias");
         return true;
     }
-    // VanaCore's own commands run between the addons' calls (one unloading an addon would close the Lua that's running).
-    // A bind touches no addon, and a line an addon runs at once from its own code (ExecuteScriptString not queued, as
-    // statustimers' key navigation makes its binds with "/bind <key> /statustimers nav <action>") comes here inside its
-    // call: Ashita binds it there and then, so /bind and /unbind are taken at any depth. They went on to the game as
-    // unknown commands, and no key of such an addon did anything (issue 86).
-    if (g_depth == 0 ? vanacore_command(text) : binds::command(text, injected)) {
+    // (one that may be a spell's waits until no addon or plugin took it: below, and on_text for a single slash)
+    const bool spell = binds::may_be_spell(text);
+    if (!spell && own_command(text, injected)) {
         addon_trace::command_line(line, mode, injected, "VanaCore");
         return true;
     }
@@ -2419,7 +2430,8 @@ bool on_command(const std::string& line, int mode, bool injected)
     if (text.starts_with("//") && raise_unhandled(text.substr(2)))
         return true;
     if (text.starts_with("//")) {
-        unknown_command(text);
+        if (!spell || !own_command(text, injected))
+            unknown_command(text);
         return true;
     }
     return false;
@@ -2504,6 +2516,9 @@ bool on_text(bool incoming, chat::Text& text)
             luaL_unref(L, LUA_REGISTRYINDEX, event);
     }
     process_requests();
+    // /bind or /sleep alone that no addon made its spell of (Shortcuts casts it from this event): VanaCore's own after all
+    if (!incoming && !blocked && text.modified == text.message && binds::may_be_spell(text.message))
+        return own_command(text.message, text.injected);
     return blocked;
 }
 
