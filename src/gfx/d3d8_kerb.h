@@ -14,9 +14,20 @@
 static int g_kerb_zone, g_kerb_have = -1;  /* the zone the player is in; the zone whose kerbs are held (-1: look again) */
 static char* g_kerb_dir[8];
 static int g_nkerb_dir;
-static uint32_t g_kerb_tex;                /* the kerb's texture, a texture object of our own (guest pointer) */
-static uint32_t g_kerb_mem, g_kerb_cap, g_kerb_n; /* the vertices in guest memory, its size, how many */
-static GfxTex *g_kerb_nrm, *g_kerb_hgt;
+/* Two sets of them a zone: the paving's kerbs (kerbs_<zone>.*) and a second kind with a texture of its own
+ * (kerbs_<zone>_b.*: the threshold at the foot of a flight of steps, a strip of the steps' own stone set into the street -
+ * ground-relief thresholds.py). Each from the first pack that has it; g_ks is the set at hand */
+#define KERB_SETS 2
+static int g_ks;
+static uint32_t g_kerb_texs[KERB_SETS];    /* the kerb's texture, a texture object of our own (guest pointer) */
+static uint32_t g_kerb_mems[KERB_SETS], g_kerb_caps[KERB_SETS], g_kerb_ns[KERB_SETS]; /* the vertices in guest memory, its size, how many */
+static GfxTex *g_kerb_nrms[KERB_SETS], *g_kerb_hgts[KERB_SETS];
+#define g_kerb_tex g_kerb_texs[g_ks]
+#define g_kerb_mem g_kerb_mems[g_ks]
+#define g_kerb_cap g_kerb_caps[g_ks]
+#define g_kerb_n g_kerb_ns[g_ks]
+#define g_kerb_nrm g_kerb_nrms[g_ks]
+#define g_kerb_hgt g_kerb_hgts[g_ks]
 static uint32_t g_kerb_frame, g_kerb_drawn_frame; /* Presents, and the one whose frame has its kerbs */
 static int g_kerb_busy;
 
@@ -46,15 +57,22 @@ static void kerb_present(void) { ++g_kerb_frame; }
  * were lit by characters.brightness, brighter than the paving beside them */
 static int kerb_drawing(void) { return g_kerb_busy; }
 
+static void uvw_alt_lost(void); /* (a piece's own textures, below) */
+
 /* The device lost: the texture object's colour went with the others' (d3d8_device_lost); its maps are ours */
 static void kerb_lost(void)
 {
-    gfx_tex_destroy(g_kerb_nrm), g_kerb_nrm = NULL;
-    gfx_tex_destroy(g_kerb_hgt), g_kerb_hgt = NULL;
-    Obj* o = obj(g_kerb_tex);
-    if (o)
-        o->nrm = o->hgt = NULL;
+    for (g_ks = 0; g_ks < KERB_SETS; ++g_ks)
+    {
+        gfx_tex_destroy(g_kerb_nrm), g_kerb_nrm = NULL;
+        gfx_tex_destroy(g_kerb_hgt), g_kerb_hgt = NULL;
+        Obj* o = obj(g_kerb_tex);
+        if (o)
+            o->nrm = o->hgt = NULL;
+    }
+    g_ks = 0;
     g_kerb_have = -1;
+    uvw_alt_lost();
 }
 
 /* A kerb stone on its own is no kerb. Where a low stone ledge ends on the paving (the one Upper Jeuno's chain posts stand on),
@@ -193,10 +211,9 @@ static uint32_t kerb_store(const float* v, uint32_t n, float width)
     return g_kerb_mem ? n : 0;
 }
 
-/* The zone's kerbs from the first pack that has them, or none */
-static void kerb_load(void)
+/* The zone's kerbs of the set at hand (g_ks; suffix "" or "_b") from the first pack that has them, or none */
+static void kerb_load_set(const char* suffix)
 {
-    g_kerb_have = g_kerb_zone;
     g_kerb_n = 0;
     Obj* o = obj(g_kerb_tex);
     if (o)
@@ -211,7 +228,7 @@ static void kerb_load(void)
     for (int i = 0; i < g_nkerb_dir; ++i)
     {
         char p[1100];
-        snprintf(p, sizeof p, "%s%ckerbs_%d.bin", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
+        snprintf(p, sizeof p, "%s%ckerbs_%d%s.bin", g_kerb_dir[i], plat_path_sep, g_kerb_zone, suffix);
         size_t size = 0;
         unsigned char* f = plat_read_file(p, &size);
         if (!f)
@@ -239,13 +256,13 @@ static void kerb_load(void)
                 rt_log("[recomp] kerbs: no memory for %s's %u vertices\n", p, kept);
             return;
         }
-        snprintf(p, sizeof p, "%s%ckerbs_%d.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
+        snprintf(p, sizeof p, "%s%ckerbs_%d%s.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone, suffix);
         GfxTex* col = load_dds(p);
         if (!col)
             return;
-        snprintf(p, sizeof p, "%s%ckerbs_%d.n.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
+        snprintf(p, sizeof p, "%s%ckerbs_%d%s.n.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone, suffix);
         g_kerb_nrm = load_dds(p);
-        snprintf(p, sizeof p, "%s%ckerbs_%d.h.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone);
+        snprintf(p, sizeof p, "%s%ckerbs_%d%s.h.dds", g_kerb_dir[i], plat_path_sep, g_kerb_zone, suffix);
         g_kerb_hgt = g_kerb_nrm ? load_dds(p) : NULL;
         if (!g_kerb_tex)
             g_kerb_tex = obj_new(O_TEXTURE);
@@ -253,10 +270,18 @@ static void kerb_load(void)
         o->gpu = col, o->repl = NULL, o->nrm = g_kerb_nrm, o->hgt = g_kerb_hgt;
         o->format = FMT_DXT5, o->width = o->height = 256, o->levels = 1, o->dirty = 0;
         g_kerb_n = n;
-        rt_log("[recomp] kerbs: zone %d, %u vertices from %s (normal map %s, height map %s)\n", g_kerb_zone, n, g_kerb_dir[i],
+        rt_log("[recomp] kerbs%s: zone %d, %u vertices from %s (normal map %s, height map %s)\n", suffix, g_kerb_zone, n, g_kerb_dir[i],
             g_kerb_nrm ? "yes" : "no", g_kerb_hgt ? "yes" : "no");
         return;
     }
+}
+
+static void kerb_load(void)
+{
+    g_kerb_have = g_kerb_zone;
+    for (g_ks = 0; g_ks < KERB_SETS; ++g_ks)
+        kerb_load_set(g_ks ? "_b" : "");
+    g_ks = 0;
 }
 
 static void draw(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size, uint32_t up_data,
@@ -269,7 +294,7 @@ static void kerb_after(const GfxDraw* d)
         return;
     if (g_kerb_have != g_kerb_zone)
         kerb_load();
-    if (!g_kerb_n || !d->fs.pom || d->fs.prog || d->vs.prog || d->vs.rhw || !d->vs.nlights || d->pipe.blend)
+    if ((!g_kerb_ns[0] && !g_kerb_ns[1]) || !d->fs.pom || d->fs.prog || d->vs.prog || d->vs.rhw || !d->vs.nlights || d->pipe.blend)
         return;
     g_kerb_drawn_frame = g_kerb_frame;
     g_kerb_busy = 1;
@@ -281,11 +306,16 @@ static void kerb_after(const GfxDraw* d)
     static const float ident[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     memcpy(s->xf[24], ident, sizeof ident);
     s->vs = 0x152; /* XYZ | NORMAL | DIFFUSE | TEX1 */
-    s->tex[0] = g_kerb_tex, s->tex[1] = 0, s->tss[1][1] = 1; /* stage 1 off */
+    s->tex[1] = 0, s->tss[1][1] = 1; /* stage 1 off */
     s->tss[0][11] = 0, s->tss[0][24] = 0; /* the kerbs' own coordinates as they are: not the paving's texture matrix (scrolled, scaled) */
     s->rs[47] = zbias + 1;
     s->rs[22] = 1; /* CULLMODE none: either side up */
-    draw(4 /* TRIANGLELIST */, g_kerb_n / 3, 0, 0, 0, g_kerb_mem, 36);
+    for (int k = 0; k < KERB_SETS; ++k) /* each set with its own texture */
+        if (g_kerb_ns[k])
+        {
+            s->tex[0] = g_kerb_texs[k];
+            draw(4 /* TRIANGLELIST */, g_kerb_ns[k] / 3, 0, 0, 0, g_kerb_mems[k], 36);
+        }
     memcpy(s->xf[24], world, sizeof world);
     s->vs = vs, s->tex[0] = tex0, s->tex[1] = tex1, s->rs[47] = zbias, s->tss[1][1] = cop1, s->rs[22] = cull;
     s->tss[0][11] = tci0, s->tss[0][24] = ttf0;
@@ -307,7 +337,33 @@ typedef struct UvwEntry
     float m[8][4];
     float rect[8][4]; /* a line's rectangle of the texture (u0 v0 du dv; du 0: the whole of it, 0 0 1 1): the map then in its repeats */
     int flatfade;     /* "flatfade": the game's see-through passes of it drawn without the relief (normal and height maps) */
+    int paper;        /* "paper": the game's see-through passes of it whole where the texture is (a notice pinned to a wall, which
+                       * the game blends two thirds solid: the wall's joints showed through the sheet) - GfxFsKey.paper */
     int solid;        /* "solid": the game's see-through passes of it drawn opaque - laid by the world, the same stones as below */
+    int glass;        /* "glass": its height map's red marks window panes (gfx_hlsl.c emit_glass): the sky and the sun in them */
+    int keepfine;     /* "keepfine": a floor piece the game lays finer than this map by half again or more (a doorstep's small
+                       * slabs on a street of big ones) keeps the game's coordinates - gfx_hlsl.c's floor test */
+    int fixedwalls;   /* "fixedwalls": its walls at its zone line's own scale, not the game's for each wall (gfx_hlsl.c) */
+    /* "at <zone> <x> <y> <z> <radius> <tag>": the piece of that zone placed within <radius> of that point (its world matrix's
+     * origin) is drawn with <hash>_<w>x<h>.<tag>.dds and its .n.dds and .h.dds in place of the texture's own, on the game's
+     * coordinates. The game builds a guidestone from the same slab texture as the floor it stands on; this gives the
+     * guidestone a stone of its own (Jeuno's, 2027-01-01).
+     * "... <tag> <height> <tag2>": and what of the piece stands above that height (the world's y, which counts down: above is
+     * less) with <tag2>'s textures - a guidestone's cross of a paler stone than its base. The game lays the base and the cross
+     * on the same part of the texture, so no one picture can tell them apart: the piece is drawn twice, each time cut at that
+     * height by a clip plane (relief_build_draw, alt_after) */
+    struct UvwAlt
+    {
+        int zone;
+        float at[3], r;
+        char tag[16], tag2[16];
+        float split;
+        int two;
+        GfxTex *col, *nrm, *hgt, *col2, *nrm2, *hgt2;
+        int tried;
+    } alt[8];
+    uint32_t nalt;
+    char base[1040]; /* the .uv file's path without its extension */
 } UvwEntry;
 static UvwEntry* g_uvw;
 static uint32_t g_nuvw;
@@ -317,7 +373,7 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
     FILE* f = fopen(path, "r");
     if (!f)
         return;
-    UvwEntry e = { hash, w, h, 0, { 0 }, { { 0 } }, { { 0 } }, 0, 0 };
+    UvwEntry e = { hash, w, h, 0, { 0 }, { { 0 } }, { { 0 } }, 0, 0, 0, 0, 0, 0 };
     int z;
     float a, b, c, d, r[4];
     char line[256];
@@ -330,6 +386,38 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
         if (!strncmp(line, "flatfade", 8))
         {
             e.flatfade = 1;
+            continue;
+        }
+        /* "fixedwalls": the game lays a brick texture 8 yalms a repeat on one wall and 32 or 100 on the next (Jeuno's brick_m,
+         * brick_f), bricks four and twelve times the size; with it every wall of the texture takes the zone line's scale */
+        if (!strncmp(line, "glass", 5))
+        {
+            e.glass = 1;
+            continue;
+        }
+        if (!strncmp(line, "fixedwalls", 10))
+        {
+            e.fixedwalls = 1;
+            continue;
+        }
+        if (!strncmp(line, "keepfine", 8))
+        {
+            e.keepfine = 1;
+            continue;
+        }
+        if (!strncmp(line, "at ", 3))
+        {
+            struct UvwAlt piece = { 0 };
+            const int got = sscanf(line, "at %d %f %f %f %f %15s %f %15s", &piece.zone, &piece.at[0], &piece.at[1], &piece.at[2],
+                &piece.r, piece.tag, &piece.split, piece.tag2);
+            piece.two = got == 8;
+            if (e.nalt < sizeof e.alt / sizeof e.alt[0] && (got == 6 || got == 8) && piece.r > 0.0f)
+                e.alt[e.nalt++] = piece;
+            continue;
+        }
+        if (!strncmp(line, "paper", 5))
+        {
+            e.paper = 1;
             continue;
         }
         if (!strncmp(line, "solid", 5)) /* (laid by the world, its faded layer the same stones as the solid one: whole) */
@@ -346,15 +434,19 @@ static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h)
         e.n++;
     }
     fclose(f);
-    if (!e.n && !e.flatfade && !e.solid)
+    if (!e.n && !e.flatfade && !e.solid && !e.glass && !e.paper && !e.nalt)
         return;
+    snprintf(e.base, sizeof e.base, "%s", path);
+    char* dot = strrchr(e.base, '.');
+    if (dot)
+        *dot = 0;
     UvwEntry* grown = (UvwEntry*)realloc(g_uvw, (g_nuvw + 1) * sizeof *g_uvw);
     if (!grown)
         return;
     g_uvw = grown;
     g_uvw[g_nuvw++] = e;
     rt_log("[recomp] textures: %ux%u %016llx laid by the world in %u zone%s%s (%s)\n", w, h, (unsigned long long)hash, e.n,
-        e.n == 1 ? "" : "s", e.flatfade ? ", flat where faded" : e.solid ? ", solid" : "", path);
+        e.n == 1 ? "" : "s", e.flatfade ? ", flat where faded" : e.solid ? ", solid" : e.glass ? ", glass" : e.paper ? ", paper" : "", path);
 }
 
 static void uvw_upload(Obj* t, uint64_t hash)
@@ -493,11 +585,17 @@ static void uvw_begin(void)
         if (st + 1 > 7)
             return;
         float R[16] = { 0 };
-        R[12] = rect[2], R[13] = rect[3], R[15] = 1.0f; /* the next slot: the rectangle's size, whatever the position */
+        R[12] = rect[2], R[13] = rect[3]; /* the next slot: the rectangle's size, whatever the position */
         /* ... and in its z the world's height, in the map's units (its scale, sqrt |det|): the floor test's normal (gfx_hlsl.c).
          * From the world's x and z alone a wall a hair off plumb passed as a floor seen square on, laid by the world in streaks
          * or flickering pixel by pixel between the two (Ru'Lude's cliff wall, 0.0002 off plumb, 2026-12-09) */
-        const float sc = sqrtf(fabsf(m[0] * m[3] - m[1] * m[2]));
+        /* ... "fixedwalls": the slot's w 2 and over, walls at the map's own scale - the height in v's (a texture twice as wide
+         * as high has two: u's over v's rides in w past the 2, for the run along the wall) */
+        const float su = sqrtf(m[0] * m[0] + m[1] * m[1]), sv = sqrtf(m[2] * m[2] + m[3] * m[3]);
+        const int fixedw = o->uvw->fixedwalls && su > 0.0f && sv > 0.0f;
+        /* ... "keepfine": 1.25 (not with fixedwalls, whose walls and tops are at the map's scale whatever the game's) */
+        R[15] = fixedw ? 2.0f + su / sv : o->uvw->keepfine ? 1.25f : 1.0f;
+        const float sc = fixedw ? sv : sqrtf(fabsf(m[0] * m[3] - m[1] * m[2]));
         R[2] = Wp[1] * sc, R[6] = Wp[5] * sc, R[10] = Wp[9] * sc, R[14] = Wp[13] * sc;
         T[14] = rect[0], T[15] = rect[1];                /* this one's zw: its corner */
         g_uvw_tci2 = s->tss[st + 1][11], g_uvw_ttf2 = s->tss[st + 1][24];
@@ -546,6 +644,78 @@ static void uvw_end(GfxDraw* d)
     }
 }
 
+static int g_alt_pass; /* 2: alt_after is drawing a two-stone piece's upper part */
+static int g_alt_two;  /* the draw just built is a two-stone piece's lower part: alt_after draws the upper */
+
+/* A pack's own texture for the piece being drawn ("at" lines): the entry, its textures read at its first draw, or NULL */
+static struct UvwAlt* uvw_alt(const Obj* t0)
+{
+    if (!t0 || t0->kind != O_TEXTURE || !t0->uvw || !t0->uvw->nalt)
+        return NULL;
+    UvwEntry* e = (UvwEntry*)t0->uvw; /* (ours: g_uvw's) */
+    const float* w = g_dev.cur.xf[24];
+    for (uint32_t i = 0; i < e->nalt; ++i)
+    {
+        struct UvwAlt* a = &e->alt[i];
+        if (a->zone != g_kerb_zone || fabsf(w[12] - a->at[0]) > a->r || fabsf(w[13] - a->at[1]) > a->r || fabsf(w[14] - a->at[2]) > a->r)
+            continue;
+        if (!a->tried)
+        {
+            char p[1100];
+            a->tried = 1;
+            snprintf(p, sizeof p, "%s.%s.dds", e->base, a->tag);
+            a->col = load_dds(p);
+            snprintf(p, sizeof p, "%s.%s.n.dds", e->base, a->tag);
+            a->nrm = a->col ? load_dds(p) : NULL;
+            snprintf(p, sizeof p, "%s.%s.h.dds", e->base, a->tag);
+            a->hgt = a->nrm ? load_dds(p) : NULL;
+            if (a->two && a->col)
+            {
+                snprintf(p, sizeof p, "%s.%s.dds", e->base, a->tag2);
+                a->col2 = load_dds(p);
+                snprintf(p, sizeof p, "%s.%s.n.dds", e->base, a->tag2);
+                a->nrm2 = a->col2 ? load_dds(p) : NULL;
+                snprintf(p, sizeof p, "%s.%s.h.dds", e->base, a->tag2);
+                a->hgt2 = a->nrm2 ? load_dds(p) : NULL;
+                if (!a->col2)
+                    a->two = 0; /* (its second texture isn't there: the whole piece with the first) */
+            }
+            rt_log("[recomp] textures: %016llx's piece at %.1f %.1f %.1f in zone %d: %s.%s.dds %s (normal map %s, height map %s)\n",
+                (unsigned long long)e->hash, a->at[0], a->at[1], a->at[2], a->zone, e->base, a->tag, a->col ? "read" : "not there",
+                a->nrm ? "yes" : "no", a->hgt ? "yes" : "no");
+        }
+        return a->col ? a : NULL;
+    }
+    return NULL;
+}
+
+/* After a draw (draw_packet): a two-stone piece's upper part, the same draw again with the other stone and the other side of
+ * the cut (relief_build_draw) */
+static void alt_after(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size, uint32_t up_data,
+    uint32_t up_stride)
+{
+    if (!g_alt_two || g_alt_pass || g_kerb_busy)
+        return;
+    g_alt_two = 0;
+    g_alt_pass = 2;
+    draw(prim, count, start, indices, index_size, up_data, up_stride);
+    g_alt_pass = 0;
+    g_alt_two = 0;
+}
+
+/* The device lost: the pieces' own textures go, to be read again */
+static void uvw_alt_lost(void)
+{
+    for (uint32_t i = 0; i < g_nuvw; ++i)
+        for (uint32_t k = 0; k < g_uvw[i].nalt; ++k)
+        {
+            struct UvwAlt* a = &g_uvw[i].alt[k];
+            gfx_tex_destroy(a->col), gfx_tex_destroy(a->nrm), gfx_tex_destroy(a->hgt);
+            gfx_tex_destroy(a->col2), gfx_tex_destroy(a->nrm2), gfx_tex_destroy(a->hgt2);
+            a->col = a->nrm = a->hgt = a->col2 = a->nrm2 = a->hgt2 = NULL, a->tried = 0;
+        }
+}
+
 /* build_draw for a draw packet, with Stone Relief's part (draw_packet): a paving's world mapping round it (uvw_begin, uvw_end),
  * and a texture the pack says is solid (UvwEntry.solid: the game's see-through pass of it drawn opaque) or flat where faded
  * (UvwEntry.flatfade: that pass without its normal and height maps). Whether a draw was made */
@@ -557,9 +727,44 @@ static int relief_build_draw(GfxDraw* d)
     const int solid = uw && uw->solid && blend0;
     if (solid)
         g_dev.cur.rs[27] = 0; /* ALPHABLENDENABLE */
-    uvw_begin();
+    /* a piece with a texture of its own keeps the game's coordinates for it (a guidestone's slabs are fitted to its shape) */
+    struct UvwAlt* alt = g_relief ? uvw_alt(t0) : NULL;
+    /* a piece of two stones: this draw its part below the height (its base), alt_after's second draw the part above. A clip
+     * plane of the world's (Direct3D 8 keeps a plane's positive side; y counts down), set for this draw alone */
+    const int two = alt && alt->two && g_dev.cur.vs == 0x152;
+    const uint32_t clipping = g_dev.cur.rs[136], planes = g_dev.cur.rs[152];
+    float plane0[4];
+    g_alt_two = 0;
+    if (two)
+    {
+        memcpy(plane0, g_dev.cur.clip[0], sizeof plane0);
+        const float up = g_alt_pass == 2 ? -1.0f : 1.0f;
+        const float cut[4] = { 0.0f, up, 0.0f, -up * alt->split };
+        memcpy(g_dev.cur.clip[0], cut, sizeof cut);
+        g_dev.cur.rs[136] = 1, g_dev.cur.rs[152] = planes | 1;
+    }
+    if (alt)
+        g_uvw_on = 0;
+    else
+        uvw_begin();
     const int built = build_draw(d);
     uvw_end(built ? d : NULL);
+    if (two)
+    {
+        memcpy(g_dev.cur.clip[0], plane0, sizeof plane0);
+        g_dev.cur.rs[136] = clipping, g_dev.cur.rs[152] = planes;
+        g_alt_two = built && g_alt_pass != 2;
+    }
+    if (built && alt && !d->fs.prog)
+    {
+        const int top = two && g_alt_pass == 2;
+        GfxTex *col = top ? alt->col2 : alt->col, *nrm = top ? alt->nrm2 : alt->nrm, *hgt = top ? alt->hgt2 : alt->hgt;
+        d->tex[0] = col;
+        if (d->tex[7])
+            d->tex[7] = nrm ? nrm : d->tex[7];
+        if (d->tex[6])
+            d->tex[6] = hgt ? hgt : d->tex[6];
+    }
     if (solid)
         g_dev.cur.rs[27] = blend0;
     if (built && uw && uw->flatfade && d->pipe.blend && !d->fs.prog)
@@ -567,6 +772,18 @@ static int relief_build_draw(GfxDraw* d)
         d->tex[6] = d->tex[7] = NULL;
         d->fs.st[6].tex = d->fs.st[7].tex = 0;
         d->fs.nmap = 0, d->fs.pom = 0;
+    }
+    /* a pack's paper: its see-through draws whole where the texture is (gfx_hlsl.c emit_fs_tail) */
+    if (built && uw && uw->paper && d->pipe.blend && !d->fs.prog)
+        d->fs.paper = 1;
+    /* a pack's window panes: the height map (stage 6) is there, its red the glass */
+    if (built && t0 && t0->kind == O_TEXTURE && t0->uvw && t0->uvw->glass && d->fs.st[6].tex && !d->fs.prog)
+    {
+        d->fs.glass = 1;
+        /* the view it is drawn with, for the rays of what it mirrors (Direct3D 12): in texture matrix 4, where its stages and
+         * the late draws' height fog leave it free */
+        if (!d->fs.st[4].tex && !d->fs.hfog && !d->fs.water)
+            memcpy(d->u.texm[4], g_dev.cur.xf[2], sizeof d->u.texm[4]), d->fs.glass = 2;
     }
     return built;
 }

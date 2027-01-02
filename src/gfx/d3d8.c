@@ -247,6 +247,8 @@ static void kerb_set_zone(int zone);
 static void kerb_present(void);
 static void kerb_lost(void);
 static void kerb_after(const GfxDraw* d);
+static void alt_after(uint32_t prim, uint32_t count, uint32_t start, uint32_t indices, uint32_t index_size, uint32_t up_data,
+    uint32_t up_stride);
 static void uvw_add(const char* path, uint64_t hash, uint32_t w, uint32_t h);
 static void uvw_upload(Obj* t, uint64_t hash);
 static int uvw_sized(uint32_t w, uint32_t h);
@@ -4666,7 +4668,7 @@ static int scene_effect_ends(const GfxDraw* d, uint32_t nverts)
 
 static void scene_note(GfxDraw* d, uint32_t nverts)
 {
-    d->caster = 0;
+    d->caster = 0, d->decal = 0;
     uint32_t face, level;
     const Obj* rt = obj(g_dev.rt);
     GfxTex* c = rt ? surface_gpu(rt, &face, &level) : NULL;
@@ -6210,7 +6212,7 @@ static void draw_packet(uint32_t prim, uint32_t count, uint32_t start, uint32_t 
     ride_tree_depth(d);
     chatfont_laid(d);
     tips_gradient(d, prim, n, up_data, up_stride); /* [client] tips.rarity.gradient: over an item's details' background */
-    kerb_after(d); /* last: it draws again, through g_draw */
+    alt_after(prim, count, start, indices, index_size, up_data, up_stride), kerb_after(d); /* last: each draws again, through g_draw */
     sundisc_after(d); /* ... as this does, after the game's sun: by then d is whatever was drawn last (d3d8_sundisc.h) */
 }
 

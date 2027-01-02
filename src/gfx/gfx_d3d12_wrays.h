@@ -6,6 +6,13 @@
 /* Before such a draw, its two root views (rt_words). Their words are written once a frame and view, not for each of the water's
  * draws: a zone has hundreds of textures to list. Word 19 is the sky map's heap slot + 2 here (0: none, or the last zone's), there
  * with no tree too. 0: nothing to bind, the draw isn't made */
+/* a window's panes (GfxFsKey.glass 2, gfx_hlsl.c emit_glass) trace what they mirror through the same tree: there with the lamps'
+ * shadows or any reflections on (gfx_scene_floors_wanted), built with the zone */
+static int glass_rays_ready(void)
+{
+    return g_fxs.fx != 0.0f && g_fxs.refl_rt >= 2.0f && g_rtx.bvh[1] != NULL;
+}
+
 static int water_rays_bind(ID3D12GraphicsCommandList* l, const GfxDraw* d)
 {
     static struct

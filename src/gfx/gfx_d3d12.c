@@ -3580,7 +3580,24 @@ static ID3D12PipelineState* pipeline(const GfxDraw* d, GfxTex* ds)
      * a pixel shader) are lit again by it instead, from the vertex shader's clip-space position (gfx_hlsl.c emit_normal_relight) */
     gfx_nmap_key(&k.lib.vs, &k.lib.fs, g_fxs.normalmap, g_fxs.normalmap_view); /* (Stone Relief's paving's lit with normalmap off: gfx_pom.h) */
     gfx_pom_key(&k.lib.fs, g_fxs.pom, g_fxs.pom_shadow); /* the parallax, with the map (gfx_pom.h) */
-    if (g_nout && k.lib.fs.nmap) /* the detail pass: the bent normal and z into the detail target, tested against the scene's depth */
+    if (k.lib.fs.glass == 2 && !glass_rays_ready()) /* a window's panes: the sky alone without the zone's tree to trace */
+        k.lib.fs.glass = 1;
+    if (g_nout == 2) /* a see-through draw over the detail target (draw_one): nothing where it is solid, tested as it was drawn */
+    {
+        k.lib.fs.nmap = 9, k.lib.fs.pom = k.lib.fs.pom_shadow = 0, k.lib.fs.glass = 0;
+        k.lib.fs.wet = 0, k.lib.fs.pool = 0, k.lib.fs.hfog = 0;
+        k.color = (uint32_t)DXGI_FORMAT_R16G16B16A16_FLOAT;
+        memset(&k.pipe, 0, sizeof k.pipe);
+        k.pipe.write_mask = 15;
+        k.depth.zwrite = 0;
+        if (k.depth.zenable)
+            k.depth.zfunc = 4; /* D3DCMP_LESSEQUAL */
+        k.depth.stencil = k.depth.sfail = k.depth.szfail = k.depth.spass = k.depth.sfunc = k.depth.sread = k.depth.swrite = 0, k.x8 = 0;
+        /* well in front of the wall it lies on, so this pass can't tie with the wall's depth at a shallow angle; it writes only
+           "nothing here", so too far forward costs nothing (whether the bias alone ever mattered was not measured) */
+        k.zbias += 24;
+    }
+    else if (g_nout && k.lib.fs.nmap) /* the detail pass: the bent normal and z into the detail target, tested against the scene's depth */
     {
         k.lib.fs.nmap = k.lib.fs.nmap == 3 ? 5 : 4, k.lib.fs.pom_shadow = 0; /* (5: the maps' Y turned over, as lit) */
         k.lib.fs.pom = (uint8_t)gfx_pom_refl_on(&k.lib.fs, g_fxs.refl, g_fxs.pom, g_fxs.pom_refl, g_snow_relief); /* (the parallax: pom_refl) */
@@ -4071,10 +4088,12 @@ static void draw_encode(const GfxDraw* d);
 static void caster_only(const GfxDraw* d);
 #ifdef VANACORE
 static int water_rays_bind(ID3D12GraphicsCommandList* l, const GfxDraw* d); /* (gfx_d3d12_wrays.h) */
+static int glass_rays_ready(void);                                           /* ... the glass's (GfxFsKey.glass 2) */
 static void draw_stencil_ref(ID3D12GraphicsCommandList* l, const GfxDraw* d, GfxTex* ds); /* (gfx_d3d12_cmask.h) */
 static int nout_wanted(const GfxDraw* d);
 static float g_vn_f[4];  /* the smooth normals' sun_f (vn_replay): the projection's 1/P00, 1/P11 and P23, from the scene before */
 static int nout_begin(void);
+static int g_nd_valid; /* (the detail target holds something this scene: below, by nout_begin) */
 static GfxTex* dlss_sampled(GfxTex* t);
 static int dlss_on_draw(const GfxDraw* d);
 static void dlss_draw_over(const GfxDraw* d);
@@ -4161,6 +4180,18 @@ static void draw_one(const GfxDraw* d)
         draw_encode(d);
         g_nout = 0, g_targets_bound = 0;
     }
+    /* A see-through piece drawn over a normal-mapped surface, in no depth (a notice pinned to a wall): the wall's bent normal
+     * stayed in the detail target under it and the effects lit the paper as the wall's bricks (Port Jeuno's notices on Stone
+     * Relief's walls). Drawn again into the detail target, it leaves nothing there where it is more solid than clear (nmap 9).
+     * A caster or not (d3d8_casters.h); not one with a normal map of its own, which keeps what its solid pass wrote. A batch's
+     * too (ninst): two rows of the same notices in view go as one batch, and left out here the bricks came back through both */
+    else if (d->decal && !d->fs.nmap && !g_nout && g_nd_valid && g_fxs.fx != 0.0f && !g_rt_face && !g_rt_level &&
+        depth_attachment() && nout_begin())
+    {
+        g_nout = 2, g_targets_bound = 0;
+        draw_encode(d);
+        g_nout = 0, g_targets_bound = 0;
+    }
 #endif
 #ifdef VANACORE
     if (g_fgn_named_next)
@@ -4193,7 +4224,7 @@ static void bind_note(const GfxTex* t, int stage, const char* what)
 /* the game's draw's mark and note (DRED on): n vertices or indices */
 static void game_note(ID3D12GraphicsCommandList* l, const GfxDraw* d, uint32_t n, int indexed)
 {
-    DrawNote* dn = dred_draw(l, g_nout ? "the game's (again, into the normal-map detail target)"
+    DrawNote* dn = dred_draw(l, g_nout == 2 ? "the game's (again, clearing the normal-map detail target under it)" : g_nout ? "the game's (again, into the normal-map detail target)"
                                 : g_mout ? "the game's (again, into the motion target)" : "the game's", n);
     if (!dn)
         return;
@@ -4336,6 +4367,8 @@ static void draw_encode(const GfxDraw* d)
     }
 #ifdef VANACORE
     if (d->fs.water == GFX_WATER_RAYS && !water_rays_bind(l, d))
+        return;
+    if (d->fs.glass == 2 && glass_rays_ready() && !water_rays_bind(l, d)) /* (the pane's rays: the same tree and words, by its view) */
         return;
 #endif
     if (g_targets_bound == 0 || g_rt->state != D3D12_RESOURCE_STATE_RENDER_TARGET)
@@ -5384,7 +5417,7 @@ static const char FX_HLSL_1[] =
      * Steep faces only (the ground is lit by smooth normals, above), flat ones (flank_ok): not characters or rounded models
      * (in a building's shadow a band round their sides would light up, facet by facet) */
     /* (nor the zone's curved surfaces: cv) */
-    "  float flank = wall * (1.0 - cv) * (1.0 - smoothstep(0.05, 0.25, abs(nl))) * (1.0 - smoothstep(0.4, 0.6, abs(dot(N, u.up.xyz))));\n"
+    "  float flank = wall * (1.0 - cv) * (1.0 - smoothstep(0.05, 0.25, abs(nlg))) * (1.0 - smoothstep(0.4, 0.6, abs(dot(Ng, u.up.xyz))));\n"
     "  g_flank = flank;\n"
     /* ... but only where the shadow there is patchy: a wall in a real shadow (an overhang's, a cliff's, under a high sun every
      * flat wall is edge-on) is shaded all over, not in stripes. A wider filter (4 texels' reach) tells them apart: lit by a
@@ -5510,12 +5543,22 @@ static const char FX_HLSL_1[] =
      * find) each facet turned edge-on to the light came out lit on its own, a patchwork of lit triangles inside a room's
      * shadow. Ng: the normal from the depth (a normal map's would tilt a flat wall off its own plane); zq the depth's step
      * at P. No taps where the fade takes nothing anyway (sun_map's edge-on and steep test) */
+    /* The quarter unit is the surface's own, not the screen's: along a wall seen at a shallow angle rp pixels is a unit or
+     * more, both steps left a narrow pier's side and the stripes stayed down its middle (Port Jeuno at noon, sun_soft 0).
+     * Each axis steps by what a quarter unit of the plane through P covers along it (ra), from 2 pixels to rp. Edge-on and
+     * steep are by the plane, Ng, as the stripes are the plane's: a normal map's bevel toward the light kept them */
     "float flank_ok(float2 px, float3 P, float3 Ng, float3 N, float dist, float zq) {\n"
-    "  if (abs(dot(N, u.sunsh.xyz)) >= 0.25 || abs(dot(N, u.up.xyz)) >= 0.6) return 0.0;\n"
-    "  float rp = max(0.25 * u.proj.y * 0.5 * u.vp.w / dist, 2.0);\n"
-    "  float2 flat_ = float2(0.0, 0.0);\n"
+    "  if (abs(dot(Ng, u.sunsh.xyz)) >= 0.25 || abs(dot(Ng, u.up.xyz)) >= 0.6) return 0.0;\n"
+    "  float rp = max(0.25 * u.proj.y * 0.5 * u.vp.w / dist, 2.0), c = dot(Ng, P);\n"
+    "  float2 flat_ = float2(0.0, 0.0), ra = float2(rp, rp), pc = floor(px) + 0.5;\n"
+    "  [unroll] for (int a = 0; a < 2; ++a) {\n"
+    "    float3 R = view_pos(pc + (a == 0 ? float2(1.0, 0.0) : float2(0.0, 1.0)), 1.0);\n"
+    "    float dn = dot(Ng, R);\n"
+    "    if (abs(dn) > 1e-6 * abs(c)) ra[a] = clamp(0.25 / max(length(R * (c / dn) - P), 1e-6), 2.0, rp);\n"
+    "    else ra[a] = 2.0;\n"
+    "  }\n"
     "  [unroll] for (int t = 0; t < 4; ++t) {\n"
-    "    float3 Q = pos_at(0, px + (t < 2 ? float2(rp, 0.0) : float2(0.0, rp)) * ((t & 1) ? -1.0 : 1.0)), v = Q - P;\n"
+    "    float3 Q = pos_at(0, px + (t < 2 ? float2(ra.x, 0.0) : float2(0.0, ra.y)) * ((t & 1) ? -1.0 : 1.0)), v = Q - P;\n"
     "    if (Q.z != 0.0 && abs(dot(v, Ng)) <= 0.05 * length(v) + 2.0 * zq) flat_[t >> 1] = 1.0;\n"
     "  }\n"
     "  return flat_.x * flat_.y * (1.0 - sun_char(px, P, dist));\n"
