@@ -2,6 +2,13 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.119
+
+### Fixed
+- Sage 2.0.0 should load again. One of its functions captures 60 outside variables, as many as Windower's Lua allows, and LuaJIT allows the same 60. VanaCore turns Windower's compiled Lua into source that LuaJIT can load, and the helpers that source calls were one captured variable more, so the file was refused with "has more than 60 upvalues". A file with such a function now gets the helpers through a variable it already captures. A call or a joined text with very many parts, which Windower's Lua takes and LuaJIT ran out of room for, loads too. (src/core/lua/compat/lua51.lua, tools/luatest/lua51_test.lua, docs/windower-api.md)
+- Casting Bind and Sleep with the Shortcuts addon should work again: //bind, //bind <t>, /bind <t> and //sleep go to the addons and plugins first. VanaCore took every /bind and /sleep for its own key bind and wait before an addon saw the line, so the spell was never cast. Windower makes bind a key bind only with two or more words after it, and has no sleep of its own. VanaCore now does the same: a bind with no key and command to bind, or a sleep, runs as VanaCore's own only when nothing else took it, and one of Windower's aliases for either word runs too. A bind with a key and a command is as it was, and so is /sleep <seconds> in a script or a bind. (src/core/binds.cpp, binds.hpp, addons.cpp, aliases.cpp, docs/reference.md)
+- Starting several PlayOnlines at once should no longer empty PlayOnline's list of saved accounts. PlayOnline was made to run one copy at a time: it opens its login file (usr\all\login_w.bin) so that no other copy can read it while one writes, and takes any failure to open it as no file at all, making a new, empty one in its place. When the other copy still had the file, only that window's list was empty and came back at the next start; when it had just let go, every saved login was gone. Each PlayOnline now waits for the other to be done with the file, up to 3 seconds, and never writes over a login file that was there but couldn't be read. The same goes for noramim.bin, the key the logins are written with. The log says when a copy had to wait. (src/core/pollist.cpp and pollist.hpp (new), polviewer.cpp, VanaCore.Core.vcxproj, docs/reference.md)
+
 ## 0.9.118
 
 ### Changed
