@@ -707,6 +707,9 @@ void vanacore_gfx_set_water_zone_depths(const uint16_t* zones, const float* dept
  * water is laid at it over the river's bed, in place of the game's sheets, and no settling snow lies on the bed.
  * data\water_zones.json's "river" */
 void vanacore_gfx_set_water_zone_rivers(const uint16_t* zones, const float* levels, unsigned n);
+/* The zones whose sea's level is told (the world's y): VanaCore's sea is drawn at it from the first frame, in place of the game's
+ * sheets. data\water_zones.json's "sea" */
+void vanacore_gfx_set_water_zone_seas(const uint16_t* zones, const float* levels, unsigned n);
 /* The game's water models (from XI on Anything): 1 while the calling thread loads a map model or effect mesh that is water
  * (named, or under one of a zone DAT's water directories), 2 while it loads one that isn't, 3 one that is water to the settling
  * snow alone, 0 when it's done; the vertex buffers the thread makes or writes meanwhile are flagged so. Any thread (it sets the caller's own flag).

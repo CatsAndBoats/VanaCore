@@ -1010,7 +1010,7 @@ void d3d8_set_water_floors(const GrassFloors* f)
     g_wfloor.n = 0, g_wfloor.zone = 0, g_wfloor.rim_n = 0, g_bake_n = 0, g_bake_wet_n = 0, g_bake_nv = 0, g_bake_dirty = 1;
     bake_forget();
     g_water_nsun = 0; /* the last zone's sun (water_lights): the new one's lit draws give its own */
-    g_sea.n = 0, g_sea.said = 0, g_sea.has_under = 0, g_dry.total = 0.0f, g_dry.level_n = 0;
+    g_sea.n = 0, g_sea.said = 0, g_sea.has_under = 0, g_sea.bed = 0, g_dry.total = 0.0f, g_dry.level_n = 0;
     memset(g_bake_said, 0, sizeof g_bake_said);
     if (!f || !f->zone || !f->npairs || !f->tris || !f->terrain || !f->mesh_first || !f->matrices || !f->pairs)
         return;
@@ -1065,7 +1065,7 @@ void d3d8_set_water_floors(const GrassFloors* f)
             }
         }
     }
-    sea_dry(f);
+    sea_dry(f), bed_told();
     if (g_water_set.log)
         rt_log("[recomp] water: zone %d's collision has %u water triangles, x %.0f..%.0f z %.0f..%.0f heights %.1f..%.1f; its floors' box "
                "x %.0f..%.0f z %.0f..%.0f; %u water corners at its rim, the lowest at height %.1f\n", f->zone, g_wfloor.n, g_wfloor.lo[0],
@@ -1114,6 +1114,7 @@ static int bake_corner(const GfxDraw* d, int32_t row, uint32_t nverts, const flo
 }
 #include "d3d8_water_fill.h" /* the holes in a stream's sheet made water (bake_fill); a chunk of scraps, no sheet (bake_scraps) */
 #include "d3d8_water_basin.h" /* the deep bowl under a waterfall (basin_fill) */
+#include "d3d8_water_bed.h" /* a sea whose level is told, over a bed of the ground's squares (bed_sea) */
 #include "d3d8_water_kin.h" /* a sheet that goes on from one that is water (water_kin) */
 /* The chunk's water triangles into the pool: its entry's at and n. A flat chunk (a sheet: the stream's surface, a pond's) with
  * a quarter of its corners over water floors is taken whole, each corner as deep as the floor under it (the deep channel's
@@ -1135,7 +1136,7 @@ static void bake_build(WaterBake* b, const GfxDraw* d, uint32_t prim, uint32_t c
     const int whole = bake_sheet_kind(b, d, nverts, W, lo, hi, flat);
     /* not a sheet: nothing of it (a bank's level ledge over the stream was taken as water, floating at its own height); one lying in
      * a pond flooded at its level: nothing of its own either, the flood's water is the pond's */
-    if (!whole || bake_flooded(lo, hi))
+    if (!whole || bed_lies(hi[1]) || bake_flooded(lo, hi))
         goto said;
     for (uint32_t k = 0; k < count; ++k)
     {
@@ -1267,6 +1268,8 @@ static int water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_
     }
     if (b->n)
         b->seen = g_scene.frame;
+    if (bed_sea(b, d, prim, count, nverts, W))
+        return 1;
     if (kind == 2 && b->seed == 1 && fabsf(b->t[0] - W[12]) + fabsf(b->t[2] - W[14]) < 1.5f) /* (past BAKE_PLACES: another place's entry) */
         return bake_layer_under(b, d, nverts, W);
     return !d->pipe.blend && d->depth.zwrite && bake_sea_sheet(b);

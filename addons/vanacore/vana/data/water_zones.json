@@ -18,6 +18,7 @@
     "21": { "name": "Spire of Mea", "water": false },
     "22": { "name": "Promyvion - Vahzl", "water": false },
     "23": { "name": "Spire of Vahzl", "water": false },
+    "24": { "name": "Lufaise Meadows", "sea": 33.23 },
     "28": { "name": "Sacrarium", "water": false },
     "29": { "name": "Riverne - Site #B01", "water": false },
     "30": { "name": "Riverne - Site #A01", "water": false },

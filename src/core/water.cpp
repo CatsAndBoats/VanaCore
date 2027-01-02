@@ -308,8 +308,8 @@ void read_zones(const std::wstring& dir)
     if (read && CompareFileTime(&time, &read_time) == 0)
         return;
     read = true, read_time = time;
-    std::vector<std::uint16_t> off, deep, rivers;
-    std::vector<float> depths, levels;
+    std::vector<std::uint16_t> off, deep, rivers, seas;
+    std::vector<float> depths, levels, sea_levels;
     std::ifstream f(path, std::ios::binary);
     std::ostringstream text;
     json::Value v;
@@ -332,16 +332,23 @@ void read_zones(const std::wstring& dir)
             const json::Value* river = z.is_object() ? z.find("river") : nullptr;
             if (id > 0 && id < 0x10000 && river != nullptr && river->is_number())
                 rivers.push_back(static_cast<std::uint16_t>(id)), levels.push_back(static_cast<float>(river->number));
+            // the level of a sea the game draws in sheets nothing tells as water
+            const json::Value* sea = z.is_object() ? z.find("sea") : nullptr;
+            if (id > 0 && id < 0x10000 && sea != nullptr && sea->is_number())
+                seas.push_back(static_cast<std::uint16_t>(id)), sea_levels.push_back(static_cast<float>(sea->number));
         }
     vanacore_gfx_set_water_zones_off(off.empty() ? nullptr : off.data(), static_cast<unsigned>(off.size()));
     vanacore_gfx_set_water_zone_depths(deep.empty() ? nullptr : deep.data(), depths.empty() ? nullptr : depths.data(),
                                        static_cast<unsigned>(deep.size()));
     vanacore_gfx_set_water_zone_rivers(rivers.empty() ? nullptr : rivers.data(), levels.empty() ? nullptr : levels.data(),
                                        static_cast<unsigned>(rivers.size()));
+    vanacore_gfx_set_water_zone_seas(seas.empty() ? nullptr : seas.data(), sea_levels.empty() ? nullptr : sea_levels.data(),
+                                     static_cast<unsigned>(seas.size()));
     if (there)
         log::write(L"Water: VanaCore's water off in %u zones, the game's own there, seen into to a depth of their own in %u, "
-                   L"a river laid by its level in %u (data\\water_zones.json)",
-                   static_cast<unsigned>(off.size()), static_cast<unsigned>(deep.size()), static_cast<unsigned>(rivers.size()));
+                   L"a river laid by its level in %u, a sea in %u (data\\water_zones.json)",
+                   static_cast<unsigned>(off.size()), static_cast<unsigned>(deep.size()), static_cast<unsigned>(rivers.size()),
+                   static_cast<unsigned>(seas.size()));
 }
 
 } // namespace vanacore::water

@@ -457,7 +457,7 @@ static void bake_flood(WaterBake* b, float y, int pond, int own)
 {
     FillGrid g;
     /* (not at a sea's level: VanaCore's sea plane is its water; nor on the sea's bed) */
-    const int ok = !sea_at(y) && fill_grid(b, y, FLOOD_REACH + FILL_REACH, &g);
+    const int ok = !sea_at(y) && !bed_lies(y) && fill_grid(b, y, FLOOD_REACH + FILL_REACH, &g);
     if (ok)
         fill_cover(b, &g), g.pond = pond, g.own = own, g.flood = 1, g.tag = pond ? 0.0f : BAKE_POND_TAG;
     g_bake_nv = b->at, b->n = 0; /* the layer's triangles (the last in the pool) let go; the flood's cells take their place */

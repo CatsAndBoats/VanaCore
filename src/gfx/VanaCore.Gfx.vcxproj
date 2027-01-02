@@ -127,6 +127,7 @@
     <ClInclude Include="d3d8_water_basin.h" />
     <ClInclude Include="d3d8_water_deep.h" />
     <ClInclude Include="d3d8_water_kin.h" />
+    <ClInclude Include="d3d8_water_bed.h" />
     <ClInclude Include="d3d8_water_river.h" />
     <ClInclude Include="d3d8_water_sea.h" />
     <ClInclude Include="d3d8_ride_sky.h" />

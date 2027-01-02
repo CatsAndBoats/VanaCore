@@ -27,6 +27,8 @@ static struct
     float box[4];  /* the x and z box (x0, z0, x1, z1) of the draw that set the level */
     float under;   /* the level of the sea's under-sheet (has_under: one), that same draw again lower down (sea_note) */
     int has_under;
+    int bed;       /* 1: the level was told (data\water_zones.json's "sea"), and under is the sea's bed of the ground's squares, no
+                    * water (d3d8_water_bed.h) */
 } g_sea;
 #define SEA_PLANES 2.0f /* the game's level water up to this far over the sea's level is the sea's too: Lower Jeuno lays its harbour in
                        * two or three sheets a little apart, which showed as steps and seams in the water */
@@ -129,6 +131,9 @@ static int sea_at(float y)
     return g_sea.n >= SEA_LEAST && sea_zone() && fabsf(y - g_sea.y) <= 1.5f && sea_dry_ok(g_sea.y);
 }
 
+/* 1: y is at the sea's bed of the ground's squares, no water of its own (d3d8_water_bed.h) */
+static int bed_lies(float y) { return g_sea.bed && g_sea.has_under && fabsf(y - g_sea.under) <= 0.5f; }
+
 static int g_water_ship; /* a ferry's zone (below, SEA_SHIP_LEAST) */
 /* 1: the game's sea tiles have given the sea its level, or a ride's sheet has this frame */
 static int sea_tiles(void) { return ride_sea_now() || g_sea.n >= SEA_LEAST; }
@@ -190,6 +195,10 @@ static void river_set_zone(int zone)
     if (was != g_river_on || was_y != g_river_y)
         river_forget();
 }
+/* the zones whose sea's level is told (d3d8_set_water_zone_seas: data\water_zones.json's "sea"): d3d8_water_bed.h */
+static struct { uint16_t zone; float y; } g_water_seas[WATER_RIVERS_MOST];
+static unsigned g_water_seas_n;
+static void bed_told(void);
 static void water_set_zone(int zone)
 {
     g_water_zone_now = zone;
@@ -203,6 +212,7 @@ static void water_set_zone(int zone)
             g_water_zone_depth = g_water_depths[i].depth;
     g_water_mode = g_water_set.enabled && g_water_set.style && !g_water_zone_off ? 1 : 0;
     river_set_zone(zone);
+    bed_told();
 }
 
 void d3d8_set_water_zones_off(const uint16_t* zones, unsigned n)
@@ -231,6 +241,14 @@ void d3d8_set_water_zone_rivers(const uint16_t* zones, const float* levels, unsi
     if (g_water_zone_now >= 0)
         water_set_zone(g_water_zone_now);
 }
+void d3d8_set_water_zone_seas(const uint16_t* zones, const float* levels, unsigned n)
+{
+    g_water_seas_n = 0;
+    for (unsigned i = 0; zones && levels && i < n && g_water_seas_n < WATER_RIVERS_MOST; ++i)
+        g_water_seas[g_water_seas_n].zone = zones[i], g_water_seas[g_water_seas_n].y = levels[i], ++g_water_seas_n;
+    if (g_water_zone_now >= 0)
+        water_set_zone(g_water_zone_now);
+}
 /* Aht Urhgan Whitegate (zone 50) alone: a chunk of the ground's water (own 0) at the very level of the collision's water floors at the
  * zone's rim is the sea's, told by the one chunk. A chunk is noted once, as it's first drawn, where a tile is every draw, and the
  * jetty looks out on one chunk: the count stayed at 1 until the camera had turned to three more, with no plane and the game's bare
@@ -254,7 +272,7 @@ static int sea_covers(const float box[4], int own)
 
 static void sea_note(const float lo[3], const float hi[3], int own)
 {
-    if (ride_sea_now()) /* (its level is this frame's alone) */
+    if (ride_sea_now() || g_sea.bed) /* (its level is this frame's alone; or the zone's is told) */
         return;
     const int agrees = !own && sea_agrees(hi[1]);
     if (g_water_ship)
@@ -316,5 +334,5 @@ static int sea_own(const float lo[3], const float hi[3])
         return !g_scene.done && !g_scene.world_done && fabsf(hi[1] - g_ride_sea.y) <= 0.5f;
     (void)lo;
     /* (the world's y points down: hi[1] the lowest point) */
-    return (hi[1] <= g_sea.y + 0.5f && hi[1] >= g_sea.y - SEA_PLANES) || (g_sea.has_under && fabsf(hi[1] - g_sea.under) <= 0.5f);
+    return (hi[1] <= g_sea.y + 0.5f && hi[1] >= g_sea.y - SEA_PLANES) || (g_sea.has_under && !g_sea.bed && fabsf(hi[1] - g_sea.under) <= 0.5f);
 }

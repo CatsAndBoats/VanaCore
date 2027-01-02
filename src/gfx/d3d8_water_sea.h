@@ -15,7 +15,9 @@
 #define SEA_CELL 2.0f /* the finest cells, round the camera (yalms) */
 #define SEA_RING 16   /* each level's cells each way (a multiple of 4) */
 #define SEA_LEVELS 16 /* the most levels: the last SEA_CELL * SEA_RING / 2 * 2^15 out, past SEA_FAR */
-#define SEA_VERTS ((SEA_RING * SEA_RING * 4 + SEA_RING * 2) * 3 * SEA_LEVELS)
+#define SEA_CUTS 2048 /* the most cells more where the plane is cut round low ground (sea_cells), and the least size of one */
+#define SEA_CUT_CELL 8.0f
+#define SEA_VERTS (((SEA_RING * SEA_RING * 4 + SEA_RING * 2) * SEA_LEVELS + SEA_CUTS * 4) * 3)
 
 /* x held in lo..hi by plain compares. The C library's fminf and fmaxf are calls that sort out what kind of number each argument
  * is first, and sea_cell asked four of them of every corner of the clipmap, some 80 thousand a frame with the sea in the frame:
@@ -47,10 +49,25 @@ static int sea_cell(float (*v)[4], int k, float x0, float z0, float s, int split
     return k;
 }
 
+/* a cell, but none of it over the low ground inland (bed_cut: a zone whose sea lies over a bed): one partly over it in quarters, down
+ * to SEA_CUT_CELL. They meet their neighbours along unsplit sides, under the ground there. cuts: how many cells more it may make */
+static int sea_cells(float (*v)[4], int k, float x0, float z0, float s, int split, float y, const float lo[2], const float hi[2], int* cuts)
+{
+    const int cut = g_bed.lows ? bed_cut(x0, z0, s) : 0;
+    if (cut == 1 || (cut && s <= SEA_CUT_CELL && bed_cut(x0 + s * 0.5f, z0 + s * 0.5f, 0.01f)))
+        return k;
+    if (!cut || s <= SEA_CUT_CELL || *cuts < 4)
+        return sea_cell(v, k, x0, z0, s, split, y, lo, hi);
+    *cuts -= 4;
+    for (int q = 0; q < 4; ++q)
+        k = sea_cells(v, k, x0 + (float)(q & 1) * s * 0.5f, z0 + (float)(q >> 1) * s * 0.5f, s * 0.5f, 0, y, lo, hi, cuts);
+    return k;
+}
+
 /* the whole sea's clipmap round cam (x, z) out over lo..hi in v: its vertex count */
 static int sea_clipmap(float (*v)[4], const float cam[2], float y, const float lo[2], const float hi[2])
 {
-    int k = 0, hole[2] = { 0, 0 };
+    int k = 0, hole[2] = { 0, 0 }, cuts = SEA_CUTS;
     float fine[2] = { 0.0f, 0.0f }; /* the finer level's first corner */
     for (int l = 0; l < SEA_LEVELS; ++l)
     {
@@ -70,7 +87,7 @@ static int sea_clipmap(float (*v)[4], const float cam[2], float y, const float l
                     continue;
                 const int split = (SEA_HOLE(i, j - 1) ? 1 : 0) | (SEA_HOLE(i + 1, j) ? 2 : 0) | (SEA_HOLE(i, j + 1) ? 4 : 0) |
                                   (SEA_HOLE(i - 1, j) ? 8 : 0);
-                k = sea_cell(v, k, x0, z0, s, split, y, lo, hi);
+                k = sea_cells(v, k, x0, z0, s, split, y, lo, hi, &cuts);
             }
 #undef SEA_HOLE
         fine[0] = o[0], fine[1] = o[1];
@@ -135,7 +152,9 @@ static void water_horizon_pass(const GfxScene* s, int copies, GfxTex* colour_cop
     if (full) /* the camera to olo / ohi in the clipmap's cells, deep throughout */
     {
         const float c2[2] = { cam[0], cam[2] };
+        bed_look();
         nv = sea_clipmap(v, c2, y, olo, ohi);
+        bed_fade(v, nv);
     }
     for (int i = 0; !full && i < 8; ++i)
     {

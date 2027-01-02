@@ -533,7 +533,10 @@ static void emit_water_bed(Sb* b, int ground)
              * sea its own deep past 2 to 6 yalms of it. The game draws the harbour's bed meshes by the camera's distance (Lower
              * Jeuno: zoomed in they're drawn, out they're not), and the sea read them: bright teal over a bed some yalms down,
              * dark once they went */
-            "  if (u.texm[5][1][0] > 1.5) D = lerp(D, Dv, smoothstep(2.0, 6.0, D));\n"
+            /* (from a yalm or two already toward the end of a bed that stops out at sea, which was a straight line in the water:
+             * d3d8_water_bed.h BED_FADE, over the sea's own depth, 30) */
+            "  if (u.texm[5][1][0] > 1.5) { float bend = saturate((Dv - 30.0) / 300.0); Dv = min(Dv, 30.0); D = min(D, 30.0);\n"
+            "    D = lerp(D, Dv, max(smoothstep(2.0, 6.0, D), bend * smoothstep(1.0, 2.0, D))); }\n"
             "  if (u.texm[5][1][0] > 2.5) D = Dv;\n" /* a ferry's sea (byte 1 at 3): deep against the hull too, no shore */
             /* (not the horizon's sheet, matrix 5's byte 1: shaded as the tiles it carries on from, or it was a lighter second sea) */
             "  float ffl = u.texm[5][1][0] > 0.5 ? 0.0 : q1.z;\n" /* the sky in it at least a third at a grazing view (fgz) (times the reflection setting): what the game
