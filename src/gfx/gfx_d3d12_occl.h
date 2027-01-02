@@ -104,6 +104,7 @@ static struct
 } g_occl;
 
 static void fx_tex_drop(FxTex* t); /* (gfx_d3d12.c, with the device's other targets) */
+static GfxTex* snap_depth_of(const GfxTex* depth); /* (gfx_d3d12_copies.h) */
 
 /* its shaders, for fx_build to compile with the effects' (gfx_fx_compile_all). How many put in list. */
 static int occl_shaders(GfxFxShader* list)
@@ -282,6 +283,11 @@ static void occl_scene(GfxTex* color, const GfxScene* s)
     if (vw < 256 || vh < 128 || !fx_ready() || !g_occl.zmax || !g_occl.test)
         return; /* (a small scene isn't the world: a portrait) */
     g_occl.tested_serial = g_serial;
+    /* under VanaCore's water: its surface is see-through but writes its depth, and a river bed's piece that lies wholly under it was
+     * left out as hidden, a square hole in the water with the sky's colour in it (2027-01-02, Lufaise Meadows' river) */
+    GfxTex* under = snap_depth_of(depth);
+    if (under)
+        depth = under;
     const uint32_t rows = (o->count + GFX_OCCL_COLS - 1) / GFX_OCCL_COLS;
     if (g_occl.boxes_gen != o->gen)
     {
