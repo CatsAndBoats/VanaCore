@@ -68,6 +68,9 @@ static uint64_t g_water_last_ns;  /* when it was last moved on */
 #define WATER_FOOT_WIDE 40.0f
 static float g_water_feet[2][WATER_FEET][4]; /* x, z, radius, the foot's height: [0] being gathered, [1] in use */
 static uint32_t g_water_nfeet[2];
+#define WATER_BOWLS 3
+static float g_water_bowl[WATER_BOWLS][3]; /* this zone's bowls under falls (d3d8_water_basin.h): x, z, radius */
+static uint32_t g_water_nbowls;
 static uint32_t g_water_nbeds; /* this frame's tiles noted as beds (d3d8_water_over.h) */
 
 static void water_foot_note(const float lo[3], const float hi[3])
@@ -118,6 +121,8 @@ static void water_feet_any(float m[16])
         const float* f = g_water_feet[1][n];
         m[4 + n * 4] = f[0], m[5 + n * 4] = f[1], m[6 + n * 4] = f[2], m[7 + n * 4] = g_water_set.falls;
     }
+    for (uint32_t i = 0; n < 3 && i < g_water_nbowls; ++i, ++n) /* and the zone's bowls, whose falls aren't known by their models */
+        m[4 + n * 4] = g_water_bowl[i][0], m[5 + n * 4] = g_water_bowl[i][1], m[6 + n * 4] = g_water_bowl[i][2], m[7 + n * 4] = g_water_set.falls;
     for (; n < 3; ++n)
         m[6 + n * 4] = 0.0f;
 }
@@ -491,7 +496,10 @@ static int water_sheet(GfxDraw* d, uint32_t prim, uint32_t nverts, uint32_t up_d
     const int flat = rise <= fmaxf(0.5f, 0.03f * fmaxf(dx, dz));
     int t[3] = { -1, -1, -1 }; /* (none when it isn't flat: no floors, not what the stack held, so sheet_log logs no line for it) */
     float dy[3] = { 0.0f, 0.0f, 0.0f };
-    const int took = flat && sheet_floors(lo, hi, t, dy) >= 2;
+    /* (one the alpha test cuts out is a picture of things lying there, no surface: the lily pads of Caedarva Mire's pond, _goz_suimen00,
+     * were VanaCore's water in squares where they lie over its water floors) */
+    const int cut = d->fs.alpha_func && d->fs.alpha_func != 8;
+    const int took = flat && !cut && sheet_floors(lo, hi, t, dy) >= 2;
     if (g_water_set.log)
         sheet_log(d, nverts, lo, hi, t, dy, took);
     /* a small blended sheet lying on the ground's water, writing no depth (the skirts the game blends a stream into its banks
@@ -941,7 +949,7 @@ static void water_pass_draw(GfxDraw* d, GfxTex* colour_copy, GfxTex* depth_copy,
  * the vertex instead, GfxFsKey.water 3; at least BAKE_SHALLOW, so the water is never nothing), and drawn as VanaCore's water at
  * the pass's end (water_ground_pass), each chunk's while the chunk is drawn. A chunk with none is remembered too, so the test
  * runs once. The pool and the chunks go at a zone change (the hand-over) and the buffer at a device loss (water_device_lost). */
-#define BAKE_ENTRIES 8192 /* a place of a mesh each (bake_find); every lit chunk of the zone takes one. 2048 ran out in Caedarva
+#define BAKE_ENTRIES 16384 /* a place of a mesh each (bake_find); every lit chunk of the zone takes one. 2048 ran out in Caedarva
                            * Mire's forest, and the chunks seen after were never looked at: its pond water in some places only */
 #define BAKE_MOST (4 * 300000) /* floats kept a zone, at most */
 #define BAKE_LIFT 0.03f
@@ -973,7 +981,11 @@ typedef struct WaterBake
     int under;         /* an additive layer lying in flooded water: the game's own draw left out (bake_layer_under) */
     uint32_t under_at; /* ... as told with this many cells flooded, and one (0: not looked at yet) */
     int wet;           /* in g_bake_wet */
+    uint32_t kin;      /* how many sheets had been told as water when it was looked at (d3d8_water_kin.h g_kin_n) */
+    int own;           /* a pond's flood from a sheet that writes depth, its painted bed (pond_level): the middle of that sheet's heights is mid */
+    float mid;
     int moved;         /* its mesh is a model the game moves: no water (bake_moving) */
+    int lake;          /* a deep lake's flood, its banks' (deep_lake): water whatever its sheet does */
 } WaterBake;
 static WaterBake g_bake[BAKE_ENTRIES];
 static uint32_t g_bake_n, g_bake_nv, g_bake_cap, g_bake_buf_n;
@@ -1101,25 +1113,8 @@ static int bake_corner(const GfxDraw* d, int32_t row, uint32_t nverts, const flo
     return *t < 0 ? 0 : ((*t == 8 || *t == 9) && *dy >= BAKE_UNDER) || (*t == 9 && fabsf(*dy) < BAKE_LEVEL) ? 1 : 2;
 }
 #include "d3d8_water_fill.h" /* the holes in a stream's sheet made water (bake_fill); a chunk of scraps, no sheet (bake_scraps) */
-/* A flat chunk (its highest point hi_y) taken whole by bake_build: a quarter of its corners over water floors - or, at the sea's
- * level in a zone with a sea, over no floor within reach (the sea's bed lies deeper than the collision is looked for, 12 yalms,
- * so the sea's chunks past the shallows have no floor under them at all) - and not most of those BAKE_ABOVE over the deep
- * water's own floor (over the water, not its surface: a boat's deck) */
-static int bake_whole(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_t nverts, const float* W, float hi_y)
-{
-    uint32_t tally[3] = { 0, 0, 0 }, above = 0; /* corners with no floor, over water, over another floor; BAKE_ABOVE over the deep water's own */
-    for (uint32_t k = 0; k < count; ++k)
-        for (int c = 0; c < 3; ++c)
-        {
-            float o[3], dy;
-            int t;
-            const int r = bake_corner(d, bake_row(d, prim == GFX_TRIANGLELIST ? 3 * k + (uint32_t)c : k + (uint32_t)c), nverts, W, o, &t, &dy);
-            ++tally[r], above += r == 1 && t == 9 && dy >= BAKE_ABOVE;
-        }
-    const int at_sea = g_sea.n >= SEA_LEAST && sea_zone() && fabsf(hi_y - g_sea.y) <= 1.5f; /* (the tiles set g_sea in any zone) */
-    return 4 * (tally[1] + (at_sea ? tally[0] : 0)) >= tally[0] + tally[1] + tally[2] && 2 * above <= tally[1];
-}
-
+#include "d3d8_water_basin.h" /* the deep bowl under a waterfall (basin_fill) */
+#include "d3d8_water_kin.h" /* a sheet that goes on from one that is water (water_kin) */
 /* The chunk's water triangles into the pool: its entry's at and n. A flat chunk (a sheet: the stream's surface, a pond's) with
  * a quarter of its corners over water floors is taken whole, each corner as deep as the floor under it (the deep channel's
  * water floor, the shallows' stone bed; where a bank's floor lies over it the ground hides it): the game's footsteps call a
@@ -1130,15 +1125,14 @@ static void bake_build(WaterBake* b, const GfxDraw* d, uint32_t prim, uint32_t c
 {
     float W[16];
     water_frames(W);
-    const float dx = hi[0] - lo[0], dz = hi[2] - lo[2];
-    /* flat: rising no more than 3 in 100 across it (Valkurm's sea chunks rise a yalm in 40, their waves) */
-    const int flat = hi[1] - lo[1] <= fmaxf(0.3f, 0.03f * fmaxf(dx, dz)) && dx >= 8.0f && dz >= 8.0f;
+    const int flat = bake_sheet_size(d, lo, hi);
     uint32_t tally[3] = { 0, 0, 0 }, level = 0; /* corners with no floor, over water, over another floor; on the deep water's own */
     int other_t = -1;
     float other_dy = 0.0f, other_at[3] = { 0, 0, 0 }, first[3] = { 0, 0, 0 }, dmin = 1e30f, dmax = -1e30f, dsum = 0.0f;
+    float top = hi[1]; /* the highest of its corners on the deep water's own floor (y down; pond_level) */
     b->at = g_bake_nv, b->n = 0;
     /* a flat chunk: its corners' tally first, then all or nothing */
-    const int whole = flat && (b->seed || !bake_scraps(d, prim, count, nverts, W, dx, dz)) && bake_whole(d, prim, count, nverts, W, hi[1]);
+    const int whole = bake_sheet_kind(b, d, nverts, W, lo, hi, flat);
     /* not a sheet: nothing of it (a bank's level ledge over the stream was taken as water, floating at its own height); one lying in
      * a pond flooded at its level: nothing of its own either, the flood's water is the pond's */
     if (!whole || bake_flooded(lo, hi))
@@ -1160,7 +1154,8 @@ static void bake_build(WaterBake* b, const GfxDraw* d, uint32_t prim, uint32_t c
                 memcpy(first, o[c], sizeof first);
             const int surface = r == 1 && t == 9 && dy < BAKE_UNDER; /* on the deep water's own floor */
             level += (uint32_t)surface;
-            depth[c] = surface ? BAKE_DEEP : r == 1 && dy > BAKE_SHALLOW ? dy : r ? BAKE_SHALLOW : SEA_DEPTH; /* no floor: the deep sea */
+            top = surface ? fminf(top, o[c][1]) : top;
+            depth[c] = surface ? BAKE_DEEP : r == 1 && dy > BAKE_SHALLOW ? dy : r ? BAKE_SHALLOW : whole == SHEET_KIN ? BAKE_DEEP : SEA_DEPTH; /* no floor: the deep sea, or the river's */
         }
         if (g_bake_nv + 3 > g_bake_cap)
         {
@@ -1179,12 +1174,14 @@ static void bake_build(WaterBake* b, const GfxDraw* d, uint32_t prim, uint32_t c
     }
     /* an additive layer's: its pond flooded from it, its own triangles let go (bake_flood). A pond's surface's (mostly on the deep
      * water's own floor): the pond flooded from it the same way (seed 2), and other sheets' water in it let go */
-    const int pond = !b->seed && 2 * level > tally[1];
+    const int pond = whole == SHEET_LAKE || (!b->seed && 2 * level > tally[1]);
     if (b->n && (b->seed || pond))
     {
+        b->own = pond && d->depth.zwrite, b->mid = (lo[1] + hi[1]) * 0.5f;
         if (pond)
             sea_note(lo, hi, 0);
-        bake_flood(b, (lo[1] + hi[1]) * 0.5f, pond, pond && d->depth.zwrite);
+        bake_flood(b, pond_level(top, b->mid, b->own), pond, b->own);
+        b->lake = whole == SHEET_LAKE;
         if (pond)
             b->seed = 2, bake_pond_over(b, (lo[1] + hi[1]) * 0.5f);
     }
@@ -1251,21 +1248,22 @@ static int water_ground(const GfxDraw* d, uint32_t prim, uint32_t count, uint32_
         bake_index(g_bake_n, key, count, prim);
         b = &g_bake[g_bake_n++];
         b->key = key, b->count = count, b->prim = prim, b->at = 0, b->n = 0, b->seen = 0, b->gen = g_sea.gen, b->seed = kind == 2;
-        b->wet = 0, b->moved = 0;
+        b->wet = 0, b->moved = 0, b->lake = 0, b->own = 0, b->kin = g_kin_n;
         memcpy(b->lo, lo, sizeof b->lo), memcpy(b->hi, hi, sizeof b->hi), memcpy(b->t, &W[12], sizeof b->t);
         if (bake_reaches(lo, hi))
             bake_build(b, d, prim, count, nverts, lo, hi);
         if (b->n)
-            bake_one_sheet(b), bake_wet(b);
+            bake_add(b);
     }
-    else if (!b->n && !b->seed && !b->moved && b->gen != g_sea.gen && g_sea.n >= SEA_LEAST)
+    else if (!b->n && !b->seed && !b->moved && ((b->gen != g_sea.gen && g_sea.n >= SEA_LEAST) || (b->kin != g_kin_n && kin_picture(d, b->lo, b->hi))))
     {
-        /* the sea's level known since it was looked at: a flat chunk at that level past the collision's reach is the sea's now */
-        b->gen = g_sea.gen;
+        /* the sea's level known since it was looked at: a flat chunk at that level past the collision's reach is the sea's now. Or
+         * another of its river's sheets told as water since */
+        b->gen = g_sea.gen, b->kin = g_kin_n;
         if (bake_reaches(b->lo, b->hi))
             bake_build(b, d, prim, count, nverts, b->lo, b->hi);
         if (b->n)
-            bake_one_sheet(b), bake_wet(b);
+            bake_add(b);
     }
     if (b->n)
         b->seen = g_scene.frame;

@@ -121,6 +121,14 @@ static int sea_dry_ok(float y)
     return g_dry.level_ok;
 }
 
+/* 1: y is at the level of a sea of the zone's, whose water VanaCore's sea plane is. Not the level alone: Giddeus has five small ponds at
+ * 1.10 within SEA_RIM of its edge, taken for a sea that is never drawn (sea_dry_ok), and its west stream, half a yalm over them, was
+ * neither flooded nor filled */
+static int sea_at(float y)
+{
+    return g_sea.n >= SEA_LEAST && sea_zone() && fabsf(y - g_sea.y) <= 1.5f && sea_dry_ok(g_sea.y);
+}
+
 static int g_water_ship; /* a ferry's zone (below, SEA_SHIP_LEAST) */
 /* 1: the game's sea tiles have given the sea its level, or a ride's sheet has this frame */
 static int sea_tiles(void) { return ride_sea_now() || g_sea.n >= SEA_LEAST; }

@@ -44,10 +44,14 @@ static int bake_ground_draw(const GfxDraw* d, uint32_t prim, uint32_t count, uin
  * yalm), or NULL for a place it hasn't had. One mesh at several places (East Sarutabaruta's pond layer, four times; the zone's
  * repeated chunks) is an entry each: keyed by the mesh alone, the first place's water stood for all. Past BAKE_PLACES of one
  * mesh, its first entry: a model the game moves (a door, a boat) isn't looked at afresh wherever it goes */
-#define BAKE_PLACES 8
+#define BAKE_PLACES 8u
+/* ... a flat one's, that may be water or a layer over it: every copy is looked at (and one that moves is told by bake_moving). East
+ * Sarutabaruta's river is one piece laid 28 times, and from the ninth copy of its additive layer on the game's was still drawn over
+ * VanaCore's water, a lighter stretch with a straight edge across the river at the end of each piece */
+#define BAKE_FLAT_PLACES 128u
 /* The entries by their mesh (each the entry's index + 1, 0 empty; open addressing): every lit draw of the world asks, and the
  * list gone through whole was 1300 draws a frame by hundreds of entries */
-#define BAKE_HASH 32768u /* a power of two, four times BAKE_ENTRIES */
+#define BAKE_HASH 65536u /* a power of two, four times BAKE_ENTRIES */
 static uint16_t g_bake_ix[BAKE_HASH];
 static uint32_t bake_hash(uintptr_t key, uint32_t count, uint32_t prim)
 {
@@ -60,7 +64,9 @@ static void bake_forget(void)
 {
     memset(g_bake_ix, 0, sizeof g_bake_ix);
     flood_reset();
+    g_basin_no_n = g_basin_asked = 0, g_water_nbowls = 0;
     river_forget();
+    g_kin_n = 0;
 }
 
 /* entry i (about to be made, for that mesh) into the index */
@@ -86,7 +92,7 @@ static WaterBake* bake_find(uintptr_t key, uint32_t count, uint32_t prim, const 
             return b;
         first = first ? first : b, ++places;
     }
-    return places >= BAKE_PLACES || (first && first->moved) ? first : NULL;
+    return places >= (first && bake_flat(first->lo, first->hi) ? BAKE_FLAT_PLACES : BAKE_PLACES) || (first && first->moved) ? first : NULL;
 }
 
 /* The mesh (key, count, prim) drawn at a new place t (its box lo, hi) within half its size across (4 yalms at most) and a yalm up
@@ -105,8 +111,9 @@ static int bake_moving(uintptr_t key, uint32_t count, uint32_t prim, const float
             WaterBake* b = &g_bake[g_bake_ix[h] - 1];
             if (b->key != key || b->count != count || b->prim != prim)
                 continue;
-            if (pass) /* (n 0: the pass and water_ground_under pass it by; its triangles stay in the pool, unseen) */
-                b->moved = 1, b->n = 0;
+            if (pass) /* (n 0: the pass and water_ground_under pass it by; its triangles stay in the pool, unseen. East Sarutabaruta's
+                       * lake has a sheet that drifts to and fro over it, and lay dry from the first time it did) */
+                b->moved = 1, b->n = b->lake ? b->n : 0;
             else if (fabsf(b->t[0] - t[0]) < rx && fabsf(b->t[2] - t[2]) < rz && fabsf(b->t[1] - t[1]) < 1.0f)
                 moved = 1;
         }
@@ -152,6 +159,13 @@ static int bake_layer_under(WaterBake* b, const GfxDraw* d, uint32_t nverts, con
     if (g_water_set.log)
         rt_log("[recomp] water: an additive layer at %.2f, x %.0f..%.0f z %.0f..%.0f, %.0f%% over flooded water: %s\n", b->lo[1], b->lo[0],
             b->hi[0], b->lo[2], b->hi[2], all > 0.0f ? wet / all * 100.0f : 0.0f, b->under ? "left out" : "the game's");
+    if (!b->under && wet >= 0.05f * all && wet > 0.0f) /* partly over it: a fall's splash, its bowl too deep for the flood */
+    {
+        if (g_flood_pend_n) /* (once the river's own flood has got as far as it goes: asked again) */
+            b->under_at = 0;
+        else
+            basin_fill(b->lo, b->hi, b->lo[1]);
+    }
     return b->under;
 }
 
@@ -187,6 +201,11 @@ static void bake_one_sheet(WaterBake* b)
         if (o == b || !o->n)
             continue;
         const float oy = (o->lo[1] + o->hi[1]) * 0.5f;
+        /* two floods a yalm apart or less never lie over each other (flood_at: a cell is one flood's), though their boxes do: the
+         * splash's layer at the foot of Misareaux Coast's falls flooded 24 cells along the pool's banks, its box over all of it, and
+         * the pool's own water, a hand lower, was let go: no water from the falls to the bridge */
+        if ((b->seed == 1 || b->seed == 2) && (o->seed == 1 || o->seed == 2) && fabsf(oy - ay) <= 1.0f)
+            continue;
         /* (at one height they're one surface in two meshes, not over each other: Caedarva Mire's pond lays its sheets' tiles in two
          * pictures, a checkerboard, and one of the two was let go) */
         if (fabsf(oy - ay) > 1.5f || fabsf(oy - ay) < 0.1f)
@@ -205,6 +224,14 @@ static void bake_one_sheet(WaterBake* b)
         }
         o->n = 0;
     }
+}
+
+/* an entry just given water */
+static void bake_add(WaterBake* b)
+{
+    bake_one_sheet(b), bake_wet(b);
+    if (b->own)
+        pond_join();
 }
 
 /* lo, hi (a sheet's box) lying on a chunk of the ground's water this zone: its middle within the chunk's box across the ground,
