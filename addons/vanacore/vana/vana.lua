@@ -88,6 +88,7 @@ local st = {
     confirm = nil,     -- { name, at }: a preset's Delete asked once
     presets = { name = { '' }, parts = { gfx = true, options = true, hud = true } }, -- the Presets page: the name typed, and what's ticked to save
     import = nil,      -- the Presets page's Import: what's in its box (presets.draw_import)
+    imported = nil,    -- { name, at }: the preset just imported, which the Presets page says is ready
     number = nil,      -- the number box's buffer: { text }, and focus
     layout_next = 0,   -- when the Layout page looks at the windows again
     dlss5_next = 0,    -- when the Graphics page's DLSS 5 rows are checked against vana.graphics.info() again
@@ -1575,6 +1576,7 @@ function presets.load(entry, only)
     end
     vana.graphics.reload()
     M.rebuild()
+    st.imported = nil
     st.flash = { name = entry.name, what = 'loaded', at = clock() }
     return true
 end
@@ -2053,11 +2055,19 @@ local function parse_preset(text, fallback)
     return data, nil, n
 end
 
--- a parsed preset kept with the user's (one of the same name is replaced); nil when it couldn't be
+-- a parsed preset kept with the user's (one of the same name is replaced); nil when it couldn't be. The parts loaded from one
+-- of its name are from none then: the settings aren't the new one's, and Auto save would write them over it
 local function store_preset(data)
     local entry = { name = data.name, saved = os.date('%Y-%m-%d %H:%M'), parts = data.parts, values = data.values } -- (the newest: on top)
     if not presets.put(entry) then
         return nil
+    end
+    local was = {}
+    for _, part in ipairs(presets.PARTS) do
+        was[part.id] = presets.current(part.id) == entry.name or nil
+    end
+    if next(was) ~= nil then
+        presets.set_current(was, nil)
     end
     st.flash = { name = entry.name, what = 'imported', at = clock() }
     return entry
@@ -5103,10 +5113,22 @@ function presets.draw_list(x, y, w)
     if not presets.fresh or clock() - presets.shown_at > 1 then
         presets.read() -- (just come up: what another game saved meanwhile is in it)
     end
+    -- the one just imported: ready, until it's loaded or deleted or the page is left
+    local new = st.imported
+    if new ~= nil and (presets.find(new.name) == nil or clock() - math.max(new.at, presets.shown_at) > 1) then
+        st.imported, new = nil, nil
+    end
     presets.shown_at = clock()
     local lx, right = x + S(LEFT), x + w - S(RIGHT)
     local at = y + S(6)
     at = at + presets.draw_save('##presets.save', lx, right, at) + S(8)
+    if new ~= nil then
+        new.row = new.row or { kind = 'callout', tone = 'success', title = 'Preset imported',
+                               text = '"' .. new.name .. '" imported successfully and is ready. Click its name to load it.' }
+        local h = M.banner_height(new.row, note_width(w))
+        M.banner(dl, '##presets.imported', new.row, lx, right, at, h, note_width(w), 1)
+        at = at + h + S(6)
+    end
     M.text_mid(dl, lx, at + S(HEAD_H) / 2 + S(2), M.hy.caps('Saved presets'), P.white, head_font())
     at = at + S(HEAD_H) + S(2) + S(M.hy.TITLE_PAD)
     if #presets.list == 0 then
@@ -5132,15 +5154,15 @@ local function size_text(size)
     return M.share.num(size[1]) .. ' x ' .. M.share.num(size[2])
 end
 
--- The page's Import: a string pasted, or a .json opened; what's in it under the box. Import keeps the preset in the list and
--- loads it, with the addons' windows it carries placed if asked, and its addons loaded with their settings if asked (off until
--- it's switched on: they're another player's choices, and go over yours). st.import: { text = { the box }, long (a file too
+-- The page's Import: a string pasted, or a .json opened; what's in it under the box. Import puts the preset in the list and
+-- loads nothing (asked 2027-01-02): the list says it's ready (st.imported). The addons' windows it carries are placed, and its
+-- addons loaded with their settings, if switched on (both off till then: they go over yours). st.import: { text = { the box }, long (a file too
 -- long for the box, kept beside it), place (the addons' windows too), addons (them and their settings too), parsed_for, data,
 -- problem, count }. Once it's in, the page goes to its Presets, where it is. Returns the height drawn.
 function presets.draw_import(x, y, w)
     local dl = imgui.GetWindowDrawList()
     presets.ready()
-    st.import = st.import or { text = { '' }, place = true }
+    st.import = st.import or { text = { '' } }
     local d = st.import
     local lx, right = x + S(LEFT), x + w - S(RIGHT)
     local at = y
@@ -5171,6 +5193,7 @@ function presets.draw_import(x, y, w)
         d.parsed_for = source
         d.data, d.problem, d.count = parse_preset(source, d.file_name)
         d.here, d.missing = nil, nil
+        d.place = d.data ~= nil and next(d.data.parts) == nil -- (on where the addons' windows are all there is)
         if d.data ~= nil and d.data.addons ~= nil then
             d.here, d.missing = M.bundle.sorted(d.data.addons)
         end
@@ -5216,7 +5239,6 @@ function presets.draw_import(x, y, w)
              .. (data.windows ~= nil and (', ' .. #data.windows .. (#data.windows == 1 and ' addon window' or ' addon windows')) or ''), P.teal)
         if next(data.parts) ~= nil then
             line('Holds ' .. presets.words(data.parts) .. '.', P.text2)
-            line('Your settings change to these when you import it.', P.text2)
         end
         if presets.find(data.name) ~= nil then
             line('Replaces your preset of the same name.', P.amber)
@@ -5263,10 +5285,7 @@ function presets.draw_import(x, y, w)
     if import then
         local entry = next(data.parts) ~= nil and store_preset(data) or nil -- (an export of addons' windows alone has no preset to keep)
         local stored = next(data.parts) == nil or entry ~= nil
-        -- its settings, as a click on its name loads them: until 2027-01-01 it was only put in the list, its windows placed and its
-        -- addons loaded, and looked as if it had left the fonts out. Not loaded (and said): nothing else of it is used either
-        local used = stored and (entry == nil or presets.load(entry))
-        if used and d.place and data.windows ~= nil then
+        if stored and d.place and data.windows ~= nil then
             local placed, factor, kept = place_windows(data)
             if placed ~= nil then
                 print('VanaCore: ' .. placed .. (placed == 1 and ' addon window' or ' addon windows') .. ' placed for this screen ('
@@ -5276,7 +5295,7 @@ function presets.draw_import(x, y, w)
                 print('VanaCore: ' .. tostring(factor))
             end
         end
-        if used and d.addons and data.addons ~= nil and #d.here > 0 then
+        if stored and d.addons and data.addons ~= nil and #d.here > 0 then
             local ok, why = M.bundle.apply(data.addons, data.name, d.place and data.screen or nil, d.place and data.windows or nil)
             if not ok then
                 print('VanaCore: the addons weren\'t loaded: ' .. tostring(why) .. '.')
@@ -5284,6 +5303,7 @@ function presets.draw_import(x, y, w)
         end
         if stored then
             st.import = nil
+            st.imported = entry ~= nil and { name = entry.name, at = clock() } or nil
             st.sub.presets = 'Presets'
         end
     end

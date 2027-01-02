@@ -187,32 +187,57 @@ for k, v in pairs(other) do
     end
 end
 
--- the Import page's own button (every switch on it as it starts): its settings are on after it, not only in the list
+-- the Import page's own button: the preset is in the list, whole, and the page says so; no setting changes till it's loaded, one
+-- of the same name that was loaded isn't any more (Auto save would write over the new one), and loading it sets everything
 do
     local text = arg[4] and readfile(arg[4])
     if not text then fresh(mine) text = T.json_text(T.share_data({ name = 'Sent', saved = '', parts = ALL, values = (P.values(ALL)) })) end
     local sent = assert(T.parse(text))
-    fresh(other)
-    os.remove(P.FILE) P.fresh, P.loaded, P.base = false, {}, {}
-    T.st.import = { text = { '' }, long = text, file_name = 'Sent', place = true }
     vana.imgui.GetWindowDrawList = function () return stub() end
-    vana.imgui.IsItemHovered, vana.imgui.IsMouseDown, vana.imgui.IsMouseHoveringRect = function () return false end, function () return false end, function () return false end
-    local button = T.M.button
-    T.M.button = function (id) return id == '##import.go' end
-    local ok, why = pcall(P.draw_import, 0, 0, 800)
-    T.M.button = button
-    check(ok, 'Import: ' .. tostring(why))
-    local n, sharp = 0, 0
-    for k, v in pairs(sent.values) do
-        if not k:find('^ffxiconfig') and k ~= P.FULL and not P.skipped(k, v) then
-            n = n + 1
-            sharp = sharp + (v == 'sharp' and CFG[k:lower()] == 'sharp' and 1 or 0)
-            check(CFG[k:lower()] == (v ~= '' and v or nil), 'Import: ' .. k .. ' is ' .. tostring(CFG[k:lower()]) .. ', not ' .. v)
-        end
+    for _, name in ipairs({ 'IsItemHovered', 'IsItemActive', 'IsItemClicked', 'IsItemActivated', 'IsItemDeactivated', 'IsItemDeactivatedAfterEdit', 'IsItemFocused', 'IsMouseDown', 'IsMouseClicked',
+                            'IsMouseReleased', 'IsMouseHoveringRect', 'IsWindowHovered', 'IsKeyPressed', 'InvisibleButton', 'InputText', 'InputTextMultiline' }) do
+        vana.imgui[name] = function () return false end -- (nothing pressed but what the test presses)
     end
-    for _, id in ipairs({ 'gfx', 'options', 'hud' }) do check(not sent.parts[id] or P.current(id) == sent.name, 'Import: ' .. id .. ' is from it') end
-    check(T.st.import == nil, 'Import: done with')
-    SAY('the Import button: ' .. n .. ' settings set, ' .. sharp .. ' True Font switches on')
+    local button, banner = T.M.button, T.M.banner
+    for _, replaces in ipairs({ false, true }) do
+        local how = replaces and 'Import over the loaded one: ' or 'Import: '
+        fresh(other)
+        os.remove(P.FILE) P.fresh, P.loaded, P.base = false, {}, {}
+        if replaces then P.save(sent.name, ALL) P.load(P.find(sent.name)) end
+        local before, placed = copy(CFG), false
+        T.M.layout.place = function () placed = true end
+        T.st.import, T.st.imported = { text = { '' }, long = text, file_name = 'Sent' }, nil
+        T.M.button = function (id) return id == '##import.go' end
+        local ok, why = pcall(P.draw_import, 0, 0, 800)
+        T.M.button = button
+        check(ok, how .. tostring(why))
+        for k, v in pairs(CFG) do check(before[k] == v or k:find('^vana%..*preset$'), how .. 'set ' .. k) end
+        for k in pairs(before) do check(CFG[k] ~= nil or k:find('^vana%..*preset$'), how .. 'took out ' .. k) end
+        check(not placed, how .. 'moved addon windows')
+        for _, id in ipairs({ 'gfx', 'options', 'hud' }) do check(P.current(id) ~= sent.name, how .. id .. ' counts as loaded') end
+        local said
+        T.M.banner = function (_, _, row) said = row.text end
+        ok, why = pcall(P.draw_list, 0, 0, 800)
+        check(ok, how .. tostring(why))
+        check(said ~= nil and said:find(sent.name, 1, true) and said:find('imported successfully'), how .. 'the page says it is ready')
+        P.autosave()
+        P.fresh = false P.ready() -- (from the file)
+        local kept, n, sharp = P.find(sent.name), 0, 0
+        for k, v in pairs(sent.values) do check(kept.values[k] == v, how .. 'in the list: ' .. k .. ' is ' .. tostring(kept.values[k]) .. ', not ' .. v) end
+        check(P.load(kept), how .. 'loaded')
+        for k, v in pairs(sent.values) do
+            if not k:find('^ffxiconfig') and k ~= P.FULL and not P.skipped(k, v) then
+                n = n + 1
+                sharp = sharp + (v == 'sharp' and CFG[k:lower()] == 'sharp' and 1 or 0)
+                check(CFG[k:lower()] == (v ~= '' and v or nil), how .. k .. ' is ' .. tostring(CFG[k:lower()]) .. ', not ' .. v)
+            end
+        end
+        said = nil
+        pcall(P.draw_list, 0, 0, 800)
+        check(said == nil, how .. 'the message goes once it is loaded')
+        T.M.banner = banner
+        SAY(how .. 'nothing set; then loaded: ' .. n .. ' settings, ' .. sharp .. ' True Font switches on')
+    end
 end
 
 -- somebody else's, naming what isn't a preset's
