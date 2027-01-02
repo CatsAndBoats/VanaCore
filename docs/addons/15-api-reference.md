@@ -307,6 +307,7 @@ frame, on the game's thread.
 | `vana.binds.list() → list` | `{ key, vk, spec, command, up, when, ctrl, alt, shift, win, apps, fired_ago }` |
 | `vana.binds.base() → list \| nil` | `list()`'s entries, for the binds there were when `scripts\keybinds.txt` replayed; nil before |
 | `vana.binds.keys() → names` | |
+| `vana.binds.printed(name) → text` | |
 | `vana.binds.capture_begin()`, `vana.binds.capture_end()` | |
 | `vana.binds.capture() → { active, done, cancelled, key, vk, ctrl, alt, shift, win, apps }` | |
 | `vana.gamepad.list([refresh]) → controllers, xinput, xinput_reading` | DirectInput's controllers `{ guid, name, product, type, opened, reading, xinput }` each, which of XInput's four are connected, and which the game reads now |

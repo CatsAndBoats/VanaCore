@@ -84,7 +84,8 @@ bool takes_key(unsigned dik, unsigned modifiers);
 // End, Down... are (Clear for 5), told from those only by the extended bit. Ashita's binds go by DirectInput's codes, where
 // the two never meet; VanaCore's took the virtual key, so /bind insert (Ashita's stock /bind insert /ashita, which the
 // launcher copies in) took the numpad's 0 from the game: its target cycling, Num0 with Num Lock off and Shift+Num0 with
-// it on, worked only now and then (reported 2026-11-06).
+// it on, worked only now and then (reported 2026-11-06). A key that types (letters, digits, symbols) is the one a US keyboard
+// has in its place, whatever the keyboard's layout, as Ashita's and Windower's binds have it (binds_places.h).
 unsigned message_key(unsigned vk, unsigned scan, bool extended);
 
 // A key pressed with a Windows key held (Win+F1, @f1), from the low-level keyboard hook's own thread: Windows takes it
@@ -105,8 +106,8 @@ bool take_wheel(UINT message, DWORD data);
 inline constexpr UINT kRunPending = WM_APP + 0x3A8;
 void run_pending();
 
-// A key's name as /bind takes it, without modifiers (f11, a, numpad1, scrolllock, ...): its virtual-key code
-// (kNumpadEnter for numpadenter), 0 if it isn't one VanaCore knows or is a mouse button.
+// A key's name as /bind takes it, without modifiers (f11, a, numpad1, scrolllock, ...): the key as
+// message_key has it, 0 if it isn't one VanaCore knows or is a mouse button.
 unsigned key_code(std::string_view name);
 
 // Ashita's IKeyboard::S2D and D2S, by Ashita's own table of names (binds_ashita_keys.h): a name's DirectInput key code (0
@@ -124,7 +125,7 @@ bool bound(unsigned dik, unsigned modifiers, bool up, char when = 'a');
 // The keybinds window's view of the binds (vana.binds in Lua), in the order they were made.
 struct Entry {
     std::string key;     // the key's name without modifiers, as /bind takes it (F6, a, numpad1, up)
-    unsigned vk = 0;     // its virtual-key code (kNumpadEnter for the numpad's Enter)
+    unsigned vk = 0;     // the key as message_key has it: its virtual-key code on a US keyboard
     unsigned modifiers = 0;
     bool up = false;     // on the key's release
     char when = 'a';     // 'a' always, 'c' only while the chat line is closed (%), 'o' only while it's open ($)
@@ -156,7 +157,7 @@ struct CaptureState {
     bool active = false;
     bool done = false;
     bool cancelled = false;
-    unsigned key = 0; // a virtual-key code once done (key_name_of turns it into a name)
+    unsigned key = 0; // as message_key's, once done (key_name_of turns it into a name)
     unsigned modifiers = 0;
 };
 void capture_begin();
@@ -169,8 +170,17 @@ CaptureState capture_state();
 // again, or Clear) or scrolls.
 bool capture_mouse(UINT message, DWORD data);
 
-// A virtual-key code's name as /bind takes it
+// A key's name as /bind takes it, from message_key's
 std::string key_name_of(unsigned key);
+
+// What the player's keyboard prints on the key /bind calls `name`, in UTF-8 (a German one's Ö for ";"); `name` itself for a key
+// that types nothing
+std::string key_printed(const std::string& name);
+
+// scripts\keybinds.txt from before keys went by their place, on a keyboard that isn't a US one: its /bind lines renamed so that
+// each stays on the key it was on, and marked as done. False, `text` as it was, when there's nothing to do. Its /unbind lines
+// stay, and so do its /binds for a key boot.txt or an addon bound (note_base comes first): they name keys as those do.
+bool file_by_place(std::string& text);
 
 // The lines of a saved binds file (scripts\keybinds.txt: /bind and /unbind, # for comments) run without chat output; how many
 // ran. `//keybinds apply` is this on the file, queued once boot.txt has run.

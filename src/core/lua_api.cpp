@@ -749,6 +749,14 @@ int binds_keys(lua_State* L)
     return 1;
 }
 
+// binds.printed(name): what the player's keyboard prints on the key /bind calls `name` (a German one's Ö for ';'), or `name`.
+int binds_printed(lua_State* L)
+{
+    const std::string printed = binds::key_printed(luaL_checkstring(L, 1));
+    lua_pushlstring(L, printed.data(), printed.size());
+    return 1;
+}
+
 // binds.add(spec, command[, up]): /bind without a word in the chat log (spec as /bind takes the key: ^!f1, %f2, $return).
 // True, or nil and why.
 int binds_add(lua_State* L)
@@ -832,6 +840,22 @@ int binds_capture(lua_State* L)
     }
     push_modifiers(L, state.modifiers);
     return 1;
+}
+
+// vana.binds, into the vana table on the stack
+void open_binds(lua_State* L)
+{
+    lua_newtable(L);
+    set_function(L, "list", &binds_list);
+    set_function(L, "base", &binds_base);
+    set_function(L, "keys", &binds_keys);
+    set_function(L, "printed", &binds_printed);
+    set_function(L, "add", &binds_add);
+    set_function(L, "remove", &binds_remove);
+    set_function(L, "capture_begin", &binds_capture_begin);
+    set_function(L, "capture_end", &binds_capture_end);
+    set_function(L, "capture", &binds_capture);
+    lua_setfield(L, -2, "binds");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3815,16 +3839,7 @@ void open(lua_State* L, Context& context)
     set_function(L, "game_command", &chat_game_command);
     lua_setfield(L, -2, "chat");
 
-    lua_newtable(L);
-    set_function(L, "list", &binds_list);
-    set_function(L, "base", &binds_base);
-    set_function(L, "keys", &binds_keys);
-    set_function(L, "add", &binds_add);
-    set_function(L, "remove", &binds_remove);
-    set_function(L, "capture_begin", &binds_capture_begin);
-    set_function(L, "capture_end", &binds_capture_end);
-    set_function(L, "capture", &binds_capture);
-    lua_setfield(L, -2, "binds");
+    open_binds(L);
 
     lua_newtable(L);
     set_function(L, "get", &config_get);

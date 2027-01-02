@@ -543,6 +543,7 @@ exit /b 0</Command>
     <ClInclude Include="mapwin.hpp" />
     <ClInclude Include="binds.hpp" />
     <ClInclude Include="binds_ashita_keys.h" />
+    <ClInclude Include="binds_places.h" />
     <ClInclude Include="gamepad.hpp" />
     <ClInclude Include="shellopen.hpp" />
     <ClInclude Include="shutdown.hpp" />

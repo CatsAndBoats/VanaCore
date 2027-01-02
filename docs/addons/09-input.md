@@ -14,6 +14,7 @@ vana.binds.remove(bind)               -- with an entry from list()
 vana.binds.list()                     -- every bind, in the order made
 vana.binds.base()                     -- the binds boot.txt and the addons made, as list() gives them; nil until they have
 vana.binds.keys()                     -- the key names /bind takes
+vana.binds.printed(name)              -- what the player's own keyboard prints on that key: 'Ö' for ';' on a German one
 ```
 
 `spec` is the key as `/bind` takes it: modifiers, then the key's name.
@@ -31,6 +32,9 @@ vana.binds.keys()                     -- the key names /bind takes
 Key names: `a` to `z`, `0` to `9`, `f1` to `f24`, `numpad0` to `numpad9`, `up`, `down`, `left`, `right`, `insert`,
 `delete`, `home`, `end`, `pageup`, `pagedown`, `return`, `space`, `escape`, `tab`, `backspace`, and the rest
 `vana.binds.keys()` lists. `up` true binds the key's release.
+
+A key's name is its place on a US keyboard, whatever the player's layout (as in Ashita and Windower), and `vk` in `list()`
+and `capture()` is the virtual-key code a US keyboard has there. Show the player `vana.binds.printed(name)`.
 
 The mouse's buttons bind the same way: `lbutton`, `rbutton`, `mbutton`, `xbutton1` and `xbutton2` (the side buttons:
 `mouseback` and `mouseforward` too), or `mouse1` to `mouse5`. So does its wheel: `wheelup`, `wheeldown`, and `wheelleft`

@@ -1726,13 +1726,17 @@ void run_script_string(const std::string& text, const std::vector<std::string>& 
 void apply_saved_binds()
 {
     binds::note_base(); // what boot.txt and the addons bound: the keybinds window /unbinds only those in the file
+    const std::string path = g_install + "scripts\\keybinds.txt";
     std::string text;
-    if (!read_file(g_install + "scripts\\keybinds.txt", text)) {
+    if (!read_file(path, text)) {
         log::write(L"Binds: no scripts\\keybinds.txt (the keybinds window makes it)");
         return;
     }
     if (text.starts_with("\xEF\xBB\xBF"))
         text.erase(0, 3);
+    // saved before binds went by a key's place, on a keyboard that isn't a US one: written again, each bind on its key
+    if (binds::file_by_place(text) && !write_script_file(path, text))
+        log::write(L"Binds: scripts\\keybinds.txt couldn't be written with its keys by place");
     const int count = binds::apply_file(text);
     log::write(L"Binds: scripts\\keybinds.txt, %d lines applied", count);
 }

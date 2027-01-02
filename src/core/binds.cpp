@@ -26,7 +26,7 @@ using strings::next_word;
 enum class When { Always, ChatClosed, ChatOpen };
 
 struct Bind {
-    unsigned key = 0;       // a virtual-key code (kNumpadEnter for the numpad's Enter)
+    unsigned key = 0;       // as message_key has it
     unsigned modifiers = 0; // held with it, exactly
     bool up = false;        // on its release (else its press)
     When when = When::Always;
@@ -128,8 +128,7 @@ bool mouse_release(UINT message)
 }
 
 #include "binds_ashita_keys.h" // kAshitaKeys: Ashita's own names, by DirectInput key code
-
-unsigned from_dik(unsigned dik);
+#include "binds_places.h" // from_dik, place_of: a key known by where it is, whatever the keyboard's layout
 
 // Ashita's name for a key: its DirectInput key code, 0 if it isn't one
 unsigned ashita_dik(std::string_view name)
@@ -140,7 +139,7 @@ unsigned ashita_dik(std::string_view name)
     return 0;
 }
 
-// A key's name (without modifiers): its virtual-key code, 0 if it isn't one. Ashita's names (kAshitaKeys) are all taken,
+// A key's name (without modifiers): the key, as message_key has it, 0 if it isn't one. Ashita's names (kAshitaKeys) are all taken,
 // as its /bind takes them (BACK, CAPITAL, PRTSCR, NUMPAD=, ...).
 unsigned key_named(const std::string& text)
 {
@@ -386,26 +385,6 @@ unsigned modifiers_held(bool now = false)
     return modifiers;
 }
 
-// A DirectInput key code's virtual key: the numpad's keys as numpad keys (Windows gives their scan codes the keys they
-// are without Num Lock: Home, End, ...), the extended ones (0x80 and up) through their E0 scan codes
-unsigned from_dik(unsigned dik)
-{
-    struct Numpad {
-        unsigned dik, key;
-    };
-    static constexpr Numpad kNumpad[] = {
-        {0x47, VK_NUMPAD7}, {0x48, VK_NUMPAD8}, {0x49, VK_NUMPAD9}, {0x4B, VK_NUMPAD4}, {0x4C, VK_NUMPAD5},
-        {0x4D, VK_NUMPAD6}, {0x4F, VK_NUMPAD1}, {0x50, VK_NUMPAD2}, {0x51, VK_NUMPAD3}, {0x52, VK_NUMPAD0},
-        {0x53, VK_DECIMAL}, {0x37, VK_MULTIPLY}, {0x4A, VK_SUBTRACT}, {0x4E, VK_ADD}, {0xB5, VK_DIVIDE},
-        {0x9C, kNumpadEnter},
-    };
-    for (const Numpad& entry : kNumpad)
-        if (entry.dik == dik)
-            return entry.key;
-    const UINT scan = (dik & 0x7F) | ((dik & 0x80) != 0 ? 0xE000 : 0);
-    return MapVirtualKeyA(scan, MAPVK_VSC_TO_VK_EX);
-}
-
 // A key's name without modifiers, as /bind takes it
 std::string key_label(unsigned key)
 {
@@ -418,6 +397,9 @@ std::string key_label(unsigned key)
     for (const KeyName& entry : kNames)
         if (entry.key == key)
             return entry.name;
+    for (const AshitaKey& entry : kAshitaKeys) // a key only Ashita has a name for (oem_102, the one left of Z)
+        if (from_dik(entry.dik) == key)
+            return lower(std::string_view(entry.names).substr(0, std::string_view(entry.names).find(' ')));
     return "key " + std::to_string(key);
 }
 
@@ -469,6 +451,8 @@ unsigned message_key(unsigned vk, unsigned scan, bool extended)
         return extended ? kNumpadEnter : vk;
     if (extended)
         return vk;
+    if (const unsigned place = place_of(vk, scan); place != 0)
+        return place;
     switch (vk) {
     case VK_INSERT: case VK_DELETE: case VK_HOME: case VK_END: case VK_PRIOR: case VK_NEXT:
     case VK_LEFT: case VK_RIGHT: case VK_UP: case VK_DOWN: case VK_CLEAR: {
@@ -657,6 +641,77 @@ CaptureState capture_state()
     state.key = g_capture.key;
     state.modifiers = g_capture.done ? g_capture.modifiers : modifiers_held();
     return state;
+}
+
+std::string key_printed(const std::string& name)
+{
+    const unsigned key = key_named(name);
+    const std::string printed = key != 0 ? printed_on(key) : std::string();
+    return printed.empty() ? name : printed;
+}
+
+namespace {
+
+// scripts\keybinds.txt's lines below this one name their keys by place; those above it, or all where it's missing, are older
+constexpr std::string_view kByPlace = "# keys: by place on a US keyboard";
+
+bool has_bind_line(const std::string& text)
+{
+    for (size_t start = 0; start < text.size(); start = std::min(text.find('\n', start), text.size()) + 1)
+        if (text.compare(start, 6, "/bind ") == 0 || text.compare(start, 7, "//bind ") == 0)
+            return true;
+    return false;
+}
+
+bool in_base(const Bind& bind)
+{
+    const std::lock_guard lock(g_lock);
+    return std::any_of(g_base.begin(), g_base.end(), [&](const Bind& other) { return same_key(other, bind); });
+}
+
+// A saved /bind line from before, its key named by what the layout had there: the same key by its place. One for a bind
+// boot.txt or an addon makes (its command changed in the keybinds window) keeps its name, as theirs do: it goes where they go.
+std::string line_by_place(const std::string& line)
+{
+    size_t at = 0;
+    const std::string name = lower(next_word(line, at));
+    if (name != "/bind" && name != "//bind")
+        return line;
+    std::string word = next_word(line, at);
+    bool up = false;
+    for (int flags = 0; flags < 2 && leading_flag(line, at, word, true, up); ++flags)
+        word = next_word(line, at);
+    Bind bind;
+    if (word.empty() || !parse_key(word, bind))
+        return line;
+    bind.up = up;
+    const unsigned key = message_key(bind.key, 0, false);
+    if (key == bind.key || in_base(bind))
+        return line;
+    const std::string spec = name_of(key, bind.modifiers, bind.when);
+    log::write(L"Binds: scripts\\keybinds.txt: %hs is %hs by its place", word.c_str(), spec.c_str());
+    return line.substr(0, at - word.size()) + spec + line.substr(at);
+}
+
+} // namespace
+
+bool file_by_place(std::string& text)
+{
+    const size_t marker = text.find(kByPlace);
+    const std::string older = text.substr(0, marker);
+    if ((marker != std::string::npos && !has_bind_line(older)) ||
+        std::all_of(std::begin(kPlaces), std::end(kPlaces), [](const Place& each) { return message_key(each.key, 0, false) == each.key; }))
+        return false;
+    std::string out = std::string(kByPlace) + "\n";
+    for (size_t start = 0; start < older.size();) {
+        const size_t end = std::min(older.find('\n', start), older.size());
+        out += line_by_place(older.substr(start, end - start)) + "\n";
+        start = end + 1;
+    }
+    if (marker != std::string::npos)
+        out += text.substr(std::min(text.find('\n', marker), text.size() - 1) + 1);
+    text = out;
+    return true;
 }
 
 int apply_file(const std::string& text)

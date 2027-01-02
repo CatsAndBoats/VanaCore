@@ -104,8 +104,19 @@ local PRETTY = {
     wheelleft = 'Wheel Left', wheelright = 'Wheel Right',
 }
 
+-- A key goes by its place on a US keyboard, as /bind names it; shown as the player's own keyboard prints it (a German one's
+-- Ö for ';'). Kept by name until the list is next read.
+local printed = {}
+
 local function pretty(key)
     local lower = key:lower()
+    if printed[lower] == nil then
+        local own = binds.printed ~= nil and binds.printed(key) or key
+        printed[lower] = own ~= key and own or false
+    end
+    if printed[lower] then
+        return printed[lower]
+    end
     if PRETTY[lower] ~= nil then
         return PRETTY[lower]
     end
@@ -175,7 +186,12 @@ local FILE_DIR = vana.paths.install .. '\\scripts'
 local FILE = FILE_DIR .. '\\keybinds.txt'
 local EXPORT = FILE_DIR .. '\\binds-export.txt'
 
-local saved = {} -- { id = 'up ^f6' or nil, text = '/bind up ^f6 ...' } in order
+-- The file's lines below this one name keys by their place on a US keyboard (binds.cpp's kByPlace). Older ones don't:
+-- VanaCore renames those as it replays the file.
+local BY_PLACE = '# keys: by place on a US keyboard'
+
+local saved = {} -- { id = 'up ^f6' or nil, text = '/bind up ^f6 ...', older = true above BY_PLACE } in order
+local replayed = false -- whether `saved` was read after that
 local save_error = nil
 
 local MOD_FLAG = { ['^'] = 'c', ['!'] = 'a', ['@'] = 'w', ['#'] = 'p', ['+'] = 's', ['~'] = 's', ['%'] = 'x', ['$'] = 'o' }
@@ -201,8 +217,10 @@ local function load_saved()
     local text = file:read('*a') or ''
     file:close()
     text = text:gsub('^\239\187\191', '')
+    local older = true
     for line in text:gmatch('[^\r\n]+') do
         line = trim(line)
+        older = older and line ~= BY_PLACE
         local op, rest = line:match('^//?(%a+)%s+(.*)$')
         op = op and op:lower() or nil
         if op == 'bind' or op == 'unbind' then
@@ -217,9 +235,9 @@ local function load_saved()
                 end
                 word, tail = tail:match('^(%S+)%s*(.*)$')
             end
-            saved[#saved + 1] = { id = word ~= nil and id_of(word, up) or nil, text = line, op = op }
+            saved[#saved + 1] = { id = word ~= nil and id_of(word, up) or nil, text = line, op = op, older = older }
         elseif line ~= '' and line:sub(1, 1) ~= '#' then
-            saved[#saved + 1] = { text = line }
+            saved[#saved + 1] = { text = line, older = older }
         end
     end
 end
@@ -283,7 +301,15 @@ local function write_saved()
     file:write('# Written by the keybinds window (/keybinds). It runs after boot.txt at every start: /bind lines make or change\n')
     file:write("# binds, /unbind lines take away ones boot.txt or an addon made. Edit it freely; the window keeps what's here.\n")
     for _, item in ipairs(saved) do
-        file:write(item.text, '\n')
+        if item.older and base == nil then -- (not replayed yet: VanaCore has still to rename these)
+            file:write(item.text, '\n')
+        end
+    end
+    file:write(BY_PLACE, '\n')
+    for _, item in ipairs(saved) do
+        if not item.older or base ~= nil then
+            file:write(item.text, '\n')
+        end
     end
     file:close()
     save_error = nil
@@ -332,7 +358,12 @@ local function group_title(entry)
 end
 
 local function refresh()
+    if not replayed and base_ids() ~= nil then
+        replayed = true
+        load_saved()
+    end
     state.entries = binds.list()
+    printed = {} -- (the layout may have been switched)
     for i, entry in ipairs(state.entries) do
         entry.index = i
         entry.mask = mask_of(entry)
@@ -611,7 +642,7 @@ local function save_editor()
     local written = write_saved()
     close_editor()
     refresh()
-    toast(written and ('Saved ' .. spec) or ("Bound, but scripts\\keybinds.txt couldn't be written"), written and 'ok' or 'bad')
+    toast(written and ('Saved ' .. label_of(ed)) or ("Bound, but scripts\\keybinds.txt couldn't be written"), written and 'ok' or 'bad')
 end
 
 local function export_all()
