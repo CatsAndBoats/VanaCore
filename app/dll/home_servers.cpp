@@ -1,6 +1,6 @@
 // The home's servers: Retail (PlayOnline as installed, its own login; always first, not one to edit or delete) and the private
 // servers the player adds, which VanaCore logs in to itself as XI Loader does (VanaCore.exe --server --user --password, and
-// --loginversion for a version picked). Each private server has a folder, servers\<id>\: server.ini (its name, host, XI Loader
+// --loginversion, auto unless a version's picked). Each private server has a folder, servers\<id>\: server.ini (its name, host, XI Loader
 // version, link, icon, game files, and its accounts as <n>=<user>|<password>, the password sealed for this Windows user:
 // DPAPI, as hex; [accounts.files] <n>=<file> for one whose settings file isn't named by its user), its vanacore.ini (a copy of
 // Retail's when it's made), a settings file for each account (vanacore.<hash>.ini, a copy of that when it's made: its graphics
@@ -1074,8 +1074,7 @@ bool Home::server_args(std::wstring& args)
     }
     args = L"--server " + quoted(s.host) + L" --user " + quoted(a.user) + L" --password " + quoted(password);
     SecureZeroMemory(password.data(), password.size() * sizeof(wchar_t));
-    if (!s.version.empty())
-        args += L" --loginversion " + quoted(s.version);
+    args += L" --loginversion " + quoted(s.version.empty() ? std::wstring(L"auto") : s.version);
     if (same(install_.region, L"jp"))
         args += L" --lang JP";
     else if (same(install_.region, L"eu"))
@@ -1215,8 +1214,7 @@ bool Home::launch_signed_in(const Server& s, const std::string& user, const std:
         return false;
     }
     std::wstring args = L"--server " + quoted(s.host) + L" --json " + quoted(file);
-    if (!s.version.empty())
-        args += L" --loginversion " + quoted(s.version);
+    args += L" --loginversion " + quoted(s.version.empty() ? std::wstring(L"auto") : s.version);
     if (same(install_.region, L"jp"))
         args += L" --lang JP";
     else if (same(install_.region, L"eu"))

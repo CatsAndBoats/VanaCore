@@ -35,6 +35,7 @@ struct Settings {
     std::wstring password;   // [server] password=   the login's (--password); never log it
     std::wstring login_version; // [server] loginversion= the version VanaCore's login reports (2.0.1);
                                 //                        default: its own, 2.1.1
+    bool login_version_auto = false; // --loginversion auto: login_version is only the first tried, the server's own follows
     std::uint16_t auth_port = 0; // [server] authport=   the login server's port (xiloader's --authport); 0: 54231
     std::uint16_t data_port = 0; // [server] dataport=   the lobby's data port; 0: 54230
     std::uint16_t view_port = 0; // [server] viewport=   the lobby's view port; 0: 54001

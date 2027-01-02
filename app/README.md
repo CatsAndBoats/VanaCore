@@ -143,7 +143,8 @@ read as it opened is never saved over, and one another App window has changed is
 
 The App's `vanacore.ini` lists them in order in `[app.servers]` (`<n>=<id>`), and `[app] server` is the one picked (empty:
 Retail). START logs in as XI Loader does: `VanaCore.exe --server <host> --user <user> --password <password>`,
-`--loginversion` for a version picked, `--lang JP` or `EU` for such an install, `--ini servers\<id>\vanacore.<hash>.ini`.
+`--loginversion` the version picked (`auto` for Auto: the one the server asks for), `--lang JP` or `EU` for such an install,
+`--ini servers\<id>\vanacore.<hash>.ini`.
 
 An account with a one-time password (two-factor) needs nothing from the App: VanaCore.exe asks for the code in its own
 console window (which it brings to the front) when the server wants it, and offers to trust the computer for 30 days.

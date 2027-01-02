@@ -152,7 +152,7 @@ int fail(const std::wstring& message)
     return 1;
 }
 
-// The login failed: said on the console and in a message box, as the CatsEyeXI launcher that
+// The login failed: said on the console and in a message box, as the launcher or App that
 // started VanaCore is where to try again. VanaCore then closes without waiting for a key, so the box is the only
 // thing left: topmost, or a client already playing (full screen, in front) keeps it behind itself and the player
 // sees a window appear and go with no reason given.
@@ -160,8 +160,8 @@ int refuse(const std::wstring& message, int code)
 {
     say(stderr, L"VanaCore: couldn't log in: " + message, kRed);
     g_refused = true;
-    const std::wstring text = message + L"\n\nPlease try again from the CatsEyeXI launcher.";
-    MessageBoxW(nullptr, text.c_str(), L"CatsEyeXI", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+    const std::wstring text = message + L"\n\nPlease try again.";
+    MessageBoxW(nullptr, text.c_str(), L"VanaCore Launcher", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
     return code;
 }
 
@@ -387,8 +387,9 @@ bool apply_json(int argc, wchar_t** argv, vanacore::Settings& settings)
 }
 
 // This start's arguments over the settings file's: --retail is [client] retail=1, --server a private server's login (not
-// retail, whatever [client] retail says), --loginversion V [server] loginversion=V (the VanaCore App's server list passes
-// the last two), --hide attached=0, and --json's file (apply_json). False, said, if --json's file can't be used.
+// retail, whatever [client] retail says), --loginversion V [server] loginversion=V, or with auto the version the server asks
+// for, [server] loginversion= only the first tried (the VanaCore App's server list passes the last two), --hide attached=0,
+// and --json's file (apply_json). False, said, if --json's file can't be used.
 bool apply_start_arguments(int argc, wchar_t** argv, vanacore::Settings& settings)
 {
     const bool json = apply_json(argc, argv, settings);
@@ -399,8 +400,11 @@ bool apply_start_arguments(int argc, wchar_t** argv, vanacore::Settings& setting
     if (has_argument(argc, argv, L"--hide"))
         settings.attached = false;
     for (int i = 1; i + 1 < argc; ++i)
-        if (_wcsicmp(argv[i], L"--loginversion") == 0)
-            settings.login_version = argv[++i];
+        if (_wcsicmp(argv[i], L"--loginversion") == 0) {
+            settings.login_version_auto = _wcsicmp(argv[++i], L"auto") == 0;
+            if (!settings.login_version_auto)
+                settings.login_version = argv[i];
+        }
     return json;
 }
 
@@ -515,11 +519,13 @@ LoginArguments login_arguments(int argc, wchar_t** argv, const vanacore::Setting
     if (!login.language_chosen && settings.pol.empty())
         login.language = vanacore::install::installed_region(login.language);
     // [server] loginversion: the version the login reports, always (no other is tried); else VanaCore's, and the one a
-    // server that refuses it asks for
+    // server that refuses it asks for. With --loginversion auto that one follows [server] loginversion's too: the
+    // CatsEyeXI launcher writes its server's there, and the App copies the file for each server added
     if (!settings.login_version.empty()) {
         if (vanacore::login::parse_version(settings.login_version, options.version)) {
-            options.negotiate = false;
-            say(stdout, L"Reporting login version " + settings.login_version + L" ([server] loginversion).", kGrey);
+            options.negotiate = settings.login_version_auto;
+            if (!options.negotiate)
+                say(stdout, L"Reporting login version " + settings.login_version + L" ([server] loginversion).", kGrey);
         } else {
             say(stderr, L"VanaCore: [server] loginversion=" + settings.login_version +
                             L" isn't a version (2.0.1); reporting VanaCore's own.", kRed);
@@ -720,8 +726,8 @@ int missing_settings(int argc, wchar_t** argv, const std::wstring& dir, const st
     say(stderr, L"VanaCore: the settings file " + settings_ini + L" (--ini) isn't there.", kRed);
     g_refused = true;
     const std::wstring text = L"VanaCore's settings file for this account isn't there:\n" + settings_ini +
-                              L"\n\nPlease start the game again from the CatsEyeXI launcher, which makes it.";
-    MessageBoxW(nullptr, text.c_str(), L"CatsEyeXI", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+                              L"\n\nPlease start the game again from the launcher, which makes it.";
+    MessageBoxW(nullptr, text.c_str(), L"VanaCore Launcher", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
     return vanacore::kExitGameStartFailed;
 }
 
@@ -875,7 +881,7 @@ void usage()
     wchar_t text[2048];
     swprintf_s(text,
         L"usage: VanaCore.exe [--server S] [--user U --password P] [--otp CODE] [--trust]\n"
-        L"                    [--lang JP|US|EU] [--loginversion 2.1.2] [--fingerprint SHA256:...]\n"
+        L"                    [--lang JP|US|EU] [--loginversion 2.1.2|auto] [--fingerprint SHA256:...]\n"
         L"                    [--authport N] [--dataport N] [--viewport N] [--profileport N]\n"
         L"                    [--hairpin] [--hide] [--json FILE]\n"
         L"                                                 logs in as xiloader 3.0 does and starts the game,\n"
