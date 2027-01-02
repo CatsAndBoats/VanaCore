@@ -1160,8 +1160,9 @@ static void test_character_light(void)
 
 /* The device lost (gfx12_lose_device: ID3D12Device5::RemoveDevice, as a driver timeout) and made again under the game
  * (vanacore_gfx_device_recover, as graphics::close_if_lost does it): a managed texture the game filled and a static vertex
- * buffer draw as before on the new device, from guest memory, and the back buffer reads back */
-static void test_device_lost(void)
+ * buffer draw as before on the new device, from guest memory, and the back buffer reads back. to_d3d11: on Direct3D 11 from
+ * then on, as after a second loss within five minutes (the last test on Direct3D 12) */
+static void test_device_lost(int to_d3d11)
 {
     /* a 2x2 texture filled through LockRect, drawn over 16x16 (as test_up_texture) */
     call(g_dev, D_CreateTexture, 7, 2, 2, 1, 0, 21, 1 /* MANAGED */, g_out);
@@ -1198,8 +1199,9 @@ static void test_device_lost(void)
         {
             CHECK(gfx12_lose_device(), "device lost: the device couldn't be removed");
             CHECK(vanacore_gfx_device_lost(), "device lost: not found lost");
-            CHECK(vanacore_gfx_device_recover() == 1, "device lost: not made again on Direct3D 12");
+            CHECK(vanacore_gfx_device_recover(to_d3d11) == (to_d3d11 ? 2 : 1), "device lost: not made again on Direct3D %d", to_d3d11 ? 11 : 12);
             CHECK(!vanacore_gfx_device_lost(), "device lost: still lost after the device was made again");
+            gfx_set_sync_pipelines(1); /* (each back end has its own: Direct3D 11 would build its shaders meanwhile, the draws skipped) */
         }
         clear(0xFF000000u);
         call(g_dev, D_SetTextureStageState, 3, 0, 1, 2 /* SELECTARG1 */);
@@ -1401,9 +1403,11 @@ static int run_tests(uint32_t d3d, const char* name, int d3d12)
     if (d3d12) /* (VanaCore's renderer alone unpacks them) */
         test_packed(0);
     if (d3d12 && !gfx_selected_d3d11())
-        test_device_lost();
+        test_device_lost(0);
     if (d3d12 && !gfx_selected_d3d11())
         test_packed(1);
+    if (d3d12 && !gfx_selected_d3d11())
+        test_device_lost(1);
 #endif
     call(g_dev, D_Present, 4, 0, 0, 0, 0);
 #ifdef VANACORE

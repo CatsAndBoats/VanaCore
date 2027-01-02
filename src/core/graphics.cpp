@@ -1491,25 +1491,27 @@ bool active()
 namespace {
 
 // The graphics card lost on Direct3D 12: VanaCore's device made again under the game (vanacore_gfx_device_recover), the
-// settings sent to it again and the player told in the chat. At most three times a session, and not within five minutes of
-// the last: Windows restarts the PC at five timeouts in a minute, and a hang that is VanaCore's own work would only come
-// again. Frame generation stays off for the session from the second time, if it was running: both device losses seen on an
-// RTX 5070 Ti Laptop (2026-10-21, 2026-10-24) were found at frame generation's Present with none of the game's own work
-// unfinished. True when the game draws again.
+// settings sent to it again and the player told in the chat. Direct3D 12's at most three times a session, and not within five
+// minutes of the last: Windows restarts the PC at five timeouts in a minute, and a hang that is VanaCore's own work would only
+// come again. Direct3D 11 draws the game from then on, and a loss there closes it (close_if_lost). Frame generation stays
+// off for the session from the second time, if it was running: both device losses seen on an RTX 5070 Ti Laptop (2026-10-21,
+// 2026-10-24) were found at frame generation's Present with none of the game's own work unfinished. True when the game draws
+// again.
 bool recover_if_lost()
 {
     static int recoveries = 0;
     static ULONGLONG last = 0;
     const ULONGLONG now = GetTickCount64();
-    if (recoveries >= 3 || (recoveries != 0 && now - last < 5 * 60 * 1000)) {
-        log::write(recoveries >= 3 ? L"Graphics: the graphics card was lost a fourth time this session: not made again"
-                                   : L"Graphics: the graphics card was lost again within five minutes: not made again");
-        return false;
-    }
-    log::write(L"Graphics: the graphics card was lost (the GPU lines before say how): VanaCore makes its device again under "
-               L"the game (time %d of 3 this session)",
-               recoveries + 1);
-    const int on = vanacore_gfx_device_recover();
+    const bool to_d3d11 = recoveries >= 3 || (recoveries != 0 && now - last < 5 * 60 * 1000);
+    if (to_d3d11)
+        log::write(L"Graphics: the graphics card was lost %ls (the GPU lines before say how): Direct3D 12 isn't tried again, and "
+                   L"Direct3D 11 takes its place under the game",
+                   recoveries >= 3 ? L"a fourth time this session" : L"again within five minutes");
+    else
+        log::write(L"Graphics: the graphics card was lost (the GPU lines before say how): VanaCore makes its device again under "
+                   L"the game (time %d of 3 this session)",
+                   recoveries + 1);
+    const int on = vanacore_gfx_device_recover(to_d3d11 ? 1 : 0);
     if (on == 0) {
         log::write(L"Graphics: the device couldn't be made again (the gfx lines before say why)");
         return false;
@@ -1517,16 +1519,21 @@ bool recover_if_lost()
     ++recoveries, last = GetTickCount64();
     std::string told = "VanaCore made its device again and the game carried on";
     if (on == 2) {
-        // Direct3D 11 draws the game from here, as with renderer=d3d11, and from the next start: Direct3D 12's device
-        // couldn't be made again on this PC
+        // Direct3D 11 draws the game from here, as with renderer=d3d11, and from the next start: the card keeps stopping on
+        // Direct3D 12, or its device couldn't be made again on this PC
         g_d3d12 = false, g_d3d11 = true, g_d3d11_for_12 = true;
-        log::write(ini::set(g_ini, L"graphics", L"renderer", L"d3d11")
+        g_d3d11_kept = ini::set(g_ini, L"graphics", L"renderer", L"d3d11");
+        ini::save(true); // now, not 3 seconds on: a loss on Direct3D 11 too ends the game
+        log::write(g_d3d11_kept
                        ? L"Graphics: Direct3D 11 draws the game from here; vanacore.ini set to renderer=d3d11: the next start is Direct3D 11's"
                        : L"Graphics: Direct3D 11 draws the game from here; couldn't write renderer=d3d11 to vanacore.ini");
-        told += " on DirectX 11: DirectX 12 couldn't come back, so DLSS and frame generation are off until the next start";
+        told += to_d3d11 ? " in DirectX 11, because it stopped more than once in DirectX 12. DLSS and frame generation are off"
+                         : " in DirectX 11: DirectX 12 couldn't come back, so DLSS and frame generation are off";
+        if (g_d3d11_kept)
+            told += ". To go back to DirectX 12, choose it in /vana > Graphics > Display and restart the game";
     }
     told += ".";
-    if (recoveries >= 2 && g_framegen != 0 && !g_framegen_held) {
+    if (on == 1 && recoveries >= 2 && g_framegen != 0 && !g_framegen_held) {
         g_framegen_held = true;
         log::write(L"Graphics: frame generation stays off for the rest of this session: the card was lost twice while it ran "
                    L"([graphics] dlss.framegen, fsr.framegen)");

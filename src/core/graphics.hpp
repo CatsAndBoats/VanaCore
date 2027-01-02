@@ -24,9 +24,9 @@ bool active();
 
 // Each frame, first thing in Present: once the graphics card has been lost (a driver timeout, the driver restarting),
 // on Direct3D 12 VanaCore makes its device again under the game and the game carries on (vanacore_gfx_device_recover:
-// at most three times a session, five minutes apart; the player told in the chat). Where it can't (Direct3D 11, a fourth
-// loss, no device to be had), the game is closed - addons and plugins unloaded, its window hidden, the player told why -
-// with exit code kExitGraphicsCardLost. Nothing it draws can show again, and left running it sat frozen over the screen
+// the player told in the chat). Lost again within five minutes, or a fourth time in a session, it carries on in Direct3D 11
+// instead, and so does the next start. Where it can't (lost on Direct3D 11, no device to be had), the game is closed -
+// addons and plugins unloaded, its window hidden, the player told why - with exit code kExitGraphicsCardLost. Nothing it draws can show again, and left running it sat frozen over the screen
 // for hours. Lost on Direct3D 12, the settings file is set to renderer=d3d11 first, for the next start. The message is
 // shown once for every game on the PC (a timeout stops them all); the others close without it.
 void close_if_lost();

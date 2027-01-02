@@ -1283,10 +1283,10 @@ int vanacore_gfx_device_lost(void);
  * thread). The front end lets go of every GPU object it holds, the back end is torn down and brought up again on the
  * game's window (tried for up to 15 s while the driver comes back), and the front end makes its objects again, each
  * uploaded from guest memory at its next draw. 1 when the game can draw again on Direct3D 12; 2 when Direct3D 12's device
- * couldn't be made again (the old one still held somewhere, or none to be had) and Direct3D 11 draws the game from here, as
- * with renderer=d3d11, without what is Direct3D 12's alone (DLSS, frame generation); 0 when neither could be brought up:
+ * couldn't be made again (the old one still held somewhere, or none to be had), or to_d3d11 is 1 (Direct3D 12 not tried: the
+ * card keeps stopping on it), and Direct3D 11 draws the game from here, as with renderer=d3d11, without what is Direct3D 12's alone (DLSS, frame generation); 0 when neither could be brought up:
  * nothing draws any more, and the game closes as before. The settings go up again after (apply_live). */
-int vanacore_gfx_device_recover(void);
+int vanacore_gfx_device_recover(int to_d3d11);
 
 /* The frame profile frame by frame (VanaCore's /vana debug): on (1) for a recording, whether or not [graphics]
  * profile turned it on at the start, and back (0) as it was. Direct3D 12's; nothing on Direct3D 11. */

@@ -1286,7 +1286,7 @@ int vanacore_gfx_video_memory(unsigned long long* used, unsigned long long* budg
 
 int vanacore_gfx_device_lost(void) { /* (the back end's answer: no wait for the front end) */ return g_start_ok ? gfx_lost() : 0; }
 
-int vanacore_gfx_device_recover(void)
+int vanacore_gfx_device_recover(int to_d3d11)
 {
     d3d8_fe_sync();
     if (!g_start_ok || !gfx_lost())
@@ -1295,7 +1295,11 @@ int vanacore_gfx_device_recover(void)
     const int vsync = d3d8_device_vsync();
     d3d8_device_lost();
     int on = 0, waited = 0;
-    if (gfx_shutdown())
+    if (!gfx_shutdown())
+        rt_log("gfx: the lost Direct3D 12 device is still held somewhere (an overlay's hook, a leak): no new one can be made\n");
+    else if (to_d3d11)
+        rt_log("gfx: Direct3D 12 isn't tried again: Direct3D 11 takes its place\n");
+    else
     {
         /* the driver may still be coming back (AMD's takes seconds), and the card the device was on may not be listed till
          * then (gfx_card_find): tried every half second for 15 s */
@@ -1309,8 +1313,6 @@ int vanacore_gfx_device_recover(void)
         if (!on)
             rt_log("gfx: no Direct3D 12 device could be made again in 15 s\n");
     }
-    else
-        rt_log("gfx: the lost Direct3D 12 device is still held somewhere (an overlay's hook, a leak): no new one can be made\n");
     if (!on && !gfx_selected_d3d11() && LoadLibraryW(L"d3d11.dll"))
     {
         /* Direct3D 11 draws the game from here, as with renderer=d3d11: it makes a device of its own, whatever holds

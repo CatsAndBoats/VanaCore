@@ -99,7 +99,7 @@ static void test_packed(int can_lose)
     packed_see("written over with vertices", vb[1], 2, 0x00FF00);
     if (can_lose)
     {
-        CHECK(gfx12_lose_device() && vanacore_gfx_device_lost() && vanacore_gfx_device_recover() == 1, "a packed model: the device not lost and made again");
+        CHECK(gfx12_lose_device() && vanacore_gfx_device_lost() && vanacore_gfx_device_recover(0) == 1, "a packed model: the device not lost and made again");
         packed_see("on the device made again", vb[0], n / 3, 0xFF8000);
     }
     call(g_dev, D_SetStreamSource, 3, 0, 0, 0);
