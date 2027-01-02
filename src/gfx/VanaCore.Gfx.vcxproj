@@ -80,6 +80,7 @@
     <ClCompile Include="floors.c" />
     <ClCompile Include="rtbvh.c" />
     <ClCompile Include="zonemesh.c" />
+    <ClCompile Include="ride_walls.c" />
     <ClCompile Include="gfx_shared.c" />
     <ClCompile Include="gfx_watch_values.c" />
     <ClCompile Include="grass.c" />
@@ -134,6 +135,7 @@
     <ClInclude Include="d3d8_ride_trees.h" />
     <ClInclude Include="d3d8_packed.h" />
     <ClInclude Include="packed_mesh.h" />
+    <ClInclude Include="ride_walls.h" />
     <ClInclude Include="d3d8_ride_view.h" />
     <ClInclude Include="d3d8_water_ride.h" />
     <ClInclude Include="d3d8_water_ocean.h" />

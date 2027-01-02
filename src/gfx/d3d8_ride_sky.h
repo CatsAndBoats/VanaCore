@@ -142,6 +142,7 @@ static void ride_sky(GfxDraw* d, uint32_t prim, uint32_t nverts)
         C = ride_camera();
         if (!C)
             return;
+        packed_walls_note(W, C); /* (a tunnel's walls, for the camera: d3d8_packed.h) */
         ride_world(world, W, C), W = world;
     }
     if (d->depth.zwrite)

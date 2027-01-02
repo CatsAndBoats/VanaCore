@@ -1,4 +1,4 @@
-// [camera] walls, and the game's own checks of its camera with an offset (camera.cpp): wall_ray, keep_out (the view as
+// [camera] walls, and the game's own checks of its camera with an offset (camera.cpp): wall_ray, drawn_wall_ray, keep_out (the view as
 // drawn kept out of walls), drawn_eye (the camera as the offset draws it), wall_room (how far out the camera can go before a
 // wall: lock's ease and the zoom), and the game's checks against the zone made on
 // that (kWallSites: camera_ray, floor_drawn, ceiling_drawn, slide_drawn; find_walls, patch_walls). camera.cpp includes this
@@ -25,6 +25,27 @@ bool wall_ray(const float* from, const float* to, float* hit)
 {
     const ShipsPassed passed;
     return zone_ray(from, to, hit);
+}
+
+// ... and the walls of a tunnel that goes past a ride (the monorail's), which are effects and no collision of the zone's: the nearer
+// of the two
+bool drawn_wall_ray(const float* from, const float* to, float* hit)
+{
+    float share = 1.0f;
+    const bool tunnel = vanacore_gfx_ride_wall(from, to, &share) != 0;
+    const bool zone = wall_ray(from, to, hit);
+    if (!tunnel)
+        return zone;
+    float met = 0.0f, whole = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        met += (hit[i] - from[i]) * (hit[i] - from[i]);
+        whole += (to[i] - from[i]) * (to[i] - from[i]);
+    }
+    if (zone && met <= share * share * whole)
+        return true;
+    for (int i = 0; i < 3; ++i)
+        hit[i] = from[i] + (to[i] - from[i]) * share;
+    return true;
 }
 
 // walls: the view `m` (the camera's, `camera`, as drawn: the offset's already in it) pulled in toward the point the camera looks
@@ -63,7 +84,7 @@ void keep_out(float* m, const std::uint8_t* camera, float seconds)
         float to[3], hit[8] = {};
         for (int i = 0; i < 3; ++i)
             to[i] = drawn[i] + out[i] * kWallGap; // a wall just behind the camera counts too
-        if (wall_ray(at, to, hit)) {
+        if (drawn_wall_ray(at, to, hit)) {
             const float hx = hit[0] - at[0], hy = hit[1] - at[1], hz = hit[2] - at[2];
             hit_distance = std::sqrt(hx * hx + hy * hy + hz * hz);
             want = distance - (hit_distance - kWallGap);

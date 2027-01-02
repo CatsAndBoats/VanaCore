@@ -252,6 +252,72 @@ static void test_ride_sky(void)
     call(depth, S_Release, 0), call(surf, S_Release, 0), call(scene, D_Release, 0);
 }
 
+/* A tunnel's walls for the camera (ride_walls.h): a packed model that brings them, drawn as the game draws an effect, stops a way from
+ * inside it where its wall is in the world, and one from outside nowhere; not drawn for a few Presents, or let go, it stops nothing */
+static void test_ride_walls(void)
+{
+    enum { RINGS = 3, ROUND = 4, WALLS = 8 + RINGS * ROUND * 12, SIZE = 20 * PACKED_STRIDE };
+    static const float side[ROUND][2] = { { 5, 5 }, { 5, -5 }, { -5, -5 }, { -5, 5 } }; /* (facing out) */
+    static uint8_t bytes[SIZE];
+    const uint32_t n[2] = { RINGS, ROUND };
+    PackedHead h;
+    memset(bytes, 0, sizeof bytes);
+    packed_quad(bytes);
+    memcpy(&h, bytes, sizeof h), h.walls = WALLS, memcpy(bytes, &h, sizeof h);
+    uint8_t* to = bytes + ((sizeof h + h.packed + 3u) & ~3u);
+    memcpy(to, n, sizeof n), to += sizeof n;
+    for (int r = 0; r < RINGS; ++r)
+        for (int k = 0; k < ROUND; ++k, to += 12)
+        {
+            const float at[3] = { side[k][0], side[k][1], -20.0f + 20.0f * (float)r };
+            memcpy(to, at, sizeof at);
+        }
+    call(g_dev, D_CreateVertexBuffer, 5, SIZE, 0x8, 0x152, 1, g_out);
+    const uint32_t vb = rd32(g_out), m = galloc(64);
+    packed_fill(vb, bytes, sizeof bytes);
+    const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    const float a = 0.7f, eye[3] = { 30.0f, -5.0f, 12.0f }, stand[3] = { 28.0f, -3.0f, 9.0f }, look[3] = { 0.6f, 0.0f, 0.8f };
+    const float turn[9] = { cosf(a), 0, -sinf(a), 0, 1, 0, sinf(a), 0, cosf(a) };
+    float cam[16], view[16], land[16] = { turn[0], turn[1], turn[2], 0, turn[3], turn[4], turn[5], 0, turn[6], turn[7], turn[8], 0, 0, 0, 0, 1 }, w[16];
+    ride_look(cam, look, 0.4f);
+    memcpy(view, cam, sizeof view);
+    for (int c = 0; c < 3; ++c)
+        view[12 + c] = -(eye[0] * cam[c] + eye[1] * cam[4 + c] + eye[2] * cam[8 + c]), land[12 + c] = stand[c] - eye[c];
+    ride_mul(w, land, cam);
+    static const float way[3][2][3] = { { { 1, 0, 0 }, { 9, 3, 2 } }, { { 9, 0, 0 }, { 1, 0, 0 } }, { { 1, 0, 0 }, { 4, 0, 30 } } }; /* out, in, out of its end */
+    float from[3][3], end[3][3], share = 0.0f;
+    for (int i = 0; i < 3; ++i)
+        for (int c = 0; c < 3; ++c)
+        {
+            from[i][c] = stand[c], end[i][c] = stand[c];
+            for (int r = 0; r < 3; ++r)
+                from[i][c] += way[i][0][r] * turn[3 * r + c], end[i][c] += way[i][1][r] * turn[3 * r + c];
+        }
+    d3d8_set_moving_scenery(2);
+    call(g_dev, D_BeginScene, 0);
+    memcpy(GUEST_PTR(m), view, 64), call(g_dev, D_SetTransform, 2, 2, m); /* (the camera's, which the game sets each frame) */
+    memcpy(GUEST_PTR(m), id, 64), call(g_dev, D_SetTransform, 2, 2, m), call(g_dev, D_SetTransform, 2, 3, m);
+    memcpy(GUEST_PTR(m), w, 64), call(g_dev, D_SetTransform, 2, 256, m);
+    call(g_dev, D_SetVertexShader, 1, 0x152);
+    call(g_dev, D_SetStreamSource, 3, 0, vb, PACKED_STRIDE);
+    call(g_dev, D_DrawPrimitive, 3, 4, 0, SIZE / PACKED_STRIDE / 3);
+    call(g_dev, D_EndScene, 0);
+    d3d8_fe_sync(); /* (fethread: the draw made by now) */
+    const int met = d3d8_ride_wall(from[0], end[0], &share);
+    CHECK(met && fabsf(share - 0.5f) < 0.001f, "a ride's tunnel: its wall %s at %f of the way (want 0.5)", met ? "met" : "not met", share);
+    CHECK(!d3d8_ride_wall(from[1], end[1], &share), "a ride's tunnel: its wall met from outside, at %f", share);
+    CHECK(!d3d8_ride_wall(from[2], end[2], &share), "a ride's tunnel: a wall met out of its open end, at %f", share);
+    for (int i = 0; i < 4; ++i)
+        call(g_dev, D_Present, 4, 0, 0, 0, 0);
+    d3d8_fe_sync();
+    CHECK(!d3d8_ride_wall(from[0], end[0], &share), "a ride's tunnel: its wall still there when it's drawn no more");
+    d3d8_set_moving_scenery(0);
+    for (int i = 0; i < 3; ++i)
+        memcpy(GUEST_PTR(m), id, 64), call(g_dev, D_SetTransform, 2, i ? i + 1 : 256, m);
+    call(g_dev, D_SetStreamSource, 3, 0, 0, 0);
+    call(vb, D_Release, 0);
+}
+
 /* A ride's trees in the scene's depth (d3d8_ride_trees.h): the game draws a see-through sheet an effect moves before the land behind
  * it when it is far, and with no depth of its own the land went over it. A solid sheet stays in front; one as faint as window glass
  * doesn't hold anything back, and in any other zone nothing changes. */

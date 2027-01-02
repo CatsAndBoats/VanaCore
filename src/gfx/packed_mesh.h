@@ -15,7 +15,8 @@
  *       vertex no corner before has had (0: that one)
  *     the vertices by column: x, y, z in steps of `step` from `origin` (3 planes), the normal folded onto a square (two columns of
  *       2), u, v in steps of `uv_step` (4): each less the one before, its sign in its lowest bit. Then the colour's four bytes as
- *       the game keeps them (1 each), less the one before */
+ *       the game keeps them (1 each), less the one before
+ *   then, for a ride's tunnel, `walls` bytes of its walls for the camera (ride_walls.h), from the next multiple of 4 on */
 #pragma once
 
 #include <math.h>
@@ -39,7 +40,8 @@ typedef struct PackedHead
     float step, uv_step;
     int32_t origin[3];   /* in steps */
     float lo[3], hi[3];  /* the vertices' box */
-    uint32_t pad[2];
+    uint32_t walls;      /* their bytes, 0 none */
+    uint32_t pad;
 } PackedHead;            /* 72 bytes: two vertices' */
 
 static uint32_t packed_raw(const PackedHead* h) { return h->tris * 9u + h->verts * (9u + 4u + 8u + 4u); }
@@ -52,6 +54,13 @@ static int packed_head(const void* data, uint32_t size, PackedHead* h)
     memcpy(h, data, sizeof *h);
     return h->magic == PACKED_MAGIC && h->version == PACKED_VERSION && h->verts && h->tris && h->verts <= PACKED_MOST &&
         h->tris <= PACKED_MOST && h->packed && h->packed <= size - sizeof *h;
+}
+
+/* where the model's walls are, h->walls bytes of them; NULL with none */
+static const void* packed_walls(const void* data, uint32_t size, const PackedHead* h)
+{
+    const uint32_t at = (uint32_t)(sizeof *h + h->packed + 3u) & ~3u; /* (packed_head: the stream is in the buffer) */
+    return h->walls && at <= size && h->walls <= size - at ? (const uint8_t*)data + at : NULL;
 }
 
 static uint32_t packed_plane3(const uint8_t* p, uint32_t n, uint32_t i) { return p[i] | (uint32_t)p[n + i] << 8 | (uint32_t)p[2 * n + i] << 16; }

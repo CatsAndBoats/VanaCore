@@ -18,6 +18,7 @@
 
 #include <vanacore/files.hpp>
 
+#include "../gfx/vanacore_gfx.h"
 #include "addons.hpp"
 #include "binds.hpp"
 #include "chat.hpp"

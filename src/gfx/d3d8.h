@@ -102,6 +102,9 @@ void d3d8_set_moghouse(int in);
 void d3d8_set_fixed_light(int on);
 /* 1 in a zone whose scenery is effects moving past a ride (vanacore_gfx_set_moving_scenery): it casts the sun's shadows; 2: it doesn't */
 void d3d8_set_moving_scenery(int on);
+/* 1 when a wall of a tunnel going past a ride is between two places of the world, `from` in the tunnel (ride_walls.h), and how far along:
+ * *share of the way (ride_walls.c). From any thread */
+int d3d8_ride_wall(const float from[3], const float to[3], float* share);
 /* 1 while a home point's teleport is under way (vanacore_gfx_set_warping): the glow effects lighting toned down (GfxScene.warping) */
 void d3d8_set_warping(int on);
 /* The Vana'diel minute of the day, 0 to 1440 (vanacore_gfx_set_vana_minute): GfxScene.vana_minute */
