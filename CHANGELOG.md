@@ -2,6 +2,26 @@
 
 What's new in each VanaCore release. A release's notes on GitHub are its section here, headed by its version, under New, Changed, Fixed and Misc: write the next version's section before its release.
 
+## 0.9.118
+
+### Changed
+- **Lufaise Meadows:** The whole sea now uses VanaCore's water out to the horizon, at a slightly lower frame rate when you look out to sea.
+- **Rivers and Lakes:** VanaCore's water now covers whole rivers, ponds and lakes in Lufaise Meadows, Misareaux Coast, East Sarutabaruta, Caedarva Mire and Giddeus.
+- **DirectX 12:** If your graphics card keeps stopping, the game now carries on in DirectX 11 instead of closing. You can switch back later (Vana > Graphics > Display).
+- **Presets:** Importing a preset now tells you when it's ready to load, and no longer moves your addon windows unless you ask it to (Vana > Presets).
+- **Mog House Trains:** Your camera can now stay inside the tunnels instead of going through their walls, on maps that support it.
+- **VanaCore App:** You can now switch off every DAT mod at once if one of them crashes your game (Settings > Addons).
+
+### Fixed
+- **Settling Snow:** Snow should no longer lie on the rivers, ponds and lakes of Lufaise Meadows, Misareaux Coast and East Sarutabaruta.
+- **Settling Snow:** Snow on banks and cliffs beside water should no longer stop in square or smeared edges.
+- **Water:** You should no longer see square holes showing the sky in the bed of the river in Lufaise Meadows.
+- **Boats, Airships and Trains:** The land going past should no longer flicker on boats, airships and private server trains with DLSS or FSR on.
+- **Mass Grass:** Patches of grass should no longer vanish for a minute and then grow back in places like Sel Phiner.
+- **Lamp and Spell Lights:** Shadows in their light should no longer be drawn from characters or gear that have already gone.
+- **Private Servers:** With XI Loader Version on Auto, servers that need a newer version should no longer refuse your login.
+- **VanaCore App:** Save and Cancel should now work when you edit a server you've already added (Servers > Config).
+
 ## 0.9.117
 
 ### New
