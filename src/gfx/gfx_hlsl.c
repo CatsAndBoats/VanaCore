@@ -943,7 +943,8 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
      * distance from the camera (view z) and sun_f.y (2: an effect's model whose depth fx_dlssz hands on), in place of its
      * colour - where the draw shows: a blended one's pixels with alpha, or adding light, of sun_f.x or more (a fifth: the clear quad round a spark isn't the spark; less for an effect's model
      * with frame generation, fg_fx_motion) */
-    /* the plants' mask for FSR (gfx_d3d12.c mask_draw): where the draw shows past its alpha test, 1 and its view z */
+    /* the moving things' mask for DLSS and FSR (gfx_d3d12.c mask_draw): where the draw shows past its alpha test, its mark (1, or a
+     * ride's scenery's: gfx_d3d12_mo_ride.h) and its view z */
     if (vk->motion & GFX_MO_WEIGH) /* the reflections' effects' depth (GFX_MO_WEIGH): its weight times its view z, and its weight */
     {
         if (vk->motion & GFX_MO_ADD)
@@ -956,7 +957,7 @@ static void emit_fs_tail(Sb* b, const GfxFsKey* k, const GfxVsKey* vk, const cha
     }
     if (vk->motion & GFX_MO_MASK)
     {
-        sb_printf(b, "  return float4(1.0, abs(vin.ez), 0.0, 0.0);\n}\n");
+        sb_printf(b, "  return float4(sun_f.y, abs(vin.ez), 0.0, 0.0);\n}\n");
         return;
     }
     if (vk->motion)

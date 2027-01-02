@@ -56,6 +56,7 @@
 #define DRAWMAX 4096
 #define TRIMAX 524288  /* model-space and world-space triangles each (the pools grow by doubling: this many fill one) */
 #define TUFT_TEX 64
+#define STILL_LEAST 30    /* cameras in a row a piece was found in its place under: it stands still (instance_for) */
 #define MOVING_RETRY 3600 /* scenes a piece seen moving is left before a new one is made there and judged afresh (a minute at 60 FPS),
                            * twice as long each time it's seen moving again, up to 32 minutes: nothing is left out for good, and a
                            * real mover (a tree in the wind) doesn't fill the pools with a new piece a minute */
@@ -122,6 +123,7 @@ typedef struct GInst
     uint8_t gone;                  /* its mesh was read again (drop_instances): it isn't on the mesh's list */
     uint8_t moving;                /* seen moving (a tree's sway, a platform): it grows nothing */
     uint32_t retry;                /* moving: from this scene on it's left out of the matching, and a new piece is made there and judged afresh */
+    uint8_t still;                 /* the cameras in a row it was found in its place under (STILL_LEAST: it stands still) */
     uint8_t tries;                 /* the pieces made where this one stands before it that were seen moving: its wait doubles with each */
     float ctr[3], rad;
     uint32_t stamp;                /* this piece and no other made since (its kept tufts say whose they are by it) */
@@ -1855,8 +1857,15 @@ static GInst* instance_for(const GDraw* dr, float minup, const float* focus, flo
         }
         if (in->moving)
             return NULL;
+        /* the same mesh laid a yalm or two from itself (a tree's moss, a path's edge: Sel Phiner, a private server's): that piece has
+         * had its own draw this scene, or has stood still till now and this isn't where it stands. This draw is another's. Taken for
+         * that one, the two changed places as the camera turned and one was judged to move: its grass went for a minute, over and over */
+        const float off = maxf(maxf(fabsf(in->t[0] - W[12]), fabsf(in->t[1] - W[13])), fabsf(in->t[2] - W[14]));
+        if (off > tol && (in->seen == g.scene || (in->cam != g.cam_id && in->still >= STILL_LEAST)))
+            continue;
         if (in->cam != g.cam_id)
         {
+            in->still = off > 0.05f + 0.002f * dist ? 0 : in->still < 255 ? (uint8_t)(in->still + 1) : in->still;
             memcpy(in->t, &W[12], sizeof in->t);
             for (int k = 0; k < 9; ++k)
                 in->w3[k] = W[k + k / 3];

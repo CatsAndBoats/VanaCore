@@ -7633,6 +7633,13 @@ static const char FX_HLSL_4[] = SNOW_FUNCS_HLSL FX_LAMP_HLSL /* (gfx_d3d12_lamp_
     "  }\n"
     "  return float4(d, 0.0, 0.0, 0.0);\n"
     "}\n"
+    /* whether pixel p shows a ride's scenery, whose motion is u.lmat's (mr_motion): the mask has it there (input `in_m`: its mark and
+     * its view z), as the frame's scenery (`ride`), a piece with many alike or a plant, and nothing drawn after is nearer */
+    "bool on_ride(uint in_m, int2 p, float ride, float zf, out float mark) {\n"
+    "  float2 q = texel(in_m, p).xy;\n"
+    "  mark = q.x;\n"
+    "  return ride > 0.5 && (abs(q.x - ride) < 0.25 || q.x > 5.5) && (zf == 0.0 || q.y <= zf * 1.01 + 0.05);\n"
+    "}\n"
     "float4 fx_dlssmv(FO i) : SV_Target {\n"
     "  float2 p = u.vp.xy + i.pos.xy;\n"
     "  float lim = 2.0 * max(u.vp.z, u.vp.w);\n"
@@ -7644,7 +7651,9 @@ static const char FX_HLSL_4[] = SNOW_FUNCS_HLSL FX_LAMP_HLSL /* (gfx_d3d12_lamp_
     "  }\n"
     "  float z = view_z(texel(0, int2(p)).r);\n"
     "  float3 P = view_pos(p, z != 0.0 ? z : u.hand.x * 1000.0);\n"
+    "  float mark;\n"
     "  float4 pc = mul(u.reproj, float4(P, 1.0));\n"
+    "  if (u.hand.z > 0.5 && on_ride(2, int2(p), u.hand.z, abs(z), mark)) pc = mul(u.lmat, float4(P, 1.0));\n"
     "  if (pc.w <= 1e-5) return float4(0.0, 0.0, 0.0, 0.0);\n"
     "  float2 ndc = pc.xy / pc.w;\n"
     "  float2 prev = u.vp.xy + float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * u.vp.zw;\n"
@@ -7672,6 +7681,8 @@ static const char FX_HLSL_4[] = SNOW_FUNCS_HLSL FX_LAMP_HLSL /* (gfx_d3d12_lamp_
     "    float2 q = texel(1, p).xy;\n"
     "    float zf = abs(view_z(d));\n"
     "    if (q.x > 0.5 && (zf == 0.0 || q.y <= zf * 1.01 + 0.05)) m = 1.0;\n"
+    "    float mark;\n"
+    "    if (on_ride(1, p, u.hand.y, zf, mark) && mark < 6.5) m = 0.0;\n" /* (its motion is its own: its history is right) */
     "  }\n"
     "  return float4(max(fx, m * u.hand.z), 0.0, 0.0, 0.0);\n"
     "}\n"
@@ -12725,6 +12736,7 @@ static void fsr1_run(void)
  * grades the scene in place where this didn't make an output with it. */
 static void dlss_keep_clean(void);
 static int mo_wanted(void);
+static float mr_motion(float m[16], const float* vinv); /* (gfx_d3d12_mo_ride.h) */
 
 static void upscale_run(void)
 {
@@ -12836,6 +12848,7 @@ static void upscale_run(void)
     float m[16];
     mat_mul(m, vinv, reset ? s->view : g_dlss.prev_view);
     mat_mul(u.reproj, m, reset ? s->proj : g_dlss.prev_proj);
+    const float ride = reset ? 0.0f : mr_motion(u.lmat, vinv); /* (before the frame before's camera is let go) */
     memcpy(g_dlss.prev_view, s->view, 64), memcpy(g_dlss.prev_proj, s->proj, 64), memcpy(g_dlss.prev_cam, vinv + 12, 12);
     g_dlss.prev_serial = g_serial;
     /* the inputs: the viewport's part of the scene, its depth, its motion; left in COMMON for the helper */
@@ -12941,15 +12954,21 @@ static void upscale_run(void)
     const int mo = mo_wanted() && g_mo.clear_serial == g_serial && g_mo.t.res && g_mo.t.w == color->w && g_mo.t.h == color->h;
     if (mo)
         fx_state(&g_mo.t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    /* ... and a ride's scenery's (mr_motion), where the moving things' mask has it */
+    const int rode = ride > 0.0f && mask_wanted() && g_mo.m_clear == g_serial && g_mo.m.res && g_mo.m.w == color->w && g_mo.m.h == color->h;
+    if (rode)
+        fx_state(&g_mo.m, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     for (int i = 0; i < 2; ++i)
     {
-        const int32_t z_in[2] = { depth->srv, mo ? g_mo.t.srv : depth->srv };
+        const int32_t z_in[3] = { depth->srv, mo ? g_mo.t.srv : depth->srv, rode ? g_mo.m.srv : depth->srv };
         u.hand[1] = mo ? 1.0f : 0.0f; /* (the depth's too: an effect's model's with frame generation, fx_dlssz) */
+        u.hand[2] = rode ? ride : 0.0f;
         barrier(g_dlss.res[1 + i], D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        fx_draw(heap_cpu(&g_rtv, g_dlss.rtv[i]), in_w, in_h, g_fx.pso[i ? FX_DLSSMV : FX_DLSSZ], vp0, &u, z_in, 2, 0, 0);
+        fx_draw(heap_cpu(&g_rtv, g_dlss.rtv[i]), in_w, in_h, g_fx.pso[i ? FX_DLSSMV : FX_DLSSZ], vp0, &u, z_in, 3, 0, 0);
         barrier(g_dlss.res[1 + i], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
     }
-    u.hand[1] = 0.0f;
+    u.hand[1] = 0.0f, u.hand[2] = 0.0f;
+    memset(u.lmat, 0, sizeof u.lmat);
     if (g_dlss.res[5] && g_dlss.rtv_r >= 0 && sh->reactive && g_fx.pso[FX_DLSSR])
     {
         /* the masks of what isn't the static world (fx_dlssr): the reactive mask (res[5]: FSR's, and DLSS's bias-current-colour
@@ -12977,6 +12996,7 @@ static void upscale_run(void)
         }
         const int32_t r_in[5] = { depth->srv, drawn ? g_mo.m.srv : depth->srv, wd->srv, fxd ? color->srv : depth->srv,
                                   fxd ? g_dlss.before->srv : depth->srv };
+        u.hand[1] = rode ? ride : 0.0f;
         u.hand[2] = fminf(fmaxf(g_fxs.dlss_reactive_moving, 0.0f), 1.0f), u.hand[3] = drawn ? 1.0f : 0.0f;
         u.hist[0] = fxd ? fminf(fmaxf(g_fxs.dlss_reactive, 0.0f), 1.0f) : 0.0f;
         u.hist[2] = 0.05f, u.hist[3] = 0.25f; /* a change under a 20th of white is noise (a faint haze); from a quarter, all of it */
@@ -12995,7 +13015,7 @@ static void upscale_run(void)
                 ID3D12GraphicsCommandList_ClearRenderTargetView(list(), heap_cpu(&g_rtv, mrtv), none, 0, NULL);
             barrier(mres, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
         }
-        u.hand[2] = 0.0f, u.hand[3] = 0.0f, u.hist[0] = 0.0f, u.hist[1] = 0.0f, u.hist[2] = 0.0f, u.hist[3] = 0.0f;
+        u.hand[1] = 0.0f, u.hand[2] = 0.0f, u.hand[3] = 0.0f, u.hist[0] = 0.0f, u.hist[1] = 0.0f, u.hist[2] = 0.0f, u.hist[3] = 0.0f;
     }
     g_gap_part = GP_WAIT_DLSS; /* the queue waits on the helper (below) till the next list */
     submit(0);
@@ -13798,46 +13818,7 @@ static void mo_draw(const GfxDraw* d)
         g_mo_own = d, g_mo_own_serial = g_serial;
 }
 
-/* An object placed by a world matrix (anchor), drawn from a buffer the game keeps: whether it stood elsewhere the frame before
- * (mask_draw, with the moving things' own motion not asked for: mo_draw's tables are this pass's alone then). By the draw's kind
- * (what it draws) and which of the frame's draws like it it is, as mo_draw finds a draw; one not found (new in view), or whose
- * kind stood just here under another occurrence (the draw order changed), didn't move. A wrong match marks a still thing for a
- * frame, which only softens it there: nothing like a wrong motion */
-static int mask_moved(const GfxDraw* d)
-{
-    const GfxElem* pe = &d->vs.el[GFX_R_POSITION];
-    const int ps = pe->stream;
-    const GfxBuf* b = d->buf[ps];
-    if (!mo_frame())
-        return 0;
-    struct
-    {
-        const void *tex, *buf, *ibuf;
-        uint32_t buf_off, count, prim, vstart, index_size, ibuf_off;
-    } id;
-    memset(&id, 0, sizeof id);
-    id.tex = d->tex[0], id.buf = b, id.ibuf = d->ibuf;
-    id.buf_off = b ? d->buf_off[ps] : 0, id.count = d->count, id.prim = d->prim, id.vstart = d->vertex_start;
-    id.index_size = d->index_size, id.ibuf_off = d->ibuf_off;
-    const uint64_t kind = mo_hash(&id, sizeof id, 0xCBF29CE484222325ull);
-    const uint32_t occ = mo_occurrence(kind);
-    const uint64_t key = mo_hash(&occ, sizeof occ, kind) | 1;
-    const MoEntry* was = mo_find(g_mo.cur ^ 1, key, 0);
-    MoEntry* now = mo_find(g_mo.cur, key, 1);
-    if (now)
-    {
-        memcpy(now->wvp, d->u.wvp, sizeof now->wvp);
-        memcpy(now->anchor, d->anchor, sizeof now->anchor);
-        mo_stand(kind, d->anchor);
-        g_mo.kept++;
-    }
-    if (!was || was->anchor[3] == 0.0f)
-        return 0;
-    const float dx = d->anchor[0] - was->anchor[0], dy = d->anchor[1] - was->anchor[1], dz = d->anchor[2] - was->anchor[2];
-    if (dx * dx + dy * dy + dz * dz == 0.0f)
-        return 0;
-    return !mo_stood(kind, d->anchor);
-}
+#include "gfx_d3d12_mo_ride.h" /* mask_moved, mr_plant, mr_motion: what moved, and the motion of a ride's scenery */
 
 /* After a draw (gfx_draw), with DLSS or AMD's FSR gathering the frames: a depth-writing draw of the scene that moves on its own,
  * drawn again into the moving things' mask (g_mo.m: 1 and the view z), where it shows past its alpha test - a character (its
@@ -13846,7 +13827,8 @@ static int mask_moved(const GfxDraw* d)
  * the frame before (a boat, a lift). The motion they're given is the camera's (fx_dlssmv) unless dlss_motion asks for theirs, which
  * fetches their history from where the wall behind them was: the mask (fx_dlssr, dlss_reactive_moving) has the upscaler lean on
  * this frame's picture there instead. A static zone draw from a buffer the game keeps stays out: the camera's motion is its own,
- * exactly, and the history is where the upscaler's gain is. */
+ * exactly, and the history is where the upscaler's gain is. A ride's scenery is marked as that, and is given its own motion
+ * (gfx_d3d12_mo_ride.h). */
 static void mask_draw(const GfxDraw* d)
 {
     if (!mask_wanted() || g_fxs.dlss_reactive_moving <= 0.0f || !g_rt || g_rt_face || g_rt_level || g_mout || g_nout ||
@@ -13863,7 +13845,10 @@ static void mask_draw(const GfxDraw* d)
      * picture there instead only made it flicker (dlss_motion_chars) */
     if (built && !prog && d->anchor[3] == 0.0f && g_mo_own_serial == g_serial && g_mo_own == d)
         return;
-    if (!built && !(prog && alpha_tested(&d->fs)))
+    float mark = 1.0f; /* (MR_*: gfx_d3d12_mo_ride.h) */
+    if (built || (prog && alpha_tested(&d->fs)))
+        mark = mr_plant(d, prog);
+    else
     {
         /* placed by a world matrix, from a buffer the game keeps: moving only if it stood elsewhere the frame before. With the
          * moving things' own motion asked for (dlss_motion), mo_draw has just judged that (g_mo_moved); else by its anchor
@@ -13871,13 +13856,17 @@ static void mask_draw(const GfxDraw* d)
          * keys of their own, so the tables are shared without a clash) */
         if (d->anchor[3] == 0.0f)
             return;
-        if (g_fxs.dlss_motion != 0.0f && mo_wanted() ? !(g_mo_moved_serial == g_serial && g_mo_moved == d) : !mask_moved(d))
+        if (g_fxs.dlss_motion != 0.0f && mo_wanted())
+            mark = g_mo_moved_serial == g_serial && g_mo_moved == d ? 1.0f : 0.0f;
+        else
+            mark = mask_moved(d);
+        if (mark == 0.0f)
             return;
     }
     if (!mask_begin())
         return;
     g_mout = 1, g_maskout = 1, g_mo_key = GFX_MO_MASK, g_mo_slot = -1, g_mo_va = 0;
-    memset(g_mo_f, 0, sizeof g_mo_f);
+    memset(g_mo_f, 0, sizeof g_mo_f), g_mo_f[1] = mark;
     if (!mo_keep(d))
     {
         g_targets_bound = 0;
