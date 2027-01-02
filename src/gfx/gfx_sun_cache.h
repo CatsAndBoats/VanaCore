@@ -880,8 +880,9 @@ static void sun_forget(GfxBuf* b, GfxTex* t)
     g_forgot[0] = g_forgot[1] = 0;
     for (int pass = 0; pass < 4; ++pass)
     {
-        /* (the set before this one's too, while entries of the cache wait on it: cache_take copies them as they are) */
-        uint32_t n = pass == 3 ? (g_was.npend ? g_was.n : 0) : pass == 2 ? g_nsnaps : pass ? g_ncache : g_ncasters;
+        /* (the set before this one's too, while entries of the cache wait on it - cache_take copies them as they are - or the
+         * characters' shadows in the lamps' and spells' light are still to be drawn from it: lamp_maps) */
+        uint32_t n = pass == 3 ? (g_was.npend || lamp_set_waits() ? g_was.n : 0) : pass == 2 ? g_nsnaps : pass ? g_ncache : g_ncasters;
         for (uint32_t i = 0; i < n; ++i)
         {
             Caster* c = pass == 3 ? &g_was.c[i] : pass == 2 ? &g_snaps[i].k.c : pass ? &g_cache[i].c : &g_casters[i];

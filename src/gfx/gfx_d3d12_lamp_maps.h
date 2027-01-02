@@ -221,6 +221,13 @@ static Caster* lamp_cast_set(uint32_t* n)
     return set;
 }
 
+/* the light noted this frame (el_note) hasn't been laid yet and its casters are the set before by now: a buffer or texture of
+ * theirs that goes meanwhile, or gets new contents, ends them (sun_forget), or lamp_maps would draw from it */
+static int lamp_set_waits(void)
+{
+    return g_el.casters_gen && g_el.casters_gen == g_was.gen && (g_el.pend_serial == g_serial || g_el.post_serial == g_serial);
+}
+
 /* a character's draw (its body, made each frame) stands at ch (view space, w its body's radius), as lamp_maps would draw into its
  * square: a type 2 NPC (a Mog House's Moogle) has one, a home point or a streetlamp none */
 static int lamp_has_body(const FxU* u, const float ch[4])

@@ -910,6 +910,7 @@ static Map g_pipes, g_samplers;
 static void sun_forget(GfxBuf* b, GfxTex* t);
 static void mfx_forget(const GfxBuf* b, const GfxTex* t); /* (gfx_d3d12_rtfx.h: the reflections' kept effects, as sun_forget's casters) */
 static void forget_note(const GfxBuf* b, const GfxTex* t, const char* what);
+static int lamp_set_waits(void); /* (gfx_d3d12_lamp_maps.h: the set before this one's casters still to be drawn this frame) */
 
 /* --- the frame profile ------------------------------------------------------------------------------------ */
 int gfx_profiling;
