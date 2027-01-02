@@ -1779,7 +1779,9 @@ bool Home::press_servers(int hit)
         field_ = kFieldUser;
         return true;
     }
-    if (hit == kFormSave && view_ == kAddView) {
+    // the server form's Save and Cancel, in the Config tab too: the account form's, further down, have the same ids
+    const bool server_form = view_ == kAddView || (view_ == kServerView && tab_ == kConfig && !s.retail());
+    if (hit == kFormSave && server_form) {
         close_form(true);
         return true;
     }
@@ -1860,7 +1862,7 @@ bool Home::press_servers(int hit)
         return true;
     }
     if (hit == kFormCancel) {
-        if (view_ == kAddView) {
+        if (server_form) {
             close_form(false);
         } else {
             account_form_ = -2;
